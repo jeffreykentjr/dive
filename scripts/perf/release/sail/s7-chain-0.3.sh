@@ -16,6 +16,19 @@ s7_root=$HOME/dive
 s7_out=$(mktemp -d "${S7_RESULTS_ROOT:-$HOME}/s7-0.3.XXXXXXXX")
 printf 'S7 results %s\n' "$s7_out"
 exec > >(tee "$s7_out/chain.log") 2>&1
+if [[ -z $smoke ]]; then
+    # The smoke can run elsewhere. Timing must use the S7 host from the plan.
+    imds=http://169.254.169.254/latest
+    token=$(curl -fsS --max-time 5 --noproxy '*' -X PUT \
+        -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' "$imds/api/token")
+    curl -fsS --max-time 5 --noproxy '*' -H "X-aws-ec2-metadata-token: $token" \
+        "$imds/dynamic/instance-identity/document" > "$s7_out/instance.json"
+    unset token
+    if ! jq -e '.instanceType == "c7i.8xlarge"' "$s7_out/instance.json" >/dev/null; then
+        printf 'S7 timings require a dedicated c7i.8xlarge\n' >&2
+        exit 1
+    fi
+fi
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS CLASSPATH S7_N
 unset DIVE_COMPAT DIVE_CORE_OPT DIVE_CHAOS
@@ -96,6 +109,8 @@ PY_CHECK_PINS
     "$DIVE_BIN" --version
     "$JAVA" -version
     sha256sum "$JAVA" "$TLA2TOOLS" "$DIVE_BIN" "$SAIL_BIN" "$WORKER" "$BENCH"
+    sha256sum "$HOME/src-$label/Cargo.lock" "$s7_root/Cargo.lock" "$s7_tools"/s7*.sh \
+        "$s7_tools"/s7*.py "$s7_tools/sail_temporal.py" "$s7_tools/temporal_bench.rs"
     lscpu
     cat /sys/kernel/mm/transparent_hugepage/enabled
     uname -a
@@ -154,6 +169,7 @@ if ! jq -e -s --slurpfile fixture "$fixture/fixture.json" '
         $cold.request_sha256 == $warm.request_sha256 and
         $cold.response == $warm.response and
         $cold.response.outcome == "refuted" and
+        $cold.response.native_report.property == $fixture[0].golden.violated_property and
         $cold.response.native_report.statistics.distinct == $fixture[0].golden.distinct and
         ($cold.response.validations | length > 0 and all(.[]; .result == "valid")))
 ' "$receipt/cold.json" "$receipt/warm.json" >/dev/null; then
@@ -167,6 +183,17 @@ fi
 
 # S7 compares like-for-like check jobs with fresh TLC JVM invocations.
 # The proof reuse controls above are a separate Sail-only measurement.
+{
+    date -u +%FT%TZ
+    numactl --hardware
+    cat /proc/loadavg
+    for fact in /sys/devices/system/cpu/cpu0/cpufreq/scaling_{governor,min_freq,max_freq} \
+        /sys/devices/system/cpu/smt/control /sys/devices/system/cpu/intel_pstate/no_turbo; do
+        if [[ -r $fact ]]; then
+            printf '%s %s\n' "$fact" "$(cat "$fact")"
+        fi
+    done
+} > "$s7_out/timing-host.txt"
 find "$HOME/inst-$label" "$OUT/fixtures" "$(dirname -- "$(dirname -- "$JAVA")")" "$TLA2TOOLS" "$DIVE_BIN" \
     -type f -exec cat {} + > /dev/null
 for part in latency first loop through only ratio; do
@@ -180,5 +207,5 @@ for part in latency loop through; do
     printf 'S7 cached %s\n' "$part"
     S7_FRESH=0 python3 -I "$s7_tools/s7.py" "$part" "$replay"
 done
-python3 -I "$s7_tools/s7-qualify.py" "$OUT" "$label" > "$s7_out/qualification.json"
+python3 -I "$s7_tools/s7-qualify.py" "$OUT" "$label" "$replay" > "$s7_out/qualification.json"
 touch "$s7_out/CHAIN_DONE"
