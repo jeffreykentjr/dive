@@ -502,7 +502,7 @@ required beyond this initial selection.
 
 ## Full-tier primary reference recovery
 
-The full tier is `--tier all` over `examples` (233 models), `probes` (14),
+The recovery campaign ran `--tier all` over `examples` (233 models), `probes` (14),
 `validation-smoke` (16) and `configured-temporal-operators` (2): 265 models,
 of which 48 Examples models are out of scope (for example symbolic Apalache
 models). The original 263-model inventory, taken before the last corpus was

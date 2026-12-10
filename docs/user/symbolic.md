@@ -455,7 +455,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `distinct`, `generated` | Exact counts of a completed search |
-| `depth` | Depth of a completed search or validated counterexample |
+| `depth` | Depth of a completed search. For a refutation, the number of states in the validated word, which can differ from TLC's search depth even for the same word. |
 | `invariants` | The configured invariants a search checked |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
