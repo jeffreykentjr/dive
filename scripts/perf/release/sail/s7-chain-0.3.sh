@@ -62,6 +62,8 @@ PY
     CARGO_TARGET_DIR="$s7_out/dive-target" cargo build -q --release --locked -p dive-cli --bin dive
 )
 export SAIL_BIN="$HOME/inst-$label/bin/sail"
+export WORKER="$HOME/inst-$label/bin/sail-runtime-worker"
+export BENCH="$HOME/inst-$label/temporal_bench"
 export DIVE_BIN="$s7_out/dive-target/release/dive"
 export GOLDEN="$s7_root/conformance/golden/tlc-2026.10.06.014338/examples"
 export EXAMPLES="$HOME/examples"
@@ -93,7 +95,7 @@ PY_CHECK_PINS
     printf 'Sail source %s\nDive source %s\n' "$sail_rev" "$dive_rev"
     "$DIVE_BIN" --version
     "$JAVA" -version
-    sha256sum "$JAVA" "$TLA2TOOLS" "$DIVE_BIN" "$SAIL_BIN" "$HOME/inst-$label/bin/sail-runtime-worker"
+    sha256sum "$JAVA" "$TLA2TOOLS" "$DIVE_BIN" "$SAIL_BIN" "$WORKER" "$BENCH"
     lscpu
     cat /sys/kernel/mm/transparent_hugepage/enabled
     uname -a
@@ -110,21 +112,53 @@ proof_check() {
     env -i PATH= HOME="$proof" DIVE_SYMBOLIC_PROOF_KEY="$proof/key" \
         "$SAIL_BIN" runtime symbolic-check --time-limit 60 "$@"
 }
+check_proof_row() {
+    if ! jq -e "$2" "$1" >/dev/null; then
+        printf 'S7 symbolic receipt check failed: %s\n' "$1" >&2
+        return 1
+    fi
+}
 for pass in cold warm; do
     proof_check --session "$proof/property" --module "$models/Families.tla" --config "$models/Families.cfg" \
         --property-proof Diagonal --type-invariant TypeOK > "$proof/property-$pass.json"
     proof_check --session "$proof/source" --module "$models/Bounds.tla" --config "$models/Bounds.cfg" \
         --strategy source-obligations --layout Layout --candidate All --property Safety > "$proof/source-$pass.json"
 done
-jq -e '.format == "dive-property-proof-v1" and .proof == "inductive-safety" and .reused_obligations == 0' \
-    "$proof/property-cold.json" > /dev/null
-jq -e '.format == "dive-property-proof-v1" and .proof == "inductive-safety" and .reused_obligations > 0' \
-    "$proof/property-warm.json" > /dev/null
-jq -e '.format == "dive-source-obligations-v1" and .result == "proved" and .retained == 0' \
-    "$proof/source-cold.json" > /dev/null
-jq -e '.format == "dive-source-obligations-v1" and .result == "proved" and .retained > 0' \
-    "$proof/source-warm.json" > /dev/null
+check_proof_row "$proof/property-cold.json" \
+    '.format == "dive-property-proof-v1" and .proof == "inductive-safety" and .reused_obligations == 0'
+check_proof_row "$proof/property-warm.json" \
+    '.format == "dive-property-proof-v1" and .proof == "inductive-safety" and (.reused_obligations | type == "number" and . > 0)'
+check_proof_row "$proof/source-cold.json" \
+    '.format == "dive-source-obligations-v1" and .result == "proved" and .retained == 0'
+check_proof_row "$proof/source-warm.json" \
+    '.format == "dive-source-obligations-v1" and .result == "proved" and (.retained | type == "number" and . > 0)'
 rm -f -- "$proof/key"
+
+python3 -I "$s7_tools/s7.py" fixtures "$label"
+receipt="$s7_out/temporal-receipt"
+fixture="$OUT/fixtures/DieHard"
+mkdir -m 0700 "$receipt"
+for pass in cold warm; do
+    env -i PATH= "$SAIL_BIN" runtime execute --cache "$receipt/cache" \
+        --file "$fixture/envelope.json" > "$receipt/$pass.json"
+done
+if ! jq -e -s --slurpfile fixture "$fixture/fixture.json" '
+    length == 2 and (map(.output.result) as [$cold, $warm] |
+        $cold.outcome == "completed" and $warm.outcome == "completed" and
+        $cold.cache_hit == false and $warm.cache_hit == true and
+        ($warm.cache_key | type == "string" and test("^[0-9a-f]{64}$")) and
+        ($cold.worker_sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
+        $cold.worker_sha256 == $warm.worker_sha256 and
+        ($cold.request_sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
+        $cold.request_sha256 == $warm.request_sha256 and
+        $cold.response == $warm.response and
+        $cold.response.outcome == "refuted" and
+        $cold.response.native_report.statistics.distinct == $fixture[0].golden.distinct and
+        ($cold.response.validations | length > 0 and all(.[]; .result == "valid")))
+' "$receipt/cold.json" "$receipt/warm.json" >/dev/null; then
+    printf 'S7 native temporal receipt check failed: %s\n' "$receipt" >&2
+    exit 1
+fi
 if [[ $smoke == --smoke-only ]]; then
     touch "$s7_out/SMOKE_DONE"
     exit 0
@@ -132,7 +166,6 @@ fi
 
 # S7 compares like-for-like check jobs with fresh TLC JVM invocations.
 # The proof reuse controls above are a separate Sail-only measurement.
-python3 -I "$s7_tools/s7.py" fixtures "$label"
 find "$HOME/inst-$label" "$OUT/fixtures" "$(dirname -- "$(dirname -- "$JAVA")")" "$TLA2TOOLS" "$DIVE_BIN" \
     -type f -exec cat {} + > /dev/null
 for part in latency first loop through only ratio; do

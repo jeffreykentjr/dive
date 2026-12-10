@@ -14,6 +14,7 @@ LATENCY_FIXTURES = {
 }
 LOOP_FIXTURES = {"DieHard", "EWD840", "MCRealTimeHourClock", "MCLiveInternalMemory"}
 SAIL_PATHS = ("embedded", "execute", "serve", "mcp")
+REPLAY_PATHS = SAIL_PATHS[1:]
 LATENCY_PATHS = ("tlc", "dive", *SAIL_PATHS)
 LOOP_PATHS = ("tlc", "dive", "execute", "serve", "mcp")
 REPETITIONS = {1, 2, 3, 4, 5}
@@ -52,8 +53,9 @@ def grade(directory, label):
         for path in LATENCY_PATHS:
             for row in records:
                 result = row[path]
-                if result["agrees"] is not True or result.get("cache_hit"):
-                    failures.append(f"{name} repetition {row['rep']}: {path} disagreement or cached check")
+                hit = result.get("cache_hit")
+                if result["agrees"] is not True or hit or (path in REPLAY_PATHS and hit is not False):
+                    failures.append(f"{name} repetition {row['rep']}: {path} disagreement or freshness unproved")
                 elif path in SAIL_PATHS and result["outcome"] != outcome:
                     failures.append(f"{name} repetition {row['rep']}: {path} lacks the expected verdict")
         medians[name] = compare(name, LATENCY_PATHS, records, "wall_ms")

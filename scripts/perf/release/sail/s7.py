@@ -277,12 +277,19 @@ def dive_holds(r):
 
 
 def sail_holds(row):
-    o = row.get("outcome")
-    return None if o is None else o == "holds"
+    outcome = row.get("outcome")
+    if outcome == "holds":
+        return True
+    if outcome == "refuted":
+        return False
+    return None
 
 
 def sail_ok(name, row):
-    return row.get("execution") == "completed" and agrees(name, sail_holds(row), row.get("distinct"))
+    reused = row.get("cache_hit")
+    return (row.get("execution") == "completed"
+            and isinstance(reused, bool) and (not FRESH or not reused)
+            and agrees(name, sail_holds(row), row.get("distinct")))
 
 
 def order(paths, rep):
