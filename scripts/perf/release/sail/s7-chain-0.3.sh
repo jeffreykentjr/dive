@@ -139,7 +139,8 @@ receipt="$s7_out/temporal-receipt"
 fixture="$OUT/fixtures/DieHard"
 mkdir -m 0700 "$receipt"
 for pass in cold warm; do
-    env -i PATH= "$SAIL_BIN" runtime execute --cache "$receipt/cache" \
+    env -i PATH= SAIL_CACHE_DIR="$receipt/runtime-cache" \
+        "$SAIL_BIN" runtime execute --cache "$receipt/cache" \
         --file "$fixture/envelope.json" > "$receipt/$pass.json"
 done
 if ! jq -e -s --slurpfile fixture "$fixture/fixture.json" '
