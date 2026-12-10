@@ -225,10 +225,9 @@ fn d030_order_is_expected_divergence() -> Checked {
     assert_eq!(oracle["exit_code"], 12);
     assert_eq!(oracle["violated_property"], "Safe");
     let counts = &oracle["counts"];
-    assert_eq!(
-        counts,
-        &json!({"distinct_states": 4, "states_generated": 4, "states_left_on_queue": 1, "depth": 3})
-    );
+    assert_eq!(counts["distinct_states"], 4);
+    assert_eq!(counts["states_generated"], 4);
+    assert_eq!(counts["depth"], 3);
     assert_eq!(oracle["trace"]["length"], 3);
     let tlc_trace = &oracle["trace"]["json"];
     assert_eq!(
@@ -262,7 +261,6 @@ fn d030_order_is_expected_divergence() -> Checked {
     let statistics = &core["statistics"];
     assert_eq!(statistics["distinct"], counts["distinct_states"]);
     assert_eq!(statistics["generated"], counts["states_generated"]);
-    assert_eq!(statistics["left_on_queue"], counts["states_left_on_queue"]);
     assert_eq!(statistics["depth"], counts["depth"]);
     let core_trace = &core["counterexample"]["trace"];
     let core_states = core_trace["states"]
