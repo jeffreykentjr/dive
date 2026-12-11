@@ -154,8 +154,8 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
                 }
             }
         }
-        (StdOp::SequencesSubSeq, [s, m, n]) => {
-            let (from, to) = (scalars(cx, m, name)?, scalars(cx, n, name)?);
+        (StdOp::SequencesSubSeq, [s, lower, upper]) => {
+            let (from, to) = (scalars(cx, lower, name)?, scalars(cx, upper, name)?);
             for (items, guard) in sequences(cx, s, name)? {
                 for (first, from_guard) in &from {
                     for (last, to_guard) in &to {
@@ -172,8 +172,8 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
                         } else {
                             let within = usize::try_from(*first)
                                 .ok()
-                                .filter(|&i| i >= 1)
-                                .zip(usize::try_from(*last).ok().filter(|&j| j <= items.len()));
+                                .filter(|&index| index >= 1)
+                                .zip(usize::try_from(*last).ok().filter(|&index| index <= items.len()));
                             let Some((start, end)) = within else {
                                 return Err(Error::refusal("SubSeq index outside the sequence"));
                             };
