@@ -72,6 +72,36 @@ fn guard_builtin(op: BuiltinOp) -> bool {
     )
 }
 
+/// Whether TLC reads `expr` as one Boolean wherever it stands: a constant,
+/// a negation, a comparison, or a conjunction of such guards. A disjunct of
+/// this shape gives one witness where it holds.
+fn plain_guard(ir: &dive_ir::Ir, expr: ExprId) -> Result<bool, Error> {
+    Ok(match &eval::node(ir, expr)?.expr {
+        Expr::Const(_) | Expr::Bool(_) | Expr::Not(_) => true,
+        Expr::Builtin { op, .. } => guard_builtin(*op),
+        Expr::Apply {
+            callee: OpRef::Std(op),
+            ..
+        } => matches!(
+            op,
+            StdOp::NaturalsLeq | StdOp::NaturalsGeq | StdOp::NaturalsLt | StdOp::NaturalsGt
+        ),
+        Expr::Junction {
+            kind: JunctionKind::And,
+            items,
+            ..
+        } => {
+            for &item in items {
+                if !plain_guard(ir, item)? {
+                    return Ok(false);
+                }
+            }
+            true
+        }
+        _ => false,
+    })
+}
+
 /// The state variable `expr` reads and whether it is primed, when it is one.
 fn variable(cx: &Cx<'_>, expr: ExprId) -> Result<Option<(dive_ir::VarId, bool)>, Error> {
     Ok(match &eval::node(cx.ir, expr)?.expr {
@@ -166,7 +196,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
     match &node.expr {
         Expr::Let { defs, body } => {
             let scope = let_scope(cx, call, defs)?;
-            return recurse(cx, call, *body, &scope, false, emit);
+            return recurse(cx, call, *body, &scope, call.action_conjunct, emit);
         }
         Expr::Apply {
             callee: OpRef::Std(op),
@@ -190,7 +220,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         }
         Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
             let (body, frame) = called(cx, call, *def, &[])?;
-            return recurse(cx, call, body, &frame, false, emit);
+            return recurse(cx, call, body, &frame, call.action_conjunct, emit);
         }
         Expr::Apply { callee, args } => {
             let OpRef::Def(def) = callee else {
@@ -199,10 +229,17 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                 ));
             };
             let (body, frame) = called(cx, call, *def, args)?;
-            return recurse(cx, call, body, &frame, false, emit);
+            return recurse(cx, call, body, &frame, call.action_conjunct, emit);
         }
         Expr::Junction { kind, items, .. } => {
             return junction(cx, call, node.level, *kind, items, emit);
+        }
+        Expr::Quant {
+            kind: QuantKind::Exists,
+            bounds,
+            body,
+        } if !call.init && node.level == Level::State => {
+            return state_quantifier(cx, call, false, bounds, *body, emit);
         }
         Expr::Quant {
             kind: QuantKind::Exists,
@@ -215,6 +252,19 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         Expr::Case { arms, other } => {
             let arms = arms.iter().map(|arm| (arm.guard, arm.value));
             return selected(cx, call, arms, *other, emit);
+        }
+        Expr::Quant {
+            kind: QuantKind::Forall,
+            bounds,
+            body,
+        } if !call.init
+            && node.level == Level::State
+            && !matches!(
+                &eval::node(ir, *body)?.expr,
+                Expr::Builtin { op, .. } if guard_builtin(*op)
+            ) =>
+        {
+            return state_quantifier(cx, call, true, bounds, *body, emit);
         }
         Expr::Unchanged(operand) => return unchanged(cx, call, *operand, emit),
         Expr::Builtin {
@@ -525,6 +575,104 @@ pub fn formula(cx: &mut Cx<'_>, call: &Call<'_>) -> Result<Value, Error> {
     })
 }
 
+/// A state-level `\A` or `\E` in an action (a constant-level one keeps
+/// its refusal). While a variable is
+/// unassigned, TLC's `getNextStates` walks it: `\E` as one arm per element,
+/// as it walks `\/`, and `\A` as the conjunction of its bodies, so a
+/// disjunction in a body is split there as anywhere else. Once every
+/// variable is assigned it is one Boolean. The domain is read under the
+/// branch guard; an element outside a state-dependent domain leaves `\A`
+/// unconstrained.
+#[inline(never)]
+fn state_quantifier(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    forall: bool,
+    bounds: &[dive_ir::Bound],
+    body: ExprId,
+    emit: &mut EmitBranch<'_>,
+) -> Result<(), Error> {
+    if call.assigned.len() >= cx.model.names.len() {
+        return yield_guard(cx, call, emit);
+    }
+    let binder = Binder {
+        bounds,
+        multiple: true,
+        known_domains: None,
+    };
+    let mut arms: Vec<(Bdd, Env)> = Vec::new();
+    in_action(cx, call, |cx| {
+        dialect::bindings(
+            cx,
+            &binder,
+            call.env,
+            call.assigned,
+            &mut |_, _, when, scope| {
+                arms.push((when, scope.clone()));
+                Ok(())
+            },
+        )
+    })?;
+    if forall {
+        return every(
+            cx,
+            call,
+            body,
+            &arms,
+            call.guard.clone(),
+            call.assigned,
+            emit,
+        );
+    }
+    for (when, scope) in &arms {
+        let arm = Call {
+            expr: body,
+            env: scope,
+            init: false,
+            guard: cx.manager.and(&call.guard, when)?,
+            assigned: call.assigned,
+            action_conjunct: call.action_conjunct,
+        };
+        cx.nested(|cx| dialect::branches(cx, &arm, emit))?;
+    }
+    Ok(())
+}
+
+/// The witnesses of `\A`'s bodies at `arms`, from the first, each walked
+/// under every witness of the ones before it.
+fn every(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    body: ExprId,
+    arms: &[(Bdd, Env)],
+    active: Bdd,
+    assigned: &Assigned,
+    emit: &mut EmitBranch<'_>,
+) -> Result<(), Error> {
+    let Some(((when, scope), rest)) = arms.split_first() else {
+        return emit(cx, active, assigned);
+    };
+    let arm = Call {
+        expr: body,
+        env: scope,
+        init: false,
+        guard: cx.manager.and(&active, when)?,
+        assigned,
+        action_conjunct: call.action_conjunct,
+    };
+    cx.nested(|cx| {
+        dialect::branches(cx, &arm, &mut |cx, guard, values| {
+            every(cx, call, body, rest, guard, values, emit)
+        })
+    })?;
+    let absent = cx.manager.not(when)?;
+    let absent = cx.manager.and(&active, &absent)?;
+    if cx.manager.is_false(&absent) {
+        return Ok(());
+    }
+    every(cx, call, body, rest, absent, assigned, emit)
+}
+
 /// One witness that assigns nothing, guarded by the formula's value.
 fn yield_guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<(), Error> {
     let value = formula(cx, call)?;
@@ -622,13 +770,8 @@ fn boolean_alternatives(
     let mut combined = cx.manager.constant(false);
     for &item in items {
         let node = eval::node(cx.ir, item)?;
-        let admitted = match &node.expr {
-            Expr::Const(_) | Expr::Bool(_) => true,
-            Expr::Builtin { op, .. } => guard_builtin(*op),
-            _ => false,
-        };
         require(
-            admitted,
+            plain_guard(cx.ir, item)?,
             &format!("unsupported action guard: {}", node.expr.tag()),
         )?;
         let value = evaluated(cx, call, item)?;

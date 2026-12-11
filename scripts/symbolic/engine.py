@@ -1451,14 +1451,15 @@ class SourceModel(FiniteRelation):
             # TLC reads a definition, and below an argument, where the body
             # uses it, which may be action position.
             scope = self.in_action(guard, lambda: self.let_scope(x, env, assigned))
-            yield from self.branches(x["body"], scope, init, guard, assigned)
+            yield from self.branches(x["body"], scope, init, guard, assigned, action_conjunct=action_conjunct)
         elif tag == "Apply" and "Std" in x["callee"]:
             require(x["callee"]["Std"].replace("Integers", "Naturals", 1) in ("NaturalsLeq", "NaturalsGeq", "NaturalsLt", "NaturalsGt"),
                     "nondeterministic standard action guard")
             yield guard & self.boolean(self.formula(guard, i, env, assigned)), assigned
         elif tag in ("Def", "Apply") and not (tag == "Def" and x in self.overrides):
             body, args = self.in_action(guard, lambda: self.call(tag, x, env, assigned))
-            yield from self.branches(body, args, init, guard, assigned)
+            # An operator body stands where its use does, as TLC walks it.
+            yield from self.branches(body, args, init, guard, assigned, action_conjunct=action_conjunct)
         elif tag == "Junction":
             items = x["items"]
             if not init and x["kind"] == "Or" and self.ir["exprs"][i]["level"] in ("State", "Constant"):
@@ -1472,8 +1473,7 @@ class SourceModel(FiniteRelation):
                 combined = self.b.false
                 for item in items:
                     tag, v = self.node(item)
-                    require(tag in ("Const", "Bool") or (tag == "Builtin" and v["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")),
-                            "unsupported action guard: " + tag)
+                    require(self.plain_guard(item), "unsupported action guard: " + tag)
                     alt = self.boolean(self.narrowed(guard, lambda: self.eval(item, env, assigned)))
                     if alt & combined & guard != self.b.false:
                         require(can_count_arms, "unsupported action guard: overlapping boolean alternatives")
@@ -1501,6 +1501,14 @@ class SourceModel(FiniteRelation):
                             yield from conjunction(index + 1, g, a)
 
                 yield from conjunction(0, guard, assigned)
+        elif (
+            not init and tag == "Quant"
+            and self.ir["exprs"][i]["level"] == "State"
+            and (x["kind"] == "Exists" or not (
+                self.node(x["body"])[0] == "Builtin"
+                and self.node(x["body"])[1]["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")))
+        ):
+            yield from self.state_quantifier(i, x, env, guard, assigned, action_conjunct)
         elif tag == "Quant" and x["kind"] == "Exists":
             for _, g, scope in self.within(guard, self.bindings(x, env, assigned, multiple=True)):
                 yield from self.action_alternatives(x["body"], scope, init, guard & g, assigned)
@@ -1588,6 +1596,52 @@ class SourceModel(FiniteRelation):
                 "unsupported action guard: " + tag,
             )
             yield guard & self.boolean(self.formula(guard, i, env, assigned)), assigned
+
+    def plain_guard(self, i):
+        """Whether TLC reads i as one Boolean wherever it stands: a constant, a
+        negation, a comparison, or a conjunction of such guards."""
+        tag, v = self.node(i)
+        if tag in ("Const", "Bool", "Not"):
+            return True
+        if tag == "Builtin":
+            return v["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")
+        if tag == "Apply":
+            return v["callee"].get("Std") in ("NaturalsLeq", "NaturalsGeq", "NaturalsLt", "NaturalsGt")
+        if tag == "Junction":
+            return v["kind"] == "And" and all(self.plain_guard(e) for e in v["items"])
+        return False
+
+    def state_quantifier(self, i, x, env, guard, assigned, action_conjunct):
+        # A state-level \A or \E in an action. While a variable is unassigned
+        # TLC's getNextStates walks it: \E as one arm per element, as it walks
+        # \/, and \A as the conjunction of its bodies, so a disjunction in a
+        # body is split there as anywhere else. Once every variable is
+        # assigned it is one Boolean. An element outside a state-dependent
+        # domain leaves \A unconstrained.
+        if len(assigned) >= len(self.names):
+            yield guard & self.boolean(self.formula(guard, i, env, assigned)), assigned
+            return
+        arms = [(g, scope) for _, g, scope in
+                self.in_action(guard, lambda: list(self.bindings(x, env, assigned, multiple=True)))]
+        if x["kind"] == "Exists":
+            for g, scope in arms:
+                yield from self.branches(x["body"], scope, False, guard & g, assigned,
+                                         action_conjunct=action_conjunct)
+            return
+
+        def every(k, active, values):
+            if k == len(arms):
+                yield active, values
+                return
+            g, scope = arms[k]
+            for inner, updated in self.branches(x["body"], scope, False, active & g, values,
+                                                action_conjunct=action_conjunct):
+                yield from every(k + 1, inner, updated)
+            absent = active & ~g
+            if absent != self.b.false:
+                yield from every(k + 1, absent, values)
+
+        yield from every(0, guard, assigned)
 
     def initial_choices(self, domain):
         if isinstance(domain, FunctionSpace):

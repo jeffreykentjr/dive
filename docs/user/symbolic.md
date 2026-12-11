@@ -123,6 +123,11 @@ usual Boolean, set and arithmetic operators, including unary minus and `\div`.
 divides as TLC's `Naturals` module does. A divisor that can be zero is
 refused as `division by zero`, where `dive check` stops with TLC's error. A
 primed variable must be assigned before it is read.
+A `\A` or `\E` guard over a finite set, such as
+`\A q \in Proc \ {p} : beats(p, q)`, is walked as TLC walks it while a
+variable is still unassigned: `\E` gives one successor per element that
+holds, and `\A` reads each element's body in turn, so the generated counts
+match TLC's.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.

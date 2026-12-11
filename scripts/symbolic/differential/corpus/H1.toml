@@ -232,7 +232,8 @@ INVARIANT TypeInvariant
 INVARIANT Outside
 '''
 
-# Refused while enumerating witnesses: overlapping arms inside a universal action guard.
+# Overlapping arms inside a universal action guard: TLC splits each body's
+# disjunction, so the pinned TLC generates 21 states (4 distinct).
 [[entry]]
 id = "paint-overlap"
 kind = "source"
