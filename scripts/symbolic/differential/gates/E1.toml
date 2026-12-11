@@ -31,6 +31,7 @@ entries = [
     "numeric-*-operand",
     "numeric-modulus*",
     "numeric-interval-size",
+    "numeric-interval-wide",
     "numeric-overflow",
     "numeric-underflow",
     "numeric-product",
