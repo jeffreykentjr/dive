@@ -131,10 +131,7 @@ pub(crate) fn scopes(model: &Model) -> Scopes {
 
 /// Each root-module body's walk, once: the zero-arity definitions, always
 /// reached, and each candidate's, reached while the candidate is kept.
-fn reaches(
-    ir: &Ir,
-    candidates: &HashSet<DefId>,
-) -> Option<(Vec<Reach>, HashMap<DefId, Reach>)> {
+fn reaches(ir: &Ir, candidates: &HashSet<DefId>) -> Option<(Vec<Reach>, HashMap<DefId, Reach>)> {
     let mut roots = Vec::new();
     let mut own: HashMap<DefId, Reach> = HashMap::new();
     for index in 0..ir.defs().len() {

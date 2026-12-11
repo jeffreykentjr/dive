@@ -2105,17 +2105,17 @@ fn a_long_chain_of_recursive_operators_validates_quickly() {
     let dir = std::env::temp_dir().join(format!("dive-core-random-chain-{}", std::process::id()));
     let length = 1000;
     let names: Vec<String> = (1..=length).map(|k| format!("F{k}(_)")).collect();
-    let mut body = format!("RECURSIVE {}\n", names.join(", "));
-    body.push_str("F1(n) == IF n > 5 THEN F1(n - 1) ELSE RandomElement({1, 2}) = 3\n");
-    for k in 2..=length {
-        let below = k - 1;
-        body.push_str(&format!(
-            "F{k}(n) == IF n > 5 THEN F{below}(n) ELSE RandomElement({{1, 2}}) = 3\n"
-        ));
-    }
-    body.push_str(&format!(
-        "Init == x = 0\nNext == x = 0 /\\ \\E y \\in {{z \\in {{1}} : F{length}(z)}} : x' = 1"
-    ));
+    let chain: String = (2..=length)
+        .map(|k| {
+            let below = k - 1;
+            format!("F{k}(n) == IF n > 5 THEN F{below}(n) ELSE RandomElement({{1, 2}}) = 3\n")
+        })
+        .collect();
+    let body = format!(
+        "RECURSIVE {}\nF1(n) == IF n > 5 THEN F1(n - 1) ELSE RandomElement({{1, 2}}) = 3\n{chain}\
+         Init == x = 0\nNext == x = 0 /\\ \\E y \\in {{z \\in {{1}} : F{length}(z)}} : x' = 1",
+        names.join(", ")
+    );
     let spec = drawing_module(&dir, "Chain", &body, "");
     let start = std::time::Instant::now();
     for compat in [false, true] {
