@@ -2016,3 +2016,61 @@ fn draws_whose_identity_is_open_keep_one_value_per_place() {
     }
     std::fs::remove_dir_all(dir).expect("cleanup");
 }
+
+/// A zero-arity definition that draws is computed once at start-up, as TLC
+/// does, so `D` and `~D` in two actions read one value and the expansion
+/// makes no draw. A record claiming a deadlock from a draw of `D` (Q7y), or
+/// from draws under a bound variable inside `D` (Q7x), is never valid. Nor
+/// is one for the variants where `D` draws at each use: a `LET`, an
+/// operator with an argument and an instantiated definition.
+#[test]
+fn a_definition_read_by_two_actions_is_one_value_in_a_deadlock() {
+    use dive_api::trace::Validation;
+    let dir = std::env::temp_dir().join(format!("dive-core-random-q7-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("private directory");
+    std::fs::write(
+        dir.join("Q7Inner.tla"),
+        "---- MODULE Q7Inner ----\nEXTENDS Naturals, TLC\nD == RandomElement({1, 2}) = 1\n====\n",
+    )
+    .expect("inner module");
+    let split = |d: &str, pos: &str, neg: &str| {
+        format!("{d}\nInit == x = 0\nNext == (x = 0 /\\ {pos} /\\ x' = 1) \\/ (x = 0 /\\ {neg} /\\ x' = 2)")
+    };
+    let forged = [
+        serde_json::json!([[1]]),
+        serde_json::json!([[2]]),
+        serde_json::json!([[1, 2]]),
+        serde_json::json!([[2, 1]]),
+        serde_json::json!([[2], [1]]),
+        serde_json::json!([[1], [2]]),
+        serde_json::json!([[2], [2]]),
+        serde_json::json!([[2, 1], [2, 1]]),
+        serde_json::json!([[]]),
+    ];
+    let mut specs = vec![
+        drawing_module(&dir, "Q7y", &split("D == RandomElement({1, 2}) = 1", "D", "~D"), ""),
+        drawing_module(
+            &dir,
+            "Q7x",
+            &split("D == \\E i \\in {1, 2} : RandomElement({1, 2}) = i", "D", "~D"),
+            "",
+        ),
+        drawing_module(&dir, "Q7Arg", &split("D(v) == RandomElement({1, 2}) = v", "D(1)", "~D(1)"), ""),
+        drawing_module(&dir, "Q7Instance", &split("I == INSTANCE Q7Inner", "I!D", "~I!D"), ""),
+    ];
+    specs.push(drawing_module(
+        &dir,
+        "Q7Let",
+        "Init == x = 0\nNext == LET D == RandomElement({1, 2}) = 1 IN (x = 0 /\\ D /\\ x' = 1) \\/ (x = 0 /\\ ~D /\\ x' = 2)",
+        "",
+    ));
+    for spec in &specs {
+        for compat in [false, true] {
+            for record in &forged {
+                let outcome = validation(spec, compat, &claimed_deadlock(record));
+                assert_ne!(outcome, Validation::Valid, "{spec:?} with {record}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}

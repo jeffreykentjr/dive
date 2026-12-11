@@ -53,6 +53,7 @@
 //! while the search is sealed refuses the verdict: no purity test saw it,
 //! so the check may have taken a route that is sound only without draws.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 use dive_eval::HostError;
@@ -114,11 +115,13 @@ struct Replay {
     failure: Option<String>,
     /// The value given to each draw: its place and, for a place keyed by
     /// its bindings ([`crate::draw_scope`]), their values.
-    assigned: Vec<(Draw, Value)>,
+    assigned: HashMap<Draw, Value>,
+    /// The keyed places some call gave a value by its bindings.
+    keyed: HashSet<dive_ir::ExprId>,
     /// The places keyed by their bindings, and their binding slots.
     scopes: crate::draw_scope::Scopes,
     /// The places some call reached without its bindings.
-    unkeyed: Vec<dive_ir::ExprId>,
+    unkeyed: HashSet<dive_ir::ExprId>,
 }
 
 /// One draw of the expansion: a place, with its bindings when keyed.
@@ -572,12 +575,8 @@ impl Replay {
                 Some((site, Some(values.to_vec())))
             }
             (Some(site), Some(_), _) => {
-                self.unkeyed.push(site);
-                if self
-                    .assigned
-                    .iter()
-                    .any(|((place, values), _)| *place == site && values.is_some())
-                {
+                self.unkeyed.insert(site);
+                if self.keyed.contains(&site) {
                     let message = self
                         .failure
                         .get_or_insert(format!(
@@ -591,11 +590,7 @@ impl Replay {
             (Some(site), None, _) => Some((site, None)),
             (None, ..) => None,
         };
-        let earlier = key.as_ref().and_then(|key| {
-            self.assigned
-                .iter()
-                .find_map(|(draw, value)| (draw == key).then_some(value))
-        });
+        let earlier = key.as_ref().and_then(|key| self.assigned.get(key));
         let failure = match (key, earlier, recorded) {
             (None, ..) => format!("the place of a {name} call is unknown"),
             (Some(_), Some(value), _) if !crate::draws::admits(op, args, value, ctx) => format!(
@@ -609,7 +604,10 @@ impl Replay {
             }
             (Some(key), None, Some(value)) if crate::draws::admits(op, args, value, ctx) => {
                 self.next += 1;
-                self.assigned.push((key, value.clone()));
+                if key.1.is_some() {
+                    self.keyed.insert(key.0);
+                }
+                self.assigned.insert(key, value.clone());
                 return Ok(value.clone());
             }
             (Some(_), None, Some(_)) => {
