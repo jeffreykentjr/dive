@@ -11,6 +11,7 @@ entries = [
     "numeric-integers",
     "numeric-cardinality",
     "numeric-guards",
+    "numeric-wide",
     "replay-tiny",
     "layer-edits",
 ]

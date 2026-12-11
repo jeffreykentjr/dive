@@ -12,7 +12,7 @@
 id = "long-numeral"
 stage = "assume"
 python = "refusal at assume, verdict unsupported: int() raises ValueError for a decimal literal over 4300 digits (sys.int_max_str_digits; auto.py and occupancy.py raise it to 8000)"
-rust = "the literal's exact value, so a zero-padded small number evaluates; values outside the nominal TLC range are still refused"
+rust = "the literal's exact value, so a zero-padded small number evaluates; values outside the profile's range are still refused"
 
 [[probe]]
 id = "deep-nesting"

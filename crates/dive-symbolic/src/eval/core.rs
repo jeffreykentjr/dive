@@ -23,7 +23,7 @@
 //! | a state variable the layout does not hold | `state read outside the layout: <name>` |
 //! | a local slot the environment does not bind | `unbound local` |
 //! | a constant an orbit proof leaves unassigned, read by the base evaluator | `unbound constant` |
-//! | `int(x)` of a decimal numeral over 4300 digits (`sys.int_max_str_digits`) | none: the exact value is used, and only a value outside the nominal TLC range is refused |
+//! | `int(x)` of a decimal numeral over 4300 digits (`sys.int_max_str_digits`) | none: the exact value is used, and only a value outside the profile's range is refused |
 //! | `RecursionError` past the interpreter's recursion limit | none below [`EVAL_DEPTH_LIMIT`] levels, then `expression nesting exceeds the depth limit` |
 //!
 //! The probe compares such a refusal with the oracle's accidental one by
@@ -58,7 +58,7 @@ pub const BINDING_LIMIT: u128 = 100_000;
 /// # Errors
 ///
 /// A refusal of a numeral that is not decimal and of an integer outside the
-/// nominal TLC range.
+/// profile's range ([`ops::integer`]).
 pub fn num(cx: &mut Cx<'_>, text: &str) -> Result<Value, Error> {
     // Python's `int(x)`: the lowering keeps `\b`, `\o` and `\h` numerals as
     // written, and `int` rejects them.
@@ -72,7 +72,7 @@ pub fn num(cx: &mut Cx<'_>, text: &str) -> Result<Value, Error> {
             "number literal outside decimal digits: {text}"
         )));
     };
-    let key = ops::integer(&value)?;
+    let key = ops::integer(&value, cx.model.doc.profile)?;
     ops::atom(cx, &key)
 }
 

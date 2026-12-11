@@ -396,7 +396,7 @@ fn the_helpers_return_and_refuse_what_the_python_engine_does() -> Outcome<()> {
         for (i, spec) in specs("integers")?.iter().enumerate() {
             let source = spec.as_str().ok_or("an integer")?;
             let number: BigInt = source.parse().map_err(|_| "a decimal integer")?;
-            let found = outcome(ops::integer(&number).and_then(|key| pyrepr::repr(&key)))?;
+            let found = outcome(ops::integer(&number, cx.model.doc.profile).and_then(|key| pyrepr::repr(&key)))?;
             table.check("integer", i, source, &found)?;
         }
         Ok(())

@@ -142,6 +142,7 @@ def tuples(key):
 class Bench:
     def __init__(self):
         self.model = object.__new__(engine.SourceModel)
+        self.model.doc = {"profile": "tlc"}
         self.model.b = cudd.BDD()
         self.model.b.configure(reordering=False)
         for bit in range(3):
