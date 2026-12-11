@@ -2105,12 +2105,13 @@ fn a_long_chain_of_recursive_operators_validates_quickly() {
     let dir = std::env::temp_dir().join(format!("dive-core-random-chain-{}", std::process::id()));
     let length = 1000;
     let names: Vec<String> = (1..=length).map(|k| format!("F{k}(_)")).collect();
-    let chain: String = (2..=length)
+    let chain = (2..=length)
         .map(|k| {
             let below = k - 1;
             format!("F{k}(n) == IF n > 5 THEN F{below}(n) ELSE RandomElement({{1, 2}}) = 3\n")
         })
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let body = format!(
         "RECURSIVE {}\nF1(n) == IF n > 5 THEN F1(n - 1) ELSE RandomElement({{1, 2}}) = 3\n{chain}\
          Init == x = 0\nNext == x = 0 /\\ \\E y \\in {{z \\in {{1}} : F{length}(z)}} : x' = 1",
