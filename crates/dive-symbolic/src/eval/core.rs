@@ -48,7 +48,7 @@ use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::value::{Enumeration, Function, Members, Value};
+use crate::value::{Atom, Enumeration, Function, Members, Value};
 
 /// The most bindings one binder may enumerate.
 pub const BINDING_LIMIT: u128 = 100_000;
@@ -442,7 +442,7 @@ pub fn quant(
         env,
         assigned,
         &mut |cx, _keys, guard, scope| {
-            let value = eval::eval(cx, body, scope, assigned)?;
+            let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
             let value = dialect::boolean(cx, &value)?;
             let term = if forall {
                 let outside = cx.manager.not(&guard)?;
@@ -487,11 +487,13 @@ pub fn fcn_apply(
     };
     let argument = eval::eval(cx, arg, env, assigned)?;
     let key = ops::key(cx, &argument)?;
-    function
-        .0
-        .get(&key)
-        .cloned()
-        .ok_or_else(|| Error::refusal("index outside finite function domain"))
+    if let Some(member) = function.0.get(&key) {
+        return Ok(member.clone());
+    }
+    let truth = cx.manager.constant(true);
+    ops::partial(cx, &truth, "index outside finite function domain")?;
+    // TLC never applies the function here: any value will do.
+    Ok(Atom(OrderedMap::new()).into())
 }
 
 /// `{a, b}` (`SetEnum`). A Boolean member becomes a Boolean-valued scalar
@@ -561,9 +563,10 @@ fn replace(
         return Err(Error::refusal("EXCEPT through a nonfunction"));
     };
     let Some(member) = function.0.get(key) else {
-        return Err(Error::refusal(
-            "EXCEPT index outside finite function domain",
-        ));
+        let truth = cx.manager.constant(true);
+        ops::partial(cx, &truth, "EXCEPT index outside finite function domain")?;
+        // TLC never evaluates the update here: any value will do.
+        return Ok(Value::Function(function));
     };
     let replaced = replace(cx, member.clone(), rest, update, env, assigned)?;
     let mut copy = (*function).clone();
@@ -617,7 +620,14 @@ pub fn junction(
     let conjunction = matches!(kind, JunctionKind::And);
     let mut result = cx.manager.constant(conjunction);
     for &item in items {
-        let value = eval::eval(cx, item, env, assigned)?;
+        // TLC reads a conjunct only where those to its left hold, and a
+        // disjunct only where those to its left fail.
+        let before = if conjunction {
+            result.clone()
+        } else {
+            cx.manager.not(&result)?
+        };
+        let value = ops::narrowed(cx, &before, |cx| eval::eval(cx, item, env, assigned))?;
         let value = dialect::boolean(cx, &value)?;
         result = if conjunction {
             cx.manager.and(&result, &value)?
@@ -658,8 +668,9 @@ pub fn implies(
 ) -> Result<Value, Error> {
     let premise = eval::eval(cx, premise, env, assigned)?;
     let premise = dialect::boolean(cx, &premise)?;
+    let holds = premise.clone();
     let premise = cx.manager.not(&premise)?;
-    let conclusion = eval::eval(cx, conclusion, env, assigned)?;
+    let conclusion = ops::narrowed(cx, &holds, |cx| eval::eval(cx, conclusion, env, assigned))?;
     let conclusion = dialect::boolean(cx, &conclusion)?;
     Ok(Value::Bool(cx.manager.or(&premise, &conclusion)?))
 }
@@ -686,8 +697,9 @@ pub fn if_then_else(
     if cx.manager.is_false(&condition) {
         return eval::eval(cx, other, env, assigned);
     }
-    let then = eval::eval(cx, then, env, assigned)?;
-    let other = eval::eval(cx, other, env, assigned)?;
+    let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
+    let otherwise = cx.manager.not(&condition)?;
+    let other = ops::narrowed(cx, &otherwise, |cx| eval::eval(cx, other, env, assigned))?;
     ops::select(cx, &condition, &then, &other)
 }
 

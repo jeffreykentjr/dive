@@ -248,6 +248,11 @@ pub struct Cx<'a> {
     pub(crate) image_threads: usize,
     pub(crate) adaptive_layers: bool,
     depth: usize,
+    /// What TLC has evaluated to TRUE before reaching the expression being
+    /// evaluated: the conjuncts to its left, the enclosing `IF` condition,
+    /// premise and binding. `None` is TRUE. A partial operator refuses only
+    /// where its bad alternatives meet it ([`crate::ops::partial`]).
+    pub context: Option<Bdd>,
 }
 
 impl<'a> Cx<'a> {
@@ -270,6 +275,7 @@ impl<'a> Cx<'a> {
             image_threads: 1,
             adaptive_layers: false,
             depth: 0,
+            context: None,
         }
     }
 

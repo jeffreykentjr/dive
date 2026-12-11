@@ -117,7 +117,8 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
         (StdOp::SequencesHead | StdOp::SequencesTail, [s]) => {
             for (items, guard) in sequences(cx, s, name)? {
                 let Some((first, rest)) = items.split_first() else {
-                    return Err(Error::refusal(format!("{name} of the empty sequence")));
+                    ops::partial(cx, guard, &format!("{name} of the empty sequence"))?;
+                    continue;
                 };
                 let key = if op == StdOp::SequencesHead {
                     first.clone()
@@ -179,7 +180,8 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
                                         .filter(|&index| index <= items.len()),
                                 );
                             let Some((start, end)) = within else {
-                                return Err(Error::refusal("SubSeq index outside the sequence"));
+                                ops::partial(cx, &both, "SubSeq index outside the sequence")?;
+                                continue;
                             };
                             items[start - 1..end].to_vec()
                         };

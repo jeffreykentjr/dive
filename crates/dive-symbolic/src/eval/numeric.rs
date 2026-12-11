@@ -354,15 +354,14 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
             let Some(pair) = Pair::of(left, right) else {
                 return Err(Error::Refusal(operands));
             };
-            if matches!(op, StdOp::NaturalsMod | StdOp::IntegersMod) {
-                require(
-                    pair.divisor_positive(),
-                    "modulus must be a positive integer",
-                )?;
+            if matches!(op, StdOp::NaturalsMod | StdOp::IntegersMod) && !pair.divisor_positive() {
+                ops::partial(cx, &guard, "modulus must be a positive integer")?;
+                continue;
             }
-            if matches!(op, StdOp::NaturalsDiv | StdOp::IntegersDiv) {
-                // Core stops with an error here; the engine never answers.
-                require(!pair.divisor_zero(), "division by zero")?;
+            if matches!(op, StdOp::NaturalsDiv | StdOp::IntegersDiv) && pair.divisor_zero() {
+                // Core stops with an error where TLC evaluates it.
+                ops::partial(cx, &guard, "division by zero")?;
+                continue;
             }
             match kind {
                 Binary::Interval => {

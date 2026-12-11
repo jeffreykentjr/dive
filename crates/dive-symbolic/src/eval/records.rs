@@ -114,13 +114,13 @@ pub fn record_select(
             continue;
         }
         let Key::Record(fields) = key else {
-            return Err(Error::refusal(
-                "field selection outside a finite record domain",
-            ));
+            ops::partial(cx, guard, "field selection outside a finite record domain")?;
+            continue;
         };
         // Python's `dict(record[1])[field]`: the last entry of the name wins.
         let Some((_, chosen)) = fields.iter().rev().find(|(name, _)| name == field) else {
-            return Err(Error::refusal(format!("record lacks field {field}")));
+            ops::partial(cx, guard, &format!("record lacks field {field}"))?;
+            continue;
         };
         // `result.get(key, false) | guard`; `false | guard` is `guard`.
         let joined = match result.get(chosen) {
@@ -232,7 +232,8 @@ pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, E
             continue;
         }
         let Key::Tuple(components) = key else {
-            return Err(Error::refusal("function application"));
+            ops::partial(cx, guard, "function application")?;
+            continue;
         };
         let chosen = match index {
             Key::Int(position) => usize::try_from(*position)
@@ -242,7 +243,8 @@ pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, E
             _ => None,
         };
         let Some(chosen) = chosen else {
-            return Err(Error::refusal("index outside finite function domain"));
+            ops::partial(cx, guard, "index outside finite function domain")?;
+            continue;
         };
         let joined = match result.get(chosen) {
             Some(before) => cx.manager.or(before, guard)?,

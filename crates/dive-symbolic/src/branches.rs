@@ -161,12 +161,11 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
     }
     let ir = cx.ir;
     let node = eval::node(ir, call.expr)?;
-    let env = call.env;
     let assigned = call.assigned;
     let guard = &call.guard;
     match &node.expr {
         Expr::Let { defs, body } => {
-            let scope = comprehension::let_scope(cx, defs, env, assigned)?;
+            let scope = let_scope(cx, call, defs)?;
             return recurse(cx, call, *body, &scope, false, emit);
         }
         Expr::Apply {
@@ -190,7 +189,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             return yield_guard(cx, call, emit);
         }
         Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
-            let (body, frame) = core::call(cx, *def, &[], env, assigned)?;
+            let (body, frame) = called(cx, call, *def, &[])?;
             return recurse(cx, call, body, &frame, false, emit);
         }
         Expr::Apply { callee, args } => {
@@ -199,8 +198,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                     "unsupported operator argument or dynamic callee",
                 ));
             };
-            let args: &[Arg] = args;
-            let (body, frame) = core::call(cx, *def, args, env, assigned)?;
+            let (body, frame) = called(cx, call, *def, args)?;
             return recurse(cx, call, body, &frame, false, emit);
         }
         Expr::Junction { kind, items, .. } => {
@@ -210,27 +208,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             kind: QuantKind::Exists,
             bounds,
             body,
-        } => {
-            let binder = Binder {
-                bounds,
-                multiple: true,
-                known_domains: None,
-            };
-            let body = *body;
-            let init = call.init;
-            return dialect::bindings(cx, &binder, env, assigned, &mut |cx, _, when, scope| {
-                let active = cx.manager.and(guard, &when)?;
-                let arm = Call {
-                    expr: body,
-                    env: scope,
-                    init,
-                    guard: active,
-                    assigned,
-                    action_conjunct: false,
-                };
-                cx.nested(|cx| action_alternatives(cx, &arm, emit))
-            });
-        }
+        } => return exists(cx, call, bounds, *body, emit),
         Expr::If { cond, then, other } => {
             return selected(cx, call, [(*cond, *then)], Some(*other), emit);
         }
@@ -247,7 +225,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                 && let Some((var, false)) = variable(cx, *left)?
                 && !assigned.contains_key(&var)
             {
-                let domain = dialect::member_domain(cx, *right, env, assigned)?;
+                let domain = member_domain(cx, call, *right)?;
                 return dialect::initial_choices(cx, &domain, &mut |cx, included, value| {
                     let active = cx.manager.and(guard, &included)?;
                     emit(cx, active, &extended(assigned, var, value))
@@ -274,7 +252,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                     !assigned.contains_key(&var),
                     &format!("duplicate assignment {}", name(cx, var)?),
                 )?;
-                let value = eval::eval(cx, *right, env, assigned)?;
+                let value = evaluated(cx, call, *right)?;
                 return emit(cx, guard.clone(), &extended(assigned, var, value));
             }
         }
@@ -303,6 +281,101 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
     yield_guard(cx, call, emit)
 }
 
+/// Runs `body`, an evaluation within the walk, under the branch guard:
+/// what TLC has evaluated to TRUE before reaching it ([`Cx::context`]).
+/// Never wrap an `emit`, whose continuation sets its own.
+///
+/// # Errors
+///
+/// `body`'s errors; a stop.
+pub fn within<'a, T>(
+    cx: &mut Cx<'a>,
+    call: &Call<'_>,
+    body: impl FnOnce(&mut Cx<'a>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    ops::narrowed(cx, &call.guard, body)
+}
+
+// The evaluations of the walk, each under the branch guard. They are
+// functions of their own so that the frames of the walk, which stay on the
+// stack across `emit`, do not grow (a conjunction recurses once per item).
+
+/// `expr` under the branch guard.
+#[inline(never)]
+fn evaluated(cx: &mut Cx<'_>, call: &Call<'_>, expr: ExprId) -> Result<Value, Error> {
+    within(cx, call, |cx| eval::eval(cx, expr, call.env, call.assigned))
+}
+
+/// The body and frame of a call of `def` under the branch guard.
+#[inline(never)]
+fn called(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    def: dive_ir::DefId,
+    args: &[Arg],
+) -> Result<(ExprId, Env), Error> {
+    within(cx, call, |cx| {
+        core::call(cx, def, args, call.env, call.assigned)
+    })
+}
+
+/// The scope of a `LET` under the branch guard.
+#[inline(never)]
+fn let_scope(cx: &mut Cx<'_>, call: &Call<'_>, defs: &[dive_ir::DefId]) -> Result<Env, Error> {
+    within(cx, call, |cx| {
+        comprehension::let_scope(cx, defs, call.env, call.assigned)
+    })
+}
+
+/// The set `x \in expr` ranges over, under the branch guard.
+#[inline(never)]
+fn member_domain(cx: &mut Cx<'_>, call: &Call<'_>, expr: ExprId) -> Result<Value, Error> {
+    within(cx, call, |cx| {
+        dialect::member_domain(cx, expr, call.env, call.assigned)
+    })
+}
+
+/// The witnesses of `\E bounds : body`. The domains are read under the
+/// branch guard; each arm's walk sets its own.
+#[inline(never)]
+fn exists(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    bounds: &[dive_ir::Bound],
+    body: ExprId,
+    emit: &mut EmitBranch<'_>,
+) -> Result<(), Error> {
+    let binder = Binder {
+        bounds,
+        multiple: true,
+        known_domains: None,
+    };
+    let outer = cx.context.clone();
+    within(cx, call, |cx| {
+        dialect::bindings(
+            cx,
+            &binder,
+            call.env,
+            call.assigned,
+            &mut |cx, _, when, scope| {
+                let active = cx.manager.and(&call.guard, &when)?;
+                let arm = Call {
+                    expr: body,
+                    env: scope,
+                    init: call.init,
+                    guard: active,
+                    assigned: call.assigned,
+                    action_conjunct: false,
+                };
+                let inside = std::mem::replace(&mut cx.context, outer.clone());
+                let result = cx.nested(|cx| action_alternatives(cx, &arm, emit));
+                cx.context = inside;
+                result
+            },
+        )
+    })
+}
+
 /// The witnesses of `IF` or `CASE`: each arm's formula, walked where its
 /// condition holds and no earlier one does, then `other` where none holds.
 ///
@@ -327,7 +400,10 @@ fn selected(
         if cx.manager.is_false(&rest) {
             return Ok(());
         }
-        let value = eval::eval(cx, condition, call.env, call.assigned)?;
+        // TLC reads a condition only where no earlier one holds.
+        let value = ops::narrowed(cx, &rest, |cx| {
+            eval::eval(cx, condition, call.env, call.assigned)
+        })?;
         let holds = dialect::boolean(cx, &value)?;
         let taken = cx.manager.and(&rest, &holds)?;
         walk_arm(cx, call, formula, taken, emit)?;
@@ -421,7 +497,7 @@ const FALSE_ARM_DEPTH: usize = 64;
 
 /// One witness that assigns nothing, guarded by the formula's value.
 fn yield_guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<(), Error> {
-    let value = eval::eval(cx, call.expr, call.env, call.assigned)?;
+    let value = evaluated(cx, call, call.expr)?;
     let holds = dialect::boolean(cx, &value)?;
     let active = cx.manager.and(&call.guard, &holds)?;
     emit(cx, active, call.assigned)
@@ -525,7 +601,7 @@ fn boolean_alternatives(
             admitted,
             &format!("unsupported action guard: {}", node.expr.tag()),
         )?;
-        let value = eval::eval(cx, item, call.env, call.assigned)?;
+        let value = evaluated(cx, call, item)?;
         let alternative = dialect::boolean(cx, &value)?;
         let shared = cx.manager.and(&alternative, &combined)?;
         let shared = cx.manager.and(&shared, &call.guard)?;
@@ -702,7 +778,7 @@ fn primed_choice(
     if call.assigned.contains_key(&var) {
         return Ok(false);
     }
-    let domain = dialect::member_domain(cx, *right, call.env, call.assigned)?;
+    let domain = member_domain(cx, call, *right)?;
     next_choices(cx, &domain, &mut |cx, included, value| {
         let active = cx.manager.and(&call.guard, &included)?;
         // A member of a state-dependent set under a false guard is no

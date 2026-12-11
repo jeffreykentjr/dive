@@ -165,6 +165,48 @@ pub fn atom(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
     Ok(Atom::from_iter([(key.clone(), truth)]).into())
 }
 
+/// Refuses `reason` for a partial operator whose bad alternative holds
+/// under `guard`, when TLC can reach it: where `guard` meets the
+/// evaluation context ([`Cx::context`]). Outside the context TLC never
+/// evaluates the operator there, and the caller drops the alternative.
+///
+/// # Errors
+///
+/// The refusal `reason`; a stop.
+pub fn partial(cx: &mut Cx<'_>, guard: &Bdd, reason: &str) -> Result<(), Error> {
+    let live = match cx.context.clone() {
+        Some(context) => cx.manager.and(guard, &context)?,
+        None => guard.clone(),
+    };
+    require(cx.manager.is_false(&live), reason)
+}
+
+/// Runs `body` with the evaluation context narrowed by `condition`, then
+/// restores it.
+///
+/// # Errors
+///
+/// `body`'s errors; a stop.
+pub fn narrowed<'a, T>(
+    cx: &mut Cx<'a>,
+    condition: &Bdd,
+    body: impl FnOnce(&mut Cx<'a>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let saved = cx.context.clone();
+    let narrowed = match &saved {
+        Some(context) => cx.manager.and(context, condition)?,
+        None => condition.clone(),
+    };
+    cx.context = if cx.manager.is_true(&narrowed) {
+        None
+    } else {
+        Some(narrowed)
+    };
+    let result = body(cx);
+    cx.context = saved;
+    result
+}
+
 /// The key of a set whose members do not depend on the state: its members
 /// in `repr` order. The inverse of [`atom`] on a [`Key::Subset`].
 ///

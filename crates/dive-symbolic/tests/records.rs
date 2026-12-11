@@ -312,28 +312,24 @@ fn selection_skips_padding_and_refuses_other_alternatives() -> Outcome<()> {
         )
         .map_err(text)?;
         assert_eq!(padded, Atom::from_iter([(int(1), bit.clone())]).into());
-        // An alternative that is not a record is refused even under a false
-        // condition, as Python does.
-        assert_eq!(
-            refusal(run(
-                cx,
+        // An alternative that is not a record, or lacks the field, is refused
+        // where it is live, and dropped under a false condition: TLC never
+        // selects from it there.
+        let other = cx.manager.not(&bit).map_err(text)?;
+        for (bad, reason) in [
+            (int(3), "field selection outside a finite record domain"),
+            (record(&[("b", int(1))]), "record lacks field a"),
+        ] {
+            let items = |guard: &Bdd| {
                 vec![
                     (record(&[("a", int(1))]), bit.clone()),
-                    (int(3), falsity.clone()),
-                ],
-            ))?,
-            "field selection outside a finite record domain"
-        );
-        assert_eq!(
-            refusal(run(
-                cx,
-                vec![
-                    (record(&[("a", int(1))]), bit.clone()),
-                    (record(&[("b", int(1))]), falsity),
-                ],
-            ))?,
-            "record lacks field a"
-        );
+                    (bad.clone(), guard.clone()),
+                ]
+            };
+            assert_eq!(refusal(run(cx, items(&other)))?, reason);
+            let dropped = run(cx, items(&falsity)).map_err(text)?;
+            assert_eq!(dropped, Atom::from_iter([(int(1), bit.clone())]).into());
+        }
         Ok(())
     })
 }
