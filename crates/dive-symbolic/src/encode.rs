@@ -22,12 +22,12 @@ use crate::bdd::{Bdd, Bit};
 use crate::branches::Call;
 use crate::dialect;
 use crate::error::{Coord, Error, require};
+use crate::eval;
+use crate::eval::core::call;
 use crate::model::{Assigned, Bits, Cx, Env, Path};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::eval;
-use crate::eval::core::call;
 use crate::value::{Enumeration, Members, Value};
 
 /// The most `Init` witnesses [`build_initial`] expands.
@@ -385,7 +385,9 @@ impl Choice {
             Self::Equal(Value::Atom(atom)) => {
                 let mut keys = atom.0.iter();
                 match (keys.next(), keys.next()) {
-                    (Some((key, when)), None) if cx.manager.is_true(when) => Some(vec![key.clone()]),
+                    (Some((key, when)), None) if cx.manager.is_true(when) => {
+                        Some(vec![key.clone()])
+                    }
                     _ => None,
                 }
             }
@@ -393,6 +395,10 @@ impl Choice {
         }
     }
 }
+
+/// One conjunct of a [`large_product`]: its variable, its choice and the
+/// scalars it offers.
+pub type Conjunct = (VarId, Choice, Vec<Key>);
 
 /// `Init` as a product: a conjunction, read through definitions without
 /// arguments, of exactly one `v \in S` or `v = e` per state variable, with
@@ -408,7 +414,7 @@ impl Choice {
 pub fn large_product(
     cx: &mut Cx<'_>,
     init: ExprId,
-) -> Result<Option<Vec<(VarId, Choice, Vec<Key>)>>, Error> {
+) -> Result<Option<Vec<Conjunct>>, Error> {
     let mut choices: OrderedMap<VarId, Choice> = OrderedMap::new();
     match product_conjuncts(cx, init, &mut choices) {
         Ok(true) => {}

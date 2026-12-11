@@ -1,7 +1,7 @@
 //! Prints the probe stream of the Rust engine for one request.
 //!
 //! ```text
-//! probe [--image-threads N] [--dump-seq N --dump-dir DIR] REQUEST.json
+//! probe [--image-threads N] [--initial-predicate-above N] [--dump-seq N --dump-dir DIR] REQUEST.json
 //! ```
 //!
 //! A development tool for the differential ladder; it is not shipped. The
@@ -15,8 +15,10 @@
 //! stage in progress, then `end`. With `--dump-seq N --dump-dir DIR` every
 //! diagram of event `N` is also written to `DIR` as a node list, `0.json`,
 //! `1.json` and so on in the order the event names them. `--image-threads N`
-//! (1 to 8, default 1) runs each forward image on up to `N` threads; the
-//! stream must not change with it.
+//! (1 to 8, default 1) runs each forward image on up to `N` threads, and
+//! `--initial-predicate-above N` builds a product `Init` of more than `N`
+//! states as a predicate (`Limits::initial_predicate_above`); the stream
+//! must change with neither.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -110,6 +112,7 @@ fn session<W: Write>(
     options: &Value,
     shown: &Json,
     image_threads: usize,
+    limits: &Limits,
 ) -> Result<u8, String> {
     let property = name(options, "property");
     let mut settings = Options::default();
@@ -130,7 +133,7 @@ fn session<W: Write>(
     settings.keep_refined_layers = revisions.len() > 1;
     settings.image_threads = image_threads;
 
-    let mut session = Session::new(Limits::default());
+    let mut session = Session::new(limits.clone());
     for (index, revision) in revisions.iter().enumerate() {
         stream.revision(index, &revision.bytes, shown);
         let input = revision.input()?;
@@ -177,6 +180,7 @@ fn path<W: Write>(
     revision: &Revision,
     options: &Value,
     shown: &Json,
+    limits: &Limits,
 ) -> Result<u8, String> {
     stream.revision(0, &revision.bytes, shown);
     let input = revision.input()?;
@@ -191,9 +195,8 @@ fn path<W: Write>(
         bounds: &bounds,
         k_induction,
     };
-    let limits = Limits::default();
-    let solved = Manager::new(&limits)
-        .and_then(|mut manager| path::solve(&mut manager, &input, &query, &limits, stream));
+    let solved = Manager::new(limits)
+        .and_then(|mut manager| path::solve(&mut manager, &input, &query, limits, stream));
     Ok(match solved {
         Ok((mut row, trace)) => {
             if let Some(trace) = &trace {
@@ -220,6 +223,7 @@ fn induction<W: Write>(
     revision: &Revision,
     options: &Value,
     shown: &Json,
+    limits: &Limits,
 ) -> Result<u8, String> {
     stream.revision(0, &revision.bytes, shown);
     let input = revision.input()?;
@@ -228,9 +232,8 @@ fn induction<W: Write>(
         candidate: text(options, "candidate")?,
         property: text(options, "property")?,
     };
-    let limits = Limits::default();
-    let verified = Manager::new(&limits)
-        .and_then(|mut manager| named::verify(&mut manager, &input, &question, &limits, stream));
+    let verified = Manager::new(limits)
+        .and_then(|mut manager| named::verify(&mut manager, &input, &question, limits, stream));
     Ok(match verified {
         Ok(certificate) => {
             let mut row = Row::new();
@@ -254,6 +257,7 @@ fn run(arguments: &[String]) -> Result<(), String> {
     let mut dump_seq = None;
     let mut dump_dir = None;
     let mut image_threads = 1;
+    let mut limits = Limits::default();
     let mut arguments = arguments.iter();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
@@ -269,6 +273,13 @@ fn run(arguments: &[String]) -> Result<(), String> {
                     .filter(|count| (1..=8).contains(count))
                     .ok_or("--image-threads takes a count from 1 to 8")?;
             }
+            "--initial-predicate-above" => {
+                let states = arguments
+                    .next()
+                    .and_then(|states| states.parse::<usize>().ok())
+                    .ok_or("--initial-predicate-above takes a state count")?;
+                limits = limits.with_initial_predicate_above(states);
+            }
             "--dump-dir" => {
                 let folder = arguments.next().ok_or("--dump-dir takes a directory")?;
                 dump_dir = Some(PathBuf::from(folder));
@@ -278,7 +289,10 @@ fn run(arguments: &[String]) -> Result<(), String> {
         }
     }
     let request = request
-        .ok_or("usage: probe [--image-threads N] [--dump-seq N --dump-dir DIR] REQUEST.json")?;
+        .ok_or(
+        "usage: probe [--image-threads N] [--initial-predicate-above N] \
+         [--dump-seq N --dump-dir DIR] REQUEST.json",
+    )?;
     let folder = request.parent().unwrap_or_else(|| Path::new("."));
     let raw = std::fs::read(&request).map_err(|error| format!("{}: {error}", request.display()))?;
     let request: Value = serde_json::from_slice(&raw)
@@ -309,9 +323,9 @@ fn run(arguments: &[String]) -> Result<(), String> {
         stream.dump_at(*seq);
     }
     let exit = match kind {
-        "path" => path(&mut stream, first, options, &shown)?,
-        "induction" => induction(&mut stream, first, options, &shown)?,
-        _ => session(&mut stream, &revisions, options, &shown, image_threads)?,
+        "path" => path(&mut stream, first, options, &shown, &limits)?,
+        "induction" => induction(&mut stream, first, options, &shown, &limits)?,
+        _ => session(&mut stream, &revisions, options, &shown, image_threads, &limits)?,
     };
     if let Some((_, folder)) = &dump {
         let failed = |error: std::io::Error| format!("{}: {error}", folder.display());

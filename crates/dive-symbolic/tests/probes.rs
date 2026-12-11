@@ -24,7 +24,10 @@
 //! ```
 //!
 //! `DIVE_PROBE_WIDTHS` (default `1,4`) lists the image-thread counts to run;
-//! the pull-request gate runs `1` and the nightly suite `4`.
+//! the pull-request gate runs `1` and the nightly suite `4`. At the first
+//! count each entry also runs with `--initial-predicate-above 0`, which
+//! builds every product `Init` as a predicate instead of enumerating it; the
+//! stream must not change.
 //!
 //! Without `DIVE_PROBE_DOCUMENTS` it says so and checks nothing. The probe is
 //! `DIVE_PROBE`, or the `probe` example of this test's own profile
@@ -722,12 +725,14 @@ fn check_frozen(
     path: &Path,
     folder: &Path,
     width: usize,
+    options: &[&str],
     record: &Value,
     drops: &[Drop],
 ) -> Option<String> {
     let output = Command::new(probe)
         .arg("--image-threads")
         .arg(width.to_string())
+        .args(options)
         .arg(path)
         .current_dir(folder)
         .output()
@@ -809,11 +814,18 @@ fn frozen_digests_hold() {
             );
             let path = folder.join(format!("digest-request-{slice}.json"));
             std::fs::write(&path, request(record, &folder)).expect("the request is written");
-            for &width in &widths {
+            let predicate: &[&str] = &["--initial-predicate-above", "0"];
+            let runs = widths
+                .iter()
+                .map(|&width| (width, &[][..]))
+                .chain(widths.first().map(|&width| (width, predicate)));
+            for (width, options) in runs {
                 checked += 1;
-                if let Some(failure) = check_frozen(&probe, &path, &folder, width, record, &drops) {
+                let failure = check_frozen(&probe, &path, &folder, width, options, record, &drops);
+                if let Some(failure) = failure {
+                    let initial = if options.is_empty() { "" } else { ", Init as a predicate" };
                     failures.push(format!(
-                        "{slice}.json: {name} at {width} image threads: {failure}"
+                        "{slice}.json: {name} at {width} image threads{initial}: {failure}"
                     ));
                 }
             }

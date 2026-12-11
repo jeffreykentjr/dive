@@ -163,8 +163,15 @@ fn large_product_violations_replay_at_cores_depth() -> Checked {
             let (status, row) = symbolic(&dir.0, Strategy::Symbolic, compat_tlc)?;
             assert_eq!(status, Status::Violation, "{invariant}: {row:?}");
             assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
-            assert_eq!(field(&row, "depth")?, &number(&core, "depth")?, "{invariant}");
-            assert_eq!(field(&row, "ending")?.get("name"), Some(&Json::from(invariant)));
+            assert_eq!(
+                field(&row, "depth")?,
+                &number(&core, "depth")?,
+                "{invariant}"
+            );
+            assert_eq!(
+                field(&row, "ending")?.get("name"),
+                Some(&Json::from(invariant))
+            );
         }
     }
     Ok(())
@@ -190,7 +197,7 @@ fn symbolic_paths_start_from_a_large_product_init() -> Checked {
         let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
         assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
         let row = rows.pop().ok_or("no row")?;
-        assert_eq!(row.get("path_depth"), Some(&Json::from(2)), "{row:?}");
+        assert_eq!(row.get("path_depth"), Some(&Json::from(2_i64)), "{row:?}");
         let text = std::fs::read_to_string(dir.0.join("word.json"))?;
         let word = json(&serde_json::from_str(&text)?);
         let revision = Revision::new(dir.0.join("Grid.tla"), dir.0.join("Grid.cfg"));
