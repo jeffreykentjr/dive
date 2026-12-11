@@ -629,7 +629,10 @@ fn negative_cfg_integers_follow_the_profile() -> Checked {
             (Some("invariant-violation".to_owned()), None),
             (
                 Some("unsupported".to_owned()),
-                Some("Dive frontend: invalid configuration".to_owned())
+                Some(
+                    "Dive frontend: invalid configuration: expected `=` or `<-`, found `INIT`"
+                        .to_owned()
+                )
             ),
         ]
     );

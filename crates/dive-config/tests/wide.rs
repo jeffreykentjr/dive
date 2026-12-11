@@ -46,10 +46,7 @@ fn the_default_profile_reads_integers_of_any_size() {
         first("CONSTANT N = 2147483647\n", dive),
         Ok(ConfigValue::Int(i32::MAX))
     );
-    assert_eq!(
-        first("CONSTANT N = 007\n", dive),
-        Ok(ConfigValue::Int(7))
-    );
+    assert_eq!(first("CONSTANT N = 007\n", dive), Ok(ConfigValue::Int(7)));
     let set = first("CONSTANT S = {1, 4294967296}\n", dive);
     let Ok(ConfigValue::Set(items)) = set else {
         unreachable!("{set:?}")
@@ -62,7 +59,10 @@ fn the_default_profile_reads_integers_of_any_size() {
 fn only_decimal_numerals_are_wide() {
     let dive = Options::dive();
     // TLC's reader rejects other notations at any size; so does the default.
-    for source in ["CONSTANT N = \\h10\n", "CONSTANT N = \\b111111111111111111111111111111111\n"] {
+    for source in [
+        "CONSTANT N = \\h10\n",
+        "CONSTANT N = \\b111111111111111111111111111111111\n",
+    ] {
         assert_eq!(
             first(source, dive),
             Err((Code::BadInteger, Some((1000, 255)))),
