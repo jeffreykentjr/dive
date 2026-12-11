@@ -17,8 +17,8 @@ use dive_symbolic::dialect::Base;
 use dive_symbolic::eval::{self, numeric};
 use dive_symbolic::input::{InputFormat, Profile, SymbolicInput};
 use dive_symbolic::model::{Assigned, Cx, Env, Model};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::ops;
+use dive_symbolic::probe::Silent;
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::value::{Atom, Enumeration, Members, Value};
 use dive_symbolic::{Error, Limits};
@@ -703,7 +703,6 @@ fn malformed_applications_are_refused_by_name() -> Outcome<()> {
     })
 }
 
-
 /// The default profile holds every integer of magnitude below 2^4096:
 /// what overflows TLC's 32 bits or 64 bits is exact, `%` is floor modulo of
 /// a negative dividend, a result equal to a small integer is that integer,
@@ -838,16 +837,13 @@ fn wide_results_take_the_canonical_key() -> Outcome<()> {
         "Integers",
         "W == 18446744073709551616 + 1\nS == W - 18446744073709551615",
         |cx| {
-            let wide = value(cx, "W")?;
-            let small = value(cx, "S")?;
+            let wide = value(cx, "W").map_err(text)?;
+            let small = value(cx, "S").map_err(text)?;
             let keys = |value: &Value| match value {
                 Value::Atom(atom) => atom.0.keys().cloned().collect::<Vec<Key>>(),
                 _ => Vec::new(),
             };
-            assert_eq!(
-                keys(&wide),
-                [Key::BigInt(BigInt::from(u64::MAX) + 2_u8)]
-            );
+            assert_eq!(keys(&wide), [Key::BigInt(BigInt::from(u64::MAX) + 2_u8)]);
             assert_eq!(keys(&small), [Key::Int(2)]);
             Ok(())
         },

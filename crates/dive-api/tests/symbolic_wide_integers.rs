@@ -249,7 +249,11 @@ fn values_past_64_bits_agree_with_core_and_replay() -> Checked {
     assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
     assert_eq!(
         field(&row, "depth")?,
-        &Json::from(core_violated["statistics"]["depth"].as_u64().ok_or("depth")?)
+        &Json::from(
+            core_violated["statistics"]["depth"]
+                .as_u64()
+                .ok_or("depth")?
+        )
     );
     let trace = field(&row, "trace")?.clone();
     let revision = Revision::new(module.clone(), violated.clone());

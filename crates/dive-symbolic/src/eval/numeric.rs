@@ -283,7 +283,10 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
                 return Err(Error::Refusal(operands));
             };
             if matches!(op, StdOp::NaturalsMod | StdOp::IntegersMod) {
-                require(pair.divisor_positive(), "modulus must be a positive integer")?;
+                require(
+                    pair.divisor_positive(),
+                    "modulus must be a positive integer",
+                )?;
             }
             match kind {
                 Binary::Interval => {

@@ -264,7 +264,9 @@ impl Property {
             return Err(Error::refusal(message));
         };
         require(
-            atom.0.keys().all(|key| matches!(key, Key::Int(_) | Key::BigInt(_))),
+            atom.0
+                .keys()
+                .all(|key| matches!(key, Key::Int(_) | Key::BigInt(_))),
             message,
         )?;
         let signed = set == StdOp::IntegersInt;
