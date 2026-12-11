@@ -287,7 +287,10 @@ fn interval(cx: &mut Cx<'_>, x: i128, y: i128) -> Result<Value, Error> {
     let mut items = Vec::new();
     let mut n = x;
     while n <= y {
-        items.push((ops::integer(&BigInt::from(n), cx.model.doc.profile)?, truth.clone()));
+        items.push((
+            ops::integer(&BigInt::from(n), cx.model.doc.profile)?,
+            truth.clone(),
+        ));
         n += 1;
     }
     Ok(Members::new(items, Enumeration::Reducible).into())
@@ -318,7 +321,10 @@ fn cardinality(cx: &mut Cx<'_>, members: &Value) -> Result<Value, Error> {
     let mut atom = Atom::default();
     for (n, possible) in counts.into_iter().enumerate() {
         if !cx.manager.is_false(&possible) {
-            atom.0.insert(ops::integer(&BigInt::from(n), cx.model.doc.profile)?, possible);
+            atom.0.insert(
+                ops::integer(&BigInt::from(n), cx.model.doc.profile)?,
+                possible,
+            );
         }
     }
     Ok(atom.into())

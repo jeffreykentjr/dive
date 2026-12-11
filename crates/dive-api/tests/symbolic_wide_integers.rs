@@ -26,10 +26,8 @@ impl Drop for Directory {
 }
 
 fn folder(name: &str) -> std::io::Result<Directory> {
-    let path = std::env::temp_dir().join(format!(
-        "dive-symbolic-wide-{name}-{}",
-        std::process::id()
-    ));
+    let path =
+        std::env::temp_dir().join(format!("dive-symbolic-wide-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path)?;
     Ok(Directory(path))
@@ -123,18 +121,27 @@ fn values_past_core_inline_range_agree_with_core_and_replay() -> Checked {
     assert_eq!(status, Status::Success, "{row:?}");
     for count in ["distinct", "generated"] {
         let expected = core_held["statistics"][count].as_u64().ok_or(count)?;
-        assert_eq!(field(&row, count)?, &Json::from(expected), "{count}: {core_held}");
+        assert_eq!(
+            field(&row, count)?,
+            &Json::from(expected),
+            "{count}: {core_held}"
+        );
     }
     assert_eq!(core_held["statistics"]["distinct"], 6, "{core_held}");
 
     // (0 - Big) % 1000 is 193 in Core, here and in the replay.
     let violated = folder.0.join("Reached.cfg");
     let core_violated = core(&module, &violated)?;
-    assert_eq!(core_violated["verdict"], "invariant-violation", "{core_violated}");
+    assert_eq!(
+        core_violated["verdict"], "invariant-violation",
+        "{core_violated}"
+    );
     let (status, row) = symbolic(&module, &violated)?;
     assert_eq!(status, Status::Violation, "{row:?}");
     assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
-    let depth = core_violated["statistics"]["depth"].as_u64().ok_or("depth")?;
+    let depth = core_violated["statistics"]["depth"]
+        .as_u64()
+        .ok_or("depth")?;
     assert_eq!(depth, 6, "{core_violated}");
     assert_eq!(field(&row, "depth")?, &Json::from(depth));
     let trace = field(&row, "trace")?.clone();
@@ -144,10 +151,10 @@ fn values_past_core_inline_range_agree_with_core_and_replay() -> Checked {
         Ok(())
     );
     // The trace holds the walk's values exactly, tagged past 2^53.
-    let Some(Json::Array(states)) = trace.get("states") else {
+    let Some(Json::Array(walk)) = trace.get("states") else {
         return Err(format!("no states in {trace:?}").into());
     };
-    let values: Vec<Option<&Json>> = states
+    let values: Vec<Option<&Json>> = walk
         .iter()
         .map(|state| state.get("values").and_then(|values| values.get("x")))
         .collect();

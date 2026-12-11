@@ -766,11 +766,7 @@ fn the_default_profile_holds_64_bit_integers() -> Outcome<()> {
                 assert!(truth(cx, &format!("T{index}"))?, "{expr}");
             }
             for (index, (expr, reason)) in refused.iter().enumerate() {
-                assert_eq!(
-                    refusal(value(cx, &format!("R{index}")))?,
-                    *reason,
-                    "{expr}"
-                );
+                assert_eq!(refusal(value(cx, &format!("R{index}")))?, *reason, "{expr}");
             }
             Ok(())
         },
