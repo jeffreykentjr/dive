@@ -410,6 +410,37 @@ fn negative_cfg_integers_follow_the_profile() {
 }
 
 #[test]
+fn wide_cfg_integers_follow_the_profile() {
+    let tla = temp_file(
+        "Wide.tla",
+        "---- MODULE Wide ----\nEXTENDS Integers\nCONSTANT N\nVARIABLE x\n\
+         Init == x = N\nNext == x' = x\nInv == x - 1 = 9007199254740992\n====\n",
+    );
+    let cfg = temp_file(
+        "Wide.cfg",
+        "CONSTANT N = 9007199254740993\nINIT Init\nNEXT Next\nINVARIANT Inv\n",
+    );
+    let (tla, cfg) = (tla.to_string_lossy(), cfg.to_string_lossy());
+    // The default profile reads the exact integer (D-052), so `Inv` holds.
+    let dive_run = dive(&["check", &tla, "--config", &cfg, "--output", "json"]);
+    assert_eq!(dive_run.status.code(), Some(0), "{dive_run:?}");
+    // TLC's reader fails with a NumberFormatException: GENERAL, exit 255.
+    let tlc = dive(&[
+        "check",
+        &tla,
+        "--config",
+        &cfg,
+        "--compat=tlc",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(tlc.status.code(), Some(255), "{tlc:?}");
+    let v: serde_json::Value = serde_json::from_slice(&tlc.stdout).unwrap_or_default();
+    assert_eq!(v["tlc"]["name"], "GENERAL", "{v}");
+    assert_eq!(v["tlc"]["verified"], true, "{v}");
+}
+
+#[test]
 fn parse_refuses_embedded_configs() {
     let tla = temp_file("Mono.tla", "---- MODULE Mono ----\n====\n");
     let out = dive(&["parse", "--config", &tla.to_string_lossy()]);

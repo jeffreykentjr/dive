@@ -43,10 +43,10 @@ fn the_default_profile_reads_negative_integers() {
             ConfigValue::Int(-7)
         ]))
     );
-    // Below the 32-bit range, as above it.
+    // Below the 32-bit range, the exact integer (tests/wide.rs).
     assert_eq!(
         first("CONSTANT N = -2147483649\n", dive),
-        Err((Code::BadInteger, None))
+        Ok(ConfigValue::BigInt((-2_147_483_649_i64).into()))
     );
     // A lone `-` is still a model value, so `- 1` and `-x` read as before.
     assert_eq!(

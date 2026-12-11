@@ -1367,6 +1367,22 @@ impl CheckReport {
         }
     }
 
+    /// TLC's class for a cfg file the TLC profile's reader rejected.
+    ///
+    /// `dive-config`'s classes are checked against the pinned TLC's
+    /// `ModelConfig` (`crates/dive-config/tests/tlc_oracle.rs`): the same
+    /// `EC` code and exit status, 151 for `CFG_*` and 255 for `GENERAL`.
+    /// The default profile's reader accepts files TLC rejects, so its
+    /// rejections claim no TLC class.
+    fn config_tlc_class(&self) -> Option<dive_config::TlcError> {
+        match &self.phase {
+            Phase::ConfigRejected(c) if self.profile == Profile::Tlc => {
+                c.parse().error().and_then(|d| d.tlc)
+            }
+            _ => None,
+        }
+    }
+
     /// The historical API profile's exit code (see [`exit`]).
     ///
     /// This remains native for the dive profile and TLC for the TLC profile.
@@ -1399,7 +1415,7 @@ impl CheckReport {
             }
             Phase::ConfigRejected(_) => {
                 if tlc {
-                    151
+                    self.config_tlc_class().map_or(151, |class| class.exit_code)
                 } else {
                     exit::REJECTED
                 }
@@ -1848,30 +1864,18 @@ impl CheckReport {
                 doc["tlc"] = json!({"code": 3002, "name": "TLC_PARSING_FAILED", "exit_status": 150, "verified": true});
             }
             Phase::ConfigRejected(c) => {
-                let diagnostics = c.to_json()["diagnostics"].clone();
-                // Under `--compat=tlc`, TLC's class of the first error, as
-                // the pinned TLC's cfg reader reports it for the same file
-                // (`dive-config`'s `tlc_oracle` compares the code, exit status
-                // and line). The default reader can reject what TLC reads
-                // (D-052), and an error only dive has carries no class; then
-                // none is claimed. Only the classes that exit 151, as dive
-                // does, are claimed here.
-                let first = diagnostics.as_array().and_then(|all| {
-                    all.iter()
-                        .find(|d| d["severity"] == "error")
-                        .map(|d| d["tlc"].clone())
-                });
-                if self.profile == Profile::Tlc
-                    && let Some(tlc) = first.filter(|t| t["exit_code"] == 151)
-                {
+                // Under `--compat=tlc`, TLC's class of the first error
+                // (`config_tlc_class`); the default reader can reject what
+                // TLC reads (D-052), so it claims none.
+                doc["diagnostics"] = c.to_json()["diagnostics"].clone();
+                if let Some(class) = self.config_tlc_class() {
                     doc["tlc"] = json!({
-                        "code": tlc["code"],
-                        "name": tlc["name"],
-                        "exit_status": tlc["exit_code"],
+                        "code": class.code,
+                        "name": class.name,
+                        "exit_status": class.exit_code,
                         "verified": true,
                     });
                 }
-                doc["diagnostics"] = diagnostics;
             }
             Phase::Unlowered(why) => doc["message"] = Value::from(why.as_str()),
             Phase::Temporal(r) => {
