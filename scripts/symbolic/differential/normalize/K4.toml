@@ -18,3 +18,9 @@ id = "primed-membership"
 stage = "witness"
 python = "refusal at witness, verdict unsupported: `branches` admits `x \\in S` only in Init, so `x' \\in S` in an action is read as a guard and refused with `primed state read before assignment: <name>`"
 rust = "binds a primed variable not yet assigned to each member of S, as TLC's getNextStates enumerates it, with Init's rules (`Next choice over a non-atomic set`, `Next membership may enumerate duplicate witnesses in a lazy set`); with the variable already assigned it stays a guard. crates/dive-api/tests/symbolic_primed_membership.rs compares the counts with Core"
+
+[[probe]]
+id = "large-product-init"
+stage = "init"
+python = "refusal at init, verdict unsupported: `Init exceeds 100000 expanded witnesses` for every Init with more than 100000 witnesses, since build_initial enumerates them all"
+rust = "an Init that is a conjunction of one `v \\in S` or `v = e` per variable over scalars of the layout, with more than encode::INIT_LIMIT states, is built as the predicate over the layout (encode::initial_predicate), with the product of the set sizes as its generated count; every other shape, and every product within the cap, is enumerated as in Python"
