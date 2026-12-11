@@ -742,7 +742,7 @@ fn the_default_profile_holds_64_bit_integers() -> Outcome<()> {
             "integer interval bound outside the core's 61-bit range",
         ),
         (
-            "(0 - 1152921504606846977)..0 = {}",
+            "(0 - 1152921504606846977)..(0 - 1152921504606846976) = {}",
             "integer interval bound outside the core's 61-bit range",
         ),
     ];
