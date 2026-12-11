@@ -53,32 +53,9 @@ pub(crate) fn scopes(model: &Model) -> Scopes {
             def.recursive && !def.params.is_empty() && def.params.iter().all(|p| p.arity == 0)
         })
         .collect();
-    // Walk each root-module body once: the zero-arity definitions, always
-    // reached, and each candidate's, reached while the candidate is kept.
-    let mut roots = Vec::new();
-    let mut own: HashMap<DefId, Reach> = HashMap::new();
-    for index in 0..ir.defs().len() {
-        let Ok(index) = u32::try_from(index) else {
-            return Scopes::new();
-        };
-        let d = DefId(index);
-        let def = ir.def(d);
-        if !matches!(def.scope, DefScope::TopLevel)
-            || def.module != ir.root()
-            || def.source.is_some()
-            || def.std.is_some()
-        {
-            continue;
-        }
-        if def.params.is_empty() {
-            roots.push(Reach::of(ir, &candidates, def.body, &[]));
-        } else if candidates.contains(&d) {
-            let params: Vec<Slot> = (0..def.params.len())
-                .filter_map(|k| u32::try_from(k).ok().map(Slot))
-                .collect();
-            own.insert(d, Reach::of(ir, &candidates, def.body, &params));
-        }
-    }
+    let Some((roots, own)) = reaches(ir, &candidates) else {
+        return Scopes::new();
+    };
     // A candidate is kept while every reference to it is an application
     // with pure arguments that some kept body reaches in a keyed position.
     let mut users: HashMap<ExprId, Vec<DefId>> = HashMap::new();
@@ -108,11 +85,10 @@ pub(crate) fn scopes(model: &Model) -> Scopes {
             *reached.entry(e).or_default() += 1;
         }
     }
-    work.extend(refs.iter().filter_map(|(&d, es)| {
-        es.iter()
-            .any(|e| !reached.contains_key(e))
-            .then_some(d)
-    }));
+    work.extend(
+        refs.iter()
+            .filter_map(|(&d, es)| es.iter().any(|e| !reached.contains_key(e)).then_some(d)),
+    );
     let mut kept = candidates;
     while let Some(d) = work.pop() {
         if !kept.remove(&d) {
@@ -151,6 +127,39 @@ pub(crate) fn scopes(model: &Model) -> Scopes {
         .into_iter()
         .filter_map(|(site, scope)| scope.filter(|s| !s.is_empty()).map(|s| (site, s)))
         .collect()
+}
+
+/// Each root-module body's walk, once: the zero-arity definitions, always
+/// reached, and each candidate's, reached while the candidate is kept.
+fn reaches(
+    ir: &Ir,
+    candidates: &HashSet<DefId>,
+) -> Option<(Vec<Reach>, HashMap<DefId, Reach>)> {
+    let mut roots = Vec::new();
+    let mut own: HashMap<DefId, Reach> = HashMap::new();
+    for index in 0..ir.defs().len() {
+        let Ok(index) = u32::try_from(index) else {
+            return None;
+        };
+        let d = DefId(index);
+        let def = ir.def(d);
+        if !matches!(def.scope, DefScope::TopLevel)
+            || def.module != ir.root()
+            || def.source.is_some()
+            || def.std.is_some()
+        {
+            continue;
+        }
+        if def.params.is_empty() {
+            roots.push(Reach::of(ir, candidates, def.body, &[]));
+        } else if candidates.contains(&d) {
+            let params: Vec<Slot> = (0..def.params.len())
+                .filter_map(|k| u32::try_from(k).ok().map(Slot))
+                .collect();
+            own.insert(d, Reach::of(ir, candidates, def.body, &params));
+        }
+    }
+    Some((roots, own))
 }
 
 /// What one body's walk reached.
