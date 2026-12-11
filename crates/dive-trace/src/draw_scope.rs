@@ -134,7 +134,9 @@ fn applied_purely(ir: &Ir, d: DefId, clean: &HashSet<ExprId>) -> bool {
 /// State level at most, and no effect a binding's value could depend on.
 fn pure(ir: &Ir, e: ExprId) -> bool {
     let node = ir.node(e);
-    let effects = Effects::IMPURE.union(Effects::LIVE_TLCGET).union(Effects::OPEN);
+    let effects = Effects::IMPURE
+        .union(Effects::LIVE_TLCGET)
+        .union(Effects::OPEN);
     matches!(node.level, Level::Constant | Level::State) && !node.effects.intersects(effects)
 }
 

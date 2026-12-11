@@ -2370,7 +2370,9 @@ impl Host for TraceHost {
     }
 
     fn random_scope(&self, site: dive_ir::ExprId) -> Option<Arc<[dive_ir::Slot]>> {
-        self.choices.as_ref().and_then(|choices| choices.scope(site))
+        self.choices
+            .as_ref()
+            .and_then(|choices| choices.scope(site))
     }
 
     fn random_bound(
