@@ -1,0 +1,138 @@
+//! The `Sequences` operators in the symbolic core evaluator (#1651).
+//!
+//! A sequence is a tuple. `Append`, `Len`, `Head`, `SubSeq`, `\o` and
+//! `SelectSeq` work on each alternative; the symbolic routes' counts agree
+//! with Core's, and a violation is replayed at Core's depth. The Python
+//! engine (`scripts/symbolic/engine.py`) reads sequences the same way.
+
+use std::path::{Path, PathBuf};
+
+use dive_api::symbolic::{
+    self, CheckRequest, Outcome, PathReceipt, ProofKey, Row, Status, Strategy,
+};
+use dive_symbolic::Json;
+
+type Checked = Result<(), Box<dyn std::error::Error>>;
+
+struct Directory(PathBuf);
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn module(init: &str) -> String {
+    format!(
+        "---- MODULE Queue ----
+EXTENDS Naturals, Sequences
+VARIABLES q, h
+IsTwo(v) == v = 2
+Queues == {{<<>>}} \\cup {{<<a>> : a \\in {{1, 2}}}} \\cup ({{1, 2}} \\X {{1, 2}})
+TypeOK == q \\in Queues /\\ h \\in {{<<1>>, <<2>>}}
+Init == {init} /\\ h = <<1>>
+Next == \\/ \\E a \\in {{1, 2}} : q' = (IF Len(q) < 2 THEN Append(q, a) ELSE <<a>>) /\\ h' = h
+        \\/ q' = SubSeq(q, 2, Len(q)) /\\ h' = <<Head(h) % 2 + 1>> \\o <<>>
+Safe == SelectSeq(q, IsTwo) /= <<2, 2>>
+====
+"
+    )
+}
+
+const CONFIG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+
+/// An empty queue in `Init`, and one chosen from a set of sequences.
+const INITS: &[&str] = &["q = <<>>", "q \\in {<<1>>, <<2>>}"];
+
+fn folder(name: &str) -> std::io::Result<Directory> {
+    let path = std::env::temp_dir().join(format!(
+        "dive-symbolic-sequences-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+fn write(dir: &Path, init: &str, config: &str) -> std::io::Result<()> {
+    std::fs::write(dir.join("Queue.tla"), module(init))?;
+    std::fs::write(dir.join("Queue.cfg"), config)
+}
+
+fn symbolic(dir: &Path, strategy: Strategy) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    let mut request = CheckRequest::new(dir.join("Queue.tla"), dir.join("Queue.cfg"), strategy);
+    request.proof_key = ProofKey::None;
+    request.type_invariant = Some("TypeOK".to_owned());
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    let Outcome::Done(status) = outcome else {
+        return Err(format!("no rows: {outcome:?}").into());
+    };
+    Ok((status, rows.pop().ok_or("no row")?))
+}
+
+/// Core's report on the same files, at one worker.
+fn core(dir: &Path) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let request = dive_api::CheckRequest {
+        file: dir.join("Queue.tla"),
+        config: Some(dir.join("Queue.cfg")),
+        workers: Some(1),
+        ..dive_api::CheckRequest::default()
+    };
+    Ok(dive_api::check_file(&request)?.to_json())
+}
+
+fn field<'a>(row: &'a Row, key: &str) -> Result<&'a Json, String> {
+    row.get(key).ok_or_else(|| format!("no {key} in {row:?}"))
+}
+
+fn number(report: &serde_json::Value, key: &str) -> Result<Json, String> {
+    report["statistics"][key]
+        .as_u64()
+        .map(Json::from)
+        .ok_or_else(|| format!("no {key} in {report}"))
+}
+
+#[test]
+fn sequence_counts_agree_with_core() -> Checked {
+    let dir = folder("success")?;
+    for init in INITS {
+        write(&dir.0, init, CONFIG)?;
+        let core = core(&dir.0)?;
+        assert_eq!(core["verdict"], "success", "{init}: {core}");
+        let (status, row) = symbolic(&dir.0, Strategy::Symbolic)?;
+        assert_eq!(status, Status::Success, "{init}: {row:?}");
+        for key in ["distinct", "generated", "depth"] {
+            assert_eq!(field(&row, key)?, &number(&core, key)?, "{init}: {key}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sequence_violations_replay_at_cores_depth() -> Checked {
+    let dir = folder("violation")?;
+    let config = CONFIG.replace("INVARIANT TypeOK", "INVARIANT TypeOK\nINVARIANT Safe");
+    for init in INITS {
+        write(&dir.0, init, &config)?;
+        let core = core(&dir.0)?;
+        assert_eq!(core["verdict"], "invariant-violation", "{init}: {core}");
+        // The search reports the states on the trace, as TLC's depth
+        // does; the path search reports its steps.
+        let length = core["counterexample"]["trace"]["states"]
+            .as_array()
+            .ok_or_else(|| format!("no trace in {core}"))?
+            .len();
+        let path = Strategy::symbolic_path(vec![12], None, PathReceipt::default());
+        for (strategy, key, expected) in [
+            (Strategy::Symbolic, "depth", length),
+            (path, "path_depth", length.saturating_sub(1)),
+        ] {
+            let (status, row) = symbolic(&dir.0, strategy)?;
+            assert_eq!(status, Status::Violation, "{init}: {row:?}");
+            assert_eq!(field(&row, "trace_validated")?, &Json::from(true), "{init}");
+            assert_eq!(field(&row, key)?, &Json::from(expected), "{init}: {key}");
+        }
+    }
+    Ok(())
+}

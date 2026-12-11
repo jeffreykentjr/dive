@@ -904,6 +904,8 @@ class SourceModel(FiniteRelation):
         natural_division = op == "NaturalsDiv" and self.doc["profile"] == "tlc"
         if op.startswith("Integers"):
             op = "Naturals" + op.removeprefix("Integers")
+        if op in self.SEQUENCE_OPERATORS:
+            return self.sequence(op, op, args)
         if op == "NaturalsNeg":
             value, = args
             require(isinstance(value, Atom), "integer operands for " + op)
@@ -972,6 +974,102 @@ class SourceModel(FiniteRelation):
                            enumeration=Enumeration.UNIQUE)
         return truth if op in compares else result
 
+    SEQUENCE_OPERATORS = ("SequencesLen", "SequencesHead", "SequencesTail", "SequencesAppend",
+                          "SequencesConcat", "SequencesSubSeq")
+
+    def sequence_operands(self, value, name):
+        # The live alternatives of a sequence: a tuple of element keys.
+        require(isinstance(value, Atom), "sequence operand for " + name)
+        out = []
+        for key, guard in value.items():
+            if self.padding(key) or guard == self.b.false:
+                continue
+            require(isinstance(key, tuple) and key[0] == "tuple", "sequence operand for " + name)
+            out.append((key[1], guard))
+        return out
+
+    def scalar_operands(self, value, name):
+        if isinstance(value, cudd.Function):
+            value = self.boolean_atom(value)
+        require(isinstance(value, Atom), "scalar operand for " + name)
+        return [(k, g) for k, g in value.items() if not self.padding(k) and g != self.b.false]
+
+    def sequence(self, op, name, args):
+        # Len, Head, Tail, Append, \o and SubSeq on every live alternative.
+        out = Atom()
+
+        def join(key, guard):
+            out[key] = out.get(key, self.b.false) | guard
+            require(len(out) <= 16384, "sequence operator exceeds 16384 alternatives")
+
+        if op == "SequencesLen" and len(args) == 1:
+            for items, guard in self.sequence_operands(args[0], name):
+                join(self.integer(len(items)), guard)
+        elif op in ("SequencesHead", "SequencesTail") and len(args) == 1:
+            for items, guard in self.sequence_operands(args[0], name):
+                require(items, name + " of the empty sequence")
+                join(items[0] if op == "SequencesHead" else ("tuple", items[1:]), guard)
+        elif op == "SequencesAppend" and len(args) == 2:
+            elements = self.scalar_operands(args[1], name)
+            for items, guard in self.sequence_operands(args[0], name):
+                for element, condition in elements:
+                    both = guard & condition
+                    if both != self.b.false:
+                        join(("tuple", items + (element,)), both)
+        elif op == "SequencesConcat" and len(args) == 2:
+            right = self.sequence_operands(args[1], name)
+            for items, guard in self.sequence_operands(args[0], name):
+                for tail, condition in right:
+                    both = guard & condition
+                    if both != self.b.false:
+                        join(("tuple", items + tail), both)
+        elif op == "SequencesSubSeq" and len(args) == 3:
+            first_keys = self.scalar_operands(args[1], name)
+            last_keys = self.scalar_operands(args[2], name)
+            for items, guard in self.sequence_operands(args[0], name):
+                for first, g1 in first_keys:
+                    for last, g2 in last_keys:
+                        both = guard & g1 & g2
+                        if both == self.b.false:
+                            continue
+                        require(isinstance(first, tuple) and first[0] == "int"
+                                and isinstance(last, tuple) and last[0] == "int",
+                                "integer operands for " + name)
+                        i, j = first[1], last[1]
+                        if i > j:
+                            join(("tuple", ()), both)
+                        else:
+                            require(1 <= i and j <= len(items), "SubSeq index outside the sequence")
+                            join(("tuple", items[i - 1:j]), both)
+        else:
+            raise Unsupported("standard operator arity: " + name)
+        return out
+
+    def select_seq(self, args, env, assigned):
+        # SelectSeq(s, Test): Test must be a top-level operator of one
+        # argument whose value for each element does not depend on the state.
+        require(len(args) == 2 and "Expr" in args[0] and "Op" in args[1] and "Def" in args[1]["Op"]["op"],
+                "SelectSeq test that is not a defined operator")
+        s = self.eval(args[0]["Expr"]["expr"], env, assigned)
+        idx = args[1]["Op"]["op"]["Def"]
+        require(idx not in self.overrides, "operator or layout body replaced by a value")
+        d = self.ir["defs"][idx]
+        require(d["scope"] == "TopLevel" and d["source"] is None and not d["recursive"] and not d["std"]
+                and len(d["params"]) == 1, "SelectSeq test that is not a defined operator")
+        out = Atom()
+        for items, guard in self.sequence_operands(s, "SequencesSelectSeq"):
+            kept = []
+            for item in items:
+                held = self.boolean(self.eval(d["body"], {0: self.bound_value(item)}, assigned))
+                if held == self.b.true:
+                    kept.append(item)
+                else:
+                    require(held == self.b.false, "state-dependent SelectSeq test")
+            key = ("tuple", tuple(kept))
+            out[key] = out.get(key, self.b.false) | guard
+            require(len(out) <= 16384, "sequence operator exceeds 16384 alternatives")
+        return out
+
     def eval(self, i, env, assigned):
         tag, x = self.node(i)
 
@@ -1005,6 +1103,8 @@ class SourceModel(FiniteRelation):
         if tag == "Num":
             return self.atom(self.integer(int(x)))
         if tag == "Apply" and "Std" in x["callee"]:
+            if x["callee"]["Std"] == "SequencesSelectSeq":
+                return self.select_seq(x["args"], env, assigned)
             if x["callee"]["Std"] in ("NaturalsLeq", "IntegersLeq"):
                 lhs, rhs = [arg["Expr"]["expr"] for arg in x["args"]]
                 ltag, left = self.node(lhs)

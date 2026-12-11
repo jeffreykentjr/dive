@@ -100,7 +100,11 @@ Intervals whose ends depend on the state, such as `0..n`, may appear in
 invariants, Init and actions.
 
 Supported state values are integers, strings, model values, records and
-tuples over them, subsets and functions with a fixed finite domain. A tuple
+tuples over them, subsets and functions with a fixed finite domain. A
+sequence is a tuple: `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
+`SelectSeq` with a defined test operator work on sequences the layout
+bounds. `Head` and `Tail` of a possibly empty sequence and `SubSeq` outside
+it are refused by name, even behind a guard, and so is `Seq(S)`. A tuple
 compared with a function or record that equals it in TLA+, such as
 `<<1>> = [i \in {1} |-> 1]`, is refused by name. Init may choose from
 finite sets, use bounded `\E` and have several branches; each enabled branch

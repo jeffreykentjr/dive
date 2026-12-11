@@ -1,0 +1,238 @@
+//! The `Sequences` operators on finite sequences.
+//!
+//! A sequence is a tuple: the scalar [`Key::Tuple`] of its elements' keys.
+//! Each operator works on every live alternative of its operands, under
+//! the conjunction of their conditions, as the arithmetic operators do.
+//! A partial operator refuses by name when an alternative it cannot apply
+//! to is live, whatever guards the expression: `Head` and `Tail` of the
+//! empty sequence, and `SubSeq` outside the sequence. `Seq(S)` is an
+//! unbounded set and stays refused as a standard operator.
+//!
+//! Ported in step with `scripts/symbolic/engine.py` (`sequence` and the
+//! `SelectSeq` arm of `eval`).
+
+use dive_ir::{Arg, DefScope, OpRef, Slot, StdOp};
+use num_bigint::BigInt;
+
+use crate::bdd::Bdd;
+use crate::error::{Error, require};
+use crate::eval;
+use crate::model::{Assigned, Cx, Env};
+use crate::ops;
+use crate::ordered::OrderedMap;
+use crate::pyrepr::Key;
+use crate::value::{Atom, Value};
+
+/// The most alternatives a sequence operator may produce.
+pub const SEQUENCE_LIMIT: usize = 16_384;
+
+/// Whether `op` is one of the operators here.
+#[must_use]
+pub fn handles(op: StdOp) -> bool {
+    matches!(
+        op,
+        StdOp::SequencesLen
+            | StdOp::SequencesHead
+            | StdOp::SequencesTail
+            | StdOp::SequencesAppend
+            | StdOp::SequencesConcat
+            | StdOp::SequencesSubSeq
+    )
+}
+
+/// The live, non-padding alternatives of a sequence operand.
+fn sequences<'a>(cx: &Cx<'_>, value: &'a Value, name: &str) -> Result<Vec<(&'a [Key], &'a Bdd)>, Error> {
+    let Value::Atom(atom) = value else {
+        return Err(Error::refusal(format!("sequence operand for {name}")));
+    };
+    let mut out = Vec::new();
+    for (key, guard) in atom.0.iter() {
+        if key.is_padding() || cx.manager.is_false(guard) {
+            continue;
+        }
+        let Key::Tuple(items) = key else {
+            return Err(Error::refusal(format!("sequence operand for {name}")));
+        };
+        out.push((items.as_slice(), guard));
+    }
+    Ok(out)
+}
+
+/// The live, non-padding alternatives of a scalar operand; a Boolean is a
+/// Boolean-valued scalar.
+fn scalars(cx: &mut Cx<'_>, value: &Value, name: &str) -> Result<Vec<(Key, Bdd)>, Error> {
+    let value = match value {
+        Value::Bool(function) => ops::boolean_atom(cx, function)?,
+        other => other.clone(),
+    };
+    let Value::Atom(atom) = value else {
+        return Err(Error::refusal(format!("scalar operand for {name}")));
+    };
+    Ok(atom
+        .0
+        .iter()
+        .filter(|(key, guard)| !key.is_padding() && !cx.manager.is_false(guard))
+        .map(|(key, guard)| (key.clone(), guard.clone()))
+        .collect())
+}
+
+/// Adds `guard` to the condition of `key` in `out`.
+fn join(cx: &mut Cx<'_>, out: &mut OrderedMap<Key, Bdd>, key: Key, guard: &Bdd) -> Result<(), Error> {
+    let joined = match out.get(&key) {
+        Some(before) => cx.manager.or(before, guard)?,
+        None => guard.clone(),
+    };
+    out.insert(key, joined);
+    require(out.len() <= SEQUENCE_LIMIT, "sequence operator exceeds 16384 alternatives")
+}
+
+/// `Len`, `Head`, `Tail`, `Append`, `\o` and `SubSeq` on evaluated operands.
+///
+/// # Errors
+///
+/// A refusal of an operand of the wrong kind, of `Head` or `Tail` of a live
+/// empty sequence, of `SubSeq` outside a live sequence, and of more than
+/// [`SEQUENCE_LIMIT`] alternatives; a stop.
+pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
+    let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
+    match (op, args) {
+        (StdOp::SequencesLen, [s]) => {
+            for (items, guard) in sequences(cx, s, name)? {
+                let length = ops::integer(&BigInt::from(items.len()), cx.model.doc.profile)?;
+                join(cx, &mut out, length, guard)?;
+            }
+        }
+        (StdOp::SequencesHead | StdOp::SequencesTail, [s]) => {
+            for (items, guard) in sequences(cx, s, name)? {
+                let Some((first, rest)) = items.split_first() else {
+                    return Err(Error::refusal(format!("{name} of the empty sequence")));
+                };
+                let key = if op == StdOp::SequencesHead {
+                    first.clone()
+                } else {
+                    Key::Tuple(rest.to_vec())
+                };
+                join(cx, &mut out, key, guard)?;
+            }
+        }
+        (StdOp::SequencesAppend, [s, e]) => {
+            let elements = scalars(cx, e, name)?;
+            for (items, guard) in sequences(cx, s, name)? {
+                for (element, condition) in &elements {
+                    let both = cx.manager.and(guard, condition)?;
+                    if cx.manager.is_false(&both) {
+                        continue;
+                    }
+                    let mut longer = items.to_vec();
+                    longer.push(element.clone());
+                    join(cx, &mut out, Key::Tuple(longer), &both)?;
+                }
+            }
+        }
+        (StdOp::SequencesConcat, [s, t]) => {
+            let right = sequences(cx, t, name)?;
+            for (left, guard) in sequences(cx, s, name)? {
+                for (tail, condition) in &right {
+                    let both = cx.manager.and(guard, condition)?;
+                    if cx.manager.is_false(&both) {
+                        continue;
+                    }
+                    let joined = left.iter().chain(tail.iter()).cloned().collect();
+                    join(cx, &mut out, Key::Tuple(joined), &both)?;
+                }
+            }
+        }
+        (StdOp::SequencesSubSeq, [s, m, n]) => {
+            let (from, to) = (scalars(cx, m, name)?, scalars(cx, n, name)?);
+            for (items, guard) in sequences(cx, s, name)? {
+                for (first, g1) in &from {
+                    for (last, g2) in &to {
+                        let both = cx.manager.and(guard, g1)?;
+                        let both = cx.manager.and(&both, g2)?;
+                        if cx.manager.is_false(&both) {
+                            continue;
+                        }
+                        let (Key::Int(first), Key::Int(last)) = (first, last) else {
+                            return Err(Error::refusal(format!("integer operands for {name}")));
+                        };
+                        let slice = if first > last {
+                            Vec::new()
+                        } else {
+                            let within = usize::try_from(*first).ok().filter(|&i| i >= 1).zip(
+                                usize::try_from(*last).ok().filter(|&j| j <= items.len()),
+                            );
+                            let Some((i, j)) = within else {
+                                return Err(Error::refusal("SubSeq index outside the sequence"));
+                            };
+                            items[i - 1..j].to_vec()
+                        };
+                        join(cx, &mut out, Key::Tuple(slice), &both)?;
+                    }
+                }
+            }
+        }
+        _ => {
+            return Err(Error::refusal(format!("standard operator arity: {name}")));
+        }
+    }
+    Ok(Atom(out).into())
+}
+
+/// `SelectSeq(s, Test)`: the elements of each sequence alternative for
+/// which the one-argument operator `Test` holds. `Test` must be a
+/// top-level operator, and it must hold or fail for each element whatever
+/// the state.
+///
+/// # Errors
+///
+/// A refusal of a test that is not a top-level operator of one argument,
+/// of a test whose value depends on the state, the sequence's and the
+/// test's refusals, and the size refusal; a stop.
+pub fn select_seq(
+    cx: &mut Cx<'_>,
+    args: &[Arg],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let [Arg::Expr { expr, .. }, Arg::Op { op: OpRef::Def(test), .. }] = args else {
+        return Err(Error::refusal("SelectSeq test that is not a defined operator"));
+    };
+    let s = eval::eval(cx, *expr, env, assigned)?;
+    require(
+        !cx.model.overrides.contains_key(test),
+        "operator or layout body replaced by a value",
+    )?;
+    let ir = cx.ir;
+    let Some(definition) = ir.defs().get(test.index()) else {
+        return Err(Error::Bug(format!(
+            "definition {} is outside the specification",
+            test.0
+        )));
+    };
+    require(
+        matches!(definition.scope, DefScope::TopLevel)
+            && definition.source.is_none()
+            && !definition.recursive
+            && definition.std.is_none()
+            && definition.params.len() == 1,
+        "SelectSeq test that is not a defined operator",
+    )?;
+    let body = definition.body;
+    let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
+    for (items, guard) in sequences(cx, &s, "SequencesSelectSeq")? {
+        let mut kept = Vec::new();
+        for item in items {
+            let mut frame = Env::default();
+            frame.locals.insert(Slot(0), ops::bound_value(cx, item)?);
+            let held = eval::eval(cx, body, &frame, assigned)?;
+            let held = crate::dialect::boolean(cx, &held)?;
+            if cx.manager.is_true(&held) {
+                kept.push(item.clone());
+            } else {
+                require(cx.manager.is_false(&held), "state-dependent SelectSeq test")?;
+            }
+        }
+        join(cx, &mut out, Key::Tuple(kept), guard)?;
+    }
+    Ok(Atom(out).into())
+}
