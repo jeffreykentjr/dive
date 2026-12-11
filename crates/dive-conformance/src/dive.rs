@@ -2052,8 +2052,10 @@ mod tests {
             (r.verdict, r.error_class.as_deref()),
             (Verdict::OtherError, Some("GENERAL"))
         );
-        let cfg = cfg
-            .replace("1000,\"name\":\"GENERAL\",\"exit_status\":255", "5006,\"name\":\"CFG_EXPECTED_SYMBOL\",\"exit_status\":151");
+        let cfg = cfg.replace(
+            "1000,\"name\":\"GENERAL\",\"exit_status\":255",
+            "5006,\"name\":\"CFG_EXPECTED_SYMBOL\",\"exit_status\":151",
+        );
         let CheckMapping::Result(r) = check_result(&outcome(151, &cfg), true) else {
             panic!("a result");
         };

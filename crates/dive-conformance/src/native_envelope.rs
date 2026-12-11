@@ -505,8 +505,10 @@ pub(super) fn valid_check_report(physical_exit: Option<i32>, report: &Value) -> 
             // Ordinary temporal truth and specific temporal failures omit this
             // field in the current producer. This is transport admission only;
             // canonical temporal reading and independent word proof still run.
-            || (verdict == "rejected" && matches!(code, 1000 | 3002 | 5002..=5007))
-                || temporal_without_reported,
+            || {
+                (verdict == "rejected" && matches!(code, 1000 | 3002 | 5002..=5007))
+                    || temporal_without_reported
+            },
             |reported| {
                 reported.as_u64().is_some_and(|reported| {
                     if temporal_without_reported {
