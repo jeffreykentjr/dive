@@ -39,6 +39,7 @@
 use dive_ir::{Arg, BuiltinOp, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind, StdOp};
 
 use crate::bdd::Bdd;
+use crate::bind::WITNESS_LIMIT;
 use crate::dialect::{self, Binder, EmitBranch, EmitChoice};
 use crate::error::{Error, require};
 use crate::eval::{self, comprehension, core};
@@ -638,8 +639,12 @@ fn state_quantifier(
     Ok(())
 }
 
-/// The witnesses of `\A`'s bodies at `arms`, from the first, each walked
-/// under every witness of the ones before it.
+/// The witnesses of `\A`'s bodies at `arms`: every combination of one
+/// witness of each body, or of its absence outside a state-dependent
+/// domain, in order. A state-level body assigns nothing, so each body is
+/// walked once, under what the bodies before it have made TRUE, and the
+/// combinations are built element by element; the nesting depth does not
+/// grow with the number of elements.
 fn every(
     cx: &mut Cx<'_>,
     call: &Call<'_>,
@@ -649,28 +654,53 @@ fn every(
     assigned: &Assigned,
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
-    let Some(((when, scope), rest)) = arms.split_first() else {
-        return emit(cx, active, assigned);
-    };
-    let arm = Call {
-        expr: body,
-        env: scope,
-        init: false,
-        guard: cx.manager.and(&active, when)?,
-        assigned,
-        action_conjunct: call.action_conjunct,
-    };
-    cx.nested(|cx| {
-        dialect::branches(cx, &arm, &mut |cx, guard, values| {
-            every(cx, call, body, rest, guard, values, emit)
-        })
-    })?;
-    let absent = cx.manager.not(when)?;
-    let absent = cx.manager.and(&active, &absent)?;
-    if cx.manager.is_false(&absent) {
-        return Ok(());
+    let mut partials = vec![active];
+    for (when, scope) in arms {
+        let mut prior = cx.manager.constant(false);
+        for partial in &partials {
+            prior = cx.manager.or(&prior, partial)?;
+        }
+        let arm = Call {
+            expr: body,
+            env: scope,
+            init: false,
+            guard: cx.manager.and(&prior, when)?,
+            assigned,
+            action_conjunct: call.action_conjunct,
+        };
+        let mut factors = Vec::new();
+        cx.nested(|cx| {
+            dialect::branches(cx, &arm, &mut |_, guard, values| {
+                if values.len() != assigned.len() {
+                    return Err(Error::Bug(
+                        "a state-level universal body that assigns".to_owned(),
+                    ));
+                }
+                factors.push(guard);
+                Ok(())
+            })
+        })?;
+        factors.push(cx.manager.not(when)?);
+        let mut next = Vec::new();
+        for partial in &partials {
+            for factor in &factors {
+                let both = cx.manager.and(partial, factor)?;
+                if cx.manager.is_false(&both) {
+                    continue;
+                }
+                require(
+                    next.len() < WITNESS_LIMIT,
+                    "transition exceeds 100000 expanded action witnesses",
+                )?;
+                next.push(both);
+            }
+        }
+        partials = next;
     }
-    every(cx, call, body, rest, absent, assigned, emit)
+    for partial in partials {
+        emit(cx, partial, assigned)?;
+    }
+    Ok(())
 }
 
 /// One witness that assigns nothing, guarded by the formula's value.

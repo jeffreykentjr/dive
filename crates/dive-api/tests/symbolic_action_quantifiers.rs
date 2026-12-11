@@ -71,7 +71,11 @@ fn folder(name: &str) -> std::io::Result<Directory> {
 }
 
 fn write(dir: &Path, config: &str) -> std::io::Result<()> {
-    std::fs::write(dir.join("Quant.tla"), MODULE)?;
+    write_module(dir, MODULE, config)
+}
+
+fn write_module(dir: &Path, module: &str, config: &str) -> std::io::Result<()> {
+    std::fs::write(dir.join("Quant.tla"), module)?;
     std::fs::write(dir.join("Quant.cfg"), config)
 }
 
@@ -145,6 +149,42 @@ fn quantified_guard_violations_replay_at_cores_depth() -> Checked {
         assert_eq!(status, Status::Violation, "{row:?}");
         assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
         assert_eq!(field(&row, key)?, &Json::from(expected), "{key}");
+    }
+    Ok(())
+}
+
+/// `\A` over 1500 elements, with an operator body and with a `LET` body:
+/// the walk's nesting does not grow with the number of elements.
+const WIDE: &str = "---- MODULE Quant ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \\in 0..2 /\\ y \\in {0}
+Init == x = 0 /\\ y = 0
+Op(q) == x < q + 100
+Next == BODY /\\ x' = (x + 1) % 3 /\\ y' = y
+====
+";
+
+#[test]
+fn wide_universal_guards_agree_with_core() -> Checked {
+    for (name, body) in [
+        ("operator", "(\\A q \\in 1..1500 : Op(q))"),
+        ("let", "(\\A q \\in 1..1500 : LET b == q + 100 IN x < b)"),
+    ] {
+        let dir = folder(&format!("wide-{name}"))?;
+        write_module(&dir.0, &WIDE.replace("BODY", body), CONFIG)?;
+        let core = core(&dir.0)?;
+        assert_eq!(core["verdict"], "success", "{name}: {core}");
+        let (status, row) = symbolic(&dir.0, Strategy::Symbolic)?;
+        assert_eq!(status, Status::Success, "{name}: {row:?}");
+        for (key, expected) in [("generated", 4_u64), ("distinct", 3), ("depth", 3)] {
+            assert_eq!(
+                number(&core, key)?,
+                Json::from(expected),
+                "{name}: Core {key}"
+            );
+            assert_eq!(field(&row, key)?, &Json::from(expected), "{name}: {key}");
+        }
     }
     Ok(())
 }

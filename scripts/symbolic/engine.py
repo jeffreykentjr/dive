@@ -1629,19 +1629,33 @@ class SourceModel(FiniteRelation):
                                          action_conjunct=action_conjunct)
             return
 
-        def every(k, active, values):
-            if k == len(arms):
-                yield active, values
-                return
-            g, scope = arms[k]
-            for inner, updated in self.branches(x["body"], scope, False, active & g, values,
+        # Every combination of one witness of each body, or of its absence,
+        # in order. A state-level body assigns nothing, so each body is walked
+        # once, under what the bodies before it have made TRUE, and the
+        # combinations are built element by element.
+        partials = [guard]
+        for g, scope in arms:
+            prior = self.b.false
+            for partial in partials:
+                prior |= partial
+            factors = []
+            for inner, updated in self.branches(x["body"], scope, False, prior & g, assigned,
                                                 action_conjunct=action_conjunct):
-                yield from every(k + 1, inner, updated)
-            absent = active & ~g
-            if absent != self.b.false:
-                yield from every(k + 1, absent, values)
-
-        yield from every(0, guard, assigned)
+                if len(updated) != len(assigned):
+                    raise RuntimeError("a state-level universal body that assigns")
+                factors.append(inner)
+            factors.append(~g)
+            following = []
+            for partial in partials:
+                for factor in factors:
+                    both = partial & factor
+                    if both == self.b.false:
+                        continue
+                    require(len(following) < 100000, "transition exceeds 100000 expanded action witnesses")
+                    following.append(both)
+            partials = following
+        for partial in partials:
+            yield partial, assigned
 
     def initial_choices(self, domain):
         if isinstance(domain, FunctionSpace):
