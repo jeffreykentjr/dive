@@ -628,7 +628,7 @@ impl Core {
                 let vals: Vec<Value> = (0..args.len())
                     .map(|k| v(k).cloned())
                     .collect::<Result<_>>()?;
-                self.call_random(op, &vals, e)
+                self.call_random(env, st, op, &vals, e)
             }
             StdOp::JsonToJson => self.to_json(v(0)?, e),
             StdOp::IoUtilsIOEnv => self.observed_input(self.io_environment()),

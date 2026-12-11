@@ -82,9 +82,18 @@ successor exists; a note says the deadlock holds for the listed draws. A
 successor found before any draw makes the claim `invalid`. Anything else is
 `unsupported`: a missing, extra or impossible value, a successor under the
 listed draws, or one place that draws two different results on the last
-state, as under `\E`, in a recursive definition, or when two disjuncts of Next
-call a helper such as `Pick(T) == RandomElement(T)` and draw different
-results.
+state, as when two disjuncts of Next call a helper such as
+`Pick(T) == RandomElement(T)` and draw different results.
+
+A place under `\E` or `\A` over a domain that reads no primed variable and
+draws nothing, or in a `RECURSIVE` operator whose every application passes
+such arguments, has one value per value of those bound variables instead.
+So `\E i \in {1, 2} : RandomElement({i}) = 0` and a recursive sum of draws
+validate with different results at each binding or depth, while a `LET`
+evaluated on two branches still keeps one value per binding. A place keeps
+one value when its draws are inside a set constructor or a function, under a
+bound variable whose domain reads a primed variable, or in a model with a
+configuration substitution or in an instantiated module.
 
 A draw that reaches Init or Next only through the configuration, as with
 `CONSTANT Pick <- Real` where `Real(T) == RandomElement(T)`, is checked the

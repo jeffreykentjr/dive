@@ -1886,3 +1886,132 @@ fn draws_reused_after_a_quantifier_or_through_recursion_refuse_under_compat() {
     }
     std::fs::remove_dir_all(dir).expect("cleanup");
 }
+
+/// The shapes of #1471: a draw under `\E i` and one in a `RECURSIVE`
+/// operator draw a different result per binding or depth. Their honest
+/// deadlocks validate in both profiles, with whatever results the run drew.
+#[test]
+fn draws_told_apart_by_a_bound_variable_or_recursion_depth_validate() {
+    use dive_api::trace::Validation;
+    let dir = std::env::temp_dir().join(format!("dive-core-random-bound-{}", std::process::id()));
+    let quantified = drawing_spec(
+        &dir,
+        "Quantified",
+        "(\\E i \\in {1, 2} : RandomElement({i}) = 0) /\\ x' = 1",
+    );
+    let recursive = drawing_module(
+        &dir,
+        "Recursive",
+        "RECURSIVE Sum(_)\nSum(n) == IF n = 0 THEN 0 ELSE RandomElement({1, 2}) + Sum(n - 1)\nInit == x = 0\nNext == Sum(2) = 0 /\\ x' = x + 1",
+        "",
+    );
+    for compat in [false, true] {
+        // RandomElement({i}) is i: the record is [[1, 2]].
+        assert_eq!(
+            validation(&quantified, compat, &claimed_deadlock(&serde_json::json!([[1, 2]]))),
+            Validation::Valid
+        );
+        let mut apart = false;
+        for seed in 0..12 {
+            for spec in [&quantified, &recursive] {
+                let report = run(spec, compat, seed, 1);
+                assert_eq!(report["verdict"], "deadlock", "{spec:?}: {report}");
+                let document = report["counterexample"]["trace"].clone();
+                let draws = &document["ending_draws"][0];
+                apart |= spec == &recursive && draws[0] != draws[1];
+                assert_eq!(
+                    validation(spec, compat, &document),
+                    Validation::Valid,
+                    "{spec:?} at seed {seed}: {document}"
+                );
+            }
+        }
+        assert!(apart, "no seed drew two different results in Sum");
+    }
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
+
+/// A `LET` the generator evaluates on two branches is one draw per binding
+/// of `i`, so a specification that always has a successor never validates
+/// a deadlock, whatever the record says.
+#[test]
+fn a_let_draw_under_a_bound_variable_is_one_draw_per_binding() {
+    use dive_api::trace::Validation;
+    let dir = std::env::temp_dir().join(format!("dive-core-random-bound-let-{}", std::process::id()));
+    let spec = drawing_spec(
+        &dir,
+        "BoundLet",
+        "\\E i \\in {1, 2} : LET s == RandomElement({1, 2}) IN (s = 1 /\\ x' = i) \\/ (s = 2 /\\ x' = i + 2)",
+    );
+    let values = [Value::from(1), Value::from(2)];
+    for compat in [false, true] {
+        for record in forged_records(&values) {
+            let outcome = validation(&spec, compat, &claimed_deadlock(&record));
+            assert_ne!(outcome, Validation::Valid, "{record}");
+        }
+        let mut records = Vec::new();
+        for a in &values {
+            for b in &values {
+                for c in &values {
+                    for d in &values {
+                        records.push(serde_json::json!([[a, b, c, d]]));
+                        records.push(serde_json::json!([[a, b], [c, d]]));
+                        records.push(serde_json::json!([[a], [b], [c], [d]]));
+                    }
+                }
+            }
+        }
+        for record in records {
+            let outcome = validation(&spec, compat, &claimed_deadlock(&record));
+            assert_ne!(outcome, Validation::Valid, "{record}");
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
+
+/// Where how many draws a call makes is not settled, two different results
+/// at one place stay `unsupported`: a draw in a set constructor, under a
+/// bound variable whose domain reads a primed variable, and in a definition
+/// reached through a configuration substitution or an `INSTANCE`.
+#[test]
+fn draws_whose_identity_is_open_keep_one_value_per_place() {
+    use dive_api::trace::Validation;
+    let dir = std::env::temp_dir().join(format!("dive-core-random-open-{}", std::process::id()));
+    let filter = drawing_spec(
+        &dir,
+        "Filter",
+        "{i \\in {1, 2} : RandomElement({i}) = i} = {} /\\ x' = 1",
+    );
+    let primed = drawing_spec(
+        &dir,
+        "Primed",
+        "x' \\in {1, 2} /\\ (\\E i \\in {x'} : RandomElement({i}) = 0)",
+    );
+    let substituted = drawing_module(
+        &dir,
+        "Substituted",
+        "CONSTANT D\nReal == \\E i \\in {1, 2} : RandomElement({i}) = 0\nInit == x = 0\nNext == D /\\ x' = 1",
+        "CONSTANT D <- Real\n",
+    );
+    std::fs::write(
+        dir.join("Inner.tla"),
+        "---- MODULE Inner ----\nEXTENDS Naturals, TLC\nReal == \\E i \\in {1, 2} : RandomElement({i}) = 0\n====\n",
+    )
+    .expect("inner module");
+    let instance = drawing_module(
+        &dir,
+        "Instanced",
+        "I == INSTANCE Inner\nInit == x = 0\nNext == I!Real /\\ x' = 1",
+        "",
+    );
+    for spec in [&filter, &primed, &substituted, &instance] {
+        for compat in [false, true] {
+            let outcome = validation(spec, compat, &claimed_deadlock(&serde_json::json!([[1, 2]])));
+            assert!(
+                matches!(outcome, Validation::Unsupported(_)),
+                "{spec:?}: {outcome:?}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
