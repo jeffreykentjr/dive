@@ -17,6 +17,7 @@ use std::cell::RefCell;
 use crate::bdd::Bdd;
 use crate::branches::Call;
 use crate::dialect;
+use crate::encode;
 use crate::error::{Error, require};
 use crate::model::{Assigned, Cx, Env, Path, Types};
 use crate::ordered::OrderedMap;
@@ -47,6 +48,28 @@ pub type Escapes = OrderedMap<String, Vec<Key>>;
 /// inferred Init layout`, `no initial values for inferred layout`, those of
 /// [`value_layout`] and [`join_layout`], the walk's refusals, or a stop.
 pub fn initial_layout(cx: &mut Cx<'_>) -> Result<Types, Error> {
+    let init = cx.model.doc.init;
+    if let Some(choices) = encode::large_product(cx, init)? {
+        // A product too large to enumerate: each variable's bound joins the
+        // layouts of the values its conjunct offers, in the order the
+        // enumeration would meet them.
+        let mut found = Types::new();
+        for (var, _, keys) in choices {
+            let mut joined: Option<Value> = None;
+            for key in &keys {
+                let value = dialect::atom(cx, key)?;
+                let bound = value_layout(cx, &value)?;
+                joined = Some(match joined {
+                    Some(known) => join_layout(cx, &known, &bound)?,
+                    None => bound,
+                });
+            }
+            if let Some(joined) = joined {
+                found.insert(var, joined);
+            }
+        }
+        return Ok(found);
+    }
     let env = Env::default();
     let unassigned = Assigned::new();
     let call = Call {

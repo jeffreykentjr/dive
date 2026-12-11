@@ -133,6 +133,10 @@ impl Dialect for PathDialect {
         "path"
     }
 
+    fn initial_predicate(&self) -> bool {
+        true
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -174,6 +178,10 @@ pub struct InferredPathDialect {
 impl Dialect for InferredPathDialect {
     fn kind(&self) -> &'static str {
         "path"
+    }
+
+    fn initial_predicate(&self) -> bool {
+        true
     }
 
     fn as_any(&self) -> &dyn Any {

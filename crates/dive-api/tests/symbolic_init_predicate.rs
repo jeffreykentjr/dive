@@ -1,0 +1,234 @@
+//! An `Init` with more initial states than the engine enumerates (#1643).
+//!
+//! A conjunction of one `v \in S` or `v = e` per variable is built as a
+//! predicate over the layout once its product passes the enumeration cap,
+//! with the generated count TLC gives it: the product of the set sizes.
+//! The symbolic routes then agree with Core on verdict, counts and depth
+//! in both profiles. Other shapes keep enumeration and its named refusal.
+
+use std::path::{Path, PathBuf};
+
+use dive_api::symbolic::{
+    self, CheckRequest, Outcome, PathReceipt, ProofKey, Replay, Revision, Row, Status, Strategy,
+};
+use dive_symbolic::Json;
+
+type Checked = Result<(), Box<dyn std::error::Error>>;
+
+struct Directory(PathBuf);
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn folder(name: &str) -> std::io::Result<Directory> {
+    let path = std::env::temp_dir().join(format!(
+        "dive-symbolic-init-predicate-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+/// Five counters over `0..11` and a step counter `k`, with `init` as the
+/// initial predicate: 12^5 = 248,832 initial states for a full product.
+fn module(init: &str) -> String {
+    format!(
+        "---- MODULE Grid ----
+EXTENDS Naturals
+VARIABLES a, b, c, d, s, k
+V == 0..11
+Tags == {{\"x\", \"y\", \"z\"}}
+TypeOK == /\\ a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in V
+          /\\ s \\in Tags /\\ k \\in 0..2
+Counters == a \\in V /\\ b \\in V /\\ c \\in V
+Init == {init}
+Next == \\/ /\\ k < 2
+           /\\ k' = k + 1
+           /\\ a' = (a + 1) % 12
+           /\\ UNCHANGED <<b, c, d, s>>
+        \\/ /\\ k = 2
+           /\\ s' = \"x\"
+           /\\ UNCHANGED <<a, b, c, d, k>>
+Late == k < 2 \\/ a # 7 \\/ b # 3
+Early == ~(a = 4 /\\ b = 5 /\\ c = 6 /\\ d = 7 /\\ s = \"y\")
+====
+"
+    )
+}
+
+const CONFIG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeOK\n";
+
+/// Product shapes over the cap: plain, through definitions and nested
+/// conjunctions, with `=` conjuncts, and in another variable order.
+const PRODUCTS: &[&str] = &[
+    "a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in V /\\ s \\in Tags /\\ k = 0",
+    "/\\ Counters
+        /\\ (d \\in 0..11 /\\ s \\in {\"y\", \"z\"})
+        /\\ k = 0",
+    "k = 0 /\\ s = \"z\" /\\ d \\in V /\\ c \\in V /\\ b \\in V /\\ a \\in V",
+    "a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in 1..10 /\\ s \\in Tags /\\ k \\in {0}",
+];
+
+/// Shapes the predicate does not read, each over the cap: they keep the
+/// enumeration and its refusal.
+const ENUMERATED: &[&str] = &[
+    "a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in V /\\ s \\in Tags /\\ k = 0 /\\ a # b",
+    "\\E m \\in V : a = m /\\ b \\in V /\\ c \\in V /\\ d \\in V /\\ s \\in Tags /\\ k = 0",
+    "a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in V /\\ (s = \"x\" \\/ s = \"y\") /\\ k = 0",
+    "a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in V /\\ s \\in Tags /\\ k = 0 /\\ a \\in V",
+];
+
+fn write(dir: &Path, source: &str, config: &str) -> std::io::Result<()> {
+    std::fs::write(dir.join("Grid.tla"), source)?;
+    std::fs::write(dir.join("Grid.cfg"), config)
+}
+
+fn symbolic(
+    dir: &Path,
+    strategy: Strategy,
+    compat_tlc: bool,
+) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    let mut request = CheckRequest::new(dir.join("Grid.tla"), dir.join("Grid.cfg"), strategy);
+    request.proof_key = ProofKey::None;
+    request.type_invariant = Some("TypeOK".to_owned());
+    request.compat_tlc = compat_tlc;
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    let Outcome::Done(status) = outcome else {
+        return Err(format!("no rows: {outcome:?}").into());
+    };
+    Ok((status, rows.pop().ok_or("no row")?))
+}
+
+/// Core's report on the same files, at one worker.
+fn core(dir: &Path, compat_tlc: bool) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let request = dive_api::CheckRequest {
+        file: dir.join("Grid.tla"),
+        config: Some(dir.join("Grid.cfg")),
+        workers: Some(1),
+        compat_tlc,
+        ..dive_api::CheckRequest::default()
+    };
+    Ok(dive_api::check_file(&request)?.to_json())
+}
+
+fn field<'a>(row: &'a Row, key: &str) -> Result<&'a Json, String> {
+    row.get(key).ok_or_else(|| format!("no {key} in {row:?}"))
+}
+
+fn number(report: &serde_json::Value, key: &str) -> Result<Json, String> {
+    report["statistics"][key]
+        .as_u64()
+        .map(Json::from)
+        .ok_or_else(|| format!("no {key} in {report}"))
+}
+
+#[test]
+fn large_product_inits_agree_with_core() -> Checked {
+    let dir = folder("products")?;
+    for init in PRODUCTS {
+        write(&dir.0, &module(init), CONFIG)?;
+        for compat_tlc in [false, true] {
+            let core = core(&dir.0, compat_tlc)?;
+            assert_eq!(core["verdict"], "success", "{init}: {core}");
+            let (status, row) = symbolic(&dir.0, Strategy::Symbolic, compat_tlc)?;
+            assert_eq!(status, Status::Success, "{init}: {row:?}");
+            for key in ["distinct", "generated", "depth"] {
+                assert_eq!(
+                    field(&row, key)?,
+                    &number(&core, key)?,
+                    "{init} ({compat_tlc}): {key}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A violation in an initial state and one two steps later, each replayed
+/// independently at Core's depth.
+#[test]
+fn large_product_violations_replay_at_cores_depth() -> Checked {
+    let dir = folder("violations")?;
+    for invariant in ["Early", "Late"] {
+        let config = format!("{CONFIG}INVARIANT {invariant}\n");
+        write(&dir.0, &module(PRODUCTS[0]), &config)?;
+        for compat_tlc in [false, true] {
+            let core = core(&dir.0, compat_tlc)?;
+            assert_eq!(core["verdict"], "invariant-violation", "{core}");
+            let (status, row) = symbolic(&dir.0, Strategy::Symbolic, compat_tlc)?;
+            assert_eq!(status, Status::Violation, "{invariant}: {row:?}");
+            assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+            assert_eq!(field(&row, "depth")?, &number(&core, "depth")?, "{invariant}");
+            assert_eq!(field(&row, "ending")?.get("name"), Some(&Json::from(invariant)));
+        }
+    }
+    Ok(())
+}
+
+/// The bounded-path route reads the same `Init`, also without a layout
+/// invariant, and its word replays independently.
+#[test]
+fn symbolic_paths_start_from_a_large_product_init() -> Checked {
+    let dir = folder("paths")?;
+    let config = format!("{CONFIG}INVARIANT Late\n");
+    write(&dir.0, &module(PRODUCTS[0]), &config)?;
+    for type_invariant in [Some("TypeOK"), None] {
+        let mut request = CheckRequest::new(
+            dir.0.join("Grid.tla"),
+            dir.0.join("Grid.cfg"),
+            Strategy::symbolic_path(vec![1, 3], None, PathReceipt::default()),
+        );
+        request.proof_key = ProofKey::None;
+        request.type_invariant = type_invariant.map(str::to_owned);
+        request.trace = Some(dir.0.join("word.json"));
+        let mut rows = Vec::new();
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+        let row = rows.pop().ok_or("no row")?;
+        assert_eq!(row.get("path_depth"), Some(&Json::from(2)), "{row:?}");
+        let text = std::fs::read_to_string(dir.0.join("word.json"))?;
+        let word = json(&serde_json::from_str(&text)?);
+        let revision = Revision::new(dir.0.join("Grid.tla"), dir.0.join("Grid.cfg"));
+        symbolic::validate_trace(&revision, &word, Replay::Tlc)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn other_large_init_shapes_keep_the_enumeration_refusal() -> Checked {
+    let dir = folder("enumerated")?;
+    for init in ENUMERATED {
+        write(&dir.0, &module(init), CONFIG)?;
+        let (status, row) = symbolic(&dir.0, Strategy::Symbolic, false)?;
+        assert_eq!(status, Status::Unsupported, "{init}: {row:?}");
+        assert_eq!(
+            field(&row, "reason")?,
+            &Json::from("Init exceeds 100000 expanded witnesses"),
+            "{init}"
+        );
+    }
+    Ok(())
+}
+
+/// `value` as the engine's JSON.
+fn json(value: &serde_json::Value) -> Json {
+    match value {
+        serde_json::Value::Null => Json::Null,
+        serde_json::Value::Bool(flag) => Json::Bool(*flag),
+        serde_json::Value::Number(number) => number
+            .as_i64()
+            .map_or_else(|| Json::Float(number.as_f64().unwrap_or(0.0)), Json::from),
+        serde_json::Value::String(text) => Json::Str(text.clone()),
+        serde_json::Value::Array(items) => Json::Array(items.iter().map(json).collect()),
+        serde_json::Value::Object(members) => Json::object(
+            members
+                .iter()
+                .map(|(key, value)| (key.clone(), json(value))),
+        ),
+    }
+}
