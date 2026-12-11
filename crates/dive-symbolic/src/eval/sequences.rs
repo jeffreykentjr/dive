@@ -173,7 +173,11 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
                             let within = usize::try_from(*first)
                                 .ok()
                                 .filter(|&index| index >= 1)
-                                .zip(usize::try_from(*last).ok().filter(|&index| index <= items.len()));
+                                .zip(
+                                    usize::try_from(*last)
+                                        .ok()
+                                        .filter(|&index| index <= items.len()),
+                                );
                             let Some((start, end)) = within else {
                                 return Err(Error::refusal("SubSeq index outside the sequence"));
                             };
