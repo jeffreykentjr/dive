@@ -33,22 +33,23 @@ fn folder(name: &str) -> std::io::Result<Directory> {
     Ok(Directory(path))
 }
 
-/// Five counters over `0..11` and a step counter `k`, with `init` as the
-/// initial predicate: 12^5 = 248,832 initial states for a full product.
+/// Four counters over `0..19`, a tag `s` and a step counter `k`, with
+/// `init` as the initial predicate: 20^4 * 3 = 480,000 initial states for a
+/// full product.
 fn module(init: &str) -> String {
     format!(
         "---- MODULE Grid ----
 EXTENDS Naturals
 VARIABLES a, b, c, d, s, k
-V == 0..11
+V == 0..19
 Tags == {{\"x\", \"y\", \"z\"}}
 TypeOK == /\\ a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in V
           /\\ s \\in Tags /\\ k \\in 0..2
 Counters == a \\in V /\\ b \\in V /\\ c \\in V
 Init == {init}
 Next == \\/ /\\ k < 2
-           /\\ k' = k + 1
-           /\\ a' = (a + 1) % 12
+           /\\ k' = (k + 1) % 3
+           /\\ a' = (a + 1) % 20
            /\\ UNCHANGED <<b, c, d, s>>
         \\/ /\\ k = 2
            /\\ s' = \"x\"
@@ -67,7 +68,7 @@ const CONFIG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeOK\n";
 const PRODUCTS: &[&str] = &[
     "a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in V /\\ s \\in Tags /\\ k = 0",
     "/\\ Counters
-        /\\ (d \\in 0..11 /\\ s \\in {\"y\", \"z\"})
+        /\\ (d \\in 0..19 /\\ s \\in {\"y\", \"z\"})
         /\\ k = 0",
     "k = 0 /\\ s = \"z\" /\\ d \\in V /\\ c \\in V /\\ b \\in V /\\ a \\in V",
     "a \\in V /\\ b \\in V /\\ c \\in V /\\ d \\in 1..10 /\\ s \\in Tags /\\ k \\in {0}",
