@@ -697,6 +697,7 @@ fn refinement_binds_every_image_of_a_learned_member() -> Outcome<()> {
         }],
         next: body(&ir, "Next")?,
         overrides: BTreeMap::new(),
+        profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
         step_properties: None,
         symmetry: Some(one()),
