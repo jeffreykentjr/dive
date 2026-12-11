@@ -597,6 +597,11 @@ layout = "examples-manifest"
 [[corpus]]
 id = "fcnset-lazy-range"
 path = "conformance/corpus/fcnset-lazy-range"
+
+# cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
+[[corpus]]
+id = "cfg-wide-integers"
+path = "conformance/corpus/cfg-wide-integers"
 license = "MIT"
 layout = "examples-manifest"
 

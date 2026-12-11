@@ -16,7 +16,7 @@
 //!   profile does (divergence D-052); [`parse`] is TLC's reader.
 //! - **Integers beyond 32 bits.** TLC rejects `N = 9007199254740993`.
 //!   [`Options::dive`] reads decimal integers of any size
-//!   ([`ConfigValue::BigInt`] outside the 32-bit range, divergence D-056).
+//!   ([`ConfigValue::BigInt`] outside the 32-bit range, divergence D-052).
 //! - **Errors** stop at the first problem, in TLC's order. Each carries a
 //!   stable `DIVE-Cnnnn` code and TLC's own `EC` code, exit status and line
 //!   ([`TlcError`]). A lexical error anywhere TLC reads it rejects the file

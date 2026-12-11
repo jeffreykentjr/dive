@@ -1,0 +1,1 @@
+{"sources":["docs/tlc-differences.md"],"authors":["dive"],"tags":["probe"],"modules":[{"path":"specifications/CfgWideNegInt/CfgWideNegInt.tla","features":[],"models":[{"path":"specifications/CfgWideNegInt/CfgWideNegInt.cfg","runtime":"00:00:01","mode":"exhaustive search","result":"unknown"}]}]}
