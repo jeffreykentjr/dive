@@ -903,8 +903,8 @@ fn a_recorded_draw_is_bound_to_one_place_of_the_expansion() {
 
 /// The deadlock of a drawing specification validates with a `CONSTRAINT`,
 /// an `ACTION_CONSTRAINT` and several initial states, in both profiles. A
-/// draw made inside a recursive definition is one place called twice: its
-/// deadlock validates for a record that gives both calls one value.
+/// draw made inside a recursive definition is one draw per depth: its
+/// deadlock validates for any record of two results.
 #[test]
 fn a_drawing_deadlock_validates_with_constraints_initial_states_and_recursion() {
     use dive_api::trace::Validation;
@@ -943,25 +943,17 @@ fn a_drawing_deadlock_validates_with_constraints_initial_states_and_recursion() 
             let document = report["counterexample"]["trace"].clone();
             assert_eq!(ending_draws(&document), drawn, "{name}: {document:#}");
             let outcome = validation(&spec, compat, &document);
+            assert_eq!(outcome, Validation::Valid, "{name}: {document:#}");
             if drawn == 0 {
-                assert_eq!(outcome, Validation::Valid, "{name}: {document:#}");
                 continue;
             }
-            // The recursion draws twice at one place of the specification,
-            // and the validator gives a place one value: the record stands
-            // when the two draws agree and is left unvalidated otherwise.
-            let draws = &document["ending_draws"][0];
-            if draws[0] == draws[1] {
-                assert_eq!(outcome, Validation::Valid, "{name}: {document:#}");
-            } else {
-                assert!(
-                    matches!(outcome, Validation::Unsupported(_)),
-                    "{name}: {outcome:?}"
-                );
-            }
+            // The recursion draws once per depth, so every pair of results
+            // is an honest record (#1471).
             for record in [
                 serde_json::json!([[1, 1]]),
-                serde_json::json!([[2]]),
+                serde_json::json!([[1, 2]]),
+                serde_json::json!([[2, 1]]),
+                serde_json::json!([[2, 2]]),
             ] {
                 let mut same = document.clone();
                 same["ending_draws"] = record;
@@ -972,7 +964,7 @@ fn a_drawing_deadlock_validates_with_constraints_initial_states_and_recursion() 
                 );
             }
             for record in [
-                serde_json::json!([[1, 2]]),
+                serde_json::json!([[2]]),
                 serde_json::json!([[3, 3]]),
                 serde_json::json!([[1, 1, 1]]),
                 serde_json::json!([[]]),

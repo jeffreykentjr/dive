@@ -163,7 +163,7 @@ impl Walk<'_> {
             Expr::Quant { kind, bounds, body } => {
                 let mut inner = scope.to_vec();
                 let mut keyed = matches!(kind, QuantKind::Exists | QuantKind::Forall);
-                for b in bounds.iter() {
+                for b in bounds {
                     match b.domain {
                         Some(domain) => {
                             self.visit(domain, scope);
@@ -185,7 +185,7 @@ impl Walk<'_> {
             | Expr::Subst { .. }
             | Expr::Enabled(_) => {}
             Expr::Let { defs, body } => {
-                for &d in defs.iter() {
+                for &d in defs {
                     if matches!(ir.def(d).scope, DefScope::LetValue { .. }) {
                         self.visit(ir.def(d).body, scope);
                     }
