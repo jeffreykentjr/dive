@@ -2034,7 +2034,9 @@ fn a_definition_read_by_two_actions_is_one_value_in_a_deadlock() {
     )
     .expect("inner module");
     let split = |d: &str, pos: &str, neg: &str| {
-        format!("{d}\nInit == x = 0\nNext == (x = 0 /\\ {pos} /\\ x' = 1) \\/ (x = 0 /\\ {neg} /\\ x' = 2)")
+        format!(
+            "{d}\nInit == x = 0\nNext == (x = 0 /\\ {pos} /\\ x' = 1) \\/ (x = 0 /\\ {neg} /\\ x' = 2)"
+        )
     };
     let forged = [
         serde_json::json!([[1]]),
@@ -2048,15 +2050,34 @@ fn a_definition_read_by_two_actions_is_one_value_in_a_deadlock() {
         serde_json::json!([[]]),
     ];
     let mut specs = vec![
-        drawing_module(&dir, "Q7y", &split("D == RandomElement({1, 2}) = 1", "D", "~D"), ""),
+        drawing_module(
+            &dir,
+            "Q7y",
+            &split("D == RandomElement({1, 2}) = 1", "D", "~D"),
+            "",
+        ),
         drawing_module(
             &dir,
             "Q7x",
-            &split("D == \\E i \\in {1, 2} : RandomElement({1, 2}) = i", "D", "~D"),
+            &split(
+                "D == \\E i \\in {1, 2} : RandomElement({1, 2}) = i",
+                "D",
+                "~D",
+            ),
             "",
         ),
-        drawing_module(&dir, "Q7Arg", &split("D(v) == RandomElement({1, 2}) = v", "D(1)", "~D(1)"), ""),
-        drawing_module(&dir, "Q7Instance", &split("I == INSTANCE Q7Inner", "I!D", "~I!D"), ""),
+        drawing_module(
+            &dir,
+            "Q7Arg",
+            &split("D(v) == RandomElement({1, 2}) = v", "D(1)", "~D(1)"),
+            "",
+        ),
+        drawing_module(
+            &dir,
+            "Q7Instance",
+            &split("I == INSTANCE Q7Inner", "I!D", "~I!D"),
+            "",
+        ),
     ];
     specs.push(drawing_module(
         &dir,
