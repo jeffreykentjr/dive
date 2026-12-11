@@ -164,7 +164,15 @@ impl Induction {
                 .cloned()
                 .ok_or_else(|| Error::refusal(OUTSIDE_DOMAIN));
         }
-        let (Value::Atom(atom), Key::Int(index)) = (&value, &key) else {
+        // An index outside 64 bits is an integer no tuple has a position for.
+        let (Value::Atom(atom), Some(index)) = (
+            &value,
+            match &key {
+                Key::Int(index) => Some(usize::try_from(*index).ok()),
+                Key::BigInt(_) => Some(None),
+                _ => None,
+            },
+        ) else {
             return Err(Error::refusal(NOT_INDEXABLE));
         };
         let mut result: OrderedMap<Key, Bdd> = OrderedMap::new();
@@ -173,8 +181,7 @@ impl Induction {
                 continue;
             }
             let member = match item {
-                Key::Tuple(items) => usize::try_from(*index)
-                    .ok()
+                Key::Tuple(items) => index
                     .and_then(|position| position.checked_sub(1))
                     .and_then(|position| items.get(position)),
                 _ => None,

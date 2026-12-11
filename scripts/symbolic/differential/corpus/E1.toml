@@ -667,6 +667,45 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
+# Integers past 64 bits, up to the default profile's 2^4096 - 1: squares,
+# floor modulo of -2^128, a difference back inside 64 bits and the largest
+# integer the profile holds. The TLC profile refuses the first product.
+[[entry]]
+id = "numeric-huge"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+order_by_path = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+CONSTANTS Procs, Limit, p1, p2
+VARIABLE x
+S0 == 65536 * 65536
+S1 == S0 * S0
+S2 == S1 * S1
+S3 == S2 * S2
+S4 == S3 * S3
+S5 == S4 * S4
+S6 == S5 * S5
+ASSUME S2 > S1
+ASSUME (0 - S2) % 7 = 3
+ASSUME S2 - (S2 - 1) = 1
+ASSUME S6 * (S6 - 1) + (S6 - 1) > S5
+TypeInvariant == x \in {0, 1}
+Init == x = 0
+Next == x' = IF x = 0 THEN 1 ELSE 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANTS Procs = {p1, p2} Limit = 2 p1 = p1 p2 = p2
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
 # An interval end past Core's 61-bit inline range, refused as Core refuses
 # it; the TLC profile refuses the product first.
 [[entry]]
@@ -695,7 +734,8 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# A sum outside 64 bits, the range of every profile.
+# A sum of 2^4096, outside the range of every profile; the TLC profile
+# refuses the first product.
 [[entry]]
 id = "numeric-overflow"
 kind = "source"
@@ -708,7 +748,14 @@ text = '''
 EXTENDS Naturals
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
-ASSUME 2147483647 * 2147483647 + 2147483647 * 2147483647 + 2147483647 * 2147483647 > 0
+S0 == 65536 * 65536
+S1 == S0 * S0
+S2 == S1 * S1
+S3 == S2 * S2
+S4 == S3 * S3
+S5 == S4 * S4
+S6 == S5 * S5
+ASSUME S6 * (S6 - 1) + S6 > 0
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = IF x = 0 THEN 1 ELSE 0
@@ -722,7 +769,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# A difference outside 64 bits.
+# A difference of -2^4096.
 [[entry]]
 id = "numeric-underflow"
 kind = "source"
@@ -735,7 +782,14 @@ text = '''
 EXTENDS Naturals
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
-ASSUME (0 - 2147483647 * 2147483647) - 2147483647 * 2147483647 - 2147483647 * 2147483647 < 0
+S0 == 65536 * 65536
+S1 == S0 * S0
+S2 == S1 * S1
+S3 == S2 * S2
+S4 == S3 * S3
+S5 == S4 * S4
+S6 == S5 * S5
+ASSUME (0 - S6 * (S6 - 1)) - S6 < 0
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = IF x = 0 THEN 1 ELSE 0
@@ -749,7 +803,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# A product outside 64 bits.
+# A product of 2^4096.
 [[entry]]
 id = "numeric-product"
 kind = "source"
@@ -762,7 +816,14 @@ text = '''
 EXTENDS Naturals
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
-ASSUME 2147483647 * 2147483647 * 4 > 0
+S0 == 65536 * 65536
+S1 == S0 * S0
+S2 == S1 * S1
+S3 == S2 * S2
+S4 == S3 * S3
+S5 == S4 * S4
+S6 == S5 * S5
+ASSUME S6 * S6 > 0
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = IF x = 0 THEN 1 ELSE 0

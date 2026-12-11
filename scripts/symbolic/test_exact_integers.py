@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from engine import Unsupported, exact_integer, read_integer  # noqa: E402
+from engine import ENGINE_BITS, Unsupported, exact_integer, read_integer  # noqa: E402
 
 
 def main():
@@ -37,6 +37,11 @@ def main():
             assert str(error) == "malformed exact integer", (malformed, error)
         else:
             raise AssertionError(malformed)
+    # More than 4300 digits stands for a value just outside the engine's range.
+    huge = '{"int": "' + "9" * 4301 + '"}'
+    assert read_integer(json.loads(huge)) == 2**ENGINE_BITS
+    assert read_integer(json.loads(huge.replace('"9', '"-9', 1))) == -(2**ENGINE_BITS)
+    assert len(str(2**ENGINE_BITS - 1)) <= 4300
     print("exact integers: ok")
 
 
