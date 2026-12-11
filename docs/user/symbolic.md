@@ -104,7 +104,10 @@ tuples over them, subsets and functions with a fixed finite domain. A tuple
 compared with a function or record that equals it in TLA+, such as
 `<<1>> = [i \in {1} |-> 1]`, is refused by name. Init may choose from
 finite sets, use bounded `\E` and have several branches; each enabled branch
-must assign every variable. `Next` may use bounded choices, disjunction,
+must assign every variable. The checker expands at most 100,000 initial
+choices, except for an `Init` that gives each variable its own `x \in S` or
+`x = e` over values of the layout: that one is built directly, whatever the
+number of initial states. `Next` may use bounded choices, disjunction,
 `UNCHANGED`, `IF`, `CASE` around actions, `EXCEPT` through known indices and the
 usual Boolean, set and arithmetic operators, including unary minus and `\div`.
 `\div` floors as `dive check` does, for a divisor of either sign; under

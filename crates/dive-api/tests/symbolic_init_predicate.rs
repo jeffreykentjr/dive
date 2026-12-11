@@ -207,6 +207,31 @@ fn symbolic_paths_start_from_a_large_product_init() -> Checked {
     Ok(())
 }
 
+/// The compiled strategy runs explicit initial rows, so it keeps the cap;
+/// `auto` still answers with Core's counts.
+#[test]
+fn compiled_keeps_the_cap_and_auto_agrees_with_core() -> Checked {
+    let dir = folder("compiled")?;
+    write(&dir.0, &module(PRODUCTS[0]), CONFIG)?;
+    let (status, row) = symbolic(&dir.0, Strategy::compiled(1), false)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        field(&row, "reason")?,
+        &Json::from("Init exceeds 100000 expanded witnesses")
+    );
+    let core = core(&dir.0, false)?;
+    let (status, row) = symbolic(&dir.0, Strategy::auto(1), false)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for key in ["distinct", "generated", "depth"] {
+        let value = row
+            .get(key)
+            .cloned()
+            .or_else(|| row.get("statistics").and_then(|s| s.get(key)).cloned());
+        assert_eq!(value, Some(number(&core, key)?), "auto: {key} in {row:?}");
+    }
+    Ok(())
+}
+
 #[test]
 fn other_large_init_shapes_keep_the_enumeration_refusal() -> Checked {
     let dir = folder("enumerated")?;

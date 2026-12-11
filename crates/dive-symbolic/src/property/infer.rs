@@ -49,10 +49,15 @@ pub type Escapes = OrderedMap<String, Vec<Key>>;
 /// [`value_layout`] and [`join_layout`], the walk's refusals, or a stop.
 pub fn initial_layout(cx: &mut Cx<'_>) -> Result<Types, Error> {
     let init = cx.model.doc.init;
-    if let Some(choices) = encode::large_product(cx, init)? {
-        // A product too large to enumerate: each variable's bound joins the
-        // layouts of the values its conjunct offers, in the order the
-        // enumeration would meet them.
+    // A product too large to enumerate, for a dialect that then builds it
+    // as a predicate: each variable's bound joins the layouts of the values
+    // its conjunct offers, in the order the enumeration would meet them.
+    let product = if cx.dialect.initial_predicate() && !cx.model.refining {
+        encode::large_product(cx, init)?
+    } else {
+        None
+    };
+    if let Some(choices) = product {
         let mut found = Types::new();
         for (var, _, keys) in choices {
             let mut joined: Option<Value> = None;
