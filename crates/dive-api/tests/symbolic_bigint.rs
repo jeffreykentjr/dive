@@ -266,8 +266,45 @@ fn fixed() -> Vec<Model> {
             ),
         );
     }
+    for (numeral, value) in CFG_NUMERALS {
+        for relation in ["=", "/="] {
+            let name = format!("Wide{}", models.len());
+            models.push(Model {
+                module: format!(
+                    "---- MODULE {name} ----\nEXTENDS Integers\nCONSTANT C\nVARIABLE x\n\
+                     TypeInvariant == x \\in {{{value}}}\n\
+                     Init == x = C\n\
+                     Next == x' = x\n\
+                     Inv == x {relation} {value}\n====\n"
+                ),
+                config: format!(
+                    "CONSTANT C = {numeral}\nINIT Init\nNEXT Next\n\
+                     INVARIANT TypeInvariant\nINVARIANT Inv\n"
+                ),
+                name,
+                shape: "cfg numeral",
+            });
+        }
+    }
     models
 }
+
+/// Cfg numerals outside 32 bits (D-052), each with its value as module text.
+/// TLC's reader rejects them all; the default profile reads them exactly.
+const CFG_NUMERALS: &[(&str, &str)] = &[
+    ("2147483648", "2147483648"),
+    ("9007199254740993", "9007199254740993"),
+    ("9223372036854775807", "9223372036854775807"),
+    ("9223372036854775808", "9223372036854775807 + 1"),
+    ("18446744073709551616", "18446744073709551616"),
+    ("-2147483649", "0 - 2147483649"),
+    ("-9223372036854775808", "(0 - 9223372036854775807) - 1"),
+    ("-9223372036854775809", "(0 - 9223372036854775807) - 2"),
+    (
+        "1000000000000000000000000000000",
+        "1000000000000000000000000000000",
+    ),
+];
 
 /// One engine's answer, reduced to what the profiles compare.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -453,6 +490,11 @@ fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
         if let Answer::Broken(message) = &expected {
             finding(format!("Core internal error: {message}"));
         }
+        // D-052: TLC's reader rejects every wide numeral; the default reads it.
+        let rejected = matches!(&expected, Answer::NoVerdict { kind, .. } if kind == "rejected");
+        if model.shape == "cfg numeral" && rejected != compat_tlc {
+            finding(format!("Core {expected:?}"));
+        }
         if let Some(trace) = &core_trace {
             if let Some(reason) = replay(&revision, &json(trace), compat_tlc) {
                 finding(format!("Core's counterexample: {reason}"));
@@ -475,9 +517,19 @@ fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
                     tally.replayed += 1;
                 }
             }
+            let cfg_rejected =
+                matches!(&expected, Answer::NoVerdict { kind, .. } if kind == "rejected");
             match (&answer, &expected) {
                 (Answer::Broken(row), _) => finding(format!("{label} error row: {row}")),
+                // A cfg file Core rejects has no model to check.
+                (Answer::Success { .. } | Answer::Violation { .. }, _) if cfg_rejected => {
+                    finding(format!("{label} {answer:?}, Core rejected the cfg file"));
+                }
                 (Answer::NoVerdict { reason, kind }, _) => {
+                    // The rejection names the reader's error.
+                    if cfg_rejected && !reason.contains("invalid configuration: ") {
+                        finding(format!("{label} {kind} without the reader's error: {reason}"));
+                    }
                     if reason.is_empty() {
                         finding(format!("{label} {kind} without a reason"));
                     }
