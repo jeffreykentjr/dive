@@ -17,6 +17,7 @@ include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE"]
 
 [dependencies]
 dive-syntax = { workspace = true }
+num-bigint = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

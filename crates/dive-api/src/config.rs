@@ -202,6 +202,8 @@ impl ConfigReport {
         let mut m = Map::new();
         match &v.value {
             ConfigValue::Int(i) => m.insert("int".to_owned(), json!(i)),
+            // Exact: decimal digits, as a string, outside 32 bits.
+            ConfigValue::BigInt(i) => m.insert("int".to_owned(), json!(i.to_string())),
             ConfigValue::String(s) => m.insert("string".to_owned(), json!(s)),
             ConfigValue::Bool(b) => m.insert("bool".to_owned(), json!(b)),
             ConfigValue::ModelValue(s) => m.insert("model_value".to_owned(), json!(s)),

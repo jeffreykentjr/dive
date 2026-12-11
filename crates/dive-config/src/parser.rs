@@ -686,8 +686,15 @@ impl<'a> Reader<'a> {
         let value = if tok.kind == SyntaxKind::NUMBER {
             // TLC: Integer.parseInt(image). Only plain decimal digits in
             // 32-bit range parse; anything else throws.
-            match tok.text.parse::<i32>() {
-                Ok(v) if tok.text.bytes().all(|b| b.is_ascii_digit()) => ConfigValue::Int(v),
+            let digits = tok.text.bytes().all(|b| b.is_ascii_digit());
+            let wide = if digits && self.options.wide_integers {
+                tok.text.parse::<num_bigint::BigInt>().ok()
+            } else {
+                None
+            };
+            match (tok.text.parse::<i32>(), wide) {
+                (Ok(v), _) if digits => ConfigValue::Int(v),
+                (_, Some(wide)) => ConfigValue::BigInt(wide),
                 _ => {
                     let help = if tok.text.starts_with('\\') {
                         "TLC reads cfg integers in decimal only; write the value in decimal"
@@ -736,11 +743,24 @@ impl<'a> Reader<'a> {
     ) -> Result<Spanned<ConfigValue>, Diagnostic> {
         let number = self.cur.next()?;
         let span = minus.range.cover(number.range);
-        match format!("-{digits}").parse::<i32>() {
+        let text = format!("-{digits}");
+        match text.parse::<i32>() {
             Ok(v) => Ok(Spanned {
                 value: ConfigValue::Int(v),
                 span,
             }),
+            Err(_) if self.options.wide_integers => match text.parse() {
+                Ok(wide) => Ok(Spanned {
+                    value: ConfigValue::BigInt(wide),
+                    span,
+                }),
+                Err(_) => Err(Diagnostic::error(
+                    Code::BadInteger,
+                    span,
+                    format!("`{text}` is not a decimal integer"),
+                    None,
+                )),
+            },
             Err(_) => Err(Diagnostic::error(
                 Code::BadInteger,
                 span,

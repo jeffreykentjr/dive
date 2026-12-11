@@ -227,6 +227,7 @@ impl<'a> Binder<'a> {
     fn cfg_value(&self, v: &ConfigValue) -> R<Value> {
         Ok(match v {
             ConfigValue::Int(i) => Value::Int(i64::from(*i)),
+            ConfigValue::BigInt(i) => Value::from(dive_value::Int::from_big(i.clone())),
             ConfigValue::String(s) => Value::string(&self.names, s),
             ConfigValue::Bool(b) => Value::Bool(*b),
             ConfigValue::ModelValue(m) => Value::model(&self.names, m),

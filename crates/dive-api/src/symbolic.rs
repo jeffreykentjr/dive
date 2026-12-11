@@ -593,9 +593,12 @@ fn bind(
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
     let (reading, binding) = profile_options(profile);
-    let cfg = dive_config::parse_with(config, reading)
-        .into_config()
-        .ok_or_else(|| rejected("invalid configuration"))?;
+    let parsed = dive_config::parse_with(config, reading);
+    let reason = parsed.error().map_or_else(
+        || "invalid configuration".to_owned(),
+        |error| format!("invalid configuration: {}", error.message),
+    );
+    let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
     check_config(&cfg, orbits)?;
     let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
