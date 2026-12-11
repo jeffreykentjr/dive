@@ -478,6 +478,26 @@ Small == x < 2147483648
 ====
 ";
 
+/// A model that starts at the string "0".
+const ZERO: &str = "---- MODULE Zero ----
+VARIABLE x
+Init == x = \"0\"
+Next == x' = x
+Small == x /= \"0\"
+====
+";
+
+/// The same behaviour, read from the run's seed, which `TLCGet` reports
+/// as a string: "0" in a run with `-seed 0`.
+const SEEDED: &str = "---- MODULE Seeded ----
+EXTENDS TLC
+VARIABLE x
+Init == x = TLCGet(\"config\").seed
+Next == x' = x
+Small == x /= \"0\"
+====
+";
+
 /// `module` and its configuration in `folder`.
 fn model(folder: &Path, name: &str, text: &str) -> std::io::Result<Revision> {
     let module = folder.join(format!("{name}.tla"));
@@ -498,6 +518,15 @@ fn each_route_replays_core_counterexamples_in_its_profile() -> Checked {
     let tlc = core_trace(&drawn, true, 0)?;
     assert_eq!(
         symbolic::validate_trace(&drawn, &tlc, Replay::of(Profile::Tlc)),
+        Ok(())
+    );
+    // The replay reports that seed to `TLCGet("config")`. Core does not
+    // report a violation of a model that reads it, so the trace is Zero's.
+    let zero = model(&folder.0, "Zero", ZERO)?;
+    let seeded = model(&folder.0, "Seeded", SEEDED)?;
+    let from_zero = core_trace(&zero, true, 0)?;
+    assert_eq!(
+        symbolic::validate_trace(&seeded, &from_zero, Replay::of(Profile::Tlc)),
         Ok(())
     );
 
