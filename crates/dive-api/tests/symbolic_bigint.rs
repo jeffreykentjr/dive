@@ -528,7 +528,9 @@ fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
                 (Answer::NoVerdict { reason, kind }, _) => {
                     // The rejection names the reader's error.
                     if cfg_rejected && !reason.contains("invalid configuration: ") {
-                        finding(format!("{label} {kind} without the reader's error: {reason}"));
+                        finding(format!(
+                            "{label} {kind} without the reader's error: {reason}"
+                        ));
                     }
                     if reason.is_empty() {
                         finding(format!("{label} {kind} without a reason"));
