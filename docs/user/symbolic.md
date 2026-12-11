@@ -64,7 +64,8 @@ or TLC's under `DIVE_COMPAT=tlc`. The profile decides how the cfg file is
 read and how constants are evaluated, and every counterexample is replayed
 in it. In the default profile the bit-level strategies hold 64-bit integers
 and refuse a literal or result beyond them by name ("integer outside the
-symbolic engine's range"). Under `DIVE_COMPAT=tlc` they refuse one outside
+symbolic engine's range"), and, as Core does, an interval end outside
+61 bits. Under `DIVE_COMPAT=tlc` they refuse one outside
 TLC's 32-bit integers, where TLC reports an overflow, and so does the
 whole-values model for its numerals. Every projected integer counter of
 `--property-proof` is refused there too, including one that never grows past 32 bits,

@@ -716,6 +716,7 @@ fn the_default_profile_holds_64_bit_integers() -> Outcome<()> {
         "(0 - 1099511627776) % 7 = 5",
         "Cardinality(4294967296..4294967298) = 3",
         "4294967297 \\in 4294967296..4294967298",
+        "Cardinality(1152921504606846974..1152921504606846975) = 2",
     ];
     let refused = [
         (
@@ -736,6 +737,14 @@ fn the_default_profile_holds_64_bit_integers() -> Outcome<()> {
         ),
         ("7 % 0 = 0", "modulus must be a positive integer"),
         ("7 % (0 - 2) = 0", "modulus must be a positive integer"),
+        (
+            "1152921504606846976..1152921504606846977 = {}",
+            "integer interval bound outside the core's 61-bit range",
+        ),
+        (
+            "(0 - 1152921504606846977)..0 = {}",
+            "integer interval bound outside the core's 61-bit range",
+        ),
     ];
     let mut defs: Vec<String> = holds
         .iter()

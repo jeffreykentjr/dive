@@ -914,6 +914,10 @@ class SourceModel(FiniteRelation):
                     require(y > 0, "modulus must be a positive integer")
                 if op == "NaturalsDotDot":
                     require(y - x < 16384, "nonconstant or oversized integer interval")
+                    # Core holds interval ends inline, in 61 bits, and refuses
+                    # others; nothing independent would check such a set.
+                    require(-(2**60) <= x < 2**60 and -(2**60) <= y < 2**60,
+                            "integer interval bound outside the core's 61-bit range")
                     if guard == self.b.true:
                         return Members(((self.integer(n), self.b.true) for n in range(x, y + 1)),
                                        enumeration=Enumeration.REDUCIBLE)
