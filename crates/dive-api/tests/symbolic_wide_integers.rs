@@ -191,8 +191,10 @@ fn an_interval_end_past_core_inline_range_is_refused_as_core_refuses_it() -> Che
     Ok(())
 }
 
-/// A walk through values past 64 bits: 2^64 + 1, 2^128, 7 - 2^128 and the
-/// floor modulo of -2^128 by a prime.
+/// A walk through values past 64 bits: 2^64 + 1, 2^128, 7 - 2^128, the
+/// floor modulo of -2^128 by a prime, then 1. Truncated to 64 bits, 2^64 + 1
+/// would be 1 and 2^128 would be 0: a wrap anywhere in the encoding would
+/// merge states (and change the counts Core gives) or violate `Wrapped`.
 const HUGE: &str = "---- MODULE Huge ----
 EXTENDS Integers
 VARIABLE x
@@ -200,13 +202,14 @@ A == 18446744073709551616
 B == A * A
 C == (0 - B) + 7
 D == (0 - B) % 1000003
-TypeOK == x \\in {A + 1, B, C, D}
+TypeOK == x \\in {A + 1, B, C, D, 1}
 Init == x = A + 1
 Next == \\/ x = A + 1 /\\ x' = B
         \\/ x = B /\\ x' = C
         \\/ x = C /\\ x' = D
-        \\/ x = D /\\ x' = x
-Reached == x # D
+        \\/ x = D /\\ x' = 1
+        \\/ x = 1 /\\ x' = x
+Reached == x # 1
 Wrapped == x # 0
 ====
 ";
@@ -223,7 +226,7 @@ fn values_past_64_bits_agree_with_core_and_replay() -> Checked {
     let held = folder.0.join("Wrapped.cfg");
     let core_held = core(&module, &held)?;
     assert_eq!(core_held["verdict"], "success", "{core_held}");
-    assert_eq!(core_held["statistics"]["distinct"], 4, "{core_held}");
+    assert_eq!(core_held["statistics"]["distinct"], 5, "{core_held}");
     let (status, row) = symbolic(&module, &held)?;
     assert_eq!(status, Status::Success, "{row:?}");
     for count in ["distinct", "generated"] {
@@ -268,7 +271,7 @@ fn values_past_64_bits_agree_with_core_and_replay() -> Checked {
         .iter()
         .map(|state| Json::from(&state["values"]["x"]))
         .collect();
-    assert_eq!(expected.len(), 4, "{core_violated}");
+    assert_eq!(expected.len(), 5, "{core_violated}");
     assert_eq!(values, expected.iter().map(Some).collect::<Vec<_>>());
     Ok(())
 }

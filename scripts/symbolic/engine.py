@@ -50,7 +50,7 @@ def require(condition, message):
 EXACT_INTEGER = 2**53
 # The default profile holds every integer of magnitude below 2**ENGINE_BITS;
 # its decimal text (at most 1234 digits) stays inside int()'s 4300-digit limit.
-ENGINE_BITS = 4096
+ENGINE_BITS = 4096  # Revisit when #1588 removes this engine (#1687).
 
 
 def exact_integer(value):

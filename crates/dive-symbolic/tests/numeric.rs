@@ -733,6 +733,10 @@ fn the_default_profile_holds_wide_integers() -> Outcome<()> {
         "(0 - 18446744073709551617) % 5 = 3",
         "7 % 18446744073709551616 = 7",
         "(0 - 7) % 18446744073709551616 = 18446744073709551609",
+        // Equal low 64 bits are not equal integers.
+        "18446744073709551617 # 1",
+        "18446744073709551616 * 18446744073709551616 # 0",
+        "(0 - 18446744073709551616) + 7 # 7",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -767,6 +771,20 @@ fn the_default_profile_holds_wide_integers() -> Outcome<()> {
         (
             "0..18446744073709551616 = {}".to_owned(),
             "nonconstant or oversized integer interval",
+        ),
+        // An end past 64 bits is refused, never wrapped into range, even
+        // when the interval would be empty or the other end is small.
+        (
+            "18446744073709551616..3 = {}".to_owned(),
+            "integer interval bound outside the core's 61-bit range",
+        ),
+        (
+            "(0 - 18446744073709551616)..(0 - 18446744073709551615) = {}".to_owned(),
+            "integer interval bound outside the core's 61-bit range",
+        ),
+        (
+            "18446744073709551617..18446744073709551617 = {}".to_owned(),
+            "integer interval bound outside the core's 61-bit range",
         ),
     ];
     let mut defs: Vec<String> = holds

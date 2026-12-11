@@ -136,6 +136,7 @@ pub fn integer(value: &BigInt, profile: Profile) -> Result<Key, Error> {
 /// integer strictly between -2^4096 and 2^4096. The bound keeps every
 /// integer's decimal text (at most 1234 digits) inside `CPython`'s
 /// 4300-digit conversion limit, which the Python engine's `repr` needs.
+// Revisit when #1588 removes the Python engine (#1687).
 pub const ENGINE_BITS: u64 = 4096;
 
 /// The refusal of an integer outside TLC's 32-bit range in the TLC profile.
