@@ -1081,6 +1081,10 @@ class SourceModel(FiniteRelation):
     # binding. None is TRUE. A partial operator refuses only where its bad
     # alternatives meet it.
     context = None
+    # Whether the formula being evaluated is in action position, where TLC's
+    # getNextStates explores every disjunct: its disjunctions then do not
+    # narrow the context.
+    action_formula = False
 
     def partial(self, guard, reason):
         live = guard if self.context is None else guard & self.context
@@ -1094,6 +1098,18 @@ class SourceModel(FiniteRelation):
             return thunk()
         finally:
             self.context = saved
+
+    def in_action(self, guard, thunk):
+        """thunk() under the branch guard, in action position."""
+        saved, self.action_formula = self.action_formula, True
+        try:
+            return self.narrowed(guard, thunk)
+        finally:
+            self.action_formula = saved
+
+    def formula(self, guard, i, env, assigned):
+        """The formula i in action position, under the branch guard."""
+        return self.in_action(guard, lambda: self.eval(i, env, assigned))
 
     def within(self, guard, items):
         """Iterate items, an evaluation within the action walk, under the
@@ -1160,7 +1176,10 @@ class SourceModel(FiniteRelation):
             if self.reading_init:
                 require(not x["primed"] and name in assigned, "unbound state read in Init or layout: " + name)
                 return assigned[name]
-            return (assigned if x["primed"] else self.state)[name]
+            if x["primed"]:
+                require(name in assigned, "primed state read before assignment: " + name)
+                return assigned[name]
+            return self.state[name]
         if tag == "Local":
             require(x["up"] == 0, "captured local")
             return env[x["slot"]]
@@ -1323,9 +1342,11 @@ class SourceModel(FiniteRelation):
                 for e in x["items"]:
                     result &= self.boolean(self.narrowed(result, lambda e=e: sub(e)))
                 return result
+            # In action position TLC explores every disjunct.
             result = self.b.false
             for e in x["items"]:
-                result |= self.boolean(self.narrowed(~result, lambda e=e: sub(e)))
+                unread = self.b.true if self.action_formula else ~result
+                result |= self.boolean(self.narrowed(unread, lambda e=e: sub(e)))
             return result
         if tag == "Not":
             return ~self.boolean(sub(x))
@@ -1427,14 +1448,16 @@ class SourceModel(FiniteRelation):
             return
         tag, x = self.node(i)
         if tag == "Let":
-            scope = self.narrowed(guard, lambda: self.let_scope(x, env, assigned))
+            # TLC reads a definition, and below an argument, where the body
+            # uses it, which may be action position.
+            scope = self.in_action(guard, lambda: self.let_scope(x, env, assigned))
             yield from self.branches(x["body"], scope, init, guard, assigned)
         elif tag == "Apply" and "Std" in x["callee"]:
             require(x["callee"]["Std"].replace("Integers", "Naturals", 1) in ("NaturalsLeq", "NaturalsGeq", "NaturalsLt", "NaturalsGt"),
                     "nondeterministic standard action guard")
-            yield guard & self.boolean(self.narrowed(guard, lambda: self.eval(i, env, assigned))), assigned
+            yield guard & self.boolean(self.formula(guard, i, env, assigned)), assigned
         elif tag in ("Def", "Apply") and not (tag == "Def" and x in self.overrides):
-            body, args = self.narrowed(guard, lambda: self.call(tag, x, env, assigned))
+            body, args = self.in_action(guard, lambda: self.call(tag, x, env, assigned))
             yield from self.branches(body, args, init, guard, assigned)
         elif tag == "Junction":
             items = x["items"]
@@ -1530,6 +1553,19 @@ class SourceModel(FiniteRelation):
             for included, value in self.initial_choices(domain):
                 yield guard & included, {**assigned, name: value}
         elif (
+            not init and tag == "Builtin" and x["op"] == "In"
+            and self.node(x["args"][0])[0] == "Var"
+            and self.node(x["args"][0])[1]["primed"]
+            and (name := self.names[self.node(x["args"][0])[1]["var"]]) not in assigned
+        ):
+            # x' \in S binds x' to each member, as TLC's getNextStates does.
+            domain = self.narrowed(guard, lambda: self.member_domain(x["args"][1], env, assigned))
+            for included, value in self.next_choices(domain):
+                # A member under a false guard is no successor: TLC never
+                # reaches it, and its value may lie outside the layout.
+                if guard & included != self.b.false:
+                    yield guard & included, {**assigned, name: value}
+        elif (
             tag == "Builtin"
             and x["op"] == "Eq"
             and self.node(x["args"][0])[0] == "Var"
@@ -1551,7 +1587,7 @@ class SourceModel(FiniteRelation):
                 or (tag == "Var" and not x["primed"]),
                 "unsupported action guard: " + tag,
             )
-            yield guard & self.boolean(self.narrowed(guard, lambda: self.eval(i, env, assigned))), assigned
+            yield guard & self.boolean(self.formula(guard, i, env, assigned)), assigned
 
     def initial_choices(self, domain):
         if isinstance(domain, FunctionSpace):
@@ -1572,6 +1608,15 @@ class SourceModel(FiniteRelation):
         require(isinstance(domain, Members), "Init choice over a non-atomic set")
         require(domain.enumeration != Enumeration.UNPROVED,
                 "Init membership may enumerate duplicate witnesses in a lazy set")
+        self.comparable(domain)
+        for key, included in domain.items():
+            yield included, self.atom(key)
+
+    def next_choices(self, domain):
+        # getNextStates enumerates x' \in S with getInitStates's loop.
+        require(isinstance(domain, Members), "Next choice over a non-atomic set")
+        require(domain.enumeration != Enumeration.UNPROVED,
+                "Next membership may enumerate duplicate witnesses in a lazy set")
         self.comparable(domain)
         for key, included in domain.items():
             yield included, self.atom(key)

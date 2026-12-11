@@ -306,7 +306,21 @@ fn evaluated(cx: &mut Cx<'_>, call: &Call<'_>, expr: ExprId) -> Result<Value, Er
     within(cx, call, |cx| eval::eval(cx, expr, call.env, call.assigned))
 }
 
-/// The body and frame of a call of `def` under the branch guard.
+/// `body` under the branch guard, in action position.
+fn in_action<'a, T>(
+    cx: &mut Cx<'a>,
+    call: &Call<'_>,
+    body: impl FnOnce(&mut Cx<'a>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let saved = std::mem::replace(&mut cx.action_formula, true);
+    let result = within(cx, call, body);
+    cx.action_formula = saved;
+    result
+}
+
+/// The body and frame of a call of `def` under the branch guard. TLC reads
+/// an argument where the body uses it, which may be action position, so the
+/// arguments are read there.
 #[inline(never)]
 fn called(
     cx: &mut Cx<'_>,
@@ -314,15 +328,17 @@ fn called(
     def: dive_ir::DefId,
     args: &[Arg],
 ) -> Result<(ExprId, Env), Error> {
-    within(cx, call, |cx| {
+    in_action(cx, call, |cx| {
         core::call(cx, def, args, call.env, call.assigned)
     })
 }
 
-/// The scope of a `LET` under the branch guard.
+/// The scope of a `LET` under the branch guard. TLC reads a definition
+/// where the body uses it, which may be action position, so the
+/// definitions are read there.
 #[inline(never)]
 fn let_scope(cx: &mut Cx<'_>, call: &Call<'_>, defs: &[dive_ir::DefId]) -> Result<Env, Error> {
-    within(cx, call, |cx| {
+    in_action(cx, call, |cx| {
         comprehension::let_scope(cx, defs, call.env, call.assigned)
     })
 }
@@ -495,9 +511,23 @@ fn false_arm(cx: &mut Cx<'_>, call: &Call<'_>, formula: ExprId) -> Result<bool, 
 /// The most definitions [`false_arm`] follows.
 const FALSE_ARM_DEPTH: usize = 64;
 
+/// `call.expr`, a formula in action position, under the branch guard.
+/// TLC's `getNextStates` explores every disjunct of such a formula, so its
+/// disjunctions do not narrow ([`Cx::action_formula`]).
+///
+/// # Errors
+///
+/// The evaluator's refusals; a stop.
+#[inline(never)]
+pub fn formula(cx: &mut Cx<'_>, call: &Call<'_>) -> Result<Value, Error> {
+    in_action(cx, call, |cx| {
+        eval::eval(cx, call.expr, call.env, call.assigned)
+    })
+}
+
 /// One witness that assigns nothing, guarded by the formula's value.
 fn yield_guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<(), Error> {
-    let value = evaluated(cx, call, call.expr)?;
+    let value = formula(cx, call)?;
     let holds = dialect::boolean(cx, &value)?;
     let active = cx.manager.and(&call.guard, &holds)?;
     emit(cx, active, call.assigned)

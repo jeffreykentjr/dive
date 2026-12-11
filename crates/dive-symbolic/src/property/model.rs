@@ -392,9 +392,7 @@ impl Property {
 
     /// One witness that assigns nothing, guarded by the formula's value.
     fn guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<bool, Error> {
-        let value = branches::within(cx, call, |cx| {
-            eval::eval(cx, call.expr, call.env, call.assigned)
-        })?;
+        let value = branches::formula(cx, call)?;
         let holds = dialect::boolean(cx, &value)?;
         let active = cx.manager.and(&call.guard, &holds)?;
         emit(cx, active, call.assigned)?;
@@ -622,12 +620,14 @@ impl Dialect for Property {
             if let Some(value) = self.closed_guard_values.borrow().get(&expr) {
                 return Ok(Some(Value::Bool(value.clone())));
             }
-            // The retained value is read under every context, so it is
-            // computed under none: a partial operator refuses wherever it
-            // can fail.
+            // The retained value is read under every context and in action
+            // position too, so it is computed under none, exploring every
+            // disjunct: a partial operator refuses wherever it can fail.
             let saved = cx.context.take();
+            let action = std::mem::replace(&mut cx.action_formula, true);
             let value = eval::base(cx, expr, env, assigned);
             cx.context = saved;
+            cx.action_formula = action;
             let value = value?;
             if let Value::Bool(function) = &value {
                 self.closed_guard_values

@@ -620,10 +620,13 @@ pub fn junction(
     let conjunction = matches!(kind, JunctionKind::And);
     let mut result = cx.manager.constant(conjunction);
     for &item in items {
-        // TLC reads a conjunct only where those to its left hold, and a
-        // disjunct only where those to its left fail.
+        // TLC reads a conjunct only where those to its left hold. In an
+        // expression it reads a disjunct only where those to its left fail;
+        // in action position it explores every disjunct.
         let before = if conjunction {
             result.clone()
+        } else if cx.action_formula {
+            cx.manager.constant(true)
         } else {
             cx.manager.not(&result)?
         };

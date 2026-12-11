@@ -253,6 +253,10 @@ pub struct Cx<'a> {
     /// premise and binding. `None` is TRUE. A partial operator refuses only
     /// where its bad alternatives meet it ([`crate::ops::partial`]).
     pub context: Option<Bdd>,
+    /// Whether the formula being evaluated is in action position, where
+    /// TLC's `getNextStates` explores every disjunct: its disjunctions then
+    /// do not narrow [`Cx::context`] ([`crate::branches::formula`]).
+    pub action_formula: bool,
 }
 
 impl<'a> Cx<'a> {
@@ -276,6 +280,7 @@ impl<'a> Cx<'a> {
             adaptive_layers: false,
             depth: 0,
             context: None,
+            action_formula: false,
         }
     }
 

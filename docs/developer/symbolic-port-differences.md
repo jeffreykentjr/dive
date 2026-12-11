@@ -38,7 +38,6 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 ## [K4](../../scripts/symbolic/differential/normalize/K4.toml)
 
 - `long-conjunction` (probe). Python behaviour — refusal at init or witness, verdict unsupported: RecursionError (`maximum recursion depth exceeded`) once a bulleted Init or Next conjunction has a few thousand items, since the walk nests one generator per conjunct. Rust behaviour — walks the conjunction while the stack holds: on limits::on_engine_stack 10000 conjuncts bind, and past its 56 MiB budget the walk refuses with limits::ENGINE_STACK_REFUSAL; off the engine stack it refuses with limits::CALLER_STACK_REFUSAL after 1 MiB. Operator calls, LET and \E in the walk each count one level against limits::EVAL_DEPTH_LIMIT.
-- `primed-membership` (probe). Python behaviour — refusal at witness, verdict unsupported: `branches` admits `x \in S` only in Init, so `x' \in S` in an action is read as a guard and refused with `primed state read before assignment: <name>`. Rust behaviour — binds a primed variable not yet assigned to each member of S, as TLC's getNextStates enumerates it, with Init's rules (`Next choice over a non-atomic set`, `Next membership may enumerate duplicate witnesses in a lazy set`); with the variable already assigned it stays a guard. crates/dive-api/tests/symbolic_primed_membership.rs compares the counts with Core.
 
 ## [K7](../../scripts/symbolic/differential/normalize/K7.toml)
 

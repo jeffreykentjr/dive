@@ -109,7 +109,9 @@ field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
 of `=>`, the disjuncts to its left and the binding. Where its error is
 possible there, it is refused by name: `Head(s) = 1 /\ s # <<>>` is refused,
-and `s # <<>> /\ Head(s) = 1` is not. A tuple
+and `s # <<>> /\ Head(s) = 1` is not. A disjunction in an action, including
+one behind an operator, a `LET` or an argument, has every disjunct read, as
+TLC explores each when it computes successors. A tuple
 compared with a function or record that equals it in TLA+, such as
 `<<1>> = [i \in {1} |-> 1]`, is refused by name. Init may choose from
 finite sets, use bounded `\E` and have several branches; each enabled branch

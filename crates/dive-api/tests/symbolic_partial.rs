@@ -4,7 +4,9 @@
 //! are evaluation errors in TLC only where it reaches them. The symbolic
 //! routes read them under the conjuncts to their left, the enclosing `IF`
 //! condition and the binding: guarded, the counts agree with Core's;
-//! where TLC can reach the error, they refuse it by name.
+//! where TLC can reach the error, they refuse it by name. A disjunction in
+//! action position has every disjunct read, as TLC's `getNextStates` does,
+//! on the search and in `--property-proof` alike.
 
 use std::path::{Path, PathBuf};
 
@@ -153,5 +155,96 @@ fn reachable_partial_operators_are_refused_by_name() -> Checked {
             );
         }
     }
+    Ok(())
+}
+
+/// A module whose `Next` reads `2 % x` in action position at `x = 0`.
+fn action_module(next: &str) -> String {
+    format!(
+        "---- MODULE Partial ----
+EXTENDS Naturals
+VARIABLES x
+TypeInvariant == x \\in {{0, 1}}
+Q == x = 0 \\/ (2 % x) = 0
+P(c) == c /\\ x' = x
+Init == x = 0
+Next == {next}
+====
+"
+    )
+}
+
+const ACTION_CONFIG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nCHECK_DEADLOCK FALSE\n";
+
+/// Disjunctions in action position, where TLC's `getNextStates` explores
+/// every disjunct: each reaches `2 % 0` although `x = 0` holds.
+const EXPLORED: &[&str] = &[
+    "(x = 0 \\/ (2 % x) = 0) /\\ x' = x",
+    "\\E i \\in {2} : (x = 0 \\/ (i % x) = 0) /\\ x' = 1",
+    "Q /\\ x' = x",
+    "LET R == x = 0 \\/ (2 % x) = 0 IN R /\\ x' = x",
+    "P(x = 0 \\/ (2 % x) = 0)",
+];
+
+/// The same disjunction in an expression, where TLC stops at `x = 0`.
+const SHORT_CIRCUIT: &str = "x' = (IF (x = 0 \\/ (2 % x) = 0) THEN x ELSE 0)";
+
+fn action_request(dir: &Path, proof: bool) -> CheckRequest {
+    let mut request = CheckRequest::new(
+        dir.join("Partial.tla"),
+        dir.join("Partial.cfg"),
+        Strategy::Symbolic,
+    );
+    request.proof_key = ProofKey::None;
+    request.type_invariant = Some("TypeInvariant".to_owned());
+    if proof {
+        request.mode = symbolic::Mode::PropertyProof {
+            property: "TypeInvariant".to_owned(),
+        };
+    }
+    request
+}
+
+fn last_row(request: &CheckRequest) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(request, &mut |row| rows.push(row.clone()))?;
+    let Outcome::Done(status) = outcome else {
+        return Err(format!("no rows: {outcome:?}").into());
+    };
+    Ok((status, rows.pop().ok_or("no row")?))
+}
+
+#[test]
+fn action_position_disjuncts_are_all_read() -> Checked {
+    let dir = folder("explored")?;
+    std::fs::write(dir.0.join("Partial.cfg"), ACTION_CONFIG)?;
+    for next in EXPLORED {
+        std::fs::write(dir.0.join("Partial.tla"), action_module(next))?;
+        let core = core(&dir.0)?;
+        assert_ne!(core["verdict"], "success", "{next}: {core}");
+        for proof in [false, true] {
+            let (status, row) = last_row(&action_request(&dir.0, proof))?;
+            assert_eq!(
+                status,
+                Status::Unsupported,
+                "{next} (proof {proof}): {row:?}"
+            );
+            assert_eq!(
+                row.get("reason").and_then(Json::as_str),
+                Some("modulus must be a positive integer"),
+                "{next} (proof {proof})"
+            );
+        }
+    }
+    std::fs::write(dir.0.join("Partial.tla"), action_module(SHORT_CIRCUIT))?;
+    let core = core(&dir.0)?;
+    assert_eq!(core["verdict"], "success", "{core}");
+    let (status, row) = last_row(&action_request(&dir.0, false))?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for key in ["distinct", "generated", "depth"] {
+        assert_eq!(field(&row, key)?, &number(&core, key)?, "{key}");
+    }
+    let (status, row) = last_row(&action_request(&dir.0, true))?;
+    assert_eq!(status, Status::Success, "{row:?}");
     Ok(())
 }

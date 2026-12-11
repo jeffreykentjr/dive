@@ -281,9 +281,7 @@ impl Dialect for Induction {
         } = &eval::node(cx.ir, call.expr)?.expr
         {
             if !cx.manager.is_false(&call.guard) {
-                let value = branches::within(cx, call, |cx| {
-                    eval::eval(cx, call.expr, call.env, call.assigned)
-                })?;
+                let value = branches::formula(cx, call)?;
                 let holds = dialect::boolean(cx, &value)?;
                 let active = cx.manager.and(&call.guard, &holds)?;
                 emit(cx, active, call.assigned)?;
