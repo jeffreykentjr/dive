@@ -46,89 +46,153 @@ pub(crate) fn scopes(model: &Model) -> Scopes {
     if substituted {
         return Scopes::new();
     }
-    let mut recursive: HashSet<DefId> = (0..ir.defs().len())
+    let candidates: HashSet<DefId> = (0..ir.defs().len())
         .filter_map(|index| u32::try_from(index).ok().map(DefId))
         .filter(|&d| {
             let def = ir.def(d);
             def.recursive && !def.params.is_empty() && def.params.iter().all(|p| p.arity == 0)
         })
         .collect();
-    loop {
-        let mut walk = Walk {
-            ir,
-            recursive: &recursive,
-            sites: HashMap::new(),
-            clean_calls: HashSet::new(),
-        };
-        for index in 0..ir.defs().len() {
-            let Ok(index) = u32::try_from(index) else {
-                return Scopes::new();
-            };
-            let d = DefId(index);
-            let def = ir.def(d);
-            if !matches!(def.scope, DefScope::TopLevel)
-                || def.module != ir.root()
-                || def.source.is_some()
-                || def.std.is_some()
-            {
-                continue;
-            }
-            if def.params.is_empty() {
-                walk.visit(def.body, &[]);
-            } else if recursive.contains(&d) {
-                let params: Vec<Slot> = (0..def.params.len())
-                    .filter_map(|k| u32::try_from(k).ok().map(Slot))
-                    .collect();
-                walk.visit(def.body, &params);
-            }
-        }
-        let calls = walk.clean_calls;
-        let sites = walk.sites;
-        let kept: HashSet<DefId> = recursive
-            .iter()
-            .copied()
-            .filter(|&d| applied_purely(ir, d, &calls))
-            .collect();
-        if kept == recursive {
-            return sites
-                .into_iter()
-                .filter_map(|(site, scope)| scope.filter(|s| !s.is_empty()).map(|s| (site, s)))
-                .collect();
-        }
-        recursive = kept;
-    }
-}
-
-/// Every reference to `d` is an application the walk reached in a keyed
-/// position, with pure arguments.
-fn applied_purely(ir: &Ir, d: DefId, clean: &HashSet<ExprId>) -> bool {
-    (0..ir.nodes().len()).all(|index| {
+    // Walk each root-module body once: the zero-arity definitions, always
+    // reached, and each candidate's, reached while the candidate is kept.
+    let mut roots = Vec::new();
+    let mut own: HashMap<DefId, Reach> = HashMap::new();
+    for index in 0..ir.defs().len() {
         let Ok(index) = u32::try_from(index) else {
-            return false;
+            return Scopes::new();
+        };
+        let d = DefId(index);
+        let def = ir.def(d);
+        if !matches!(def.scope, DefScope::TopLevel)
+            || def.module != ir.root()
+            || def.source.is_some()
+            || def.std.is_some()
+        {
+            continue;
+        }
+        if def.params.is_empty() {
+            roots.push(Reach::of(ir, &candidates, def.body, &[]));
+        } else if candidates.contains(&d) {
+            let params: Vec<Slot> = (0..def.params.len())
+                .filter_map(|k| u32::try_from(k).ok().map(Slot))
+                .collect();
+            own.insert(d, Reach::of(ir, &candidates, def.body, &params));
+        }
+    }
+    // A candidate is kept while every reference to it is an application
+    // with pure arguments that some kept body reaches in a keyed position.
+    let mut users: HashMap<ExprId, Vec<DefId>> = HashMap::new();
+    let mut refs: HashMap<DefId, Vec<ExprId>> = HashMap::new();
+    let mut work: Vec<DefId> = Vec::new();
+    for index in 0..ir.nodes().len() {
+        let Ok(index) = u32::try_from(index) else {
+            return Scopes::new();
         };
         let e = ExprId(index);
         let expr = &ir.node(e).expr;
-        let refers = expr
-            .op_refs()
-            .iter()
-            .any(|r| matches!(r, OpRef::Def(x) if *x == d));
-        if !refers {
-            return true;
+        for r in expr.op_refs() {
+            let OpRef::Def(d) = r else { continue };
+            if !candidates.contains(d) {
+                continue;
+            }
+            users.entry(e).or_default().push(*d);
+            refs.entry(*d).or_default().push(e);
+            if !applied_purely(ir, *d, expr) {
+                work.push(*d);
+            }
         }
-        let Expr::Apply {
-            callee: OpRef::Def(x),
-            args,
-        } = expr
-        else {
-            return false;
+    }
+    let mut reached: HashMap<ExprId, usize> = HashMap::new();
+    for reach in roots.iter().chain(own.values()) {
+        for &e in &reach.clean {
+            *reached.entry(e).or_default() += 1;
+        }
+    }
+    work.extend(refs.iter().filter_map(|(&d, es)| {
+        es.iter()
+            .any(|e| !reached.contains_key(e))
+            .then_some(d)
+    }));
+    let mut kept = candidates;
+    while let Some(d) = work.pop() {
+        if !kept.remove(&d) {
+            continue;
+        }
+        let Some(reach) = own.get(&d) else { continue };
+        for e in &reach.clean {
+            let Some(count) = reached.get_mut(e) else {
+                continue;
+            };
+            *count -= 1;
+            if *count == 0 {
+                reached.remove(e);
+                work.extend(users.get(e).into_iter().flatten().copied());
+            }
+        }
+    }
+    let mut sites: HashMap<ExprId, Option<Arc<[Slot]>>> = HashMap::new();
+    let live = own
+        .iter()
+        .filter(|(d, _)| kept.contains(d))
+        .map(|(_, reach)| reach);
+    for reach in roots.iter().chain(live) {
+        for (&site, scope) in &reach.sites {
+            sites
+                .entry(site)
+                .and_modify(|s| {
+                    if s != scope {
+                        *s = None;
+                    }
+                })
+                .or_insert_with(|| scope.clone());
+        }
+    }
+    sites
+        .into_iter()
+        .filter_map(|(site, scope)| scope.filter(|s| !s.is_empty()).map(|s| (site, s)))
+        .collect()
+}
+
+/// What one body's walk reached.
+struct Reach {
+    /// Applications of a candidate reached in a keyed position.
+    clean: HashSet<ExprId>,
+    /// Each random place reached, with its scope; `None` when reached twice
+    /// with different scopes.
+    sites: HashMap<ExprId, Option<Arc<[Slot]>>>,
+}
+
+impl Reach {
+    fn of(ir: &Ir, candidates: &HashSet<DefId>, body: ExprId, scope: &[Slot]) -> Self {
+        let mut walk = Walk {
+            ir,
+            recursive: candidates,
+            sites: HashMap::new(),
+            clean_calls: HashSet::new(),
         };
-        *x == d
-            && clean.contains(&e)
-            && args.iter().all(|a| match a {
-                Arg::Expr { expr, .. } => pure(ir, *expr),
-                Arg::Op { .. } => false,
-            })
-    })
+        walk.visit(body, scope);
+        Self {
+            clean: walk.clean_calls,
+            sites: walk.sites,
+        }
+    }
+}
+
+/// `expr`, which refers to `d`, is an application of `d` with pure
+/// arguments.
+fn applied_purely(ir: &Ir, d: DefId, expr: &Expr) -> bool {
+    let Expr::Apply {
+        callee: OpRef::Def(x),
+        args,
+    } = expr
+    else {
+        return false;
+    };
+    *x == d
+        && args.iter().all(|a| match a {
+            Arg::Expr { expr, .. } => pure(ir, *expr),
+            Arg::Op { .. } => false,
+        })
 }
 
 /// State level at most, and no effect a binding's value could depend on.

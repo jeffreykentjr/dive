@@ -2095,3 +2095,37 @@ fn a_definition_read_by_two_actions_is_one_value_in_a_deadlock() {
     }
     std::fs::remove_dir_all(dir).expect("cleanup");
 }
+
+/// Finding the keyed places takes linear time in a chain of `RECURSIVE`
+/// operators that each lose their keys in turn: the last is applied inside
+/// a set filter, and each of the others only in the body of the next.
+#[test]
+fn a_long_chain_of_recursive_operators_validates_quickly() {
+    use dive_api::trace::Validation;
+    let dir = std::env::temp_dir().join(format!("dive-core-random-chain-{}", std::process::id()));
+    let length = 1000;
+    let names: Vec<String> = (1..=length).map(|k| format!("F{k}(_)")).collect();
+    let mut body = format!("RECURSIVE {}\n", names.join(", "));
+    body.push_str("F1(n) == IF n > 5 THEN F1(n - 1) ELSE RandomElement({1, 2}) = 3\n");
+    for k in 2..=length {
+        let below = k - 1;
+        body.push_str(&format!(
+            "F{k}(n) == IF n > 5 THEN F{below}(n) ELSE RandomElement({{1, 2}}) = 3\n"
+        ));
+    }
+    body.push_str(&format!(
+        "Init == x = 0\nNext == x = 0 /\\ \\E y \\in {{z \\in {{1}} : F{length}(z)}} : x' = 1"
+    ));
+    let spec = drawing_module(&dir, "Chain", &body, "");
+    let start = std::time::Instant::now();
+    for compat in [false, true] {
+        let outcome = validation(&spec, compat, &claimed_deadlock(&serde_json::json!([[2]])));
+        assert_eq!(outcome, Validation::Valid);
+    }
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        start.elapsed()
+    );
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
