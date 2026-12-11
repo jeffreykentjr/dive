@@ -1900,7 +1900,11 @@ fn draws_told_apart_by_a_bound_variable_or_recursion_depth_validate() {
     for compat in [false, true] {
         // RandomElement({i}) is i: the record is [[1, 2]].
         assert_eq!(
-            validation(&quantified, compat, &claimed_deadlock(&serde_json::json!([[1, 2]]))),
+            validation(
+                &quantified,
+                compat,
+                &claimed_deadlock(&serde_json::json!([[1, 2]]))
+            ),
             Validation::Valid
         );
         let mut apart = false;
@@ -1929,7 +1933,8 @@ fn draws_told_apart_by_a_bound_variable_or_recursion_depth_validate() {
 #[test]
 fn a_let_draw_under_a_bound_variable_is_one_draw_per_binding() {
     use dive_api::trace::Validation;
-    let dir = std::env::temp_dir().join(format!("dive-core-random-bound-let-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("dive-core-random-bound-let-{}", std::process::id()));
     let spec = drawing_spec(
         &dir,
         "BoundLet",
@@ -1998,7 +2003,11 @@ fn draws_whose_identity_is_open_keep_one_value_per_place() {
     );
     for spec in [&filter, &primed, &substituted, &instance] {
         for compat in [false, true] {
-            let outcome = validation(spec, compat, &claimed_deadlock(&serde_json::json!([[1, 2]])));
+            let outcome = validation(
+                spec,
+                compat,
+                &claimed_deadlock(&serde_json::json!([[1, 2]])),
+            );
             assert!(
                 matches!(outcome, Validation::Unsupported(_)),
                 "{spec:?}: {outcome:?}"

@@ -19,7 +19,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use dive_eval::ConstBinding;
-use dive_ir::{Arg, DefId, DefScope, Effects, Expr, ExprId, Ir, Level, OpRef, QuantKind, Slot, StdOp};
+use dive_ir::{
+    Arg, DefId, DefScope, Effects, Expr, ExprId, Ir, Level, OpRef, QuantKind, Slot, StdOp,
+};
 use dive_model::Model;
 
 /// The binding slots of each keyed place.
@@ -36,9 +38,7 @@ pub(crate) fn scopes(model: &Model) -> Scopes {
     }) || (0..ir.consts().len()).any(|index| {
         u32::try_from(index).map_or(true, |index| {
             matches!(
-                model
-                    .evaluator
-                    .constant_binding(dive_ir::ConstId(index)),
+                model.evaluator.constant_binding(dive_ir::ConstId(index)),
                 Some(ConstBinding::Def(_))
             )
         })
@@ -115,7 +115,11 @@ fn applied_purely(ir: &Ir, d: DefId, clean: &HashSet<ExprId>) -> bool {
         if !refers {
             return true;
         }
-        let Expr::Apply { callee: OpRef::Def(x), args } = expr else {
+        let Expr::Apply {
+            callee: OpRef::Def(x),
+            args,
+        } = expr
+        else {
             return false;
         };
         *x == d
@@ -130,10 +134,8 @@ fn applied_purely(ir: &Ir, d: DefId, clean: &HashSet<ExprId>) -> bool {
 /// State level at most, and no effect a binding's value could depend on.
 fn pure(ir: &Ir, e: ExprId) -> bool {
     let node = ir.node(e);
-    matches!(node.level, Level::Constant | Level::State)
-        && !node
-            .effects
-            .intersects(Effects::IMPURE.union(Effects::LIVE_TLCGET).union(Effects::OPEN))
+    let effects = Effects::IMPURE.union(Effects::LIVE_TLCGET).union(Effects::OPEN);
+    matches!(node.level, Level::Constant | Level::State) && !node.effects.intersects(effects)
 }
 
 fn random(op: StdOp) -> bool {
