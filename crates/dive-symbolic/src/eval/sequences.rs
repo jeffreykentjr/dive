@@ -41,7 +41,11 @@ pub fn handles(op: StdOp) -> bool {
 }
 
 /// The live, non-padding alternatives of a sequence operand.
-fn sequences<'a>(cx: &Cx<'_>, value: &'a Value, name: &str) -> Result<Vec<(&'a [Key], &'a Bdd)>, Error> {
+fn sequences<'a>(
+    cx: &Cx<'_>,
+    value: &'a Value,
+    name: &str,
+) -> Result<Vec<(&'a [Key], &'a Bdd)>, Error> {
     let Value::Atom(atom) = value else {
         return Err(Error::refusal(format!("sequence operand for {name}")));
     };
@@ -77,13 +81,21 @@ fn scalars(cx: &mut Cx<'_>, value: &Value, name: &str) -> Result<Vec<(Key, Bdd)>
 }
 
 /// Adds `guard` to the condition of `key` in `out`.
-fn join(cx: &mut Cx<'_>, out: &mut OrderedMap<Key, Bdd>, key: Key, guard: &Bdd) -> Result<(), Error> {
+fn join(
+    cx: &mut Cx<'_>,
+    out: &mut OrderedMap<Key, Bdd>,
+    key: Key,
+    guard: &Bdd,
+) -> Result<(), Error> {
     let joined = match out.get(&key) {
         Some(before) => cx.manager.or(before, guard)?,
         None => guard.clone(),
     };
     out.insert(key, joined);
-    require(out.len() <= SEQUENCE_LIMIT, "sequence operator exceeds 16384 alternatives")
+    require(
+        out.len() <= SEQUENCE_LIMIT,
+        "sequence operator exceeds 16384 alternatives",
+    )
 }
 
 /// `Len`, `Head`, `Tail`, `Append`, `\o` and `SubSeq` on evaluated operands.
@@ -145,10 +157,10 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
         (StdOp::SequencesSubSeq, [s, m, n]) => {
             let (from, to) = (scalars(cx, m, name)?, scalars(cx, n, name)?);
             for (items, guard) in sequences(cx, s, name)? {
-                for (first, g1) in &from {
-                    for (last, g2) in &to {
-                        let both = cx.manager.and(guard, g1)?;
-                        let both = cx.manager.and(&both, g2)?;
+                for (first, from_guard) in &from {
+                    for (last, to_guard) in &to {
+                        let both = cx.manager.and(guard, from_guard)?;
+                        let both = cx.manager.and(&both, to_guard)?;
                         if cx.manager.is_false(&both) {
                             continue;
                         }
@@ -158,13 +170,14 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
                         let slice = if first > last {
                             Vec::new()
                         } else {
-                            let within = usize::try_from(*first).ok().filter(|&i| i >= 1).zip(
-                                usize::try_from(*last).ok().filter(|&j| j <= items.len()),
-                            );
-                            let Some((i, j)) = within else {
+                            let within = usize::try_from(*first)
+                                .ok()
+                                .filter(|&i| i >= 1)
+                                .zip(usize::try_from(*last).ok().filter(|&j| j <= items.len()));
+                            let Some((start, end)) = within else {
                                 return Err(Error::refusal("SubSeq index outside the sequence"));
                             };
-                            items[i - 1..j].to_vec()
+                            items[start - 1..end].to_vec()
                         };
                         join(cx, &mut out, Key::Tuple(slice), &both)?;
                     }
@@ -194,8 +207,17 @@ pub fn select_seq(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let [Arg::Expr { expr, .. }, Arg::Op { op: OpRef::Def(test), .. }] = args else {
-        return Err(Error::refusal("SelectSeq test that is not a defined operator"));
+    let [
+        Arg::Expr { expr, .. },
+        Arg::Op {
+            op: OpRef::Def(test),
+            ..
+        },
+    ] = args
+    else {
+        return Err(Error::refusal(
+            "SelectSeq test that is not a defined operator",
+        ));
     };
     let s = eval::eval(cx, *expr, env, assigned)?;
     require(

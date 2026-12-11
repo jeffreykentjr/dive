@@ -32,7 +32,7 @@ Queues == {{<<>>}} \\cup {{<<a>> : a \\in {{1, 2}}}} \\cup ({{1, 2}} \\X {{1, 2}
 TypeOK == q \\in Queues /\\ h \\in {{<<1>>, <<2>>}}
 Init == {init} /\\ h = <<1>>
 Next == \\/ \\E a \\in {{1, 2}} : q' = (IF Len(q) < 2 THEN Append(q, a) ELSE <<a>>) /\\ h' = h
-        \\/ q' = SubSeq(q, 2, Len(q)) /\\ h' = <<Head(h) % 2 + 1>> \\o <<>>
+        \\/ q' = SubSeq(q, 2, Len(q)) /\\ h' = <<(Head(h) % 2) + 1>> \\o <<>>
 Safe == SelectSeq(q, IsTwo) /= <<2, 2>>
 ====
 "
