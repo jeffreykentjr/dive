@@ -1,15 +1,4 @@
-//! Committ        let err = Baseline::merge([
-            ("a".to_owned(), base().only(Part::Models)),
-            ("b".to_owned(), other),
-        ])
-        .map(|_| ())
-        .err()
-        .map(|e| e.to_string())
-        .unwrap_or_default();
-        assert!(
-            err.contains("baselines a and b describe different runs: corpora differ"),
-            "{err}"
-        );d corpus baselines and regression checks (`run --baseline`).
+//! Committed corpus baselines and regression checks (`run --baseline`).
 //!
 //! A [`Baseline`] is a compact digest of one [`Report`]: each model's outcome
 //! and its observables per worker count (verdict, error class and code,
@@ -884,12 +873,18 @@ mod tests {
     fn merging_refuses_parts_of_different_runs() {
         let mut other = base().only(Part::Modules);
         other.corpora = vec!["examples".to_owned(), "probes".to_owned()];
-        let err = Baseline::merge([("a".to_owned(), base().only(Part::Models)), ("b".to_owned(), other)])
-            .map(|_| ())
-            .err()
-            .map(|e| e.to_string())
-            .unwrap_or_default();
-        assert!(err.contains("baselines a and b describe different runs: corpora differ"), "{err}");
+        let err = Baseline::merge([
+            ("a".to_owned(), base().only(Part::Models)),
+            ("b".to_owned(), other),
+        ])
+        .map(|_| ())
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+        assert!(
+            err.contains("baselines a and b describe different runs: corpora differ"),
+            "{err}"
+        );
         assert!(Baseline::merge(Vec::new()).is_err());
     }
 
