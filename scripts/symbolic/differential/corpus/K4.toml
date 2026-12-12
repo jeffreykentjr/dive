@@ -792,8 +792,9 @@ TypeInvariant == contents \in [Jug -> 0..5]
 Init == contents = [j \in Jug |-> 0]
 Fill(j) == contents' = [contents EXCEPT ![j] = Cap[j]]
 Empty(j) == contents' = [contents EXCEPT ![j] = 0]
-Pour(j, k) == LET amount == Min(contents[j], Cap[k] - contents[k])
-              IN contents' = [contents EXCEPT ![j] = @ - amount, ![k] = @ + amount]
+Pour(j, k) == /\ contents[j] > 0 /\ contents[k] < Cap[k]
+              /\ LET amount == Min(contents[j], Cap[k] - contents[k])
+                 IN contents' = [contents EXCEPT ![j] = @ - amount, ![k] = @ + amount]
 Next == \E j \in Jug : \/ Fill(j)
                        \/ Empty(j)
                        \/ \E k \in Jug \ {j} : Pour(j, k)
@@ -824,8 +825,9 @@ TypeInvariant == contents \in [Jug -> 0..5]
 Init == contents = [j \in Jug |-> 0]
 Fill(j) == contents' = [contents EXCEPT ![j] = Cap[j]]
 Empty(j) == contents' = [contents EXCEPT ![j] = 0]
-Pour(j, k) == LET amount == Min(contents[j], Cap[k] - contents[k])
-              IN contents' = [contents EXCEPT ![j] = @ - amount, ![k] = @ + amount]
+Pour(j, k) == /\ contents[j] > 0 /\ contents[k] < Cap[k]
+              /\ LET amount == Min(contents[j], Cap[k] - contents[k])
+                 IN contents' = [contents EXCEPT ![j] = @ - amount, ![k] = @ + amount]
 Next == \E j \in Jug : \/ Fill(j)
                        \/ Empty(j)
                        \/ \E k \in Jug \ {j} : Pour(j, k)

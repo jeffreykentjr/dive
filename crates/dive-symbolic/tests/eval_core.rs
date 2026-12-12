@@ -234,14 +234,14 @@ F3 == {1} \subseteq {}
 /// the clauses before it, as `[[f EXCEPT !p = a] EXCEPT !q = b]` does.
 #[test]
 fn except_clauses_apply_in_order() -> Outcome<()> {
-    let defs = r#"
+    let defs = r"
 Zero == [p \in {1, 2} |-> 0]
 Sets == [p \in {1} |-> {1}]
 Both == [Zero EXCEPT ![1] = 1, ![2] = 1] = [p \in {1, 2} |-> 1]
 Chained == [Sets EXCEPT ![1] = @ \cup {2}, ![1] = @ \cup {3}][1] = {1, 2, 3}
 Later == [Zero EXCEPT ![1] = 1, ![1] = 2][1] = 2
 Outside == [Zero EXCEPT ![1] = 1, ![3] = 1]
-"#;
+";
     with_defs(defs, |cx| {
         for name in ["Both", "Chained", "Later"] {
             assert!(truth(cx, name)?, "{name}");
