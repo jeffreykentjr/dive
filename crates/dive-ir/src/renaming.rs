@@ -9,6 +9,8 @@
 //! falls back to the root variable of the same name.
 //! [`Ir::with_renamings_resolved`] writes such references as the target
 //! itself, and drops the substitution nodes whose bindings are all resolved.
+//! A binding of a declaration to itself, from an instance nested in one that
+//! binds it, names the enclosing binding's target.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -88,6 +90,14 @@ impl Resolver<'_> {
         let mut target: Option<Target> = None;
         for value in values {
             let this = match &self.ir.exprs.get(value.index())?.expr {
+                // An instance nested in another that binds `decl` to itself,
+                // as `R == INSTANCE M` does for a constant both modules
+                // extend, reads the enclosing binding: it names what the
+                // other bindings name, and adds no target of its own.
+                Expr::SubstRef {
+                    decl: inner,
+                    primed: false,
+                } if *inner == decl => continue,
                 Expr::Var { var, primed: false } => Target::Var(*var),
                 Expr::Const(c) => Target::Const(*c),
                 Expr::SubstRef {
@@ -253,5 +263,131 @@ impl Ir {
             .into_iter()
             .filter_map(|d| resolver.resolve(d, 0).map(|t| (d, t)))
             .collect()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "fixed test modules")]
+mod tests {
+    use super::Target;
+    use crate::{Expr, Ir, Symbol};
+
+    fn lower(name: &str, modules: &[(&str, &str)]) -> Ir {
+        let dir = std::env::temp_dir().join(format!("dive-ir-self-binding-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        for (module, text) in modules {
+            std::fs::write(dir.join(format!("{module}.tla")), text).expect("module");
+        }
+        let analysis =
+            dive_sema::analyze_file(&dir.join(format!("{}.tla", modules[0].0)), &dive_sema::Options::default())
+                .expect("analysis");
+        assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+        let ir = crate::lower(&analysis).expect("IR");
+        let _ = std::fs::remove_dir_all(&dir);
+        ir
+    }
+
+    /// The declaration `name` of module `module`.
+    fn decl(ir: &Ir, module: &str, name: &str) -> crate::DeclId {
+        let index = ir
+            .decls
+            .iter()
+            .position(|d| d.name == name && ir.modules[d.module.index()].name == module)
+            .expect("declaration");
+        crate::DeclId(u32::try_from(index).expect("index"))
+    }
+
+    /// Mid extends Base and instances Other, which extends Base too, so the
+    /// instance binds Base's `N` and `x` to themselves; Top renames them.
+    const TOP: &str = "---- MODULE Top ----\nCONSTANT N\nVARIABLES x, y\nINSTANCE Mid\n====\n";
+    const MID: &str = "---- MODULE Mid ----\nEXTENDS Base\nVARIABLE y\nInv == x \\in N\nR == INSTANCE Other WITH z <- y\nProp == R!Q\n====\n";
+    const BASE: &str = "---- MODULE Base ----\nCONSTANT N\nVARIABLE x\n====\n";
+    const OTHER: &str = "---- MODULE Other ----\nEXTENDS Base\nVARIABLE z\nQ == z \\in N /\\ x = z\n====\n";
+
+    #[test]
+    fn a_self_binding_resolves_to_the_enclosing_target() {
+        let ir = lower("nested", &[("Top", TOP), ("Mid", MID), ("Base", BASE), ("Other", OTHER)]);
+        let targets = ir.renaming_targets();
+        let root_const = |name: &str| {
+            ir.modules[ir.root.index()]
+                .context
+                .iter()
+                .find_map(|(n, symbol)| match symbol {
+                    Symbol::Decl(d) if n == name => ir.decls[d.index()].constant,
+                    _ => None,
+                })
+                .expect("root constant")
+        };
+        assert_eq!(
+            targets.get(&decl(&ir, "Base", "N")),
+            Some(&Target::Const(root_const("N")))
+        );
+        assert!(matches!(targets.get(&decl(&ir, "Base", "x")), Some(Target::Var(_))));
+        let resolved = ir.with_renamings_resolved();
+        let base: Vec<_> = ["N", "x"].iter().map(|n| decl(&ir, "Base", n)).collect();
+        assert!(
+            resolved
+                .exprs
+                .iter()
+                .all(|node| !matches!(&node.expr, Expr::SubstRef { decl, .. } if base.contains(decl))),
+            "a reference to Base's declarations is left"
+        );
+    }
+
+    #[test]
+    fn a_cycle_of_bindings_still_resolves_to_nothing() {
+        let mut ir = lower("cycle", &[("Top", TOP), ("Mid", MID), ("Base", BASE), ("Other", OTHER)]);
+        let n = decl(&ir, "Base", "N");
+        let y = decl(&ir, "Mid", "y");
+        // Rewrite every binding of N to read y, and every binding of y to
+        // read N: neither names a root symbol any more.
+        let mut values = Vec::new();
+        for node in &ir.exprs {
+            if let Expr::Subst { bindings, .. } = &node.expr {
+                for b in bindings.iter() {
+                    if let crate::Arg::Expr { expr, .. } = &b.value
+                        && (b.decl == n || b.decl == y)
+                    {
+                        values.push((*expr, if b.decl == n { y } else { n }));
+                    }
+                }
+            }
+        }
+        assert!(!values.is_empty());
+        for (expr, other) in values {
+            ir.exprs[expr.index()].expr = Expr::SubstRef {
+                decl: other,
+                primed: false,
+            };
+        }
+        let targets = ir.renaming_targets();
+        assert_eq!(targets.get(&n), None);
+        assert_eq!(targets.get(&y), None);
+    }
+
+    #[test]
+    fn only_self_bindings_name_no_target() {
+        let mut ir = lower("only-self", &[("Top", TOP), ("Mid", MID), ("Base", BASE), ("Other", OTHER)]);
+        let n = decl(&ir, "Base", "N");
+        let mut values = Vec::new();
+        for node in &ir.exprs {
+            if let Expr::Subst { bindings, .. } = &node.expr {
+                for b in bindings.iter() {
+                    if let crate::Arg::Expr { expr, .. } = &b.value
+                        && b.decl == n
+                    {
+                        values.push(*expr);
+                    }
+                }
+            }
+        }
+        for expr in values {
+            ir.exprs[expr.index()].expr = Expr::SubstRef {
+                decl: n,
+                primed: false,
+            };
+        }
+        assert_eq!(ir.renaming_targets().get(&n), None);
     }
 }
