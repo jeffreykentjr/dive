@@ -465,6 +465,21 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
         };
         return structural::same(cx, &a, &b);
     }
+    // A record with scalar fields is a scalar alternative; one whose fields
+    // are functions or sets is the function on its field names. The two
+    // forms are equal when the record is that function.
+    match (left, right) {
+        (Value::Atom(atom), Value::Function(function))
+        | (Value::Function(function), Value::Atom(atom)) => {
+            if let Some(records) = record_functions(cx, atom) {
+                let function = Value::Function(function.clone());
+                return over_records(cx, &records, |cx, record| {
+                    dialect::same(cx, record, &function)
+                });
+            }
+        }
+        _ => {}
+    }
     require(left.same_kind(right), "mixed-type equality")?;
     match (left, right) {
         (Value::Atom(a), Value::Atom(b)) => {
@@ -498,6 +513,68 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
     }
 }
 
+/// The live alternatives of `atom` as ground functions on their field names,
+/// with their conditions, when every one is a record; spare bit patterns
+/// are left out. `None` when one is not a record or none is live.
+fn record_functions(cx: &Cx<'_>, atom: &Atom) -> Option<Vec<(Value, Bdd)>> {
+    let mut records = Vec::new();
+    for (key, when) in atom.0.iter() {
+        if cx.manager.is_false(when) || key.is_padding() {
+            continue;
+        }
+        let Key::Record(fields) = key else {
+            return None;
+        };
+        records.push((record_function(cx, fields), when.clone()));
+    }
+    (!records.is_empty()).then_some(records)
+}
+
+/// The members of `set` as ground functions on their field names, with
+/// their conditions, when every candidate is a record.
+fn record_members(cx: &Cx<'_>, set: &Members) -> Option<Vec<(Value, Bdd)>> {
+    let mut records = Vec::new();
+    for (key, present) in set.items.iter() {
+        if key.is_padding() {
+            continue;
+        }
+        let Key::Record(fields) = key else {
+            return None;
+        };
+        records.push((record_function(cx, fields), present.clone()));
+    }
+    (!records.is_empty()).then_some(records)
+}
+
+/// `[f |-> k, ...]` as the function on its field names, each value the
+/// scalar `k`.
+fn record_function(cx: &Cx<'_>, fields: &[(String, Key)]) -> Value {
+    let truth = cx.manager.constant(true);
+    let mut function = OrderedMap::new();
+    for (name, key) in fields {
+        let mut value = Atom::default();
+        value.0.insert(key.clone(), truth.clone());
+        function.insert(Key::Str(name.clone()), Value::from(value));
+    }
+    Value::from(Function(function))
+}
+
+/// The disjunction over `records` of each condition and `test` of its
+/// record.
+fn over_records(
+    cx: &mut Cx<'_>,
+    records: &[(Value, Bdd)],
+    mut test: impl FnMut(&mut Cx<'_>, &Value) -> Result<Bdd, Error>,
+) -> Result<Bdd, Error> {
+    let mut found = cx.manager.constant(false);
+    for (record, when) in records {
+        let holds = cx.nested(|cx| test(cx, record))?;
+        let term = cx.manager.and(when, &holds)?;
+        found = cx.manager.or(&found, &term)?;
+    }
+    Ok(found)
+}
+
 /// Whether `left` is a subset of `right`.
 ///
 /// # Errors
@@ -529,6 +606,22 @@ pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error
 /// `space` a powerset, or `value` a scalar and `space` a set; then the
 /// refusals of [`same`] and [`subset`].
 pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Error> {
+    // A record with scalar fields in a set of functions or of records with
+    // nonscalar fields: each alternative as the function on its field names.
+    if let (Value::Atom(atom), Value::FunctionSpace(_) | Value::RecordSpace(_)) = (value, space)
+        && let Some(records) = record_functions(cx, atom)
+    {
+        return over_records(cx, &records, |cx, record| {
+            dialect::contains(cx, record, space)
+        });
+    }
+    // A function on field names in a set of records with scalar fields:
+    // equal to one of its members.
+    if let (Value::Function(_), Value::Members(set)) = (value, space)
+        && let Some(records) = record_members(cx, set)
+    {
+        return over_records(cx, &records, |cx, record| dialect::same(cx, value, record));
+    }
     match space {
         Value::FunctionSpace(functions) => {
             let Value::Function(function) = value else {

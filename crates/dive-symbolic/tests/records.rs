@@ -376,9 +376,59 @@ Scalars == [a |-> {1}] \in [a : {1}]
             ("Mixed", "mixed-type equality"),
             ("SetOf", "set of nonscalars"),
             ("Indexed", "expected a ground model value"),
-            ("Scalars", "membership kind"),
+            ("Scalars", "mixed-type equality"),
         ],
     )
+}
+
+/// A record with scalar fields equals the function on its field names, on
+/// either side, and is a member of a set of such functions; a function on
+/// field names is a member of a set of scalar records. Each answers as
+/// `dive check` does.
+#[test]
+fn a_scalar_record_is_the_function_on_its_fields() -> Outcome<()> {
+    let defs = r#"
+Equal == [a |-> 1] = [f \in {"a"} |-> 1]
+EqualRight == [f \in {"a"} |-> 1] = [a |-> 1]
+Unequal == [a |-> 1] = [f \in {"a"} |-> 2]
+OtherDomain == [a |-> 1, b |-> 2] = [f \in {"a"} |-> 1]
+Differs == [a |-> 1] # [f \in {"a"} |-> 1]
+InFunctions == [a |-> 1, b |-> 2] \in [{"a", "b"} -> {1, 2}]
+OutsideFunctions == [a |-> 3] \in [{"a"} -> {1, 2}]
+OtherFunctions == [a |-> 1] \in [{"b"} -> {1, 2}]
+InRecords == [f \in {"a"} |-> 1] \in [a : {1, 2}]
+OutsideRecords == [f \in {"a"} |-> 3] \in [a : {1, 2}]
+OtherRecords == [f \in {"b"} |-> 1] \in [a : {1, 2}]
+InSpace == [a |-> 1, b |-> 2] \in [a : {1}, b : [{} -> {}]]
+"#;
+    with_defs(defs, |cx| {
+        for (name, expected) in [
+            ("Equal", true),
+            ("EqualRight", true),
+            ("Unequal", false),
+            ("OtherDomain", false),
+            ("Differs", false),
+            ("InFunctions", true),
+            ("OutsideFunctions", false),
+            ("OtherFunctions", false),
+            ("InRecords", true),
+            ("OutsideRecords", false),
+            ("OtherRecords", false),
+        ] {
+            let Value::Bool(holds) = value(cx, name).map_err(text)? else {
+                return Err(format!("{name} is not a Boolean"));
+            };
+            assert!(
+                cx.manager.is_true(&holds) || cx.manager.is_false(&holds),
+                "{name}"
+            );
+            assert_eq!(cx.manager.is_true(&holds), expected, "{name}");
+        }
+        // A scalar against a function value of a record space is still
+        // refused by kind.
+        assert!(matches!(value(cx, "InSpace"), Err(Error::Refusal(_))));
+        Ok(())
+    })
 }
 
 #[test]
