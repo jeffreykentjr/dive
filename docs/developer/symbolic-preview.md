@@ -892,6 +892,7 @@ the Recomp-Verify inputs and checks their SHA-256 on every run.
 | `check_property_proof` | fast | worker | Recomp `lockserv/20`, `two_phase_counter/9` |
 | `test_auto` | fast | cli | |
 | `test_bounded_path` | fast | worker | |
+| `test_core_agreement` | fast | worker | |
 | `test_compiled` | fast | cli | |
 | `test_hash_order` | fast | worker | |
 | `test_finite_certificate` | fast | cli | |

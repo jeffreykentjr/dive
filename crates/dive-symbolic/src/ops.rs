@@ -168,16 +168,25 @@ pub fn static_set(cx: &mut Cx<'_>, value: &Value) -> Result<Vec<Key>, Error> {
     pyrepr::sorted(constant.items.keys().cloned())
 }
 
-/// `value` as a Boolean expression. Base body of the
-/// [`boolean`](crate::dialect::Dialect::boolean) hook.
+/// `value` as a Boolean expression: a Boolean expression, or a scalar over
+/// `FALSE` and `TRUE`, such as a variable whose layout is `BOOLEAN`. Base
+/// body of the [`boolean`](crate::dialect::Dialect::boolean) hook.
 ///
 /// # Errors
 ///
 /// A refusal of any other kind of value.
 pub fn boolean(cx: &mut Cx<'_>, value: &Value) -> Result<Bdd, Error> {
-    let _ = cx;
     match value {
         Value::Bool(function) => Ok(function.clone()),
+        Value::Atom(atom)
+            if !atom.0.is_empty() && atom.0.keys().all(|key| matches!(key, Key::Bool(_))) =>
+        {
+            Ok(atom
+                .0
+                .get(&Key::Bool(true))
+                .cloned()
+                .unwrap_or_else(|| cx.manager.constant(false)))
+        }
         _ => Err(Error::refusal("expected a Boolean expression")),
     }
 }
@@ -489,6 +498,14 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
         }
         Value::PowerSet(subsets) => subset(cx, value, &subsets.domain),
         _ => {
+            let scalar;
+            let value = match value {
+                Value::Bool(function) => {
+                    scalar = boolean_atom(cx, function)?;
+                    &scalar
+                }
+                other => other,
+            };
             let (Value::Members(set), Value::Atom(atom)) = (space, value) else {
                 return Err(Error::refusal("membership kind"));
             };

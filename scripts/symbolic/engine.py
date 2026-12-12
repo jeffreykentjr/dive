@@ -578,6 +578,12 @@ class SourceModel(FiniteRelation):
         return sorted(value, key=repr)
 
     def boolean(self, value):
+        # A scalar over FALSE and TRUE, such as a variable whose layout is
+        # BOOLEAN, is the Boolean expression of its TRUE alternative.
+        if isinstance(value, Atom) and value and all(
+            isinstance(k, tuple) and k[0] == "boolean" for k in value
+        ):
+            return value.get(("boolean", True), self.b.false)
         require(isinstance(value, cudd.Function), "expected a Boolean expression")
         return value
 
@@ -645,6 +651,8 @@ class SourceModel(FiniteRelation):
             )
         if isinstance(space, PowerSet):
             return self.subset(value, space.domain)
+        if isinstance(value, cudd.Function):
+            value = self.boolean_atom(value)
         require(isinstance(space, Members) and isinstance(value, Atom), "membership kind")
         self.comparable(value, space)
         return self.any(bit & space.get(k, self.b.false) for k, bit in value.items())
@@ -996,6 +1004,10 @@ class SourceModel(FiniteRelation):
             return self.select(cond, sub(x["then"]), sub(x["other"]))
         if tag == "Builtin":
             op = x["op"]
+            if op == "Boolean" and not x["args"]:
+                # {FALSE, TRUE}, a literal set.
+                return Members([(("boolean", flag), self.b.true) for flag in (False, True)],
+                               enumeration=Enumeration.REDUCIBLE)
             require(x["args"], "unsupported nullary builtin " + op)
             a = sub(x["args"][0])
             if op == "PowerSet":
@@ -1178,7 +1190,8 @@ class SourceModel(FiniteRelation):
                     and self.node(x["body"])[0] == "Builtin"
                     and self.node(x["body"])[1]["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")
                 )
-                or (tag == "Builtin" and x["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")),
+                or (tag == "Builtin" and x["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq"))
+                or (tag == "Var" and not x["primed"]),
                 "unsupported action guard: " + tag,
             )
             yield guard & self.boolean(self.eval(i, env, assigned)), assigned
@@ -1238,6 +1251,9 @@ class SourceModel(FiniteRelation):
                     out[fields[0].var] = value.get(k, self.b.false)
             else:
                 fields, alphabet = self.layout[path]
+                if isinstance(value, cudd.Function):
+                    # A Boolean expression assigned to a field over FALSE and TRUE.
+                    value = self.boolean_atom(value)
                 require(isinstance(value, Atom), "scalar assignment outside finite layout")
                 outside = {k: v for k, v in value.items() if k not in alphabet}
                 self.layout_escape(path, outside, guard, "scalar assignment outside finite layout")

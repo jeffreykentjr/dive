@@ -594,24 +594,9 @@ impl Dialect for Property {
             }
             Expr::Cartesian(items) => return Self::tuple(cx, items, true, env, assigned).map(Some),
             Expr::Tuple(items) => return Self::tuple(cx, items, false, env, assigned).map(Some),
-            Expr::Var { var, .. } => {
-                if self.is_counter(*var) {
-                    let name = cx.model.names.get(var.index()).cloned().unwrap_or_default();
-                    return Err(Error::refusal(format!("projected integer is read: {name}")));
-                }
-            }
-            Expr::Builtin {
-                op: BuiltinOp::Boolean,
-                args,
-            } if args.is_empty() => {
-                let truth = cx.manager.constant(true);
-                return Ok(Some(
-                    Members::new(
-                        [(Key::Bool(false), truth.clone()), (Key::Bool(true), truth)],
-                        Enumeration::Reducible,
-                    )
-                    .into(),
-                ));
+            Expr::Var { var, .. } if self.is_counter(*var) => {
+                let name = cx.model.names.get(var.index()).cloned().unwrap_or_default();
+                return Err(Error::refusal(format!("projected integer is read: {name}")));
             }
             _ => {}
         }

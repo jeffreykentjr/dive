@@ -22,6 +22,7 @@ use crate::branches::Call;
 use crate::dialect;
 use crate::error::{Coord, Error, require};
 use crate::model::{Assigned, Bits, Cx, Env, Path};
+use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Members, Value};
@@ -190,6 +191,15 @@ fn scalar_field(
     };
     let bits = leaf.bits.clone();
     let alphabet = leaf.choices.clone().unwrap_or_default();
+    // A Boolean expression assigned to a field over `FALSE` and `TRUE`.
+    let scalar;
+    let value = match value {
+        Value::Bool(function) => {
+            scalar = ops::boolean_atom(cx, function)?;
+            &scalar
+        }
+        other => other,
+    };
     let Value::Atom(atom) = value else {
         return Err(Error::refusal("scalar assignment outside finite layout"));
     };

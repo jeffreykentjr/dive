@@ -185,9 +185,6 @@ class PropertyModel(SourceModel):
         if tag == "Var":
             name = self.names[x["var"]]
             require(name not in self.counters, "projected integer is read: " + name)
-        if tag == "Builtin" and x == {"op": "Boolean", "args": []}:
-            return Members([(("boolean", flag), self.b.true) for flag in (False, True)],
-                           enumeration=Enumeration.REDUCIBLE)
         # A nullary operator denotes one Boolean function on this revision's
         # fixed state bits. Retain it only after layout/Init construction, when
         # there are no lexical arguments or pending primed assignments.

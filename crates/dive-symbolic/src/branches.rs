@@ -27,7 +27,7 @@
 //! | `x \in S` in `Init` | one per member of `S` |
 //! | `x' \in S` in an action, `x'` not yet assigned | one per member of `S` |
 //! | `x' = e` (`x = e` in `Init`) | one, assigning `e` |
-//! | a guard (`TRUE`, `~`, a constant, `=`, `/=`, `\in`, `\notin`, `\subseteq`, a state-level `\A` over one of those) | one, guarded by it |
+//! | a guard (`TRUE`, `~`, a constant, a Boolean state variable, `=`, `/=`, `\in`, `\notin`, `\subseteq`, a state-level `\A` over one of those) | one, guarded by it |
 //!
 //! A false guard ends a branch before its formula is read; a witness whose
 //! guard became false on the last step is still yielded, so the generated
@@ -274,7 +274,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         _ => {}
     }
     let admitted = match &node.expr {
-        Expr::Bool(_) | Expr::Not(_) | Expr::Const(_) => true,
+        Expr::Bool(_) | Expr::Not(_) | Expr::Const(_) | Expr::Var { primed: false, .. } => true,
         Expr::Quant {
             kind: QuantKind::Forall,
             body,

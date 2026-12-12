@@ -211,12 +211,16 @@ T12 == [Nested EXCEPT !["p1"]["p2"] = @ \cup {"p1"}]["p1"]["p2"] = {"p1", "p2"}
 T13 == 3 \notin {1, 2}
 T14 == {TRUE, FALSE} = {FALSE, TRUE}
 T15 == [Status EXCEPT !["p2"] = "busy"] /= Status
+T16 == BOOLEAN = {FALSE, TRUE} /\ TRUE \in BOOLEAN
+T17 == \A b \in BOOLEAN : b \/ ~b
+T18 == {b \in BOOLEAN : b} = {TRUE}
+T19 == Table \in [{"p1", "p2"} -> BOOLEAN]
 F1 == \E p \in {1, 2} : p = 3
 F2 == \A p \in {1, 2} : p = 1
 F3 == {1} \subseteq {}
 "#;
     with_defs(defs, |cx| {
-        for index in 1..=15 {
+        for index in 1..=19 {
             assert!(truth(cx, &format!("T{index}"))?, "T{index}");
         }
         for index in 1..=3 {
@@ -547,7 +551,6 @@ Nonscalars == {{1}}
 Clauses == [[p \in {1, 2} |-> 0] EXCEPT ![1] = 1, ![2] = 1]
 Through == [[p \in {1} |-> 1] EXCEPT ![1][2] = 2]
 Outside == [[p \in {1} |-> 1] EXCEPT ![2] = 2]
-Nullary == BOOLEAN
 Unary == DOMAIN [p \in {1} |-> 1]
 SetKind == {1} \cup [p \in {1} |-> 1]
 Mixed == {1, "one"}
@@ -562,7 +565,6 @@ Equiv == TRUE <=> TRUE
             ("Clauses", "multiple EXCEPT clauses"),
             ("Through", "EXCEPT through a nonfunction"),
             ("Outside", "EXCEPT index outside finite function domain"),
-            ("Nullary", "unsupported nullary builtin Boolean"),
             ("Unary", "unsupported builtin Domain"),
             ("SetKind", "set operation kind"),
             ("Mixed", "incomparable finite values"),
