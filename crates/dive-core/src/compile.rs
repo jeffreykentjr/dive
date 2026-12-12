@@ -1691,6 +1691,10 @@ impl Compiler<'_> {
         match self.code.nodes.get(p as usize) {
             Some(Node::Filter { .. } | Node::SetBin(..)) => self.red(p) == Red::No,
             Some(Node::Lazy { body, .. } | Node::Scope { body, .. }) => self.lazy_set(*body),
+            // `[S -> T]` over a range TLC keeps lazy, built without
+            // evaluating anything that can fail: membership tests each value
+            // against the range structurally (#1740).
+            Some(Node::FcnSet(_, r)) => self.lazy_range(*r),
             // A primed definition's site is transparent to membership: the
             // test is decided on the body, never on a materialized value
             // (`Machine::member_lazy`).
@@ -1702,6 +1706,33 @@ impl Compiler<'_> {
                     .is_some_and(|s| s.candidate) =>
             {
                 self.lazy_set(*body)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `[S -> T]` with the range `p` is decided by structural
+    /// membership: `T` is a filter of a constant set TLC keeps lazy (such as
+    /// `{n \in Nat : P}`) or another such set of functions over a constant
+    /// domain. TLC builds the
+    /// range when it builds `[S -> T]`, which for these evaluates nothing
+    /// that can fail, so testing membership only value by value raises no
+    /// error TLC would not.
+    fn lazy_range(&self, p: P) -> bool {
+        let p = self.unspec(p);
+        match self.code.nodes.get(p as usize) {
+            Some(Node::Filter { bind, .. }) => {
+                self.red(p) == Red::No
+                    && matches!(
+                        self.code.nodes.get(self.unspec(bind.domain) as usize),
+                        Some(Node::Const(_))
+                    )
+            }
+            Some(Node::FcnSet(d, r)) => {
+                matches!(
+                    self.code.nodes.get(self.unspec(*d) as usize),
+                    Some(Node::Const(_))
+                ) && self.lazy_range(*r)
             }
             _ => false,
         }

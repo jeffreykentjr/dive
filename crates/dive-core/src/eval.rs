@@ -1444,6 +1444,22 @@ impl Machine {
                 self.saved.truncate(mark);
                 r
             }
+            // `SetOfFcnsValue.member` over a range TLC keeps lazy: the
+            // domain is built as in `[S -> T]`, then each value is tested
+            // against the range as membership in it is decided (#1740).
+            Some(Node::FcnSet(d, r)) => {
+                let (d, r) = (*d, *r);
+                let dom = self.eval_component(code, d)?;
+                let Some(vals) = self.fcn_set_values(x, dom)? else {
+                    return Ok(false);
+                };
+                for e in vals {
+                    if !self.member_lazy(code, e, r)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
             // `SetCupValue`, `SetCapValue`, `SetDiffValue`: short-circuit, left
             // operand first.
             Some(Node::SetBin(op, a, b)) => {
@@ -1691,6 +1707,26 @@ impl Machine {
         )))
     }
 
+    /// The values of `x` when it is a function over exactly `dom`, which
+    /// `SetOfFcnsValue.member` then tests against the range one by one;
+    /// `None` when `x` is in no set of functions over `dom`.
+    fn fcn_set_values(&mut self, x: Handle, dom: Handle) -> Result<Option<Vec<Handle>>, Error> {
+        if !x.is_compound() || !self.heap.view(x).kind.is_fcn() {
+            return self.non_fcn_member(x, "a set of functions").map(|_| None);
+        }
+        let d = self.domain(x)?;
+        let d = self.work_norm(d)?;
+        let dom = self.work_norm(dom)?;
+        if !self.heap.eq(d, dom) {
+            // TLC compares the domains with `equals`, which may fail.
+            if self.heap.store().semantics().tlc_comparisons {
+                compare::equals(&self.heap, d, dom)?;
+            }
+            return Ok(None);
+        }
+        Ok(Some(self.heap.view(x).values().to_vec()))
+    }
+
     /// `ModelValue.modelValueMember`: an untyped model value is in no set of
     /// another kind; a typed one is TLC's error.
     fn mv_member(&self, x: Handle) -> Result<bool, Error> {
@@ -1851,20 +1887,9 @@ impl Machine {
             }
             Kind::FcnSet => {
                 let (dom, rng) = (v.data[0], v.data[1]);
-                if !x.is_compound() || !self.heap.view(x).kind.is_fcn() {
-                    return self.non_fcn_member(x, "a set of functions");
-                }
-                let d = self.domain(x)?;
-                let d = self.work_norm(d)?;
-                let dom = self.work_norm(dom)?;
-                if !self.heap.eq(d, dom) {
-                    // TLC compares the domains with `equals`, which may fail.
-                    if self.heap.store().semantics().tlc_comparisons {
-                        compare::equals(&self.heap, d, dom)?;
-                    }
+                let Some(vals) = self.fcn_set_values(x, dom)? else {
                     return Ok(false);
-                }
-                let vals = self.heap.view(x).values().to_vec();
+                };
                 for e in vals {
                     if !self.member(e, rng)? {
                         return Ok(false);
