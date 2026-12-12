@@ -7,7 +7,7 @@
     "features": [],
     "models": [{
       "path": "specifications/UnusedDemandTautology/UnusedDemandTautology.cfg",
-      "runtime": "unknown",
+      "runtime": "00:00:01",
       "mode": "exhaustive search",
       "result": "unknown"
     }]

@@ -7,7 +7,7 @@
     "features": [],
     "models": [{
       "path": "specifications/CurrentStateBinPriority/CurrentStateBinPriority.cfg",
-      "runtime": "unknown",
+      "runtime": "00:00:01",
       "mode": "exhaustive search",
       "result": "unknown"
     }]

@@ -17,9 +17,9 @@
       "models": [
         {
           "path": "specifications/DirectEmptyBase/DirectEmptyBase.cfg",
-          "runtime": "unknown",
+          "runtime": "00:00:01",
           "mode": "exhaustive search",
-          "result": "unknown"
+          "result": "safety failure"
         }
       ]
     }

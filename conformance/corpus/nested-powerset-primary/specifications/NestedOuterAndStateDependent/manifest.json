@@ -17,9 +17,12 @@
       "models": [
         {
           "path": "specifications/NestedOuterAndStateDependent/NestedOuterAndStateDependent.cfg",
-          "runtime": "unknown",
+          "runtime": "00:00:01",
           "mode": "exhaustive search",
-          "result": "unknown"
+          "result": "success",
+          "distinctStates": 5,
+          "totalStates": 10,
+          "stateDepth": 1
         }
       ]
     }

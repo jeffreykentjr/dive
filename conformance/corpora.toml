@@ -25,8 +25,8 @@ layout = "tbd"
 
 # Bounded generated subset of the source-only ValidationTestSuite above.
 # selection.json accounts for every selected case, including reference variants
-# and upstream skips. Runtime/truth are unknown until measured by our oracle;
-# these models are in the deep tier. See docs/conformance-corpora.md.
+# and upstream skips. Runtimes and results come from the pinned oracle's goldens;
+# the models are in the small tier. See docs/conformance-corpora.md.
 [[corpus]]
 id = "validation-smoke"
 path = "conformance/corpus/validation-smoke"

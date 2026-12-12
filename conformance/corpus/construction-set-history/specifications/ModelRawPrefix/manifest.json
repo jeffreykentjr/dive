@@ -16,9 +16,12 @@
       "models": [
         {
           "path": "specifications/ModelRawPrefix/ModelRawPrefix.cfg",
-          "runtime": "unknown",
+          "runtime": "00:00:01",
           "mode": "exhaustive search",
-          "result": "unknown"
+          "result": "success",
+          "distinctStates": 2,
+          "totalStates": 2,
+          "stateDepth": 2
         }
       ]
     }

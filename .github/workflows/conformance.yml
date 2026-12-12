@@ -157,6 +157,7 @@ jobs:
           target/release/dive-conformance run \
             --impl dive:core --impl-profile dive --workers 1 --tier small --no-sany \
             --corpus examples --corpus probes --corpus configured-temporal-operators --corpus validation-smoke \
+            --corpus temporal-demand-primary-probes --corpus construction-set-history --corpus comparison-receiver-primary --corpus nested-powerset-primary --corpus constraint-error-endings --corpus selectseq-concat-type-capability --corpus empty-subset-base-primary --corpus compound-domain-streaming --corpus liveness-quotient-primary --corpus core-instance-scopes --corpus compound-domain-emptiness --corpus startup-stored-read-primary --corpus reference-instance-naturals --corpus liveness-atom-action-error-order \
             --jobs 2 --tlc-budgets --budget-cap 900 \
             --baseline conformance/baselines/small-core-dive-w1.json \
             --report-dir "$RUNNER_TEMP/baseline/core" --no-summary
@@ -182,6 +183,7 @@ jobs:
           target/release/dive-conformance run \
             --impl dive:core --impl-profile tlc \
             --corpus examples --corpus probes --corpus validation-smoke --corpus configured-temporal-operators \
+            --corpus temporal-demand-primary-probes --corpus construction-set-history --corpus comparison-receiver-primary --corpus nested-powerset-primary --corpus constraint-error-endings --corpus selectseq-concat-type-capability --corpus empty-subset-base-primary --corpus compound-domain-streaming --corpus liveness-quotient-primary --corpus core-instance-scopes --corpus compound-domain-emptiness --corpus startup-stored-read-primary --corpus reference-instance-naturals --corpus liveness-atom-action-error-order \
             --tier small --workers 1 --jobs 2 --tlc-budgets --budget-cap 900 \
             --baseline conformance/baselines/small-core-tlc-w1.json \
             --report-dir "$RUNNER_TEMP/baseline" --no-summary

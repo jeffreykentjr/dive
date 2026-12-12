@@ -134,8 +134,8 @@ cargo xtask gate --full --skip-corpus   # without the small corpus tier
 
 `--full` keeps going after a failure and writes `target/gate-report.md` (under
 `CARGO_TARGET_DIR` if set): each step's result and duration, and the corpus
-tier's outcome counts per profile. The corpus tier runs the 156-model small
-selection (examples, probes, validation-smoke, configured-temporal-operators)
+tier's outcome counts per profile. The corpus tier runs the small
+selection of the ratchet corpora (the `CORPUS_ARGS` list in `xtask/src/gate.rs`)
 on Core at one worker in the `tlc` profile (models and modules) and the default
 `dive` profile (models), each with `run --baseline` against its committed Core baseline
 (see [Corpus baselines](#corpus-baselines)). A regression fails the step. Run it
@@ -393,7 +393,8 @@ observable, with the reason in the PR body), from a run of that PR:
 ```sh
 dive-conformance run --impl dive:core --impl-profile tlc \
   --corpus examples --corpus probes --corpus validation-smoke \
-  --corpus configured-temporal-operators --tier small --workers 1 \
+  --corpus configured-temporal-operators <the other ratchet corpora> \
+  --tier small --workers 1 \
   --jobs 2 --tlc-budgets --budget-cap 900 --report-dir "$OUT" --no-summary
 dive-conformance report baseline "$OUT"/<run-id>.json \
   --out conformance/baselines/small-core-tlc-w1.json

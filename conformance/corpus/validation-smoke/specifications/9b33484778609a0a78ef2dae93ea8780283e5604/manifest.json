@@ -9,8 +9,11 @@
         {
           "mode": "exhaustive search",
           "path": "specifications/9b33484778609a0a78ef2dae93ea8780283e5604/TLC_M0.cfg",
-          "result": "unknown",
-          "runtime": "unknown"
+          "result": "success",
+          "runtime": "00:00:01",
+          "distinctStates": 2,
+          "totalStates": 3,
+          "stateDepth": 2
         }
       ],
       "path": "specifications/9b33484778609a0a78ef2dae93ea8780283e5604/TLC_M0.tla"

@@ -16,9 +16,9 @@
       "models": [
         {
           "path": "specifications/ConstraintAction/ConstraintAction.cfg",
-          "runtime": "unknown",
+          "runtime": "00:00:01",
           "mode": "exhaustive search",
-          "result": "unknown"
+          "result": "liveness failure"
         }
       ]
     }

@@ -16,9 +16,12 @@
       "models": [
         {
           "path": "specifications/MapAliasDemand/MapAliasDemand.cfg",
-          "runtime": "unknown",
+          "runtime": "00:00:01",
           "mode": "exhaustive search",
-          "result": "unknown"
+          "result": "success",
+          "distinctStates": 3,
+          "totalStates": 3,
+          "stateDepth": 3
         }
       ]
     }

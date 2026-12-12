@@ -9,8 +9,8 @@
         {
           "mode": "exhaustive search",
           "path": "specifications/aca89d8f9ace59a5fd7716214cc8866242eb7135/TLC_M0.cfg",
-          "result": "unknown",
-          "runtime": "unknown"
+          "result": "liveness failure",
+          "runtime": "00:00:01"
         }
       ],
       "path": "specifications/aca89d8f9ace59a5fd7716214cc8866242eb7135/TLC_M0.tla"

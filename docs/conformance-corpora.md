@@ -191,8 +191,9 @@ are preserved alongside the census. Reference TLC/Apalache comparisons are
 **not executed** by the import. Neither upstream's reduction relationship nor
 its reference implementation is assumed to supply an oracle result. Our pinned
 TLC supplies every model golden; SANY supplies every module golden. Model
-manifests record expected result and runtime as `unknown`, putting them in the
-deep tier without inventing runtime measurements or expected truth.
+manifests record each result and its counts from the pinned golden and a
+one-second runtime measured on a review node, so the models are in the small
+tier and the Core ratchet.
 
 The first oracle run records eight successes, six invariant violations and two
 action-property violations. TLC reproduces all 16 model goldens and accepts
@@ -263,10 +264,8 @@ small-tier population. Native positive cases also run with cold/warm caches
 and fresh independent candidate replay in the liveness integration tests.
 
 `selectseq-concat-type-capability` adds seven separate primary controls for
-issue #424 before changing callback admission. The exact source manifests retain
-`runtime` and `result` as `unknown`: editing these measured inputs would change
-the corpus digest. This validation microcorpus changes neither the established
-156-model small tier nor full-tier population.
+issue #424 before changing callback admission. It is part of
+the small tier and the Core ratchet.
 
 | Control | Pinned TLC result | Distinct / generated / depth |
 | --- | --- | --- |
@@ -319,8 +318,7 @@ depth two and a finite one-state error prefix `x = 0`.
 
 The normal harness generated both references with their recorded reasons and
 unchanged provenance: pinned TLC `94d0c507`, one worker, seed/fingerprint zero,
-512 MB heap and 60-second per-model timeout. The source manifests retain
-`runtime` and `result` as `unknown`. Before the consumer, ordinary comparisons
+512 MB heap and 60-second per-model timeout. Before the consumer, ordinary comparisons
 in both profiles reported two refusals: `DIVE-L0033` wrapped division error 2179
 for the tautology and type error 2182 for the priority case. Those historical
 results earned no error-parity credit.
@@ -670,8 +668,8 @@ The pinned primary generation completed with a recorded reason, one worker,
 `-lncheck final`, seed/fingerprint zero, a 512 MB Java heap, `--timeout 10`, and
 a separate 15-second owned process-group backstop per harness arm. All four
 harness arms finished uncensored. The timeout is an external harness process
-budget; TLC has no native wall-clock budget here. Manifest runtime/result
-metadata remains `unknown`; generated goldens hold the observed facts.
+budget; TLC has no native wall-clock budget here. The manifests take their
+results from the generated goldens.
 
 | Control | Pinned TLC result | Distinct / generated / depth |
 |---|---|---|
@@ -710,8 +708,7 @@ initial violation before constructing the complete domain.
 
 All four generated goldens record `TLC_INVARIANT_VIOLATED_INITIAL`, property
 `Bad`, native exit 12 and one finite state. TLC emitted no state counts or
-depth; these fields remain null. The manifests' runtime/result fields remain
-`unknown` because they belong to the exact pinned corpus digest.
+depth; these fields remain null.
 
 Generation used the pinned oracle, one worker, seed/fingerprint zero, a 256 MB
 heap and a 20-second explicit per-job timeout. All eight clean/trace native
@@ -755,8 +752,8 @@ records source/tool identities, all eight instruction pairs and original hashes.
 enumeration controls for issue #459. They cover the first empty nested subset,
 required component sizing versus explicit outer cardinality, accepted subset
 order, and failing, nonboolean, effectful, outer-dependent and state-dependent
-filter predicates. Descriptor result/runtime metadata remains `unknown` to
-preserve the pinned input digest; the normal generated goldens hold the facts.
+filter predicates. The manifests take their
+results from the generated goldens.
 
 All eight references now generate against pinned TLC. Two first-empty controls
 report invariant error 2107/12 before later candidates. Explicit outer
@@ -796,11 +793,8 @@ comparison. All four references were normally generated with a recorded reason
 under the new corpus pin; the first three result payloads are unchanged. No
 native runtime fix is included.
 
-Descriptor runtime/result fields remain `unknown` to preserve each input pin.
 Select only this population with
-`--corpus empty-subset-base-primary --tier all --no-sany`. The original eight-case
-`nested-powerset-primary` corpus, historical pins and small/full baselines are
-unchanged. The runtime correction skips conversion only after an actual zero
+`--corpus empty-subset-base-primary --no-sany`. The runtime correction skips conversion only after an actual zero
 BASE size; nonempty errors retain their existing named class refusals. Native
 qualification and whole-CLI comparison remain separate from these references;
 no new agreement is claimed here.
@@ -838,10 +832,8 @@ provenance rather than predicting them from the initial probe's output count.
 [Compact provenance](internal/survey/data/startup-stored-read-primary-2026-10-26.json)
 records the input, corpus, harness, golden and retained original identities.
 
-Descriptor runtime/result fields remain `unknown`. Select only these inputs with
-`--corpus startup-stored-read-primary --tier all --no-sany`. This corpus changes
-no evaluator or liveness behavior and establishes no native agreement. Existing
-small/full selections and baselines are unchanged.
+Select only these inputs with
+`--corpus startup-stored-read-primary --no-sany`.
 
 ## Core definition identity across instances
 

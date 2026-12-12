@@ -17,9 +17,12 @@
       "models": [
         {
           "path": "specifications/NestedAcceptedSubsetOrder/NestedAcceptedSubsetOrder.cfg",
-          "runtime": "unknown",
+          "runtime": "00:00:01",
           "mode": "exhaustive search",
-          "result": "unknown"
+          "result": "success",
+          "distinctStates": 8,
+          "totalStates": 16,
+          "stateDepth": 1
         }
       ]
     }

@@ -92,16 +92,16 @@
       "java": {
         "source": "pinned",
         "version": "17.0.20.1+1",
-        "sha256": "190480874ccceb358cbc840393207f77ac3e63a4c5f8129d0e23e9518b96ad05",
-        "platform": "macos-aarch64",
+        "sha256": "0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62",
+        "platform": "linux-x86_64",
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:ea691a886b9ea08b3287402bf6e7d6ae5a0f40cdc30eef7682bee4c5e4356739",
+    "corpus_commit": "sha256:7d76b9ce4f128700ad395fa0b3a82b1da73eb40f89cf547e39a78180f73a9555",
     "command": [
-      "$DIVE_CACHE_DIR/jre/190480874ccceb358cbc840393207f77ac3e63a4c5f8129d0e23e9518b96ad05/jdk-17.0.20.1+1-jre/Contents/Home/bin/java",
+      "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
-      "-Xmx512m",
+      "-Xmx3g",
       "-Xss8m",
       "-Duser.home=$DIVE_CACHE_DIR/home",
       "-Djava.io.tmpdir=$TMP",
@@ -128,9 +128,9 @@
       "$TMP/states"
     ],
     "trace_command": [
-      "$DIVE_CACHE_DIR/jre/190480874ccceb358cbc840393207f77ac3e63a4c5f8129d0e23e9518b96ad05/jdk-17.0.20.1+1-jre/Contents/Home/bin/java",
+      "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
-      "-Xmx512m",
+      "-Xmx3g",
       "-Xss8m",
       "-Duser.home=$DIVE_CACHE_DIR/home",
       "-Djava.io.tmpdir=$TMP",
@@ -159,10 +159,10 @@
       "json",
       "$TMP/trace.json"
     ],
-    "timeout_seconds": 60,
-    "reason": "Issue #478: regenerate all four primary references after adding homogeneous BASE-size overflow control; preserve observed mixed-error envelope before runtime fix",
-    "generator": "dive-conformance 0.0.0",
-    "generated_at": "2026-10-25T19:43:13Z",
-    "elapsed_ms": 262
+    "timeout_seconds": 300,
+    "reason": "Manifests now record measured runtimes, results and counts, which changes the corpus digest; TLC outputs are unchanged",
+    "generator": "dive-conformance 0.2.0",
+    "generated_at": "2026-12-12T16:13:58Z",
+    "elapsed_ms": 708
   }
 }
