@@ -248,3 +248,94 @@ fn fairness_in_the_specification_leaves_the_invariant_question() -> Checked {
     }
     Ok(())
 }
+
+const SLOTS: &str = r"---- MODULE Slots ----
+EXTENDS Naturals
+CONSTANT N, Values
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % N
+TypeOK == x \in 0..4
+Safe == x \in Values
+Counted == \A v \in Values : v # 7
+====
+";
+
+/// A wrapper that instantiates `Slots` with `Values <- values` and checks
+/// `invariant` of the instance.
+fn slots(values: &str, invariant: &str) -> String {
+    format!(
+        "---- MODULE Wrap ----\nEXTENDS Integers\nCONSTANT N\nVARIABLE x\n\
+         S == INSTANCE Slots WITH Values <- {values}\n\
+         Init == S!Init\nNext == S!Next\nTypeOK == S!TypeOK\nSafe == S!{invariant}\n====\n"
+    )
+}
+
+#[test]
+fn a_constant_substituted_by_a_closed_expression_is_read_as_it() -> Checked {
+    let folder = Folder::new("closed")?;
+    std::fs::write(folder.file("Slots.tla"), SLOTS)?;
+    // `x \in Int` holds in every state; Core's answer is bounded-safe.
+    let (status, row) = folder.check(&slots("Int", "Safe"), CFG)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe");
+    // With `0..2` the counter leaves the set after three steps.
+    let (status, row) = folder.check(&slots("0..2", "Safe"), CFG)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), Some(3));
+    assert_eq!(ending(&row), "Safe");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()?;
+    // `x \notin Nat` never holds, and quantifying over `Int` is refused by
+    // name.
+    let (status, row) = folder.check(&slots("Int \\ Nat", "Safe"), CFG)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    let (status, row) = folder.check(&slots("Int", "Counted"), CFG)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert!(
+        text(&row, "reason").contains("standard operator NaturalsInt"),
+        "{row:?}"
+    );
+    Ok(())
+}
+
+/// A configuration that gives `Nat` or `Int` a value replaces the set, so
+/// membership is not decided as membership in the integers: both are
+/// refused by name, directly and through an instance substitution. TLC
+/// reports `Safe` violated for `Nat = {0, 1}` (x = 0, 1, 2).
+#[test]
+fn a_configured_value_of_nat_or_int_keeps_a_named_refusal() -> Checked {
+    let folder = Folder::new("replaced")?;
+    std::fs::write(folder.file("Slots.tla"), SLOTS)?;
+    let direct = |extends: &str, set: &str| {
+        format!(
+            "---- MODULE Wrap ----\nEXTENDS {extends}\nVARIABLE x\n\
+             TypeOK == x \\in 0..3\nInit == x = 0\nNext == x' = (x + 1) % 4\n\
+             Safe == x \\in {set}\n====\n"
+        )
+    };
+    let cases = [
+        (
+            direct("Naturals", "Nat"),
+            "CONSTANT Nat = {0, 1}\nINIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n",
+        ),
+        (
+            direct("Integers", "Int"),
+            "CONSTANT Int = {0, 1}\nINIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n",
+        ),
+        (
+            slots("Nat", "Safe"),
+            "CONSTANT N = 5\nCONSTANT Nat = {0, 1}\nINIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n",
+        ),
+        (
+            slots("Int", "Safe"),
+            "CONSTANT N = 5\nCONSTANT Int = {0, 1}\nINIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n",
+        ),
+    ];
+    for (module, cfg) in cases {
+        let (status, row) = folder.check(&module, cfg)?;
+        assert_eq!(status, Status::Unsupported, "{module}{cfg}{row:?}");
+        assert!(!text(&row, "reason").is_empty(), "{row:?}");
+    }
+    Ok(())
+}

@@ -1,0 +1,5 @@
+# Closed instance substitutions: both engines agree on the whole stream,
+# including the refusal.
+[[gate]]
+entries = ["closed-substitution-*"]
+through = "end"

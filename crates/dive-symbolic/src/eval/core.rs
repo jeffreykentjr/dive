@@ -37,8 +37,8 @@
 use std::rc::Rc;
 
 use dive_ir::{
-    Arg, Bound, BuiltinOp, ConstId, DefId, DefScope, ExceptUpdate, ExprId, JunctionKind, LocalRef,
-    OpRef, QuantKind, Slot, VarId,
+    Arg, Bound, BuiltinOp, ConstId, DefId, DefScope, ExceptUpdate, Expr, ExprId, JunctionKind,
+    LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
 };
 
 use crate::bdd::Bdd;
@@ -725,9 +725,60 @@ fn builtin_name(op: BuiltinOp) -> String {
     format!("{op:?}")
 }
 
+/// Whether `set` is `Nat` (`Some(false)`) or `Int` (`Some(true)`), which
+/// have no finite value but whose membership is decided.
+fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
+    // A configuration that gives `Nat` or `Int` a value (`CONSTANT Nat =
+    // {0, 1}`) replaces the set; the general path refuses it by name.
+    let replaced = cx.model.overrides.keys().any(|def| {
+        matches!(
+            cx.ir.def(*def).std,
+            Some(StdOp::NaturalsNat | StdOp::IntegersNat | StdOp::IntegersInt)
+        )
+    });
+    if replaced {
+        return Ok(None);
+    }
+    Ok(match &eval::node(cx.ir, set)?.expr {
+        Expr::Apply {
+            callee: OpRef::Std(op @ (StdOp::NaturalsNat | StdOp::IntegersNat | StdOp::IntegersInt)),
+            args,
+        } if args.is_empty() => Some(*op == StdOp::IntegersInt),
+        _ => None,
+    })
+}
+
+/// `x \in Nat`, `x \in Int` and their negations, for `x` a choice among
+/// integers. Padding alternatives are no member.
+fn integer_membership(
+    cx: &mut Cx<'_>,
+    op: BuiltinOp,
+    value: &Value,
+    signed: bool,
+) -> Result<Value, Error> {
+    let message = "integer membership requires finite integer alternatives";
+    let Value::Atom(atom) = value else {
+        return Err(Error::refusal(message));
+    };
+    // Padding codes are no value of the state, as `r.f` skips them.
+    let keys = || atom.0.iter().filter(|(key, _)| !key.is_padding());
+    require(keys().all(|(key, _)| matches!(key, Key::Int(_))), message)?;
+    let terms: Vec<Bdd> = keys()
+        .filter(|(key, _)| signed || matches!(key, Key::Int(value) if *value >= 0))
+        .map(|(_, when)| when.clone())
+        .collect();
+    let present = cx.manager.any(&terms)?;
+    Ok(Value::Bool(if op == BuiltinOp::NotIn {
+        cx.manager.not(&present)?
+    } else {
+        present
+    }))
+}
+
 /// `=`, `/=`, `\in`, `\notin`, `\subseteq`, `\cup`, `\cap`, `\` and `SUBSET`
 /// (`Builtin`). The first operand is evaluated before the arity of the
-/// operator is checked, the second after.
+/// operator is checked, the second after. Membership in `Nat` or `Int`
+/// is decided without evaluating the set.
 ///
 /// # Errors
 ///
@@ -756,6 +807,11 @@ pub fn builtin(
             builtin_name(op)
         )));
     };
+    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn)
+        && let Some(signed) = integer_set(cx, second)?
+    {
+        return integer_membership(cx, op, &a, signed);
+    }
     let b = eval::eval(cx, second, env, assigned)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {

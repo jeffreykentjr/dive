@@ -277,7 +277,8 @@ fn every_refusal_carries_the_python_text() -> Outcome<()> {
     refusals(
         "Naturals, FiniteSets",
         &[
-            ("1 \\in Nat", "IR standard operator NaturalsNat"),
+            // Membership in Nat is decided; enumerating it is refused.
+            ("Nat = {}", "IR standard operator NaturalsNat"),
             ("7 \\div 2 = 3", "IR standard operator NaturalsDiv"),
             ("2^3 = 8", "IR standard operator NaturalsExpt"),
             ("1 + \"a\" = 1", "integer operands for NaturalsPlus"),
@@ -309,8 +310,8 @@ fn every_refusal_carries_the_python_text() -> Outcome<()> {
         "Integers",
         &[
             ("-1 < 0", "IR standard operator NaturalsNeg"),
-            ("1 \\in Int", "IR standard operator NaturalsInt"),
-            ("1 \\in Nat", "IR standard operator NaturalsNat"),
+            ("Int = {}", "IR standard operator NaturalsInt"),
+            ("SUBSET Nat = {}", "IR standard operator NaturalsNat"),
             ("7 \\div 2 = 3", "IR standard operator NaturalsDiv"),
             ("{1} + 1 = 1", "integer operands for NaturalsPlus"),
             ("1 * \"a\" = 1", "integer operands for NaturalsTimes"),

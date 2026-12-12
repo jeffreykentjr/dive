@@ -415,10 +415,19 @@ fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, Expor
     // A constant of an instantiated module that every instance renames is
     // no longer read; it is written with the value of its target.
     let renamed = m.ir.renamed_constants();
+    // One every instance substitutes by a closed expression is read as that
+    // expression and never as itself, so any value leaves the meaning
+    // unchanged; the empty set stands in for one, such as `Int`, that has
+    // no finite form.
+    let inlined = m.ir.inlined_constants();
     let mut constants = Vec::new();
     for &decl in m.ir.consts() {
         let c = m.ir.decl(decl);
         let id = c.constant.ok_or_else(|| internal("constant"))?;
+        if m.evaluator.constant_binding(id).is_none() && inlined.contains(&id) {
+            constants.push(Constant::Value(serde_json::json!({ "set": [] })));
+            continue;
+        }
         let binding = m.evaluator.constant_binding(id).or_else(|| {
             renamed
                 .get(&id)
