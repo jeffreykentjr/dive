@@ -17,10 +17,12 @@ use dive_symbolic::dialect::Base;
 use dive_symbolic::eval::{self, numeric};
 use dive_symbolic::input::{InputFormat, Profile, SymbolicInput};
 use dive_symbolic::model::{Assigned, Cx, Env, Model};
+use dive_symbolic::ops;
 use dive_symbolic::probe::Silent;
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::value::{Atom, Enumeration, Members, Value};
 use dive_symbolic::{Error, Limits};
+use num_bigint::BigInt;
 
 type Outcome<T> = Result<T, String>;
 
@@ -684,51 +686,13 @@ fn malformed_applications_are_refused_by_name() -> Outcome<()> {
     })
 }
 
-/// The default profile holds the 64-bit integers: what overflows TLC's 32
-/// bits is exact, `%` is floor modulo of a negative dividend, and a result
-/// beyond 64 bits is refused by name.
+/// The default profile holds every integer of magnitude below 2^4096:
+/// what overflows TLC's 32 bits or 64 bits is exact, `%` is floor modulo of
+/// a negative dividend, a result equal to a small integer is that integer,
+/// and a result of 2^4096 or more in magnitude is refused by name.
 #[test]
-fn the_default_profile_holds_64_bit_integers() -> Outcome<()> {
-    let holds = [
-        "2147483647 + 1 = 2147483648",
-        "(0 - 2147483647) - 2 = 0 - 2147483649",
-        "65536 * 65536 = 4294967296",
-        "(0 - 9223372036854775807) - 1 < 0",
-        "9223372036854775807 - 1 = 9223372036854775806",
-        "(0 - 7) % 3 = 2",
-        "(0 - 1099511627776) % 7 = 5",
-        "Cardinality(4294967296..4294967298) = 3",
-        "4294967297 \\in 4294967296..4294967298",
-        "Cardinality(1152921504606846974..1152921504606846975) = 2",
-    ];
-    let refused = [
-        (
-            "9223372036854775807 + 1 > 0",
-            "integer outside the symbolic engine's range",
-        ),
-        (
-            "((0 - 9223372036854775807) - 1) - 1 < 0",
-            "integer outside the symbolic engine's range",
-        ),
-        (
-            "3037000500 * 3037000500 > 0",
-            "integer outside the symbolic engine's range",
-        ),
-        (
-            "9223372036854775808 > 0",
-            "integer outside the symbolic engine's range",
-        ),
-        ("7 % 0 = 0", "modulus must be a positive integer"),
-        ("7 % (0 - 2) = 0", "modulus must be a positive integer"),
-        (
-            "1152921504606846976..1152921504606846977 = {}",
-            "integer interval bound outside the core's 61-bit range",
-        ),
-        (
-            "(0 - 1152921504606846977)..(0 - 1152921504606846976) = {}",
-            "integer interval bound outside the core's 61-bit range",
-        ),
-    ];
+fn the_default_profile_holds_wide_integers() -> Outcome<()> {
+    let (holds, refused) = wide_cases();
     let mut defs: Vec<String> = holds
         .iter()
         .enumerate()
@@ -757,7 +721,7 @@ fn the_default_profile_holds_64_bit_integers() -> Outcome<()> {
     // The same values are outside TLC's integers, refused in its profile.
     with_defs(
         "Integers",
-        "R0 == 2147483647 + 1 > 0\nR1 == 9223372036854775807 > 0",
+        "R0 == 2147483647 + 1 > 0\nR1 == 18446744073709551616 > 0",
         |cx| {
             for name in ["R0", "R1"] {
                 assert_eq!(
@@ -766,6 +730,115 @@ fn the_default_profile_holds_64_bit_integers() -> Outcome<()> {
                     "{name}"
                 );
             }
+            Ok(())
+        },
+    )
+}
+
+/// The expressions that hold in the default profile, and those it refuses
+/// with their reasons.
+fn wide_cases() -> (Vec<String>, Vec<(String, &'static str)>) {
+    let top = BigInt::from(1_u8) << ops::ENGINE_BITS;
+    let below = &top - 1_u8;
+    let holds: Vec<String> = [
+        "2147483647 + 1 = 2147483648",
+        "(0 - 2147483647) - 2 = 0 - 2147483649",
+        "65536 * 65536 = 4294967296",
+        "(0 - 9223372036854775807) - 1 < 0",
+        "9223372036854775807 - 1 = 9223372036854775806",
+        "(0 - 7) % 3 = 2",
+        "(0 - 1099511627776) % 7 = 5",
+        "Cardinality(4294967296..4294967298) = 3",
+        "4294967297 \\in 4294967296..4294967298",
+        "Cardinality(1152921504606846974..1152921504606846975) = 2",
+        "9223372036854775807 + 1 = 9223372036854775808",
+        "((0 - 9223372036854775807) - 1) - 1 = 0 - 9223372036854775809",
+        "3037000500 * 3037000500 = 9223372037000250000",
+        "18446744073709551616 - 18446744073709551615 = 1",
+        "3 < 18446744073709551616",
+        "0 - 18446744073709551616 < 0 - 9223372036854775808",
+        "(18446744073709551616 * 18446744073709551616) % 7 = 4",
+        "(0 - 18446744073709551617) % 5 = 3",
+        "7 % 18446744073709551616 = 7",
+        "(0 - 7) % 18446744073709551616 = 18446744073709551609",
+        // Equal low 64 bits are not equal integers.
+        "18446744073709551617 # 1",
+        "18446744073709551616 * 18446744073709551616 # 0",
+        "(0 - 18446744073709551616) + 7 # 7",
+        // A bound outside i64 takes the shortcut rather than counting
+        // the set's sizes one by one.
+        "Cardinality(1..16000) <= 18446744073709551616",
+        "~(Cardinality(1..16000) <= 0 - 18446744073709551616)",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .chain([format!("{below} > 0"), format!("(0 - {below}) < 0")])
+    .collect();
+    let outside = "integer outside the symbolic engine's range";
+    let refused = [
+        (format!("{top} > 0"), outside),
+        (format!("{below} + 1 > 0"), outside),
+        (format!("(0 - {below}) - 1 < 0"), outside),
+        ("7 % 0 = 0".to_owned(), "modulus must be a positive integer"),
+        (
+            "7 % (0 - 2) = 0".to_owned(),
+            "modulus must be a positive integer",
+        ),
+        (
+            "7 % (0 - 18446744073709551616) = 0".to_owned(),
+            "modulus must be a positive integer",
+        ),
+        (
+            "1152921504606846976..1152921504606846977 = {}".to_owned(),
+            "integer interval bound outside the core's 61-bit range",
+        ),
+        (
+            "(0 - 1152921504606846977)..(0 - 1152921504606846976) = {}".to_owned(),
+            "integer interval bound outside the core's 61-bit range",
+        ),
+        (
+            "18446744073709551616..18446744073709551617 = {}".to_owned(),
+            "integer interval bound outside the core's 61-bit range",
+        ),
+        (
+            "0..18446744073709551616 = {}".to_owned(),
+            "nonconstant or oversized integer interval",
+        ),
+        // An end past 64 bits is refused, never wrapped into range, even
+        // when the interval would be empty or the other end is small.
+        (
+            "18446744073709551616..3 = {}".to_owned(),
+            "integer interval bound outside the core's 61-bit range",
+        ),
+        (
+            "(0 - 18446744073709551616)..(0 - 18446744073709551615) = {}".to_owned(),
+            "integer interval bound outside the core's 61-bit range",
+        ),
+        (
+            "18446744073709551617..18446744073709551617 = {}".to_owned(),
+            "integer interval bound outside the core's 61-bit range",
+        ),
+    ];
+    (holds, refused.into())
+}
+
+/// Every integer outside 64 bits is a [`Key::BigInt`] and every one inside a
+/// [`Key::Int`], so a wide result that is small again is the small key.
+#[test]
+fn wide_results_take_the_canonical_key() -> Outcome<()> {
+    with_defs_in(
+        Profile::Default,
+        "Integers",
+        "W == 18446744073709551616 + 1\nS == W - 18446744073709551615",
+        |cx| {
+            let wide = value(cx, "W").map_err(text)?;
+            let small = value(cx, "S").map_err(text)?;
+            let keys = |value: &Value| match value {
+                Value::Atom(atom) => atom.0.keys().cloned().collect::<Vec<Key>>(),
+                _ => Vec::new(),
+            };
+            assert_eq!(keys(&wide), [Key::BigInt(BigInt::from(u64::MAX) + 2_u8)]);
+            assert_eq!(keys(&small), [Key::Int(2)]);
             Ok(())
         },
     )

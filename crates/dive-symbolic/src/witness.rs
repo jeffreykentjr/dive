@@ -200,6 +200,7 @@ fn scalar(key: &Key) -> Result<Json, Error> {
         )]),
         Key::Str(text) => Json::from(text.as_str()),
         Key::Int(value) => pyjson::integer(&BigInt::from(*value)),
+        Key::BigInt(value) => pyjson::integer(value),
         Key::Padding(_) => return Err(Error::refusal(INVALID_SCALAR)),
     })
 }

@@ -188,7 +188,12 @@ fn scalar_or_record(cx: &mut Cx<'_>, key: &Key) -> Result<(), Error> {
         }
         Key::Tuple(_) => Err(Error::refusal("unproved comparison domain tuple")),
         Key::Subset(_) => Err(Error::refusal("unproved comparison domain subset")),
-        Key::Model(_) | Key::Padding(_) | Key::Str(_) | Key::Int(_) | Key::Bool(_) => Ok(()),
+        Key::Model(_)
+        | Key::Padding(_)
+        | Key::Str(_)
+        | Key::Int(_)
+        | Key::BigInt(_)
+        | Key::Bool(_) => Ok(()),
     })
 }
 

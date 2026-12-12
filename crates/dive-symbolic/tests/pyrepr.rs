@@ -83,6 +83,7 @@ fn key_input(key: &Key) -> Value {
         Key::Model(name) => json!(name),
         Key::Str(text) => json!({"s": text}),
         Key::Int(number) => json!({"i": number}),
+        Key::BigInt(_) => panic!("the generator draws 64-bit integers only"),
         Key::Bool(flag) => json!({"b": flag}),
         Key::Padding(index) => json!({"p": index}),
         Key::Record(fields) => {

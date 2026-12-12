@@ -30,8 +30,10 @@
 //!
 //! No exporter writes either shape.
 
+use std::cmp::Ordering;
+
 use dive_ir::{Arg, Expr, ExprId, OpRef, StdOp};
-use num_bigint::BigInt;
+use num_bigint::{BigInt, Sign};
 
 use crate::bdd::Bdd;
 use crate::error::{Error, require};
@@ -113,7 +115,9 @@ pub fn apply_std(
 }
 
 /// The integer a scalar is under every state, if it is one alternative
-/// that is an integer.
+/// that is an integer. A bound outside `i64` becomes the `i64` end of its
+/// sign. No finite set's size reaches either end, so [`cardinality_bound`]
+/// answers it as `engine.py` answers the exact bound.
 fn ground_int(cx: &Cx<'_>, value: &Value) -> Option<i64> {
     let Value::Atom(atom) = value else {
         return None;
@@ -121,6 +125,13 @@ fn ground_int(cx: &Cx<'_>, value: &Value) -> Option<i64> {
     let mut entries = atom.0.iter();
     match (entries.next(), entries.next()) {
         (Some((Key::Int(bound), guard)), None) if cx.manager.is_true(guard) => Some(*bound),
+        (Some((Key::BigInt(bound), guard)), None) if cx.manager.is_true(guard) => {
+            Some(if bound.sign() == Sign::Minus {
+                i64::MIN
+            } else {
+                i64::MAX
+            })
+        }
         _ => None,
     }
 }
@@ -132,9 +143,77 @@ fn arity(op: StdOp) -> Error {
 /// How a binary operator combines one pair of integers.
 #[derive(Clone, Copy)]
 enum Binary {
-    Arithmetic(fn(i128, i128) -> i128),
-    Compare(fn(&i128, &i128) -> bool),
+    Arithmetic(Arithmetic),
+    Compare(fn(Ordering) -> bool),
     Interval,
+}
+
+/// An arithmetic operator, on 64-bit operands in `i128`, which no result
+/// overflows, or on wider ones as [`BigInt`].
+#[derive(Clone, Copy)]
+enum Arithmetic {
+    Plus,
+    Minus,
+    Times,
+    /// Python's `%`, floor modulo; the divisor is positive here.
+    Mod,
+}
+
+impl Arithmetic {
+    fn small(self, x: i128, y: i128) -> i128 {
+        match self {
+            Self::Plus => x + y,
+            Self::Minus => x - y,
+            Self::Times => x * y,
+            Self::Mod => x.rem_euclid(y),
+        }
+    }
+
+    fn big(self, x: &BigInt, y: &BigInt) -> BigInt {
+        match self {
+            Self::Plus => x + y,
+            Self::Minus => x - y,
+            Self::Times => x * y,
+            // `%` truncates; with `y > 0` this is the floor remainder.
+            Self::Mod => ((x % y) + y) % y,
+        }
+    }
+}
+
+/// The integers of one pair of alternatives: both in 64 bits, or not.
+enum Pair {
+    Small(i128, i128),
+    Big(BigInt, BigInt),
+}
+
+impl Pair {
+    fn of(left: &Key, right: &Key) -> Option<Self> {
+        match (left, right) {
+            (Key::Int(x), Key::Int(y)) => Some(Self::Small(i128::from(*x), i128::from(*y))),
+            _ => Some(Self::Big(left.as_integer()?, right.as_integer()?)),
+        }
+    }
+
+    fn divisor_positive(&self) -> bool {
+        match self {
+            Self::Small(_, y) => *y > 0,
+            Self::Big(_, y) => y.sign() == Sign::Plus,
+        }
+    }
+
+    fn order(&self) -> Ordering {
+        match self {
+            Self::Small(x, y) => x.cmp(y),
+            Self::Big(x, y) => x.cmp(y),
+        }
+    }
+
+    fn apply(&self, op: Arithmetic) -> BigInt {
+        match self {
+            Self::Small(x, y) => BigInt::from(op.small(*x, *y)),
+            Self::Big(x, y) => op.big(x, y),
+        }
+    }
 }
 
 fn binary(op: StdOp) -> Option<Binary> {
@@ -144,15 +223,14 @@ fn binary(op: StdOp) -> Option<Binary> {
         NaturalsLeq, NaturalsLt, NaturalsMinus, NaturalsMod, NaturalsPlus, NaturalsTimes,
     };
     Some(match op {
-        NaturalsPlus | IntegersPlus => Binary::Arithmetic(|x, y| x + y),
-        NaturalsMinus | IntegersMinus => Binary::Arithmetic(|x, y| x - y),
-        NaturalsTimes | IntegersTimes => Binary::Arithmetic(|x, y| x * y),
-        // Python's `%`, floor modulo; the divisor is positive here.
-        NaturalsMod | IntegersMod => Binary::Arithmetic(i128::rem_euclid),
-        NaturalsLeq | IntegersLeq => Binary::Compare(i128::le),
-        NaturalsGeq | IntegersGeq => Binary::Compare(i128::ge),
-        NaturalsLt | IntegersLt => Binary::Compare(i128::lt),
-        NaturalsGt | IntegersGt => Binary::Compare(i128::gt),
+        NaturalsPlus | IntegersPlus => Binary::Arithmetic(Arithmetic::Plus),
+        NaturalsMinus | IntegersMinus => Binary::Arithmetic(Arithmetic::Minus),
+        NaturalsTimes | IntegersTimes => Binary::Arithmetic(Arithmetic::Times),
+        NaturalsMod | IntegersMod => Binary::Arithmetic(Arithmetic::Mod),
+        NaturalsLeq | IntegersLeq => Binary::Compare(Ordering::is_le),
+        NaturalsGeq | IntegersGeq => Binary::Compare(Ordering::is_ge),
+        NaturalsLt | IntegersLt => Binary::Compare(Ordering::is_lt),
+        NaturalsGt | IntegersGt => Binary::Compare(Ordering::is_gt),
         NaturalsDotDot | IntegersDotDot => Binary::Interval,
         _ => return None,
     })
@@ -206,35 +284,50 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
             if left.is_padding() || right.is_padding() {
                 continue;
             }
-            let (Key::Int(x), Key::Int(y)) = (left, right) else {
+            let Some(pair) = Pair::of(left, right) else {
                 return Err(Error::Refusal(operands));
             };
-            let (x, y) = (i128::from(*x), i128::from(*y));
             if matches!(op, StdOp::NaturalsMod | StdOp::IntegersMod) {
-                require(y > 0, "modulus must be a positive integer")?;
+                require(
+                    pair.divisor_positive(),
+                    "modulus must be a positive integer",
+                )?;
             }
             match kind {
                 Binary::Interval => {
+                    let narrow = match &pair {
+                        Pair::Small(x, y) => y - x < INTERVAL_LIMIT,
+                        Pair::Big(x, y) => y - x < BigInt::from(INTERVAL_LIMIT),
+                    };
                     require(
-                        cx.manager.is_true(&guard) && y - x < INTERVAL_LIMIT,
+                        cx.manager.is_true(&guard) && narrow,
                         "nonconstant or oversized integer interval",
                     )?;
                     // Core holds interval ends inline, in 61 bits, and
                     // refuses others; nothing independent would check such
-                    // a set.
-                    require(
-                        CORE_INTERVAL.contains(&x) && CORE_INTERVAL.contains(&y),
-                        "integer interval bound outside the core's 61-bit range",
-                    )?;
+                    // a set. An end outside 64 bits is outside that range.
+                    let ends = match pair {
+                        Pair::Small(x, y)
+                            if CORE_INTERVAL.contains(&x) && CORE_INTERVAL.contains(&y) =>
+                        {
+                            Some((x, y))
+                        }
+                        _ => None,
+                    };
+                    let Some((x, y)) = ends else {
+                        return Err(Error::refusal(
+                            "integer interval bound outside the core's 61-bit range",
+                        ));
+                    };
                     return interval(cx, x, y);
                 }
                 Binary::Compare(holds) => {
-                    if holds(&x, &y) {
+                    if holds(pair.order()) {
                         truth = cx.manager.or(&truth, &guard)?;
                     }
                 }
-                Binary::Arithmetic(apply) => {
-                    let key = ops::integer(&BigInt::from(apply(x, y)), cx.model.doc.profile)?;
+                Binary::Arithmetic(arithmetic) => {
+                    let key = ops::integer(&pair.apply(arithmetic), cx.model.doc.profile)?;
                     let before = match result.0.get(&key) {
                         Some(before) => before.clone(),
                         None => cx.manager.constant(false),

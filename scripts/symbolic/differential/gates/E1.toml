@@ -40,8 +40,8 @@ entries = [
 ]
 through = "end"
 
-# Arithmetic past 32 bits in the default profile: the whole stream agrees.
+# Arithmetic past 32 and 64 bits in the default profile: the whole stream agrees.
 # Under --compat=tlc the bind refuses these literals before the partitions.
 [[gate]]
-entries = ["numeric-wide"]
+entries = ["numeric-wide", "numeric-huge"]
 through = "end"

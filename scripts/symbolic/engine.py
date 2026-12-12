@@ -48,6 +48,9 @@ def require(condition, message):
 # Every JSON reader holds the integers up to 2**53 exactly; beyond, a value
 # integer is written {"int": "<digits>"} (dive_trace::value_json).
 EXACT_INTEGER = 2**53
+# The default profile holds every integer of magnitude below 2**ENGINE_BITS;
+# its decimal text (at most 1234 digits) stays inside int()'s 4300-digit limit.
+ENGINE_BITS = 4096  # Revisit when #1588 removes this engine (#1687).
 
 
 def exact_integer(value):
@@ -68,7 +71,7 @@ def read_integer(value):
         # int() refuses more than 4300 digits. No profile admits such a value,
         # so it stands for one just outside every profile's range.
         if len(digits) > 4300:
-            return -(2**64) if text.startswith("-") else 2**64
+            return -(2**ENGINE_BITS) if text.startswith("-") else 2**ENGINE_BITS
         return int(text)
     return None
 
@@ -764,11 +767,11 @@ class SourceModel(FiniteRelation):
         return isinstance(key, tuple) and key[0] == "padding"
 
     def integer(self, value):
-        """The key of an integer in the profile's range: 32 bits under TLC, 64 bits otherwise."""
+        """The key of an integer in the profile's range: 32 bits under TLC, magnitude below 2**ENGINE_BITS otherwise."""
         if self.doc["profile"] == "tlc":
             require(-(2**31) <= value < 2**31, "integer outside the nominal TLC range")
         else:
-            require(-(2**63) <= value < 2**63, "integer outside the symbolic engine's range")
+            require(abs(value).bit_length() <= ENGINE_BITS, "integer outside the symbolic engine's range")
         return ("int", value)
 
     def cardinality_bound(self, members, bound):

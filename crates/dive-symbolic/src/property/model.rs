@@ -264,12 +264,21 @@ impl Property {
         let Value::Atom(atom) = value else {
             return Err(Error::refusal(message));
         };
-        require(atom.0.keys().all(|key| matches!(key, Key::Int(_))), message)?;
+        require(
+            atom.0
+                .keys()
+                .all(|key| matches!(key, Key::Int(_) | Key::BigInt(_))),
+            message,
+        )?;
         let signed = set == StdOp::IntegersInt;
         let terms: Vec<Bdd> = atom
             .0
             .iter()
-            .filter(|(key, _)| signed || matches!(key, Key::Int(value) if *value >= 0))
+            .filter(|(key, _)| {
+                signed
+                    || matches!(key, Key::Int(value) if *value >= 0)
+                    || matches!(key, Key::BigInt(value) if value.sign() != num_bigint::Sign::Minus)
+            })
             .map(|(_, when)| when.clone())
             .collect();
         let present = cx.manager.any(&terms)?;

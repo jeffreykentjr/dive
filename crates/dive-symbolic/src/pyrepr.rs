@@ -32,6 +32,9 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use num_bigint::BigInt;
+use num_traits::ToPrimitive as _;
+
 use crate::error::Error;
 use crate::pyjson::Json;
 
@@ -49,8 +52,12 @@ pub enum Key {
     Model(String),
     /// A TLA+ string (Python `('string', 'a')`).
     Str(String),
-    /// An integer in the nominal TLC range (Python `('int', 1)`).
+    /// An integer in 64 bits (Python `('int', 1)`).
     Int(i64),
+    /// An integer outside 64 bits, written as [`Key::Int`] is. Every integer
+    /// inside 64 bits is a [`Key::Int`], so equal integers are equal keys;
+    /// [`Key::integer`] builds the one that applies.
+    BigInt(BigInt),
     /// A Boolean (Python `('boolean', True)`).
     Bool(bool),
     /// A record, fields sorted by name (Python `('record', (('f', k), ...))`).
@@ -64,6 +71,44 @@ pub enum Key {
 }
 
 impl Key {
+    /// The key of the integer `value`: [`Key::Int`] inside 64 bits,
+    /// [`Key::BigInt`] outside. No range is checked here; that is
+    /// [`crate::ops::integer`]'s work.
+    ///
+    /// ```
+    /// use dive_symbolic::pyrepr::Key;
+    /// use num_bigint::BigInt;
+    ///
+    /// assert_eq!(Key::integer(BigInt::from(-7)), Key::Int(-7));
+    /// let wide = BigInt::from(1_u8) << 64_u32;
+    /// assert_eq!(Key::integer(wide.clone()), Key::BigInt(wide));
+    /// ```
+    #[must_use]
+    pub fn integer(value: BigInt) -> Self {
+        match value.to_i64() {
+            Some(small) => Self::Int(small),
+            None => Self::BigInt(value),
+        }
+    }
+
+    /// The integer this key is, if it is one.
+    ///
+    /// ```
+    /// use dive_symbolic::pyrepr::Key;
+    /// use num_bigint::BigInt;
+    ///
+    /// assert_eq!(Key::Int(3).as_integer(), Some(BigInt::from(3)));
+    /// assert_eq!(Key::Bool(true).as_integer(), None);
+    /// ```
+    #[must_use]
+    pub fn as_integer(&self) -> Option<BigInt> {
+        match self {
+            Self::Int(number) => Some(BigInt::from(*number)),
+            Self::BigInt(number) => Some(number.clone()),
+            _ => None,
+        }
+    }
+
     /// Whether this is a spare bit pattern: the Python engine's `padding`.
     ///
     /// ```
@@ -97,6 +142,7 @@ impl Key {
             Self::Model(name) => Json::from(name.as_str()),
             Self::Str(text) => tagged("string", Json::from(text.as_str())),
             Self::Int(number) => tagged("int", Json::from(*number)),
+            Self::BigInt(number) => tagged("int", Json::Int(number.clone())),
             Self::Bool(flag) => tagged("boolean", Json::from(*flag)),
             Self::Record(fields) => {
                 let field = |(name, item): &(String, Key)| {
@@ -144,6 +190,8 @@ pub fn str_repr(text: &str) -> Result<String, Error> {
 ///
 /// assert_eq!(repr(&Key::Model("a".into()))?, "'a'");
 /// assert_eq!(repr(&Key::Int(-3))?, "('int', -3)");
+/// let wide = Key::integer(-(num_bigint::BigInt::from(1_u8) << 64_u32));
+/// assert_eq!(repr(&wide)?, "('int', -18446744073709551616)");
 /// assert_eq!(repr(&Key::Bool(true))?, "('boolean', True)");
 /// assert_eq!(repr(&Key::Tuple(vec![Key::Int(1)]))?, "('tuple', (('int', 1),))");
 /// assert_eq!(repr(&Key::Subset(Vec::new()))?, "('subset', ())");
@@ -405,6 +453,9 @@ fn write_key(out: &mut String, key: &Key) {
             out.push(')');
         }
         Key::Int(number) => {
+            let _ = write!(out, "('int', {number})");
+        }
+        Key::BigInt(number) => {
             let _ = write!(out, "('int', {number})");
         }
         Key::Bool(true) => out.push_str("('boolean', True)"),

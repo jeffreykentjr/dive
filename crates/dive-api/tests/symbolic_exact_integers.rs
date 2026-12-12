@@ -66,7 +66,8 @@ fn a_tagged_constant_reads_as_its_integer() -> Checked {
     assert_eq!(tagged.get("distinct"), bare.get("distinct"));
     for (constant, refusal) in [
         (
-            json!({"int": "18446744073709551617"}),
+            // 10^1300, past the engine's 2^4096.
+            json!({"int": format!("1{}", "0".repeat(1300))}),
             "integer outside the symbolic engine's range",
         ),
         (json!({"int": "3x"}), "malformed exact integer"),
