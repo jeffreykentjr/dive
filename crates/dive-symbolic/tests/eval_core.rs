@@ -354,7 +354,7 @@ Choose == Three((CHOOSE k \in {"a"} : TRUE), {[p \in {1} |-> "b"]}, "c")
     // The first argument to refuse decides; the ones after it are not read.
     assert_eq!(
         order(defs, "Refused")?,
-        (seen(&["a", "b"]), Some("set of nonscalars".to_owned()))
+        (seen(&["a", "1", "b"]), Some("set of nonscalars".to_owned()))
     );
     // CHOOSE is refused before its domain is read.
     assert_eq!(

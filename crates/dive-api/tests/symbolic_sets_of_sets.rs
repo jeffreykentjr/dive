@@ -176,7 +176,7 @@ Next == \E r \in Offers :
           /\ r \subseteq Items
           /\ n' = (n + Price[r] + IF 2 \in r THEN 1 ELSE 0) % 10
 Small == n # 7
-Listed == {1, 2} \in Offers /\ {1} \notin Offers /\ Items \notin Offers
+Listed == {1, 2, n + 10} \notin Offers /\ {1} \notin Offers /\ Items \notin Offers
 ====
 ";
 
