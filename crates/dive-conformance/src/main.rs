@@ -638,7 +638,8 @@ fn report_summarise(root: &Path, o: &Opts) -> Result<bool> {
 fn report_baseline(o: &Opts) -> Result<bool> {
     let ([file], Some(dest)) = (o.positional.as_slice(), &o.out) else {
         return Err(Error::Usage(
-            "`report baseline` needs one report file and --out <file> [--only models|modules]".to_owned(),
+            "`report baseline` needs one report file and --out <file> [--only models|modules]"
+                .to_owned(),|modules]".to_owned(),
         ));
     };
     let mut baseline = Baseline::load(Path::new(file))?;

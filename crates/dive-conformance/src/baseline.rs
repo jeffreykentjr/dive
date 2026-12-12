@@ -1,4 +1,15 @@
-//! Committed corpus baselines and regression checks (`run --baseline`).
+//! Committ        let err = Baseline::merge([
+            ("a".to_owned(), base().only(Part::Models)),
+            ("b".to_owned(), other),
+        ])
+        .map(|_| ())
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+        assert!(
+            err.contains("baselines a and b describe different runs: corpora differ"),
+            "{err}"
+        );d corpus baselines and regression checks (`run --baseline`).
 //!
 //! A [`Baseline`] is a compact digest of one [`Report`]: each model's outcome
 //! and its observables per worker count (verdict, error class and code,
@@ -397,7 +408,10 @@ impl Baseline {
         for (label, part) in parts {
             let differ = [
                 ("schema", merged.schema_version == part.schema_version),
-                ("implementation", merged.implementation == part.implementation),
+                (
+                    "implementation",
+                    merged.implementation == part.implementation,
+                ),
                 ("profile", merged.profile == part.profile),
                 ("engine", merged.engine == part.engine),
                 ("golden oracle", merged.golden_oracle == part.golden_oracle),
@@ -859,7 +873,10 @@ mod tests {
         let models = base().only(Part::Models);
         let err = message(vec![("a".into(), models.clone()), ("b".into(), models)]);
         assert!(err.contains("baseline b lists model e:A"), "{err}");
-        let err = message(vec![("a".into(), base()), ("b".into(), base().only(Part::Modules))]);
+        let err = message(vec![
+            ("a".into(), base()),
+            ("b".into(), base().only(Part::Modules)),
+        ]);
         assert!(err.contains("baseline b lists module e:M.tla"), "{err}");
     }
 
