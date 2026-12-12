@@ -149,6 +149,7 @@ fn set_identity_keeps_the_error_only_where_tla_is_silent() {
         ("Cardinality({<<1>>, <<TRUE, 2>>})", "2"),
         ("Cardinality({[a |-> 1, b |-> 2], <<1>>})", "2"),
         ("TRUE \\in {1, TRUE}", "TRUE"),
+        ("1 \\in {1, \"a\"}", "TRUE"),
     ] {
         let src = module(&format!("ASSUME PrintT({expr})"));
         let (out, outcome) = run(&src, Options::dive());

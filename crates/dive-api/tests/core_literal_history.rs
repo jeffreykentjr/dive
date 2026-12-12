@@ -252,3 +252,58 @@ fn larger_literal_collections_use_actual_work_budgets_without_a_new_count_limit(
     }
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
 }
+
+/// The default profile keeps every answer that holds whatever the
+/// unspecified scalar equalities mean (D-009, D-028), and reports TLC's error
+/// only where the cardinality depends on one, in Core and in the validator.
+#[test]
+fn defined_answers_survive_and_unspecified_cardinalities_fail() {
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "dive-literal-identity-{}-{suffix}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let cases = [
+        ("Cardinality({<<1, TRUE>>, <<2, 3>>}) = 2", "success"),
+        ("1 \\in {1, \"a\"}", "success"),
+        ("Cardinality({[a |-> 1, b |-> 2], <<1>>}) = 2", "success"),
+        ("Cardinality({<<1>>, <<TRUE, 2>>}) = 2", "success"),
+        ("Cardinality({{TRUE}, {1}}) = 2", "evaluation-error"),
+        ("Cardinality({\"a\", 1} \\cup {2}) = 3", "evaluation-error"),
+        ("Cardinality({<<\"a\", 1>>, <<2, 1>>}) = 2", "evaluation-error"),
+    ];
+    for (i, (inv, want)) in cases.iter().enumerate() {
+        let file = dir.join(format!("Identity{i}.tla"));
+        std::fs::write(&file, format!("---- MODULE Identity{i} ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nInv == x = 0 \\/ ({inv})\n====\n")).expect("spec");
+        std::fs::write(
+            file.with_extension("cfg"),
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )
+        .expect("config");
+        let req = CheckRequest {
+            file: file.clone(),
+            config: Some(file.with_extension("cfg")),
+            workers: Some(1),
+            seed: Some(0),
+            fp: Some(0),
+            ..CheckRequest::default()
+        };
+        for opts in OPTS {
+            let doc = check_file_core_opts(&req, opts)
+                .expect("core invocation")
+                .to_json();
+            assert_eq!(doc["verdict"], *want, "{inv}/{opts}: {doc}");
+            if *want == "success" {
+                assert_eq!(doc["statistics"]["distinct"], 3, "{inv}");
+            } else {
+                assert_eq!(doc["statistics"]["distinct"], 2, "{inv}");
+                assert_eq!(doc["tlc"]["code"], 2111, "{inv}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}
