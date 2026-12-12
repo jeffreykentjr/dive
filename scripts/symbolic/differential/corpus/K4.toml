@@ -774,3 +774,68 @@ NEXT Next
 INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
+
+# EXCEPT with several clauses, applied in order (APDieHarder's Pour).
+[[entry]]
+id = "except-clauses"
+kind = "source"
+revisions = [["Jugs.tla", "Jugs.cfg"]]
+[entry.files."Jugs.tla"]
+text = '''
+---- MODULE Jugs ----
+EXTENDS Naturals
+VARIABLE contents
+Jug == {"small", "big"}
+Cap == [j \in Jug |-> IF j = "small" THEN 3 ELSE 5]
+Min(m, n) == IF m < n THEN m ELSE n
+TypeInvariant == contents \in [Jug -> 0..5]
+Init == contents = [j \in Jug |-> 0]
+Fill(j) == contents' = [contents EXCEPT ![j] = Cap[j]]
+Empty(j) == contents' = [contents EXCEPT ![j] = 0]
+Pour(j, k) == LET amount == Min(contents[j], Cap[k] - contents[k])
+              IN contents' = [contents EXCEPT ![j] = @ - amount, ![k] = @ + amount]
+Next == \E j \in Jug : \/ Fill(j)
+                       \/ Empty(j)
+                       \/ \E k \in Jug \ {j} : Pour(j, k)
+NoGoal == contents["big"] # 4
+====
+'''
+[entry.files."Jugs.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The DieHarder goal, reached through two-clause EXCEPT updates.
+[[entry]]
+id = "except-clauses-goal"
+kind = "source"
+revisions = [["Jugs.tla", "Jugs.cfg"]]
+[entry.files."Jugs.tla"]
+text = '''
+---- MODULE Jugs ----
+EXTENDS Naturals
+VARIABLE contents
+Jug == {"small", "big"}
+Cap == [j \in Jug |-> IF j = "small" THEN 3 ELSE 5]
+Min(m, n) == IF m < n THEN m ELSE n
+TypeInvariant == contents \in [Jug -> 0..5]
+Init == contents = [j \in Jug |-> 0]
+Fill(j) == contents' = [contents EXCEPT ![j] = Cap[j]]
+Empty(j) == contents' = [contents EXCEPT ![j] = 0]
+Pour(j, k) == LET amount == Min(contents[j], Cap[k] - contents[k])
+              IN contents' = [contents EXCEPT ![j] = @ - amount, ![k] = @ + amount]
+Next == \E j \in Jug : \/ Fill(j)
+                       \/ Empty(j)
+                       \/ \E k \in Jug \ {j} : Pour(j, k)
+NoGoal == contents["big"] # 4
+====
+'''
+[entry.files."Jugs.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT NoGoal
+'''

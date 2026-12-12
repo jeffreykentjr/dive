@@ -558,13 +558,14 @@ fn replace(
     Ok(copy.into())
 }
 
-/// `[f EXCEPT ![a] = e]` (`Except`). The base is evaluated first, then the
-/// path left to right, then the new value.
+/// `[f EXCEPT ![a] = e, ...]` (`Except`). The base is evaluated first,
+/// then each clause in order: its path left to right, then its new value,
+/// which replaces the member of the result of the clauses before.
 ///
 /// # Errors
 ///
-/// A refusal of more than one clause, of a path through a value that is
-/// not a function or outside its domain, and the operands' refusals.
+/// A refusal of a path through a value that is not a function or outside
+/// its domain, and the operands' refusals.
 pub fn except(
     cx: &mut Cx<'_>,
     base: ExprId,
@@ -572,16 +573,19 @@ pub fn except(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let base = eval::eval(cx, base, env, assigned)?;
-    let [update] = updates else {
-        return Err(Error::refusal("multiple EXCEPT clauses"));
-    };
-    let mut path = Vec::with_capacity(update.path.len());
-    for &step in &update.path {
-        let index = eval::eval(cx, step, env, assigned)?;
-        path.push(ops::key(cx, &index)?);
+    let mut value = eval::eval(cx, base, env, assigned)?;
+    // `[f EXCEPT !p = a, !q = b]` is `[[f EXCEPT !p = a] EXCEPT !q = b]`:
+    // each clause updates the result of the one before, and its `@` is the
+    // member that result has at its path.
+    for update in updates {
+        let mut path = Vec::with_capacity(update.path.len());
+        for &step in &update.path {
+            let index = eval::eval(cx, step, env, assigned)?;
+            path.push(ops::key(cx, &index)?);
+        }
+        value = replace(cx, value, &path, update.value, env, assigned)?;
     }
-    replace(cx, base, &path, update.value, env, assigned)
+    Ok(value)
 }
 
 /// A conjunction or disjunction list (`Junction`). Every item is evaluated,

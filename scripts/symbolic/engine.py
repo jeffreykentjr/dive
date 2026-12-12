@@ -1042,19 +1042,21 @@ class SourceModel(FiniteRelation):
             return env["@"]
         if tag == "Except":
             base = sub(x["base"])
-            require(len(x["updates"]) == 1, "multiple EXCEPT clauses")
-            update = x["updates"][0]
-            path = [self.key(sub(e)) for e in update["path"]]
+            # [f EXCEPT !p = a, !q = b] is [[f EXCEPT !p = a] EXCEPT !q = b]: each
+            # clause updates the result of the one before, and its @ is the member
+            # that result has at its path.
+            for update in x["updates"]:
+                path = [self.key(sub(e)) for e in update["path"]]
 
-            def replace(value, depth):
-                if depth == len(path):
-                    return self.eval(update["value"], {**env, "@": value}, assigned)
-                require(isinstance(value, Function), "EXCEPT through a nonfunction")
-                k = path[depth]
-                require(k in value, "EXCEPT index outside finite function domain")
-                return Function({**value, k: replace(value[k], depth + 1)})
+                def replace(value, depth, path=path, update=update):
+                    if depth == len(path):
+                        return self.eval(update["value"], {**env, "@": value}, assigned)
+                    require(isinstance(value, Function), "EXCEPT through a nonfunction")
+                    k = path[depth]
+                    require(k in value, "EXCEPT index outside finite function domain")
+                    return Function({**value, k: replace(value[k], depth + 1)})
 
-            base = replace(base, 0)
+                base = replace(base, 0)
             return base
         if tag == "Junction":
             values = (self.boolean(sub(e)) for e in x["items"])

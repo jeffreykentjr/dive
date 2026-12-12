@@ -230,6 +230,30 @@ F3 == {1} \subseteq {}
     })
 }
 
+/// Several `EXCEPT` clauses apply in order, each `@` reading the result of
+/// the clauses before it, as `[[f EXCEPT !p = a] EXCEPT !q = b]` does.
+#[test]
+fn except_clauses_apply_in_order() -> Outcome<()> {
+    let defs = r#"
+Zero == [p \in {1, 2} |-> 0]
+Sets == [p \in {1} |-> {1}]
+Both == [Zero EXCEPT ![1] = 1, ![2] = 1] = [p \in {1, 2} |-> 1]
+Chained == [Sets EXCEPT ![1] = @ \cup {2}, ![1] = @ \cup {3}][1] = {1, 2, 3}
+Later == [Zero EXCEPT ![1] = 1, ![1] = 2][1] = 2
+Outside == [Zero EXCEPT ![1] = 1, ![3] = 1]
+"#;
+    with_defs(defs, |cx| {
+        for name in ["Both", "Chained", "Later"] {
+            assert!(truth(cx, name)?, "{name}");
+        }
+        assert_eq!(
+            refusal(value(cx, "Outside"))?,
+            "EXCEPT index outside finite function domain"
+        );
+        Ok(())
+    })
+}
+
 #[test]
 fn functions_sets_and_spaces_keep_python_order() -> Outcome<()> {
     let defs = r#"
@@ -548,7 +572,6 @@ Application == {1}[1]
 Index == [p \in {1} |-> TRUE][2]
 Symbolic == [p \in {1} |-> TRUE][{1}]
 Nonscalars == {{1}}
-Clauses == [[p \in {1, 2} |-> 0] EXCEPT ![1] = 1, ![2] = 1]
 Through == [[p \in {1} |-> 1] EXCEPT ![1][2] = 2]
 Outside == [[p \in {1} |-> 1] EXCEPT ![2] = 2]
 Unary == DOMAIN [p \in {1} |-> 1]
@@ -562,7 +585,6 @@ Equiv == TRUE <=> TRUE
             ("Index", "index outside finite function domain"),
             ("Symbolic", "expected a ground model value"),
             ("Nonscalars", "set of nonscalars"),
-            ("Clauses", "multiple EXCEPT clauses"),
             ("Through", "EXCEPT through a nonfunction"),
             ("Outside", "EXCEPT index outside finite function domain"),
             ("Unary", "unsupported builtin Domain"),
