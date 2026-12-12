@@ -383,3 +383,22 @@ fn an_action_partial_leaves_the_violation_it_reaches() -> Checked {
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
     agrees_on_violation(&folder, TAIL, cfg, 4)
 }
+
+const RECORD_QUEUE: &str = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE r
+Init == r = [q |-> <<>>, n |-> 0]
+Next == /\ r.n < 3
+        /\ r' = [r EXCEPT !.q = Append(@, r.n), !.n = @ + 1]
+Short == Len(r.q) <= 2
+====
+";
+
+/// A sequence in a record field is laid out structurally under the
+/// record, grows a trial per length and decodes in a counterexample.
+#[test]
+fn a_sequence_in_a_record_field_grows_and_replays() -> Checked {
+    let folder = Folder::new("record-queue")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Short\nCHECK_DEADLOCK FALSE\n";
+    agrees_on_violation(&folder, RECORD_QUEUE, cfg, 5)
+}
