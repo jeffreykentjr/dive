@@ -396,9 +396,11 @@ fn negation_and_division() -> Vec<Model> {
         [Error(zero), Error(zero)],
     );
     // The Disruptor's shapes: `published = -1` and `[r \in Readers |-> -1]`.
+    // Every step stays inside the layout: the engine refuses an update whose
+    // value can leave it, even under a guard that excludes those states.
     for invariant in [
-        "\\A r \\in Readers : read[r] <= published",
-        "~(published = 2 /\\ read[\"a\"] = 2)",
+        "published = -1 => \\A r \\in Readers : read[r] = -1",
+        "read[\"a\"] # 2",
     ] {
         push(
             "Integers",
@@ -408,10 +410,9 @@ fn negation_and_division() -> Vec<Model> {
                  Readers == {{\"a\", \"b\"}}\n\
                  TypeInvariant == published \\in -1..2 /\\ read \\in [Readers -> -1..2]\n\
                  Init == published = -1 /\\ read = [r \\in Readers |-> -1]\n\
-                 Next == \\/ published < 2 /\\ published' = published + 1 /\\ UNCHANGED read\n\
-                 \x20       \\/ \\E r \\in Readers : read[r] < published\n\
-                 \x20             /\\ read' = [read EXCEPT ![r] = @ + 1] /\\ UNCHANGED published\n\
-                 \x20       \\/ published = 2 /\\ UNCHANGED <<published, read>>\n\
+                 Next == \\/ published' = (published + 1) % 3 /\\ UNCHANGED read\n\
+                 \x20       \\/ \\E r \\in Readers : read[r] # published\n\
+                 \x20             /\\ read' = [read EXCEPT ![r] = published] /\\ UNCHANGED published\n\
                  Inv == {invariant}\n"
             ),
             [Answer, Answer],
