@@ -1446,7 +1446,10 @@ impl Heap {
             ));
         }
         match v.kind {
-            Kind::Set => Ok(v.data.len() as u64),
+            Kind::Set => {
+                crate::compare::require_identity(self, v.data)?;
+                Ok(v.data.len() as u64)
+            }
             #[allow(clippy::cast_sign_loss, reason = "checked non-negative")]
             Kind::Interval => {
                 let hi = v.data[0].as_int().unwrap_or(v.lo - 1);

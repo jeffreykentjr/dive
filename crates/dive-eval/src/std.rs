@@ -389,6 +389,9 @@ impl Core {
                 };
                 self.size_guard(set)?;
                 let n = set.size(self.ctx)?;
+                if self.opts.comparisons == crate::options::Comparisons::Tla {
+                    crate::tla_cmp::require_identity(self, set)?;
+                }
                 Ok(Value::int(Int::Small(i64::try_from(n).unwrap_or(i64::MAX))))
             }
             StdOp::FiniteSetsIsFiniteSet => self.is_finite_set(v(0)?).map(Value::Bool),

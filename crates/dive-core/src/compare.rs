@@ -7,6 +7,9 @@
 //!   classes are unequal.
 //! - A direct comparison of values of different classes (`1 = "a"`,
 //!   `{1} = 1`, `<<1>> = {1}`) is TLC's error.
+//! - Where the number of elements of a finite set (`Cardinality`) or the
+//!   equality of two finite sets depends on such an unspecified equality
+//!   (`{TRUE, 1}`, `{<<1, TRUE>>, <<1, 3>>}`), the answer is TLC's error too.
 //! - Membership that fails to find the element raises TLC's error when the
 //!   set holds a scalar of another class than the element: TLC compares them
 //!   on its way and fails.
@@ -212,6 +215,9 @@ pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
     let eq = heap.eq(a, b);
     if !eq && !ca.is_scalar() {
         guard_equals(heap, a, b)?;
+        if ca == Class::Set {
+            require_set_equality(heap, a, b)?;
+        }
     }
     Ok(eq)
 }
@@ -858,6 +864,213 @@ fn guard_set(heap: &Heap, elems: &[Handle]) -> Result<(), Error> {
         Err(Error::unsupported(
             "a set of values of different shapes: TLC's checked normalization may fail (C1, C2; the exact comparison order is not built)",
         ))
+    }
+}
+
+// ----------------------------------------------------------------------
+// Unspecified set identity (D-009, D-028)
+// ----------------------------------------------------------------------
+
+/// Whether two values are equal under every meaning TLA+ may give the
+/// equalities it leaves unspecified between scalars of different kinds
+/// (`TRUE = 1`, `1 = "a"`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Identity {
+    Equal,
+    Distinct,
+    /// The answer depends on an equality between scalars of these classes.
+    Unspecified(Class, Class),
+}
+
+/// Comparisons one identity check may make before it refuses.
+const IDENTITY_WORK: usize = 1 << 16;
+
+fn identity_budget(work: &mut usize) -> Result<(), Error> {
+    *work = work.checked_sub(1).ok_or_else(|| {
+        Error::unsupported(
+            "a set identity that depends on equalities between scalars of different kinds, beyond the comparison budget",
+        )
+    })?;
+    Ok(())
+}
+
+/// Values of the same class at the same place compare as usual. Scalars of
+/// different classes are unspecified. Every other mixture (a scalar with a
+/// compound, functions with different domains, a record with a tuple) is
+/// distinct, as D-028 constructs it.
+fn identity(heap: &Heap, a: Handle, b: Handle, work: &mut usize) -> Result<Identity, Error> {
+    identity_budget(work)?;
+    if heap.eq(a, b) {
+        return Ok(Identity::Equal);
+    }
+    if a.as_model_id().is_some() || b.as_model_id().is_some() {
+        return Ok(Identity::Distinct);
+    }
+    let (ca, cb) = (class(heap, a), class(heap, b));
+    if ca.is_scalar() || cb.is_scalar() {
+        return Ok(if ca.is_scalar() && cb.is_scalar() && ca != cb {
+            Identity::Unspecified(ca, cb)
+        } else {
+            Identity::Distinct
+        });
+    }
+    if ca != cb || !a.is_compound() || !b.is_compound() {
+        return Ok(Identity::Distinct);
+    }
+    let (va, vb) = (heap.view(a), heap.view(b));
+    if va.is_lazy() || vb.is_lazy() {
+        return Ok(Identity::Distinct);
+    }
+    match (va.kind, vb.kind) {
+        (Kind::Set, Kind::Set) => set_identity(heap, va.data, vb.data, work),
+        (Kind::IntFcn | Kind::Fcn, Kind::IntFcn | Kind::Fcn) => {
+            if !same_domain(heap, &va, &vb) {
+                return Ok(Identity::Distinct);
+            }
+            let mut open = None;
+            for (&x, &y) in va.values().iter().zip(vb.values()) {
+                match identity(heap, x, y, work)? {
+                    Identity::Distinct => return Ok(Identity::Distinct),
+                    Identity::Unspecified(p, q) => {
+                        open.get_or_insert(Identity::Unspecified(p, q));
+                    }
+                    Identity::Equal => {}
+                }
+            }
+            Ok(open.unwrap_or(Identity::Distinct))
+        }
+        _ => Ok(Identity::Distinct),
+    }
+}
+
+/// Whether two concrete functions have the same domain, in the same order.
+fn same_domain(heap: &Heap, a: &crate::node::View<'_>, b: &crate::node::View<'_>) -> bool {
+    let ints = |v: &crate::node::View<'_>, keys: &[Handle]| {
+        keys.len() == v.data.len()
+            && (v.lo..)
+                .zip(keys)
+                .all(|(i, k)| k.as_int() == Some(i))
+    };
+    match (a.kind, b.kind) {
+        (Kind::IntFcn, Kind::IntFcn) => a.lo == b.lo && a.data.len() == b.data.len(),
+        (Kind::Fcn, Kind::Fcn) => {
+            a.keys().len() == b.keys().len()
+                && a.keys().iter().zip(b.keys()).all(|(&x, &y)| heap.eq(x, y))
+        }
+        (Kind::IntFcn, Kind::Fcn) => ints(a, b.keys()),
+        (Kind::Fcn, Kind::IntFcn) => ints(b, a.keys()),
+        _ => false,
+    }
+}
+
+/// Two finite sets differ in every meaning when one holds an element that
+/// is distinct from every element of the other.
+fn set_identity(
+    heap: &Heap,
+    a: &[Handle],
+    b: &[Handle],
+    work: &mut usize,
+) -> Result<Identity, Error> {
+    let mut open = None;
+    for (xs, ys) in [(a, b), (b, a)] {
+        for &x in xs {
+            let mut found = false;
+            let mut unknown = None;
+            for &y in ys {
+                match identity(heap, x, y, work)? {
+                    Identity::Equal => {
+                        found = true;
+                        break;
+                    }
+                    Identity::Unspecified(p, q) => {
+                        unknown.get_or_insert(Identity::Unspecified(p, q));
+                    }
+                    Identity::Distinct => {}
+                }
+            }
+            if found {
+                continue;
+            }
+            match unknown {
+                None => return Ok(Identity::Distinct),
+                Some(u) => {
+                    open.get_or_insert(u);
+                }
+            }
+        }
+    }
+    Ok(open.unwrap_or(Identity::Distinct))
+}
+
+/// Whether no two of `elems` can be unspecified: all are scalars of one
+/// class, or their comparison shapes unify, so that every aligned scalar
+/// pair has one class.
+fn uniform(heap: &Heap, elems: &[Handle]) -> bool {
+    let scalar = |h: Handle| matches!(h.tag(), Tag::Bool | Tag::Int | Tag::Str);
+    let (Some(&first), Some(&last)) = (elems.first(), elems.last()) else {
+        return true;
+    };
+    // Sets sort by class rank, so equal end classes cover the middle.
+    if scalar(first) && scalar(last) && first.tag() == last.tag() {
+        return true;
+    }
+    if scalar_function_shapes(heap, first, &elems[1..]) {
+        return true;
+    }
+    let mut acc = Shape::Hole;
+    elems
+        .iter()
+        .all(|&e| include_shape(heap, &mut acc, e).is_some())
+}
+
+/// TLC's error where the number of distinct elements of the finite set
+/// with normalized elements `elems` depends on an equality TLA+ leaves
+/// unspecified: `{TRUE, 1}` has one element if `TRUE = 1`. D-009 keeps
+/// TLC's error there; sets whose elements differ in every meaning, such as
+/// `{<<1, TRUE>>, <<2, 3>>}` or the mixed structured sets of D-028, are
+/// unchanged.
+///
+/// # Errors
+/// TLC's comparison error for the first unspecified pair, or a refusal past
+/// the comparison budget.
+pub(crate) fn require_identity(heap: &Heap, elems: &[Handle]) -> Result<(), Error> {
+    if elems.len() < 2 || uniform(heap, elems) {
+        return Ok(());
+    }
+    let mut work = IDENTITY_WORK;
+    for (i, &x) in elems.iter().enumerate() {
+        for &y in &elems[i + 1..] {
+            if let Identity::Unspecified(p, q) = identity(heap, x, y, &mut work)? {
+                return Err(mismatch(p, q));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// TLC's error where the equality of two different finite sets depends on
+/// an equality TLA+ leaves unspecified (`{TRUE, 1} = {1}`).
+fn require_set_equality(heap: &Heap, a: Handle, b: Handle) -> Result<(), Error> {
+    if !a.is_compound() || !b.is_compound() {
+        return Ok(());
+    }
+    let (va, vb) = (heap.view(a), heap.view(b));
+    if va.kind != Kind::Set || vb.kind != Kind::Set || va.is_lazy() || vb.is_lazy() {
+        return Ok(());
+    }
+    let mut acc = Shape::Hole;
+    if va
+        .data
+        .iter()
+        .chain(vb.data)
+        .all(|&e| include_shape(heap, &mut acc, e).is_some())
+    {
+        return Ok(());
+    }
+    let mut work = IDENTITY_WORK;
+    match set_identity(heap, va.data, vb.data, &mut work)? {
+        Identity::Unspecified(p, q) => Err(mismatch(p, q)),
+        Identity::Equal | Identity::Distinct => Ok(()),
     }
 }
 
@@ -1554,5 +1767,46 @@ mod tests {
         let s = h.set_from(&mut v);
         let elems = h.view(s).data.to_vec();
         assert!(check_set(&h, &elems).is_ok());
+    }
+
+    #[test]
+    fn unspecified_scalar_equalities_decide_set_identity() {
+        let mut h = heap();
+        let int = |i| Handle::int(i).unwrap();
+        let (t, one, two, three) = (Handle::TRUE, int(1), int(2), int(3));
+        let set = |h: &mut Heap, mut v: Vec<Handle>| {
+            let s = h.set_from(&mut v);
+            (s, h.view(s).data.to_vec())
+        };
+        let (_, bool_int) = set(&mut h, vec![t, one]);
+        assert!(require_identity(&h, &bool_int).is_err(), "{{TRUE, 1}}");
+        let (_, ints) = set(&mut h, vec![one, two, three]);
+        assert!(require_identity(&h, &ints).is_ok());
+        let (a, b) = (h.tuple(&[one, t]), h.tuple(&[one, three]));
+        let (_, later) = set(&mut h, vec![a, b]);
+        assert!(require_identity(&h, &later).is_err(), "only TRUE vs 3 decides");
+        let c = h.tuple(&[two, three]);
+        let (_, first) = set(&mut h, vec![a, c]);
+        assert!(require_identity(&h, &first).is_ok(), "1 /= 2 decides");
+        let short = h.tuple(&[one]);
+        let long = h.tuple(&[t, two]);
+        let (_, lengths) = set(&mut h, vec![short, long]);
+        assert!(require_identity(&h, &lengths).is_ok(), "domains differ");
+        let key = h.string("a").unwrap();
+        let rec = h.fcn_sorted(&[key], &[one]);
+        let (_, mixed) = set(&mut h, vec![rec, short]);
+        assert!(require_identity(&h, &mixed).is_ok(), "D-028");
+        let (sa, _) = set(&mut h, vec![t]);
+        let (sb, _) = set(&mut h, vec![one]);
+        let (_, nested) = set(&mut h, vec![sa, sb]);
+        assert!(require_identity(&h, &nested).is_err(), "{{TRUE}} vs {{1}}");
+        let (bi, _) = set(&mut h, vec![t, one]);
+        assert!(equals(&h, bi, sb).is_err(), "{{TRUE, 1}} = {{1}}");
+        let (bi2, _) = set(&mut h, vec![one, t]);
+        assert!(equals(&h, bi, bi2).unwrap(), "the same set");
+        let (s23, _) = set(&mut h, vec![two, three]);
+        assert!(!equals(&h, bi, s23).unwrap(), "1 is in neither");
+        assert!(h.cardinality(bi).is_err());
+        assert_eq!(h.cardinality(s23).ok(), Some(2));
     }
 }

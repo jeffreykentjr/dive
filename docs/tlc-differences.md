@@ -624,7 +624,11 @@ In TLA+, tuples and records are functions. Two functions with different domains 
 - **In the default profile.** Functions and sets compare extensionally, and
   membership in function, record and sequence sets is structural, so the
   defined mixed cases get symmetric answers. Where TLA+ leaves the answer
-  unspecified, TLC's answer or error is kept. Both `{<<1>>, [a |-> 1, b |-> 1]}`
+  unspecified, TLC's answer or error is kept. That includes a set whose
+  number of elements depends on such a comparison: `Cardinality({TRUE, 1})`
+  and `Cardinality({<<1, TRUE>>, <<1, 3>>})` are TLC's error, while
+  `Cardinality({<<1, TRUE>>, <<2, 3>>})` is 2 and `TRUE \in {1, TRUE}` is
+  `TRUE` whatever `TRUE = 1` means. Both `{<<1>>, [a |-> 1, b |-> 1]}`
   and the reverse order are checked, including under a `VIEW` that projects the
   set away, and the resulting counterexamples validate.
 
