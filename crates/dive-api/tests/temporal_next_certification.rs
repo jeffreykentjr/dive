@@ -197,7 +197,10 @@ fn a_later_next_error_among_several_errors_is_reported_by_default_and_refused_in
                     // TLC reports the tableau error before any successor (#1716).
                     assert_eq!(json["verdict"], "evaluation-error", "{name}: {json}");
                     assert_eq!(json["tlc"]["code"], 1000, "{name}: {json}");
-                    assert_eq!(json["error_site"], "temporal-initial-state", "{name}: {json}");
+                    assert_eq!(
+                        json["error_site"], "temporal-initial-state",
+                        "{name}: {json}"
+                    );
                 } else if compat_tlc {
                     assert_eq!(json["verdict"], "unsupported", "{name}: {json}");
                     assert!(
