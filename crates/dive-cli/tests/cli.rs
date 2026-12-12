@@ -2020,10 +2020,10 @@ fn the_default_engine_refuses_bounded_final_checking_by_name() {
 
 /// TLC proves `Inv` (`x = 7` is discovered at level 2); the word
 /// `0, 1, 0, 7` violates it only with its levels read as positions.
-const FORGED: &str = "---- MODULE Forged ----\nEXTENDS Naturals, TLC\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x \\/ (x = 0 /\\ x' = 7)\nInv == x # 7 \\/ TLCGet(\"level\") # 4\n====\n";
+const FORGED: &str = "---- MODULE ForgedLevels ----\nEXTENDS Naturals, TLC\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x \\/ (x = 0 /\\ x' = 7)\nInv == x # 7 \\/ TLCGet(\"level\") # 4\n====\n";
 
 #[test]
-#[allow(clippy::expect_used, reason = "CLI JSON assertions")]
+#[allow(clippy::expect_used, clippy::panic, reason = "CLI JSON assertions")]
 fn a_check_report_word_cannot_claim_simulation_levels() {
     let spec = temp_file("ForgedLevels.tla", FORGED);
     let cfg = temp_file("ForgedLevels.cfg", "INIT Init\nNEXT Next\nINVARIANT Inv\n");
@@ -2051,7 +2051,8 @@ fn a_check_report_word_cannot_claim_simulation_levels() {
         "--output",
         "json",
     ]);
-    let checked: serde_json::Value = serde_json::from_slice(&sampled.stdout).expect("JSON");
+    let checked: serde_json::Value = serde_json::from_slice(&sampled.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {sampled:?}"));
     assert_eq!(checked["result"], "valid", "{sampled:?}");
     // From a check report, the claim is refused before validation.
     let report = serde_json::json!({
