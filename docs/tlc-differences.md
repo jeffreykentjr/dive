@@ -32,6 +32,11 @@ reproduce TLC:
   and aril, dive samples different traces and reports a different generated
   count than TLC (31 against 29 for `SimChoice` at seed 0, aril 0). Every
   sampled trace is still validated independently.
+- A later `Next` error under a temporal property is reported only when the
+  erroring state is the only state outside Init and every temporal formula
+  evaluates there and on each initial state; otherwise it refuses by name,
+  because TLC may report another error first
+  ([D-053](#d-053-a-later-next-error-under-a-temporal-property)).
 - Temporal checking uses dive's own schedule and validated counterexamples;
   TLC's `-lncheck off` and `-lncheck final` behavior is not reproduced.
 - PlusCal rejects a call followed by a goto to an unknown label, which TLC's
@@ -1719,6 +1724,33 @@ names the case. A binding used once, before any such conjunct, runs
 with TLC's draws. The same rules apply to `Print` and `PrintT`, and to an
 operator argument, except that TLC keeps an argument's value for a second use
 in the same conjunct, so that use runs.
+
+## D-053: A later Next error under a temporal property
+
+```tla
+Init == x = 3
+Next == x' = IF x = 3 THEN 0 ELSE 1 \div x
+Spec == Init /\ [][Next]_x
+Live == <>(1 \div x = 1)
+```
+
+TLC checks `Live`'s state predicate on `x = 0` as soon as it generates it
+from `x = 3`, and reports that division by zero with a 1-state behavior and 1
+state left on the queue. dive reports the division by zero in `Next` at
+`x = 0`, with the 2-state behavior and an empty queue. Both are errors in the
+specification, and `dive validate-trace` confirms both reports.
+
+The two errors need not have the same class. If `Live` were
+`<>(Assert(x # 0, "tab") /\ x = 7)`, TLC would report the failed `Assert`
+(exit 14) and dive the division by zero (exit 255). dive reports a `Next`
+error it reaches, and validates independently, whichever error TLC's search
+order would name first.
+
+`--compat=tlc` reports the `Next` error only when no other error can come
+first: the erroring state is the only state outside Init, and every temporal
+formula, fairness included, evaluates to a Boolean there and on every initial
+state. Otherwise it refuses by name, as it does for this example; see
+[compat gaps](#compat-gaps).
 
 ## D-049: Inductive-safety proofs
 

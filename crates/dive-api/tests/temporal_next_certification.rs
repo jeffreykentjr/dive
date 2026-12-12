@@ -10,38 +10,275 @@ fn fixture() -> PathBuf {
 }
 
 #[test]
-fn a_later_next_error_behind_an_unproved_tableau_predicate_is_refused() -> TestResult {
+fn a_later_next_error_is_reported_where_core_reaches_it() -> TestResult {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
         "../../conformance/corpus/next-error-temporal/specifications/LaterTableauNextError/LaterTableauNextError.tla",
     );
-    for compat_tlc in [false, true] {
-        for workers in [1, 4] {
-            let report = check_file(&CheckRequest {
+    let config = file.with_extension("cfg");
+    let load = |compat_tlc| {
+        SpecModel::load(
+            &file,
+            &config,
+            &TraceOptions {
+                compat_tlc,
+                run: Some((0, 0)),
+                ..TraceOptions::default()
+            },
+        )
+    };
+    let (model, compat) = (load(false)?, load(true)?);
+    for workers in [1, 4] {
+        let check = |compat_tlc| {
+            check_file(&CheckRequest {
                 file: file.clone(),
-                config: Some(file.with_extension("cfg")),
+                config: Some(config.clone()),
                 compat_tlc,
                 seed: Some(0),
                 fp: Some(0),
                 workers: Some(workers),
                 ..CheckRequest::default()
-            })?;
-            assert_eq!(report.exit_code(), 3);
+            })
+        };
+        // `--compat=tlc`: TLC's tableau check of `x = 0` may fail first.
+        let refused = check(true)?.to_json();
+        assert_eq!(refused["verdict"], "unsupported", "{refused}");
+        {
+            let report = check(false)?;
+            // D-053: Core reports the Next error it reaches at `x = 0`
+            // (division by zero, 2179, exit 255). TLC names the tableau
+            // check of `x = 0` from `x = 3` first.
+            assert_eq!(report.exit_code_for(dive_api::ExitConvention::Tlc), 255);
             let json = report.to_json();
-            assert_eq!(json["verdict"], "unsupported", "{json}");
-            assert!(
-                json["message"].as_str().is_some_and(|message| {
-                    message.contains("a later Next error") && message.contains("not proved total")
-                }),
-                "{json}"
-            );
-            assert_eq!(json["statistics"]["distinct"], 2);
-            assert_eq!(json["statistics"]["generated"], 2);
-            assert_eq!(json["statistics"]["depth"], 2);
-            assert_eq!(json["statistics"]["reported_by_tlc"], false);
-            assert!(json["tlc"].is_null(), "{json}");
-            assert!(json["counterexample"].is_null(), "{json}");
+            assert_eq!(json["verdict"], "evaluation-error", "{json}");
+            assert_eq!(json["error_site"], "next-state", "{json}");
+            assert_eq!(json["tlc"]["code"], 2179, "{json}");
+            assert_eq!(json["statistics"]["distinct"], 2, "{json}");
+            assert_eq!(json["statistics"]["generated"], 2, "{json}");
+            assert_eq!(json["statistics"]["left_on_queue"], 0, "{json}");
+            assert_eq!(json["statistics"]["depth"], 2, "{json}");
+            let wire = &json["counterexample"]["trace"];
+            assert_eq!(wire["states"].as_array().map(Vec::len), Some(2), "{json}");
+            let proof = model.try_validate(&TraceDoc::from_json(wire)?)?;
+            assert_eq!(proof.validation, Validation::Valid, "{proof:?}");
+            tableau_successor_word(&model, wire)?;
+            tableau_successor_word(&compat, wire)?;
         }
     }
+    Ok(())
+}
+
+/// D-053: a spec with several evaluation errors. The default profile reports
+/// the later Next error Core reaches, with a word the validator confirms;
+/// TLC may report another error first. `--compat=tlc` refuses by name unless
+/// no other error can come first. A Next error on an initial state keeps its
+/// own refusal in both profiles.
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one table of review repros, each checked in both profiles"
+)]
+fn a_later_next_error_among_several_errors_is_reported_by_default_and_refused_in_compat()
+-> TestResult {
+    let scratch = std::env::temp_dir().join(format!("dive-d053-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch)?;
+    let file = scratch.join("Probe.tla");
+    let config = file.with_extension("cfg");
+    std::fs::write(
+        &config,
+        "SPECIFICATION Spec\nPROPERTY Live\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let level_two = "\\/ x = 0 /\\ x' \\in {1, 2}\n        \\/ x = 1 /\\ x' = 3\n        \\/ x = 2 /\\ x' = 1 \\div (x - 2)\n        \\/ x = 3 /\\ x' = 3";
+    for (name, init, next, extra, live, initial) in [
+        // TLC checks `Q` on 3, the successor of the earlier sibling 1.
+        (
+            "L2Assert",
+            "x = 0",
+            level_two,
+            "",
+            "<>(Assert(x # 3, \"tab\") /\\ x = 7)",
+            false,
+        ),
+        (
+            "L2Dom",
+            "x = 0",
+            level_two,
+            "f == [i \\in {0, 1, 2} |-> 0]\n",
+            "<>(f[x] = 1)",
+            false,
+        ),
+        (
+            "GtD2Assert",
+            "x = 0",
+            level_two,
+            "",
+            "<>(IF x = 3 THEN Assert(x # 3, \"q\") ELSE FALSE)",
+            false,
+        ),
+        // TLC reports the tuple error on 1 -> 5 -> 6 first.
+        (
+            "TwoInit",
+            "x \\in {1, 2}",
+            "\\/ x = 1 /\\ x' = 5\n        \\/ x = 5 /\\ x' = 6\n        \\/ x = 6 /\\ x' = 6\n        \\/ x = 2 /\\ x' = 0\n        \\/ x = 0 /\\ x' = 1 \\div x",
+            "",
+            "<>(IF x = 6 THEN <<1>>[x] = 1 ELSE FALSE)",
+            false,
+        ),
+        // Next fails an Assert (exit 14); TLC's tableau error is 2179 (255).
+        (
+            "AssertNext",
+            "x = 3",
+            "x' = IF x = 3 THEN 0 ELSE IF Assert(FALSE, \"boom\") THEN 1 ELSE 2",
+            "",
+            "<>(1 \\div x = 1)",
+            false,
+        ),
+        (
+            "AssertTab",
+            "x = 3",
+            "x' = IF x = 3 THEN 0 ELSE 1 \\div x",
+            "",
+            "<>(Assert(x # 0, \"tab\") /\\ x = 7)",
+            false,
+        ),
+        (
+            "DomTab",
+            "x = 3",
+            "x' = IF x = 3 THEN 0 ELSE 1 \\div x",
+            "f == [i \\in {3} |-> 0]\n",
+            "<>(f[x] = 1)",
+            false,
+        ),
+        (
+            "DepthThree",
+            "x = 3",
+            "x' = IF x = 3 THEN 4 ELSE IF x = 4 THEN 0 ELSE 1 \\div x",
+            "",
+            "<>(1 \\div x = 1)",
+            false,
+        ),
+        // The tableau check fails on the initial state itself.
+        (
+            "InitialTab",
+            "x = 0",
+            "x' = 1 \\div x",
+            "",
+            "<>(1 \\div x = 1)",
+            true,
+        ),
+    ] {
+        std::fs::write(
+            &file,
+            format!(
+                "---- MODULE Probe ----\nEXTENDS Naturals, TLC\nVARIABLE x\n{extra}Init == {init}\nNext == {next}\nSpec == Init /\\ [][Next]_x\nLive == {live}\n====\n"
+            ),
+        )?;
+        for compat_tlc in [false, true] {
+            let model = SpecModel::load(
+                &file,
+                &config,
+                &TraceOptions {
+                    compat_tlc,
+                    run: Some((0, 0)),
+                    ..TraceOptions::default()
+                },
+            )?;
+            for workers in [1, 4] {
+                let json = check_file(&CheckRequest {
+                    file: file.clone(),
+                    config: Some(config.clone()),
+                    compat_tlc,
+                    seed: Some(0),
+                    fp: Some(0),
+                    workers: Some(workers),
+                    ..CheckRequest::default()
+                })?
+                .to_json();
+                if initial || compat_tlc {
+                    let refusal = if initial {
+                        "a Next error on an initial state"
+                    } else {
+                        "a later Next error where the state predicates"
+                    };
+                    assert_eq!(json["verdict"], "unsupported", "{name}: {json}");
+                    assert!(
+                        json["message"]
+                            .as_str()
+                            .is_some_and(|message| message.contains(refusal)),
+                        "{name}: {json}"
+                    );
+                } else {
+                    assert_ne!(json["verdict"], "unsupported", "{name}: {json}");
+                    assert_eq!(json["error_site"], "next-state", "{name}: {json}");
+                    let wire = &json["counterexample"]["trace"];
+                    let proof = model.try_validate(&TraceDoc::from_json(wire)?)?;
+                    assert_eq!(proof.validation, Validation::Valid, "{name}: {proof:?}");
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(scratch)?;
+    Ok(())
+}
+
+/// The `tableau-successor` ending validates TLC's report for the same spec:
+/// `x = 3`, whose successor `x = 0` fails `1 \div x = 1`.
+fn tableau_successor_word(model: &SpecModel, next_word: &serde_json::Value) -> TestResult {
+    let mut wire = next_word.clone();
+    wire["states"].as_array_mut().ok_or("states")?.truncate(1);
+    wire["length"] = json!(1);
+    wire["ending"] = json!({
+        "kind": "error",
+        "ec": "TLC_MODULE_DIVISION_BY_ZERO",
+        "endpoint": {
+            "stage": "tableau-successor",
+            "source": {
+                "module": "LaterTableauNextError",
+                "start": 163,
+                "end": 171,
+                "instance": null
+            }
+        }
+    });
+    let proof = model.try_validate(&TraceDoc::from_json(&wire)?)?;
+    assert_eq!(proof.validation, Validation::Valid, "{proof:?} {wire}");
+    // Forged words: a different state, error class or source, a longer word
+    // (its last state's successor is outside the reachable tableau check),
+    // or a claimed property.
+    for (pointer, value) in [
+        ("/states/0/values/x", json!(2)),
+        ("/ending/ec", json!("TLC_MODULE_EVALUATING")),
+        ("/ending/endpoint/source/start", json!(0)),
+        ("/ending/endpoint/source/module", json!("Wrong")),
+    ] {
+        let mut bad = wire.clone();
+        *bad.pointer_mut(pointer).ok_or("word field")? = value;
+        assert_ne!(
+            model.try_validate(&TraceDoc::from_json(&bad)?)?.validation,
+            Validation::Valid,
+            "{bad}"
+        );
+    }
+    let mut longer = wire.clone();
+    longer["states"]
+        .as_array_mut()
+        .ok_or("states")?
+        .push(next_word["states"][1].clone());
+    longer["length"] = json!(2);
+    assert_ne!(
+        model
+            .try_validate(&TraceDoc::from_json(&longer)?)?
+            .validation,
+        Validation::Valid,
+        "{longer}"
+    );
+    let mut claimed = wire.clone();
+    claimed["properties"] = json!(["Live"]);
+    assert_ne!(
+        model
+            .try_validate(&TraceDoc::from_json(&claimed)?)?
+            .validation,
+        Validation::Valid
+    );
     Ok(())
 }
 
@@ -132,9 +369,31 @@ fn temporal_row_shape_and_exception_lifetime_are_not_assumed() -> TestResult {
         })?
         .to_json();
         let doc = TraceDoc::from_json(&report["counterexample"]["trace"])?;
+        // D-053: when only the property changes, so that TLC's tableau order
+        // is unproved, the same reachable Next error is still valid; the
+        // property is a bystander.
         for source in [
             original.replace("P == []<>(n = 0)", "P == []<>(n = 5)"),
             original.replace("P == []<>(n = 0)", "P == []<>(1 \\div n = 0)"),
+        ] {
+            assert_ne!(source, original);
+            let model = SpecModel::from_source(
+                "GenError.tla",
+                &source,
+                &config_text,
+                &TraceOptions {
+                    compat_tlc,
+                    run: Some((0, 0)),
+                    ..TraceOptions::default()
+                },
+            )?;
+            let validation = model.try_validate(&doc)?.validation;
+            assert_eq!(validation, Validation::Valid, "{source}");
+        }
+        // The claim is checked, not trusted: another initial state or
+        // successor moves Next's failing expression, and a CHOOSE raises a
+        // different error.
+        for source in [
             original.replace("Init == n = 0", "Init == n \\in 0..1"),
             original.replace("n' = n + 1", "(n' = n + 1 \\/ n' = n + 2)"),
             original.replace("ELSE 1 \\div 0", "ELSE CHOOSE v \\in {} : TRUE"),
@@ -152,7 +411,7 @@ fn temporal_row_shape_and_exception_lifetime_are_not_assumed() -> TestResult {
             )?;
             let validation = model.try_validate(&doc)?.validation;
             assert!(
-                matches!(validation, Validation::Unsupported(_)),
+                matches!(validation, Validation::Invalid(_)),
                 "{validation:?}\n{source}"
             );
         }

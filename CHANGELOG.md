@@ -65,7 +65,7 @@ are in git history.
   - `dive validate-trace` confirms such a first-state `Next` error under the temporal configuration, where it refused before.
   - When a state predicate of a property fails, or is not a Boolean, on an initial state, TLC reports that first. dive reported the `Next` error; it now refuses by name at every worker count.
   - With several initial states, a `Next` error under a temporal property is reported only on the first one. On a later one dive refuses by name: TLC finishes the earlier states first and may report a temporal error from their rows.
-- A temporal check now refuses by name when `Next` fails on a newly reached state whose tableau state predicates are unproved. The refusal retains the observed search counts. See [errors on a source row](docs/user/temporal.md#errors-on-a-source-row).
+- When `Next` fails on a later state under a temporal property, dive reports that error once `dive validate-trace` confirms the behavior, and refuses by name otherwise. TLC may report another error of the specification first, with another class, exit code, behavior and counts ([D-053](docs/tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property)). Under `--compat=tlc` the error is reported only when no other error can come first, and refused by name otherwise. `dive validate-trace` accepts TLC's report for a `<>Q` property through the new `tableau-successor` ending. See [errors on a source row](docs/user/temporal.md#errors-on-a-source-row).
 
 ### Performance
 

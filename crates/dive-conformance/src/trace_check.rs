@@ -336,7 +336,7 @@ pub fn validate_counterexample_with_exit_convention(
             let expected = candidate_error_header(ec, endpoint.deciding_code());
             reported == expected && expected.is_some()
         }
-        Some(Ending::TemporalStateError { ec, .. }) => {
+        Some(Ending::TemporalStateError { ec, .. } | Ending::TableauSuccessorError { ec, .. }) => {
             reported
                 == Some(Ending::Error {
                     ec: Some(ec.clone()),

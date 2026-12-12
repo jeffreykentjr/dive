@@ -501,6 +501,7 @@ impl<'a> Run<'a> {
         if matches!(
             trace.ending,
             Ending::TemporalStateError { .. }
+                | Ending::TableauSuccessorError { .. }
                 | Ending::TemporalSourceError { .. }
                 | Ending::NextStateError { .. }
                 | Ending::ViewSourceError { .. }
@@ -1196,7 +1197,9 @@ impl<'a> Run<'a> {
                 Goal::Terminal
             }
             Ending::Behavior => Goal::Behavior,
-            Ending::TemporalStateError { .. } => Goal::TemporalStateError,
+            Ending::TemporalStateError { .. } | Ending::TableauSuccessorError { .. } => {
+                Goal::TemporalStateError
+            }
             Ending::NextStateError { .. } | Ending::TemporalSourceError { .. }
                 | Ending::ViewSourceError { .. }
                     | Ending::CandidateStateError { .. } | Ending::PartialNext { .. } | Ending::PartialInit { .. } => Goal::NextStateError,
@@ -2484,6 +2487,9 @@ pub fn validate_controlled(
     reason = "finite validation and independent endpoint phases share one fallible report boundary"
 )]
 fn controlled_report(run: &mut Run<'_>, trace: &Trace) -> Result<Report, ValidationRunError> {
+    if let Ending::TableauSuccessorError { ec, endpoint } = &trace.ending {
+        return tableau_report(run, trace, ec, endpoint);
+    }
     let endpoint = if matches!(trace.ending, Ending::TemporalStateError { .. }) {
         if !run.host.private {
             return Ok(Report {
@@ -2563,6 +2569,74 @@ fn controlled_report(run: &mut Run<'_>, trace: &Trace) -> Result<Report, Validat
                     error: EvalError::interrupted(error),
                     progress: progress(run, Some(last)),
                 })?;
+        }
+    }
+    if let Some(feature) = run.refusal() {
+        validation = Validation::Unsupported(feature);
+    }
+    Ok(Report {
+        validation,
+        notes: std::mem::take(&mut run.notes).into_iter().collect(),
+        length: trace.logical_length(),
+    })
+}
+
+/// A tableau error on a successor of the last state: the prefix is checked as
+/// a finite word, then [`crate::tableau`] regenerates the last state's
+/// successors on the same private runtime.
+fn tableau_report(
+    run: &mut Run<'_>,
+    trace: &Trace,
+    ec: &str,
+    endpoint: &crate::TableauSuccessorEndpoint,
+) -> Result<Report, ValidationRunError> {
+    let report = |validation| Report {
+        validation,
+        notes: Vec::new(),
+        length: trace.logical_length(),
+    };
+    if !run.host.private {
+        return Ok(report(Validation::Unsupported(
+            "temporal error endpoint requires a privately reconstructed source session".into(),
+        )));
+    }
+    if !trace.properties.is_empty() {
+        return Ok(report(Validation::Invalid(Failure {
+            state: 0,
+            check: Check::Shape,
+            detail: "finite error endpoints cannot claim temporal properties".into(),
+        })));
+    }
+    // Reconstruct the predicate before any finite-path expression is evaluated.
+    let program = match crate::tableau::Program::prepare(run.model) {
+        Ok(program) => program,
+        Err(error) => return endpoint_refusal(run, trace, error, None),
+    };
+    run.endpoint_prepared = true;
+    let result = run.validate_result(trace);
+    let mut validation = controlled_result(run, result)?;
+    if validation == Validation::Valid {
+        let host = Arc::clone(&run.host);
+        let level = |level: usize| host.set_replay_level(level);
+        match program.replay(
+            run.model,
+            &trace.states,
+            ec,
+            endpoint,
+            &level,
+            run.control.as_deref(),
+        ) {
+            Ok(Ok(())) => {}
+            Ok(Err((state, detail))) => {
+                validation = Validation::Invalid(Failure {
+                    state,
+                    check: Check::Ending,
+                    detail,
+                });
+            }
+            Err(error) => {
+                return endpoint_refusal(run, trace, error, trace.states.len().checked_sub(1));
+            }
         }
     }
     if let Some(feature) = run.refusal() {

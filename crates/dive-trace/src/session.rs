@@ -110,6 +110,7 @@ impl Session {
             doc.ending,
             Some(
                 crate::Ending::TemporalStateError { .. }
+                    | crate::Ending::TableauSuccessorError { .. }
                     | crate::Ending::TemporalSourceError { .. }
                     | crate::Ending::NextStateError { .. }
                     | crate::Ending::ViewSourceError { .. }
@@ -428,6 +429,7 @@ impl Session {
             doc.ending,
             Some(
                 crate::Ending::TemporalStateError { .. }
+                    | crate::Ending::TableauSuccessorError { .. }
                     | crate::Ending::TemporalSourceError { .. }
                     | crate::Ending::NextStateError { .. }
                     | crate::Ending::ViewSourceError { .. }
@@ -799,6 +801,7 @@ impl Session {
             doc.ending,
             Some(
                 crate::Ending::TemporalStateError { .. }
+                    | crate::Ending::TableauSuccessorError { .. }
                     | crate::Ending::TemporalSourceError { .. }
                     | crate::Ending::NextStateError { .. }
                     | crate::Ending::ViewSourceError { .. }
@@ -839,6 +842,12 @@ impl Session {
             FreshMode::NextTerminal
         } else if next_error {
             FreshMode::NextPrefix
+        } else if matches!(
+            doc.ending,
+            Some(crate::Ending::TableauSuccessorError { .. })
+        ) {
+            // The last state's successors are regenerated from Next's actions.
+            FreshMode::FiniteSuccessors(true)
         } else {
             FreshMode::Temporal
         };

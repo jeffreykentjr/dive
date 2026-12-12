@@ -541,6 +541,7 @@ impl SpecModel {
             doc.ending,
             Some(
                 Ending::TemporalStateError { .. }
+                    | Ending::TableauSuccessorError { .. }
                     | Ending::TemporalSourceError { .. }
                     | Ending::NextStateError { .. }
                     | Ending::ViewSourceError { .. }

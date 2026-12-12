@@ -36,6 +36,32 @@ impl Model {
         Ok(true)
     }
 
+    /// Whether every state-level part of every temporal formula, fairness
+    /// included, evaluates to a Boolean on `state`, with no part TLC evaluates
+    /// later skipped.
+    ///
+    /// [`Self::temporal_state_parts_total`] skips the parts TLC evaluates on a
+    /// state only after its own Next; on an earlier state TLC evaluates them
+    /// too. Under `--compat=tlc` an action-level part is never proved.
+    ///
+    /// # Errors
+    /// As [`Self::temporal_state_parts_total`].
+    pub fn temporal_parts_total_everywhere(
+        &self,
+        state: &Arc<[Option<Value>]>,
+    ) -> Result<bool, EvalError> {
+        for property in self.temporals.iter().chain(&self.implied_temporals) {
+            let pred = &property.pred;
+            if pred.scope.has_substitutions()
+                || self.evaluator.scope_has_effects(&pred.scope)
+                || !state_parts_total(self, &pred.scope, pred.expr, state, false, 64)?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Whether a Next error on the initial state `reported` is what TLC
     /// reports under this model's temporal properties.
     ///

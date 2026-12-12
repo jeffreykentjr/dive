@@ -314,10 +314,26 @@ count, in both profiles:
   and the error endpoint are each replayed on a fresh runtime. A row error
   claims no lasso or violated property.
 
-A later state may enter the tableau when it is generated. If `Next` then
-fails on that state and dive cannot establish that its tableau state
-predicates evaluate to Booleans, the check reports a named refusal with the
-observed search counts.
+When `Next` fails on a later state, dive reports that error once
+`dive validate-trace` confirms the behavior and the error, with the temporal
+properties as bystanders; otherwise it refuses by name
+([D-053](../tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property)).
+TLC checks the tableau's state predicates, and the parts of fairness and
+properties, before it expands a later state, so it may report another error
+of the specification first, with another class, exit code, behavior and
+counts. The `LaterTableauNextError` probe of
+`conformance/corpus/next-error-temporal/` shows this: dive reports `Next`'s
+division by zero at `x = 0` (2 generated and distinct, 0 left on the queue,
+depth 2), and TLC reports the same class from `<>(1 \div x = 1)` on the
+successor of `x = 3`, with 1 left on the queue. `dive validate-trace` also
+confirms TLC's report through a `tableau-successor` ending (see
+[tableau successor errors](traces.md#tableau-successor-errors)).
+
+Under `--compat=tlc` a later `Next` error is reported only when no other error
+can come first: the erroring state is the only state outside Init, and every
+temporal formula, fairness included, evaluates to a Boolean there and on each
+initial state. Otherwise the check reports a named refusal with the observed
+search counts.
 
 The same holds on an initial state. TLC evaluates the tableau's state
 predicates on the initial states before it expands `Next`, so a predicate that
