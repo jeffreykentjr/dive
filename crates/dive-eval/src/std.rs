@@ -127,6 +127,11 @@ impl Core {
             };
             return self.apply_op(&def, env, st, args, e);
         }
+        if args.is_empty()
+            && let Some(value) = self.std_value_table.get(op as usize).cloned().flatten()
+        {
+            return Ok(Ev::V(value));
+        }
         if let Some(category) = self.opts.host_access.denied(op) {
             let error = EvalError::unsupported(format!(
                 "{} requires explicit --allow-io={category}",

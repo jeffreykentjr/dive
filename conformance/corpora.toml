@@ -570,3 +570,10 @@ id = "enumeration-cap"
 path = "conformance/corpus/enumeration-cap"
 license = "MIT"
 layout = "examples-manifest"
+
+# Configuration values for definitions TLC implements in Java (`CONSTANT Nat = {0, 1}`) (#1707).
+[[corpus]]
+id = "std-definition-override"
+path = "conformance/corpus/std-definition-override"
+license = "MIT"
+layout = "examples-manifest"

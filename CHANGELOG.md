@@ -28,6 +28,7 @@ are in git history.
 
 ### Fixed
 
+- `dive check` uses a value the configuration gives a definition of a standard module, such as `CONSTANT Nat = {0, 1}` or `CONSTANT Int = {0, 1}`, wherever the definition is used, as TLC does, in both profiles and through `INSTANCE ... WITH`. It ignored the value and checked against the standard set, so it could report success where TLC reports a violation.
 - `dive validate-trace` confirms dive's own `incomplete-state` trace (exit 75) under a temporal property when the incomplete successor comes from the first initial state and every temporal formula evaluates on the initial states, as it already did for a `Next` error there. It answered `unsupported`. See [partial candidates](docs/user/traces.md#partial-candidates).
 - Under a temporal property, `dive check` refuses by name a successor of an initial state that leaves a variable unassigned when a temporal state predicate may fail on the initial states first, as TLC reports that error instead. It reported the incomplete successor (exit 75) in both profiles. An incomplete successor of a later state under a temporal property is refused by name too. See [errors on a source row](docs/user/temporal.md#errors-on-a-source-row).
 - `dive simulate` and `dive validate-trace` now validate a trace of a module that extends `Randomization` when an action assigns an instance's variable through a substitution, such as `z' = T` with `INSTANCE Inner WITH z <- x`. Validation failed with an internal evaluator error saying `x` is undefined.

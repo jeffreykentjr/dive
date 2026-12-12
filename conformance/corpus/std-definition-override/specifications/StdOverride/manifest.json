@@ -1,0 +1,79 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/1707"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "cfg-override"
+  ],
+  "modules": [
+    {
+      "path": "specifications/StdOverride/StdOverrideNat.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/StdOverride/StdOverrideNat.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/StdOverride/StdOverrideInt.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/StdOverride/StdOverrideInt.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/StdOverride/StdOverrideInst.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/StdOverride/StdOverrideInst.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/StdOverride/StdOverrideInstInner.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/StdOverride/StdOverrideNatInit.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/StdOverride/StdOverrideNatInit.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/StdOverride/StdOverrideBool.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/StdOverride/StdOverrideBool.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

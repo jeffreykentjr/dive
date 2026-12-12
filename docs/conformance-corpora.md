@@ -112,6 +112,14 @@ of 121^5 functions, more than dive enumerates. Core refuses it by name in both
 profiles (exit 3). It has no golden: the pinned TLC streams the set and did not
 finish in 600 s at one worker (2026-12-11).
 
+## Configured values of standard definitions
+
+`std-definition-override` gives `Nat` and `Int` a value in the configuration
+(`CONSTANT Nat = {0, 1}`), directly, through `INSTANCE ... WITH Values <- Nat`
+and as Init's domain. Pinned TLC uses the value wherever the definition is
+used and reports the invariant violation at `x = 2`. It ignores a value for
+`BOOLEAN`, which it binds itself.
+
 ## Constant predicate binding capacity
 
 `constant-predicate-binders` contains two finite Boolean models with a pure

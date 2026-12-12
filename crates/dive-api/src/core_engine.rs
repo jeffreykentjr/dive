@@ -391,6 +391,14 @@ pub(crate) fn handoff<'a>(
             overrides.insert(d);
             precomputed.insert(d, v);
         }
+        // `Nat = {0, 1}`: uses of a Java-implemented definition reach it
+        // through its `StdOp`, which now leads to the configured value (#1707).
+        if let Some(op) = def.std
+            && r == d
+            && overrides.contains(&d)
+        {
+            std_redirects.insert(op, d);
+        }
     }
     Ok(Handoff {
         ir,

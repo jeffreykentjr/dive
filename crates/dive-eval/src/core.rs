@@ -82,6 +82,10 @@ pub(crate) struct Core {
     /// [`Self::std_redirects`] by `StdOp` discriminant, for the lookup every
     /// standard-operator call makes.
     pub(crate) std_redirect_table: Box<[Option<DefId>]>,
+    /// Configuration values of definitions TLC implements in Java
+    /// (`CONSTANT Nat = {0, 1}`), by `StdOp` discriminant: the value replaces
+    /// the Java method, as the definition's tool object does in TLC (#1707).
+    pub(crate) std_value_table: Box<[Option<Value>]>,
     /// [`Self::redirects`] by definition index, for the lookup every call
     /// makes ([`Core::redirect`]).
     pub(crate) redirect_table: Box<[Option<DefId>]>,
@@ -233,6 +237,7 @@ impl Core {
             }
         }
         Self {
+            std_value_table: std_values(&ir, &model.def_values),
             input_refusal: Mutex::new(None),
             text_input_used: std::sync::atomic::AtomicBool::new(false),
             environment_initialized: std::sync::atomic::AtomicBool::new(false),
@@ -670,6 +675,20 @@ fn structural_set_operand(value: &Value) -> bool {
         todo.extend(s.components().into_iter().map(|(_, v)| v));
     }
     true
+}
+
+/// The configuration's values of Java-implemented definitions
+/// (`CONSTANT Nat = {0, 1}`), by `StdOp` discriminant ([`Core::std_value_table`]).
+fn std_values(ir: &Ir, def_values: &HashMap<DefId, Value>) -> Box<[Option<Value>]> {
+    let mut table = vec![None; dive_ir::StdOp::ALL.len()].into_boxed_slice();
+    for (d, v) in def_values {
+        if let Some(op) = ir.def(*d).std
+            && let Some(slot) = table.get_mut(op as usize)
+        {
+            *slot = Some(v.clone());
+        }
+    }
+    table
 }
 
 #[cfg(test)]
