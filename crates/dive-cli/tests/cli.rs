@@ -2017,3 +2017,63 @@ fn the_default_engine_refuses_bounded_final_checking_by_name() {
         assert!(text.contains("unsupported"), "{arguments:?}: {text}");
     }
 }
+
+/// TLC proves `Inv` (`x = 7` is discovered at level 2); the word
+/// `0, 1, 0, 7` violates it only with its levels read as positions.
+const FORGED: &str = "---- MODULE Forged ----\nEXTENDS Naturals, TLC\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x \\/ (x = 0 /\\ x' = 7)\nInv == x # 7 \\/ TLCGet(\"level\") # 4\n====\n";
+
+#[test]
+#[allow(clippy::expect_used, reason = "CLI JSON assertions")]
+fn a_check_report_word_cannot_claim_simulation_levels() {
+    let spec = temp_file("ForgedLevels.tla", FORGED);
+    let cfg = temp_file("ForgedLevels.cfg", "INIT Init\nNEXT Next\nINVARIANT Inv\n");
+    let word = dive_api::trace::TraceDoc::behavior(
+        [0, 1, 0, 7]
+            .iter()
+            .map(|x| serde_json::json!({ "x": x }))
+            .collect(),
+    )
+    .expect("word")
+    .with_ending(dive_api::trace::Ending::Invariant("Inv".into()))
+    .with_simulation()
+    .to_json();
+    let spec = spec.to_str().expect("path");
+    let cfg = cfg.to_str().expect("path");
+    // Supplied as a sampled word, its levels are positions and it is valid.
+    let trace = temp_file("ForgedLevelsWord.json", &word.to_string());
+    let sampled = dive(&[
+        "validate-trace",
+        spec,
+        "--config",
+        cfg,
+        "--trace",
+        trace.to_str().expect("path"),
+        "--output",
+        "json",
+    ]);
+    let checked: serde_json::Value = serde_json::from_slice(&sampled.stdout).expect("JSON");
+    assert_eq!(checked["result"], "valid", "{sampled:?}");
+    // From a check report, the claim is refused before validation.
+    let report = serde_json::json!({
+        "schema_version": 4,
+        "command": "check",
+        "external_inputs": {"scope": "source-binding", "grants": [], "records": []},
+        "counterexample": {"trace": word},
+    });
+    let report = temp_file("ForgedLevelsReport.json", &report.to_string());
+    let refused = dive(&[
+        "validate-trace",
+        spec,
+        "--config",
+        cfg,
+        "--inputs",
+        report.to_str().expect("path"),
+        "--output",
+        "json",
+    ]);
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("cannot claim a simulation search"),
+        "{refused:?}"
+    );
+}

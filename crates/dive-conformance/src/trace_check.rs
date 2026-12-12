@@ -251,6 +251,10 @@ fn invariant_header(
 /// dive's format) against `spec`. `golden` is the oracle's result for the
 /// same model, consulted only to confirm a deadlock (see the module
 /// documentation).
+///
+/// The harness ran a model check, so a document that claims a simulation
+/// search ([`TraceDoc::simulation`]) is refuted: that claim reads
+/// `TLCGet("level")` as a position, which a model check never does.
 #[must_use]
 pub fn validate_counterexample(
     spec: &SpecModel,
@@ -265,6 +269,28 @@ pub fn validate_counterexample(
     )
 }
 
+/// Validates the counterexample of a simulation the harness requested, as
+/// [`validate_counterexample`] does. The document must claim the simulation
+/// search: the harness ran one, and only that claim reads `TLCGet("level")`
+/// as the position in the behaviour, as TLC's simulator does.
+///
+/// ```no_run
+/// # fn sampled(spec: &dive_api::trace::SpecModel,
+/// # result: &dive_conformance::tlc::result::OracleResult) {
+/// let proof = dive_conformance::trace_check::validate_simulated_counterexample(
+///     spec, result, result,
+/// );
+/// # let _ = proof; }
+/// ```
+#[must_use]
+pub fn validate_simulated_counterexample(
+    spec: &SpecModel,
+    result: &OracleResult,
+    golden: &OracleResult,
+) -> TraceCheck {
+    validated(spec, result, golden, dive_api::ExitConvention::Tlc, true)
+}
+
 /// Validates a word and its error report under an explicitly selected process
 /// status convention; serialized report metadata cannot select that convention.
 ///
@@ -277,15 +303,25 @@ pub fn validate_counterexample(
 /// # let _ = proof; }
 /// ```
 #[must_use]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one admission keeps report identity, word replay and deadlock qualification ordered"
-)]
 pub fn validate_counterexample_with_exit_convention(
     spec: &SpecModel,
     result: &OracleResult,
     golden: &OracleResult,
     convention: dive_api::ExitConvention,
+) -> TraceCheck {
+    validated(spec, result, golden, convention, false)
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one admission keeps report identity, word replay and deadlock qualification ordered"
+)]
+fn validated(
+    spec: &SpecModel,
+    result: &OracleResult,
+    golden: &OracleResult,
+    convention: dive_api::ExitConvention,
+    simulated: bool,
 ) -> TraceCheck {
     let Some(json) = result.trace.as_ref().and_then(|t| t.json.as_ref()) else {
         return TraceCheck::no("the result carries no counterexample document");
@@ -294,6 +330,16 @@ pub fn validate_counterexample_with_exit_convention(
         Ok(d) => d,
         Err(e) => return TraceCheck::no(format!("unreadable counterexample: {e}")),
     };
+    // The search a document claims is the harness's to decide: it chose the
+    // run. A model check's word read with simulation levels could pass a
+    // violation TLC disproves.
+    if doc.simulation != simulated {
+        return TraceCheck::refuted(if simulated {
+            "the simulation's counterexample does not claim the simulation search"
+        } else {
+            "a model check's counterexample claims a simulation search"
+        });
+    }
     let attributed = match reported_liveness_property(result, &doc) {
         Ok(names) => names,
         Err(refuted) => return refuted,
@@ -714,3 +760,7 @@ mod control_mode_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "trace_check_search_tests.rs"]
+mod search_tests;

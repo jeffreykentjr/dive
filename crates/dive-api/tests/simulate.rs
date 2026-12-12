@@ -408,6 +408,11 @@ fn recorded(statistics: &Value) -> Value {
 fn unlabelled(traces: &Value) -> Value {
     let mut traces = traces.clone();
     for trace in traces.as_array_mut().into_iter().flatten() {
+        // The records were agreed before a sampled word recorded its search
+        // (#1712); every one of them must record it.
+        if let Some(document) = trace.get_mut("document").and_then(Value::as_object_mut) {
+            assert_eq!(document.remove("search"), Some(Value::from("simulation")));
+        }
         for state in trace["document"]["states"]
             .as_array_mut()
             .into_iter()

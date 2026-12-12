@@ -882,9 +882,10 @@ impl<'a> Run<'a> {
             Goal::Deadlock | Goal::Terminal => {
                 let bfs_deadlock =
                     self.finite_scope == FiniteScope::Behavior && matches!(goal, Goal::Deadlock);
-                if bfs_deadlock {
+                if bfs_deadlock || self.finite_scope == FiniteScope::SampledDeadlock {
                     // The last state is the source: its level, as for a
-                    // step out of it.
+                    // step out of it. A sampled one's level is its position,
+                    // which is the same number.
                     self.host.set_replay_level(last + 1);
                 }
                 // A path can be longer than the shortest path to its last

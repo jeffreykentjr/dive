@@ -1406,6 +1406,11 @@ impl Implementation for DiveImplementation {
         )
         .map_err(|error| error.to_string())
         {
+            // The harness chose the search, so it decides which levels the
+            // word's `TLCGet("level")` reads; the document cannot.
+            Ok(spec) if matches!(req.model.mode, ModelMode::Simulate { .. }) => {
+                crate::trace_check::validate_simulated_counterexample(&spec, result, golden)
+            }
             Ok(spec) => crate::trace_check::validate_counterexample(&spec, result, golden),
             Err(e) => crate::trace_check::TraceCheck::no(format!(
                 "the validator cannot bind the model: {e}"
