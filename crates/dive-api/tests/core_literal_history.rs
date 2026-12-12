@@ -109,7 +109,7 @@ fn selected_literal_producers_and_local_aliases_reach_checked_consumers() {
 }
 
 #[test]
-fn raw_prefix_failures_stay_unclaimed_and_default_d009_is_unchanged() {
+fn raw_prefix_hits_keep_d009_and_unspecified_identity_keeps_tlc_error() {
     for name in ["RawScalarPrefixError", "RawTuplePrefixError"] {
         let oracle = primary(name);
         assert_eq!(oracle["verdict"], "evaluation-error");
@@ -122,8 +122,8 @@ fn raw_prefix_failures_stay_unclaimed_and_default_d009_is_unchanged() {
                     assert_eq!(doc["verdict"], "unsupported", "{name}/{opts}: {doc}");
                     assert!(doc["message"].as_str().expect("reason").contains("shapes"));
                 } else {
-                    // D-009 may find the later structural hit. This is an
-                    // approved default outcome, not parity with TLC's error.
+                    // The element is a member whatever `TRUE = 1` means, so
+                    // D-009 answers TRUE where TLC's raw search fails first.
                     assert_eq!(doc["verdict"], "success", "{name}/{opts}: {doc}");
                     assert_eq!(doc["statistics"]["distinct"], 3);
                     assert_eq!(doc["statistics"]["generated"], 3);
@@ -131,27 +131,42 @@ fn raw_prefix_failures_stay_unclaimed_and_default_d009_is_unchanged() {
             }
         }
     }
-    for name in [
-        "LiteralNormalizationError",
-        "TupleLaterFieldError",
-        "UncoveredRecordProducer",
-    ] {
+    // The cardinality depends on `TRUE = 1` or `TRUE = 3`, which TLA+ leaves
+    // unspecified: D-009 keeps TLC's error, and D-028 keeps direct scalar
+    // comparison errors unchanged.
+    for name in ["LiteralNormalizationError", "TupleLaterFieldError"] {
+        let oracle = primary(name);
+        assert_eq!(oracle["verdict"], "evaluation-error");
         for compat in [false, true] {
-            for opts in OPTS {
-                let report =
-                    check_file_core_opts(&request(name, compat, 1), opts).expect("core invocation");
-                let doc = report.to_json();
-                assert_eq!(
-                    doc["verdict"],
-                    if compat { "unsupported" } else { "success" },
-                    "{name}/{compat}/{opts}"
-                );
-                if !compat {
-                    assert_eq!(doc["statistics"]["distinct"], 3);
-                    assert_eq!(doc["statistics"]["generated"], 3);
-                    assert_eq!(doc["statistics"]["depth"], 3);
+            for workers in [1, 4] {
+                for opts in OPTS {
+                    let report = check_file_core_opts(&request(name, compat, workers), opts)
+                        .expect("core invocation");
+                    let doc = report.to_json();
+                    if compat {
+                        assert_eq!(doc["verdict"], "unsupported", "{name}/{opts}: {doc}");
+                        continue;
+                    }
+                    assert_eq!(doc["verdict"], "evaluation-error", "{name}/{opts}: {doc}");
+                    assert_primary(&report, &oracle);
                 }
             }
+        }
+    }
+    // A record and a tuple differ whatever the scalar equalities mean (D-028).
+    let name = "UncoveredRecordProducer";
+    let oracle = primary(name);
+    for compat in [false, true] {
+        for opts in OPTS {
+            let report =
+                check_file_core_opts(&request(name, compat, 1), opts).expect("core invocation");
+            let doc = report.to_json();
+            if compat {
+                assert_eq!(doc["verdict"], "unsupported", "{name}/{opts}: {doc}");
+                continue;
+            }
+            assert_eq!(doc["verdict"], "success", "{name}/{opts}: {doc}");
+            assert_primary(&report, &oracle);
         }
     }
 }
@@ -233,6 +248,64 @@ fn larger_literal_collections_use_actual_work_budgets_without_a_new_count_limit(
             let report = check_file_core_opts(&req, opts).expect("existing large-literal route");
             assert_eq!(report.to_json()["verdict"], "success");
             assert_eq!(report.to_json()["statistics"]["distinct"], 3);
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}
+
+/// The default profile keeps every answer that holds whatever the
+/// unspecified scalar equalities mean (D-009, D-028), and reports TLC's error
+/// only where the cardinality depends on one, in Core and in the validator.
+#[test]
+fn defined_answers_survive_and_unspecified_cardinalities_fail() {
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "dive-literal-identity-{}-{suffix}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let cases = [
+        ("Cardinality({<<1, TRUE>>, <<2, 3>>}) = 2", "success"),
+        ("1 \\in {1, \"a\"}", "success"),
+        ("Cardinality({[a |-> 1, b |-> 2], <<1>>}) = 2", "success"),
+        ("Cardinality({<<1>>, <<TRUE, 2>>}) = 2", "success"),
+        ("Cardinality({{TRUE}, {1}}) = 2", "evaluation-error"),
+        ("Cardinality({\"a\", 1} \\cup {2}) = 3", "evaluation-error"),
+        (
+            "Cardinality({<<\"a\", 1>>, <<2, 1>>}) = 2",
+            "evaluation-error",
+        ),
+    ];
+    for (i, (inv, want)) in cases.iter().enumerate() {
+        let file = dir.join(format!("Identity{i}.tla"));
+        std::fs::write(&file, format!("---- MODULE Identity{i} ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nInv == x = 0 \\/ ({inv})\n====\n")).expect("spec");
+        std::fs::write(
+            file.with_extension("cfg"),
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )
+        .expect("config");
+        let req = CheckRequest {
+            file: file.clone(),
+            config: Some(file.with_extension("cfg")),
+            workers: Some(1),
+            seed: Some(0),
+            fp: Some(0),
+            ..CheckRequest::default()
+        };
+        for opts in OPTS {
+            let doc = check_file_core_opts(&req, opts)
+                .expect("core invocation")
+                .to_json();
+            assert_eq!(doc["verdict"], *want, "{inv}/{opts}: {doc}");
+            if *want == "success" {
+                assert_eq!(doc["statistics"]["distinct"], 3, "{inv}");
+            } else {
+                assert_eq!(doc["statistics"]["distinct"], 2, "{inv}");
+                assert_eq!(doc["tlc"]["code"], 2111, "{inv}");
+            }
         }
     }
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
