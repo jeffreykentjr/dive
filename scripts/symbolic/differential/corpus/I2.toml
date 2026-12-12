@@ -1,0 +1,279 @@
+# Slice I2: x \in [S -> T] in Init (#1625). Every function of a function
+# set over a constant domain and a set of scalars is one initial witness; a
+# codomain of sets is refused by name.
+
+# Init == c \in [Node -> 0..M-1], the token ring of ewd426.
+[[entry]]
+id = "init-function-ring"
+kind = "source"
+revisions = [["Choice.tla", "Choice.cfg"]]
+[entry.files."Choice.tla"]
+text = '''
+---- MODULE Choice ----
+EXTENDS Naturals
+CONSTANTS N, M
+VARIABLE c
+Node == 0..N-1
+TypeInvariant == c \in [Node -> 0..M-1]
+Init == c \in [Node -> 0..M-1]
+Next == \/ /\ c[0] = c[N-1]
+           /\ c' = [c EXCEPT ![0] = (c[N-1] + 1) % M]
+        \/ \E i \in 1..N-1 : c[i] # c[i-1] /\ c' = [c EXCEPT ![i] = c[i-1]]
+====
+'''
+[entry.files."Choice.cfg"]
+text = '''
+CONSTANTS N = 3 M = 3
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The same under set-domain refinement.
+[[entry]]
+id = "init-function-ring-refined"
+kind = "source"
+revisions = [["Choice.tla", "Choice.cfg"]]
+[entry.options]
+refine_domains = true
+[entry.files."Choice.tla"]
+text = '''
+---- MODULE Choice ----
+EXTENDS Naturals
+CONSTANTS N, M
+VARIABLE c
+Node == 0..N-1
+TypeInvariant == c \in [Node -> 0..M-1]
+Init == c \in [Node -> 0..M-1]
+Next == \/ /\ c[0] = c[N-1]
+           /\ c' = [c EXCEPT ![0] = (c[N-1] + 1) % M]
+        \/ \E i \in 1..N-1 : c[i] # c[i-1] /\ c' = [c EXCEPT ![i] = c[i-1]]
+====
+'''
+[entry.files."Choice.cfg"]
+text = '''
+CONSTANTS N = 3 M = 3
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# String codomains in one conjunction, with a guard on both.
+[[entry]]
+id = "init-function-vote"
+kind = "source"
+revisions = [["Choice.tla", "Choice.cfg"]]
+[entry.files."Choice.tla"]
+text = '''
+---- MODULE Choice ----
+CONSTANT Proc
+VARIABLES pc, fail, sent
+TypeInvariant == /\ pc \in [Proc -> {"V0", "V1", "S"}]
+                 /\ fail \in [Proc -> {"V0", "S"}]
+                 /\ sent \in SUBSET Proc
+Init == /\ sent = {}
+        /\ pc \in [Proc -> {"V0", "V1"}]
+        /\ fail \in [Proc -> {"V0", "S"}]
+        /\ pc[1] /= fail[2]
+Next == \E p \in Proc : /\ pc[p] # "S"
+                        /\ pc' = [pc EXCEPT ![p] = "S"]
+                        /\ sent' = sent \cup {p}
+                        /\ UNCHANGED fail
+====
+'''
+[entry.files."Choice.cfg"]
+text = '''
+CONSTANT Proc = {1, 2}
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The same under set-domain refinement.
+[[entry]]
+id = "init-function-vote-refined"
+kind = "source"
+revisions = [["Choice.tla", "Choice.cfg"]]
+[entry.options]
+refine_domains = true
+[entry.files."Choice.tla"]
+text = '''
+---- MODULE Choice ----
+CONSTANT Proc
+VARIABLES pc, fail, sent
+TypeInvariant == /\ pc \in [Proc -> {"V0", "V1", "S"}]
+                 /\ fail \in [Proc -> {"V0", "S"}]
+                 /\ sent \in SUBSET Proc
+Init == /\ sent = {}
+        /\ pc \in [Proc -> {"V0", "V1"}]
+        /\ fail \in [Proc -> {"V0", "S"}]
+        /\ pc[1] /= fail[2]
+Next == \E p \in Proc : /\ pc[p] # "S"
+                        /\ pc' = [pc EXCEPT ![p] = "S"]
+                        /\ sent' = sent \cup {p}
+                        /\ UNCHANGED fail
+====
+'''
+[entry.files."Choice.cfg"]
+text = '''
+CONSTANT Proc = {1, 2}
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A function set whose codomain depends on an \E binding, in a disjunction.
+[[entry]]
+id = "init-function-nested"
+kind = "source"
+revisions = [["Choice.tla", "Choice.cfg"]]
+[entry.files."Choice.tla"]
+text = '''
+---- MODULE Choice ----
+EXTENDS Naturals
+VARIABLES c, n
+Node == 0..1
+TypeInvariant == c \in [Node -> 0..1] /\ n \in 0..2
+Init == \/ \E m \in 0..1 : n = m /\ c \in [Node -> 0..m]
+        \/ n = 2 /\ c = [i \in Node |-> 0]
+Next == n < 2 /\ n' = n + 1 /\ c' = [i \in Node |-> 1 - c[i]]
+====
+'''
+[entry.files."Choice.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''
+
+# The same under set-domain refinement.
+[[entry]]
+id = "init-function-nested-refined"
+kind = "source"
+revisions = [["Choice.tla", "Choice.cfg"]]
+[entry.options]
+refine_domains = true
+[entry.files."Choice.tla"]
+text = '''
+---- MODULE Choice ----
+EXTENDS Naturals
+VARIABLES c, n
+Node == 0..1
+TypeInvariant == c \in [Node -> 0..1] /\ n \in 0..2
+Init == \/ \E m \in 0..1 : n = m /\ c \in [Node -> 0..m]
+        \/ n = 2 /\ c = [i \in Node |-> 0]
+Next == n < 2 /\ n' = n + 1 /\ c' = [i \in Node |-> 1 - c[i]]
+====
+'''
+[entry.files."Choice.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''
+
+# A violation in the initial functions or one step after.
+[[entry]]
+id = "init-function-violation"
+kind = "source"
+revisions = [["Choice.tla", "Choice.cfg"]]
+[entry.files."Choice.tla"]
+text = '''
+---- MODULE Choice ----
+EXTENDS Naturals
+CONSTANTS N, M
+VARIABLE c
+Node == 0..N-1
+TypeInvariant == c \in [Node -> 0..M-1]
+Same == c[0] = c[1] \/ c[1] = c[2]
+Init == c \in [Node -> 0..M-1]
+Next == \/ /\ c[0] = c[N-1]
+           /\ c' = [c EXCEPT ![0] = (c[N-1] + 1) % M]
+        \/ \E i \in 1..N-1 : c[i] # c[i-1] /\ c' = [c EXCEPT ![i] = c[i-1]]
+====
+'''
+[entry.files."Choice.cfg"]
+text = '''
+CONSTANTS N = 3 M = 3
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Same
+'''
+
+# The same under set-domain refinement.
+[[entry]]
+id = "init-function-violation-refined"
+kind = "source"
+revisions = [["Choice.tla", "Choice.cfg"]]
+[entry.options]
+refine_domains = true
+[entry.files."Choice.tla"]
+text = '''
+---- MODULE Choice ----
+EXTENDS Naturals
+CONSTANTS N, M
+VARIABLE c
+Node == 0..N-1
+TypeInvariant == c \in [Node -> 0..M-1]
+Same == c[0] = c[1] \/ c[1] = c[2]
+Init == c \in [Node -> 0..M-1]
+Next == \/ /\ c[0] = c[N-1]
+           /\ c' = [c EXCEPT ![0] = (c[N-1] + 1) % M]
+        \/ \E i \in 1..N-1 : c[i] # c[i-1] /\ c' = [c EXCEPT ![i] = c[i-1]]
+====
+'''
+[entry.files."Choice.cfg"]
+text = '''
+CONSTANTS N = 3 M = 3
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Same
+'''
+
+# A codomain of sets: refused by name.
+[[entry]]
+id = "init-function-sets"
+kind = "source"
+revisions = [["Choice.tla", "Choice.cfg"]]
+[entry.files."Choice.tla"]
+text = '''
+---- MODULE Choice ----
+VARIABLE s
+TypeInvariant == s \in [{1, 2} -> SUBSET {1, 2}]
+Init == s \in [{1, 2} -> SUBSET {1, 2}]
+Next == UNCHANGED s
+====
+'''
+[entry.files."Choice.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The same under set-domain refinement.
+[[entry]]
+id = "init-function-sets-refined"
+kind = "source"
+revisions = [["Choice.tla", "Choice.cfg"]]
+[entry.options]
+refine_domains = true
+[entry.files."Choice.tla"]
+text = '''
+---- MODULE Choice ----
+VARIABLE s
+TypeInvariant == s \in [{1, 2} -> SUBSET {1, 2}]
+Init == s \in [{1, 2} -> SUBSET {1, 2}]
+Next == UNCHANGED s
+====
+'''
+[entry.files."Choice.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''

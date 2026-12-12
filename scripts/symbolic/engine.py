@@ -1200,6 +1200,21 @@ class SourceModel(FiniteRelation):
             yield guard & self.boolean(self.eval(i, env, assigned)), assigned
 
     def initial_choices(self, domain):
+        if isinstance(domain, FunctionSpace):
+            # Every function of [S -> T], the first domain element varying slowest.
+            keys = self.static_set(domain.domain)
+            codomain = domain.codomain
+            require(isinstance(codomain, Members), "Init choice over a function set with a non-atomic codomain")
+            require(codomain.enumeration != Enumeration.UNPROVED,
+                    "Init membership may enumerate duplicate witnesses in a lazy set")
+            self.comparable(codomain)
+            choices = [(self.atom(key), included) for key, included in codomain.items()]
+            for combination in itertools.product(choices, repeat=len(keys)):
+                included = self.b.true
+                for _, when in combination:
+                    included &= when
+                yield included, Function(zip(keys, (value for value, _ in combination)))
+            return
         require(isinstance(domain, Members), "Init choice over a non-atomic set")
         require(domain.enumeration != Enumeration.UNPROVED,
                 "Init membership may enumerate duplicate witnesses in a lazy set")
