@@ -31,9 +31,11 @@ generation reason before native runtime changes. They cover raw early hits
 and incompatible prefixes, actual normalization, tuple length/first-field
 short circuits, insertion permutations, duplicates, aliases versus equal
 independent constructions, a safety word, and uncovered named/record/union
-producers. Four primary evaluation errors are oracle facts only: the local
-native lane refuses them without E7 provenance. Default D-009 controls are
-kept separate from TLC facts. These controls do not enlarge the historical
+producers. In the default profile Core reports the two cardinality errors
+(`LiteralNormalizationError`, `TupleLaterFieldError`) as TLC does, and the two
+raw prefix errors are registered D-009 divergences, since their memberships
+hold whatever the scalar equalities mean. Under `--compat=tlc` all four are
+named refusals. These controls do not enlarge the historical
 156-model baseline or establish a full comparison/performance milestone.
 
 ## Temporal formula shapes classified at start-up

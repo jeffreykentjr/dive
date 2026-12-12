@@ -109,7 +109,7 @@ fn selected_literal_producers_and_local_aliases_reach_checked_consumers() {
 }
 
 #[test]
-fn raw_prefix_failures_stay_unclaimed_and_default_d009_is_unchanged() {
+fn raw_prefix_hits_keep_d009_and_unspecified_identity_keeps_tlc_error() {
     for name in ["RawScalarPrefixError", "RawTuplePrefixError"] {
         let oracle = primary(name);
         assert_eq!(oracle["verdict"], "evaluation-error");
@@ -122,8 +122,8 @@ fn raw_prefix_failures_stay_unclaimed_and_default_d009_is_unchanged() {
                     assert_eq!(doc["verdict"], "unsupported", "{name}/{opts}: {doc}");
                     assert!(doc["message"].as_str().expect("reason").contains("shapes"));
                 } else {
-                    // D-009 may find the later structural hit. This is an
-                    // approved default outcome, not parity with TLC's error.
+                    // The element is a member whatever `TRUE = 1` means, so
+                    // D-009 answers TRUE where TLC's raw search fails first.
                     assert_eq!(doc["verdict"], "success", "{name}/{opts}: {doc}");
                     assert_eq!(doc["statistics"]["distinct"], 3);
                     assert_eq!(doc["statistics"]["generated"], 3);
@@ -131,27 +131,42 @@ fn raw_prefix_failures_stay_unclaimed_and_default_d009_is_unchanged() {
             }
         }
     }
-    for name in [
-        "LiteralNormalizationError",
-        "TupleLaterFieldError",
-        "UncoveredRecordProducer",
-    ] {
+    // The cardinality depends on `TRUE = 1` or `TRUE = 3`, which TLA+ leaves
+    // unspecified: D-009 keeps TLC's error, and D-028 keeps direct scalar
+    // comparison errors unchanged.
+    for name in ["LiteralNormalizationError", "TupleLaterFieldError"] {
+        let oracle = primary(name);
+        assert_eq!(oracle["verdict"], "evaluation-error");
         for compat in [false, true] {
-            for opts in OPTS {
-                let report =
-                    check_file_core_opts(&request(name, compat, 1), opts).expect("core invocation");
-                let doc = report.to_json();
-                assert_eq!(
-                    doc["verdict"],
-                    if compat { "unsupported" } else { "success" },
-                    "{name}/{compat}/{opts}"
-                );
-                if !compat {
-                    assert_eq!(doc["statistics"]["distinct"], 3);
-                    assert_eq!(doc["statistics"]["generated"], 3);
-                    assert_eq!(doc["statistics"]["depth"], 3);
+            for workers in [1, 4] {
+                for opts in OPTS {
+                    let report = check_file_core_opts(&request(name, compat, workers), opts)
+                        .expect("core invocation");
+                    let doc = report.to_json();
+                    if compat {
+                        assert_eq!(doc["verdict"], "unsupported", "{name}/{opts}: {doc}");
+                        continue;
+                    }
+                    assert_eq!(doc["verdict"], "evaluation-error", "{name}/{opts}: {doc}");
+                    assert_primary(&report, &oracle);
                 }
             }
+        }
+    }
+    // A record and a tuple differ whatever the scalar equalities mean (D-028).
+    let name = "UncoveredRecordProducer";
+    let oracle = primary(name);
+    for compat in [false, true] {
+        for opts in OPTS {
+            let report =
+                check_file_core_opts(&request(name, compat, 1), opts).expect("core invocation");
+            let doc = report.to_json();
+            if compat {
+                assert_eq!(doc["verdict"], "unsupported", "{name}/{opts}: {doc}");
+                continue;
+            }
+            assert_eq!(doc["verdict"], "success", "{name}/{opts}: {doc}");
+            assert_primary(&report, &oracle);
         }
     }
 }
