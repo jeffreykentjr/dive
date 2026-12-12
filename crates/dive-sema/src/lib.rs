@@ -170,7 +170,34 @@ pub fn analyze_source(file_name: &str, text: &str, options: &Options) -> Analysi
     analyze(root, Some(base), options)
 }
 
+/// The stack the analysis runs on. Generation and level checking recurse
+/// once or twice per level of the syntax tree, whose height the parser caps
+/// at 2048 (`DIVE-S0040`); an unoptimized build needs several kilobytes per
+/// level, more than a default thread's stack holds (#1748). The stack is
+/// reserved, not committed: only what a deep tree uses is touched.
+const ANALYSIS_STACK: usize = 256 << 20;
+
 fn analyze(root: SourceFile, file_name: Option<&str>, options: &Options) -> Analysis {
+    // The root is not parsed yet, so the copy kept for the caller's stack
+    // is its text. A thread that cannot be created leaves the analysis on
+    // the caller's stack, as before.
+    let fallback = root.clone();
+    let spawned = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("dive-sema".to_owned())
+            .stack_size(ANALYSIS_STACK)
+            .spawn_scoped(scope, || analyze_on_stack(root, file_name, options))
+            .ok()
+            .map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+    });
+    spawned.unwrap_or_else(|| analyze_on_stack(fallback, file_name, options))
+}
+
+fn analyze_on_stack(root: SourceFile, file_name: Option<&str>, options: &Options) -> Analysis {
     let loaded = loader::load(
         root,
         file_name,

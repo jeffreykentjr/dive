@@ -772,7 +772,8 @@ pub fn export(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
-    bind(&lower(analysis)?, config, format, profile)
+    let ir = lower(analysis)?;
+    on_binding_stack(|| bind(&ir, config, format, profile))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -806,5 +807,25 @@ pub fn export_file(
         .map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    bind(&ir, &text, format, profile)
+    on_binding_stack(|| bind(&ir, &text, format, profile))
+}
+
+/// Runs the binding of an export on a stack that fits the deepest
+/// expression the parser accepts (#1748), as `dive check` does: binding
+/// walks expressions recursively, and a caller's thread, such as a test's,
+/// may have a small stack. A thread that cannot be created leaves the
+/// binding on the caller's stack.
+fn on_binding_stack<T: Send>(body: impl Fn() -> T + Sync) -> T {
+    std::thread::scope(|scope| {
+        match std::thread::Builder::new()
+            .name("dive-symbolic-export".to_owned())
+            .stack_size(dive_eval::RECOMMENDED_STACK)
+            .spawn_scoped(scope, &body)
+        {
+            Ok(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(_) => body(),
+        }
+    })
 }
