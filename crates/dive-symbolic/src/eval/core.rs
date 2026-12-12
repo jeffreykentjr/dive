@@ -756,18 +756,7 @@ fn integer_membership(
     value: &Value,
     signed: bool,
 ) -> Result<Value, Error> {
-    let message = "integer membership requires finite integer alternatives";
-    let Value::Atom(atom) = value else {
-        return Err(Error::refusal(message));
-    };
-    // Padding codes are no value of the state, as `r.f` skips them.
-    let keys = || atom.0.iter().filter(|(key, _)| !key.is_padding());
-    require(keys().all(|(key, _)| matches!(key, Key::Int(_))), message)?;
-    let terms: Vec<Bdd> = keys()
-        .filter(|(key, _)| signed || matches!(key, Key::Int(value) if *value >= 0))
-        .map(|(_, when)| when.clone())
-        .collect();
-    let present = cx.manager.any(&terms)?;
+    let present = integer_present(cx, value, signed)?;
     Ok(Value::Bool(if op == BuiltinOp::NotIn {
         cx.manager.not(&present)?
     } else {
@@ -775,10 +764,145 @@ fn integer_membership(
     }))
 }
 
+const INTEGER_ALTERNATIVES: &str = "integer membership requires finite integer alternatives";
+
+/// The integer alternatives of `value`, each with its condition, after
+/// checking that every alternative other than padding is an integer.
+fn integer_alternatives(value: &Value) -> Result<Vec<(&Key, &Bdd)>, Error> {
+    let Value::Atom(atom) = value else {
+        return Err(Error::refusal(INTEGER_ALTERNATIVES));
+    };
+    // Padding codes are no value of the state, as `r.f` skips them.
+    let keys: Vec<(&Key, &Bdd)> = atom.0.iter().filter(|(key, _)| !key.is_padding()).collect();
+    require(
+        keys.iter().all(|(key, _)| matches!(key, Key::Int(_))),
+        INTEGER_ALTERNATIVES,
+    )?;
+    Ok(keys)
+}
+
+/// Whether `value`, a choice among integers, is in `Nat` or (`signed`) `Int`.
+fn integer_present(cx: &mut Cx<'_>, value: &Value, signed: bool) -> Result<Bdd, Error> {
+    let terms: Vec<Bdd> = integer_alternatives(value)?
+        .into_iter()
+        .filter(|(key, _)| signed || matches!(key, Key::Int(value) if *value >= 0))
+        .map(|(_, when)| when.clone())
+        .collect();
+    cx.manager.any(&terms)
+}
+
+/// Whether membership in `set` is decided pointwise without evaluating it:
+/// `set` is a function set or a filter whose values, at the end of a chain
+/// of function sets, are drawn from `Nat` or `Int` (`[S -> [T -> Nat]]`,
+/// `[S -> {n \in Nat : P}]`). Bare `Nat` and `Int` are decided by
+/// [`integer_membership`].
+#[inline(never)]
+fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
+    match &eval::node(cx.ir, set)?.expr {
+        Expr::FcnSet { range, .. } => {
+            Ok(integer_set(cx, *range)?.is_some() || pointwise_set(cx, *range)?)
+        }
+        Expr::SetFilter { bound, .. } => Ok(!bound.tuple
+            && bound.vars.len() == 1
+            && match bound.domain {
+                Some(domain) => integer_set(cx, domain)?.is_some(),
+                None => false,
+            }),
+        _ => Ok(false),
+    }
+}
+
+/// Whether `value` is in `set`, decided point by point and never by
+/// enumerating `set`: a function is in `[S -> T]` when its domain equals
+/// `S` and each of its values is in `T`; an integer is in `{n \in Nat :
+/// P}` when it is a natural and `P` holds of it, `P` being evaluated only
+/// for the naturals among its alternatives, as TLC tests the source set
+/// first. A value that is not a function where a function set expects one
+/// is refused by name, and so is any codomain that is neither finite nor
+/// one of these.
+///
+/// # Errors
+///
+/// The refusals `function-set element kind`, the integer-membership
+/// refusal, and those of the domains, the codomains and the predicates.
+#[inline(never)]
+fn pointwise_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    if let Some(signed) = integer_set(cx, set)? {
+        return integer_present(cx, value, signed);
+    }
+    match &eval::node(cx.ir, set)?.expr {
+        Expr::FcnSet { domain, range } => {
+            let range = *range;
+            let Value::Function(function) = value else {
+                return Err(Error::refusal("function-set element kind"));
+            };
+            let domain = eval::eval(cx, *domain, env, assigned)?;
+            let truth = cx.manager.constant(true);
+            let keys: Members = function
+                .0
+                .keys()
+                .map(|key| (key.clone(), truth.clone()))
+                .collect();
+            let mut inside = dialect::same(cx, &Value::from(keys), &domain)?;
+            // A finite codomain is evaluated once, as `contains` reads it.
+            let codomain = if integer_set(cx, range)?.is_some() || pointwise_set(cx, range)? {
+                None
+            } else {
+                Some(eval::eval(cx, range, env, assigned)?)
+            };
+            for member in function.0.values() {
+                let term = match &codomain {
+                    None => cx.nested(|cx| pointwise_membership(cx, member, range, env, assigned))?,
+                    Some(codomain) => cx.nested(|cx| dialect::contains(cx, member, codomain))?,
+                };
+                inside = cx.manager.and(&inside, &term)?;
+            }
+            Ok(inside)
+        }
+        Expr::SetFilter { bound, pred } if pointwise_set(cx, set)? => {
+            let (pred, slot) = (*pred, bound.vars[0]);
+            let signed = match bound.domain {
+                Some(domain) => integer_set(cx, domain)? == Some(true),
+                None => false,
+            };
+            let alternatives: Vec<(Key, Bdd)> = integer_alternatives(value)?
+                .into_iter()
+                .filter(|(key, _)| signed || matches!(key, Key::Int(value) if *value >= 0))
+                .map(|(key, when)| (key.clone(), when.clone()))
+                .collect();
+            let mut found = cx.manager.constant(false);
+            for (key, when) in alternatives {
+                if cx.manager.is_false(&when) {
+                    continue;
+                }
+                let mut scope = env.clone();
+                let element = ops::bound_value(cx, &key)?;
+                scope.locals.insert(slot, element);
+                let holds = eval::eval(cx, pred, &scope, assigned)?;
+                let holds = dialect::boolean(cx, &holds)?;
+                let term = cx.manager.and(&when, &holds)?;
+                found = cx.manager.or(&found, &term)?;
+            }
+            Ok(found)
+        }
+        _ => {
+            let space = eval::eval(cx, set, env, assigned)?;
+            dialect::contains(cx, value, &space)
+        }
+    }
+}
+
 /// `=`, `/=`, `\in`, `\notin`, `\subseteq`, `\cup`, `\cap`, `\` and `SUBSET`
 /// (`Builtin`). The first operand is evaluated before the arity of the
-/// operator is checked, the second after. Membership in `Nat` or `Int`
-/// is decided without evaluating the set.
+/// operator is checked, the second after. Membership in `Nat` or `Int`,
+/// and in function sets and filters drawn from them, is decided without
+/// evaluating the set.
 ///
 /// # Errors
 ///
@@ -811,6 +935,14 @@ pub fn builtin(
         && let Some(signed) = integer_set(cx, second)?
     {
         return integer_membership(cx, op, &a, signed);
+    }
+    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn) && pointwise_set(cx, second)? {
+        let inside = pointwise_membership(cx, &a, second, env, assigned)?;
+        return Ok(Value::Bool(if op == BuiltinOp::NotIn {
+            cx.manager.not(&inside)?
+        } else {
+            inside
+        }));
     }
     let b = eval::eval(cx, second, env, assigned)?;
     match op {

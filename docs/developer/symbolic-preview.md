@@ -452,8 +452,12 @@ such as `WITH Values <- Int` or `WITH N <- 3`: literals, unsubstituted
 constants, and built-in and standard operators applied to closed operands.
 The checker then reads the instantiated definitions as if the root module
 defined them, with the expression in place of the constant. `x \in Int` and
-`x \in Nat` are decided for integer alternatives; anything that enumerates
-either set is refused by name. A role that reads any other substitution, such
+`x \in Nat` are decided for integer alternatives, and so is membership in a
+function set or filter drawn from either, such as `f \in [S -> [T -> Nat]]` or
+`f \in [S -> {n \in Nat : n > 0}]`: point by point, by the domain and each
+value. Anything that enumerates either set, any other infinite codomain, and a
+value that is not a function where a function set expects one, are refused by
+name. A role that reads any other substitution, such
 as `WITH x <- y`, or two instances that give one declaration different
 values, refuses with `unsupported captured role`.
 

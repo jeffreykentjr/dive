@@ -53,3 +53,8 @@ through = "property"
 [[gate]]
 entries = ["replay-tiny"]
 through = "init"
+
+# Membership in function sets drawn from Nat, read by both engines to the end.
+[[gate]]
+entries = ["nat-function-sets", "nat-function-sets-spill", "nat-function-sets-scalar"]
+through = "end"

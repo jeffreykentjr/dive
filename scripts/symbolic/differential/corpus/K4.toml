@@ -728,3 +728,112 @@ INIT Init
 NEXT Next
 INVARIANT TypeInvariant
 '''
+
+# Membership in function sets drawn from Nat and Int, decided pointwise (APDieHarder, APCRDT).
+[[entry]]
+id = "nat-function-sets"
+kind = "source"
+revisions = [["Jugs.tla", "Jugs.cfg"]]
+[entry.files."Jugs.tla"]
+text = '''
+---- MODULE Jugs ----
+EXTENDS Integers
+VARIABLE contents
+Jug == {"small", "big"}
+Cap == [j \in Jug |-> IF j = "small" THEN 3 ELSE 5]
+ASSUME Cap \in [Jug -> {n \in Nat : n > 0}]
+TypeInvariant == contents \in [Jug -> -1..5]
+Init == contents = [j \in Jug |-> 0]
+Fill == \E j \in Jug : contents[j] < Cap[j] /\ contents' = [contents EXCEPT ![j] = Cap[j]]
+Empty == \E j \in Jug : contents[j] > 0 /\ contents' = [contents EXCEPT ![j] = 0]
+Next == Fill \/ Empty
+Spill == \E j \in Jug : contents[j] = 0 /\ contents' = [contents EXCEPT ![j] = -1]
+SpillNext == Next \/ Spill
+NatOK == contents \in [Jug -> Nat]
+IntOK == contents \in [Jug -> Int]
+Bounded == contents \in [Jug -> {n \in Nat : n <= Cap["big"]}]
+Nested == [j \in Jug |-> contents] \in [Jug -> [Jug -> Nat]]
+Scalar == contents["small"] \in [Jug -> Nat]
+====
+'''
+[entry.files."Jugs.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT NatOK
+INVARIANT IntOK
+INVARIANT Bounded
+INVARIANT Nested
+'''
+
+# A value below zero falsifies the Nat membership.
+[[entry]]
+id = "nat-function-sets-spill"
+kind = "source"
+revisions = [["Jugs.tla", "Jugs.cfg"]]
+[entry.files."Jugs.tla"]
+text = '''
+---- MODULE Jugs ----
+EXTENDS Integers
+VARIABLE contents
+Jug == {"small", "big"}
+Cap == [j \in Jug |-> IF j = "small" THEN 3 ELSE 5]
+ASSUME Cap \in [Jug -> {n \in Nat : n > 0}]
+TypeInvariant == contents \in [Jug -> -1..5]
+Init == contents = [j \in Jug |-> 0]
+Fill == \E j \in Jug : contents[j] < Cap[j] /\ contents' = [contents EXCEPT ![j] = Cap[j]]
+Empty == \E j \in Jug : contents[j] > 0 /\ contents' = [contents EXCEPT ![j] = 0]
+Next == Fill \/ Empty
+Spill == \E j \in Jug : contents[j] = 0 /\ contents' = [contents EXCEPT ![j] = -1]
+SpillNext == Next \/ Spill
+NatOK == contents \in [Jug -> Nat]
+IntOK == contents \in [Jug -> Int]
+Bounded == contents \in [Jug -> {n \in Nat : n <= Cap["big"]}]
+Nested == [j \in Jug |-> contents] \in [Jug -> [Jug -> Nat]]
+Scalar == contents["small"] \in [Jug -> Nat]
+====
+'''
+[entry.files."Jugs.cfg"]
+text = '''
+INIT Init
+NEXT SpillNext
+INVARIANT TypeInvariant
+INVARIANT IntOK
+INVARIANT NatOK
+'''
+
+# A value that is not a function where a function set expects one is refused by name.
+[[entry]]
+id = "nat-function-sets-scalar"
+kind = "source"
+revisions = [["Jugs.tla", "Jugs.cfg"]]
+[entry.files."Jugs.tla"]
+text = '''
+---- MODULE Jugs ----
+EXTENDS Integers
+VARIABLE contents
+Jug == {"small", "big"}
+Cap == [j \in Jug |-> IF j = "small" THEN 3 ELSE 5]
+ASSUME Cap \in [Jug -> {n \in Nat : n > 0}]
+TypeInvariant == contents \in [Jug -> -1..5]
+Init == contents = [j \in Jug |-> 0]
+Fill == \E j \in Jug : contents[j] < Cap[j] /\ contents' = [contents EXCEPT ![j] = Cap[j]]
+Empty == \E j \in Jug : contents[j] > 0 /\ contents' = [contents EXCEPT ![j] = 0]
+Next == Fill \/ Empty
+Spill == \E j \in Jug : contents[j] = 0 /\ contents' = [contents EXCEPT ![j] = -1]
+SpillNext == Next \/ Spill
+NatOK == contents \in [Jug -> Nat]
+IntOK == contents \in [Jug -> Int]
+Bounded == contents \in [Jug -> {n \in Nat : n <= Cap["big"]}]
+Nested == [j \in Jug |-> contents] \in [Jug -> [Jug -> Nat]]
+Scalar == contents["small"] \in [Jug -> Nat]
+====
+'''
+[entry.files."Jugs.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Scalar
+'''
