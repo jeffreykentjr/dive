@@ -6,6 +6,7 @@ use dive_sim::{Options, Report};
 
 mod bounds;
 mod cdot;
+mod exit;
 mod ownership;
 mod print;
 mod random_init;

@@ -91,6 +91,13 @@ pub struct Machine {
     output_used: (usize, usize),
     output_failure: Option<&'static str>,
     pub(crate) checker_access: CheckerAccess,
+    /// `TLCSet("exit", TRUE)` was evaluated in simulation
+    /// ([`Machine::allow_simulation_registers`]). The driver reads and
+    /// clears it.
+    pub exit_requested: bool,
+    /// `TLCGet("duration")` was read in simulation. The driver reads and
+    /// clears it.
+    pub clock_read: bool,
     /// The random stream draws come from: the startup stream or the
     /// expanded state's (`random.rs`); `None` outside a search.
     pub draw: Option<Box<dyn crate::random::DrawStream>>,
@@ -163,6 +170,10 @@ pub(crate) enum CheckerAccess {
     Full,
     /// `TLCGet("level")` only, set by a finite mode's driver.
     Level,
+    /// Simulation: `TLCGet("level")`, `TLCGet("config")`,
+    /// `TLCGet("duration")` and `TLCSet("exit", _)`, which the driver acts
+    /// on ([`Machine::exit_requested`]). Every other register refuses.
+    Simulation,
     /// Nothing: a finite mode without a checker context.
     Denied,
 }
@@ -282,6 +293,8 @@ impl Machine {
             output_used: (0, 0),
             output_failure: None,
             checker_access: CheckerAccess::Full,
+            exit_requested: false,
+            clock_read: false,
             draw: None,
             draws: 0,
             random_log: None,
@@ -486,10 +499,22 @@ impl Machine {
         }
     }
 
+    /// Admits, in a simulation whose driver sets [`Machine::level`] as TLC
+    /// does and acts on [`Machine::exit_requested`], `TLCGet("config")`,
+    /// `TLCGet("duration")` (whole seconds since the run's registers
+    /// started) and `TLCSet("exit", _)` besides `TLCGet("level")`. Every
+    /// other register read or write still refuses.
+    pub fn allow_simulation_registers(&mut self) {
+        self.checker_access = CheckerAccess::Simulation;
+    }
+
     fn check_finite_access(&self, op: dive_ir::StdOp) -> Result<(), Error> {
         let allowed = match self.checker_access {
             CheckerAccess::Full => true,
             CheckerAccess::Level => op == dive_ir::StdOp::TlcTLCGet,
+            CheckerAccess::Simulation => {
+                matches!(op, dive_ir::StdOp::TlcTLCGet | dive_ir::StdOp::TlcTLCSet)
+            }
             CheckerAccess::Denied => false,
         };
         // A finite mode that installed a draw stream (simulation) draws.

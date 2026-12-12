@@ -45,6 +45,8 @@ fn backend_report() -> Report {
         sampled_sets: Vec::new(),
         traces_stalled: 0,
         temporal: None,
+        exit: None,
+        clock_read: false,
     }
 }
 

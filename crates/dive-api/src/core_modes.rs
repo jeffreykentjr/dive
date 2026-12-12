@@ -48,6 +48,9 @@ pub(crate) struct Native {
     machine: Machine,
     plan: Plan,
     budget: dive_runtime::budget::Budget,
+    /// When simulation's `TLCGet("duration")` counts from: the start of
+    /// sampling unless a test fixes it.
+    clock_origin: Option<std::time::Instant>,
 }
 
 impl Native {
@@ -141,6 +144,7 @@ impl Native {
             machine,
             plan,
             budget: budget.clone(),
+            clock_origin: None,
         })
     }
 }
@@ -380,6 +384,8 @@ pub(crate) fn preflight_report(outcome: Outcome) -> Report {
         sampled_sets: Vec::new(),
         traces_stalled: 0,
         temporal: None,
+        exit: None,
+        clock_read: false,
     }
 }
 

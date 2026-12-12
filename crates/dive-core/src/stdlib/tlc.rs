@@ -89,7 +89,7 @@ fn register(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
     use crate::eval::CheckerAccess;
     let finite_refusal = || Error::unsupported("native finite mode TLCGet/TLCSet host access");
     match m.checker_access {
-        CheckerAccess::Full => {}
+        CheckerAccess::Full | CheckerAccess::Simulation => {}
         CheckerAccess::Level if op == StdOp::TlcTLCGet => {}
         CheckerAccess::Level | CheckerAccess::Denied => return Err(finite_refusal()),
     }
@@ -116,6 +116,9 @@ fn register(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
         return Handle::int(m.level)
             .ok_or_else(|| Error::unsupported("a level beyond the core's integers (M1 core)"));
     }
+    if m.checker_access == CheckerAccess::Simulation {
+        return simulation_register(m, op, &vals, p.ctx).ok_or_else(finite_refusal)?;
+    }
     if m.checker_access != CheckerAccess::Full {
         return Err(finite_refusal());
     }
@@ -130,6 +133,50 @@ fn register(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
     }
     let out = registers.call(op, &vals)?;
     crate::convert::from_value(&mut m.heap, &out, p.ctx)
+}
+
+/// The registers simulation serves (`CheckerAccess::Simulation`), on
+/// converted arguments: `TLCGet("config")` from the run's registers,
+/// `TLCGet("duration")` from their clock, and `TLCSet("exit", v)`, which
+/// is `TRUE` and, for `v = TRUE`, asks the driver to stop
+/// ([`Machine::exit_requested`]), as `TLCGetSet` does. `None` for any
+/// other register, which refuses.
+fn simulation_register(
+    m: &mut Machine,
+    op: StdOp,
+    vals: &[dive_value::Value],
+    ctx: dive_value::Ctx,
+) -> Option<Result<Handle, Error>> {
+    use dive_value::Value;
+    let key = match vals.first() {
+        Some(Value::Str(k)) => k.as_str(),
+        _ => return None,
+    };
+    let registers = m.heap.store().registers().cloned();
+    match (op, key, vals) {
+        (StdOp::TlcTLCGet, "config", [_]) => {
+            let registers = registers?;
+            Some(
+                registers
+                    .call(op, vals)
+                    .and_then(|out| crate::convert::from_value(&mut m.heap, &out, ctx)),
+            )
+        }
+        (StdOp::TlcTLCGet, "duration", [_]) => {
+            let seconds = registers?.duration()?;
+            m.clock_read = true;
+            // `TLCGetSet` narrows the seconds to an int.
+            let seconds = seconds.clamp(0, i64::from(i32::MAX));
+            Some(Handle::int(seconds).ok_or_else(|| Error::internal("duration")))
+        }
+        (StdOp::TlcTLCSet, "exit", [_, value]) => {
+            if matches!(value, Value::Bool(true)) {
+                m.exit_requested = true;
+            }
+            Some(Ok(Handle::TRUE))
+        }
+        _ => None,
+    }
 }
 
 /// `RandomElement(S)`, drawn by `dive-stdlib`'s operator from the
