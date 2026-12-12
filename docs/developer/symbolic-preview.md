@@ -467,7 +467,8 @@ Init, all with the same value. The checker refuses overlapping guards in
 contexts where it cannot establish the count, including a disjunction reached
 through a lazy Boolean parameter or after the final assignment.
 
-Terminal guards support Boolean literals, negation, equality, inequality,
+Terminal guards support Boolean literals, negation, equivalence (`<=>`),
+implication whose conclusion is one such test, equality, inequality,
 membership, nonmembership and subset tests. Conditionals in assigned values
 and quantifiers in invariants are supported.
 The checker verifies that assignments fit the proposed layout. A bound never silently removes an

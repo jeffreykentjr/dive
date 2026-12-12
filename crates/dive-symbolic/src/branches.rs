@@ -274,7 +274,15 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         _ => {}
     }
     let admitted = match &node.expr {
-        Expr::Bool(_) | Expr::Not(_) | Expr::Const(_) => true,
+        Expr::Bool(_) | Expr::Not(_) | Expr::Equiv(..) | Expr::Const(_) => true,
+        // TLC walks the conclusion of `A => B` as an action where A holds,
+        // so B may count several witnesses; one that is a single test does
+        // not.
+        Expr::Implies(_, conclusion) => match &eval::node(ir, *conclusion)?.expr {
+            Expr::Bool(_) | Expr::Const(_) | Expr::Var { .. } | Expr::Not(_) | Expr::Equiv(..) => true,
+            Expr::Builtin { op, .. } => guard_builtin(*op),
+            _ => false,
+        },
         Expr::Quant {
             kind: QuantKind::Forall,
             body,

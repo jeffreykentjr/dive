@@ -987,6 +987,9 @@ class SourceModel(FiniteRelation):
             return ~self.boolean(sub(x))
         if tag == "Implies":
             return ~self.boolean(sub(x[0])) | self.boolean(sub(x[1]))
+        if tag == "Equiv":
+            left = self.boolean(sub(x[0]))
+            return left.equiv(self.boolean(sub(x[1])))
         if tag == "If":
             cond = self.boolean(sub(x["cond"]))
             if cond == self.b.true:
@@ -1171,7 +1174,13 @@ class SourceModel(FiniteRelation):
             yield guard, {**assigned, name: self.eval(x["args"][1], env, assigned)}
         else:
             require(
-                tag in ("Bool", "Not", "Const")
+                tag in ("Bool", "Not", "Equiv", "Const")
+                # TLC walks the conclusion of A => B as an action where A
+                # holds; one that is a single test counts one witness.
+                or (tag == "Implies" and (
+                    self.node(x[1])[0] in ("Bool", "Const", "Var", "Not", "Equiv")
+                    or (self.node(x[1])[0] == "Builtin"
+                        and self.node(x[1])[1]["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq"))))
                 or (
                     tag == "Quant" and x["kind"] == "Forall"
                     and self.ir["exprs"][i]["level"] in ("Constant", "State")

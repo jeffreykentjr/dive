@@ -728,3 +728,74 @@ INIT Init
 NEXT Next
 INVARIANT TypeInvariant
 '''
+
+# (x = A => got = {}) /\ x' = B /\ got' = got \cup {x}
+[[entry]]
+id = "action-guard-implies"
+kind = "source"
+revisions = [["Paint.tla", "Paint.cfg"]]
+[entry.files."Paint.tla"]
+text = '''
+---- MODULE Paint ----
+CONSTANTS Colors, A, B
+VARIABLES x, got
+TypeInvariant == x \in Colors /\ got \subseteq Colors
+Init == x = A /\ got = {}
+Next == (x = A => got = {}) /\ x' = B /\ got' = got \cup {x}
+====
+'''
+[entry.files."Paint.cfg"]
+text = '''
+CONSTANTS Colors={red,blue} A=red B=blue
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# (x = A <=> got = {}) /\ x' = B /\ got' = {x}
+[[entry]]
+id = "action-guard-equiv"
+kind = "source"
+revisions = [["Paint.tla", "Paint.cfg"]]
+[entry.files."Paint.tla"]
+text = '''
+---- MODULE Paint ----
+CONSTANTS Colors, A, B
+VARIABLES x, got
+TypeInvariant == x \in Colors /\ got \subseteq Colors
+Init == x = A /\ got = {}
+Next == (x = A <=> got = {}) /\ x' = B /\ got' = {x}
+====
+'''
+[entry.files."Paint.cfg"]
+text = '''
+CONSTANTS Colors={red,blue} A=red B=blue
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# (x = A => (x = A \/ x = B)) /\ UNCHANGED <<x, got>>  (refused: TLC walks a disjunctive conclusion as an action)
+[[entry]]
+id = "action-guard-implies-action"
+kind = "source"
+revisions = [["Paint.tla", "Paint.cfg"]]
+[entry.options]
+order_by_path = true
+[entry.files."Paint.tla"]
+text = '''
+---- MODULE Paint ----
+CONSTANTS Colors, A, B
+VARIABLES x, got
+TypeInvariant == x \in Colors /\ got \subseteq Colors
+Init == x = A /\ got = {}
+Next == (x = A => (x = A \/ x = B)) /\ UNCHANGED <<x, got>>
+====
+'''
+[entry.files."Paint.cfg"]
+text = '''
+CONSTANTS Colors={red,blue} A=red B=blue
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
