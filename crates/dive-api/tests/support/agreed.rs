@@ -88,8 +88,15 @@ fn replace_report_version(text: &str) -> String {
     )
 }
 
+/// The records were agreed before simulation's trace documents recorded
+/// `"search": "simulation"` (#1712), which changes nothing else in them; the
+/// `dive-trace` simulation level tests pin the field itself.
+fn replace_simulation_search(text: &str) -> String {
+    text.replace("\"search\": String(\"simulation\"), ", "")
+}
+
 /// A rendering without machine-specific paths, the machine's default memory
-/// budget or the current report schema version.
+/// budget, the current report schema version or simulation's search record.
 #[must_use]
 pub fn normalize(rendering: &str) -> String {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -114,7 +121,7 @@ pub fn normalize(rendering: &str) -> String {
             text = replace_component(&text, &format!("{temp}/"), "<tmp>");
         }
     }
-    replace_report_version(&replace_default_memory(&text))
+    replace_simulation_search(&replace_report_version(&replace_default_memory(&text)))
 }
 
 /// The recorded form of a rendering: itself when short, else its digest.
