@@ -192,6 +192,7 @@ INIT Init
 NEXT Next
 INVARIANT Inv
 CHECK_DEADLOCK FALSE
+'''
 
 # A counter that leaves every grown layout: the trial loop gives up, and
 # the refusal names the layers of the last trial.
