@@ -2051,8 +2051,8 @@ fn a_check_report_word_cannot_claim_simulation_levels() {
         "--output",
         "json",
     ]);
-    let checked: serde_json::Value = serde_json::from_slice(&sampled.stdout)
-        .unwrap_or_else(|e| panic!("{e}: {sampled:?}"));
+    let checked: serde_json::Value =
+        serde_json::from_slice(&sampled.stdout).unwrap_or_else(|e| panic!("{e}: {sampled:?}"));
     assert_eq!(checked["result"], "valid", "{sampled:?}");
     // From a check report, the claim is refused before validation.
     let report = serde_json::json!({
