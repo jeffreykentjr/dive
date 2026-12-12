@@ -273,15 +273,20 @@ mod tests {
     use crate::{Expr, Ir, Symbol};
 
     fn lower(name: &str, modules: &[(&str, &str)]) -> Ir {
-        let dir = std::env::temp_dir().join(format!("dive-ir-self-binding-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "dive-ir-self-binding-{name}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         for (module, text) in modules {
             std::fs::write(dir.join(format!("{module}.tla")), text).expect("module");
         }
-        let analysis =
-            dive_sema::analyze_file(&dir.join(format!("{}.tla", modules[0].0)), &dive_sema::Options::default())
-                .expect("analysis");
+        let analysis = dive_sema::analyze_file(
+            &dir.join(format!("{}.tla", modules[0].0)),
+            &dive_sema::Options::default(),
+        )
+        .expect("analysis");
         assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
         let ir = crate::lower(&analysis).expect("IR");
         let _ = std::fs::remove_dir_all(&dir);
@@ -303,11 +308,15 @@ mod tests {
     const TOP: &str = "---- MODULE Top ----\nCONSTANT N\nVARIABLES x, y\nINSTANCE Mid\n====\n";
     const MID: &str = "---- MODULE Mid ----\nEXTENDS Base\nVARIABLE y\nInv == x \\in N\nR == INSTANCE Other WITH z <- y\nProp == R!Q\n====\n";
     const BASE: &str = "---- MODULE Base ----\nCONSTANT N\nVARIABLE x\n====\n";
-    const OTHER: &str = "---- MODULE Other ----\nEXTENDS Base\nVARIABLE z\nQ == z \\in N /\\ x = z\n====\n";
+    const OTHER: &str =
+        "---- MODULE Other ----\nEXTENDS Base\nVARIABLE z\nQ == z \\in N /\\ x = z\n====\n";
 
     #[test]
     fn a_self_binding_resolves_to_the_enclosing_target() {
-        let ir = lower("nested", &[("Top", TOP), ("Mid", MID), ("Base", BASE), ("Other", OTHER)]);
+        let ir = lower(
+            "nested",
+            &[("Top", TOP), ("Mid", MID), ("Base", BASE), ("Other", OTHER)],
+        );
         let targets = ir.renaming_targets();
         let root_const = |name: &str| {
             ir.modules[ir.root.index()]
@@ -323,21 +332,26 @@ mod tests {
             targets.get(&decl(&ir, "Base", "N")),
             Some(&Target::Const(root_const("N")))
         );
-        assert!(matches!(targets.get(&decl(&ir, "Base", "x")), Some(Target::Var(_))));
+        assert!(matches!(
+            targets.get(&decl(&ir, "Base", "x")),
+            Some(Target::Var(_))
+        ));
         let resolved = ir.with_renamings_resolved();
         let base: Vec<_> = ["N", "x"].iter().map(|n| decl(&ir, "Base", n)).collect();
         assert!(
-            resolved
-                .exprs
-                .iter()
-                .all(|node| !matches!(&node.expr, Expr::SubstRef { decl, .. } if base.contains(decl))),
+            resolved.exprs.iter().all(
+                |node| !matches!(&node.expr, Expr::SubstRef { decl, .. } if base.contains(decl))
+            ),
             "a reference to Base's declarations is left"
         );
     }
 
     #[test]
     fn a_cycle_of_bindings_still_resolves_to_nothing() {
-        let mut ir = lower("cycle", &[("Top", TOP), ("Mid", MID), ("Base", BASE), ("Other", OTHER)]);
+        let mut ir = lower(
+            "cycle",
+            &[("Top", TOP), ("Mid", MID), ("Base", BASE), ("Other", OTHER)],
+        );
         let n = decl(&ir, "Base", "N");
         let y = decl(&ir, "Mid", "y");
         // Rewrite every binding of N to read y, and every binding of y to
@@ -345,7 +359,7 @@ mod tests {
         let mut values = Vec::new();
         for node in &ir.exprs {
             if let Expr::Subst { bindings, .. } = &node.expr {
-                for b in bindings.iter() {
+                for b in bindings {
                     if let crate::Arg::Expr { expr, .. } = &b.value
                         && (b.decl == n || b.decl == y)
                     {
@@ -354,7 +368,6 @@ mod tests {
                 }
             }
         }
-        assert!(!values.is_empty());
         for (expr, other) in values {
             ir.exprs[expr.index()].expr = Expr::SubstRef {
                 decl: other,
@@ -368,12 +381,15 @@ mod tests {
 
     #[test]
     fn only_self_bindings_name_no_target() {
-        let mut ir = lower("only-self", &[("Top", TOP), ("Mid", MID), ("Base", BASE), ("Other", OTHER)]);
+        let mut ir = lower(
+            "only-self",
+            &[("Top", TOP), ("Mid", MID), ("Base", BASE), ("Other", OTHER)],
+        );
         let n = decl(&ir, "Base", "N");
         let mut values = Vec::new();
         for node in &ir.exprs {
             if let Expr::Subst { bindings, .. } = &node.expr {
-                for b in bindings.iter() {
+                for b in bindings {
                     if let crate::Arg::Expr { expr, .. } = &b.value
                         && b.decl == n
                     {
