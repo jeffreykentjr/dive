@@ -62,6 +62,8 @@ states, fails, or cannot be repeated from the states alone: under `VIEW` or
 `SYMMETRY`, with a `<-` substitution, or when `Init`, `Next` or a constraint
 prints, draws or uses registers. `Init` may read registers that `ASSUME`s set
 at start-up.
+A violation found by simulation needs no search: in TLC's simulator,
+`TLCGet("level")` is the state's position in the behavior.
 
 When Next draws (`RandomElement`, `RandomSubset`), a `dive check` deadlock
 lists what Next drew on the last state under `ending_draws`: one list per

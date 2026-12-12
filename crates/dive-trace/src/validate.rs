@@ -317,6 +317,11 @@ pub(crate) enum FiniteScope {
     /// A simulation deadlock, or a terminal sample: no successor satisfies
     /// the model's constraints, and every row passed the safety checks.
     SampledDeadlock,
+    /// A violation found by simulation, checked as a [`Self::Behavior`]
+    /// word except that `TLCGet("level")` at state `k` (numbered from 0) is
+    /// `k + 1`, as in TLC's simulator, whose level is the position in the
+    /// behavior. No breadth-first discovery level is claimed or proved.
+    SampledViolation,
 }
 
 pub(crate) struct Run<'a> {
@@ -588,7 +593,8 @@ impl<'a> Run<'a> {
             matches!(goal, Goal::Behavior) && matches!(self.finite_scope, FiniteScope::Behavior);
         // A BFS counterexample's state k is at level k + 1 only if the path
         // is as short as the search's. A check that reads the level past
-        // the first state needs that proved (`bfs_levels`).
+        // the first state needs that proved (`bfs_levels`). A simulation
+        // violation's level is its position by definition.
         let path_level = (self.finite_scope == FiniteScope::Behavior
             && matches!(
                 goal,

@@ -232,7 +232,8 @@ impl Session {
     /// for a whole document: a behavior is checked by [`Self::read_sampled`],
     /// a deadlock or terminal word by [`Self::read_sampled_deadlock`], and an invariant or
     /// property violation or a bad prefix by [`Self::read_controlled`]'s
-    /// finite check. Any other ending, a lasso or stuttering word included,
+    /// finite check, where `TLCGet("level")` at each state is its position in
+    /// the word, as in TLC's simulator. Any other ending, a lasso or stuttering word included,
     /// is refused by name: those are validated as whole documents. The word is not returned: its
     /// producer holds it.
     ///
@@ -269,8 +270,11 @@ impl Session {
                             },
                         })?;
                 }
-                let read =
-                    self.read_finite_controlled(words, control.as_ref(), FiniteScope::Behavior);
+                let read = self.read_finite_controlled(
+                    words,
+                    control.as_ref(),
+                    FiniteScope::SampledViolation,
+                );
                 drop(control);
                 read
             }
