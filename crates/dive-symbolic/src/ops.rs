@@ -26,8 +26,8 @@ use num_traits::ToPrimitive;
 
 use crate::bdd::Bdd;
 use crate::dialect;
-use crate::eval::structural;
 use crate::error::{Error, require};
+use crate::eval::structural;
 use crate::model::Cx;
 use crate::ordered::OrderedMap;
 use crate::pyjson;

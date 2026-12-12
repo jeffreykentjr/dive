@@ -257,7 +257,10 @@ fn a_sequence_reached_two_ways_is_one_state() -> Checked {
     request.trace = Some(folder.file("word.json"));
     let mut rows = Vec::new();
     let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
-    assert!(matches!(outcome, Outcome::Done(Status::Success)), "{outcome:?}");
+    assert!(
+        matches!(outcome, Outcome::Done(Status::Success)),
+        "{outcome:?}"
+    );
     let row = rows.pop().ok_or("no row")?;
     assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
     assert_eq!(admitted(&row), vec![2, 1, 1], "{row:?}");

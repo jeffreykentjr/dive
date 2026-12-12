@@ -42,12 +42,19 @@ fn length_of(key: &Key) -> Result<usize, Error> {
     match key {
         Key::Int(length) => usize::try_from(*length)
             .map_err(|_| Error::Bug("a negative sequence length".to_owned())),
-        _ => Err(Error::Bug("a sequence length that is not an integer".to_owned())),
+        _ => Err(Error::Bug(
+            "a sequence length that is not an integer".to_owned(),
+        )),
     }
 }
 
 /// Adds `guard` to the condition of `key` in `out`.
-fn add(cx: &mut Cx<'_>, out: &mut OrderedMap<Key, Bdd>, key: Key, guard: &Bdd) -> Result<(), Error> {
+fn add(
+    cx: &mut Cx<'_>,
+    out: &mut OrderedMap<Key, Bdd>,
+    key: Key,
+    guard: &Bdd,
+) -> Result<(), Error> {
     let joined = match out.get(&key) {
         Some(before) => cx.manager.or(before, guard)?,
         None => guard.clone(),
@@ -210,10 +217,22 @@ pub fn same(cx: &mut Cx<'_>, left: &Sequence, right: &Sequence) -> Result<Bdd, E
 /// # Errors
 ///
 /// The refusals of choosing positions, or a stop.
-pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Sequence, other: &Sequence) -> Result<Sequence, Error> {
-    let len = ops::select(cx, cond, &then.len.clone().into(), &other.len.clone().into())?;
+pub fn select(
+    cx: &mut Cx<'_>,
+    cond: &Bdd,
+    then: &Sequence,
+    other: &Sequence,
+) -> Result<Sequence, Error> {
+    let len = ops::select(
+        cx,
+        cond,
+        &then.len.clone().into(),
+        &other.len.clone().into(),
+    )?;
     let Value::Atom(len) = len else {
-        return Err(Error::Bug("a chosen length that is not a scalar".to_owned()));
+        return Err(Error::Bug(
+            "a chosen length that is not a scalar".to_owned(),
+        ));
     };
     let mut slots = Vec::new();
     for index in 0..then.slots.len().max(other.slots.len()) {
@@ -372,7 +391,9 @@ fn pinned(cx: &mut Cx<'_>, value: &Value, mut domain: Bdd) -> Result<Bdd, Error>
         Value::Sequence(sequence) => {
             for (index, slot) in sequence.slots.iter().enumerate() {
                 let Value::Atom(slot) = slot else {
-                    return Err(Error::Bug("a sequence position that is not a scalar".to_owned()));
+                    return Err(Error::Bug(
+                        "a sequence position that is not a scalar".to_owned(),
+                    ));
                 };
                 let Some((_, first)) = slot.0.iter().next() else {
                     return Err(Error::Bug("a sequence position without choices".to_owned()));

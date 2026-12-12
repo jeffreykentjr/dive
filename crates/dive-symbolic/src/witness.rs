@@ -180,7 +180,11 @@ fn read(
                 .ok_or_else(|| Error::refusal(INVALID_SCALAR))?;
             let mut items = Vec::with_capacity(length);
             for position in 1..=length {
-                items.push(scalar(code_key(model, point, &sequence_path(path, position)?)?)?);
+                items.push(scalar(code_key(
+                    model,
+                    point,
+                    &sequence_path(path, position)?,
+                )?)?);
             }
             Ok(Json::object([("seq", Json::Array(items))]))
         }

@@ -17,15 +17,15 @@
 
 use dive_ir::ExprId;
 
+use crate::allocate::sequence_path;
 use crate::bdd::{Bdd, Bit};
 use crate::branches::Call;
 use crate::dialect;
 use crate::error::{Coord, Error, require};
+use crate::eval::structural;
 use crate::model::{Assigned, Bits, Cx, Env, Path};
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::allocate::sequence_path;
-use crate::eval::structural;
 use crate::value::{Atom, Members, Sequence, Value};
 
 /// The most `Init` witnesses [`build_initial`] expands.
@@ -138,7 +138,11 @@ fn sequence_field(
             Key::Int(length) => usize::try_from(*length).is_ok_and(|length| length <= capacity),
             // A spare length code of the layout, copied from a state.
             Key::Padding(_) => true,
-            _ => return Err(Error::Bug("a sequence length that is not an integer".to_owned())),
+            _ => {
+                return Err(Error::Bug(
+                    "a sequence length that is not an integer".to_owned(),
+                ));
+            }
         };
         if fits {
             within.insert(key.clone(), condition.clone());
@@ -292,7 +296,9 @@ fn longer_escapes(
     let mut outside: OrderedMap<Key, Bdd> = OrderedMap::new();
     for (key, condition) in beyond.iter() {
         let Key::Int(length) = key else {
-            return Err(Error::Bug("a sequence length that is not an integer".to_owned()));
+            return Err(Error::Bug(
+                "a sequence length that is not an integer".to_owned(),
+            ));
         };
         if cx.manager.is_false(condition) {
             continue;

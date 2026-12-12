@@ -273,13 +273,17 @@ fn as_space(value: &Value) -> Result<Option<(usize, Members)>, Error> {
     match value {
         Value::SeqSpace(space) => match &space.element {
             Value::Members(element) => Ok(Some((space.capacity, (**element).clone()))),
-            _ => Err(Error::Bug("a sequence layout without element set".to_owned())),
+            _ => Err(Error::Bug(
+                "a sequence layout without element set".to_owned(),
+            )),
         },
         Value::Members(members) if members.items.is_empty() => Ok(Some((0, Members::default()))),
         Value::Members(members) => match sequence_space(members)? {
             Some(Value::SeqSpace(space)) => match &space.element {
                 Value::Members(element) => Ok(Some((space.capacity, (**element).clone()))),
-                _ => Err(Error::Bug("a sequence layout without element set".to_owned())),
+                _ => Err(Error::Bug(
+                    "a sequence layout without element set".to_owned(),
+                )),
             },
             _ => Ok(None),
         },
@@ -297,8 +301,7 @@ fn as_space(value: &Value) -> Result<Option<(usize, Members)>, Error> {
 /// function domain in inferred layout`, or a stop.
 pub fn join_layout(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Value, Error> {
     if matches!(left, Value::SeqSpace(_)) || matches!(right, Value::SeqSpace(_)) {
-        let (Some((capacity, known)), Some((longest, more))) =
-            (as_space(left)?, as_space(right)?)
+        let (Some((capacity, known)), Some((longest, more))) = (as_space(left)?, as_space(right)?)
         else {
             return Err(Error::refusal("inconsistent shapes in inferred layout"));
         };
@@ -527,10 +530,14 @@ fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key]) -> Result<Value, Error> {
         if let Value::SeqSpace(_) = bound {
             let learned = join_layout(cx, bound, &domain)?;
             let Value::SeqSpace(space) = &learned else {
-                return Err(Error::Bug("a grown sequence layout changed shape".to_owned()));
+                return Err(Error::Bug(
+                    "a grown sequence layout changed shape".to_owned(),
+                ));
             };
             let Value::Members(element) = &space.element else {
-                return Err(Error::Bug("a sequence layout without element set".to_owned()));
+                return Err(Error::Bug(
+                    "a sequence layout without element set".to_owned(),
+                ));
             };
             require(
                 element.items.len() <= FIELD_LIMIT,
