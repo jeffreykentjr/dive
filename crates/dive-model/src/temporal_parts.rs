@@ -299,6 +299,34 @@ impl Model {
         }
         Ok(InitialTemporalOrder::Clear)
     }
+
+    /// Whether the `S` of a property `<>S` raises an evaluation error on
+    /// `state`: the only error [`Self::first_initial_temporal_error`]
+    /// reports. A check that has already enumerated every initial state tests
+    /// them with this first and walks Init again only when one errs.
+    ///
+    /// # Errors
+    /// As [`Self::temporal_state_parts_total`].
+    pub fn initial_temporal_part_errs(
+        &self,
+        state: &Arc<[Option<Value>]>,
+    ) -> Result<bool, EvalError> {
+        for property in self.temporals.iter().chain(&self.implied_temporals) {
+            let pred = &property.pred;
+            if pred.scope.has_substitutions() || self.evaluator.scope_has_effects(&pred.scope) {
+                continue;
+            }
+            if let Some(body) = eventually_state(self, pred.expr, 64)
+                && matches!(
+                    state_parts(self, &pred.scope, body, state, false, 64)?,
+                    Part::Error(_)
+                )
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 /// What TLC's Init phase leaves: the queued initial states in order, whether

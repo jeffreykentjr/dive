@@ -653,7 +653,12 @@ fn check_configured_inner(
     {
         stopped.phase = Phase::Capture;
     }
-    report_initial_temporal_error(&model, &mut safety, &control);
+    report_initial_temporal_error(
+        &model,
+        &mut safety,
+        &control,
+        all_initial.then_some((&graph, &mut values)),
+    );
     dive_runtime::capture::refuse_unproved_temporal_next_error(&model, &mut safety);
     dive_runtime::capture::refuse_next_error_behind_initial_tableau_error(&model, &mut safety);
     dive_runtime::capture::refuse_later_incomplete_successor_under_temporal(&model, &mut safety);
@@ -773,11 +778,36 @@ pub(crate) const LATER_NEXT_ERROR_REFUSAL: &str = "a later Next error where the 
 /// comes before the check's own ending (#1716). The state is kept as
 /// diagnostic context, never a behavior; the report confirms it on a freshly
 /// bound model before it claims the error.
+///
+/// When the capture holds every initial state and none violates an
+/// invariant, the walk runs only if one of them errs: the capture's roots are
+/// the states TLC queues, and walking Init again costs as much as Core's own
+/// enumeration.
 fn report_initial_temporal_error(
     model: &dive_model::Model,
     result: &mut CheckResult,
     control: &Arc<EvaluationControl>,
+    capture: Option<(&NativeGraph, &mut NativeValues<'_>)>,
 ) {
+    if model.temporals.is_empty() && model.implied_temporals.is_empty() {
+        return;
+    }
+    let initial_violation = matches!(
+        result.verdict,
+        Verdict::InvariantViolated { initial: true, .. }
+            | Verdict::PropertyViolatedInitially { .. }
+    );
+    if !initial_violation && let Some((graph, values)) = capture {
+        match roots_may_err(model, control, graph, values) {
+            Ok(false) => return,
+            Ok(true) => {}
+            Err(verdict) => {
+                result.verdict = verdict;
+                result.counterexample = None;
+                return;
+            }
+        }
+    }
     let found = match control.enter(&model.evaluator) {
         Ok(_scope) => {
             dive_runtime::capture::report_initial_temporal_error(model, result, &mut || {
@@ -820,6 +850,45 @@ fn report_initial_temporal_error(
             result.counterexample = None;
         }
     }
+}
+
+/// Whether a `<>S` part errs on one of the capture's initial states
+/// ([`dive_model::Model::initial_temporal_part_errs`]).
+fn roots_may_err(
+    model: &dive_model::Model,
+    control: &Arc<EvaluationControl>,
+    graph: &NativeGraph,
+    values: &mut NativeValues<'_>,
+) -> Result<bool, Verdict> {
+    let _scope = control
+        .enter(&model.evaluator)
+        .map_err(|error| Verdict::InternalError {
+            message: format!("could not control the initial temporal states: {error}"),
+        })?;
+    let input = graph.input();
+    for &vertex in input.roots {
+        let Some(&row) = input.representatives.get(vertex) else {
+            return Ok(true);
+        };
+        let state = values
+            .read_retained(graph, row as usize, control)
+            .map_err(crate::core_native_graph::source_error)?;
+        let errs = model
+            .evaluator
+            .poll_host_control()
+            .and_then(|()| model.initial_temporal_part_errs(&state))
+            .map_err(|error| {
+                control
+                    .verdict(&error)
+                    .unwrap_or_else(|| Verdict::InternalError {
+                        message: format!("the initial temporal states failed: {error}"),
+                    })
+            })?;
+        if errs {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// A Next error on a later state under temporal properties.
