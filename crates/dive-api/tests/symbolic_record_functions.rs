@@ -199,3 +199,54 @@ fn a_bounded_path_infers_the_record_layout_field_by_field() -> Checked {
     assert!(has_record_with(&word, "readers"), "{word}");
     Ok(())
 }
+
+/// A record whose fields differ in shape, under a function whose index is
+/// also a field name: an escape of field `c` grows `c`, not `b`.
+const UNDER_FUNCTION: &str = "---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = [i \\in {\"b\"} |-> [b |-> {}, c |-> 0]]
+Next == x' = [x EXCEPT ![\"b\"].c = IF @ < 2 THEN @ + 1 ELSE @]
+Safe == x[\"b\"].c <= 2 /\\ x[\"b\"].b = {}
+Low == x[\"b\"].c < 2
+====
+";
+
+#[test]
+fn a_property_proof_grows_a_record_field_under_a_function() -> Checked {
+    for (property, verdict) in [("Safe", "success"), ("Low", "invariant-violation")] {
+        let dir = folder(&format!("under-function-{property}"))?;
+        std::fs::write(dir.0.join("M.tla"), UNDER_FUNCTION)?;
+        std::fs::write(
+            dir.0.join("M.cfg"),
+            format!("INIT Init\nNEXT Next\nINVARIANT {property}\n"),
+        )?;
+        let core = core(&dir.0)?;
+        assert_eq!(core["verdict"], verdict, "{core}");
+        let mut request = CheckRequest::new(
+            dir.0.join("M.tla"),
+            dir.0.join("M.cfg"),
+            Strategy::Symbolic,
+        );
+        request.mode = symbolic::Mode::PropertyProof {
+            property: property.to_owned(),
+        };
+        request.proof_key = ProofKey::None;
+        request.trace = Some(dir.0.join("word.json"));
+        let mut rows = Vec::new();
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        let Outcome::Done(status) = outcome else {
+            return Err(format!("no rows: {outcome:?}").into());
+        };
+        let row = rows.pop().ok_or("no row")?;
+        if verdict == "success" {
+            assert_eq!(status, Status::Success, "{row:?}");
+            assert_eq!(field(&row, "proof")?, &Json::Str("inductive-safety".to_owned()), "{row:?}");
+        } else {
+            assert_eq!(status, Status::Violation, "{row:?}");
+            assert_eq!(field(&row, "trace_validated")?, &Json::from(true), "{row:?}");
+            assert_eq!(field(&row, "depth")?, &number(&core, "depth")?, "{row:?}");
+        }
+    }
+    Ok(())
+}

@@ -458,9 +458,10 @@ fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key]) -> Result<Value, Error> {
     })
 }
 
-/// `key`, tagged with the record fields `path` passes through first: a
+/// `key`, tagged with the record fields `path` passes through: a
 /// record field has its own layout, so its escapes grow only that field.
-/// Under a record the key is the tuple of those fields and the key.
+/// Under a record the key is the tuple of those fields and the key. Function
+/// indices are passed over, since every index shares the codomain's layout.
 fn escape_key(cx: &Cx<'_>, path: &Path, key: &Key) -> Key {
     let mut bound = path.first().and_then(|head| {
         let Key::Model(name) = head else { return None };
@@ -470,16 +471,21 @@ fn escape_key(cx: &Cx<'_>, path: &Path, key: &Key) -> Key {
     });
     let mut prefix = Vec::new();
     for step in path.iter().skip(1) {
-        let Some(Value::RecordSpace(space)) = &bound else {
-            break;
-        };
-        let next = space
-            .0
-            .iter()
-            .find(|(field, _)| field == step)
-            .map(|(_, field)| field.clone());
-        bound = next;
-        prefix.push(step.clone());
+        match &bound {
+            Some(Value::RecordSpace(space)) => {
+                let next = space
+                    .0
+                    .iter()
+                    .find(|(field, _)| field == step)
+                    .map(|(_, field)| field.clone());
+                bound = next;
+                prefix.push(step.clone());
+            }
+            // Every index of a function shares its codomain's layout, so
+            // the index is no tag; the walk goes on to record fields below.
+            Some(Value::FunctionSpace(space)) => bound = Some(space.codomain.clone()),
+            _ => break,
+        }
     }
     if prefix.is_empty() {
         return key.clone();

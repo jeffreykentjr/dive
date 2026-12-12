@@ -144,17 +144,24 @@ class PropertyModel(SourceModel):
                 self.invalid_sources |= bad
 
     def escape_key(self, path, key):
-        """`key`, tagged with the record fields `path` passes through first.
+        """`key`, tagged with the record fields `path` passes through.
 
         A record field has its own layout, so its escapes grow only that
         field: under a record the key is the tuple of those fields and the key.
+        Function indices are passed over, since every index shares the
+        codomain's layout.
         """
         bound, prefix = self.types.get(path[0]), []
         for step in path[1:]:
-            if not isinstance(bound, RecordSpace):
+            if isinstance(bound, RecordSpace):
+                bound = dict(bound.fields).get(step)
+                prefix.append(step)
+            elif isinstance(bound, FunctionSpace):
+                # Every index of a function shares its codomain's layout, so
+                # the index is no tag; the walk goes on to record fields below.
+                bound = bound.codomain
+            else:
                 break
-            bound = dict(bound.fields).get(step)
-            prefix.append(step)
         return ("tuple", (*prefix, key)) if prefix else key
 
     def grow_layout(self):
