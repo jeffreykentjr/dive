@@ -53,6 +53,18 @@ fn request(dir: &Path, compat_tlc: bool, workers: usize, traces: u64) -> Simulat
     built
 }
 
+/// The traces' states and validations, without the run's trace count that
+/// each document records.
+fn sampled(document: &Value) -> Value {
+    let mut traces = document["traces"].clone();
+    for trace in traces.as_array_mut().into_iter().flatten() {
+        if let Some(run) = trace["document"]["run"].as_object_mut() {
+            run.remove("traces");
+        }
+    }
+    traces
+}
+
 fn validated(document: &Value) {
     assert_eq!(document["engine"], "core", "{document}");
     assert_eq!(document["result"], "sampled", "{document}");
@@ -115,12 +127,12 @@ fn a_reported_stop_replays_with_its_seed_and_trace_count() -> Result {
             let replay = simulate_file(&request(&dir.0, compat, workers, at))?.to_json();
             validated(&replay);
             assert_eq!(replay["exit"], Value::Null);
-            assert_eq!(replay["traces"], stopped["traces"]);
+            assert_eq!(sampled(&replay), sampled(&stopped));
             assert_eq!(
                 replay["statistics"]["generated"],
                 stopped["statistics"]["generated"]
             );
-            stops.push((at, stopped["traces"].clone()));
+            stops.push((at, sampled(&stopped)));
         }
         assert_eq!(stops[0], stops[1], "compat {compat}");
     }

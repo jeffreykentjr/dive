@@ -53,7 +53,7 @@ pub fn clock_decides_only_exit(ir: &Ir) -> Result<(), String> {
         let Expr::Apply { callee, args } = ir.expr(id) else {
             continue;
         };
-        for arg in args.iter() {
+        for arg in args {
             if let Arg::Op { op, .. } = arg
                 && std(op) == Some(StdOp::TlcTLCGet)
             {

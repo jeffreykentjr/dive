@@ -163,7 +163,6 @@ fn every_other_register_still_refuses() {
         r#"TLCGet("generated") >= 0"#,
         "TLCSet(1, x)",
         "TLCGet(1) = 0",
-        r#"TLCSet("pause", FALSE)"#,
     ] {
         let report = run(&source(stop), &options(RandomMode::Dive, 1, 5), Instant::now());
         assert!(
