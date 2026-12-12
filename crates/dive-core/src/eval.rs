@@ -91,6 +91,9 @@ pub struct Machine {
     output_used: (usize, usize),
     output_failure: Option<&'static str>,
     pub(crate) checker_access: CheckerAccess,
+    /// What simulation's register reads and writes asked of the driver
+    /// ([`Machine::allow_simulation_registers`]), which reads and clears it.
+    pub simulation: SimulationRequests,
     /// The random stream draws come from: the startup stream or the
     /// expanded state's (`random.rs`); `None` outside a search.
     pub draw: Option<Box<dyn crate::random::DrawStream>>,
@@ -156,6 +159,20 @@ pub struct Machine {
     pub(crate) transient_bound: usize,
 }
 
+/// What a simulation's `TLCGet`/`TLCSet` asked of its driver.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SimulationRequests {
+    /// `TLCSet("exit", TRUE)` was evaluated.
+    pub exit_requested: bool,
+    /// `TLCGet("duration")` was read.
+    pub clock_read: bool,
+    /// Set by a read of `TLCGet("duration")` and taken when the
+    /// `TLCSet("exit", _)` around it is served: the draws, the printed lines
+    /// and the warnings counted at that first read. While it is set, an
+    /// error may depend on the clock.
+    pub clock_pending: Option<(u64, usize, usize)>,
+}
+
 /// What of a live checker `TLCGet`/`TLCSet` may read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CheckerAccess {
@@ -163,6 +180,10 @@ pub(crate) enum CheckerAccess {
     Full,
     /// `TLCGet("level")` only, set by a finite mode's driver.
     Level,
+    /// Simulation: `TLCGet("level")`, `TLCGet("config")`,
+    /// `TLCGet("duration")` and `TLCSet("exit", _)`, which the driver acts
+    /// on ([`Machine::simulation`]). Every other register refuses.
+    Simulation,
     /// Nothing: a finite mode without a checker context.
     Denied,
 }
@@ -282,6 +303,7 @@ impl Machine {
             output_used: (0, 0),
             output_failure: None,
             checker_access: CheckerAccess::Full,
+            simulation: SimulationRequests::default(),
             draw: None,
             draws: 0,
             random_log: None,
@@ -486,10 +508,22 @@ impl Machine {
         }
     }
 
+    /// Admits, in a simulation whose driver sets [`Machine::level`] as TLC
+    /// does and acts on [`Machine::simulation`], `TLCGet("config")`,
+    /// `TLCGet("duration")` (whole seconds since the run's registers
+    /// started) and `TLCSet("exit", _)` besides `TLCGet("level")`. Every
+    /// other register read or write still refuses.
+    pub fn allow_simulation_registers(&mut self) {
+        self.checker_access = CheckerAccess::Simulation;
+    }
+
     fn check_finite_access(&self, op: dive_ir::StdOp) -> Result<(), Error> {
         let allowed = match self.checker_access {
             CheckerAccess::Full => true,
             CheckerAccess::Level => op == dive_ir::StdOp::TlcTLCGet,
+            CheckerAccess::Simulation => {
+                matches!(op, dive_ir::StdOp::TlcTLCGet | dive_ir::StdOp::TlcTLCSet)
+            }
             CheckerAccess::Denied => false,
         };
         // A finite mode that installed a draw stream (simulation) draws.
@@ -1240,6 +1274,11 @@ impl Machine {
                         let value = self.eval_component(code, x)?;
                         self.work_norm(value)?
                     });
+                    // A register simulation does not serve refuses on its
+                    // key, before the value argument runs.
+                    if a.len() == 1 && self.checker_access == CheckerAccess::Simulation {
+                        crate::stdlib::tlc::simulation_key(self, *op, a[0])?;
+                    }
                 }
                 // The evaluating override returns null for nonstrings and
                 // TLC then evaluates the TLA+ definition. Its argument

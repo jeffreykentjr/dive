@@ -65,12 +65,17 @@ fn native_random_steps_and_startup_have_reproducible_validated_samples() {
             built
         })
         .expect("actual runtime config");
-        // Only the retired reference engine read TLCGet here (#791, #910).
-        refused::assert_refused(
-            &report.to_json(),
-            report.exit_code(),
-            refused::FINITE_HOST_ACCESS,
-        );
+        // Simulation serves `TLCGet("config")` (D-055); the validator reads
+        // the same record.
+        let report = report.to_json();
+        assert_eq!(report["result"], "sampled", "{report}");
+        for trace in report["traces"].as_array().expect("traces") {
+            assert_eq!(trace["validation"]["result"], "valid", "{trace}");
+            assert_eq!(
+                trace["document"]["states"][0]["values"]["x"], "7",
+                "{trace}"
+            );
+        }
     }
     std::fs::remove_dir_all(root).expect("fixture cleanup");
 }

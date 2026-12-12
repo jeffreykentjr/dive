@@ -393,6 +393,16 @@ pub struct Report {
     pub traces_stalled: u64,
     /// Temporal-property coverage; `None` without temporal properties.
     pub temporal: Option<TemporalCoverage>,
+    /// The trace id at which `TLCSet("exit", TRUE)` stopped the run, if it
+    /// did. The run is then the traces before it: the trace that asked to
+    /// exit is discarded, so the run is exactly the one that samples only
+    /// those traces ([`Options::traces`], D-055). The outcome stays
+    /// [`Outcome::Sampled`].
+    pub exit: Option<u64>,
+    /// Whether a check read `TLCGet("duration")`, the wall clock. A run that
+    /// did and stopped on `TLCSet("exit", TRUE)` stopped where the clock
+    /// decided; the traces before the stop replay from the seed.
+    pub clock_read: bool,
 }
 
 /// Owns one simulation's host from source binding through execution.
@@ -493,6 +503,8 @@ fn refused_runtime(reason: &str) -> Report {
         sampled_sets: Vec::new(),
         traces_stalled: 0,
         temporal: None,
+        exit: None,
+        clock_read: false,
     }
 }
 
@@ -516,6 +528,8 @@ fn with_host(
             sampled_sets: Vec::new(),
             traces_stalled: 0,
             temporal: None,
+            exit: None,
+            clock_read: false,
         };
     }
     // Declared before HostRestore so reverse drop order restores the original
@@ -536,6 +550,8 @@ fn with_host(
             sampled_sets: Vec::new(),
             traces_stalled: 0,
             temporal: None,
+            exit: None,
+            clock_read: false,
         };
     };
     let _restore = host::HostRestore::install(&model.evaluator, host);

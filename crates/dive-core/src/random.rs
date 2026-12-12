@@ -55,4 +55,15 @@ pub trait Registers: Send + Sync {
     /// # Errors
     /// TLC's evaluation error, or a refusal.
     fn call(&self, op: StdOp, args: &[Value]) -> Result<Value, Error>;
+
+    /// `TLCGet("duration")`: whole seconds since the run started, which
+    /// simulation reads ([`crate::Machine::allow_simulation_registers`]).
+    ///
+    /// # Errors
+    /// A refusal naming why the run does not provide it.
+    fn duration(&self) -> Result<i64, Error> {
+        Err(Error::unsupported(
+            "TLCGet(\"duration\") outside a simulation's clock",
+        ))
+    }
 }

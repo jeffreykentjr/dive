@@ -23,6 +23,7 @@ use dive_model::Model;
 use dive_sim::{Outcome, Report, TemporalEnding, Trace, Unchecked};
 use dive_stdlib::random::{RandomSource, Stream, Streams};
 
+use crate::core_random::{CoreRegisters, SimulationRegisters};
 use crate::simulate_temporal::{Checker, NativeTemporal, TraceGraph, Verdict, Word};
 
 use super::{
@@ -137,6 +138,9 @@ enum End {
     Completed,
     /// A violation, error, refusal or limit that decides the run.
     Deciding(Outcome),
+    /// A check evaluated `TLCSet("exit", TRUE)`: the run is the traces
+    /// before this one, which is discarded (D-055).
+    Exit,
     /// A lower trace decided the run first; this one was abandoned.
     Superseded,
     /// The run's budget stopped it.
@@ -180,6 +184,8 @@ struct Run {
     sampled: Vec<String>,
     /// Ended early: no drawn member led to an admitted state.
     stalled: bool,
+    /// A check read `TLCGet("duration")`.
+    clock_read: bool,
     /// Written by the run's [`TraceExport`], to be committed with it.
     exported: bool,
     end: End,
@@ -357,7 +363,11 @@ impl Native {
         started();
         let workers = options.workers.max(1);
         match Self::prepare_with_options(model, &self.budget.clone(), self.machine.opts, workers) {
-            Ok(actual) => *self = actual,
+            Ok(actual) => {
+                let origin = self.clock_origin;
+                *self = actual;
+                self.clock_origin = origin;
+            }
             Err(error) => {
                 report.outcome = error.simulation();
                 return report;
@@ -383,21 +393,37 @@ impl Native {
         self.machine.set_output_limits(events, bytes);
         // TLC's simulator: `TLCGet("level")` is 0 in Init, a state's 1-based
         // trace position in its state checks and in the next-state relation
-        // and action checks of the step it starts.
-        self.machine.allow_finite_level();
+        // and action checks of the step it starts. `TLCGet("config")`,
+        // `TLCGet("duration")` and `TLCSet("exit", _)` are served too.
+        if self.plan.effects.registers {
+            self.machine
+                .heap
+                .store()
+                .set_registers(std::sync::Arc::new(SimulationRegisters {
+                    registers: CoreRegisters(model.evaluator.clone()),
+                    started: self.clock_origin.unwrap_or_else(std::time::Instant::now),
+                    clock: dive_trace::clock::clock_decides_only_exit(&model.ir),
+                }));
+        }
+        self.machine.allow_simulation_registers();
         self.machine.level = 0;
+        self.machine.simulation = dive_core::SimulationRequests::default();
         report.stage = "initialization";
         let init = if options.constructive_init {
             Init::Constructive
         } else {
-            let Some(init) = enumerate_init(
+            let init = enumerate_init(
                 &mut self.machine,
                 &self.plan,
                 model,
                 options,
                 poll,
                 &mut report,
-            ) else {
+            );
+            report.clock_read = self.machine.simulation.clock_read;
+            let outcome = std::mem::replace(&mut report.outcome, Outcome::Sampled);
+            report.outcome = clock_free(&self.machine, outcome);
+            let Some(init) = init else {
                 self.flush_driver_output(&mut report);
                 return report;
             };
@@ -671,7 +697,7 @@ fn export(machine: &mut Machine, cx: &Context<'_>, run: &mut Run) {
     let deciding = match &run.end {
         End::Completed => None,
         End::Deciding(outcome) => Some(outcome),
-        End::Superseded | End::Stopped => return,
+        End::Superseded | End::Stopped | End::Exit => return,
     };
     let trace = if let Some(word) = &run.word {
         Ok(word_trace(run.id, run.generated, word.clone()))
@@ -721,7 +747,7 @@ fn worker_machine(
     );
     machine.deny_checker_access();
     machine.set_work_control(Some(crate::core_engine::search_work_control(budget)));
-    machine.allow_finite_level();
+    machine.allow_simulation_registers();
     machine
 }
 
@@ -775,6 +801,12 @@ fn enumerate_init(
         }
     }
     report.generated = report.initial_candidates;
+    // `TLCSet("exit", TRUE)` in Init, or below in an initial state's checks,
+    // stops the run before its first trace.
+    if machine.simulation.exit_requested {
+        report.exit = Some(options.first_trace);
+        return None;
+    }
     let mut eligible = Vec::new();
     for (state, action) in initial {
         let mark = machine.heap.mark();
@@ -835,6 +867,11 @@ fn enumerate_init(
             report.outcome = classify(&error, None);
             return None;
         }
+        if machine.simulation.exit_requested {
+            machine.level = 0;
+            report.exit = Some(options.first_trace);
+            return None;
+        }
     }
     machine.level = 0;
     if eligible.is_empty() {
@@ -881,7 +918,7 @@ fn work(machine: &mut Machine, cx: &Context<'_>, shared: &Shared) {
             break;
         }
         let run = trace(machine, &mut native, cx, id);
-        if matches!(run.end, End::Deciding(_)) {
+        if matches!(run.end, End::Deciding(_) | End::Exit) {
             shared.best.fetch_min(id, Ordering::SeqCst);
         }
         let stopped = matches!(run.end, End::Stopped);
@@ -970,6 +1007,7 @@ impl Commit {
             draws,
             sampled,
             stalled,
+            clock_read,
             exported,
             end,
             terminal,
@@ -989,6 +1027,11 @@ impl Commit {
                 return self.end(Outcome::Internal(
                     "a superseded simulation trace reached commit".into(),
                 ));
+            }
+            End::Exit => {
+                self.report.clock_read |= clock_read;
+                self.report.exit = Some(id);
+                return self.end(Outcome::Sampled);
             }
             End::Completed => None,
             End::Deciding(outcome) => Some(outcome),
@@ -1022,6 +1065,7 @@ impl Commit {
         self.report.generated = total;
         self.report.initial_candidates += initial;
         self.report.traces_started += 1;
+        self.report.clock_read |= clock_read;
         self.stalled += u64::from(stalled);
         self.sampled.extend(sampled);
         if let Some(temporal) = &mut self.report.temporal {
@@ -1120,6 +1164,28 @@ fn classify_step(error: &Error, wrapper: Option<u32>) -> Outcome {
     }
 }
 
+/// What an evaluation decided, unless it stopped inside a
+/// `TLCSet("exit", _)` argument after reading `TLCGet("duration")`: that
+/// error may depend on the clock, which a replay and the validator (which
+/// reads 0) do not see the same way.
+fn clock_free(machine: &Machine, outcome: Outcome) -> Outcome {
+    if machine.simulation.clock_pending.is_none() {
+        return outcome;
+    }
+    match outcome {
+        Outcome::Error { .. } | Outcome::Violation { .. } => {
+            Outcome::Unsupported(CLOCK_ERROR.into())
+        }
+        Outcome::Unsupported(reason) if reason.starts_with(super::UNVERIFIED_ERROR) => {
+            Outcome::Unsupported(CLOCK_ERROR.into())
+        }
+        outcome => outcome,
+    }
+}
+
+const CLOCK_ERROR: &str =
+    "an error inside TLCSet(\"exit\", ...) that depends on TLCGet(\"duration\") cannot be replayed";
+
 fn classify_init(error: &Error) -> Outcome {
     classify_step(error, Some(1000))
 }
@@ -1148,6 +1214,7 @@ fn trace(
         draws: Vec::new(),
         sampled: Vec::new(),
         stalled: false,
+        clock_read: false,
         exported: false,
         end: End::Completed,
         terminal: false,
@@ -1159,8 +1226,12 @@ fn trace(
         word: None,
     };
     machine.set_output_limits(cx.output.0, cx.output.1);
+    machine.simulation = dive_core::SimulationRequests::default();
     let rng = RefCell::new(cx.streams.simulation_trace(id));
     let mut end = sample_into(machine, native, cx, id, &rng, &mut run);
+    if matches!(end, End::Completed) && machine.simulation.exit_requested {
+        end = End::Exit;
+    }
     if matches!(end, End::Completed)
         && let Some(checker) = cx.temporal
     {
@@ -1169,10 +1240,20 @@ fn trace(
             Ok(Some(outcome)) | Err(outcome) => end = End::Deciding(outcome),
         }
     }
+    end = match end {
+        End::Deciding(outcome) => End::Deciding(clock_free(machine, outcome)),
+        end => end,
+    };
+    run.clock_read = machine.simulation.clock_read;
     let (printed, failure) = machine.take_output();
     run.printed = printed;
     run.end = match (end, failure) {
         (End::Stopped, _) => End::Stopped,
+        // The trace is discarded, with what it printed and warned.
+        (End::Exit, _) => {
+            machine.warnings.clear();
+            End::Exit
+        }
         (_, Some(reason)) => End::Deciding(Outcome::Limit(reason.into())),
         (end, None) if !machine.warnings.is_empty() => {
             machine.warnings.clear();
@@ -1445,6 +1526,9 @@ fn sample_into(
             }
         }
     };
+    if machine.simulation.exit_requested {
+        return End::Exit;
+    }
     let mut previous = cx.init_ids[action];
     run.rows.push(current.clone());
     let mut limit = options.depth;
@@ -1498,7 +1582,7 @@ fn sample_into(
                 let run_witnesses = &mut run.witnesses;
                 let run_draws = &mut run.draws;
                 let mut emit = |machine: &mut Machine| {
-                    if poll() {
+                    if poll() || machine.simulation.exit_requested {
                         return Err(Error::stop());
                     }
                     if machine.assigned != machine.s1.len() {
@@ -1545,10 +1629,14 @@ fn sample_into(
                         }
                         return Err(Error::stop());
                     }
-                    if at_level(machine, target, |machine| {
+                    let admit = at_level(machine, target, |machine| {
                         allowed(machine, plan, &plan.constraints, false)
-                    })? && allowed(machine, plan, &plan.action_constraints, true)?
-                    {
+                    })? && allowed(machine, plan, &plan.action_constraints, true)?;
+                    // `TLCSet("exit", TRUE)` stops the run at this candidate.
+                    if machine.simulation.exit_requested {
+                        return Err(Error::stop());
+                    }
+                    if admit {
                         admitted += 1;
                         let draws = super::sim_random::drawn(machine).len();
                         if options.generation {
@@ -1592,6 +1680,7 @@ fn sample_into(
                 {
                     failed = Some(match error.kind() {
                         ErrorKind::Stop if poll() => return End::Stopped,
+                        ErrorKind::Stop if machine.simulation.exit_requested => return End::Exit,
                         _ => classify_step(&error, None),
                     });
                 }
@@ -1609,6 +1698,9 @@ fn sample_into(
         }
         if let Some(outcome) = failed {
             return End::Deciding(outcome);
+        }
+        if machine.simulation.exit_requested {
+            return End::Exit;
         }
         if admitted == 0 {
             if drew > 0 {

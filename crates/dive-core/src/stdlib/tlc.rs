@@ -81,15 +81,18 @@ pub(super) fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle
     }
 }
 
+/// How a finite mode refuses a register it does not serve.
+const FINITE_HOST_ACCESS: &str = "native finite mode TLCGet/TLCSet host access";
+
 /// `TLCGet(key)` or `TLCSet(key, value)`: `TLCGet("level")` from the
 /// machine, any other key against the run's registers,
 /// on the arguments converted to reference
 /// values and the result converted back.
 fn register(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error> {
     use crate::eval::CheckerAccess;
-    let finite_refusal = || Error::unsupported("native finite mode TLCGet/TLCSet host access");
+    let finite_refusal = || Error::unsupported(FINITE_HOST_ACCESS);
     match m.checker_access {
-        CheckerAccess::Full => {}
+        CheckerAccess::Full | CheckerAccess::Simulation => {}
         CheckerAccess::Level if op == StdOp::TlcTLCGet => {}
         CheckerAccess::Level | CheckerAccess::Denied => return Err(finite_refusal()),
     }
@@ -116,6 +119,9 @@ fn register(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
         return Handle::int(m.level)
             .ok_or_else(|| Error::unsupported("a level beyond the core's integers (M1 core)"));
     }
+    if m.checker_access == CheckerAccess::Simulation {
+        return simulation_register(m, op, &vals, p.ctx).ok_or_else(finite_refusal)?;
+    }
     if m.checker_access != CheckerAccess::Full {
         return Err(finite_refusal());
     }
@@ -130,6 +136,89 @@ fn register(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
     }
     let out = registers.call(op, &vals)?;
     crate::convert::from_value(&mut m.heap, &out, p.ctx)
+}
+
+/// Refuses a `TLCSet` key that simulation does not serve, given the
+/// evaluated key, so that the value argument never runs; any other operator
+/// and key pass.
+pub(crate) fn simulation_key(m: &mut Machine, op: StdOp, key: Handle) -> Result<(), Error> {
+    if op != StdOp::TlcTLCSet {
+        return Ok(());
+    }
+    let Some(p) = m.heap.store().printer().cloned() else {
+        return Ok(());
+    };
+    let key = crate::print::to_value(
+        &mut m.heap,
+        &p.names,
+        key,
+        p.ctx,
+        crate::print::Conversion::Report,
+    )
+    .map_err(Error::unsupported)?;
+    if matches!(&key, dive_value::Value::Str(k) if k.as_str() == "exit") {
+        Ok(())
+    } else {
+        Err(Error::unsupported(FINITE_HOST_ACCESS))
+    }
+}
+
+/// The registers simulation serves (`CheckerAccess::Simulation`), on
+/// converted arguments: `TLCGet("config")` from the run's registers,
+/// `TLCGet("duration")` from their clock, and `TLCSet("exit", v)`, which
+/// is `TRUE` and, for `v = TRUE`, asks the driver to stop
+/// ([`crate::SimulationRequests`]), as `TLCGetSet` does. `None` for any
+/// other register, which refuses.
+fn simulation_register(
+    m: &mut Machine,
+    op: StdOp,
+    vals: &[dive_value::Value],
+    ctx: dive_value::Ctx,
+) -> Option<Result<Handle, Error>> {
+    use dive_value::Value;
+    let key = match vals.first() {
+        Some(Value::Str(k)) => k.as_str(),
+        _ => return None,
+    };
+    let registers = m.heap.store().registers().cloned();
+    match (op, key, vals) {
+        (StdOp::TlcTLCGet, "config", [_]) => {
+            let registers = registers?;
+            Some(
+                registers
+                    .call(op, vals)
+                    .and_then(|out| crate::convert::from_value(&mut m.heap, &out, ctx)),
+            )
+        }
+        (StdOp::TlcTLCGet, "duration", [_]) => {
+            let seconds = match registers?.duration() {
+                Ok(seconds) => seconds,
+                Err(error) => return Some(Err(error)),
+            };
+            m.simulation.clock_read = true;
+            let mark = (m.draws, m.printed.len(), m.warnings.len());
+            m.simulation.clock_pending.get_or_insert(mark);
+            // `TLCGetSet` narrows the seconds to an int.
+            let seconds = seconds.clamp(0, i64::from(i32::MAX));
+            Some(Handle::int(seconds).ok_or_else(|| Error::internal("duration")))
+        }
+        (StdOp::TlcTLCSet, "exit", [_, value]) => {
+            // The clock decides which branch of the argument ran, so a draw
+            // or an output after it would differ in a replay.
+            if let Some(mark) = m.simulation.clock_pending.take()
+                && mark != (m.draws, m.printed.len(), m.warnings.len())
+            {
+                return Some(Err(Error::unsupported(
+                    "a draw or an output inside TLCSet(\"exit\", ...) after TLCGet(\"duration\") cannot be replayed",
+                )));
+            }
+            if matches!(value, Value::Bool(true)) {
+                m.simulation.exit_requested = true;
+            }
+            Some(Ok(Handle::TRUE))
+        }
+        _ => None,
+    }
 }
 
 /// `RandomElement(S)`, drawn by `dive-stdlib`'s operator from the

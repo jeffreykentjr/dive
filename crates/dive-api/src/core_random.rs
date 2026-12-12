@@ -128,3 +128,26 @@ impl dive_core::random::Registers for CoreRegisters {
         })
     }
 }
+
+/// A simulation's registers (`Machine::allow_simulation_registers`):
+/// `TLCGet("config")` from the evaluator, whose installed simulation host
+/// describes the run, and `TLCGet("duration")` from the time the run
+/// started, which TLC also reads from the wall clock, where the clock
+/// decides only where the run stops (`dive_trace::clock`, D-055).
+pub(crate) struct SimulationRegisters {
+    pub(crate) registers: CoreRegisters,
+    pub(crate) started: std::time::Instant,
+    /// Whether the model reads the clock only in exit arguments, else why not.
+    pub(crate) clock: Result<(), String>,
+}
+
+impl dive_core::random::Registers for SimulationRegisters {
+    fn call(&self, op: StdOp, args: &[Value]) -> Result<Value, Error> {
+        self.registers.call(op, args)
+    }
+
+    fn duration(&self) -> Result<i64, Error> {
+        self.clock.clone().map_err(Error::unsupported)?;
+        Ok(i64::try_from(self.started.elapsed().as_secs()).unwrap_or(i64::MAX))
+    }
+}

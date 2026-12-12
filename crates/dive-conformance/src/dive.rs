@@ -1392,13 +1392,25 @@ impl Implementation for DiveImplementation {
                 return crate::trace_check::TraceCheck::no("unknown requested symmetry policy");
             }
         };
-        let options = dive_api::trace::TraceOptions {
+        let mut options = dive_api::trace::TraceOptions {
             compat_tlc,
             symmetry_liveness,
             run: Some((0, 0)),
             module_paths: paths,
             ..Default::default()
         };
+        // A simulation's word is bound in the run that found it, which is
+        // what its `TLCGet("config")` reads.
+        if let ModelMode::Simulate { traces } = req.model.mode {
+            let constructive = req
+                .model
+                .features
+                .iter()
+                .any(|feature| feature == "constructive generation");
+            let run = simulation::requested_run(self, req, traces, constructive);
+            options.run_mode = dive_api::trace::RunMode::Simulate(run.simulation);
+            options.run_workers = Some(run.workers);
+        }
         match dive_api::trace::SpecModel::load(
             &req.corpus_root.join(&req.model.module),
             &req.corpus_root.join(&req.model.id),

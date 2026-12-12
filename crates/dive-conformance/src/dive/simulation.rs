@@ -263,6 +263,18 @@ fn simulation_result(
         );
     }
     let initial_violation = kind == "violation" && options["execution_stage"] == "initialization";
+    // An Init that draws is enumerated again by each trace from that trace's
+    // own draws, so its initial-state failure is found while sampling. Only a
+    // deciding word whose initial state records draws may claim that.
+    let drawn_initial = kind == "violation"
+        && options["execution_stage"] == "sampling"
+        && matches!(value["tlc_code"].as_i64(), Some(2107 | 2108))
+        && value["observed_violation"]["trace"]
+            .as_u64()
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| value["traces"].get(index))
+            .and_then(|word| word["document"]["states"][0]["draws"].as_array())
+            .is_some_and(|draws| !draws.is_empty());
     if !matches!(kind, "sampled" | "violation")
         || options["workers_used"] != req.workers
         || (!initial_violation && options["execution_stage"] != "sampling")
@@ -352,7 +364,7 @@ fn simulation_result(
             || index.checked_add(1) != Some(words.len())
             || outcome.exit_code != Some(status)
             || value["observed_tlc_code"] != code
-            || (initial_violation != matches!(code, 2107 | 2108))
+            || ((initial_violation || drawn_initial) != matches!(code, 2107 | 2108))
             || (verdict != Verdict::Deadlock && name.as_ref().is_none_or(String::is_empty))
             || !value["pending_violation"].is_null()
             || statistics["scope"] != "completed-prefix"
@@ -366,18 +378,7 @@ fn simulation_result(
         .iter()
         .map(|path| path.path.clone())
         .collect();
-    // The record `TLCGet("config")` reads, from the request alone: the
-    // logical worker count by default, the physical one under TLC's profile.
-    let run = expected_run(
-        constructive,
-        traces,
-        if implementation.profile == Profile::Dive {
-            1
-        } else {
-            usize::try_from(req.workers).unwrap_or(usize::MAX)
-        },
-        implementation.profile != Profile::Dive,
-    );
+    let run = requested_run(implementation, req, traces, constructive);
     let source = match SpecModel::load(
         &req.corpus_root.join(&req.model.module),
         &req.corpus_root.join(&req.model.id),
@@ -435,7 +436,8 @@ fn simulation_result(
             || document.states.is_empty()
             || document.states.len() > 101
             || (expected == Some(Ending::Behavior) && document.states.len() != 101)
-            || (initial_violation && document.states.len() != 1)
+            || ((initial_violation || (drawn_initial && Some(index) == selected))
+                && document.states.len() != 1)
             || (Some(index) == selected && matches!(code, 2110 | 2112) && document.states.len() < 2)
         {
             return malformed("word ending or completed depth disagrees with the report");
@@ -780,6 +782,27 @@ impl DiveImplementation {
 /// run at depth 100 (`--depth 100`, TLC's default), derived from the request
 /// and not from dive's report. Under TLC's profile the total is narrowed to
 /// TLC's 32-bit `IntValue`, as dive's driver narrows it.
+/// The record `TLCGet("config")` reads in the simulation of `req`, from the
+/// request alone: the logical worker count by default, the physical one
+/// under TLC's profile.
+pub(super) fn requested_run(
+    implementation: &DiveImplementation,
+    req: &ModelRequest<'_>,
+    traces: u64,
+    constructive: bool,
+) -> SimulationRun {
+    expected_run(
+        constructive,
+        traces,
+        if implementation.profile == Profile::Dive {
+            1
+        } else {
+            usize::try_from(req.workers).unwrap_or(usize::MAX)
+        },
+        implementation.profile != Profile::Dive,
+    )
+}
+
 fn expected_run(generate: bool, traces: u64, workers: usize, tlc: bool) -> SimulationRun {
     let total = i64::try_from(traces).unwrap_or(i64::MAX);
     SimulationRun {
@@ -1329,6 +1352,97 @@ mod tests {
                 );
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_drawn_initial_failure_is_read_at_the_sampling_stage_only_with_its_draws()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let fixture = crate::util::TempDir::new("simulation-drawn-init")?;
+        let root = fixture.path();
+        std::fs::write(
+            root.join("M.tla"),
+            "---- MODULE M ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\
+             Init == x = RandomElement({1, 2})\nNext == x' = x + 1\nInv == x = 0\n====\n",
+        )?;
+        std::fs::write(root.join("M.cfg"), "INIT Init\nNEXT Next\nINVARIANT Inv\n")?;
+        let implementation = DiveImplementation {
+            options: Vec::new(),
+            engine: DiveEngine::Core,
+            profile: Profile::Dive,
+            bin: PathBuf::new(),
+            module_path: Vec::new(),
+            provenance: None,
+            tmp_root: PathBuf::new(),
+            cache_root: PathBuf::new(),
+        };
+        let model = ModelEntry {
+            id: "M.cfg".into(),
+            module: "M.tla".into(),
+            mode: ModelMode::Simulate { traces: 2 },
+            features: Vec::new(),
+            tier: Tier::Small,
+            out_of_scope: None,
+            counts_comparable: false,
+            expected: ManifestExpectation {
+                result: "safety violation".into(),
+                runtime_seconds: Some(1),
+                distinct_states: None,
+                total_states: None,
+                state_depth: None,
+                workers: None,
+            },
+            worker_introspecting: false,
+        };
+        let req = ModelRequest {
+            corpus_root: root,
+            model: &model,
+            workers: 1,
+            timeout: Duration::from_secs(10),
+            xmx: "none",
+            budgets: false,
+        };
+        let report = simulate_file(&{
+            let mut built = SimulateRequest::default();
+            built.file = root.join("M.tla");
+            built.config = Some(root.join(&model.id));
+            built.seed = Some(0);
+            built.traces = 2;
+            built.depth = Some(100);
+            built.workers = Some(1);
+            built.time_limit = BudgetSetting::Unlimited;
+            built.max_memory = BudgetSetting::Unlimited;
+            built
+        })?;
+        let value = report.to_json_with_exit_convention(ExitConvention::Tlc);
+        assert_eq!(value["options"]["execution_stage"], "sampling", "{value}");
+        assert_eq!(value["tlc_code"], 2107, "{value}");
+        let read = |value: &Value| {
+            let outcome = ProcessOutcome {
+                exit_code: Some(i32::from(report.exit_code_for(ExitConvention::Tlc))),
+                signal: None,
+                timed_out: false,
+                stdout: value.to_string(),
+                stderr: String::new(),
+                elapsed: Duration::ZERO,
+            };
+            simulation_result(&implementation, &req, &outcome, 2, false)
+        };
+        assert!(
+            matches!(read(&value), CheckMapping::Result(ref result)
+                if matches!(result.verdict, Verdict::SafetyViolation)),
+            "{value}"
+        );
+        let mut undrawn = value.clone();
+        undrawn["traces"][0]["document"]["states"][0]["draws"] = serde_json::json!([]);
+        assert!(
+            matches!(read(&undrawn), CheckMapping::Result(ref result)
+            if matches!(result.verdict, Verdict::Unclassified)
+                && result.note.as_deref().is_some_and(|note| {
+                    note.contains("violation identity/physical exit is inconsistent")
+                })),
+            "an undrawn Init cannot fail at the sampling stage"
+        );
         Ok(())
     }
 }

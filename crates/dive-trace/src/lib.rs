@@ -78,6 +78,7 @@
 mod bfs_level;
 mod candidate_error;
 mod choices;
+pub mod clock;
 mod diagnostic;
 mod draws;
 pub mod enabled;

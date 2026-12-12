@@ -23,7 +23,7 @@ mod community;
 mod graphs;
 mod higher;
 mod json;
-mod tlc;
+pub(crate) mod tlc;
 
 /// Whether the core implements `op` here.
 #[must_use]

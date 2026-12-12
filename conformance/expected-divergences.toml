@@ -720,3 +720,14 @@ expected_verdict = "evaluation-error"
 fields = ["counts.states_left_on_queue", "trace.length"]
 justification = "D-053: TLC names the division by zero of <>(1 \\div x = 1) on the successor of x = 3 before it expands x = 0; Core reports Next's division by zero at x = 0 with the 2-state behavior and an empty queue. Error class 2179, exit 255, 2 generated/2 distinct/depth 2 and independent trace validation are unchanged."
 link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+# D-036: simulation checks an implied initial predicate; TLC's -simulate never does.
+[[divergence]]
+id = "d036-smoke-ewd998"
+pattern = "specifications/ewd998/SmokeEWD998.cfg"
+profile = "dive"
+exit_code_pair = { expected = 0, actual = 13 }
+expected_verdict = "action-property-violation"
+fields = ["verdict", "error_class"]
+justification = "D-036: SmokeInit draws pending # 0, so the first trace's initial state violates TDSpec's TD!Init conjunct (2108, exit 13), which TLC's simulator never checks; it reports 100 traces sampled. The one-state counterexample validates independently."
+link = "docs/divergences.md#registry"

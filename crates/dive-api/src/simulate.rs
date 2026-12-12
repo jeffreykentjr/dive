@@ -825,7 +825,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         "statistics": { "generated": result.generated, "initial_candidates": result.initial_candidates, "traces_started": result.traces_started,
             "traces_kept": traces.len(), "traces_dropped": 0,
             "traces_stalled": result.traces_stalled, "sampled_sets": result.sampled_sets,
-            "scope": if matches!(result.outcome, Outcome::Sampled) { "complete-request" } else { "completed-prefix" } },
+            "scope": if matches!(result.outcome, Outcome::Sampled) && result.exit.is_none() { "complete-request" } else { "completed-prefix" } },
         "traces": [], "action_flow": action_flow,
         "runtime_output": result.runtime_output.iter().map(|event| json!({
             "kind": if event.warning { "warning" } else { "print" }, "text": event.text,
@@ -913,6 +913,28 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
             result.traces_stalled, dive_sim::SAMPLE_ATTEMPTS
         ));
     }
+    if let Some(stop) = result.exit {
+        let before = stop.saturating_sub(options.first_trace);
+        let replay = if before == 0 {
+            "No trace came before it.".to_owned()
+        } else if options.first_trace == 0 {
+            format!("`--seed {seed} --traces {before}` replays them.")
+        } else {
+            format!(
+                "`--seed {seed} --trace-ids {}..{}` replays them.",
+                options.first_trace,
+                stop - 1
+            )
+        };
+        let clock = if result.clock_read {
+            " The run read TLCGet(\"duration\"), the wall clock, so where it stopped depends on timing."
+        } else {
+            ""
+        };
+        notes.push(format!(
+            "TLCSet(\"exit\", TRUE) stopped the run at trace {stop}, which is discarded (D-055); the run is the {before} trace(s) before it.{clock} {replay}"
+        ));
+    }
     if !declared.is_empty() {
         notes.push(format!(
             "{} {} not affect simulation, which never deduplicates states.",
@@ -921,6 +943,16 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         ));
     }
     document["notes"] = json!(notes);
+    // `TLCSet("exit", TRUE)`: the trace it stopped at, and the run's seed and
+    // trace count to replay what came before (D-055).
+    document["exit"] = result.exit.map_or(Value::Null, |stop| {
+        json!({
+            "trace": stop,
+            "traces_before": stop.saturating_sub(options.first_trace),
+            "seed": seed,
+        })
+    });
+    document["clock_read"] = json!(result.clock_read);
     document["engine"] = json!("core");
     document["engine_requested"] = json!("core");
     // Retained in the report schema; there is no automatic fallback.

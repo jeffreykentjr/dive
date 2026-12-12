@@ -360,6 +360,7 @@ impl<'a> Run<'a> {
             predicate_init: AtomicBool::new(false),
             predicate_next: AtomicBool::new(false),
             witnesses: Mutex::new(None),
+            clock: AtomicBool::new(false),
             inputs: None,
         });
         model.evaluator.set_host(host.clone());
@@ -2088,6 +2089,10 @@ pub(crate) struct TraceHost {
     predicate_next: AtomicBool,
     /// The recorded existential witnesses of the step being checked.
     witnesses: Mutex<Option<Arc<[Value]>>>,
+    /// A simulation document whose clock decides only where the run stopped
+    /// ([`crate::clock`]): `TLCGet("duration")` reads 0 and
+    /// `TLCSet("exit", _)` is `TRUE` without stopping anything.
+    pub(crate) clock: AtomicBool,
 }
 
 /// Records whether the evaluations made while it lives read
@@ -2169,6 +2174,7 @@ impl TraceHost {
             predicate_init: AtomicBool::new(false),
             predicate_next: AtomicBool::new(false),
             witnesses: Mutex::new(None),
+            clock: AtomicBool::new(false),
         })
     }
 
@@ -2296,6 +2302,9 @@ impl Host for TraceHost {
     }
 
     fn check_tlc_access(&self, key: &str, write: bool) -> Result<(), HostError> {
+        if self.clock.load(Ordering::Relaxed) && key == if write { "exit" } else { "duration" } {
+            return Ok(());
+        }
         if self.private_host()
             && !(key.starts_with("s:")
                 || !write
@@ -2311,6 +2320,17 @@ impl Host for TraceHost {
         }
         Ok(())
     }
+    fn counter(&self, counter: dive_eval::Counter) -> Option<i64> {
+        // Any reading gives the same checks: the clock decides only whether
+        // the run stopped, and a validated trace is one before the stop.
+        (counter == dive_eval::Counter::DurationSecs && self.clock.load(Ordering::Relaxed))
+            .then_some(0)
+    }
+
+    fn request_exit(&self) -> bool {
+        self.clock.load(Ordering::Relaxed)
+    }
+
     fn check_register_access(&self) -> Result<(), HostError> {
         if let Some(choices) = &self.choices
             && choices.drew()
