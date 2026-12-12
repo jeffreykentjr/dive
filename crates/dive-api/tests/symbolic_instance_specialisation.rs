@@ -372,18 +372,18 @@ fn a_wide_instance_full_of_primes_is_written_out_in_linear_time() -> Checked {
     // one instance. Looking up each written node's prime by a scan of every
     // prime took minutes on this shape.
     let mut inner = String::from("---- MODULE Primes ----\nEXTENDS Naturals\nVARIABLE c\n");
+    // Bulleted conjunctions stay flat, so no evaluator recurses deeply.
     for i in 0..1000 {
-        let conjuncts = (0..100).fold(String::new(), |mut text, k| {
-            let _ = write!(text, " /\\ c' # {}", 2000 + 100 * i + k);
-            text
-        });
-        let _ = writeln!(inner, "D{i} == c' >= 0{conjuncts}");
+        let _ = writeln!(inner, "D{i} ==\n  /\\ c' >= 0");
+        for k in 0..100 {
+            let _ = writeln!(inner, "  /\\ c' # {}", 2000 + 100 * i + k);
+        }
     }
-    let uses = (0..1000)
-        .map(|i| format!("D{i}"))
-        .collect::<Vec<_>>()
-        .join(" /\\ ");
-    let _ = writeln!(inner, "Step == c' = 0 /\\ {uses}\n====");
+    let _ = writeln!(inner, "Step ==\n  /\\ c' = 0");
+    for i in 0..1000 {
+        let _ = writeln!(inner, "  /\\ D{i}");
+    }
+    inner.push_str("====\n");
     std::fs::write(folder.file("Primes.tla"), inner)?;
     std::fs::write(
         folder.file("Model.tla"),
@@ -399,6 +399,9 @@ fn a_wide_instance_full_of_primes_is_written_out_in_linear_time() -> Checked {
         symbolic::Profile::Tlc,
     )?;
     let took = started.elapsed();
-    assert!(took < std::time::Duration::from_secs(60), "export took {took:?}");
+    assert!(
+        took < std::time::Duration::from_secs(60),
+        "export took {took:?}"
+    );
     Ok(())
 }
