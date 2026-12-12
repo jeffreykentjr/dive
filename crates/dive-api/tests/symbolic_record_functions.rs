@@ -250,3 +250,50 @@ fn a_property_proof_grows_a_record_field_under_a_function() -> Checked {
     }
     Ok(())
 }
+
+/// A record with scalar fields compared with, and tested for membership in,
+/// the function on its field names, in both directions.
+const SCALAR: &str = "---- MODULE M ----
+EXTENDS Naturals
+VARIABLE r
+TypeOK == r \\in [a : {1, 2}]
+Init == r = [a |-> 1]
+Next == r' = [a |-> IF r.a = 1 THEN 2 ELSE 1]
+AsFunction ==
+    /\\ r = [x \\in {\"a\"} |-> r.a]
+    /\\ [x \\in {\"a\"} |-> r.a] = r
+    /\\ r \\in [{\"a\"} -> {1, 2}]
+    /\\ [x \\in {\"a\"} |-> r.a] \\in [a : {1, 2}]
+NotTwo == r # [x \\in {\"a\"} |-> 2]
+====
+";
+
+#[test]
+fn a_scalar_record_equals_the_function_on_its_fields_as_core_says() -> Checked {
+    for (invariant, verdict) in [("AsFunction", "success"), ("NotTwo", "invariant-violation")] {
+        let dir = folder(invariant)?;
+        std::fs::write(dir.0.join("M.tla"), SCALAR)?;
+        std::fs::write(
+            dir.0.join("M.cfg"),
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT {invariant}\n"),
+        )?;
+        let core = core(&dir.0)?;
+        assert_eq!(core["verdict"], verdict, "{core}");
+        let (status, row) = symbolic(&dir.0, Strategy::Symbolic)?;
+        if verdict == "success" {
+            assert_eq!(status, Status::Success, "{row:?}");
+            for key in ["distinct", "generated", "depth"] {
+                assert_eq!(field(&row, key)?, &number(&core, key)?, "{key}");
+            }
+        } else {
+            assert_eq!(status, Status::Violation, "{row:?}");
+            assert_eq!(field(&row, "depth")?, &number(&core, "depth")?, "{row:?}");
+            assert_eq!(
+                field(&row, "trace_validated")?,
+                &Json::from(true),
+                "{row:?}"
+            );
+        }
+    }
+    Ok(())
+}

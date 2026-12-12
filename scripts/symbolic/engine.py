@@ -640,6 +640,15 @@ class SourceModel(FiniteRelation):
         if (isinstance(a, Atom) and isinstance(b, cudd.Function)
                 and a and a.keys() <= {("boolean", False), ("boolean", True)}):
             b = self.boolean_atom(b)
+        # A record with scalar fields is a scalar alternative; one whose
+        # fields are functions or sets is the function on its field names.
+        # The two forms are equal when the record is that function.
+        if isinstance(a, Function) and isinstance(b, Atom):
+            a, b = b, a
+        if isinstance(a, Atom) and isinstance(b, Function):
+            records = self.record_functions(a)
+            if records is not None:
+                return self.over_records(records, lambda record: self.same(record, b))
         require(type(a) is type(b), "mixed-type equality")
         if isinstance(a, (Atom, Members)):
             self.comparable(a, b)
@@ -658,7 +667,55 @@ class SourceModel(FiniteRelation):
         self.comparable(a, b)
         return self.conjunction(~v | b.get(k, self.b.false) for k, v in a.items())
 
+    def record_functions(self, atom):
+        """The live alternatives of a scalar as ground functions on their field
+        names, with their conditions, when every one is a record; spare bit
+        patterns left out. None when one is not a record or none is live."""
+        records = []
+        for key, bit in atom.items():
+            if bit == self.b.false or self.padding(key):
+                continue
+            if not (isinstance(key, tuple) and key[0] == "record"):
+                return None
+            records.append((self.record_function(key[1]), bit))
+        return records or None
+
+    def record_members(self, members):
+        """The candidates of a set as ground functions on their field names,
+        with their conditions, when every one is a record."""
+        records = []
+        for key, present in members.items():
+            if self.padding(key):
+                continue
+            if not (isinstance(key, tuple) and key[0] == "record"):
+                return None
+            records.append((self.record_function(key[1]), present))
+        return records or None
+
+    def record_function(self, fields):
+        """[f |-> k, ...] as the function on its field names."""
+        return Function((("string", name), Atom([(key, self.b.true)])) for name, key in fields)
+
+    def over_records(self, records, test):
+        found = self.b.false
+        for record, bit in records:
+            found |= bit & test(record)
+        return found
+
     def contains(self, value, space):
+        # A record with scalar fields in a set of functions or of records
+        # with nonscalar fields: each alternative as the function on its
+        # field names.
+        if isinstance(value, Atom) and isinstance(space, (FunctionSpace, RecordSpace)):
+            records = self.record_functions(value)
+            if records is not None:
+                return self.over_records(records, lambda record: self.contains(record, space))
+        # A function on field names in a set of records with scalar fields:
+        # equal to one of its members.
+        if isinstance(value, Function) and isinstance(space, Members):
+            records = self.record_members(space)
+            if records is not None:
+                return self.over_records(records, lambda record: self.same(value, record))
         if isinstance(space, FunctionSpace):
             require(isinstance(value, Function), "function-space element kind")
             domain = Members((k, self.b.true) for k in value)

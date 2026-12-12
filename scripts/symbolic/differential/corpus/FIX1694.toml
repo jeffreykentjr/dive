@@ -258,3 +258,34 @@ NEXT Next
 INVARIANT TypeInvariant
 INVARIANT Collected
 '''
+
+# A record with scalar fields equals, and is a member of a set of, the
+# function on its field names, on either side.
+[[entry]]
+id = "record-functions-scalar"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE r
+TypeOK == r \in [a : {1, 2}]
+Init == r = [a |-> 1]
+Next == r' = [a |-> IF r.a = 1 THEN 2 ELSE 1]
+AsFunction ==
+    /\ r = [x \in {"a"} |-> r.a]
+    /\ [x \in {"a"} |-> r.a] = r
+    /\ r \in [{"a"} -> {1, 2}]
+    /\ [x \in {"a"} |-> r.a] \in [a : {1, 2}]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT AsFunction
+'''
