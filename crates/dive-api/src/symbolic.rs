@@ -598,6 +598,50 @@ fn profile_options(profile: Profile) -> (dive_config::Options, dive_model::BindO
     }
 }
 
+/// The specification the engines read: `ir` with its plain renamings
+/// resolved, and each role with its instances of plain variables and
+/// constants written out. `overrides` are the definitions the engines read
+/// as values.
+fn exported(
+    ir: &Ir,
+    m: &dive_model::Model,
+    cfg: &dive_config::ModelConfig,
+    orbits: bool,
+    overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
+) -> Exported {
+    let resolved = ir.with_renamings_resolved();
+    let mut roots = vec![m.init[0].pred.expr];
+    roots.extend(m.next.iter().map(|p| p.expr));
+    roots.extend(m.invariants.iter().map(|x| x.pred.expr));
+    roots.extend(m.constraints.iter().map(|p| p.pred.expr));
+    if orbits {
+        roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
+    }
+    let fixed = overrides
+        .map(|o| o.keys().copied().collect())
+        .unwrap_or_default();
+    // The engines find the next-state relation inside the `SPECIFICATION`
+    // too, so its body is written out with the roles.
+    let bodies: Vec<DefId> = cfg
+        .specification
+        .as_ref()
+        .and_then(|name| resolved.root_def(&name.text))
+        .into_iter()
+        .collect();
+    match resolved.with_instances_specialised(&roots, &bodies, &fixed) {
+        Ok((specialised, written)) => Exported {
+            ir: Arc::new(specialised),
+            written: roots.into_iter().zip(written).collect(),
+            unspecialised: None,
+        },
+        Err(why) => Exported {
+            ir: Arc::new(resolved),
+            written: std::collections::HashMap::new(),
+            unspecialised: Some(why),
+        },
+    }
+}
+
 fn bind(
     ir: &Arc<Ir>,
     config: &str,
@@ -642,44 +686,10 @@ fn bind(
             "unsupported initial-role multiplicity or stateful operator",
         ));
     }
-    // The engines do not model dynamic substitution; they read the
-    // specification with its plain renamings resolved, and each role with
-    // its instances of plain variables and constants written out.
-    let resolved = ir.with_renamings_resolved();
-    let mut roots = vec![m.init[0].pred.expr];
-    roots.extend(m.next.iter().map(|p| p.expr));
-    roots.extend(m.invariants.iter().map(|x| x.pred.expr));
-    roots.extend(m.constraints.iter().map(|p| p.pred.expr));
-    if orbits {
-        roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
-    }
     // Refused, if at all, where it always was; the engines read each value
     // override in place of its definition.
     let overrides = value_overrides(&m);
-    let fixed = overrides
-        .as_ref()
-        .map(|o| o.keys().copied().collect())
-        .unwrap_or_default();
-    // The engines find the next-state relation inside the `SPECIFICATION`
-    // too, so its body is written out with the roles.
-    let bodies: Vec<DefId> = cfg
-        .specification
-        .as_ref()
-        .and_then(|name| resolved.root_def(&name.text))
-        .into_iter()
-        .collect();
-    let exported = match resolved.with_instances_specialised(&roots, &bodies, &fixed) {
-        Ok((specialised, written)) => Exported {
-            ir: Arc::new(specialised),
-            written: roots.into_iter().zip(written).collect(),
-            unspecialised: None,
-        },
-        Err(why) => Exported {
-            ir: Arc::new(resolved),
-            written: std::collections::HashMap::new(),
-            unspecialised: Some(why),
-        },
-    };
+    let exported = exported(ir, &m, &cfg, orbits, overrides.as_ref().ok());
     let init = role(&m, &exported, &m.init[0].pred)?;
     let next = role(
         &m,
