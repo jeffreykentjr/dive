@@ -1459,6 +1459,7 @@ default profile does not reproduce it. When Core reaches a `Next` error on a
 state after Init under a temporal property, it reports that error once
 `dive-trace` validates the behavior and its `Next` error, with the temporal
 properties as bystanders. If validation fails, the check refuses by name.
+An incomplete successor (2109) of a state after Init takes the same route.
 
 The error named, its class and exit code, `error_site`, the behavior and the
 counts at the stop can differ from TLC's report. Independent trace validation
@@ -1476,7 +1477,8 @@ cases are in `crates/dive-api/tests/temporal_next_certification.rs`.
 first: the erroring state is the only state outside Init, and every temporal
 formula, fairness included, evaluates to a Boolean on it and on every initial
 state. Otherwise it refuses by name, so `LaterTableauNextError` refuses there
-(a documented gap). A `Next` error on an initial state follows TLC's
+(a documented gap), and so does `PartialLaterLive`'s incomplete successor.
+A `Next` error or an incomplete successor on an initial state follows TLC's
 initial-state rules in both profiles. `dive validate-trace` accepts TLC's
 report for `LaterTableauNextError` through the `tableau-successor` ending.
 See [the user explanation](tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property).

@@ -360,8 +360,7 @@ fn incomplete_under_temporal(
 }
 
 #[test]
-fn an_incomplete_successor_of_the_first_initial_state_validates_under_a_temporal_property()
--> TestResult {
+fn an_incomplete_successor_validates_under_a_temporal_property() -> TestResult {
     // #1699: TLC reports the incomplete successor before any temporal work
     // once every temporal formula evaluates on the initial states.
     let first = "Init == x = 0 /\\ y = 0\nNext == x' = x + 1\n\
@@ -369,10 +368,14 @@ fn an_incomplete_successor_of_the_first_initial_state_validates_under_a_temporal
     // A temporal formula that fails on the initial state may come first.
     let erring = "Init == x = 0 /\\ y = 0\nNext == x' = x + 1\n\
                   Spec == Init /\\ [][Next]_<<x, y>>\nLive == <>(1 \\div x = 1)";
-    // A later incomplete successor is outside the first-source proof.
+    // A later incomplete successor: the temporal properties are bystanders
+    // (D-053), reported by default and refused under `--compat=tlc`.
     let later = "Init == x = 0 /\\ y = 0\n\
                  Next == IF x < 2 THEN x' = x + 1 /\\ y' = y ELSE x' = x\n\
                  Spec == Init /\\ [][Next]_<<x, y>>\nLive == <>(x = 5)";
+    let sole = "Init == x = 0 /\\ y = 0\n\
+                Next == IF x = 0 THEN x' = 1 /\\ y' = y ELSE x' = 2\n\
+                Spec == Init /\\ [][Next]_<<x, y>>\nLive == <>(x = 5)";
     for compat_tlc in [false, true] {
         let (result, validation) =
             incomplete_under_temporal("PartialFirstLive", first, compat_tlc)?;
@@ -386,12 +389,17 @@ fn an_incomplete_successor_of_the_first_initial_state_validates_under_a_temporal
         );
         let (result, validation) =
             incomplete_under_temporal("PartialLaterLive", later, compat_tlc)?;
-        if result["tlc"]["code"] == 2109 {
-            assert!(
-                matches!(validation, Some(Validation::Unsupported(_))),
-                "{result}: {validation:?}"
-            );
+        if compat_tlc {
+            assert_eq!(result["verdict"], "unsupported", "{result}");
+        } else {
+            assert_eq!(result["tlc"]["code"], 2109, "{result}");
+            assert_eq!(validation, Some(Validation::Valid), "{result}");
         }
+        // The source is the only state outside Init and `Live` evaluates
+        // everywhere, so TLC reports the incomplete successor too.
+        let (result, validation) = incomplete_under_temporal("PartialSoleLive", sole, compat_tlc)?;
+        assert_eq!(result["tlc"]["code"], 2109, "{result}");
+        assert_eq!(validation, Some(Validation::Valid), "{result}");
     }
     Ok(())
 }

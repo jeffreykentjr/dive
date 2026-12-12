@@ -1016,9 +1016,12 @@ fn check_file_on_stack(
             .iter()
             .any(|note| crate::core_temporal::later_next_error_note(note))
     {
-        certify_cold_safety_word(&mut report, &ir, &model, &armed, &|_| {
-            crate::core_temporal::LATER_NEXT_ERROR_REFUSAL.to_owned()
-        });
+        let refusal = if matches!(result.verdict, Verdict::NotCompletelySpecified { .. }) {
+            crate::core_temporal::LATER_INCOMPLETE_SUCCESSOR_REFUSAL
+        } else {
+            crate::core_temporal::LATER_NEXT_ERROR_REFUSAL
+        };
+        certify_cold_safety_word(&mut report, &ir, &model, &armed, &|_| refusal.to_owned());
         if let Phase::Checked(result) = &mut report.phase
             && matches!(result.verdict, Verdict::Unsupported { .. })
         {

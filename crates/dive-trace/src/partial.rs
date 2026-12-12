@@ -16,9 +16,11 @@ pub(crate) fn replay(
     let poll = || control.map_or(Ok(()), |c| c.check().map_err(EvalError::interrupted));
     poll()?;
     // As for a Next error: an incomplete successor of the first initial state
-    // precedes TLC's temporal work once `first_source` admits that work.
-    let temporal_first =
-        !endpoint.initial() && terminal == 1 && crate::next_temporal::needed(model);
+    // precedes TLC's temporal work once `first_source` admits that work. Of a
+    // later state, the word claims only a behavior and its incomplete
+    // successor, and the temporal properties are bystanders (D-053).
+    let temporal = !endpoint.initial() && crate::next_temporal::needed(model);
+    let temporal_first = temporal && terminal == 1;
     if temporal_first
         && let Some(refusal) = crate::next_temporal::first_source(model, state, control)?
     {
@@ -29,7 +31,7 @@ pub(crate) fn replay(
         endpoint.initial(),
         control,
         Some(host),
-        temporal_first,
+        temporal,
     )? {
         return Ok(refusal);
     }
