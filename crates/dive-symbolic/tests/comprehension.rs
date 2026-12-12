@@ -179,7 +179,7 @@ fn a_let_operator_is_applied_and_a_recursive_let_is_refused() -> Outcome<()> {
     let defs = r"
 Operator == LET f(y) == y IN f(1) = 1
 Max == LET m(a, b) == IF a = 2 THEN a ELSE b IN m(2, 1) = 2 /\ m(1, 3) = 3
-Captured == \A x \in {1} : LET g(y) == x IN g(2) = 1
+Captured == \A q \in {1} : LET g(y) == q IN g(2) = 1
 Recursive == LET RECURSIVE r(_)
                  r(y) == r(y)
              IN TRUE
