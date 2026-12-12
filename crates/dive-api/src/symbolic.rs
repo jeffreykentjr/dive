@@ -345,13 +345,35 @@ fn fairness(
     }
 }
 
-/// The expression of a role, evaluated in the exported specification
-/// `exported` (see [`Ir::with_renamings_resolved`]).
-fn role(m: &dive_model::Model, exported: &Ir, p: &dive_model::Pred) -> Result<ExprId, ExportError> {
+/// The specification the engines read, and what each role's expression is
+/// written as in it.
+struct Exported {
+    /// The specification with its renamings resolved
+    /// ([`Ir::with_renamings_resolved`]) and the instances the roles reach
+    /// specialised ([`Ir::with_instances_specialised`]).
+    ir: Arc<Ir>,
+    /// Each role's expression, by its expression in the model's IR.
+    written: std::collections::HashMap<ExprId, ExprId>,
+    /// Why the instances were left in place, if they were.
+    unspecialised: Option<dive_ir::Unspecialised>,
+}
+
+/// The expression of a role, evaluated in the exported specification.
+fn role(
+    m: &dive_model::Model,
+    exported: &Exported,
+    p: &dive_model::Pred,
+) -> Result<ExprId, ExportError> {
     let def = m.ir.def(p.scope.def());
+    let expr = exported.written.get(&p.expr).copied().unwrap_or(p.expr);
     // A role found under an instance keeps its substitutions in its scope.
     // They cannot change its value once nothing it evaluates reads one.
-    if !def.params.is_empty() || reaches_substitution(exported, p.expr) {
+    if !def.params.is_empty() || reaches_substitution(&exported.ir, expr) {
+        if let Some(why) = &exported.unspecialised
+            && def.params.is_empty()
+        {
+            return Err(unsupported(why.to_string()));
+        }
         return Err(unsupported("unsupported captured role"));
     }
     for i in 0..def.frame.len() {
@@ -363,12 +385,12 @@ fn role(m: &dive_model::Model, exported: &Ir, p: &dive_model::Pred) -> Result<Ex
             return Err(unsupported("unsupported bound role slot"));
         }
     }
-    Ok(p.expr)
+    Ok(expr)
 }
 
 fn named(
     m: &dive_model::Model,
-    exported: &Ir,
+    exported: &Exported,
     roles: &[dive_model::Named],
 ) -> Result<Vec<NamedExpr>, ExportError> {
     roles
@@ -621,8 +643,35 @@ fn bind(
         ));
     }
     // The engines do not model dynamic substitution; they read the
-    // specification with its plain renamings resolved.
-    let exported = Arc::new(ir.with_renamings_resolved());
+    // specification with its plain renamings resolved, and each role with
+    // its instances of plain variables and constants written out.
+    let resolved = ir.with_renamings_resolved();
+    let mut roots = vec![m.init[0].pred.expr];
+    roots.extend(m.next.iter().map(|p| p.expr));
+    roots.extend(m.invariants.iter().map(|x| x.pred.expr));
+    roots.extend(m.constraints.iter().map(|p| p.pred.expr));
+    if orbits {
+        roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
+    }
+    // Refused, if at all, where it always was; the engines read each value
+    // override in place of its definition.
+    let overrides = value_overrides(&m);
+    let fixed = overrides
+        .as_ref()
+        .map(|o| o.keys().copied().collect())
+        .unwrap_or_default();
+    let exported = match resolved.with_instances_specialised(&roots, &fixed) {
+        Ok((specialised, written)) => Exported {
+            ir: Arc::new(specialised),
+            written: roots.into_iter().zip(written).collect(),
+            unspecialised: None,
+        },
+        Err(why) => Exported {
+            ir: Arc::new(resolved),
+            written: std::collections::HashMap::new(),
+            unspecialised: Some(why),
+        },
+    };
     let init = role(&m, &exported, &m.init[0].pred)?;
     let next = role(
         &m,
@@ -655,7 +704,7 @@ fn bind(
         maps: r.maps().iter().map(|map| map.images().to_vec()).collect(),
     });
     let constants = constants(&m, orbits)?;
-    let overrides = value_overrides(&m)?;
+    let overrides = overrides?;
     let step_properties = if orbits {
         Some(named(&m, &exported, &m.implied_actions)?)
     } else {
@@ -670,7 +719,7 @@ fn bind(
         format,
         init,
         invariants,
-        ir: exported,
+        ir: exported.ir,
         next,
         overrides,
         profile,
