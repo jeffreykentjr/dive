@@ -682,10 +682,14 @@ fn bind(
 
 fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     if !analysis.accepted() {
-        return Err(rejected(format!(
-            "semantic analysis: {:?}",
-            analysis.diagnostics()
-        )));
+        // The syntax and semantic diagnostics as `dive check` prints them:
+        // each with its file, line, column and stable code.
+        let root = analysis
+            .files()
+            .first()
+            .map_or_else(|| "the specification".to_owned(), |f| f.display.clone());
+        let report = crate::AnalyzeReport::from_analysis(root, analysis.clone());
+        return Err(rejected(report.render_human().trim_end()));
     }
     Ok(Arc::new(
         dive_ir::lower(analysis).map_err(|e| rejected(format!("{e:?}")))?,

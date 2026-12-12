@@ -359,6 +359,54 @@ fn errors_are_classified_and_keep_the_exporter_messages() -> Result {
     Ok(())
 }
 
+/// A module the frontend rejects is refused with the diagnostics `dive check`
+/// prints: file, line, column, stable code and message (issue 1728).
+#[test]
+fn a_rejected_module_is_refused_with_its_diagnostics() -> Result {
+    for (expression, at, between) in [
+        (r"(0 - N) * 2 \div 2", "5:25", r"`*` and `\div`"),
+        (r"-y \div -1", "5:21", r"`\div` and prefix `-`"),
+    ] {
+        let source = format!(
+            "---- MODULE M ----\nEXTENDS Integers\nCONSTANT N\nVARIABLE y\n\
+             Init == y = {expression}\nNext == UNCHANGED y\n====\n"
+        );
+        let options = dive_api::AnalyzeOptions::default();
+        let check = dive_api::analyze_source("M.tla", &source, &options);
+        assert!(!check.accepted(), "{expression}");
+        let printed = check.render_human();
+        assert_eq!(
+            printed.lines().next(),
+            Some(
+                format!(
+                    "M.tla:{at}: error[DIVE-S0012]: precedence conflict between operators {between}"
+                )
+                .as_str()
+            ),
+            "{printed}"
+        );
+        let analysis = dive_api::dive_sema::analyze_source(
+            "M.tla",
+            &source,
+            &dive_api::dive_sema::Options::default(),
+        );
+        assert_eq!(
+            export(
+                &analysis,
+                "CONSTANT N = 1\nINIT Init\nNEXT Next\n",
+                InputFormat::Safety,
+                Profile::Default,
+            )
+            .map(|_| ()),
+            Err(ExportError::Rejected {
+                message: printed.trim_end().to_owned()
+            }),
+            "{expression}"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn finite_checks_refuse_a_wrong_predicate() -> Result {
     let question = FiniteQuestion::load(&fixture("Lanes.tla"), &fixture("Lanes.cfg"))?;

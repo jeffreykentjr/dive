@@ -141,6 +141,8 @@ fn associativity() {
         "x == a * -b",
         "x == a \\cdot b = c",
         "x == SUBSET a \\X b",
+        "x == a * b \\div c",
+        "x == -y \\div -1",
     ] {
         assert_eq!(rejected(bad), "DIVE-S0012", "{bad}");
     }
