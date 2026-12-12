@@ -19,6 +19,7 @@
 //!   so a parameter there has level 0 unless the context binds it.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use dive_eval::{Scope, SlotView};
 use dive_ir::{
@@ -28,13 +29,22 @@ use dive_ir::{
 use crate::tables::{Look, Tables};
 
 /// A substitution in the level context: `decl` is bound to `expr`,
-/// evaluated in `scope` with the substitutions `outer`.
-#[derive(Clone)]
+/// evaluated in `scope` with the substitutions `outer`; `next` is the
+/// substitution bound before it.
+///
+/// The context is a persistent list, so a nested `SubstIn` shares the
+/// substitutions around it instead of copying them for each binding: a
+/// copy per binding made the context, and the time to build it, grow
+/// exponentially with `INSTANCE` nesting (#1734).
 struct SubstLevel {
     decl: DeclId,
     expr: Option<(ExprId, Scope)>,
-    outer: Vec<SubstLevel>,
+    outer: Substs,
+    next: Substs,
 }
+
+/// The substitutions in the level context, innermost first.
+type Substs = Option<Rc<SubstLevel>>;
 
 /// The state of one level computation.
 pub(crate) struct LevelCx<'a> {
@@ -42,7 +52,7 @@ pub(crate) struct LevelCx<'a> {
     /// Definitions bound to `ValOne` in TLC's context (recursion guard,
     /// `LET` definitions).
     marks: HashSet<DefId>,
-    substs: Vec<SubstLevel>,
+    substs: Substs,
     depth: u32,
     error: Option<dive_eval::EvalError>,
 }
@@ -52,7 +62,7 @@ impl<'a> LevelCx<'a> {
         Self {
             t,
             marks: HashSet::new(),
-            substs: Vec::new(),
+            substs: None,
             depth: 0,
             error: None,
         }
@@ -192,11 +202,13 @@ impl<'a> LevelCx<'a> {
                         Arg::Expr { expr, .. } => Some((*expr, scope.clone())),
                         Arg::Op { .. } => None,
                     };
-                    self.substs.push(SubstLevel {
+                    let next = self.substs.take();
+                    self.substs = Some(Rc::new(SubstLevel {
                         decl: b.decl,
                         expr,
                         outer: outer.clone(),
-                    });
+                        next,
+                    }));
                 }
                 let l = self.level(*body, scope);
                 self.substs = outer;
@@ -231,17 +243,21 @@ impl<'a> LevelCx<'a> {
         }
         // A substitution bound by an enclosing `SubstIn` of this level
         // computation (`c1.cons(sub.getOp(), LazyValue)`).
-        if let Some(pos) = self.substs.iter().rposition(|s| s.decl == decl) {
-            let s = self.substs[pos].clone();
-            return match s.expr {
-                Some((expr, sc)) => {
-                    let saved = std::mem::replace(&mut self.substs, s.outer);
-                    let l = self.level(expr, &sc);
-                    self.substs = saved;
-                    l
-                }
-                None => 0,
-            };
+        let mut at = self.substs.as_ref();
+        while let Some(s) = at {
+            if s.decl == decl {
+                let s = Rc::clone(s);
+                return match &s.expr {
+                    Some((expr, sc)) => {
+                        let saved = std::mem::replace(&mut self.substs, s.outer.clone());
+                        let l = self.level(*expr, sc);
+                        self.substs = saved;
+                        l
+                    }
+                    None => 0,
+                };
+            }
+            at = s.next.as_ref();
         }
         if d.variable {
             return 0;
@@ -375,5 +391,169 @@ pub(crate) fn parent_of(scope: DefScope) -> Option<DefId> {
         | DefScope::Inline { parent }
         | DefScope::LetValue { parent, .. } => Some(parent),
         DefScope::TopLevel => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test assertions")]
+
+    use std::fmt::Write as _;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use super::LevelCx;
+    use crate::BindOptions;
+    use crate::bind::Binder;
+
+    /// Writes `files` to a fresh directory and returns the path of the first.
+    fn write_specs(tag: &str, files: &[(String, String)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("dive-level-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        dir.join(&files[0].0)
+    }
+
+    /// The #1734 shape: `Top -> M1 -> ... -> Mk`, each extending a `Base`
+    /// that declares a constant and a variable.
+    fn chain(k: usize) -> Vec<(String, String)> {
+        let mut files = vec![(
+            "Top.tla".to_owned(),
+            "---- MODULE Top ----\nEXTENDS Base\nM == INSTANCE M1\nInit == x = 0\n\
+             Next == M!Nx\nLvl == M!Lv\n===="
+                .to_owned(),
+        )];
+        files.push((
+            "Base.tla".to_owned(),
+            "---- MODULE Base ----\nEXTENDS Naturals\nCONSTANT N\nVARIABLE x\nCN == N + 1\n===="
+                .to_owned(),
+        ));
+        for i in 1..=k {
+            let body = if i < k {
+                format!("R == INSTANCE M{}\nNx == R!Nx\nLv == R!Lv\n", i + 1)
+            } else {
+                "Nx == x' = x\nLv == CN\n".to_owned()
+            };
+            files.push((
+                format!("M{i}.tla"),
+                format!("---- MODULE M{i} ----\nEXTENDS Base\n{body}===="),
+            ));
+        }
+        files
+    }
+
+    /// `name level` for every operator of the root module, in TLC's order,
+    /// after the constants of `cfg` are bound.
+    fn levels(path: &Path, cfg: &str) -> String {
+        let analysis = dive_sema::analyze_file(path, &dive_sema::Options::default()).unwrap();
+        assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+        let ir = Arc::new(dive_ir::lower(&analysis).unwrap());
+        let cfg = dive_config::parse(cfg).into_config().unwrap();
+        let opts = BindOptions::tlc();
+        let mut binder = Binder::new(
+            ir.clone(),
+            &cfg,
+            &opts,
+            Arc::new(dive_value::Interner::new()),
+            None,
+            false,
+        )
+        .unwrap();
+        binder.process_spec().unwrap();
+        binder.build_evaluator().unwrap();
+        let mut out = String::new();
+        for (name, d) in binder.t.op_defs(ir.root()) {
+            let op = name.rsplit('!').next().unwrap_or(&name);
+            if NATURALS.contains(&op) {
+                continue;
+            }
+            let level = binder.t.ev().scope(d).ok().and_then(|scope| {
+                LevelCx::new(&binder.t)
+                    .try_level(ir.def(d).body, &scope)
+                    .ok()
+            });
+            let _ = writeln!(out, "{name} {level:?}");
+        }
+        out
+    }
+
+    /// The operators of `Naturals`, left out of [`levels`].
+    const NATURALS: &[&str] = &[
+        "Nat", "+", "-", "*", "^", "<", ">", "\\leq", "\\geq", "%", "\\div", "..",
+    ];
+
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/specs")
+            .join(name)
+            .join(format!("{name}.tla"))
+    }
+
+    /// The level bounds the copying substitution context computed before the
+    /// shared one replaced it (#1734), on nested and parameterized instances
+    /// and on fixtures with instances and level-dependent start-up.
+    #[test]
+    fn shared_substitution_context_keeps_the_levels() {
+        let nested = write_specs("nested", &chain(4));
+        let bound = write_specs(
+            "bound",
+            &[
+                (
+                    "Outer.tla".to_owned(),
+                    "---- MODULE Outer ----\nEXTENDS Naturals\nCONSTANT K\nVARIABLE y\n\
+                     St == y + 1\nI(p) == INSTANCE Inner WITH C <- p, v <- y\n\
+                     L == INSTANCE Inner WITH C <- K, v <- y\n\
+                     A == I(K)!Val\nD == L!Val\nF == L!Act\n\
+                     Init == y = 0\nNext == y' = y\n===="
+                        .to_owned(),
+                ),
+                (
+                    "Inner.tla".to_owned(),
+                    "---- MODULE Inner ----\nEXTENDS Naturals\nCONSTANT C\nVARIABLE v\n\
+                     Val == LET W == C + 1 IN W\nAct == v' = v\n===="
+                        .to_owned(),
+                ),
+            ],
+        );
+        let actual = [
+            levels(&nested, "CONSTANT N = 1\nINIT Init\nNEXT Next\n"),
+            levels(&bound, "CONSTANT K = 1\nINIT Init\nNEXT Next\n"),
+            levels(&fixture("RoInstance"), "SPECIFICATION Spec\n"),
+            levels(&fixture("SuPrintLevel"), "INIT Init\nNEXT Next\n"),
+        ];
+        let expected = [
+            "CN Some(0)\nM!CN Some(0)\nM!R!CN Some(0)\nM!R!R!CN Some(0)\nM!R!R!R!CN Some(0)\n\
+             M!R!R!R!Nx Some(2)\nM!R!R!R!Lv Some(0)\nM!R!R!Nx Some(2)\nM!R!R!Lv Some(0)\n\
+             M!R!Nx Some(2)\nM!R!Lv Some(0)\nM!Nx Some(2)\nM!Lv Some(0)\n\
+             Init Some(1)\nNext Some(2)\nLvl Some(0)\n",
+            "St Some(1)\nI!Val Some(0)\nI!Act Some(2)\nL!Val Some(0)\nL!Act Some(2)\n\
+             A Some(0)\nD Some(0)\nF Some(2)\nInit Some(1)\nNext Some(2)\n",
+            "I!Init Some(1)\nI!Next Some(2)\nI!Spec Some(3)\nSpec Some(3)\n",
+            "Print Some(0)\nPrintT Some(0)\nAssert Some(0)\nJavaTime Some(0)\nTLCGet Some(0)\n\
+             TLCSet Some(0)\n:> Some(0)\n@@ Some(1)\nPermutations Some(0)\nSortSeq Some(0)\n\
+             RandomElement Some(0)\nAny Some(0)\nToString Some(0)\nTLCEval Some(0)\n\
+             NotConst Some(1)\nConst Some(1)\nInit Some(1)\nNext Some(2)\n",
+        ];
+        assert_eq!(actual, expected);
+    }
+
+    /// #1734: a chain of 30 instances over a shared extended constant binds
+    /// at once. The copying context needed about three times the memory and
+    /// time per level and did not finish.
+    #[test]
+    fn deep_instance_chain_over_a_shared_constant_binds_quickly() {
+        let path = write_specs("deep", &chain(30));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(levels(&path, "CONSTANT N = 1\nINIT Init\nNEXT Next\n"));
+        });
+        let out = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("binding a 30-level instance chain finishes within 10 s");
+        assert!(out.contains("\nNext Some(2)\n"), "{out}");
+        assert!(out.contains("\nLvl Some(0)\n"), "{out}");
     }
 }
