@@ -592,3 +592,10 @@ id = "temporal-init-error-order"
 path = "conformance/corpus/temporal-init-error-order"
 license = "MIT"
 layout = "examples-manifest"
+
+# Membership in [S -> {n \in Nat : P}] in invariants, pinned from TLC (#1740).
+[[corpus]]
+id = "fcnset-lazy-range"
+path = "conformance/corpus/fcnset-lazy-range"
+license = "MIT"
+layout = "examples-manifest"

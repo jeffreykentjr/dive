@@ -68,6 +68,8 @@ const CORPUS_ARGS: &[&str] = &[
     "liveness-atom-action-error-order",
     "--corpus",
     "naturals-division",
+    "--corpus",
+    "fcnset-lazy-range",
     "--tier",
     "small",
     "--workers",

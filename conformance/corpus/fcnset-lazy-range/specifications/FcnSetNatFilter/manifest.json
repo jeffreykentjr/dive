@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/1740"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "functions"
+  ],
+  "modules": [
+    {
+      "path": "specifications/FcnSetNatFilter/FcnSetNatFilter.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/FcnSetNatFilter/FcnSetNatFilter.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}
