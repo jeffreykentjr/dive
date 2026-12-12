@@ -103,8 +103,8 @@ Supported state values are integers, strings, model values, records over
 them, subsets and functions with a fixed finite domain. Init may choose from
 finite sets, use bounded `\E` and have several branches; each enabled branch
 must assign every variable. `Next` may use bounded choices, disjunction,
-`UNCHANGED`, `IF`, `CASE` around actions, `EXCEPT` through known indices and the
-usual Boolean, set and arithmetic operators, including unary minus and `\div`.
+`UNCHANGED`, `IF`, `CASE` around actions, `EXCEPT` through known indices and
+record fields with any number of clauses, and the usual Boolean, set and arithmetic operators, including unary minus and `\div`.
 `\div` floors as `dive check` does, for a divisor of either sign; under
 `DIVE_COMPAT=tlc`, a module that extends `Naturals` but not `Integers`
 divides as TLC's `Naturals` module does. A divisor that can be zero is

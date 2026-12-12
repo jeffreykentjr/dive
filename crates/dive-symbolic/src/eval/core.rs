@@ -48,7 +48,7 @@ use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::value::{Enumeration, Function, Members, Value};
+use crate::value::{Atom, Enumeration, Function, Members, Value};
 
 /// The most bindings one binder may enumerate.
 pub const BINDING_LIMIT: u128 = 100_000;
@@ -551,8 +551,12 @@ fn replace(
         scope.at = Some(value);
         return eval::eval(cx, update, &scope, assigned);
     };
-    let Value::Function(function) = value else {
-        return Err(Error::refusal("EXCEPT through a nonfunction"));
+    let function = match value {
+        Value::Function(function) => function,
+        Value::Atom(records) => {
+            return replace_field(cx, &records, key, rest, update, env, assigned);
+        }
+        _ => return Err(Error::refusal("EXCEPT through a nonfunction")),
     };
     let Some(member) = function.0.get(key) else {
         return Err(Error::refusal(
@@ -565,14 +569,95 @@ fn replace(
     Ok(copy.into())
 }
 
-/// `[f EXCEPT ![a] = e, ...]` (`Except`). The base is evaluated first,
-/// then each clause in order: its path left to right, then its new value,
-/// which replaces the member of the result of the clauses before.
+/// `r` with the field `key` of each record alternative replaced through
+/// `rest`: `@` is the field's value, read as `r.f` reads it, and each
+/// alternative of the new value joins each record alternative under both
+/// conditions. Padding alternatives are skipped, as in `r.f`.
+fn replace_field(
+    cx: &mut Cx<'_>,
+    records: &Atom,
+    key: &Key,
+    rest: &[Key],
+    update: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let mut fields: OrderedMap<Key, Bdd> = OrderedMap::new();
+    let mut live = Vec::new();
+    for (record, guard) in records.0.iter() {
+        if record.is_padding() {
+            continue;
+        }
+        let Key::Record(entries) = record else {
+            return Err(Error::refusal("EXCEPT through a nonfunction"));
+        };
+        let chosen = match key {
+            // Python's `dict(record[1])[field]`: the last entry wins.
+            Key::Str(name) => entries.iter().rev().find(|(field, _)| field == name),
+            _ => None,
+        };
+        let Some((name, member)) = chosen else {
+            return Err(Error::refusal(
+                "EXCEPT index outside finite function domain",
+            ));
+        };
+        let joined = match fields.get(member) {
+            Some(before) => cx.manager.or(before, guard)?,
+            None => guard.clone(),
+        };
+        fields.insert(member.clone(), joined);
+        live.push((entries, name.clone(), guard));
+    }
+    let mut replaced = replace(cx, Atom(fields).into(), rest, update, env, assigned)?;
+    if let Value::Bool(function) = &replaced {
+        replaced = ops::boolean_atom(cx, function)?;
+    }
+    let Value::Atom(values) = replaced else {
+        return Err(Error::refusal(
+            "record fields must have finite scalar values",
+        ));
+    };
+    let total = u128::try_from(live.len().saturating_mul(values.0.len())).unwrap_or(u128::MAX);
+    require(
+        total <= super::records::RECORD_LIMIT,
+        "record domain exceeds 16384 alternatives",
+    )?;
+    let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
+    for (entries, name, guard) in live {
+        for (value, condition) in values.0.iter() {
+            let both = cx.manager.and(guard, condition)?;
+            if cx.manager.is_false(&both) {
+                continue;
+            }
+            let record = Key::Record(
+                entries
+                    .iter()
+                    .map(|(field, member)| {
+                        let member = if *field == name { value } else { member };
+                        (field.clone(), member.clone())
+                    })
+                    .collect(),
+            );
+            let joined = match out.get(&record) {
+                Some(before) => cx.manager.or(before, &both)?,
+                None => both,
+            };
+            out.insert(record, joined);
+        }
+    }
+    Ok(Atom(out).into())
+}
+
+/// `[f EXCEPT ![a] = e, ![b] = d]` (`Except`). The base is evaluated
+/// first; then each clause in turn, its path left to right and then its
+/// value, applies to the result of the clauses before it, as
+/// `[[f EXCEPT ![a] = e] EXCEPT ![b] = d]` does. A path step into a record
+/// replaces its field.
 ///
 /// # Errors
 ///
-/// A refusal of a path through a value that is not a function or outside
-/// its domain, and the operands' refusals.
+/// A refusal of a path through a value that is not a function or record or
+/// outside its domain, and the operands' refusals.
 pub fn except(
     cx: &mut Cx<'_>,
     base: ExprId,
@@ -581,9 +666,6 @@ pub fn except(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let mut value = eval::eval(cx, base, env, assigned)?;
-    // `[f EXCEPT !p = a, !q = b]` is `[[f EXCEPT !p = a] EXCEPT !q = b]`:
-    // each clause updates the result of the one before, and its `@` is the
-    // member that result has at its path.
     for update in updates {
         let mut path = Vec::with_capacity(update.path.len());
         for &step in &update.path {

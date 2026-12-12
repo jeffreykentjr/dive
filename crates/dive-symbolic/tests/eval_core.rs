@@ -254,6 +254,33 @@ Outside == [Zero EXCEPT ![1] = 1, ![3] = 1]
     })
 }
 
+/// `!.f` replaces a record field, for each record alternative.
+#[test]
+fn except_replaces_record_fields() -> Outcome<()> {
+    let defs = r"
+T1 == [[a |-> 1, b |-> 2] EXCEPT !.a = @ + 1, !.b = 0] = [a |-> 2, b |-> 0]
+T2 == [[p \in {1} |-> [a |-> 1]] EXCEPT ![1].a = 5][1].a = 5
+T3 == \A r \in [a : {1, 2}, b : {3}] : [r EXCEPT !.a = 3 - @].a = 3 - r.a
+T4 == [[a |-> 1, b |-> 2] EXCEPT !.a = 1] = [a |-> 1, b |-> 2]
+";
+    with_defs(defs, |cx| {
+        for index in 1..=4 {
+            assert!(truth(cx, &format!("T{index}"))?, "T{index}");
+        }
+        Ok(())
+    })?;
+    refusals(
+        r"
+Missing == [[a |-> 1] EXCEPT !.b = 2]
+Scalar == [1 EXCEPT ![1] = 2]
+",
+        &[
+            ("Missing", "EXCEPT index outside finite function domain"),
+            ("Scalar", "EXCEPT through a nonfunction"),
+        ],
+    )
+}
+
 #[test]
 fn functions_sets_and_spaces_keep_python_order() -> Outcome<()> {
     let defs = r#"
