@@ -1,6 +1,6 @@
 //! `EXCEPT` with several clauses on the symbolic routes (#1745).
 //!
-//! DieHarder pours one jug into another with `[contents EXCEPT ![j] = @ -
+//! `DieHarder` pours one jug into another with `[contents EXCEPT ![j] = @ -
 //! amount, ![k] = @ + amount]`. The symbolic engines apply the clauses in
 //! order, as `[[f EXCEPT !p = a] EXCEPT !q = b]` does, each `@` reading the
 //! result of the clauses before it. Verdicts, counts and replayed
@@ -22,7 +22,7 @@ impl Drop for Directory {
     }
 }
 
-/// Two jugs filled, emptied and poured into each other, as in DieHarder.
+/// Two jugs filled, emptied and poured into each other, as in `DieHarder`.
 const JUGS: &str = "---- MODULE Jugs ----
 EXTENDS Naturals
 VARIABLE contents
