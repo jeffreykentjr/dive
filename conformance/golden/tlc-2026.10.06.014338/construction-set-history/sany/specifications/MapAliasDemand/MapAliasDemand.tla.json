@@ -72,9 +72,9 @@
       "MapAliasDemand.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "Manifests now record measured runtimes, results and counts, which changes the corpus digest; TLC outputs are unchanged",
+    "reason": "Pin #623 repeated-candidate normalization lifetime after a seen successor; regenerated at the corpus digest of the measured manifests, payloads unchanged",
     "generator": "dive-conformance 0.2.0",
-    "generated_at": "2026-12-12T16:13:39Z",
-    "elapsed_ms": 241
+    "generated_at": "2026-12-12T16:30:16Z",
+    "elapsed_ms": 202
   }
 }
