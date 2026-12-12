@@ -660,7 +660,15 @@ fn bind(
         .as_ref()
         .map(|o| o.keys().copied().collect())
         .unwrap_or_default();
-    let exported = match resolved.with_instances_specialised(&roots, &fixed) {
+    // The engines find the next-state relation inside the `SPECIFICATION`
+    // too, so its body is written out with the roles.
+    let bodies: Vec<DefId> = cfg
+        .specification
+        .as_ref()
+        .and_then(|name| resolved.root_def(&name.text))
+        .into_iter()
+        .collect();
+    let exported = match resolved.with_instances_specialised(&roots, &bodies, &fixed) {
         Ok((specialised, written)) => Exported {
             ir: Arc::new(specialised),
             written: roots.into_iter().zip(written).collect(),
