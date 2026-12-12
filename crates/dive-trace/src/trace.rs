@@ -41,6 +41,8 @@ pub struct Trace {
     pub properties: Vec<String>,
     /// The loop closes on concrete state equality ([`TraceDoc::concrete_closure`]).
     pub concrete_closure: bool,
+    /// Simulation produced the word ([`TraceDoc::simulation`]).
+    pub simulation: bool,
     /// Recorded existential witnesses per state ([`TraceDoc::witnesses`]):
     /// empty, or one list per state.
     pub witnesses: Vec<Vec<Value>>,
@@ -131,6 +133,7 @@ impl Trace {
             length: doc.length,
             properties: doc.properties.clone(),
             concrete_closure: doc.concrete_closure,
+            simulation: doc.simulation,
             witnesses,
             draws,
         })
@@ -223,6 +226,7 @@ impl Trace {
             length: header.length,
             properties: header.properties.clone(),
             concrete_closure: header.concrete_closure,
+            simulation: header.simulation,
             witnesses,
             draws,
         })
@@ -261,6 +265,7 @@ impl Trace {
             source: Source::Dive,
             properties: self.properties.clone(),
             concrete_closure: self.concrete_closure,
+            simulation: self.simulation,
             witnesses,
             draws,
             startup_draws: Vec::new(),

@@ -106,6 +106,7 @@ fn trace(states: &[i64]) -> Trace {
         length: None,
         properties: Vec::new(),
         concrete_closure: false,
+        simulation: false,
         witnesses: Vec::new(),
         draws: Vec::new(),
     }

@@ -1,7 +1,8 @@
 //! In TLC's simulator, `TLCGet("level")` is a state's position in the
-//! behavior, not its breadth-first discovery level (#1712). A simulation
-//! violation that revisits a state is valid at its position's level; the
-//! same word claimed as a breadth-first counterexample is not.
+//! behavior, not its breadth-first discovery level (#1712). A word that
+//! simulation wrote says so (`"search": "simulation"`), and its violation is
+//! checked at its positions' levels. The same word without that record is a
+//! breadth-first counterexample, whose levels must still be proved.
 #![allow(clippy::expect_used, clippy::panic, reason = "fixed test sources")]
 
 use dive_trace::stream::{StateSource, Streamed};
@@ -33,6 +34,23 @@ fn label(k: usize) -> Option<Label> {
     })
 }
 
+fn document(xs: &[i64], simulation: bool) -> TraceDoc {
+    let mut doc = TraceDoc::behavior(xs.iter().map(|x| json!({ "x": x })).collect())
+        .expect("word")
+        .with_ending(Ending::Invariant("Inv".into()));
+    for k in 1..xs.len() {
+        doc.labels[k] = label(k);
+    }
+    if simulation {
+        doc = doc.with_simulation();
+    }
+    doc
+}
+
+fn whole(xs: &[i64], simulation: bool) -> Validation {
+    session().read(&document(xs, simulation)).0.validation
+}
+
 /// A source that produces the values of `x` one at a time.
 struct Values(Vec<i64>);
 
@@ -57,10 +75,8 @@ impl StateSource for Values {
     }
 }
 
-fn simulated(xs: &[i64]) -> Validation {
-    let mut header = TraceDoc::behavior(Vec::new())
-        .expect("header")
-        .with_ending(Ending::Invariant("Inv".into()));
+fn streamed(xs: &[i64], simulation: bool) -> Validation {
+    let mut header = document(&[], simulation);
     header.variables = vec!["x".into()];
     session()
         .read_sampled_source(&header, &Values(xs.to_vec()), None)
@@ -70,31 +86,38 @@ fn simulated(xs: &[i64]) -> Validation {
 
 #[test]
 fn a_simulation_violation_reads_its_position_as_the_level() {
-    assert_eq!(simulated(&[0, 1, 0]), Validation::Valid);
+    assert_eq!(whole(&[0, 1, 0], true), Validation::Valid);
+    assert_eq!(streamed(&[0, 1, 0], true), Validation::Valid);
 }
 
 #[test]
 fn a_simulation_violation_must_hold_at_its_position() {
     // At position 1 the level is 2, and `Inv` holds there.
-    assert!(
-        matches!(simulated(&[0, 1]), Validation::Invalid(_)),
-        "{:?}",
-        simulated(&[0, 1])
-    );
+    for validation in [whole(&[0, 1], true), streamed(&[0, 1], true)] {
+        assert!(matches!(validation, Validation::Invalid(_)), "{validation:?}");
+    }
 }
 
 #[test]
-fn the_same_word_as_a_breadth_first_counterexample_is_not_valid() {
-    let mut doc = TraceDoc::behavior(vec![json!({"x": 0}), json!({"x": 1}), json!({"x": 0})])
-        .expect("word")
-        .with_ending(Ending::Invariant("Inv".into()));
-    for k in 1..3 {
-        doc.labels[k] = label(k);
+fn the_same_word_labelled_as_breadth_first_still_needs_the_proof() {
+    // Unlabelled, through either entry point, the word is a breadth-first
+    // counterexample: state 2 is first discovered at level 1, so the
+    // violation at level 3 is not TLC's.
+    for validation in [whole(&[0, 1, 0], false), streamed(&[0, 1, 0], false)] {
+        assert!(!matches!(validation, Validation::Valid), "{validation:?}");
     }
-    let (report, _) = session().read(&doc);
-    assert!(
-        !matches!(report.validation, Validation::Valid),
-        "{:?}",
-        report.validation
-    );
+}
+
+#[test]
+fn the_record_round_trips_through_the_document() {
+    let doc = document(&[0, 1, 0], true);
+    let text = doc.to_json();
+    assert_eq!(text["search"], "simulation");
+    let read = TraceDoc::from_json(&text).expect("document");
+    assert!(read.simulation);
+    let plain = TraceDoc::from_json(&document(&[0, 1, 0], false).to_json()).expect("document");
+    assert!(!plain.simulation);
+    let mut bad = text;
+    bad["search"] = json!("bfs");
+    assert!(TraceDoc::from_json(&bad).is_err());
 }

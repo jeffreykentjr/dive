@@ -141,6 +141,7 @@ fn validate_word(
         length: Some(word.states.len()),
         properties: word.properties.clone(),
         concrete_closure: false,
+        simulation: false,
         witnesses: Vec::new(),
         draws: Vec::new(),
     };

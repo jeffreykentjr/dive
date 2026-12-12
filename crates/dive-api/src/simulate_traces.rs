@@ -66,7 +66,9 @@ impl<'a> SimStates<'a> {
         let mut header = TraceDoc::behavior(Vec::new())
             .unwrap_or_else(|_| unreachable!("an empty behavior is a document"))
             .with_ending(ending)
-            .with_startup_draws(startup);
+            .with_startup_draws(startup)
+            // TLC's simulator reads a state's position as its level.
+            .with_simulation();
         header.variables = self.names.iter().map(|(name, _)| name.clone()).collect();
         // The record `TLCGet("config")` read, for the validator's `ASSUME`s.
         // Recorded only when read: a trace independent of it stays the same
