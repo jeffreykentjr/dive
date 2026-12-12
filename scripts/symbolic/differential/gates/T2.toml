@@ -6,3 +6,14 @@
 entries = ["path-inferred"]
 through = "layer"
 trial = 3
+
+# A growth retry from the induction step, and a trial loop that gives up:
+# both engines name the stage the trial stopped in.
+[[gate]]
+entries = ["path-inferred-gives-up"]
+through = "end"
+
+[[gate]]
+entries = ["path-inferred-induction-escape"]
+through = "layer"
+trial = 1
