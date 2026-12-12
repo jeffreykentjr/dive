@@ -841,3 +841,65 @@ NEXT Next
 INVARIANT TypeInvariant
 INVARIANT NoGoal
 '''
+
+# A LET operator with parameters, applied in its own frame (APCRDT's Gossip).
+[[entry]]
+id = "let-operator"
+kind = "source"
+revisions = [["Crdt.tla", "Crdt.cfg"]]
+[entry.files."Crdt.tla"]
+text = '''
+---- MODULE Crdt ----
+EXTENDS Naturals
+VARIABLE counter
+Node == {"a", "b"}
+TypeInvariant == counter \in [Node -> [Node -> 0..2]]
+Init == counter = [n \in Node |-> [o \in Node |-> 0]]
+Increment(n) == counter[n][n] < 2 /\ counter' = [counter EXCEPT ![n][n] = @ + 1]
+Gossip(n, o) ==
+  LET Max(a, b) == IF a > b THEN a ELSE b IN
+  counter' = [counter EXCEPT ![o] = [m \in Node |-> Max(counter[n][m], counter[o][m])]]
+Next == \/ \E n \in Node : Increment(n)
+        \/ \E n, o \in Node : Gossip(n, o)
+Safety == \A n, o \in Node : counter[n][n] >= counter[o][n]
+Low == counter["b"]["a"] < 2
+====
+'''
+[entry.files."Crdt.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safety
+'''
+
+# A violation reached through a LET operator.
+[[entry]]
+id = "let-operator-violation"
+kind = "source"
+revisions = [["Crdt.tla", "Crdt.cfg"]]
+[entry.files."Crdt.tla"]
+text = '''
+---- MODULE Crdt ----
+EXTENDS Naturals
+VARIABLE counter
+Node == {"a", "b"}
+TypeInvariant == counter \in [Node -> [Node -> 0..2]]
+Init == counter = [n \in Node |-> [o \in Node |-> 0]]
+Increment(n) == counter[n][n] < 2 /\ counter' = [counter EXCEPT ![n][n] = @ + 1]
+Gossip(n, o) ==
+  LET Max(a, b) == IF a > b THEN a ELSE b IN
+  counter' = [counter EXCEPT ![o] = [m \in Node |-> Max(counter[n][m], counter[o][m])]]
+Next == \/ \E n \in Node : Increment(n)
+        \/ \E n, o \in Node : Gossip(n, o)
+Safety == \A n, o \in Node : counter[n][n] >= counter[o][n]
+Low == counter["b"]["a"] < 2
+====
+'''
+[entry.files."Crdt.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Low
+'''

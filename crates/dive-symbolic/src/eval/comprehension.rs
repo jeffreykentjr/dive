@@ -48,6 +48,11 @@ pub fn let_scope(
             {
                 slot
             }
+            // A `LET` operator with parameters is evaluated where it is
+            // applied, by `call`.
+            DefScope::Local { .. } if !definition.params.is_empty() && !definition.recursive => {
+                continue;
+            }
             _ => return Err(Error::refusal("non-value or recursive LET")),
         };
         let value = eval::eval(cx, definition.body, &local, assigned)?;

@@ -202,8 +202,9 @@ pub fn apply(
 ///
 /// # Errors
 ///
-/// A refusal of a definition the configuration replaces by a value, of a
-/// local, instantiated, recursive or standard operator, of a wrong number of
+/// A refusal of a definition the configuration replaces by a value, of an
+/// instantiated, recursive or standard operator or a local one other than a
+/// `LET` operator with parameters, of a wrong number of
 /// arguments, of an operator passed as an argument, and the arguments'
 /// refusals.
 pub fn call(
@@ -224,8 +225,11 @@ pub fn call(
             def.0
         )));
     };
+    // A `LET` operator with parameters runs in its own frame like a
+    // top-level one; a name it captures from the enclosing frame is
+    // refused as a `captured local`.
     require(
-        matches!(definition.scope, DefScope::TopLevel)
+        matches!(definition.scope, DefScope::TopLevel | DefScope::Local { .. })
             && definition.source.is_none()
             && !definition.recursive
             && definition.std.is_none(),
