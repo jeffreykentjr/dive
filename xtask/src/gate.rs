@@ -66,6 +66,8 @@ const CORPUS_ARGS: &[&str] = &[
     "reference-instance-naturals",
     "--corpus",
     "liveness-atom-action-error-order",
+    "--corpus",
+    "naturals-division",
     "--tier",
     "small",
     "--workers",
