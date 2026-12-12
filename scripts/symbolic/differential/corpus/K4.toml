@@ -781,7 +781,7 @@ VARIABLE x
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = 1 - x
-Select == Capacity.small = 3
+Select == x \in {0, 1} /\ Capacity.small = 3
 JugVal == {"small", "big"}
 CapacityVal == [j \in JugVal |-> IF j = "small" THEN 3 ELSE 5]
 ====

@@ -2,8 +2,8 @@
 //!
 //! The Apalache-style configurations bind constants to functions:
 //! `Capacity <- CapacityVal` with `CapacityVal == [j \in JugVal |-> ...]`
-//! (APDieHarder), and `Succ <- SuccVal` with a function from nodes to sets
-//! (APParReach). Core writes a function whose domain is all strings as a
+//! (`APDieHarder`), and `Succ <- SuccVal` with a function from nodes to sets
+//! (`APParReach`). Core writes a function whose domain is all strings as a
 //! record. The symbolic engines read both forms as functions, and their
 //! verdicts, counts and replayed counterexamples agree with Core's on the
 //! same files. The Python engine (`scripts/symbolic/engine.py`) reads them

@@ -106,7 +106,9 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                     }
                     Ok(Function(out).into())
                 }
-                (Some((tag, _)), None) if ["model", "set", "record", "fcn"].contains(&tag.as_str()) => {
+                (Some((tag, _)), None)
+                    if ["model", "set", "record", "fcn"].contains(&tag.as_str()) =>
+                {
                     Err(Error::refusal("unsupported configuration value"))
                 }
                 _ => Err(Error::refusal(
