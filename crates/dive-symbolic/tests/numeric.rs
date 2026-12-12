@@ -782,6 +782,10 @@ fn wide_cases() -> (Vec<String>, Vec<(String, &'static str)>) {
         "18446744073709551617 # 1",
         "18446744073709551616 * 18446744073709551616 # 0",
         "(0 - 18446744073709551616) + 7 # 7",
+        // A bound outside i64 takes the shortcut rather than counting
+        // the set's sizes one by one.
+        "Cardinality(1..16000) <= 18446744073709551616",
+        "~(Cardinality(1..16000) <= 0 - 18446744073709551616)",
     ]
     .into_iter()
     .map(str::to_owned)

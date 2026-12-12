@@ -118,7 +118,9 @@ pub fn apply_std(
 }
 
 /// The integer a scalar is under every state, if it is one alternative
-/// that is an integer.
+/// that is an integer. A bound outside `i64` becomes the `i64` end of its
+/// sign. No finite set's size reaches either end, so [`cardinality_bound`]
+/// answers it as `engine.py` answers the exact bound.
 fn ground_int(cx: &Cx<'_>, value: &Value) -> Option<i64> {
     let Value::Atom(atom) = value else {
         return None;
@@ -126,6 +128,13 @@ fn ground_int(cx: &Cx<'_>, value: &Value) -> Option<i64> {
     let mut entries = atom.0.iter();
     match (entries.next(), entries.next()) {
         (Some((Key::Int(bound), guard)), None) if cx.manager.is_true(guard) => Some(*bound),
+        (Some((Key::BigInt(bound), guard)), None) if cx.manager.is_true(guard) => {
+            Some(if bound.sign() == Sign::Minus {
+                i64::MIN
+            } else {
+                i64::MAX
+            })
+        }
         _ => None,
     }
 }
