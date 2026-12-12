@@ -15,9 +15,12 @@
       "models": [
         {
           "path": "specifications/SymmetricPropertyUnreduced/SymLiveSymProp.cfg",
-          "runtime": "unknown",
+          "runtime": "00:00:01",
           "mode": "exhaustive search",
-          "result": "unknown"
+          "result": "success",
+          "distinctStates": 2,
+          "totalStates": 3,
+          "stateDepth": 2
         }
       ]
     }

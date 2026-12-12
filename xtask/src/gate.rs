@@ -26,7 +26,7 @@ const GATE_USAGE: &str = "usage: cargo xtask gate --fast | --full [--skip-corpus
 Respects CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS for shared machines.";
 
 /// Harness arguments shared by the full gate's small-tier corpus steps: the
-/// established 156-model selection, on Core.
+/// ratchet corpora (the same list as `conformance.yml`'s baseline job), on Core.
 const CORPUS_ARGS: &[&str] = &[
     "--impl",
     "dive:core",
@@ -38,6 +38,34 @@ const CORPUS_ARGS: &[&str] = &[
     "validation-smoke",
     "--corpus",
     "configured-temporal-operators",
+    "--corpus",
+    "temporal-demand-primary-probes",
+    "--corpus",
+    "construction-set-history",
+    "--corpus",
+    "comparison-receiver-primary",
+    "--corpus",
+    "nested-powerset-primary",
+    "--corpus",
+    "constraint-error-endings",
+    "--corpus",
+    "selectseq-concat-type-capability",
+    "--corpus",
+    "empty-subset-base-primary",
+    "--corpus",
+    "compound-domain-streaming",
+    "--corpus",
+    "liveness-quotient-primary",
+    "--corpus",
+    "core-instance-scopes",
+    "--corpus",
+    "compound-domain-emptiness",
+    "--corpus",
+    "startup-stored-read-primary",
+    "--corpus",
+    "reference-instance-naturals",
+    "--corpus",
+    "liveness-atom-action-error-order",
     "--tier",
     "small",
     "--workers",
@@ -523,7 +551,7 @@ fn render_summary(
         };
         let _ = writeln!(
             out,
-            "\nSmall corpus tier (`dive`, {profile} profile, 1 worker; examples, probes, validation-smoke, configured-temporal-operators):\n"
+            "\nSmall corpus tier (`dive`, {profile} profile, 1 worker; the ratchet corpora):\n"
         );
         out.push_str("| Scope | agree | agree-pending-trace-validation | unsupported | disagree | timeout | oracle-error | other |\n|---|---|---|---|---|---|---|---|\n");
         for scope in ["models", "modules"] {

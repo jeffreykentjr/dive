@@ -16,9 +16,12 @@
       "models": [
         {
           "path": "specifications/ScopeHolding/ScopeHolding.cfg",
-          "runtime": "unknown",
+          "runtime": "00:00:01",
           "mode": "exhaustive search",
-          "result": "unknown"
+          "result": "success",
+          "distinctStates": 3,
+          "totalStates": 4,
+          "stateDepth": 3
         }
       ]
     }
