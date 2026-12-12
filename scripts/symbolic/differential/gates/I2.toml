@@ -1,0 +1,18 @@
+# Slice I2: function sets in Init through the result. Every entry of
+# corpus/I2.toml is a fresh single-revision check that agrees with the
+# oracle through the whole stream.
+
+[[gate]]
+entries = [
+    "init-function-ring",
+    "init-function-ring-refined",
+    "init-function-vote",
+    "init-function-vote-refined",
+    "init-function-nested",
+    "init-function-nested-refined",
+    "init-function-violation",
+    "init-function-violation-refined",
+    "init-function-sets",
+    "init-function-sets-refined",
+]
+through = "end"

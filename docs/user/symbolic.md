@@ -488,7 +488,11 @@ feature:
   (`unsupported captured role`), and any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and
-  a `CASE` action without `OTHER` whose conditions can all be false;
+  a `CASE` action without `OTHER` whose conditions can all be false.
+  `x \in [S -> T]` in Init is accepted for a constant `S` and a set `T` of
+  integers, strings or model values, one initial state per function; other
+  codomains are refused (`Init choice over a function set with a non-atomic
+  codomain`), as are `\E f \in [S -> T]`, `BOOLEAN` and `CHOOSE`;
 - a configuration the selected strategy does not admit, such as constraints
   for `compiled` or symmetry for `symbolic-path`;
 - the TLC profile with `--strategy finite-induction`;
