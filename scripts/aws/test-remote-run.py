@@ -357,7 +357,7 @@ class Start(RemoteRunCase):
                                 f"resume with: {self.self_name} {I} --wait job-3\n")
         self.assertEqual(r.err, "")
         start, ref, name, to, mem, cmd, job = self.start_payload(r)
-        self.assertEqual(start + "\n", START + "\n")
+        self.assertEqual(start, START + "\n")
         self.assertEqual((ref, name, to, mem), ("main", "job", "10800", "64G"))
         self.assertEqual(base64.b64decode(cmd).decode(), "cargo test -p x y\n")
         expected = OLD_JOB if SHELL else OLD_JOB.replace(PASSTHROUGH, "")
@@ -470,7 +470,7 @@ class Poll(RemoteRunCase):
         r = self.run_script(I, "--clean", "job", scenario={"statuses": ["InProgress"], "clean": "cleaned job"})
         self.assertEqual(r.code, 0, r.err)
         self.assertEqual(sum(r.sleeps), 600)
-        self.assertEqual(r.out, "cleaned job\n")
+        self.assertEqual(r.out, "cleaned job\n\n")
 
     @unittest.skipIf(SHELL, "the shell script polls at a fixed 2 s")
     def test_backoff_resets_on_change(self) -> None:
@@ -478,7 +478,7 @@ class Poll(RemoteRunCase):
         r = self.run_script(I, "--clean", "job", scenario={"statuses": seq, "clean": "cleaned job"})
         self.assertEqual(r.code, 0, r.err)
         self.assertEqual(r.sleeps, [2, 2, 4, 2, 4, 8, 15, 15])
-        self.assertEqual(r.out, "cleaned job\n")
+        self.assertEqual(r.out, "cleaned job\n\n")
         polls = [c for c in r.calls if c["argv"][1] == "list-command-invocations"]
         self.assertEqual(len(polls), len(seq))
 
@@ -500,7 +500,7 @@ class Clean(RemoteRunCase):
     def test_clean(self) -> None:
         r = self.run_script(I, "--clean", "job", scenario={"clean": "cleaned job"})
         self.assertEqual(r.code, 0, r.err)
-        self.assertEqual(r.out, "cleaned job\n")
+        self.assertEqual(r.out, "cleaned job\n\n")
         self.assertEqual(r.commands, [
             f"runuser -u gate -- env HOME={H} flock -w 10 {H}/locks/job.lock sh -c 'flock {H}/git.lock git -C "
             f"{H}/dive worktree remove --force {H}/wt/job 2>/dev/null; rm -rf {H}/wt/job {H}/targets/job; flock "
