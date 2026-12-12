@@ -764,6 +764,10 @@ pub(crate) fn later_next_error_note(note: &str) -> bool {
     note == LATER_NEXT_ERROR_NOTE || note == LATER_NEXT_ERROR_SOLE_NOTE
 }
 
+/// The named refusal of a later incomplete successor whose word the check
+/// cannot confirm.
+pub(crate) const LATER_INCOMPLETE_SUCCESSOR_REFUSAL: &str = "an incomplete successor of a state after Init under a temporal property whose behavior and partial successor the independent validator does not confirm";
+
 /// The named refusal of a later Next error behind unproved tableau predicates.
 pub(crate) const LATER_NEXT_ERROR_REFUSAL: &str = "a later Next error where the state predicates of the temporal properties are not proved total on the erroring state";
 

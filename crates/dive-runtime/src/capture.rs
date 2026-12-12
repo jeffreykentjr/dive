@@ -77,9 +77,10 @@ pub fn refuse_unproved_temporal_next_error(model: &Model, result: &mut CheckResu
 }
 
 /// Refuses an incomplete successor of a state after Init under a temporal
-/// property, in both profiles. TLC's temporal work on the states before it
-/// may report another error first, and `dive-trace` does not yet confirm
-/// which comes first (#1700), so the 2109 report is withheld.
+/// property. TLC's temporal work on the states before it may report another
+/// error first, so the 2109 report is withheld. Core calls this under
+/// `--compat=tlc` when it cannot prove that no other error comes first; the
+/// default profile reports the validated word instead (D-053).
 ///
 /// ```no_run
 /// # fn stopped(model: &dive_model::Model, result: &mut dive_runtime::CheckResult) {
