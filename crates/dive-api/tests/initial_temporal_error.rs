@@ -15,8 +15,7 @@ const CORPUS: &str = "temporal-init-error-order";
 
 const SEVERAL: &str = "temporal property errors on several initial states";
 const UNORDERED: &str = "a temporal property's error on an initial state that Core cannot place";
-const SHAPE: &str =
-    "a temporal property's state predicate that fails on an initial state outside";
+const SHAPE: &str = "a temporal property's state predicate that fails on an initial state outside";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

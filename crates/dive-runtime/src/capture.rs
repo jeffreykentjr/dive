@@ -252,7 +252,8 @@ pub fn ends_after_init(result: &CheckResult) -> bool {
 pub fn ends_initially_violated(result: &CheckResult) -> bool {
     matches!(
         result.verdict,
-        Verdict::InvariantViolated { initial: true, .. } | Verdict::PropertyViolatedInitially { .. }
+        Verdict::InvariantViolated { initial: true, .. }
+            | Verdict::PropertyViolatedInitially { .. }
     )
 }
 
