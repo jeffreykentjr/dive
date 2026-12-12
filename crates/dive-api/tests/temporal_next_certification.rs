@@ -193,17 +193,16 @@ fn a_later_next_error_among_several_errors_is_reported_by_default_and_refused_in
                     ..CheckRequest::default()
                 })?
                 .to_json();
-                if initial || compat_tlc {
-                    let refusal = if initial {
-                        "a Next error on an initial state"
-                    } else {
-                        "a later Next error where the state predicates"
-                    };
+                if initial {
+                    // TLC reports the tableau error before any successor (#1716).
+                    assert_eq!(json["verdict"], "evaluation-error", "{name}: {json}");
+                    assert_eq!(json["tlc"]["code"], 1000, "{name}: {json}");
+                    assert_eq!(json["error_site"], "temporal-initial-state", "{name}: {json}");
+                } else if compat_tlc {
                     assert_eq!(json["verdict"], "unsupported", "{name}: {json}");
                     assert!(
-                        json["message"]
-                            .as_str()
-                            .is_some_and(|message| message.contains(refusal)),
+                        json["message"].as_str().is_some_and(|message| message
+                            .contains("a later Next error where the state predicates")),
                         "{name}: {json}"
                     );
                 } else {
