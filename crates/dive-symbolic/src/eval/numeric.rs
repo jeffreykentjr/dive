@@ -30,6 +30,8 @@
 //!
 //! No exporter writes either shape.
 
+use std::collections::BTreeMap;
+
 use dive_ir::{Arg, Expr, ExprId, OpRef, StdOp};
 use num_bigint::BigInt;
 
@@ -43,6 +45,9 @@ use crate::value::{Atom, Enumeration, Members, Value};
 
 /// The widest interval `x..y` evaluates: `y - x` must stay below this.
 pub const INTERVAL_LIMIT: i128 = 16_384;
+
+/// The most integers an interval with state-dependent ends may hold.
+const INTERVAL_LIMIT_MEMBERS: usize = 16_384;
 
 /// The expression of an operand.
 fn operand(arg: &Arg) -> Result<ExprId, Error> {
@@ -160,15 +165,16 @@ fn binary(op: StdOp) -> Option<Binary> {
 /// condition under which it is the count. A binary operator combines every
 /// pair of alternatives whose conditions meet, skipping spare bit patterns:
 /// arithmetic yields a scalar, a comparison the condition under which it
-/// holds, and an interval the set of its integers when the operands are
-/// constant.
+/// holds, and an interval the set of its integers: when the operands vary,
+/// each integer is present under the pairs whose interval holds it.
 ///
 /// # Errors
 ///
 /// A refusal of `Cardinality` of a value that is not a finite set, of an
 /// operator outside the fragment, of operands that are not integers, of a
-/// modulus that is not positive, of an interval that is not constant or has
-/// 16384 or more members beyond its first, and of a result outside the
+/// modulus that is not positive, of an interval with 16384 or more members
+/// beyond its first or, with varying ends, more than 16384 integers in all,
+/// and of a result outside the
 /// nominal TLC range.
 pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Error> {
     if op == StdOp::FiniteSetsCardinality {
@@ -190,6 +196,7 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
     };
     let mut result = Atom::default();
     let mut truth = cx.manager.constant(false);
+    let mut spread: Option<BTreeMap<i128, Bdd>> = None;
     for (left, lg) in a.0.iter() {
         for (right, rg) in b.0.iter() {
             let guard = cx.manager.and(lg, rg)?;
@@ -211,10 +218,27 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
             match kind {
                 Binary::Interval => {
                     require(
-                        cx.manager.is_true(&guard) && y - x < INTERVAL_LIMIT,
+                        y - x < INTERVAL_LIMIT,
                         "nonconstant or oversized integer interval",
                     )?;
-                    return interval(cx, x, y);
+                    if cx.manager.is_true(&guard) {
+                        return interval(cx, x, y);
+                    }
+                    // Ends that vary with the state (#1638): each integer
+                    // belongs under the pairs whose interval holds it.
+                    let members = spread.get_or_insert_with(BTreeMap::new);
+                    let mut member = x;
+                    while member <= y {
+                        let before = members
+                            .remove(&member)
+                            .unwrap_or_else(|| cx.manager.constant(false));
+                        members.insert(member, cx.manager.or(&before, &guard)?);
+                        member += 1;
+                    }
+                    require(
+                        members.len() <= INTERVAL_LIMIT_MEMBERS,
+                        "nonconstant or oversized integer interval",
+                    )?;
                 }
                 Binary::Compare(holds) => {
                     if holds(&x, &y) {
@@ -232,6 +256,14 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
                 }
             }
         }
+    }
+    if let Some(spread) = spread {
+        let mut items = Vec::with_capacity(spread.len());
+        for (n, present) in spread {
+            items.push((ops::integer(&BigInt::from(n))?, present));
+        }
+        // An interval holds each integer once, whatever its ends are.
+        return Ok(Members::new(items, Enumeration::Unique).into());
     }
     Ok(match kind {
         Binary::Compare(_) => Value::Bool(truth),
