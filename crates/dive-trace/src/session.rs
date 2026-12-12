@@ -44,6 +44,16 @@ enum FreshMode {
     InvariantTerminal,
 }
 
+/// Serves a simulation's clock and exit to the replay when the clock can
+/// decide only where the run stopped ([`crate::clock`]).
+fn arm_clock(host: &TraceHost, model: &Model, config: &dive_eval::RunConfig) {
+    let simulation = matches!(config.mode, dive_eval::RunMode::Simulate(_));
+    host.clock.store(
+        simulation && crate::clock::clock_decides_only_exit(&model.ir).is_ok(),
+        Ordering::Relaxed,
+    );
+}
+
 impl Session {
     /// Retains source/config inputs and typed run metadata, with no callbacks.
     #[must_use]
@@ -94,6 +104,7 @@ impl Session {
             config.deadlock = model.settings.check_deadlock;
             model.evaluator.intern_checker_names();
             model.evaluator.intern_run_config(&config);
+            arm_clock(&host, &model, &config);
             *host
                 .run_config
                 .lock()
@@ -1325,6 +1336,7 @@ impl Session {
             config.deadlock = model.settings.check_deadlock;
             model.evaluator.intern_checker_names();
             model.evaluator.intern_run_config(&config);
+            arm_clock(&host, &model, &config);
             *host
                 .run_config
                 .lock()

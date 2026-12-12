@@ -58,8 +58,12 @@ pub trait Registers: Send + Sync {
 
     /// `TLCGet("duration")`: whole seconds since the run started, which
     /// simulation reads ([`crate::Machine::allow_simulation_registers`]).
-    /// `None` when the run does not provide it, which refuses by name.
-    fn duration(&self) -> Option<i64> {
-        None
+    ///
+    /// # Errors
+    /// A refusal naming why the run does not provide it.
+    fn duration(&self) -> Result<i64, Error> {
+        Err(Error::unsupported(
+            "TLCGet(\"duration\") outside a simulation's clock",
+        ))
     }
 }

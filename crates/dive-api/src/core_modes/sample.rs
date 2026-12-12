@@ -402,12 +402,12 @@ impl Native {
                 .set_registers(std::sync::Arc::new(SimulationRegisters {
                     registers: CoreRegisters(model.evaluator.clone()),
                     started: self.clock_origin.unwrap_or_else(std::time::Instant::now),
+                    clock: dive_trace::clock::clock_decides_only_exit(&model.ir),
                 }));
         }
         self.machine.allow_simulation_registers();
         self.machine.level = 0;
-        self.machine.exit_requested = false;
-        self.machine.clock_read = false;
+        self.machine.simulation = dive_core::SimulationRequests::default();
         report.stage = "initialization";
         let init = if options.constructive_init {
             Init::Constructive
@@ -420,7 +420,7 @@ impl Native {
                 poll,
                 &mut report,
             );
-            report.clock_read = self.machine.clock_read;
+            report.clock_read = self.machine.simulation.clock_read;
             let Some(init) = init else {
                 self.flush_driver_output(&mut report);
                 return report;
@@ -801,7 +801,7 @@ fn enumerate_init(
     report.generated = report.initial_candidates;
     // `TLCSet("exit", TRUE)` in Init, or below in an initial state's checks,
     // stops the run before its first trace.
-    if machine.exit_requested {
+    if machine.simulation.exit_requested {
         report.exit = Some(options.first_trace);
         return None;
     }
@@ -865,7 +865,7 @@ fn enumerate_init(
             report.outcome = classify(&error, None);
             return None;
         }
-        if machine.exit_requested {
+        if machine.simulation.exit_requested {
             machine.level = 0;
             report.exit = Some(options.first_trace);
             return None;
@@ -1202,11 +1202,10 @@ fn trace(
         word: None,
     };
     machine.set_output_limits(cx.output.0, cx.output.1);
-    machine.exit_requested = false;
-    machine.clock_read = false;
+    machine.simulation = dive_core::SimulationRequests::default();
     let rng = RefCell::new(cx.streams.simulation_trace(id));
     let mut end = sample_into(machine, native, cx, id, &rng, &mut run);
-    if matches!(end, End::Completed) && machine.exit_requested {
+    if matches!(end, End::Completed) && machine.simulation.exit_requested {
         end = End::Exit;
     }
     if matches!(end, End::Completed)
@@ -1217,7 +1216,7 @@ fn trace(
             Ok(Some(outcome)) | Err(outcome) => end = End::Deciding(outcome),
         }
     }
-    run.clock_read = machine.clock_read;
+    run.clock_read = machine.simulation.clock_read;
     let (printed, failure) = machine.take_output();
     run.printed = printed;
     run.end = match (end, failure) {
@@ -1499,7 +1498,7 @@ fn sample_into(
             }
         }
     };
-    if machine.exit_requested {
+    if machine.simulation.exit_requested {
         return End::Exit;
     }
     let mut previous = cx.init_ids[action];
@@ -1555,7 +1554,7 @@ fn sample_into(
                 let run_witnesses = &mut run.witnesses;
                 let run_draws = &mut run.draws;
                 let mut emit = |machine: &mut Machine| {
-                    if poll() || machine.exit_requested {
+                    if poll() || machine.simulation.exit_requested {
                         return Err(Error::stop());
                     }
                     if machine.assigned != machine.s1.len() {
@@ -1606,7 +1605,7 @@ fn sample_into(
                         allowed(machine, plan, &plan.constraints, false)
                     })? && allowed(machine, plan, &plan.action_constraints, true)?;
                     // `TLCSet("exit", TRUE)` stops the run at this candidate.
-                    if machine.exit_requested {
+                    if machine.simulation.exit_requested {
                         return Err(Error::stop());
                     }
                     if admit {
@@ -1653,7 +1652,7 @@ fn sample_into(
                 {
                     failed = Some(match error.kind() {
                         ErrorKind::Stop if poll() => return End::Stopped,
-                        ErrorKind::Stop if machine.exit_requested => return End::Exit,
+                        ErrorKind::Stop if machine.simulation.exit_requested => return End::Exit,
                         _ => classify_step(&error, None),
                     });
                 }
@@ -1672,7 +1671,7 @@ fn sample_into(
         if let Some(outcome) = failed {
             return End::Deciding(outcome);
         }
-        if machine.exit_requested {
+        if machine.simulation.exit_requested {
             return End::Exit;
         }
         if admitted == 0 {

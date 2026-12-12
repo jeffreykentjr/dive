@@ -91,13 +91,9 @@ pub struct Machine {
     output_used: (usize, usize),
     output_failure: Option<&'static str>,
     pub(crate) checker_access: CheckerAccess,
-    /// `TLCSet("exit", TRUE)` was evaluated in simulation
-    /// ([`Machine::allow_simulation_registers`]). The driver reads and
-    /// clears it.
-    pub exit_requested: bool,
-    /// `TLCGet("duration")` was read in simulation. The driver reads and
-    /// clears it.
-    pub clock_read: bool,
+    /// What simulation's register reads and writes asked of the driver
+    /// ([`Machine::allow_simulation_registers`]), which reads and clears it.
+    pub simulation: SimulationRequests,
     /// The random stream draws come from: the startup stream or the
     /// expanded state's (`random.rs`); `None` outside a search.
     pub draw: Option<Box<dyn crate::random::DrawStream>>,
@@ -163,6 +159,15 @@ pub struct Machine {
     pub(crate) transient_bound: usize,
 }
 
+/// What a simulation's `TLCGet`/`TLCSet` asked of its driver.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SimulationRequests {
+    /// `TLCSet("exit", TRUE)` was evaluated.
+    pub exit_requested: bool,
+    /// `TLCGet("duration")` was read.
+    pub clock_read: bool,
+}
+
 /// What of a live checker `TLCGet`/`TLCSet` may read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CheckerAccess {
@@ -172,7 +177,7 @@ pub(crate) enum CheckerAccess {
     Level,
     /// Simulation: `TLCGet("level")`, `TLCGet("config")`,
     /// `TLCGet("duration")` and `TLCSet("exit", _)`, which the driver acts
-    /// on ([`Machine::exit_requested`]). Every other register refuses.
+    /// on ([`Machine::simulation`]). Every other register refuses.
     Simulation,
     /// Nothing: a finite mode without a checker context.
     Denied,
@@ -293,8 +298,7 @@ impl Machine {
             output_used: (0, 0),
             output_failure: None,
             checker_access: CheckerAccess::Full,
-            exit_requested: false,
-            clock_read: false,
+            simulation: SimulationRequests::default(),
             draw: None,
             draws: 0,
             random_log: None,

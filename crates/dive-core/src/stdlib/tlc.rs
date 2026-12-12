@@ -139,7 +139,7 @@ fn register(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
 /// converted arguments: `TLCGet("config")` from the run's registers,
 /// `TLCGet("duration")` from their clock, and `TLCSet("exit", v)`, which
 /// is `TRUE` and, for `v = TRUE`, asks the driver to stop
-/// ([`Machine::exit_requested`]), as `TLCGetSet` does. `None` for any
+/// ([`crate::SimulationRequests`]), as `TLCGetSet` does. `None` for any
 /// other register, which refuses.
 fn simulation_register(
     m: &mut Machine,
@@ -163,15 +163,18 @@ fn simulation_register(
             )
         }
         (StdOp::TlcTLCGet, "duration", [_]) => {
-            let seconds = registers?.duration()?;
-            m.clock_read = true;
+            let seconds = match registers?.duration() {
+                Ok(seconds) => seconds,
+                Err(error) => return Some(Err(error)),
+            };
+            m.simulation.clock_read = true;
             // `TLCGetSet` narrows the seconds to an int.
             let seconds = seconds.clamp(0, i64::from(i32::MAX));
             Some(Handle::int(seconds).ok_or_else(|| Error::internal("duration")))
         }
         (StdOp::TlcTLCSet, "exit", [_, value]) => {
             if matches!(value, Value::Bool(true)) {
-                m.exit_requested = true;
+                m.simulation.exit_requested = true;
             }
             Some(Ok(Handle::TRUE))
         }

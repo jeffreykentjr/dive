@@ -173,3 +173,19 @@ fn every_other_register_still_refuses() {
         );
     }
 }
+
+#[test]
+fn the_clock_outside_an_exit_argument_refuses_by_name() {
+    for stop in [
+        r#"TLCGet("duration") < 100000"#,
+        r#"LET d == TLCGet("duration") IN TLCSet("exit", d > 100000)"#,
+        r#"TLCSet("exit", TLCGet("duration") > 100000) /\ TLCGet("duration") >= 0"#,
+    ] {
+        let report = run(&source(stop), &options(RandomMode::Dive, 1, 5), Instant::now());
+        assert!(
+            matches!(&report.outcome, Outcome::Unsupported(reason)
+                if reason.contains(r#"TLCGet("duration") outside the value of TLCSet("exit", _)"#)),
+            "{stop}: {report:?}"
+        );
+    }
+}
