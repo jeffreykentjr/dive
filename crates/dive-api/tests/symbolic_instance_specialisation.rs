@@ -1,6 +1,7 @@
 //! Symbolic paths through instances that bind one declaration to different
 //! variables: each instance is written out, and every answer is Core's.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use dive_api::symbolic::{
@@ -89,11 +90,11 @@ impl Folder {
         match core["verdict"].as_str() {
             Some("invariant-violation") => {
                 assert_eq!(status, Status::Violation, "{row:?}");
-                let states = core["counterexample"]["trace"]["states"]
+                let length = core["counterexample"]["trace"]["states"]
                     .as_array()
                     .ok_or("no Core word")?
                     .len();
-                assert_eq!(depth(&row), Some(i64::try_from(states)? - 1), "{core}");
+                assert_eq!(depth(&row), Some(i64::try_from(length)? - 1), "{core}");
                 assert_eq!(ending(&row), core["property"].as_str().unwrap_or_default());
                 assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
                 self.replay()?;
@@ -323,9 +324,10 @@ fn two_instances_with_primed_references_agree_with_core() -> Checked {
 fn what_cannot_be_written_out_is_refused_by_name() -> Checked {
     let folder = Folder::new("refused")?;
     // Each of 1100 definitions reads `c`, so each would be cloned.
-    let defs = (0..1100)
-        .map(|i| format!("D{i} == c + {i}\n"))
-        .collect::<String>();
+    let defs = (0..1100).fold(String::new(), |mut text, i| {
+        let _ = writeln!(text, "D{i} == c + {i}");
+        text
+    });
     let uses = (0..1100)
         .map(|i| format!("D{i}"))
         .collect::<Vec<_>>()
