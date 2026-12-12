@@ -57,7 +57,10 @@ impl Model {
             let pred = &property.pred;
             if pred.scope.has_substitutions()
                 || self.evaluator.scope_has_effects(&pred.scope)
-                || !state_parts_total(self, &pred.scope, pred.expr, state, false, 64)?
+                || !matches!(
+                    state_parts(self, &pred.scope, pred.expr, state, false, 64)?,
+                    Part::Total
+                )
             {
                 return Ok(false);
             }
