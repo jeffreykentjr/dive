@@ -305,7 +305,11 @@ fn engine_bound() -> String {
     if let Some(last) = digits.first_mut() {
         *last -= 1;
     }
-    digits.iter().rev().map(|digit| char::from(b'0' + u8::try_from(*digit).unwrap_or(0))).collect()
+    digits
+        .iter()
+        .rev()
+        .map(|digit| char::from(b'0' + u8::try_from(*digit).unwrap_or(0)))
+        .collect()
 }
 
 /// Unary minus and `\div` at the edges of 32 and 64 bits, of the engine's
@@ -321,40 +325,175 @@ fn negation_and_division() -> Vec<Model> {
     let zero = "division by zero";
     let cases: Vec<(&str, String, String, [Want; 2])> = vec![
         // Past 64 bits: the default profile only.
-        ("Integers", "-((0 - 9223372036854775807) - 1)".into(), "9223372036854775808".into(), [Answer, Any]),
-        ("Integers", "-(9223372036854775807) - 1".into(), "(0 - 9223372036854775807) - 1".into(), [Answer, Any]),
-        ("Integers", "-(18446744073709551616)".into(), "0 - 18446744073709551616".into(), [Answer, Any]),
-        ("Integers", "-(-(18446744073709551616))".into(), "18446744073709551616".into(), [Answer, Any]),
-        ("Integers", "((0 - 9223372036854775807) - 1) \\div (0 - 1)".into(), "9223372036854775808".into(), [Answer, Any]),
-        ("Integers", "(0 - 18446744073709551616) \\div 7".into(), "0 - 2635249153387078803".into(), [Answer, Any]),
-        ("Integers", "18446744073709551616 \\div (0 - 3)".into(), "0 - 6148914691236517206".into(), [Answer, Any]),
-        ("Integers", "(0 - 18446744073709551617) \\div 18446744073709551616".into(), "0 - 2".into(), [Answer, Any]),
-        ("Integers", "(0 - 1) \\div 18446744073709551616".into(), "0 - 1".into(), [Answer, Any]),
-        ("Integers", "(0 - 18446744073709551616) \\div (0 - 18446744073709551616)".into(), "1".into(), [Answer, Any]),
+        (
+            "Integers",
+            "-((0 - 9223372036854775807) - 1)".into(),
+            "9223372036854775808".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "-(9223372036854775807) - 1".into(),
+            "(0 - 9223372036854775807) - 1".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "-(18446744073709551616)".into(),
+            "0 - 18446744073709551616".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "-(-(18446744073709551616))".into(),
+            "18446744073709551616".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "((0 - 9223372036854775807) - 1) \\div (0 - 1)".into(),
+            "9223372036854775808".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "(0 - 18446744073709551616) \\div 7".into(),
+            "0 - 2635249153387078803".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "18446744073709551616 \\div (0 - 3)".into(),
+            "0 - 6148914691236517206".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "(0 - 18446744073709551617) \\div 18446744073709551616".into(),
+            "0 - 2".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "(0 - 1) \\div 18446744073709551616".into(),
+            "0 - 1".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "(0 - 18446744073709551616) \\div (0 - 18446744073709551616)".into(),
+            "1".into(),
+            [Answer, Any],
+        ),
         // The engine's bound, negated: inside, and one past it.
-        ("Integers", format!("-({bound})"), format!("0 - {bound}"), [Answer, Any]),
-        ("Integers", format!("-(0 - {bound})"), bound.clone(), [Answer, Any]),
-        ("Integers", format!("-({bound}) - 1"), format!("(0 - {bound}) - 1"), [Refuse(engine_range), Any]),
+        (
+            "Integers",
+            format!("-({bound})"),
+            format!("0 - {bound}"),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            format!("-(0 - {bound})"),
+            bound.clone(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            format!("-({bound}) - 1"),
+            format!("(0 - {bound}) - 1"),
+            [Refuse(engine_range), Any],
+        ),
         // Inside 32 bits: both profiles, floor division by either sign.
-        ("Integers", "(0 - 7) \\div 2".into(), "0 - 4".into(), [Answer, Answer]),
-        ("Integers", "7 \\div (0 - 2)".into(), "0 - 4".into(), [Answer, Answer]),
-        ("Integers", "(0 - 7) \\div (0 - 2)".into(), "3".into(), [Answer, Answer]),
-        ("Integers", "(0 - 1) \\div 2".into(), "0 - 1".into(), [Answer, Answer]),
-        ("Integers", "-(2147483647)".into(), "0 - 2147483647".into(), [Answer, Answer]),
-        ("Integers", "-(0 - 2147483647)".into(), "2147483647".into(), [Answer, Answer]),
+        (
+            "Integers",
+            "(0 - 7) \\div 2".into(),
+            "0 - 4".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Integers",
+            "7 \\div (0 - 2)".into(),
+            "0 - 4".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Integers",
+            "(0 - 7) \\div (0 - 2)".into(),
+            "3".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Integers",
+            "(0 - 1) \\div 2".into(),
+            "0 - 1".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Integers",
+            "-(2147483647)".into(),
+            "0 - 2147483647".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Integers",
+            "-(0 - 2147483647)".into(),
+            "2147483647".into(),
+            [Answer, Answer],
+        ),
         // TLC's 32 bits overflow: Core stops, the engine refuses.
-        ("Integers", "-((0 - 2147483647) - 1)".into(), "2147483647 + 1".into(), [Answer, Error(tlc_range)]),
-        ("Integers", "((0 - 2147483647) - 1) \\div (0 - 1)".into(), "2147483647 + 1".into(), [Answer, Error(tlc_range)]),
+        (
+            "Integers",
+            "-((0 - 2147483647) - 1)".into(),
+            "2147483647 + 1".into(),
+            [Answer, Error(tlc_range)],
+        ),
+        (
+            "Integers",
+            "((0 - 2147483647) - 1) \\div (0 - 1)".into(),
+            "2147483647 + 1".into(),
+            [Answer, Error(tlc_range)],
+        ),
         // Naturals.Divide in the TLC profile: a negative quotient that
         // truncates to 0 stays 0, and -2^31 \div -1 wraps. The default
         // profile floors, so one of each pair of invariants fails there.
-        ("Naturals", "(0 - 1) \\div 2".into(), "0".into(), [Answer, Answer]),
-        ("Naturals", "1 \\div (0 - 2)".into(), "0".into(), [Answer, Answer]),
-        ("Naturals", "(0 - 7) \\div 2".into(), "0 - 4".into(), [Answer, Answer]),
-        ("Naturals", "((0 - 2147483647) - 1) \\div (0 - 1)".into(), "(0 - 2147483647) - 1".into(), [Answer, Answer]),
+        (
+            "Naturals",
+            "(0 - 1) \\div 2".into(),
+            "0".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Naturals",
+            "1 \\div (0 - 2)".into(),
+            "0".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Naturals",
+            "(0 - 7) \\div 2".into(),
+            "0 - 4".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Naturals",
+            "((0 - 2147483647) - 1) \\div (0 - 1)".into(),
+            "(0 - 2147483647) - 1".into(),
+            [Answer, Answer],
+        ),
         // A zero divisor is Core's error; the engine never answers.
-        ("Integers", "7 \\div 0".into(), "0".into(), [Error(zero), Error(zero)]),
-        ("Naturals", "7 \\div (3 - 3)".into(), "0".into(), [Error(zero), Error(zero)]),
+        (
+            "Integers",
+            "7 \\div 0".into(),
+            "0".into(),
+            [Error(zero), Error(zero)],
+        ),
+        (
+            "Naturals",
+            "7 \\div (3 - 3)".into(),
+            "0".into(),
+            [Error(zero), Error(zero)],
+        ),
     ];
     let mut models = Vec::new();
     let mut push = |extends: &str, shape: &'static str, body: String, want: [Want; 2]| {

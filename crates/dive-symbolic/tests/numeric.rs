@@ -320,7 +320,11 @@ fn a_zero_divisor_is_refused_per_live_pair() -> Outcome<()> {
             ))?,
             "division by zero"
         );
-        let divisor = atom(&[(Key::Int(2), &b0), (Key::Int(-2), &n0), (Key::Int(0), &falsity)]);
+        let divisor = atom(&[
+            (Key::Int(2), &b0),
+            (Key::Int(-2), &n0),
+            (Key::Int(0), &falsity),
+        ]);
         assert_eq!(
             numeric::numeric(cx, StdOp::IntegersDiv, &[seven, divisor]).map_err(text)?,
             atom(&[(Key::Int(-4), &b0), (Key::Int(3), &n0)])
@@ -333,7 +337,8 @@ fn a_zero_divisor_is_refused_per_live_pair() -> Outcome<()> {
 /// at the edge of 64 bits: `-(-2^63)` is wide, `-(2^63)` is small again.
 #[test]
 fn negation_is_exact_at_the_edges_of_64_bits() -> Outcome<()> {
-    let defs = "Min == (0 - 9223372036854775807) - 1\nN == -Min\nM == -N\nW == -18446744073709551616";
+    let defs =
+        "Min == (0 - 9223372036854775807) - 1\nN == -Min\nM == -N\nW == -18446744073709551616";
     with_defs_in(Profile::Default, "Integers", defs, |cx| {
         let always = cx.manager.constant(true);
         let wide = |n: BigInt| Key::BigInt(n);
@@ -447,12 +452,18 @@ fn every_refusal_carries_the_python_text() -> Outcome<()> {
         &[
             ("-\"a\" < 0", "integer operands for NaturalsNeg"),
             ("-{1} < 0", "integer operands for NaturalsNeg"),
-            ("-(-2147483647 - 1) > 0", "integer outside the nominal TLC range"),
+            (
+                "-(-2147483647 - 1) > 0",
+                "integer outside the nominal TLC range",
+            ),
             ("1 \\in Int", "IR standard operator NaturalsInt"),
             ("1 \\in Nat", "IR standard operator NaturalsNat"),
             ("\"a\" \\div 2 = 3", "integer operands for NaturalsDiv"),
             ("7 \\div (1 - 1) = 3", "division by zero"),
-            ("(-2147483647 - 1) \\div (-1) > 0", "integer outside the nominal TLC range"),
+            (
+                "(-2147483647 - 1) \\div (-1) > 0",
+                "integer outside the nominal TLC range",
+            ),
             ("{1} + 1 = 1", "integer operands for NaturalsPlus"),
             ("1 * \"a\" = 1", "integer operands for NaturalsTimes"),
             ("\"a\" - 1 = 1", "integer operands for NaturalsMinus"),

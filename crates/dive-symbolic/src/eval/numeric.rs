@@ -207,7 +207,9 @@ impl Arithmetic {
             // negative. TLC profile operands are never big.
             Self::Div | Self::DivNaturalsTlc => {
                 let quotient = x / y;
-                if (x % y).sign() != Sign::NoSign && (x.sign() == Sign::Minus) != (y.sign() == Sign::Minus) {
+                if (x % y).sign() != Sign::NoSign
+                    && (x.sign() == Sign::Minus) != (y.sign() == Sign::Minus)
+                {
                     quotient - 1
                 } else {
                     quotient
@@ -264,8 +266,8 @@ fn binary(op: StdOp, profile: Profile) -> Option<Binary> {
     use StdOp::{
         IntegersDiv, IntegersDotDot, IntegersGeq, IntegersGt, IntegersLeq, IntegersLt,
         IntegersMinus, IntegersMod, IntegersPlus, IntegersTimes, NaturalsDiv, NaturalsDotDot,
-        NaturalsGeq, NaturalsGt, NaturalsLeq, NaturalsLt, NaturalsMinus, NaturalsMod,
-        NaturalsPlus, NaturalsTimes,
+        NaturalsGeq, NaturalsGt, NaturalsLeq, NaturalsLt, NaturalsMinus, NaturalsMod, NaturalsPlus,
+        NaturalsTimes,
     };
     Some(match op {
         NaturalsDiv if profile == Profile::Tlc => Binary::Arithmetic(Arithmetic::DivNaturalsTlc),
