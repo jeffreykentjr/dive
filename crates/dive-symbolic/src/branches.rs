@@ -24,7 +24,7 @@
 //! | `\E` | each binding's body, every witness of which must assign |
 //! | `IF` or `CASE` | the first arm's whose condition holds, each under its condition and the earlier ones' negation |
 //! | `UNCHANGED` | one, assigning the current values |
-//! | `x \in S` in `Init` | one per member of `S` |
+//! | `x \in S` in `Init` | one per member of `S`, or per function of a function set `[D -> T]` |
 //! | `x' \in S` in an action, `x'` not yet assigned | one per member of `S` |
 //! | `x' = e` (`x = e` in `Init`) | one, assigning `e` |
 //! | a guard (`TRUE`, `~`, a constant, `=`, `/=`, `\in`, `\notin`, `\subseteq`, a state-level `\A` over one of those) | one, guarded by it |
@@ -600,6 +600,9 @@ pub fn initial_choices(
     domain: &Value,
     emit: &mut EmitChoice<'_>,
 ) -> Result<(), Error> {
+    if let Value::FunctionSpace(space) = domain {
+        return initial_functions(cx, space, emit);
+    }
     let Value::Members(members) = domain else {
         return Err(Error::refusal("Init choice over a non-atomic set"));
     };
@@ -613,6 +616,63 @@ pub fn initial_choices(
         emit(cx, included.clone(), value)?;
     }
     Ok(())
+}
+
+/// The values `x \in [S -> T]` offers in `Init`, for a constant domain `S`
+/// and a set `T` of scalars: every function, one witness each, the first
+/// domain element varying slowest.
+///
+/// TLC enumerates the function set once per function, so the generated
+/// count is `|T|` to the power `|S|` under the members' conditions. A
+/// codomain of other kinds, or one whose enumeration may repeat members,
+/// is refused by name.
+fn initial_functions(
+    cx: &mut Cx<'_>,
+    space: &crate::value::FunctionSpace,
+    emit: &mut EmitChoice<'_>,
+) -> Result<(), Error> {
+    let keys = dialect::static_set(cx, &space.domain)?;
+    let Value::Members(codomain) = &space.codomain else {
+        return Err(Error::refusal(
+            "Init choice over a function set with a non-atomic codomain",
+        ));
+    };
+    require(
+        codomain.enumeration != Enumeration::Unproved,
+        "Init membership may enumerate duplicate witnesses in a lazy set",
+    )?;
+    ops::comparable([codomain.items.keys()])?;
+    let mut choices = Vec::with_capacity(codomain.items.len());
+    for (key, included) in codomain.items.iter() {
+        choices.push((dialect::atom(cx, key)?, included.clone()));
+    }
+    if choices.is_empty() && !keys.is_empty() {
+        return Ok(());
+    }
+    let mut digits = vec![0_usize; keys.len()];
+    loop {
+        let mut function = crate::value::Function::default();
+        let mut included = cx.manager.constant(true);
+        for (key, &digit) in keys.iter().zip(&digits) {
+            let (value, when) = &choices[digit];
+            function.0.insert(key.clone(), value.clone());
+            included = cx.manager.and(&included, when)?;
+        }
+        emit(cx, included, function.into())?;
+        // The next function: the last domain element varies fastest.
+        let mut position = digits.len();
+        loop {
+            if position == 0 {
+                return Ok(());
+            }
+            position -= 1;
+            digits[position] += 1;
+            if digits[position] < choices.len() {
+                break;
+            }
+            digits[position] = 0;
+        }
+    }
 }
 
 /// `x' \in S` in an action with `x'` not yet assigned: one witness per
