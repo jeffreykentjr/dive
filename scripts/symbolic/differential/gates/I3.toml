@@ -1,0 +1,14 @@
+# Slice I3: dependent layout bounds through the result. Every entry of
+# corpus/I3.toml is a fresh single-revision check that agrees with the
+# oracle through the whole stream.
+
+[[gate]]
+entries = [
+    "dependent-bound",
+    "dependent-bound-violation",
+    "dependent-bound-outside",
+    "dependent-bound-subset",
+    "dependent-bound-later",
+    "dependent-bound-function",
+]
+through = "end"

@@ -39,7 +39,6 @@ class PathModel(SourceModel):
         super().__init__(doc, type_invariant, manager)
 
     value_layout = PropertyModel.value_layout
-    join_layout = PropertyModel.join_layout
     grow_layout = PropertyModel.grow_layout
 
     def layout_types(self, name):

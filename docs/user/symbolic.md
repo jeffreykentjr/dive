@@ -85,6 +85,16 @@ another with `--type-invariant NAME`. The checker verifies that every initial
 state and every successor fits the layout. A bound never silently drops a
 state: a value outside the layout is a named refusal.
 
+A bound may read variables bounded earlier in the invariant, as in
+`n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
+The layout then holds every value the bound gives for any values of those
+variables. The type invariant is still checked on every state, so a state
+it excludes is reported as its violation. A bound that reads a variable
+bounded later, or one not bounded by a constant set of scalars, is refused
+by name.
+Intervals whose ends depend on the state, such as `0..n`, may appear in
+invariants, Init and actions.
+
 Supported state values are integers, strings, model values, records over
 them, subsets and functions with a fixed finite domain. Init may choose from
 finite sets, use bounded `\E` and have several branches; each enabled branch
