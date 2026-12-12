@@ -698,3 +698,13 @@ fields = [
 exit_code_pair = { expected = 151, actual = 0 }
 justification = "D-052: NULL = -1 is the integer -1, so x = 0 satisfies x # NULL. TLC reads - as a model value and rejects the next entry (CFG_EXPECTED_SYMBOL 5006, exit 151). Under --compat=tlc dive reports TLC's rejection."
 link = "docs/divergences.md#d-052-negative-cfg-integers"
+
+# D-053: Core reports the later Next error it reaches under a temporal property.
+[[divergence]]
+id = "d053-later-tableau-next-error"
+pattern = "specifications/LaterTableauNextError/LaterTableauNextError.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+fields = ["counts.states_left_on_queue", "trace.length"]
+justification = "D-053: TLC names the division by zero of <>(1 \\div x = 1) on the successor of x = 3 before it expands x = 0; Core reports Next's division by zero at x = 0 with the 2-state behavior and an empty queue. Error class 2179, exit 255, 2 generated/2 distinct/depth 2 and independent trace validation are unchanged."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"

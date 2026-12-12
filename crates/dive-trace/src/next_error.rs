@@ -25,23 +25,29 @@ pub(crate) fn replay(
     };
     poll()?;
     let temporal_first = crate::next_temporal::needed(model) && state_index == 0;
+    // D-053: a later Next error the temporal replay cannot place in TLC's
+    // order is validated as an ordinary Next error; the temporal properties
+    // are bystanders. The word claims only a behavior and its Next error.
+    let mut temporal_bystander = false;
     if temporal_first {
         if let Some(refusal) = crate::next_temporal::first_source(model, state, control)? {
             return Ok(refusal);
         }
     } else if crate::next_temporal::needed(model) {
-        return crate::next_temporal::replay(
-            model,
-            state,
-            state_index,
-            ec,
-            endpoint,
-            host,
-            control,
-        );
+        let validation =
+            crate::next_temporal::replay(model, state, state_index, ec, endpoint, host, control)?;
+        if !matches!(validation, Validation::Unsupported(_)) {
+            return Ok(validation);
+        }
+        temporal_bystander = true;
     }
-    if let Some(refusal) = actions_preflight_for(model, false, control, Some(host), temporal_first)?
-    {
+    if let Some(refusal) = actions_preflight_for(
+        model,
+        false,
+        control,
+        Some(host),
+        temporal_first || temporal_bystander,
+    )? {
         return Ok(refusal);
     }
     // A diagnostic receiver catch requires its actual first-source history.

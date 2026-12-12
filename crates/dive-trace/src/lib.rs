@@ -95,6 +95,7 @@ mod row_demand;
 mod session;
 mod source_row;
 pub mod stream;
+pub mod tableau;
 pub mod temporal;
 pub mod tlc;
 mod trace;
@@ -105,7 +106,8 @@ use dive_model::Model;
 
 pub use endpoint::{
     CandidateErrorSite, CandidateStateEndpoint, NextStateEndpoint, PartialNextEndpoint,
-    PartialStateEndpoint, TemporalSourceEndpoint, TemporalStateEndpoint, ViewSourceEndpoint,
+    PartialStateEndpoint, TableauSuccessorEndpoint, TemporalSourceEndpoint, TemporalStateEndpoint,
+    ViewSourceEndpoint,
 };
 pub use format::{Ending, Label, SimulationRun, Source, TraceDoc};
 pub use invariant_error::{InitialErrorStage, InitialInvariantClass};

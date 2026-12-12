@@ -167,6 +167,49 @@ impl TemporalSourceEndpoint {
     }
 }
 
+/// Untrusted source of an error TLC raises while it checks the tableau of a
+/// successor of the last state. The validator regenerates every successor and
+/// evaluates the tableau's state predicate on each; this descriptor selects
+/// neither a successor nor a predicate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableauSuccessorEndpoint {
+    source: TemporalStateEndpoint,
+}
+
+impl TableauSuccessorEndpoint {
+    /// Records an observed tableau error's source without establishing it.
+    ///
+    /// ```no_run
+    /// # fn request(ir: &dive_ir::Ir, error: &dive_eval::EvalError) {
+    /// let request = dive_trace::TableauSuccessorEndpoint::from_error(ir, error);
+    /// // Only fresh independent replay can establish the claim.
+    /// # let _ = request;
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn from_error(ir: &dive_ir::Ir, error: &EvalError) -> Option<Self> {
+        if error.class() != ErrorClass::Eval
+            || !error.is_eval_exception()
+            || !matches!(error.ec(), Ec::DivisionByZero | Ec::ModuleEvaluating)
+        {
+            return None;
+        }
+        TemporalStateEndpoint::from_origin(ir, error).map(|source| Self { source })
+    }
+
+    pub(crate) fn matches_error(&self, model: &Model, error: &EvalError) -> bool {
+        Self::from_error(&model.ir, error).as_ref() == Some(self)
+    }
+
+    pub(crate) fn to_json(&self) -> Value {
+        self.source.to_stage("tableau-successor")
+    }
+
+    pub(crate) fn from_json(value: &Value) -> Result<Self, String> {
+        TemporalStateEndpoint::from_stage(value, "tableau-successor").map(|source| Self { source })
+    }
+}
+
 /// Untrusted original source context for a Next error before any successor.
 /// The fresh validator enumerates the real configured actions independently;
 /// this descriptor selects no expression, action, scope or cached value.

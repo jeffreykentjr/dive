@@ -217,7 +217,7 @@ A counterexample is a JSON document with `"format": "dive-trace"` and a
 
 | Version | Ending | Section |
 | ---: | --- | --- |
-| 1 | Invariant, action-property and liveness violations, deadlock, and the error endpoints `next-before-successor`, `next-ordered-terminal` and temporal state rows | [Error endpoints](#error-endpoints) |
+| 1 | Invariant, action-property and liveness violations, deadlock, and the error endpoints `next-before-successor`, `next-ordered-terminal`, `tableau-successor` and temporal state rows | [Error endpoints](#error-endpoints) |
 | 2 | `invariant-error`: an error while evaluating a named invariant | [Named invariant errors](#named-invariant-errors) |
 | 3 | A partial terminal candidate: a Next step that leaves variables unassigned, or an incomplete Init | [Partial candidates](#partial-candidates) |
 | 4 | `candidate-ordered-terminal`: an error on a generated candidate | [Candidate errors](#candidate-errors) |
@@ -386,6 +386,34 @@ the source's only successor is itself, runs the temporal checks in order and
 derives GENERAL (1000), exit 255. The word has one state and exactly one Init
 emission; longer prefixes, several Init emissions, other targets and reached
 tableau work refuse. No lasso or property violation is claimed.
+
+### Tableau successor errors
+
+When the only temporal property is `<>Q` with a state predicate `Q` and the
+specification has no fairness, TLC checks `~Q` on every successor of a state
+it expands, after Next has generated them all. dive reports the `Next` error
+it reaches instead
+([D-053](../tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property)),
+but validates TLC's report of such an error. An error there ends with
+version 1 and a `tableau-successor` endpoint (`module`, byte `start` and
+`end`, nullable `instance`); `ec` is `TLC_MODULE_DIVISION_BY_ZERO` or
+`TLC_MODULE_EVALUATING`. The last state is the expanded state, not the
+successor. Replay checks the word as a finite prefix and then, on a fresh
+runtime:
+
+- `Q` is false on every state of the word, so the last state carries the
+  tableau node;
+- Next generates the successors of every state without an error, and `Q`
+  evaluates on every successor of the earlier states;
+- every successor of the last state satisfies the invariants and implied
+  actions;
+- on those successors `Q` either evaluates or raises the claimed error at the
+  claimed source, and at least one raises it.
+
+TLC visits the successors in hash order, so a different error on another
+successor refuses. `TLCGet` in `Q` or Next, random or other effects,
+constants in `Q`, `VIEW`, `SYMMETRY`, `CONSTRAINT` and `ACTION_CONSTRAINT`
+refuse. No lasso or property violation is claimed.
 
 ## TLC-profile names and randomness
 

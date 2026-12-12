@@ -17,6 +17,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Negative cfg integers (default; D-052) | `N = -1` in a `.cfg` is not an integer: `-` is a model value and `1` starts an entry with no `=`, so TLC rejects the file (5006, exit 151) | `-` directly followed by decimal digits is the TLA+ integer, down to -2^31, in values and in sets; a `-` followed by a space stays a model value | `--compat=tlc` keeps TLC's 5006 rejection | changing | default (owner, 2026-12-11) | `crates/dive-config/tests/negative.rs`, `negative_cfg_integers_follow_the_profile` in `crates/dive-cli/tests/cli.rs`; Examples `Disruptor/APDisruptor_MPMC.cfg` and `APDisruptor_SPMC.cfg` (`NULL = -1`) |
 | One value per LET-bound draw (Core; D-050) | A `LET` that `Init` or an action binds around the expression using it is evaluated again at every use, so `LET s == RandomElement({1, 2}) IN x' = s + s` can assign 3 | One value per evaluation of the `LET`, its TLA+ meaning | `--compat=tlc` refuses by name a second use in one conjunct, a use under a quantifier and a use after a conjunct with several successors; a single earlier use runs with TLC's draws; a use in two conjuncts refuses in both profiles | changing | default on Core | `let-random-reuse` corpus; `a_reused_let_draw_is_one_value_by_default_and_refused_under_compat` in `crates/dive-api/tests/core_random.rs`; fixture `RndLetRedraw` |
 | Inductive-safety proofs (`--prove-inductive`, `--verify-predicate`, `--property-proof`, `--strategy finite-induction`, `--strategy symbolic-path --k-induction`; D-049) | No proof verdict: safety is established only by exhausting the reachable states, and the report carries their counts | Core BFS; no proof verdict | The symbolic strategies report `proof: "inductive-safety"` (path rows: `verdict: "inductive-safety"`, `model_proved: true`), exit 0 and no state counts, after proving initial inclusion, preservation and the requested safety obligations; an undischarged obligation is `inconclusive`, exit 2, never a violation; `DIVE_COMPAT=tlc` does not change it and finite induction refuses that profile | changing (opt-in) | implemented in the in-process symbolic strategies | Symbolic regression suite: the predicate cases of `check_source.py`, `check_property_proof.py`, `test_finite_certificate.py`, `test_bounded_path.py`; frozen probe digests in `crates/dive-symbolic/tests/fixtures/probes/` |
+| Later `Next` error under a temporal property (D-053) | TLC reports the first of several evaluation errors in its own search order, so a temporal error can be named before a `Next` error on a later state | Report the `Next` error Core reaches once `dive-trace` validates it; refuse by name otherwise | `--compat=tlc` reports it only when the erroring state is the only state outside Init and every temporal formula evaluates there and on each initial state; refuses by name otherwise (documented gap) | changing | default on Core | `LaterTableauNextError` (`next-error-temporal`); `crates/dive-api/tests/temporal_next_certification.rs` |
 | Temporal formulas TLC refuses at start-up (D-048) | TLC stops before computing a state on a temporal-level `<=>` (2213) and on an action in a temporal formula outside `[]<>A` and `<>[]A` (2214), such as `<><<A>>_v` | Check the formula with its TLA+ meaning | `--compat=tlc` reports TLC's error, code and exit 255 | changing | default on Core | `temporal-startup-shapes` corpus; `crates/dive-api/tests/temporal_startup_shapes.rs` |
 | Finite predecessor function equation (D-046) | TLC reports an unbounded CHOOSE on the published LuPastry+ routing table | Construct the unique solution over the finite integer domain in predecessor order | The TLC comparison profile reports the named unbounded CHOOSE refusal | changing | default on Core | ADR 0165 and `crates/dive-api/tests/core_prefix_function.rs` |
 | Finite symbolic, compiled and occupancy safety (explicit or automatic opt-in, D-030) | Explicit state counts at termination | Core BFS | A completed symbolic search reports exact counts. Refutations report a validated witness at the shortest depth at which any violation exists; because a whole layer is checked before it is expanded, this can be another state, another invariant, or a deadlock instead of TLC's invariant, possibly at a smaller depth (`Order.tla`, #1501). A refutation's `depth` is its counterexample's length, one more than TLC's depth when the violating state lies outside `CONSTRAINT`. Proofs are D-049. | changing evidence | opt-in | `scripts/symbolic/check_source.py` compares TLC goldens and concrete Core results; `Order.tla` (#1501) is graded as an expected divergence at X4b/X5; `crates/dive-api/tests/symbolic_violation_depth.rs` |
@@ -1446,6 +1447,39 @@ a bound variable, and a use after a conjunct with several successors
 (`x' \in S`, a disjunction, `\E`, `[A]_v` or action composition). Operator
 arguments follow the same rules, except that a second use in one conjunct
 runs. A binding used once before any of these runs with TLC's draws. See [the user explanation](tlc-differences.md#d-050-one-value-per-let-bound-draw).
+
+## D-053: A later Next error under a temporal property
+
+A specification can have several evaluation errors. TLC's liveness search
+reports the first in its own order: it checks the tableau's state predicates,
+and the parts of fairness and properties, on states and rows before it expands
+a later state, so a temporal error can come before a `Next` error. Which of
+several real errors is reported first is search-order bookkeeping, so the
+default profile does not reproduce it. When Core reaches a `Next` error on a
+state after Init under a temporal property, it reports that error once
+`dive-trace` validates the behavior and its `Next` error, with the temporal
+properties as bystanders. If validation fails, the check refuses by name.
+
+The error named, its class and exit code, `error_site`, the behavior and the
+counts at the stop can differ from TLC's report. Independent trace validation
+is never waived:
+
+| Model | TLC | Core (default) |
+|---|---|---|
+| `next-error-temporal/specifications/LaterTableauNextError/LaterTableauNextError.cfg` | 2179 from `<>(1 \div x = 1)` on the successor of `x = 3`; 1-state behavior; 2 generated, 2 distinct, 1 left, depth 2 | 2179 from `Next` at `x = 0`; 2-state behavior; 2 generated, 2 distinct, 0 left, depth 2 |
+
+When `Q` fails an `Assert` on a sibling's successor, TLC reports that error
+with exit 14 and dive reports `Next`'s division by zero with exit 255; such
+cases are in `crates/dive-api/tests/temporal_next_certification.rs`.
+
+`--compat=tlc` reports a later `Next` error only when no other error can come
+first: the erroring state is the only state outside Init, and every temporal
+formula, fairness included, evaluates to a Boolean on it and on every initial
+state. Otherwise it refuses by name, so `LaterTableauNextError` refuses there
+(a documented gap). A `Next` error on an initial state follows TLC's
+initial-state rules in both profiles. `dive validate-trace` accepts TLC's
+report for `LaterTableauNextError` through the `tableau-successor` ending.
+See [the user explanation](tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property).
 
 <a id="d-030-canonical-bag-fold-order"></a>
 

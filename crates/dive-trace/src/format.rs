@@ -174,6 +174,15 @@ pub enum Ending {
         /// Untrusted stage and original inner source context.
         endpoint: crate::TemporalStateEndpoint,
     },
+    /// TLC's tableau check of a successor of the last state raises this
+    /// error after `Next` generated all of them. Only fresh source-bound
+    /// replay of the successors can establish it.
+    TableauSuccessorError {
+        /// The underlying evaluation error class.
+        ec: String,
+        /// Untrusted original source context.
+        endpoint: crate::TableauSuccessorEndpoint,
+    },
     /// A post-Next row error with independently reconstructed primary lifecycle.
     TemporalSourceError {
         /// Untrusted underlying row-error class, distinct from outer wrappers.
@@ -240,6 +249,9 @@ impl Ending {
             Self::TemporalSourceError { ec, endpoint } => {
                 json!({"kind":"error", "ec":ec, "endpoint":endpoint.to_json()})
             }
+            Self::TableauSuccessorError { ec, endpoint } => {
+                json!({"kind":"error", "ec":ec, "endpoint":endpoint.to_json()})
+            }
             Self::ViewSourceError { ec, endpoint } => {
                 json!({"kind":"error", "ec":ec, "endpoint":endpoint.to_json()})
             }
@@ -297,6 +309,18 @@ impl Ending {
                         .ok_or("temporal source endpoint needs an underlying error class")?
                         .to_owned(),
                     endpoint: crate::TemporalSourceEndpoint::from_json(&j["endpoint"])?,
+                });
+            }
+            if j["endpoint"]["stage"] == "tableau-successor" {
+                return Ok(Self::TableauSuccessorError {
+                    ec: j["ec"]
+                        .as_str()
+                        .filter(|ec| {
+                            matches!(*ec, "TLC_MODULE_DIVISION_BY_ZERO" | "TLC_MODULE_EVALUATING")
+                        })
+                        .ok_or("unsupported tableau endpoint error class")?
+                        .to_owned(),
+                    endpoint: crate::TableauSuccessorEndpoint::from_json(&j["endpoint"])?,
                 });
             }
             if j["endpoint"]["stage"] == "view-source-terminal" {
