@@ -858,7 +858,9 @@ fn pointwise_membership(
             };
             for member in function.0.values() {
                 let term = match &codomain {
-                    None => cx.nested(|cx| pointwise_membership(cx, member, range, env, assigned))?,
+                    None => {
+                        cx.nested(|cx| pointwise_membership(cx, member, range, env, assigned))?
+                    }
                     Some(codomain) => cx.nested(|cx| dialect::contains(cx, member, codomain))?,
                 };
                 inside = cx.manager.and(&inside, &term)?;

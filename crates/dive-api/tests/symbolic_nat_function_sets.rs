@@ -49,8 +49,7 @@ Domain == ~([j \\in {\"small\"} |-> contents[j]] \\in [Jug -> Nat])
 ====
 ";
 
-const HOLDS: &str =
-    "INIT Init\nNEXT Next\nINVARIANT TypeOK NatOK NotNat Nested Domain\n";
+const HOLDS: &str = "INIT Init\nNEXT Next\nINVARIANT TypeOK NatOK NotNat Nested Domain\n";
 
 fn folder(name: &str, source: &str, config: &str) -> std::io::Result<Directory> {
     let path = std::env::temp_dir().join(format!(
@@ -146,10 +145,26 @@ fn a_negative_value_falsifies_the_membership_at_cores_depth() -> Checked {
 #[test]
 fn other_codomains_and_non_functions_are_refused() -> Checked {
     for (name, invariant, reason) in [
-        ("strings", "Strings == contents \\in [Jug -> STRING]", "String"),
-        ("subsets", "Subsets == [j \\in Jug |-> {contents[j]}] \\in [Jug -> SUBSET Nat]", "NaturalsNat"),
-        ("scalar", "Scalar == contents[\"small\"] \\in [Jug -> Nat]", "function-set element kind"),
-        ("nested", "Inner == contents \\in [Jug -> [Jug -> Nat]]", "function-set element kind"),
+        (
+            "strings",
+            "Strings == contents \\in [Jug -> STRING]",
+            "String",
+        ),
+        (
+            "subsets",
+            "Subsets == [j \\in Jug |-> {contents[j]}] \\in [Jug -> SUBSET Nat]",
+            "NaturalsNat",
+        ),
+        (
+            "scalar",
+            "Scalar == contents[\"small\"] \\in [Jug -> Nat]",
+            "function-set element kind",
+        ),
+        (
+            "nested",
+            "Inner == contents \\in [Jug -> [Jug -> Nat]]",
+            "function-set element kind",
+        ),
     ] {
         let source = ROOT.replace("====", &format!("{invariant}\n===="));
         let label = invariant.split(' ').next().unwrap_or_default();
