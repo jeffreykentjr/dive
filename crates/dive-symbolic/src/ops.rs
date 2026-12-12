@@ -10,7 +10,7 @@
 //! `static_set`, `boolean`, `boolean_atom`, `comparable`, `same`, `subset`,
 //! `contains`, `select`, `bound_value`, `integer`). Refusals carry the Python
 //! engine's text and come in its order. Where the Python method calls one a
-//! subclass overrides (`same`, `contains`, `atom`, `boolean`), the port calls
+//! subclass overrides (`same`, `boolean`, `static_set`), the port calls
 //! the [`dialect`] function, so a dialect's hook also sees the members of a
 //! compound value.
 //!
@@ -47,11 +47,11 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
     // is not a value.
     if let Some(number) = pyjson::read_integer(value)? {
         let key = integer(&number)?;
-        return dialect::atom(cx, &key);
+        return atom(cx, &key);
     }
     match value {
         J::Bool(truth) => Ok(Value::Bool(cx.manager.constant(*truth))),
-        J::String(text) => dialect::atom(cx, &Key::Str(text.clone())),
+        J::String(text) => atom(cx, &Key::Str(text.clone())),
         J::Object(fields) => {
             let mut entries = fields.iter();
             match (entries.next(), entries.next()) {
@@ -61,7 +61,7 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                     let mut units = name.encode_utf16().skip(1);
                     let typed = units.next() == Some(u16::from(b'_')) && units.next().is_some();
                     require(!typed, "typed model values")?;
-                    dialect::atom(cx, &Key::Model(name.clone()))
+                    atom(cx, &Key::Model(name.clone()))
                 }
                 (Some((tag, J::Array(members))), None) if tag == "set" => {
                     let truth = cx.manager.constant(true);
@@ -112,8 +112,7 @@ pub fn integer(value: &BigInt) -> Result<Key, Error> {
     }
 }
 
-/// The value that is exactly `key`. Base body of the
-/// [`atom`](crate::dialect::Dialect::atom) hook.
+/// The value that is exactly `key`.
 ///
 /// The key of a set ([`Key::Subset`]) stands for that set, so a bound
 /// element of a set of sets is the set itself, with a unique enumeration.
@@ -197,11 +196,11 @@ pub fn key(cx: &mut Cx<'_>, value: &Value) -> Result<Key, Error> {
 ///
 /// # Errors
 ///
-/// The [`atom`](crate::dialect::atom) hook's refusal.
+/// None; the signature of [`atom`].
 pub fn bound_value(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
     match key {
         Key::Bool(truth) => Ok(Value::Bool(cx.manager.constant(*truth))),
-        _ => dialect::atom(cx, key),
+        _ => atom(cx, key),
     }
 }
 
@@ -521,8 +520,7 @@ pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error
     Ok(inside)
 }
 
-/// Whether `value` is in `space`. Base body of the
-/// [`contains`](crate::dialect::Dialect::contains) hook.
+/// Whether `value` is in `space`.
 ///
 /// # Errors
 ///
@@ -544,7 +542,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
             let domain = dialect::same(cx, &Value::from(domain), &functions.domain)?;
             let mut inside = truth;
             for member in function.0.values() {
-                let term = cx.nested(|cx| dialect::contains(cx, member, &functions.codomain))?;
+                let term = cx.nested(|cx| contains(cx, member, &functions.codomain))?;
                 inside = cx.manager.and(&inside, &term)?;
             }
             cx.manager.and(&domain, &inside)
@@ -557,7 +555,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
             )?;
             let mut found = cx.manager.constant(false);
             for (key, active) in family.items.iter() {
-                let member = dialect::atom(cx, key)?;
+                let member = atom(cx, key)?;
                 let equal = dialect::same(cx, value, &member)?;
                 let term = cx.manager.and(active, &equal)?;
                 found = cx.manager.or(&found, &term)?;

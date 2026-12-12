@@ -27,6 +27,7 @@ use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::core::call;
 use crate::model::{Assigned, Cx, Env, Types};
+use crate::ops;
 use crate::property::infer::join_layout;
 use crate::value::{Members, Value};
 
@@ -231,7 +232,7 @@ fn dependent(cx: &mut Cx<'_>, rhs: ExprId, found: &Types, reads: &[VarId]) -> Re
             let key = keys
                 .get(position)
                 .ok_or_else(|| Error::Bug("a binding outside its domain".to_owned()))?;
-            assigned.insert(*var, dialect::atom(cx, key)?);
+            assigned.insert(*var, ops::atom(cx, key)?);
         }
         let value = eval::eval(cx, rhs, &Env::default(), &assigned)?;
         let value = ground(cx, &value)?;

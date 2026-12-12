@@ -515,8 +515,7 @@ fn a_configured_set_is_reducible_and_a_chosen_set_is_unproved() -> Outcome<()> {
 }
 
 /// A dialect whose hooks answer for scalars: every two scalars are equal,
-/// every scalar is in every set, and the atom of an integer is the atom of
-/// its successor.
+/// and a powerset is the Boolean false.
 struct Hooked;
 
 impl Dialect for Hooked {
@@ -535,25 +534,6 @@ impl Dialect for Hooked {
         })
     }
 
-    fn contains(
-        &self,
-        cx: &mut Cx<'_>,
-        value: &Value,
-        space: &Value,
-    ) -> Result<Option<Bdd>, Error> {
-        Ok(match (value, space) {
-            (Value::Atom(_), Value::Members(_)) => Some(cx.manager.constant(true)),
-            _ => None,
-        })
-    }
-
-    fn atom(&self, cx: &mut Cx<'_>, key: &Key) -> Result<Option<Value>, Error> {
-        match key {
-            Key::Int(number) => ops::atom(cx, &Key::Int(number + 1)).map(Some),
-            _ => Ok(None),
-        }
-    }
-
     fn boolean(&self, cx: &mut Cx<'_>, value: &Value) -> Result<Option<Bdd>, Error> {
         Ok(match value {
             Value::PowerSet(_) => Some(cx.manager.constant(false)),
@@ -562,9 +542,8 @@ impl Dialect for Hooked {
     }
 }
 
-/// The Python methods call `self.same`, `self.contains`, `self.atom` and
-/// `self.boolean`, so a subclass's override also sees the members of a
-/// compound value.
+/// The Python methods call `self.same` and `self.boolean`, so a subclass's
+/// override also sees the members of a compound value.
 #[test]
 fn compound_values_reach_the_dialect_hooks() -> Outcome<()> {
     with_cx(&Hooked, |cx| {
@@ -582,16 +561,6 @@ fn compound_values_reach_the_dialect_hooks() -> Outcome<()> {
             [(Key::Int(1), truth.clone()), (Key::Int(2), truth.clone())],
             Enumeration::Reducible,
         ));
-        let empty = Value::from(Members::default());
-        let space = Value::function_space(domain.clone(), empty);
-        assert_eq!(ops::contains(cx, &left, &space).map_err(text)?, truth);
-
-        // `literal` and `bound_value` build their scalars through `atom`.
-        assert_eq!(ops::literal(cx, &json!(4)).map_err(text)?, scalar(5));
-        let set = ops::literal(cx, &json!({"set": [4]})).map_err(text)?;
-        assert_eq!(ops::static_set(cx, &set).map_err(text)?, [Key::Int(5)]);
-        assert_eq!(ops::bound_value(cx, &Key::Int(7)).map_err(text)?, scalar(8));
-
         // What is not a Boolean expression is read through `boolean`.
         let subsets = Value::powerset(domain);
         let equal = ops::same(cx, &subsets, &subsets).map_err(text)?;

@@ -260,21 +260,6 @@ pub trait Dialect {
         Ok(false)
     }
 
-    /// Whether `value` is in `space`.
-    ///
-    /// # Errors
-    ///
-    /// A refusal of the request.
-    fn contains(
-        &self,
-        cx: &mut Cx<'_>,
-        value: &Value,
-        space: &Value,
-    ) -> Result<Option<Bdd>, Error> {
-        let _ = (cx, value, space);
-        Ok(None)
-    }
-
     /// The members of a constant set in `repr` order.
     ///
     /// # Errors
@@ -282,16 +267,6 @@ pub trait Dialect {
     /// A refusal of the request.
     fn static_set(&self, cx: &mut Cx<'_>, value: &Value) -> Result<Option<Vec<Key>>, Error> {
         let _ = (cx, value);
-        Ok(None)
-    }
-
-    /// The value that is exactly `key`.
-    ///
-    /// # Errors
-    ///
-    /// A refusal of the request.
-    fn atom(&self, cx: &mut Cx<'_>, key: &Key) -> Result<Option<Value>, Error> {
-        let _ = (cx, key);
         Ok(None)
     }
 
@@ -578,19 +553,6 @@ pub fn bindings(
     eval::core::bindings(cx, binder, env, assigned, emit)
 }
 
-/// `self.contains(value, space)`.
-///
-/// # Errors
-///
-/// The hook's or the base body's refusal.
-pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Error> {
-    let dialect = cx.dialect;
-    match dialect.contains(cx, value, space)? {
-        Some(inside) => Ok(inside),
-        None => ops::contains(cx, value, space),
-    }
-}
-
 /// `self.static_set(value)`.
 ///
 /// # Errors
@@ -601,19 +563,6 @@ pub fn static_set(cx: &mut Cx<'_>, value: &Value) -> Result<Vec<Key>, Error> {
     match dialect.static_set(cx, value)? {
         Some(keys) => Ok(keys),
         None => ops::static_set(cx, value),
-    }
-}
-
-/// `self.atom(key)`.
-///
-/// # Errors
-///
-/// The hook's or the base body's refusal.
-pub fn atom(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
-    let dialect = cx.dialect;
-    match dialect.atom(cx, key)? {
-        Some(value) => Ok(value),
-        None => ops::atom(cx, key),
     }
 }
 

@@ -74,16 +74,16 @@ pub fn num(cx: &mut Cx<'_>, text: &str) -> Result<Value, Error> {
         )));
     };
     let key = ops::integer(&value)?;
-    dialect::atom(cx, &key)
+    ops::atom(cx, &key)
 }
 
 /// A string literal (`Str`).
 ///
 /// # Errors
 ///
-/// The [`atom`](crate::dialect::Dialect::atom) hook's refusal.
+/// None; the signature of [`ops::atom`].
 pub fn string(cx: &mut Cx<'_>, text: &str) -> Result<Value, Error> {
-    dialect::atom(cx, &Key::Str(text.to_owned()))
+    ops::atom(cx, &Key::Str(text.to_owned()))
 }
 
 /// `TRUE` or `FALSE` (`Bool`).
@@ -837,7 +837,7 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
-            let inside = dialect::contains(cx, &a, &b)?;
+            let inside = ops::contains(cx, &a, &b)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
             } else {

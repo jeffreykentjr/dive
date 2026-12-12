@@ -785,7 +785,7 @@ impl Dialect for Property {
         }
         let recipes = counters::split(&self.counters.borrow(), &values, cx.model.names.len());
         for var in recipes.keys() {
-            let placeholder = dialect::atom(cx, &Key::Int(0))?;
+            let placeholder = ops::atom(cx, &Key::Int(0))?;
             values.insert(*var, placeholder);
         }
         let bits = encode::encode(cx, &values, guard)?;
@@ -892,7 +892,7 @@ impl Dialect for Property {
                 let value = cx.model.state.get(var).cloned().ok_or_else(|| {
                     Error::Bug("a state variable without a layout value".to_owned())
                 })?;
-                let inside = dialect::contains(cx, &value, &domain)?;
+                let inside = ops::contains(cx, &value, &domain)?;
                 let active = cx.manager.and(&call.guard, &inside)?;
                 emit(cx, active, &extended(assigned, *var, value))?;
                 return Ok(true);
