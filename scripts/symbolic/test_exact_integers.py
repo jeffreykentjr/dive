@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from engine import ENGINE_BITS, Unsupported, exact_integer, read_integer  # noqa: E402
+from engine import ENGINE_BITS, Unsupported, exact_integer, natural_divide, read_integer  # noqa: E402
 
 
 def main():
@@ -21,6 +21,10 @@ def main():
         (-(2**63), '{"int": "-9223372036854775808"}'),
         (10**30, '{"int": "1000000000000000000000000000000"}'),
     ]
+    # Naturals.Divide in the TLC profile, as Core computes it.
+    for x, y, quotient in [(-1, 2, 0), (1, -2, 0), (-7, 2, -4), (7, -2, -4), (-7, -2, 3), (7, 2, 3),
+                           (-(2**31), -1, -(2**31)), (-(2**31), 2**31 - 1, -2)]:
+        assert natural_divide(x, y) == quotient, (x, y, natural_divide(x, y))
     for value, written in cases:
         assert json.dumps(exact_integer(value)) == written, (value, written)
         assert read_integer(json.loads(written)) == value, written

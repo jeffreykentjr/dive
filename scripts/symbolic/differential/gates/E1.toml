@@ -11,6 +11,8 @@ entries = [
     "numeric-integers",
     "numeric-cardinality",
     "numeric-guards",
+    "numeric-neg",
+    "numeric-div",
     "replay-tiny",
     "layer-edits",
 ]
@@ -21,10 +23,9 @@ through = "partitions"
 [[gate]]
 entries = [
     "numeric-value-*",
-    "numeric-neg",
     "numeric-int",
     "numeric-nat",
-    "numeric-div",
+    "numeric-div-zero",
     "numeric-div-operand",
     "numeric-expt",
     "numeric-*-operand",
