@@ -28,6 +28,7 @@ are in git history.
 
 ### Fixed
 
+- The symbolic worker and exporter refuse a module with syntax or semantic errors by naming each diagnostic as `dive check` prints it, with file, line, column and code, such as `DIVE-S0012` for the precedence conflict in `a * b \div c`. They gave only `semantic analysis: []`.
 - `dive check` uses a value the configuration gives a definition of a standard module, such as `CONSTANT Nat = {0, 1}` or `CONSTANT Int = {0, 1}`, wherever the definition is used, as TLC does, in both profiles and through `INSTANCE ... WITH`. It ignored the value and checked against the standard set, so it could report success where TLC reports a violation.
 - Under a temporal property, a successor of a later state that leaves a variable unassigned (2109, exit 75) is now reported by default once `dive validate-trace` confirms the behavior, as a later `Next` error is ([D-053](docs/tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property)); it was refused by name. Under `--compat=tlc` it is reported only when the state it comes from is the only state outside Init and every temporal formula evaluates everywhere, and refused by name otherwise.
 - `dive validate-trace` confirms dive's own `incomplete-state` trace (exit 75) under a temporal property when the incomplete successor comes from the first initial state and every temporal formula evaluates on the initial states, as it already did for a `Next` error there. It answered `unsupported`. See [partial candidates](docs/user/traces.md#partial-candidates).

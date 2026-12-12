@@ -336,7 +336,13 @@ fn an_accepted_command_reaches_the_engine() -> Checked {
     for name in ["M.tla", "M.cfg"] {
         std::fs::write(folder.0.join(name), "")?;
     }
-    // The symbolic strategy exports the (empty) module and refuses it.
+    // The symbolic strategy exports the (empty) module and refuses it with
+    // the frontend's diagnostic.
+    let rejected = format!(
+        "{}:1:1: error[DIVE-S0004]: no `---- MODULE` header found\n  \
+         help: a module starts with a line like `---- MODULE Name ----`",
+        folder.0.join("M.tla").display()
+    );
     for extra in [
         &["--trace", "t.json"][..],
         &["--exporter", "x", "--dive", "y", "--order-by-path"][..],
@@ -346,9 +352,11 @@ fn an_accepted_command_reaches_the_engine() -> Checked {
             worker(&folder.0, &args),
             (
                 2,
-                "{\"verdict\": \"unsupported\", \"reason\": \"Dive frontend: \
-                 semantic analysis: []\", \"profile\": \"dive\"}\n"
-                    .to_owned(),
+                format!(
+                    "{{\"verdict\": \"unsupported\", \"reason\": \"Dive frontend: {}\", \
+                     \"profile\": \"dive\"}}\n",
+                    rejected.replace('\n', "\\n")
+                ),
                 String::new()
             ),
             "{extra:?}"
@@ -396,7 +404,7 @@ fn an_accepted_command_reaches_the_engine() -> Checked {
     );
     assert_eq!(
         diagnostic,
-        "dive: auto selected Core (semantic analysis: [])\n"
+        format!("dive: auto selected Core ({rejected})\n")
     );
     assert_eq!(status, 3);
     let row: serde_json::Value = serde_json::from_str(&rows)?;
