@@ -15,6 +15,8 @@ fn report(tlc: bool, capture: Option<bool>) -> CheckReport {
         config: "BindingWriter.cfg".into(),
         profile: if tlc { Profile::Tlc } else { Profile::Dive },
         opts,
+        java_time_source: "clock",
+        recorded_java_time: None,
         symmetry_liveness_explicit: false,
         seed_given: true,
         fp_given: true,

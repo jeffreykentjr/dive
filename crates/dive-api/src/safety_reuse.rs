@@ -253,6 +253,7 @@ impl Program {
             startup_draws: Vec::new(),
             ending_draws: Vec::new(),
             run: None,
+            java_time: None,
         };
 
         let model = dive_model::bind(

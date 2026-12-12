@@ -133,6 +133,20 @@ pub use check::{
 /// Parses a seed as TLC's `-seed` does (`dive check --seed`).
 pub use dive_stdlib::random::parse_seed;
 
+/// Parses `--java-time`: a decimal integer in `0..=`[`dive_eval::JAVA_TIME_MAX`].
+///
+/// ```
+/// assert_eq!(dive_api::parse_java_time("5"), Some(5));
+/// assert_eq!(dive_api::parse_java_time("2147483648"), None);
+/// assert_eq!(dive_api::parse_java_time("-1"), None);
+/// ```
+#[must_use]
+pub fn parse_java_time(text: &str) -> Option<u32> {
+    text.parse::<u32>()
+        .ok()
+        .filter(|time| *time <= dive_eval::JAVA_TIME_MAX)
+}
+
 pub use analyze::{
     ANALYZE_SCHEMA_VERSION, AnalyzeOptions, AnalyzeReport, analyze_file, analyze_source,
 };

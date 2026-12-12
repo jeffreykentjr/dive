@@ -38,6 +38,10 @@ pub struct SimulateRequest {
     pub compat_tlc: bool,
     /// Run seed; generated and reported when omitted.
     pub seed: Option<i64>,
+    /// `--java-time`: `TLC!JavaTime` for the whole run, at most
+    /// [`dive_eval::JAVA_TIME_MAX`]; the clock read once at start-up when
+    /// omitted (D-054). Always reported.
+    pub java_time: Option<u32>,
     /// TLC's simulation seed adjustment; zero outside TLC mode.
     pub aril: u64,
     /// Maximum transitions per trace; `None` selects TLC's depth 100.
@@ -386,6 +390,9 @@ fn simulation_config(
 )]
 pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::ApiError> {
     let seed = req.seed.unwrap_or_else(dive_stdlib::random::fresh_seed);
+    let java_time = req
+        .java_time
+        .unwrap_or_else(dive_stdlib::host::java_time_now);
     let (first_trace, traces) = match req.trace_ids {
         None => (0, req.traces),
         Some((first, last)) if first <= last && last < UNLIMITED_TRACES => {
@@ -439,6 +446,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         } else {
             req.aril
         },
+        java_time: Some(java_time),
         ..options
     };
     let config = req
@@ -458,9 +466,13 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
             .then(|| i64::try_from(workers).unwrap_or(i64::MAX)),
         library_paths: req.library_paths.clone(),
         module_paths: req.module_paths.clone(),
+        java_time: Some(java_time),
         ..TraceOptions::default()
     };
     let model = SpecModel::load_hosted(&req.file, &config, &trace_options, Some(runtime.host()))?;
+    // The report names the value only when it was given or the spec reads it.
+    let reported_java_time =
+        (req.java_time.is_some() || model.model().reads_java_time).then_some(java_time);
     runtime.set_config(Some(crate::trace::make_run_config(
         model.model(),
         seed,
@@ -559,6 +571,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
                         "result": "internal-error", "exhaustive": false, "model_proved": false,
                         "message": message, "exit_code": 4, "violation_validated": false,
                         "options": { "seed": seed, "seed_given": req.seed.is_some(),
+                            "java_time": reported_java_time, "java_time_given": req.java_time.is_some(),
                             "aril": options.aril, "aril_requested": req.aril,
                             "action_stats": req.action_stats,
                             "depth": options.depth, "traces": options.traces,
@@ -831,6 +844,8 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
             "kind": if event.warning { "warning" } else { "print" }, "text": event.text,
         })).collect::<Vec<_>>(),
     });
+    document["options"]["java_time"] = json!(reported_java_time);
+    document["options"]["java_time_given"] = json!(req.java_time.is_some());
     document["options"]["liveness_extend"] = json!(options.liveness_extend);
     document["options"]["liveness_budget"] = options
         .liveness_budget

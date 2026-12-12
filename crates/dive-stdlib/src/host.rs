@@ -38,6 +38,7 @@ pub struct RunHost {
     counters: [AtomicI64; 6],
     config: Mutex<Option<RunConfig>>,
     exit: AtomicBool,
+    java_time: Option<u32>,
 }
 
 fn counter_index(c: Counter) -> usize {
@@ -64,7 +65,24 @@ impl RunHost {
             counters: std::array::from_fn(|_| AtomicI64::new(UNSET)),
             config: Mutex::new(config),
             exit: AtomicBool::new(false),
+            java_time: None,
         }
+    }
+
+    /// Fixes the run's `JavaTime` ([`Host::java_time`]); `None` leaves it
+    /// unset, so `JavaTime` is refused by name. Every host of one run gets
+    /// the same value, so every worker sees it.
+    ///
+    /// ```
+    /// use dive_eval::Host;
+    /// use dive_stdlib::{host::RunHost, random::{RandomMode, Streams}};
+    /// let host = RunHost::new(Streams::new(0, RandomMode::Dive), None).with_java_time(Some(5));
+    /// assert_eq!(host.java_time(), Some(5));
+    /// ```
+    #[must_use]
+    pub fn with_java_time(mut self, java_time: Option<u32>) -> Self {
+        self.java_time = java_time;
+        self
     }
 
     /// Installs explicit external input ownership before binding starts.
@@ -209,6 +227,25 @@ impl Host for RunHost {
         self.exit.store(true, Ordering::Relaxed);
         true
     }
+
+    fn java_time(&self) -> Option<u32> {
+        self.java_time
+    }
+}
+
+/// The clock reading a run fixes as its `JavaTime` when `--java-time` does
+/// not give one: the milliseconds since the Unix epoch masked to 31 bits, as
+/// TLC's `TLC.JavaTime` computes them on each call.
+///
+/// ```
+/// assert!(dive_stdlib::host::java_time_now() <= dive_eval::JAVA_TIME_MAX);
+/// ```
+#[must_use]
+pub fn java_time_now() -> u32 {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    u32::try_from(millis & u128::from(dive_eval::JAVA_TIME_MAX)).unwrap_or(0)
 }
 
 #[cfg(test)]

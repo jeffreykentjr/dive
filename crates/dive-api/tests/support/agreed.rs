@@ -88,8 +88,19 @@ fn replace_report_version(text: &str) -> String {
     )
 }
 
+/// The records were agreed before reports named the run's `JavaTime`
+/// (D-054). A spec that never reads it reports a null value from the clock,
+/// so those two option fields are left out of the rendering; the
+/// `java_time` tests pin them.
+fn remove_unread_java_time(text: &str) -> String {
+    text.replace(
+        "\"java_time\": Null, \"java_time_source\": String(\"clock\"), ",
+        "",
+    )
+}
+
 /// A rendering without machine-specific paths, the machine's default memory
-/// budget or the current report schema version.
+/// budget, the current report schema version or an unread `JavaTime`.
 #[must_use]
 pub fn normalize(rendering: &str) -> String {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -114,7 +125,7 @@ pub fn normalize(rendering: &str) -> String {
             text = replace_component(&text, &format!("{temp}/"), "<tmp>");
         }
     }
-    replace_report_version(&replace_default_memory(&text))
+    remove_unread_java_time(&replace_report_version(&replace_default_memory(&text)))
 }
 
 /// The recorded form of a rendering: itself when short, else its digest.

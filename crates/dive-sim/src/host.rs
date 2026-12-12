@@ -46,7 +46,8 @@ impl SimulationHost {
             max_bytes: options.max_output_bytes,
             output: Mutex::new(Output::default()),
             denied: Mutex::new(None),
-            random: RunHost::new(Streams::new(options.seed, options.mode), None),
+            random: RunHost::new(Streams::new(options.seed, options.mode), None)
+                .with_java_time(options.java_time),
             ownership: Mutex::new(Ownership::default()),
             binding: AtomicBool::new(false),
             startup_draws: Mutex::new(Vec::new()),
@@ -197,6 +198,10 @@ impl Host for SimulationHost {
 
     fn config(&self) -> Option<dive_eval::RunConfig> {
         self.random.config()
+    }
+
+    fn java_time(&self) -> Option<u32> {
+        self.random.java_time()
     }
 
     fn print_output(&self, text: &str) -> Result<bool, HostError> {

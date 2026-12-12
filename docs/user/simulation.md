@@ -388,6 +388,14 @@ different states, and a `Print` in `Init` prints once per trace. TLC draws
 A constant definition draws once at start-up. A configured `C <- Pick` names
 `Pick`'s body, so it draws again wherever `C` is used, as in TLC.
 
+`JavaTime` is one value for the whole run, the same in every trace and at
+any worker count: the clock read once at start-up, or `--java-time N`. The
+report gives it as `options.java_time` (when given or read by the spec) and
+`options.java_time_given`, and a
+trace document of a specification that uses `JavaTime` records it as
+`java_time`. Pass the reported `--seed` and `--java-time` to reproduce a run
+([D-054](../tlc-differences.md#d-054-one-javatime-per-run)).
+
 Each state of a trace document lists the values its step drew under
 `draws`, and the document lists what start-up drew under `startup_draws`.
 A `dive check` counterexample lists its steps' draws the same way.

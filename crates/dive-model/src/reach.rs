@@ -136,11 +136,7 @@ fn startup_roots(b: &Binder<'_>, model: &Model, roots: Vec<DefId>) -> Vec<DefId>
 /// Impure Java overrides whose evaluation only reads: TLC's evaluation of
 /// them leaves nothing behind that a later evaluation can observe.
 fn reads_only(op: StdOp) -> bool {
-    !op.impure()
-        || matches!(
-            op,
-            StdOp::IoUtilsIOEnv | StdOp::TlcJavaTime | StdOp::TlcTLCGet
-        )
+    !op.impure() || matches!(op, StdOp::IoUtilsIOEnv | StdOp::TlcTLCGet)
 }
 
 /// Whether evaluating `def` (everything it can reach, through constants the

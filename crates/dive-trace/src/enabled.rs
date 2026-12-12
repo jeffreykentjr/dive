@@ -259,6 +259,10 @@ struct ComposeGuardHost {
 }
 
 impl Host for ComposeGuardHost {
+    fn java_time(&self) -> Option<u32> {
+        self.inner.as_ref().and_then(|h| h.java_time())
+    }
+
     fn check_native_access(&self, op: StdOp) -> Result<(), HostError> {
         self.inner
             .as_ref()

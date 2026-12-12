@@ -134,6 +134,9 @@ pub struct Options {
     /// satisfy (`bad-prefix`), as TLC does only for `[]P` and `[][A]_v`
     /// parts. Off under `--compat=tlc`.
     pub bad_prefix: bool,
+    /// The run's `JavaTime` (D-054), the same in every trace and worker;
+    /// `None` refuses `TLC!JavaTime` by name.
+    pub java_time: Option<u32>,
 }
 
 /// The default per-trace temporal work budget for a trace of `states`
@@ -197,6 +200,7 @@ impl Options {
             liveness_extend: 0,
             liveness_budget: None,
             bad_prefix: false,
+            java_time: None,
         }
     }
 }

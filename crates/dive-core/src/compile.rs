@@ -189,6 +189,9 @@ pub struct Handoff<'a> {
     pub ctx: dive_value::Ctx,
     /// Whether the existing TLA+ action-composition mode is enabled.
     pub action_composition: bool,
+    /// The run's `JavaTime` (`dive_eval::Host::java_time`), compiled as a
+    /// constant; `None` refuses `JavaTime` by name.
+    pub java_time: Option<u32>,
     /// Constants, by `ConstId`.
     pub constants: Vec<Option<ConstBinding>>,
     /// `Op <- D` redirects, resolved to their final target.
@@ -5518,6 +5521,18 @@ impl Compiler<'_> {
                 self.effects.register_changes |= changes;
                 self.effects.level |= !register;
                 self.lib_node(op, ps)
+            }
+            S::TlcJavaTime => {
+                // One value for the whole run (D-054), so a constant.
+                let Some(time) = self.h.java_time else {
+                    return Err(Error::unsupported(
+                        "TLC!JavaTime (this run fixes no JavaTime value)",
+                    ));
+                };
+                Node::Const(
+                    Handle::int(i64::from(time))
+                        .ok_or_else(|| Error::internal("JavaTime outside the inline integers"))?,
+                )
             }
             other if crate::stdlib::implements(other) => self.lib_node(other, ps),
             other => {

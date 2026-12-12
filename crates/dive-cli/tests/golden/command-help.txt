@@ -92,6 +92,7 @@ Core options:
 --compat tlc|dive       TLC-compatible or default profile (or DIVE_COMPAT)
 --workers N|auto        worker count; --sequential forces sequential search
 --seed N --fp N         replay seed and fingerprint polynomial
+--java-time MS          the run's JavaTime (default: the clock at start-up)
 --store fp|exact        fingerprint or exact visited-state keys
 --output human|json     report format (JSON schema 4)
 --exit-codes native|tlc process statuses (default tlc in either profile)
@@ -180,7 +181,7 @@ are not implemented here and refuse by name. This is not full TLC CLI parity.
 
 === dive dfid --help ===
 USAGE: dive dfid FILE.tla --max-level N [--config FILE.cfg]
-                      [--seed N] [--worker-seeds S,...]
+                      [--seed N] [--java-time MS] [--worker-seeds S,...]
                       [--compat=tlc] [--output human|json]
                       [--time-limit DURATION|none] [--max-memory BYTES|auto|none]
 
@@ -189,7 +190,7 @@ Run supported bounded iterative deepening; incomplete exploration gives no proof
 === dive simulate --help ===
 USAGE: dive simulate FILE.tla --traces N|unlimited [--generate] [--depth N]
                           [--constructive-init]
-                          [--seed N] [--aril N] [--stats none|basic]
+                          [--seed N] [--java-time MS] [--aril N] [--stats none|basic]
                           [--workers COUNT] [--keep-traces K|all]
                           [--max-report-bytes BYTES] [--max-generated N]
                           [--sample-unbounded geometric|off] [--sample-mean N]
@@ -236,8 +237,8 @@ for version/AST limits and JSON reports.
 USAGE: dive validate-trace FILE.tla [--trace TRACE.json] [--inputs RUN.json]
                                 [--config FILE.cfg] [--claim ENDING] [--sample | --repair (experimental)]
                                 [--compat=tlc] [--symmetry-liveness unreduced|refuse|tlc]
-                                [--seed N] [--fp N] [-deadlock] [--output human|json]
-                                [--library-path DIR]... [--module-path DIR]...
+                                [--seed N] [--fp N] [--java-time MS] [-deadlock]
+                                [--output human|json] [--library-path DIR]... [--module-path DIR]...
 
 Independently validate a counterexample against its specification.
 --repair (experimental) searches for short replacement paths for a named periodic word and requires --output json.

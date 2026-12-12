@@ -71,6 +71,10 @@ pub struct CheckOptions {
     pub tlc_fingerprints: bool,
     /// The run's seed (always reported, so `--seed` replays the run).
     pub seed: i64,
+    /// The run's `JavaTime` (`--java-time`, always reported, D-054): every
+    /// evaluation of `TLC!JavaTime` in the run sees this value. `None`
+    /// refuses `JavaTime` by name.
+    pub java_time: Option<u32>,
     /// TLC's `-deadlock` flag: do not check deadlock, whatever the
     /// configuration says.
     pub no_deadlock: bool,
@@ -128,6 +132,7 @@ impl CheckOptions {
             fp_index,
             tlc_fingerprints: true,
             seed,
+            java_time: None,
             no_deadlock: false,
             workers: 1,
             sequential: false,
@@ -159,6 +164,7 @@ impl CheckOptions {
             fp_index: 0,
             tlc_fingerprints: false,
             seed,
+            java_time: None,
             no_deadlock: false,
             workers: 1,
             sequential: false,

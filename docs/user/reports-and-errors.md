@@ -3,7 +3,9 @@
 ## JSON reports
 
 Request `--output json` to receive one report object. Keep the whole document,
-the source and configuration, the resolved options and the replay seed. Every
+the source and configuration, the resolved options and the replay seed (with
+`options.java_time`, the run's `JavaTime` when given or read by the spec, for
+`--java-time`). Every
 command's report carries `schema_version: 4`, also exposed as
 `dive_api::REPORT_SCHEMA_VERSION`, and a `command` field naming the operation.
 A counterexample nested inside a report is a `dive-trace` document with its own

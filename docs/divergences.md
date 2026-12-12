@@ -14,6 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behaviour (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| One `JavaTime` per run (`--java-time`; D-054) | `JavaTime` reads the clock (milliseconds, masked to 31 bits) on every evaluation, so two evaluations in one run can differ and no seed reproduces a run that uses it | One value for the whole run, as `JavaTime == CHOOSE n \in Nat` in `TLC.tla` means: the clock read once at start-up, or `--java-time`; reported as `options.java_time` and recorded in trace documents, so `--seed` with `--java-time` replays the run | the same under `--compat=tlc`, a documented gap | changing | default in both profiles | `crates/dive-api/tests/java_time.rs`, `crates/dive-cli/tests/java_time_replay.rs` |
 | Negative and wide cfg integers (default; D-052) | `N = -1` in a `.cfg` is not an integer: `-` is a model value and `1` starts an entry with no `=`, so TLC rejects the file (5006, exit 151). A numeral beyond 2^31 - 1 fails with `GENERAL` (1000, exit 255) | `-` directly followed by decimal digits is the TLA+ integer, in values and in sets; a `-` followed by a space stays a model value. Decimal numerals of any size are exact integers | `--compat=tlc` keeps TLC's 5006 and `GENERAL` rejections | changing | default (owner, 2026-12-11) | `crates/dive-config/tests/negative.rs`, `crates/dive-config/tests/wide.rs`, `negative_cfg_integers_follow_the_profile` in `crates/dive-cli/tests/cli.rs`; corpus `cfg-wide-integers`; Examples `Disruptor/APDisruptor_MPMC.cfg` and `APDisruptor_SPMC.cfg` (`NULL = -1`) |
 | One value per LET-bound draw (Core; D-050) | A `LET` that `Init` or an action binds around the expression using it is evaluated again at every use, so `LET s == RandomElement({1, 2}) IN x' = s + s` can assign 3 | One value per evaluation of the `LET`, its TLA+ meaning | `--compat=tlc` refuses by name a second use in one conjunct, a use under a quantifier and a use after a conjunct with several successors; a single earlier use runs with TLC's draws; a use in two conjuncts refuses in both profiles | changing | default on Core | `let-random-reuse` corpus; `a_reused_let_draw_is_one_value_by_default_and_refused_under_compat` in `crates/dive-api/tests/core_random.rs`; fixture `RndLetRedraw` |
 | Inductive-safety proofs (`--prove-inductive`, `--verify-predicate`, `--property-proof`, `--strategy finite-induction`, `--strategy symbolic-path --k-induction`; D-049) | No proof verdict: safety is established only by exhausting the reachable states, and the report carries their counts | Core BFS; no proof verdict | The symbolic strategies report `proof: "inductive-safety"` (path rows: `verdict: "inductive-safety"`, `model_proved: true`), exit 0 and no state counts, after proving initial inclusion, preservation and the requested safety obligations; an undischarged obligation is `inconclusive`, exit 2, never a violation; `DIVE_COMPAT=tlc` does not change it and finite induction refuses that profile | changing (opt-in) | implemented in the in-process symbolic strategies | Symbolic regression suite: the predicate cases of `check_source.py`, `check_property_proof.py`, `test_finite_certificate.py`, `test_bounded_path.py`; frozen probe digests in `crates/dive-symbolic/tests/fixtures/probes/` |
@@ -1488,6 +1489,19 @@ A `Next` error or an incomplete successor on an initial state follows TLC's
 initial-state rules in both profiles. `dive validate-trace` accepts TLC's
 report for `LaterTableauNextError` through the `tableau-successor` ending.
 See [the user explanation](tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property).
+
+## D-054: One JavaTime per run
+
+TLC's `JavaTime` override returns the clock's milliseconds masked to 31 bits
+each time it is evaluated, so a run's states can depend on when each
+evaluation happened and no seed replays them. `TLC.tla` defines `JavaTime ==
+CHOOSE n : n \in Nat`, a constant. dive fixes one value per run in both
+profiles: the clock read once at start-up, or `--java-time N` (`0` to
+`2147483647`). Every evaluation, worker and simulated trace sees it. The
+report gives it as `options.java_time` with its source, and a trace document
+of a specification that uses `JavaTime` records it as `java_time`, which
+`dive validate-trace` replays. A checkpoint refuses a specification that uses
+`JavaTime`. See [the user explanation](tlc-differences.md#d-054-one-javatime-per-run).
 
 <a id="d-030-canonical-bag-fold-order"></a>
 
