@@ -124,3 +124,58 @@ fn the_record_round_trips_through_the_document() {
     bad["search"] = json!("bfs");
     assert!(TraceDoc::from_json(&bad).is_err());
 }
+
+/// A simulation deadlock is decided at the last state's position: `Next`
+/// is disabled once the level reaches `bound`.
+fn sampled_deadlock(bound: usize, xs: &[i64], constrained: bool) -> Validation {
+    let source = format!(
+        "---- MODULE D ----\nEXTENDS Naturals, TLC\nVARIABLE x\nInit == x = 0\nNext == TLCGet(\"level\") < {bound} /\\ x' = (x + 1) % 3\nC == x < 5\n====\n"
+    );
+    let analysis = dive_sema::analyze_source("D.tla", &source, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    let cfg = if constrained {
+        "INIT Init\nNEXT Next\nCONSTRAINT C\n"
+    } else {
+        "INIT Init\nNEXT Next\n"
+    };
+    let config = dive_config::parse(cfg).into_config().expect("config");
+    let session = Session::new(
+        dive_model::Recipe::new(ir, config, dive_eval::Options::dive(), false),
+        None,
+    );
+    let mut doc = TraceDoc::behavior(xs.iter().map(|x| json!({ "x": x })).collect())
+        .expect("word")
+        .with_ending(Ending::Deadlock)
+        .with_simulation();
+    for k in 1..xs.len() {
+        doc.labels[k] = label(k);
+    }
+    session
+        .read_sampled_deadlock(&doc, None)
+        .expect("completed")
+        .0
+        .validation
+}
+
+#[test]
+fn a_simulation_deadlock_is_decided_at_its_position() {
+    for constraint in [false, true] {
+        assert_eq!(
+            sampled_deadlock(4, &[0, 1, 2, 0], constraint),
+            Validation::Valid,
+            "{constraint:?}"
+        );
+        // The initial state is level 1.
+        assert_eq!(
+            sampled_deadlock(1, &[0], constraint),
+            Validation::Valid,
+            "{constraint:?}"
+        );
+        // At position 3 the level is 3, and `Next` is enabled.
+        let early = sampled_deadlock(4, &[0, 1, 2], constraint);
+        assert!(matches!(early, Validation::Invalid(_)), "{early:?}");
+        let initial = sampled_deadlock(2, &[0], constraint);
+        assert!(matches!(initial, Validation::Invalid(_)), "{initial:?}");
+    }
+}
