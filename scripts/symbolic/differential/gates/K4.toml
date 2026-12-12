@@ -53,3 +53,8 @@ through = "property"
 [[gate]]
 entries = ["replay-tiny"]
 through = "init"
+
+# Configured function constants, read by both engines to the end.
+[[gate]]
+entries = ["cfg-functions", "cfg-functions-select"]
+through = "end"

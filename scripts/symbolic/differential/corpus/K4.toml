@@ -728,3 +728,71 @@ INIT Init
 NEXT Next
 INVARIANT TypeInvariant
 '''
+
+# Configured function constants: a function on strings, which Core writes as
+# a record, and a function from strings to sets (APDieHarder, APParReach).
+[[entry]]
+id = "cfg-functions"
+kind = "source"
+revisions = [["Jugs.tla", "Jugs.cfg"]]
+[entry.files."Jugs.tla"]
+text = '''
+---- MODULE Jugs ----
+EXTENDS Naturals
+CONSTANTS Jug, Capacity, Succ
+VARIABLES contents, at
+Nodes == {"n1", "n2", "n3"}
+TypeInvariant == contents \in [Jug -> 0..5] /\ at \in Nodes
+Init == contents = [j \in Jug |-> 0] /\ at = "n1"
+Next == \/ \E j \in Jug :
+             /\ contents[j] < Capacity[j]
+             /\ contents' = [contents EXCEPT ![j] = Capacity[j]]
+             /\ UNCHANGED at
+        \/ \E n \in Nodes : at = n /\ \E m \in Succ[n] : at' = m /\ UNCHANGED contents
+JugVal == {"small", "big"}
+CapacityVal == [j \in JugVal |-> IF j = "small" THEN 3 ELSE 5]
+SuccVal == [n \in Nodes |-> Nodes \ {n}]
+====
+'''
+[entry.files."Jugs.cfg"]
+text = '''
+CONSTANTS
+  Jug <- JugVal
+  Capacity <- CapacityVal
+  Succ <- SuccVal
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A field selection on a function constant is refused by name.
+[[entry]]
+id = "cfg-functions-select"
+kind = "source"
+revisions = [["Jugs.tla", "Jugs.cfg"]]
+[entry.options]
+order_by_path = true
+[entry.files."Jugs.tla"]
+text = '''
+---- MODULE Jugs ----
+EXTENDS Naturals
+CONSTANTS Jug, Capacity
+VARIABLE x
+TypeInvariant == x \in {0, 1}
+Init == x = 0
+Next == x' = 1 - x
+Select == Capacity.small = 3
+JugVal == {"small", "big"}
+CapacityVal == [j \in JugVal |-> IF j = "small" THEN 3 ELSE 5]
+====
+'''
+[entry.files."Jugs.cfg"]
+text = '''
+CONSTANTS
+  Jug <- JugVal
+  Capacity <- CapacityVal
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Select
+'''

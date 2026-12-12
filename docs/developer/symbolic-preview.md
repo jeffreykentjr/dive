@@ -457,7 +457,7 @@ either set is refused by name. A role that reads any other substitution, such
 as `WITH x <- y`, or two instances that give one declaration different
 values, refuses with `unsupported captured role`.
 
-Finite scalar fields can contain integers, strings, untyped model values and records over supported scalars. Subsets and fixed-domain functions can use those finite domains. Ground assumptions must evaluate to TRUE. Boolean configuration flags can select constant branches. Each enabled Init witness must give a ground, complete assignment. Next can use bounded choices, disjunction,
+Finite scalar fields can contain integers, strings, untyped model values and records over supported scalars. Subsets and fixed-domain functions can use those finite domains. Ground assumptions must evaluate to TRUE. Boolean configuration flags can select constant branches. A configured constant can be a Boolean, integer, string, untyped model value, a finite set of those, or a function from those to such values, including a function bound through `C <- D`; a function is applied with `C[x]`, never read as a record. Each enabled Init witness must give a ground, complete assignment. Next can use bounded choices, disjunction,
 `UNCHANGED` and deterministic assignments to all variables per action
 witness. A primed value must be assigned before it is read. The expression
 subset includes Boolean guards, equality, membership, set union,

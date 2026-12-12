@@ -562,6 +562,20 @@ class SourceModel(FiniteRelation):
         if set(value) == {"set"}:
             return Members(((self.key(self.literal(v)), self.b.true) for v in value["set"]),
                            enumeration=Enumeration.REDUCIBLE)
+        # Core writes a function whose domain is all strings as a record; TLC
+        # does not tell the two apart, and it is applied as a function.
+        if set(value) == {"record"}:
+            require(isinstance(value["record"], dict), "unsupported configuration value")
+            return Function((("string", name), self.literal(v)) for name, v in value["record"].items())
+        if set(value) == {"fcn"}:
+            pairs = value["fcn"]
+            require(isinstance(pairs, list) and all(isinstance(p, list) and len(p) == 2 for p in pairs),
+                    "unsupported configuration value")
+            out = Function()
+            for argument, member in pairs:
+                k = self.key(self.literal(argument))
+                out[k] = self.literal(member)
+            return out
         raise Unsupported("configured value outside model-value or finite set fragment")
 
     def key(self, atom):

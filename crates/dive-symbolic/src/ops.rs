@@ -40,7 +40,9 @@ use crate::value::{Atom, Enumeration, Function, Members, Value};
 /// # Errors
 ///
 /// A refusal of a value outside Booleans, integers in the nominal TLC
-/// range, strings, untyped model values and finite sets of those.
+/// range, strings, untyped model values, finite sets of those, and
+/// functions from those to such values (written `{"fcn": ...}`, or
+/// `{"record": ...}` on strings).
 pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Error> {
     use serde_json::Value as J;
     // A JSON integer or `{"int": "<digits>"}`; a number written as a float
@@ -76,7 +78,35 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                     }
                     .into())
                 }
-                (Some((tag, _)), None) if tag == "model" || tag == "set" => {
+                // Core writes a function whose domain is all strings as a
+                // record. TLC does not tell the two apart; the evaluators
+                // apply it as a function on its field names.
+                (Some((tag, J::Object(fields))), None) if tag == "record" => {
+                    let mut out = OrderedMap::new();
+                    for (name, member) in fields {
+                        let member = cx.nested(|cx| literal(cx, member))?;
+                        out.insert(Key::Str(name.clone()), member);
+                    }
+                    Ok(Function(out).into())
+                }
+                (Some((tag, J::Array(pairs))), None) if tag == "fcn" => {
+                    let mut shaped = Vec::with_capacity(pairs.len());
+                    for pair in pairs {
+                        let Some([argument, member]) = pair.as_array().map(Vec::as_slice) else {
+                            return Err(Error::refusal("unsupported configuration value"));
+                        };
+                        shaped.push((argument, member));
+                    }
+                    let mut out = OrderedMap::new();
+                    for (argument, member) in shaped {
+                        let argument = cx.nested(|cx| literal(cx, argument))?;
+                        let argument = key(cx, &argument)?;
+                        let member = cx.nested(|cx| literal(cx, member))?;
+                        out.insert(argument, member);
+                    }
+                    Ok(Function(out).into())
+                }
+                (Some((tag, _)), None) if ["model", "set", "record", "fcn"].contains(&tag.as_str()) => {
                     Err(Error::refusal("unsupported configuration value"))
                 }
                 _ => Err(Error::refusal(
