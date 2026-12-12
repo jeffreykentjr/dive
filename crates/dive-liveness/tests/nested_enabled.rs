@@ -151,6 +151,7 @@ fn held_action_query_matches_primary_and_validates_its_own_words() {
             length: Some(1),
             properties: Vec::new(),
             concrete_closure: false,
+            simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
         };

@@ -37,6 +37,7 @@ fn foreign_scopes_and_replaced_model_arenas_never_certify() {
                 length: Some(1),
                 properties: vec![],
                 concrete_closure: false,
+                simulation: false,
                 witnesses: Vec::new(),
                 draws: Vec::new(),
             };
@@ -109,6 +110,7 @@ fn admitted_clones_and_complete_words_remain_valid() {
             length: Some(1),
             properties: vec![],
             concrete_closure: false,
+            simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
         };
@@ -148,6 +150,7 @@ fn malformed_public_predicate_roots_and_locations_are_refused_before_replay() {
                         length: None,
                         properties: Vec::new(),
                         concrete_closure: false,
+                        simulation: false,
                         witnesses: Vec::new(),
                         draws: Vec::new(),
                     };
