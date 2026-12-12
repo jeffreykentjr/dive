@@ -396,11 +396,16 @@ dive-conformance run --impl dive:core --impl-profile tlc \
   --corpus configured-temporal-operators <the other ratchet corpora> \
   --tier small --workers 1 \
   --jobs 2 --tlc-budgets --budget-cap 900 --report-dir "$OUT" --no-summary
-dive-conformance report baseline "$OUT"/<run-id>.json \
-  --out conformance/baselines/small-core-tlc-w1.json
+dive-conformance report baseline "$OUT"/<run-id>.json --only models \
+  --out conformance/baselines/small-core-tlc-w1.models.json
+dive-conformance report baseline "$OUT"/<run-id>.json --only modules \
+  --out conformance/baselines/small-core-tlc-w1.modules.json
 ```
 
-The default profile adds `--no-sany` and writes `small-core-dive-w1.json`.
+The TLC-profile baseline is two files, its models and its modules, to keep
+each under the 100 KB evidence limit; `run` takes `--baseline` once per file
+and merges them. The default profile adds `--no-sany` and writes the single
+file `small-core-dive-w1.json`.
 `report summarise` regenerates `docs/conformance.md` from the same reports.
 
 The model gates and nightly runs pass `--tlc-budgets --budget-cap 900`

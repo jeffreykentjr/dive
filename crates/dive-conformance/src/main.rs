@@ -1,7 +1,7 @@
 //! The `dive-conformance` binary. Run with `--help` for usage.
 #![forbid(unsafe_code)]
 
-use dive_conformance::baseline::Baseline;
+use dive_conformance::baseline::{Baseline, Part};
 use dive_conformance::cache::Cache;
 use dive_conformance::compare::Outcome;
 use dive_conformance::config::Config;
@@ -56,8 +56,9 @@ COMMANDS:
     report summarise <report.json>...
                            re-render the summary sections of existing reports into
                            --summary (default docs/conformance.md), one per implementation
-    report baseline <report.json> --out <file>
-                           write the compact baseline of a report (for `run --baseline`)
+    report baseline <report.json> --out <file> [--only models|modules]
+                           write the compact baseline of a report (for `run --baseline`);
+                           --only keeps just its models or just its modules
     r2 <step>              the R2 measurement procedure (docs/developer/performance.md); see R2
     trace-controls         run every golden counterexample through dive's independent trace
                            validator under --compat=tlc (positive controls) and check that
@@ -104,7 +105,10 @@ RUN:
                            same implementation, profile, tier, workers and corpora: exit 1 if
                            a model or module that agreed no longer does, or a model's
                            observables (verdict, error class/code, exit, property, counts,
-                           depth) changed. Improvements are listed and pass
+                           depth) changed. Improvements are listed and pass. Repeatable:
+                           the files are parts of one baseline (say, its models and its
+                           modules), merged; an entry in two parts, or parts of different
+                           runs, is an error
     --summary <file>       default: docs/conformance.md;  --no-summary to skip
 
 FINAL STUDY:
@@ -228,7 +232,8 @@ struct Opts {
     dive_bin: Option<PathBuf>,
     specs: Option<PathBuf>,
     out: Option<PathBuf>,
-    baseline: Option<PathBuf>,
+    baselines: Vec<PathBuf>,
+    only: Option<String>,
     seed: Option<i64>,
     lncheck: Option<String>,
     fp: Option<u32>,
@@ -351,7 +356,8 @@ fn parse_opts(args: &mut Args) -> Result<Opts> {
             "--model-id" => o.model_id = Some(args.value(&a)?),
             "--module-path" => o.module_paths.push(args.value(&a)?.into()),
             "--overall-timeout" => o.overall_timeout = Some(parse_num(&a, &args.value(&a)?)?),
-            "--baseline" => o.baseline = Some(args.value(&a)?.into()),
+            "--baseline" => o.baselines.push(args.value(&a)?.into()),
+            "--only" => o.only = Some(args.value(&a)?),
             // `next()`, not `value()`: a seed may be negative (`--seed -3`).
             "--seed" => {
                 let v = args
@@ -627,15 +633,18 @@ fn report_summarise(root: &Path, o: &Opts) -> Result<bool> {
     Ok(false)
 }
 
-/// `report baseline <report.json> --out <file>`: writes the report's
-/// compact baseline.
+/// `report baseline <report.json> --out <file> [--only models|modules]`:
+/// writes the report's compact baseline, or only its models or modules.
 fn report_baseline(o: &Opts) -> Result<bool> {
     let ([file], Some(dest)) = (o.positional.as_slice(), &o.out) else {
         return Err(Error::Usage(
-            "`report baseline` needs one report file and --out <file>".to_owned(),
+            "`report baseline` needs one report file and --out <file> [--only models|modules]".to_owned(),
         ));
     };
-    let baseline = Baseline::load(Path::new(file))?;
+    let mut baseline = Baseline::load(Path::new(file))?;
+    if let Some(part) = &o.only {
+        baseline = baseline.only(Part::parse(part)?);
+    }
     baseline.write(dest)?;
     out(&format!(
         "{}: {} model(s), {} module(s) from {}\n",
@@ -823,7 +832,16 @@ fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool
         ));
     }
     // Load the baseline first: a bad path should not cost a whole run.
-    let baseline = o.baseline.as_deref().map(Baseline::load).transpose()?;
+    let baseline = if o.baselines.is_empty() {
+        None
+    } else {
+        let parts = o
+            .baselines
+            .iter()
+            .map(|p| Ok((p.display().to_string(), Baseline::load(p)?)))
+            .collect::<Result<Vec<_>>>()?;
+        Some(Baseline::merge(parts)?)
+    };
     let tlc_timings = tlc_timings(config, o, dive_engine.is_some())?;
     let opts = RunOptions {
         corpora: if o.corpus.is_empty() {

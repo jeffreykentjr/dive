@@ -79,11 +79,12 @@ const CORPUS_ARGS: &[&str] = &[
 ];
 
 /// A small-tier corpus step: the profile, its extra harness arguments and
-/// its committed baseline (`run --baseline`), relative to the repository.
+/// its committed baseline (`run --baseline`, one flag per part), relative to
+/// the repository.
 struct CorpusProfile {
     profile: &'static str,
     extra: &'static [&'static str],
-    baseline: &'static str,
+    baseline: &'static [&'static str],
 }
 
 /// The full gate's small-tier corpus steps. The default profile's modules
@@ -92,12 +93,15 @@ const CORPUS_PROFILES: &[CorpusProfile] = &[
     CorpusProfile {
         profile: "tlc",
         extra: &[],
-        baseline: "conformance/baselines/small-core-tlc-w1.json",
+        baseline: &[
+            "conformance/baselines/small-core-tlc-w1.models.json",
+            "conformance/baselines/small-core-tlc-w1.modules.json",
+        ],
     },
     CorpusProfile {
         profile: "dive",
         extra: &["--no-sany"],
-        baseline: "conformance/baselines/small-core-dive-w1.json",
+        baseline: &["conformance/baselines/small-core-dive-w1.json"],
     },
 ];
 
@@ -446,9 +450,11 @@ fn conformance_steps(g: &mut Gate, skip_corpus: bool) {
             .arg("run")
             .args(CORPUS_ARGS)
             .args(["--impl-profile", p.profile])
-            .args(p.extra)
-            .arg("--baseline")
-            .arg(g.root.join(p.baseline))
+            .args(p.extra);
+        for part in p.baseline {
+            corpus.arg("--baseline").arg(g.root.join(part));
+        }
+        corpus
             .arg("--dive-bin")
             .arg(&dive)
             .arg("--report-dir")
