@@ -100,6 +100,18 @@ fields = ["verdict", "error_class", "counts.*"]
 justification = "Unbounded integers (D-004): x reaches 2147483648, where TLC's 32-bit integers raise TLC_INTEGER_TOO_BIG; in TLA+ the invariant holds and the search ends after 3 states, as dive reports"
 link = "docs/divergences.md#registry"
 
+# D-004: Naturals-only \div of negative operands (#1733). TLC truncates and steps
+# down only when the quotient is negative and inexact; the default profile floors.
+[[divergence]]
+id = "d004-naturals-division-pinned"
+pattern = "specifications/NatDivPinned/NatDivPinned.cfg"
+profile = "dive"
+exit_code_pair = { expected = 0, actual = 12 }
+expected_verdict = "safety-violation"
+fields = ["verdict", "error_class", "counts.*", "trace.length", "trace.ending"]
+justification = "D-004: unbounded integers floor \\div, so (0 - 1) \\div 2 is -1 and -2147483648 \\div -1 is 2147483648, where TLC's Naturals.Divide gives 0 and wraps; the invariant pinning TLC's values fails in the initial state. --compat=tlc matches TLC on every value"
+link = "docs/divergences.md#registry"
+
 # D-004: normally generated primary reference and unchanged-main measurement.
 # TLC's Init wrapper is GENERAL/75; default computes 2^32, then one self-loop.
 [[divergence]]
