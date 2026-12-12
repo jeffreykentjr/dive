@@ -653,6 +653,9 @@ pub fn implies(
 /// # Errors
 ///
 /// The operands' refusals.
+// Out of line, so that `eval::base`, which nests on deep expressions, keeps
+// its frame.
+#[inline(never)]
 pub fn equiv(
     cx: &mut Cx<'_>,
     left: ExprId,

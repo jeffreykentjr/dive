@@ -22,15 +22,15 @@ impl Drop for Directory {
     }
 }
 
-/// A counter modulo 3 and a flag, with `next` as the action and `extra`
-/// as further definitions.
+/// A counter modulo 3 and a 0/1 flag, with `next` as the action and
+/// `extra` as further definitions.
 fn module(next: &str, extra: &str) -> String {
     format!(
         "---- MODULE Guard ----
 EXTENDS Naturals
 VARIABLES a, b
-TypeOK == a \\in 0..2 /\\ b \\in {{TRUE, FALSE}}
-Init == a = 0 /\\ b = FALSE
+TypeOK == a \\in 0..2 /\\ b \\in {{0, 1}}
+Init == a = 0 /\\ b = 0
 Next == {next}
 {extra}
 ====
@@ -44,12 +44,12 @@ const CONFIG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FAL
 /// Actions whose guards are implications or equivalences, before and after
 /// the assignments they read.
 const GUARDED: &[&str] = &[
-    "(a = 2 => b) /\\ a' = (a + 1) % 3 /\\ b' = ~b",
-    "a' = (a + 1) % 3 /\\ b' = (a = 1) /\\ (a' = 2 => b')",
-    "\\/ (b <=> a = 1) /\\ a' = (a + 1) % 3 /\\ b' = (a' = 1)
-        \\/ a = 0 /\\ a' = 0 /\\ b' = ~b",
-    "(a = 1 => a # 2) /\\ (b <=> b) /\\ a' = (a + 1) % 3 /\\ b' = ~b",
-    "(a > 0 => ~b) /\\ a' = (a + 1) % 3 /\\ b' = (a' = 2)",
+    "(a = 2 => b = 1) /\\ a' = (a + 1) % 3 /\\ b' = 1 - b",
+    "a' = (a + 1) % 3 /\\ b' = (IF a = 1 THEN 1 ELSE 0) /\\ (a' = 2 => b' = 1)",
+    "\\/ (b = 1 <=> a = 1) /\\ a' = (a + 1) % 3 /\\ b' = (IF a' = 1 THEN 1 ELSE 0)
+        \\/ a = 0 /\\ a' = 0 /\\ b' = 1 - b",
+    "(a = 1 => a # 2) /\\ (b = b <=> TRUE) /\\ a' = (a + 1) % 3 /\\ b' = 1 - b",
+    "(a > 0 => ~(b = 1)) /\\ a' = (a + 1) % 3 /\\ b' = (IF a' = 2 THEN 1 ELSE 0)",
 ];
 
 fn folder(name: &str) -> std::io::Result<Directory> {
@@ -126,8 +126,8 @@ fn implication_and_equivalence_guards_agree_with_core() -> Checked {
 #[test]
 fn implication_and_equivalence_invariants_agree_with_core() -> Checked {
     let dir = folder("invariants")?;
-    let next = "a' = (a + 1) % 3 /\\ b' = (a' = 2)";
-    let extra = "Holds == (b <=> a = 2) /\\ (a = 0 => ~b)\nFails == b <=> a = 0";
+    let next = "a' = (a + 1) % 3 /\\ b' = (IF a' = 2 THEN 1 ELSE 0)";
+    let extra = "Holds == (b = 1 <=> a = 2) /\\ (a = 0 => b = 0)\nFails == b = 1 <=> a = 0";
     write(
         &dir.0,
         &module(next, extra),
@@ -158,8 +158,8 @@ fn implication_and_equivalence_invariants_agree_with_core() -> Checked {
 fn an_implication_whose_conclusion_is_an_action_is_refused() -> Checked {
     let dir = folder("refused")?;
     for next in [
-        "(a = 2 => (b \\/ ~b)) /\\ a' = (a + 1) % 3 /\\ b' = ~b",
-        "a' = (a + 1) % 3 /\\ (a = 1 => b' = TRUE) /\\ b' = FALSE",
+        "(a = 2 => (b = 0 \\/ b = 1)) /\\ a' = (a + 1) % 3 /\\ b' = 1 - b",
+        "a' = (a + 1) % 3 /\\ (a = 1 => b' = 1) /\\ b' = 0",
     ] {
         write(&dir.0, &module(next, ""), CONFIG)?;
         let (status, row) = symbolic(&dir.0)?;
