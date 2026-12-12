@@ -4,7 +4,7 @@
 
 [[probe]]
 id = "path-inferred-receipt-v2"
-entries = ["path-inferred"]
+entries = ["path-inferred", "path-inferred-induction-escape"]
 stage = "result"
 field = "row.query.format"
 python = "query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary"

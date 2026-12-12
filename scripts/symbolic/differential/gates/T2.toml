@@ -15,5 +15,5 @@ through = "end"
 
 [[gate]]
 entries = ["path-inferred-induction-escape"]
-through = "layer"
+through = "induction"
 trial = 1

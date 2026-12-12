@@ -223,11 +223,8 @@ fn a_property_proof_grows_a_record_field_under_a_function() -> Checked {
         )?;
         let core = core(&dir.0)?;
         assert_eq!(core["verdict"], verdict, "{core}");
-        let mut request = CheckRequest::new(
-            dir.0.join("M.tla"),
-            dir.0.join("M.cfg"),
-            Strategy::Symbolic,
-        );
+        let mut request =
+            CheckRequest::new(dir.0.join("M.tla"), dir.0.join("M.cfg"), Strategy::Symbolic);
         request.mode = symbolic::Mode::PropertyProof {
             property: property.to_owned(),
         };
@@ -241,10 +238,18 @@ fn a_property_proof_grows_a_record_field_under_a_function() -> Checked {
         let row = rows.pop().ok_or("no row")?;
         if verdict == "success" {
             assert_eq!(status, Status::Success, "{row:?}");
-            assert_eq!(field(&row, "proof")?, &Json::Str("inductive-safety".to_owned()), "{row:?}");
+            assert_eq!(
+                field(&row, "proof")?,
+                &Json::Str("inductive-safety".to_owned()),
+                "{row:?}"
+            );
         } else {
             assert_eq!(status, Status::Violation, "{row:?}");
-            assert_eq!(field(&row, "trace_validated")?, &Json::from(true), "{row:?}");
+            assert_eq!(
+                field(&row, "trace_validated")?,
+                &Json::from(true),
+                "{row:?}"
+            );
             assert_eq!(field(&row, "depth")?, &number(&core, "depth")?, "{row:?}");
         }
     }
