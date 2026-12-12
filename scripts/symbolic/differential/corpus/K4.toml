@@ -728,3 +728,49 @@ INIT Init
 NEXT Next
 INVARIANT TypeInvariant
 '''
+
+# A function into BOOLEAN, set cell by cell.
+[[entry]]
+id = "boolean-function"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE f
+S == {"a", "b"}
+TypeInvariant == f \in [S -> BOOLEAN]
+Init == f = [s \in S |-> FALSE]
+Next == \E s \in S : f[s] = FALSE /\ f' = [f EXCEPT ![s] = TRUE]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''
+
+# Every function into BOOLEAN is initial.
+[[entry]]
+id = "boolean-choice"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE f
+S == {"a", "b"}
+TypeInvariant == f \in [S -> BOOLEAN]
+Init == f \in [S -> BOOLEAN]
+Next == UNCHANGED f
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''

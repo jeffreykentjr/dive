@@ -53,3 +53,8 @@ through = "property"
 [[gate]]
 entries = ["replay-tiny"]
 through = "init"
+
+# Functions into BOOLEAN, read by both engines to the end.
+[[gate]]
+entries = ["boolean-function", "boolean-choice"]
+through = "end"

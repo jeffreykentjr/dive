@@ -184,12 +184,11 @@ fn agrees_on(dir: &Path, init: &str, source: &str) -> Checked {
     Ok(())
 }
 
-/// String codomains, as in the bosco and bcastFolklore Examples, chosen
-/// in one conjunction with a guard on both functions. A `BOOLEAN`
-/// codomain, as in `nbacg_guer01`, keeps the evaluator's refusal of
-/// `BOOLEAN`.
+/// String codomains, as in the bosco and bcastFolklore Examples, and a
+/// `BOOLEAN` codomain, as in `nbacg_guer01`, chosen in one conjunction with
+/// a guard on both functions.
 #[test]
-fn string_codomains_agree_and_boolean_is_refused() -> Checked {
+fn string_and_boolean_codomains_agree_with_core() -> Checked {
     let dir = folder("codomains")?;
     let source = |flag: &str| {
         format!(
@@ -212,17 +211,8 @@ Next == \\E p \\in Proc : /\\ pc[p] # \"S\"
         )
     };
     agrees_on(&dir.0, "strings", &source("{\"V0\", \"S\"}"))?;
-    let boolean = source("BOOLEAN").replace("pc[1] /= fail[2]", "fail[2]");
-    write(&dir.0, &boolean, CONFIG)?;
-    let core = core(&dir.0)?;
-    assert_eq!(core["verdict"], "success", "{core}");
-    let (status, row) = symbolic(&dir.0)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        field(&row, "reason")?,
-        &Json::from("unsupported nullary builtin Boolean")
-    );
-    Ok(())
+    let boolean = source("BOOLEAN").replace("pc[1] /= fail[2]", "fail[2] = TRUE");
+    agrees_on(&dir.0, "booleans", &boolean)
 }
 
 #[test]
