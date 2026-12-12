@@ -166,7 +166,17 @@ Next == BODY /\\ x' = (x + 1) % 3 /\\ y' = y
 ";
 
 #[test]
-fn wide_universal_guards_agree_with_core() -> Checked {
+fn wide_universal_guards_agree_with_core() {
+    // The checks recurse on the native stack, as the engines' own threads
+    // allow; the default test thread is too small for them.
+    let joined = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| wide().map_err(|e| e.to_string()))
+        .map(std::thread::JoinHandle::join);
+    assert!(matches!(joined, Ok(Ok(Ok(())))), "{joined:?}");
+}
+
+fn wide() -> Checked {
     for (name, body) in [
         ("operator", "(\\A q \\in 1..1500 : Op(q))"),
         ("let", "(\\A q \\in 1..1500 : LET b == q + 100 IN x < b)"),
