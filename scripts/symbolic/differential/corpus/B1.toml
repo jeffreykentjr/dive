@@ -1,0 +1,197 @@
+# Slice B1: \E r \in SUBSET S in actions (#1690). Each subset T of the
+# members of S is one binding, present when all of T is in S; more than 16
+# members refuse by name.
+
+# Cardinality(r) and r = {} in the body; several subsets give one successor.
+[[entry]]
+id = "subset-binder-cardinality"
+kind = "source"
+revisions = [["Subsets.tla", "Subsets.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Subsets.tla"]
+text = '''
+---- MODULE Subsets ----
+EXTENDS Naturals, FiniteSets
+VARIABLES n, picked
+TypeOK == n \in 0..3 /\ picked \subseteq 1..3
+Init == n = 0 /\ picked = {}
+Next == \E r \in SUBSET {1, 2, 3} :
+          \/ r = {} /\ n' = 0 /\ picked' = picked
+          \/ r # {} /\ n' = Cardinality(r) /\ picked' = r
+====
+'''
+[entry.files."Subsets.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+# SUBSET {} binds only {}.
+[[entry]]
+id = "subset-binder-empty"
+kind = "source"
+revisions = [["Subsets.tla", "Subsets.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Subsets.tla"]
+text = '''
+---- MODULE Subsets ----
+EXTENDS Naturals
+VARIABLES n, picked
+TypeOK == n \in 0..2 /\ picked \subseteq 1..3
+Init == n = 0 /\ picked = {}
+Next == \E r \in SUBSET {} : r = {} /\ n' = (n + 1) % 3 /\ picked' = picked \cup r
+====
+'''
+[entry.files."Subsets.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+# A chosen subset united into a set-valued function entry, as in bosco's Receive.
+[[entry]]
+id = "subset-binder-union"
+kind = "source"
+revisions = [["Subsets.tla", "Subsets.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Subsets.tla"]
+text = '''
+---- MODULE Subsets ----
+VARIABLES rcvd
+TypeOK == rcvd \in [{0, 1} -> SUBSET {1, 2}]
+Init == rcvd = [i \in {0, 1} |-> {}]
+Next == \E self \in {0, 1} : \E r \in SUBSET {1, 2} :
+          /\ rcvd[self] \subseteq r
+          /\ rcvd' = [rcvd EXCEPT ![self] = rcvd[self] \cup r]
+====
+'''
+[entry.files."Subsets.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+# A state-dependent S: a subset with a member already taken takes no step.
+[[entry]]
+id = "subset-binder-pool"
+kind = "source"
+revisions = [["Subsets.tla", "Subsets.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Subsets.tla"]
+text = '''
+---- MODULE Subsets ----
+EXTENDS Naturals, FiniteSets
+VARIABLES pool, held, last
+TypeOK == pool \subseteq 1..3 /\ held \subseteq 1..3 /\ last \subseteq 1..3
+Init == pool = {1, 2, 3} /\ held = {} /\ last = {1, 2, 3}
+Next == \E r \in SUBSET pool :
+          /\ r # {}
+          /\ held' = r
+          /\ pool' = pool \ r
+          /\ last' = pool
+Within == held \subseteq last
+Safe == ~(pool = {} /\ held = {3})
+====
+'''
+[entry.files."Subsets.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT Within
+CHECK_DEADLOCK FALSE
+'''
+
+# The emptied pool deadlocks.
+[[entry]]
+id = "subset-binder-pool-deadlock"
+kind = "source"
+revisions = [["Subsets.tla", "Subsets.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Subsets.tla"]
+text = '''
+---- MODULE Subsets ----
+EXTENDS Naturals, FiniteSets
+VARIABLES pool, held, last
+TypeOK == pool \subseteq 1..3 /\ held \subseteq 1..3 /\ last \subseteq 1..3
+Init == pool = {1, 2, 3} /\ held = {} /\ last = {1, 2, 3}
+Next == \E r \in SUBSET pool :
+          /\ r # {}
+          /\ held' = r
+          /\ pool' = pool \ r
+          /\ last' = pool
+Within == held \subseteq last
+Safe == ~(pool = {} /\ held = {3})
+====
+'''
+[entry.files."Subsets.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+# A violation two steps deep through a chosen subset.
+[[entry]]
+id = "subset-binder-pool-violation"
+kind = "source"
+revisions = [["Subsets.tla", "Subsets.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Subsets.tla"]
+text = '''
+---- MODULE Subsets ----
+EXTENDS Naturals, FiniteSets
+VARIABLES pool, held, last
+TypeOK == pool \subseteq 1..3 /\ held \subseteq 1..3 /\ last \subseteq 1..3
+Init == pool = {1, 2, 3} /\ held = {} /\ last = {1, 2, 3}
+Next == \E r \in SUBSET pool :
+          /\ r # {}
+          /\ held' = r
+          /\ pool' = pool \ r
+          /\ last' = pool
+Within == held \subseteq last
+Safe == ~(pool = {} /\ held = {3})
+====
+'''
+[entry.files."Subsets.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# SUBSET of a state-dependent set of 17 members refuses by name.
+[[entry]]
+id = "subset-binder-over-cap"
+kind = "source"
+revisions = [["Subsets.tla", "Subsets.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Subsets.tla"]
+text = '''
+---- MODULE Subsets ----
+EXTENDS Naturals
+VARIABLE pool
+TypeOK == pool \subseteq 1..17
+Init == pool = 1..17
+Next == \E r \in SUBSET pool : pool' = pool \ r
+====
+'''
+[entry.files."Subsets.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+'''

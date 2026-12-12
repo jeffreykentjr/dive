@@ -279,7 +279,8 @@ fn advance(positions: &mut [usize], sizes: &[usize]) -> bool {
 ///
 /// A refusal of an unbounded or tuple binder, of a domain that is not a
 /// set, of more than one variable where one is expected, of more than
-/// 100000 bindings, and the domains' and `emit`'s refusals.
+/// 100000 bindings, of `SUBSET S` as in [`binder_subsets`], and the
+/// domains' and `emit`'s refusals.
 pub fn bindings(
     cx: &mut Cx<'_>,
     binder: &Binder<'_>,
@@ -303,6 +304,10 @@ pub fn bindings(
             Some(known) => known.get(index).cloned().ok_or_else(|| {
                 Error::Bug("a binder with fewer known domains than bounds".to_owned())
             })?,
+        };
+        let domain = match &domain {
+            Value::PowerSet(powerset) => binder_subsets(cx, &powerset.domain)?,
+            _ => domain,
         };
         let Value::Members(members) = domain else {
             return Err(Error::refusal("binder over a non-atomic set"));
@@ -351,6 +356,37 @@ pub fn bindings(
             return Ok(());
         }
     }
+}
+
+/// The most members of `S` whose subsets `\E r \in SUBSET S` binds.
+pub const BINDER_SUBSET_ELEMENTS: usize = 16;
+
+/// The bindings of `r \in SUBSET S`: each subset `T` of the members of `S`
+/// that can hold, present exactly when every member of `T` is in `S`. The
+/// subsets are all formed, never truncated, so each is its own binding and
+/// the generated count sums over them as Core's does.
+///
+/// # Errors
+///
+/// The refusals `binder over SUBSET of a set of sets`, `binder over SUBSET
+/// of more than 16 elements` (before any subset is formed), and those of
+/// [`ops::subsets`].
+pub fn binder_subsets(cx: &mut Cx<'_>, base: &Value) -> Result<Value, Error> {
+    if let Value::Members(members) = base {
+        require(
+            !members
+                .items
+                .keys()
+                .any(|key| matches!(key, Key::Subset(_))),
+            "binder over SUBSET of a set of sets",
+        )?;
+    }
+    ops::subsets(
+        cx,
+        base,
+        BINDER_SUBSET_ELEMENTS,
+        "binder over SUBSET of more than 16 elements",
+    )
 }
 
 /// `[domain -> range]` (`FcnSet`).

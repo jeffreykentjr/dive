@@ -225,7 +225,8 @@ pub fn key(cx: &mut Cx<'_>, value: &Value) -> Result<Key, Error> {
     }
 }
 
-/// The value a bound variable takes for `key`.
+/// The value a bound variable takes for `key`: a subset key binds the set
+/// of its members.
 ///
 /// # Errors
 ///
@@ -234,6 +235,72 @@ pub fn bound_value(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
     match key {
         Key::Bool(truth) => Ok(Value::Bool(cx.manager.constant(*truth))),
         _ => atom(cx, key),
+    }
+}
+
+/// Every subset of the members of `members` whose condition can hold, as
+/// `Key::Subset` members in size and then `repr` order. A subset is present
+/// when all its members are; the empty subset is always present.
+///
+/// # Errors
+///
+/// The refusals `expected a finite powerset alphabet` and incomparable
+/// members, and `too_many` when more than `limit` members can hold. The
+/// limit is checked before any subset is formed.
+pub fn subsets(
+    cx: &mut Cx<'_>,
+    members: &Value,
+    limit: usize,
+    too_many: &'static str,
+) -> Result<Value, Error> {
+    let Value::Members(members) = members else {
+        return Err(Error::refusal("expected a finite powerset alphabet"));
+    };
+    comparable([members.items.keys()])?;
+    let live = members
+        .items
+        .iter()
+        .filter(|(_, when)| !cx.manager.is_false(when))
+        .map(|(key, _)| key.clone());
+    let keys = pyrepr::sorted(live)?;
+    require(keys.len() <= limit, too_many)?;
+    let mut items = OrderedMap::new();
+    for size in 0..=keys.len() {
+        for subset in combinations(keys.len(), size) {
+            let mut terms = Vec::with_capacity(size);
+            let mut chosen = Vec::with_capacity(size);
+            for index in subset {
+                let key = &keys[index];
+                chosen.push(key.clone());
+                if let Some(when) = members.items.get(key) {
+                    terms.push(when.clone());
+                }
+            }
+            let present = cx.manager.conjunction(&terms)?;
+            items.insert(Key::Subset(chosen), present);
+        }
+    }
+    Ok(Members::new(items, Enumeration::Unique).into())
+}
+
+/// The `size`-element combinations of `0..count` in
+/// `itertools.combinations` order.
+fn combinations(count: usize, size: usize) -> Vec<Vec<usize>> {
+    let mut all = Vec::new();
+    if size > count {
+        return all;
+    }
+    let mut chosen: Vec<usize> = (0..size).collect();
+    loop {
+        all.push(chosen.clone());
+        // The rightmost position that can still move.
+        let Some(position) = (0..size).rev().find(|&i| chosen[i] != i + count - size) else {
+            return all;
+        };
+        chosen[position] += 1;
+        for later in position + 1..size {
+            chosen[later] = chosen[later - 1] + 1;
+        }
     }
 }
 
@@ -677,5 +744,28 @@ pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Resul
             let b = dialect::boolean(cx, other)?;
             Ok(Value::Bool(cx.manager.ite(cond, &a, &b)?))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::combinations;
+
+    #[test]
+    fn combinations_follow_itertools() {
+        assert_eq!(combinations(3, 0), vec![Vec::<usize>::new()]);
+        assert_eq!(
+            combinations(4, 2),
+            vec![
+                vec![0, 1],
+                vec![0, 2],
+                vec![0, 3],
+                vec![1, 2],
+                vec![1, 3],
+                vec![2, 3]
+            ]
+        );
+        assert_eq!(combinations(2, 3), Vec::<Vec<usize>>::new());
+        assert_eq!(combinations(3, 3), vec![vec![0, 1, 2]]);
     }
 }

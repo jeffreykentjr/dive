@@ -102,7 +102,8 @@ invariants, Init and actions.
 Supported state values are integers, strings, model values, records over
 them, subsets and functions with a fixed finite domain. Init may choose from
 finite sets, use bounded `\E` and have several branches; each enabled branch
-must assign every variable. `Next` may use bounded choices, disjunction,
+must assign every variable. `Next` may use bounded choices, including
+`\E r \in SUBSET S` over a set of up to 16 scalars, disjunction,
 `UNCHANGED`, `IF`, `CASE` around actions, `EXCEPT` through known indices and the
 usual Boolean, set and arithmetic operators. A primed variable must be assigned
 before it is read.
@@ -485,6 +486,7 @@ and `SIGHUP` stop a check the same way, with reason `interrupted`.
 | Portable predicate files | 100,000 nodes and 16 MiB |
 | Property proofs | 12 members per `SUBSET` choice, 16,384 tuples per expression, 65,536 functions per Init choice |
 | Initial states | 100,000 Init witnesses expanded explicitly |
+| Quantifiers | 100,000 bindings; 16 members of `S` in `\E r \in SUBSET S` |
 
 Time and memory depend on the size of intermediate decision diagrams, not on
 the number of states.

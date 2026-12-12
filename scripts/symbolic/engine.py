@@ -112,6 +112,10 @@ class PowerSet:
     domain: Members
 
 
+# The most elements of S that `\E r \in SUBSET S` enumerates the subsets of.
+BINDER_SUBSET_ELEMENTS = 16
+
+
 def merged_keys(a, b):
     """Keys of both mappings in a defined order: those of a, then the new ones of b."""
     return [*a, *(k for k in b if k not in a)]
@@ -771,12 +775,28 @@ class SourceModel(FiniteRelation):
     def member_domain(self, expr, env, assigned):
         return self.eval(expr, env, assigned)
 
+    def subsets(self, members, limit, too_many):
+        """Every subset of the live members, by size then repr; each present when all its members are."""
+        require(isinstance(members, Members), "expected a finite powerset alphabet")
+        self.comparable(members)
+        keys = sorted((key for key, guard in members.items() if guard != self.b.false), key=repr)
+        require(len(keys) <= limit, too_many)
+        # The empty subset is present even if every guard is false.
+        return Members(((("subset", subset), self.conjunction(members[k] for k in subset))
+                        for size in range(len(keys) + 1) for subset in itertools.combinations(keys, size)),
+                       enumeration=Enumeration.UNIQUE)
+
     def bindings(self, q, env, assigned, *, multiple=False, known_domains=None):
         slots = []
         domains = []
         for index, bound in enumerate(q["bounds"]):
             require(not bound["tuple"] and bound["domain"] is not None, "unbounded or tuple binder")
             domain = self.member_domain(bound["domain"], env, assigned) if known_domains is None else known_domains[index]
+            if isinstance(domain, PowerSet):
+                require(not (isinstance(domain.domain, Members)
+                             and any(isinstance(k, tuple) and k[0] == "subset" for k in domain.domain)),
+                        "binder over SUBSET of a set of sets")
+                domain = self.subsets(domain.domain, BINDER_SUBSET_ELEMENTS, "binder over SUBSET of more than 16 elements")
             require(isinstance(domain, Members), "binder over a non-atomic set")
             for slot in bound["vars"]:
                 slots.append(slot)
@@ -836,6 +856,8 @@ class SourceModel(FiniteRelation):
     def bound_value(self, key):
         if isinstance(key, tuple) and key[0] == "boolean":
             return self.b.true if key[1] else self.b.false
+        if isinstance(key, tuple) and key[0] == "subset":
+            return Members(((member, self.b.true) for member in key[1]), enumeration=Enumeration.UNIQUE)
         return self.atom(key)
 
     def let_scope(self, expr, env, assigned):

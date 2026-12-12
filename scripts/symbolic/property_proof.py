@@ -200,15 +200,7 @@ class PropertyModel(SourceModel):
         return self.subset_choices(domain.domain)
 
     def subset_choices(self, members):
-        require(isinstance(members, Members), "expected a finite powerset alphabet")
-        self.comparable(members)
-        keys = sorted((key for key, guard in members.items() if guard != self.b.false), key=repr)
-        require(len(keys) <= 12, "powerset binder exceeds 4096 subsets")
-        # A subset is present exactly when every one of its members is
-        # present, including the empty subset even if every guard is false.
-        return Members(((("subset", subset), self.conjunction(members[k] for k in subset))
-                        for size in range(len(keys) + 1) for subset in itertools.combinations(keys, size)),
-                       enumeration=Enumeration.UNIQUE)
+        return self.subsets(members, 12, "powerset binder exceeds 4096 subsets")
 
     def initial_choices(self, domain):
         if not isinstance(domain, FunctionSpace):

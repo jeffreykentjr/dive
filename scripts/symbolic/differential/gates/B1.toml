@@ -1,0 +1,15 @@
+# Slice B1: SUBSET binders in actions through the result. Every entry of
+# corpus/B1.toml is a fresh single-revision check that agrees with the
+# oracle through the whole stream.
+
+[[gate]]
+entries = [
+    "subset-binder-cardinality",
+    "subset-binder-empty",
+    "subset-binder-union",
+    "subset-binder-pool",
+    "subset-binder-pool-deadlock",
+    "subset-binder-pool-violation",
+    "subset-binder-over-cap",
+]
+through = "end"
