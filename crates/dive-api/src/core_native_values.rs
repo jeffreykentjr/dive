@@ -469,6 +469,27 @@ impl<'a> NativeValues<'a> {
         self.read_retained_as(graph, row_id, graph.row(row_id)?, control)
     }
 
+    /// Reads retained row `row_id` of `graph` after admitting, in retention
+    /// order, only the deferred rows up to it. An initial state's row comes
+    /// before every successor's, so reading the initial states does not admit
+    /// the rest of the graph.
+    pub(crate) fn read_retained_prefix(
+        &mut self,
+        graph: &NativeGraph,
+        row_id: usize,
+        control: &EvaluationControl,
+    ) -> Result<StateVals, AnalysisError> {
+        if self.deferred {
+            let through = row_id.saturating_add(1).min(graph.input().retained_rows);
+            while self.admitted_through < through {
+                self.admit_row(graph.row(self.admitted_through)?)?;
+                self.admitted_through += 1;
+                self.caught_up_rows = self.caught_up_rows.saturating_add(1);
+            }
+        }
+        self.read_row(row_id, graph.row(row_id)?, control)
+    }
+
     /// [`Self::read_retained`] of an explicit original whose storage hint is
     /// `row_id`.
     pub(crate) fn read_retained_as(

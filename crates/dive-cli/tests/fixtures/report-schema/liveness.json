@@ -131,7 +131,7 @@
           }
         },
         "convert_ms": 0.0,
-        "converted_nodes": 1,
+        "converted_nodes": 2,
         "graph_states": 3,
         "memo_entries": 0,
         "memory": {
@@ -157,7 +157,7 @@
           "cache_bytes": 0,
           "cache_direct_hits": 0,
           "cache_direct_lookups": 0,
-          "cache_eligible_misses": 1,
+          "cache_eligible_misses": 2,
           "cache_enabled": false,
           "cache_entries": 0,
           "cache_entry_bytes": 32,
@@ -165,7 +165,7 @@
           "cache_hits": 0,
           "cache_insertions": 0,
           "cache_limit_bytes": 134217728,
-          "cache_misses": 1,
+          "cache_misses": 2,
           "cache_probe_exhaustions": 0,
           "cache_row_index_fallbacks": 0,
           "cache_scope": "requested table capacity, single-component row arrays and closed-function/set payload including potential scalar-domain order storage; string/field-name payload already pinned by run Interner; opaque Arc/allocator overhead excluded; not total RSS",
@@ -176,9 +176,9 @@
           "caught_up_rows": 3,
           "convert_ms": 0.0,
           "convert_ms_scope": "admission and read slow paths; single-variable cache hits are not timed",
-          "converted_values": 1,
+          "converted_values": 2,
           "deferred_rows": 4,
-          "read_rows": 1,
+          "read_rows": 2,
           "skipped_admission_conversions": 3
         }
       },

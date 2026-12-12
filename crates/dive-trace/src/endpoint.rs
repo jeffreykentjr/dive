@@ -4,6 +4,9 @@ use dive_eval::{Ec, ErrorClass, EvalError};
 use dive_model::Model;
 use serde_json::{Value, json};
 
+/// The endpoint stage of [`crate::Ending::InitialTemporalError`].
+pub(crate) const INITIAL_STAGE: &str = "temporal-initial-state";
+
 /// A request to validate the first source-state temporal demand error.
 ///
 /// This contains no scope, predicate selector, execution proof or cached truth.
@@ -63,8 +66,33 @@ impl TemporalStateEndpoint {
         })
     }
 
+    /// Records the source context of an error in a temporal property's state
+    /// predicate on an initial state, without certifying it (#1716).
+    #[must_use]
+    pub fn from_initial_error(ir: &dive_ir::Ir, error: &EvalError) -> Option<Self> {
+        if error.class() != ErrorClass::Eval
+            || !error.is_eval_exception()
+            || !matches!(error.ec(), Ec::DivisionByZero | Ec::ModuleEvaluating)
+        {
+            return None;
+        }
+        Self::from_origin(ir, error)
+    }
+
     pub(crate) fn to_json(&self) -> Value {
         self.to_stage("temporal-state-row")
+    }
+
+    pub(crate) fn to_initial_json(&self) -> Value {
+        self.to_stage(INITIAL_STAGE)
+    }
+
+    pub(crate) fn from_initial_json(value: &Value) -> Result<Self, String> {
+        Self::from_stage(value, INITIAL_STAGE)
+    }
+
+    pub(crate) fn same_error(&self, ir: &dive_ir::Ir, error: &EvalError) -> bool {
+        Self::from_initial_error(ir, error).as_ref() == Some(self)
     }
 
     fn to_stage(&self, stage: &str) -> Value {

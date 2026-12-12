@@ -36,6 +36,9 @@ pub enum ErrorSite {
     ImpliedAction,
     /// Evaluating a `POSTCONDITION`.
     Postcondition,
+    /// Evaluating a temporal property's state predicate on an initial
+    /// state, after Init and before any successor.
+    InitialTemporal,
 }
 
 impl ErrorSite {
@@ -55,6 +58,7 @@ impl ErrorSite {
             Self::ImpliedInit => "implied-init",
             Self::ImpliedAction => "implied-action",
             Self::Postcondition => "postcondition",
+            Self::InitialTemporal => "temporal-initial-state",
         }
     }
 }
