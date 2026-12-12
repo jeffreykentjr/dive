@@ -577,3 +577,11 @@ id = "std-definition-override"
 path = "conformance/corpus/std-definition-override"
 license = "MIT"
 layout = "examples-manifest"
+
+# Naturals-only \div and % with negative operands, constant and state-dependent,
+# pinned from TLC (#1733).
+[[corpus]]
+id = "naturals-division"
+path = "conformance/corpus/naturals-division"
+license = "MIT"
+layout = "examples-manifest"
