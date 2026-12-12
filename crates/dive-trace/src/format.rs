@@ -478,6 +478,14 @@ pub struct TraceDoc {
     /// the concrete states, and only then admits a periodic word under `VIEW`
     /// or `SYMMETRY`. Readers that ignore it keep refusing such words.
     pub concrete_closure: bool,
+    /// Simulation produced the word (`"search": "simulation"`), so a check
+    /// reads `TLCGet("level")` at state `k` (numbered from 0) as `k + 1`, as
+    /// TLC's simulator does, and no breadth-first discovery level is proved
+    /// for an invariant or action-property violation. It makes no step
+    /// valid: the word is still checked state by state, and a violation is
+    /// confirmed only at those levels. Model-checking words leave it unset
+    /// and keep the level proof.
+    pub simulation: bool,
     /// Members simulation drew for the existentials of the step into each
     /// state (`"witnesses"` on a state, D-040), in dive's JSON form: empty,
     /// or one list per state. They carry no trust: the validator tries them
@@ -671,6 +679,7 @@ impl TraceDoc {
             source: Source::Dive,
             properties: Vec::new(),
             concrete_closure: false,
+            simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
             startup_draws: Vec::new(),
@@ -754,6 +763,13 @@ impl TraceDoc {
     #[must_use]
     pub const fn with_concrete_closure(mut self) -> Self {
         self.concrete_closure = true;
+        self
+    }
+
+    /// Declares that simulation produced the word ([`Self::simulation`]).
+    #[must_use]
+    pub const fn with_simulation(mut self) -> Self {
+        self.simulation = true;
         self
     }
 
@@ -927,6 +943,7 @@ impl TraceDoc {
             source: Source::Dive,
             properties: property_names(j)?,
             concrete_closure: closure_claim(j)?,
+            simulation: search_claim(j)?,
             witnesses,
             draws,
             startup_draws,
@@ -1036,6 +1053,7 @@ impl TraceDoc {
             source: Source::Tlc,
             properties: Vec::new(),
             concrete_closure: false,
+            simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
             startup_draws: Vec::new(),
@@ -1103,6 +1121,9 @@ impl TraceDoc {
         if self.concrete_closure {
             j["closure"] = J::from("concrete");
         }
+        if self.simulation {
+            j["search"] = J::from("simulation");
+        }
         if !self.startup_draws.is_empty() {
             j["startup_draws"] = J::Array(self.startup_draws.clone());
         }
@@ -1153,6 +1174,14 @@ fn closure_claim(j: &J) -> Result<bool, String> {
         None | Some(J::Null) => Ok(false),
         Some(J::String(closure)) if closure == "concrete" => Ok(true),
         Some(other) => Err(format!("`closure` must be \"concrete\", not {other}")),
+    }
+}
+
+fn search_claim(j: &J) -> Result<bool, String> {
+    match j.get("search") {
+        None | Some(J::Null) => Ok(false),
+        Some(J::String(search)) if search == "simulation" => Ok(true),
+        Some(other) => Err(format!("`search` must be \"simulation\", not {other}")),
     }
 }
 

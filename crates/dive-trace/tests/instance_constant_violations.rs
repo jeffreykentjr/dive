@@ -57,6 +57,7 @@ fn absent_constants_validate_genuine_words_and_reject_forged_edges() {
                 ending: Ending::Lasso { back_to: 0 },
                 properties: vec!["Bad".into()],
                 concrete_closure: false,
+                simulation: false,
                 witnesses: Vec::new(),
                 draws: Vec::new(),
             };

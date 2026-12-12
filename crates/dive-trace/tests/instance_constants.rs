@@ -62,6 +62,7 @@ fn constant_fallback_words_check_behavior_and_reject_false_property_claims() {
                 ending: Ending::Lasso { back_to: 0 },
                 properties: vec!["P".into()],
                 concrete_closure: false,
+                simulation: false,
                 witnesses: Vec::new(),
                 draws: Vec::new(),
             };

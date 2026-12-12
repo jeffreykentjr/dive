@@ -62,6 +62,10 @@ states, fails, or cannot be repeated from the states alone: under `VIEW` or
 `SYMMETRY`, with a `<-` substitution, or when `Init`, `Next` or a constraint
 prints, draws or uses registers. `Init` may read registers that `ASSUME`s set
 at start-up.
+A word that simulation wrote carries `"search": "simulation"` and needs no
+search: in TLC's simulator, `TLCGet("level")` is the state's position in the
+behavior, so the validator reads each state's position as its level. A word
+without the field, such as a model-checking counterexample, keeps the proof.
 
 When Next draws (`RandomElement`, `RandomSubset`), a `dive check` deadlock
 lists what Next drew on the last state under `ending_draws`: one list per

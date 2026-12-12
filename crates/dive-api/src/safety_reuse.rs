@@ -247,6 +247,7 @@ impl Program {
             source: dive_trace::Source::Dive,
             properties: Vec::new(),
             concrete_closure: false,
+            simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
             startup_draws: Vec::new(),

@@ -948,6 +948,7 @@ fn foreign_typed_names_refuse_before_trace_lasso_or_enabledness_evaluation() {
                     length: None,
                     properties: Vec::new(),
                     concrete_closure: false,
+                    simulation: false,
                     witnesses: Vec::new(),
                     draws: Vec::new(),
                 };
@@ -1017,6 +1018,7 @@ fn opaque_typed_states_refuse_without_evaluation_or_callbacks() {
             length: None,
             properties: Vec::new(),
             concrete_closure: false,
+            simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
         };

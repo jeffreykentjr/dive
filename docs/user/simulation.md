@@ -492,6 +492,10 @@ space can still take longer to replay. `validate-trace --sample` runs the same
 validation on an exported behavior and labels its JSON result
 `validation_goal: sample`; plain behavior validation checks only the relation
 on a prefix.
+Every trace document simulation writes carries `"search": "simulation"`, so
+the validator reads `TLCGet("level")` at each state as its position in the
+behavior, as TLC's simulator does, instead of proving a breadth-first
+discovery level.
 
 ## Exit codes
 
