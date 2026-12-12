@@ -483,6 +483,9 @@ feature:
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
   Module-scoped bindings (`C <- [M] D`), constant operators and
   `Op <- Other` for a definition are refused;
+- an `INSTANCE` substitution other than a renaming or, for a constant, one
+  closed constant-level expression such as `WITH Values <- Int`
+  (`unsupported captured role`), and any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and
   a `CASE` action without `OTHER` whose conditions can all be false;

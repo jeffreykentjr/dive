@@ -282,7 +282,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# Int is outside the fragment, named NaturalsInt.
+# Int is decided for membership only; its value is refused, named NaturalsInt.
 [[entry]]
 id = "numeric-int"
 kind = "source"
@@ -295,7 +295,7 @@ text = '''
 EXTENDS Integers
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
-ASSUME 1 \in Int
+ASSUME Int # {}
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = IF x = 0 THEN 1 ELSE 0
@@ -309,7 +309,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# Nat is outside the fragment.
+# Nat is decided for membership only; its value is refused.
 [[entry]]
 id = "numeric-nat"
 kind = "source"
@@ -322,7 +322,7 @@ text = '''
 EXTENDS Naturals
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
-ASSUME 1 \in Nat
+ASSUME Nat # {}
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = IF x = 0 THEN 1 ELSE 0

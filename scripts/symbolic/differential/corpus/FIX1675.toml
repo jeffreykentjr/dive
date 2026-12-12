@@ -1,0 +1,202 @@
+# A constant an instance substitutes by a closed expression, such as
+# `Values <- Int` (Disruptor's RingBuffer): membership is decided, and
+# enumerating an infinite set keeps a named refusal.
+
+[[entry]]
+id = "closed-substitution-int"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."Slots.tla"]
+text = '''
+---- MODULE Slots ----
+EXTENDS Naturals
+CONSTANT Values
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Member == x \in Values /\ x - 5 \notin Nat
+Counted == \A v \in Values : v # 7
+====
+'''
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLE x
+S == INSTANCE Slots WITH Values <- Int
+TypeInvariant == S!TypeInvariant
+Init == S!Init
+Next == S!Next
+Member == S!Member
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Member
+'''
+
+# A finite closed expression: the counter leaves `0..2`.
+[[entry]]
+id = "closed-substitution-finite"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."Slots.tla"]
+text = '''
+---- MODULE Slots ----
+EXTENDS Naturals
+CONSTANT Values
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Member == x \in Values
+====
+'''
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+S == INSTANCE Slots WITH Values <- 0..2
+TypeInvariant == S!TypeInvariant
+Init == S!Init
+Next == S!Next
+Member == S!Member
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Member
+'''
+
+# Quantifying over `Int` is refused by name.
+[[entry]]
+id = "closed-substitution-enumerated"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."Slots.tla"]
+text = '''
+---- MODULE Slots ----
+EXTENDS Naturals
+CONSTANT Values
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Counted == \A v \in Values : v # 7
+====
+'''
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLE x
+S == INSTANCE Slots WITH Values <- Int
+TypeInvariant == S!TypeInvariant
+Init == S!Init
+Next == S!Next
+Counted == S!Counted
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Counted
+'''
+
+# A configured value of Nat replaces the set: membership is refused by name.
+[[entry]]
+id = "closed-substitution-nat-replaced"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Inv == x \in Nat
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT Nat = {0, 1}
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+'''
+
+# The same for Int.
+[[entry]]
+id = "closed-substitution-int-replaced"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Inv == x \in Int
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT Int = {0, 1}
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+'''
+
+# A replaced Nat reached through an instance substitution.
+[[entry]]
+id = "closed-substitution-instance-replaced"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."Slots.tla"]
+text = '''
+---- MODULE Slots ----
+EXTENDS Naturals
+CONSTANT Values
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Member == x \in Values
+====
+'''
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLE x
+S == INSTANCE Slots WITH Values <- Nat
+TypeInvariant == S!TypeInvariant
+Init == S!Init
+Next == S!Next
+Member == S!Member
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT Nat = {0, 1}
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Member
+'''
