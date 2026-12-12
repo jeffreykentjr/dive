@@ -364,3 +364,41 @@ fn what_cannot_be_written_out_is_refused_by_name() -> Checked {
     }
     Ok(())
 }
+
+#[test]
+fn a_wide_instance_full_of_primes_is_written_out_in_linear_time() -> Checked {
+    let folder = Folder::new("primes")?;
+    // 1000 definitions of 100 primed conjuncts each: 100,000 primes under
+    // one instance. Looking up each written node's prime by a scan of every
+    // prime took minutes on this shape.
+    let mut inner = String::from("---- MODULE Primes ----\nEXTENDS Naturals\nVARIABLE c\n");
+    for i in 0..1000 {
+        let conjuncts = (0..100).fold(String::new(), |mut text, k| {
+            let _ = write!(text, " /\\ c' # {}", 2000 + 100 * i + k);
+            text
+        });
+        let _ = writeln!(inner, "D{i} == c' >= 0{conjuncts}");
+    }
+    let uses = (0..1000)
+        .map(|i| format!("D{i}"))
+        .collect::<Vec<_>>()
+        .join(" /\\ ");
+    let _ = writeln!(inner, "Step == c' = 0 /\\ {uses}\n====");
+    std::fs::write(folder.file("Primes.tla"), inner)?;
+    std::fs::write(
+        folder.file("Model.tla"),
+        "---- MODULE Model ----\nVARIABLE a\nP == INSTANCE Primes WITH c <- a\n\
+         Init == a = 0\nNext == P!Step\n====\n",
+    )?;
+    std::fs::write(folder.file("Model.cfg"), "INIT Init\nNEXT Next\n")?;
+    let started = std::time::Instant::now();
+    symbolic::export_file(
+        &folder.file("Model.tla"),
+        &folder.file("Model.cfg"),
+        symbolic::InputFormat::Safety,
+        symbolic::Profile::Tlc,
+    )?;
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(60), "export took {took:?}");
+    Ok(())
+}

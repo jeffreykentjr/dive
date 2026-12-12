@@ -21,7 +21,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::{Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, Node, OpRef, VarId};
+use crate::{
+    Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, Node, OpRef, Origin, VarId,
+};
 
 /// The most definitions [`Ir::with_instances_specialised`] clones before it
 /// gives up.
@@ -176,6 +178,10 @@ struct Specialiser<'a> {
     /// Each tree already written out under an environment, so a tree
     /// reached twice under the same bindings is written out once.
     exprs: HashMap<(ExprId, Vec<(DeclId, Bound)>), ExprId>,
+    /// The source of each primed variable's prime in `original`, the first
+    /// recorded one where a node has several, so a copy keeps its origin
+    /// without a scan per node.
+    prime_origins: HashMap<ExprId, Origin>,
     cloned: usize,
 }
 
@@ -207,8 +213,8 @@ impl Specialiser<'_> {
         if let Some(&sema) = self.original.sema_nodes.get(like.index()) {
             self.out.sema_nodes.push(sema);
         }
-        if let Some((_, origin)) = self.original.prime_origins.iter().find(|(e, _)| *e == like) {
-            self.out.prime_origins.push((id, *origin));
+        if let Some(&origin) = self.prime_origins.get(&like) {
+            self.out.prime_origins.push((id, origin));
         }
         id
     }
@@ -613,8 +619,12 @@ impl Ir {
             fixed,
             defs: HashMap::new(),
             exprs: HashMap::new(),
+            prime_origins: HashMap::new(),
             cloned: 0,
         };
+        for &(expr, origin) in &self.prime_origins {
+            s.prime_origins.entry(expr).or_insert(origin);
+        }
         let env = Env::new();
         let roots = roots
             .iter()
