@@ -255,7 +255,8 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# Unary minus is outside the fragment, named as the Naturals operator.
+# Unary minus negates, exactly past 64 bits and at the default profile's
+# bound, and gives the Disruptor's -1 initial values.
 [[entry]]
 id = "numeric-neg"
 kind = "source"
@@ -269,9 +270,13 @@ EXTENDS Integers
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
 ASSUME -1 < 0
-TypeInvariant == x \in {0, 1}
-Init == x = 0
-Next == x' = IF x = 0 THEN 1 ELSE 0
+ASSUME -(-3) = 3
+ASSUME -((0 - 9223372036854775807) - 1) = 9223372036854775808
+ASSUME -(-(18446744073709551616)) = 18446744073709551616
+ASSUME [r \in {"a", "b"} |-> -1]["a"] = 0 - 1
+TypeInvariant == x \in {-1, 0}
+Init == x = -1
+Next == x' = IF x = 0 THEN -1 ELSE 0
 ====
 '''
 [entry.files."M.cfg"]
@@ -336,7 +341,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# Integer division is outside the fragment, after its operands.
+# Integer division floors, for a divisor of either sign and past 64 bits.
 [[entry]]
 id = "numeric-div"
 kind = "source"
@@ -350,6 +355,38 @@ EXTENDS Naturals
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
 ASSUME 7 \div 2 = 3
+ASSUME (0 - 7) \div 2 = 0 - 4
+ASSUME 7 \div (0 - 2) = 0 - 4
+ASSUME (0 - 7) \div (0 - 2) = 3
+ASSUME (0 - 18446744073709551617) \div 18446744073709551616 = 0 - 2
+ASSUME ((0 - 9223372036854775807) - 1) \div (0 - 1) = 9223372036854775808
+TypeInvariant == x \in {0, 1}
+Init == x = 0
+Next == x' = IF x = 0 THEN 1 ELSE 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANTS Procs = {p1, p2} Limit = 2 p1 = p1 p2 = p2
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A zero divisor is refused; Core stops with an error there.
+[[entry]]
+id = "numeric-div-zero"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+order_by_path = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+CONSTANTS Procs, Limit, p1, p2
+VARIABLE x
+ASSUME 7 \div (3 - 3) = 3
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = IF x = 0 THEN 1 ELSE 0

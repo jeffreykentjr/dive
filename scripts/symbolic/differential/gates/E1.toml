@@ -21,10 +21,9 @@ through = "partitions"
 [[gate]]
 entries = [
     "numeric-value-*",
-    "numeric-neg",
     "numeric-int",
     "numeric-nat",
-    "numeric-div",
+    "numeric-div-zero",
     "numeric-div-operand",
     "numeric-expt",
     "numeric-*-operand",
@@ -38,6 +37,12 @@ entries = [
     "numeric-cardinality-bound-*",
     "numeric-cardinality-function",
 ]
+through = "end"
+
+# Negation and floor division, past 64 bits too: every ASSUME holds and the
+# whole stream agrees.
+[[gate]]
+entries = ["numeric-neg", "numeric-div"]
 through = "end"
 
 # Arithmetic past 32 and 64 bits in the default profile: the whole stream agrees.
