@@ -30,8 +30,8 @@ entries = ["asymmetric", "packet-roles", "packet-preferred"]
 kind = "source"
 through = "constants"
 
-# A configured value outside the fragment: the whole stream, which ends in
-# the refusal at `constants`.
+# Configured values at the edge of the fragment: the whole stream, which
+# ends in the refusal at `constants` outside it.
 [[gate]]
 entries = ["literal-typed-model", "literal-nested-set", "literal-boolean-member"]
 through = "end"

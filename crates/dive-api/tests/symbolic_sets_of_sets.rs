@@ -1,5 +1,5 @@
-//! Symbolic paths over sets whose members are sets, as in APSpanTree's
-//! `Edges` and APCigaretteSmokers' `Offers`: every answer is Core's, and a
+//! Symbolic paths over sets whose members are sets, as in `APSpanTree`'s
+//! `Edges` and `APCigaretteSmokers`' `Offers`: every answer is Core's, and a
 //! member set that depends on the state is refused by name.
 
 use std::path::PathBuf;
@@ -14,10 +14,8 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!(
-            "dive-sets-of-sets-{name}-{}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("dive-sets-of-sets-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         Ok(Self(path))
