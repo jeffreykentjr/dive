@@ -200,7 +200,11 @@ fn a_scalar_record_equals_the_function_on_its_fields_as_core_says() -> Checked {
         } else {
             assert_eq!(status, Status::Violation, "{row:?}");
             assert_eq!(field(&row, "depth")?, &number(&core, "depth")?, "{row:?}");
-            assert_eq!(field(&row, "trace_validated")?, &Json::from(true), "{row:?}");
+            assert_eq!(
+                field(&row, "trace_validated")?,
+                &Json::from(true),
+                "{row:?}"
+            );
         }
     }
     Ok(())
