@@ -66,10 +66,10 @@ with `--corpus temporal-startup-shapes --tier all` in both profiles.
 ## Temporal errors on initial states
 
 `temporal-init-error-order` pins when `tlc-2026.10.06.014338` evaluates a
-temporal property's state predicates on the initial states (#1716): seven
-models, each with `Init == x \in {0, 1}` or `x = 0` and a property
-`<>(...)` that divides by zero on one initial state. TLC enumerates Init
-first, checking invariants, then evaluates the tableau on the queued states.
+temporal property's state predicates on the initial states (#1716): eighteen
+small models whose temporal properties divide by zero on an initial state.
+TLC enumerates Init first, checking invariants and skipping states a
+`CONSTRAINT` excludes, then evaluates the tableau on the queued states.
 
 - GENERAL 1000, exit 255, depth 1, no trace: `NoViol` and `ErrFirst` (the
   error on the second or first of two states; 2 states either way),
@@ -81,8 +81,19 @@ first, checking invariants, then evaluates the tableau on the queued states.
   `InvLater`, where the error falls on or before the violating state. Core
   refuses these by name.
 
-An Init that fails on a later state comes before the error (exit 75); the
-harness writes no golden for that run. Run the corpus with
+- GENERAL 1000, exit 255, with the excluded states generated but not
+  distinct: `ConsDead`, `ConsInv` and `ConsOnly`, under a `CONSTRAINT`. Core
+  reports these. `ConDrop`, whose only erring state the constraint excludes,
+  ends with TLC's own result.
+- GENERAL 1000 or 2102, exit 255, which Core refuses by name: `TwoPropsSame`
+  (two properties err on one state), `BigDead` (70001 initial states, more
+  than Core walks again), `NonBool` (a non-Boolean `S`), and `OpArgs`,
+  `Inst`, `LeadsTo` and `WfImplies`, where the failing predicate sits in an
+  operator with arguments, an `INSTANCE`, `~>` or `WF_x(Next) => <>P`.
+
+An Init that fails on a later state comes before the error (exit 75), and so
+do errors on several initial states; the harness writes no golden for those
+runs, and `crates/dive-api/tests/initial_temporal_error.rs` covers them. Run the corpus with
 `--corpus temporal-init-error-order --tier all` in both profiles.
 
 ## Next errors before temporal row completion

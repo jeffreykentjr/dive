@@ -819,14 +819,12 @@ fn report_initial_temporal_error(
         }
     }
     let found = match control.enter(&model.evaluator) {
-        Ok(_scope) => {
-            dive_runtime::capture::report_initial_temporal_error(
-                model,
-                result,
-                one_root_error,
-                &mut || model.evaluator.poll_host_control(),
-            )
-        }
+        Ok(_scope) => dive_runtime::capture::report_initial_temporal_error(
+            model,
+            result,
+            one_root_error,
+            &mut || model.evaluator.poll_host_control(),
+        ),
         Err(error) => {
             result.verdict = Verdict::InternalError {
                 message: format!("could not control the initial temporal states: {error}"),
@@ -942,7 +940,11 @@ fn classify_roots(
             return Ok(Roots::Refuse(INITIAL_TEMPORAL_SEVERAL));
         }
     }
-    Ok(if errors == 1 { Roots::One } else { Roots::Clear })
+    Ok(if errors == 1 {
+        Roots::One
+    } else {
+        Roots::Clear
+    })
 }
 
 /// A Next error, or an incomplete successor, of a later state under temporal
