@@ -833,16 +833,7 @@ fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool
         ));
     }
     // Load the baseline first: a bad path should not cost a whole run.
-    let baseline = if o.baselines.is_empty() {
-        None
-    } else {
-        let parts = o
-            .baselines
-            .iter()
-            .map(|p| Ok((p.display().to_string(), Baseline::load(p)?)))
-            .collect::<Result<Vec<_>>>()?;
-        Some(Baseline::merge(parts)?)
-    };
+    let baseline = load_baselines(&o.baselines)?;
     let tlc_timings = tlc_timings(config, o, dive_engine.is_some())?;
     let opts = RunOptions {
         corpora: if o.corpus.is_empty() {
@@ -915,6 +906,18 @@ fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool
         return Err(Error::Usage(format!("unknown --impl `{imp_spec}`")));
     };
     finish_run(&opts, &report, baseline)
+}
+
+/// The `--baseline` files merged into one baseline, or `None` without any.
+fn load_baselines(paths: &[PathBuf]) -> Result<Option<Baseline>> {
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    let parts = paths
+        .iter()
+        .map(|p| Ok((p.display().to_string(), Baseline::load(p)?)))
+        .collect::<Result<Vec<_>>>()?;
+    Baseline::merge(parts).map(Some)
 }
 
 /// Prints the run's summary, the R2 summary under `--tlc-timings` and the
