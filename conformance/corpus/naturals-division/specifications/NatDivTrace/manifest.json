@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/1733"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "arithmetic"
+  ],
+  "modules": [
+    {
+      "path": "specifications/NatDivTrace/NatDivTrace.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/NatDivTrace/NatDivTrace.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}
