@@ -50,6 +50,14 @@ reproduce TLC:
   [D-029](#d-029-predicate-witness-counts) successor counts under
   `--compat=tlc`. `byzpaxos/VoteProof` succeeds with TLC's 6962 distinct
   states and depth 14 but generates 27727 states instead of TLC's 318877.
+- `x' \in` an operator application, `LET` or recursive definition whose body
+  can build a lazily represented set refuses by name under `--compat=tlc`.
+  TLC's generated count there depends on how it represents the set, and Core
+  does not follow the set through such a body. The default profile enumerates
+  the normalized set ([D-028](#d-028-canonical-finite-sets)).
+  `LeastCircularSubstring/MCLeastCircularSubstringSmall` and `Medium`,
+  `SlidingPuzzles` and `SlidingPuzzles_anim` refuse this way, and agree with
+  TLC in the default profile.
 
 - A formal parameter forced by an earlier conjunct is still expanded when it
   is used as an action ([D-047](#d-047-forced-boolean-formals)).
