@@ -653,6 +653,7 @@ fn check_configured_inner(
     {
         stopped.phase = Phase::Capture;
     }
+    report_initial_temporal_error(&model, &mut safety, &control);
     dive_runtime::capture::refuse_unproved_temporal_next_error(&model, &mut safety);
     dive_runtime::capture::refuse_next_error_behind_initial_tableau_error(&model, &mut safety);
     refuse_next_error_behind_later_tableau(
@@ -770,6 +771,59 @@ pub(crate) const LATER_INCOMPLETE_SUCCESSOR_REFUSAL: &str = "an incomplete succe
 
 /// The named refusal of a later Next error behind unproved tableau predicates.
 pub(crate) const LATER_NEXT_ERROR_REFUSAL: &str = "a later Next error where the state predicates of the temporal properties are not proved total on the erroring state";
+
+/// TLC's error in a temporal property's state predicate on an initial state
+/// comes before the check's own ending (#1716). The state is kept as
+/// diagnostic context, never a behavior; the report confirms it on a freshly
+/// bound model before it claims the error.
+fn report_initial_temporal_error(
+    model: &dive_model::Model,
+    result: &mut CheckResult,
+    control: &Arc<EvaluationControl>,
+) {
+    let found = match control.enter(&model.evaluator) {
+        Ok(_scope) => {
+            dive_runtime::capture::report_initial_temporal_error(model, result, &mut || {
+                model.evaluator.poll_host_control()
+            })
+        }
+        Err(error) => {
+            result.verdict = Verdict::InternalError {
+                message: format!("could not control the initial temporal states: {error}"),
+            };
+            return;
+        }
+    };
+    match found {
+        Ok(Some(state)) => {
+            let Some(values) = state.iter().cloned().collect::<Option<Vec<_>>>() else {
+                result.verdict = Verdict::InternalError {
+                    message: "an initial temporal error on an incomplete state".into(),
+                };
+                return;
+            };
+            result.diagnostic_witness = Some(dive_runtime::DiagnosticWitness {
+                states: vec![dive_runtime::TraceState {
+                    label: "<Initial predicate>".into(),
+                    action: None,
+                    values,
+                    text: None,
+                    partial: None,
+                    draws: Vec::new(),
+                }],
+            });
+        }
+        Ok(None) => {}
+        Err(error) => {
+            result.verdict = control
+                .verdict(&error)
+                .unwrap_or_else(|| Verdict::InternalError {
+                    message: format!("the initial temporal states failed: {error}"),
+                });
+            result.counterexample = None;
+        }
+    }
+}
 
 /// A Next error, or an incomplete successor, of a later state under temporal
 /// properties.

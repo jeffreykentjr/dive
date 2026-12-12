@@ -36,6 +36,7 @@ fn report(tlc: bool, capture: Option<bool>) -> CheckReport {
         candidate_error_endpoint: None,
         view_error_endpoint: None,
         partial_terminal_endpoint: None,
+        initial_temporal_witness: None,
     }
 }
 

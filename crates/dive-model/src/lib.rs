@@ -97,7 +97,7 @@ pub use model::{Init, Model, Named, Pred, Settings, Unsupported, UnsupportedKind
 pub use randomness::transformed_randomness;
 pub use reach::TLC_CDOT;
 pub use symmetry::{SymmetryLiveness, SymmetryLivenessResolution};
-pub use temporal_parts::INITIAL_STATE_LIMIT;
+pub use temporal_parts::{INITIAL_STATE_LIMIT, InitialTemporalError, InitialTemporalOrder};
 
 /// Immutable inputs for reconstructing a model's startup runtime.
 ///

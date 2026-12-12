@@ -121,6 +121,91 @@ pub fn refuse_later_incomplete_successor_under_temporal(
     true
 }
 
+/// Reports TLC's error in a temporal property's state predicate on an initial
+/// state ahead of the check's own ending (#1716).
+///
+/// TLC enumerates Init, checking the invariants, and then evaluates the
+/// tableau's state predicates on each queued initial state before it expands
+/// any of them ([`Model::first_initial_temporal_error`]). An error there is
+/// `GENERAL` (exit 255) with the Init counts and no trace, ahead of a
+/// deadlock, a Next error, a later violation or a liveness verdict. When the
+/// error falls at or before an initial state that violates an invariant, TLC
+/// prints the violation and then the error: that is refused by name.
+///
+/// Returns the state and error when it reports one; the caller must confirm
+/// it independently. Stops, budget and internal outcomes, refusals and
+/// endings that TLC reaches while it enumerates Init are left alone.
+///
+/// # Errors
+/// An interruption from `poll`.
+pub fn report_initial_temporal_error(
+    model: &Model,
+    result: &mut CheckResult,
+    poll: &mut dyn FnMut() -> Result<(), dive_eval::EvalError>,
+) -> Result<Option<std::sync::Arc<[Option<dive_value::Value>]>>, dive_eval::EvalError> {
+    if model.temporals.is_empty() && model.implied_temporals.is_empty() {
+        return Ok(None);
+    }
+    let later = result
+        .counterexample
+        .as_ref()
+        .is_some_and(|word| word.states.len() > 1);
+    let after_init = match &result.verdict {
+        Verdict::Success
+        | Verdict::Deadlock
+        | Verdict::ActionPropertyViolated { .. }
+        | Verdict::PostconditionFalse { .. }
+        | Verdict::NotCompletelySpecified { initial: false, .. } => true,
+        Verdict::InvariantViolated { initial, .. } => !initial,
+        Verdict::EvaluationError { site, .. } => match site {
+            crate::ErrorSite::Next
+            | crate::ErrorSite::ActionConstraint
+            | crate::ErrorSite::ImpliedAction
+            | crate::ErrorSite::Postcondition => true,
+            crate::ErrorSite::Constraint
+            | crate::ErrorSite::View
+            | crate::ErrorSite::Fingerprint
+            | crate::ErrorSite::Invariant => later,
+            _ => false,
+        },
+        _ => false,
+    };
+    let initial_violation = matches!(
+        result.verdict,
+        Verdict::InvariantViolated { initial: true, .. }
+            | Verdict::PropertyViolatedInitially { .. }
+    );
+    if !after_init && !initial_violation {
+        return Ok(None);
+    }
+    match model.first_initial_temporal_error(poll)? {
+        dive_model::InitialTemporalOrder::Error(found) if after_init => {
+            result.verdict = crate::class::initial_temporal_error(&found.error);
+            result.stats = Some(Stats {
+                generated: found.generated,
+                distinct: found.distinct,
+                left_on_queue: found.distinct,
+                depth: 1,
+                initial_generated: found.generated,
+            });
+            result.tlc_prints_stats = true;
+            result.counterexample = None;
+            result.diagnostic_witness = None;
+            result.collision = None;
+            Ok(Some(found.state))
+        }
+        dive_model::InitialTemporalOrder::BehindViolation if initial_violation => {
+            result.verdict = Verdict::Unsupported {
+                feature: "a temporal property's error on an initial state at or before one that violates an invariant (TLC prints the violation, then reports the error)".into(),
+            };
+            result.tlc_prints_stats = false;
+            result.counterexample = None;
+            Ok(None)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Refuses a Next error on an initial state, or an incomplete successor of
 /// one, unless it is the first initial state and every state predicate of the
 /// temporal properties is proved to evaluate on every initial state.

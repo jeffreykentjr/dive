@@ -63,6 +63,28 @@ Under `--compat=tlc` all 28 models agree at 1 and 4 workers. In the default
 profile 19 agree and 9 are registered `d048-*` expected divergences. Run it
 with `--corpus temporal-startup-shapes --tier all` in both profiles.
 
+## Temporal errors on initial states
+
+`temporal-init-error-order` pins when `tlc-2026.10.06.014338` evaluates a
+temporal property's state predicates on the initial states (#1716): seven
+models, each with `Init == x \in {0, 1}` or `x = 0` and a property
+`<>(...)` that divides by zero on one initial state. TLC enumerates Init
+first, checking invariants, then evaluates the tableau on the queued states.
+
+- GENERAL 1000, exit 255, depth 1, no trace: `NoViol` and `ErrFirst` (the
+  error on the second or first of two states; 2 states either way),
+  `DeadOther` (ahead of a deadlock) and `LiveViol` (ahead of a liveness
+  violation).
+- 2107, exit 12: `InvOther`, where the invariant fails on the first state and
+  the error would fall on the second, which TLC never queues.
+- GENERAL 1000, exit 255 after a printed 2107 trace: `InvSame` and
+  `InvLater`, where the error falls on or before the violating state. Core
+  refuses these by name.
+
+An Init that fails on a later state comes before the error (exit 75); the
+harness writes no golden for that run. Run the corpus with
+`--corpus temporal-init-error-order --tier all` in both profiles.
+
 ## Next errors before temporal row completion
 
 `next-error-temporal` pins four GenError models (record, tuple, general function
@@ -89,7 +111,7 @@ state.
 `PartialErringLive` and `PartialFirstLive` leave `y` unassigned in the
 successor of the initial state `x = 0`. In `PartialErringLive`, `Live`
 divides by zero on `x = 0`, and pinned TLC reports that error first (GENERAL,
-exit 255; one state generated). Core refuses it by name in both profiles. In
+exit 255; one state generated), and so does Core in both profiles (#1716). In
 `PartialFirstLive`, `Live` evaluates on `x = 0`, and pinned TLC and Core
 report the incomplete successor (2109, exit 75). In `PartialLaterLive` the
 incomplete successor follows `x = 2`; Core refuses it by name in both

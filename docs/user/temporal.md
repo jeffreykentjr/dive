@@ -340,7 +340,9 @@ predicates on the initial states before it expands `Next`, so a predicate that
 fails there is reported first. dive reports a `Next` error, or a successor
 that leaves a variable unassigned (2109), on an initial state only when it is
 the first initial state and every temporal state predicate evaluates to a
-Boolean on every initial state. Otherwise both profiles refuse by name.
+Boolean on every initial state. Otherwise both profiles refuse by name,
+unless the failing predicate is the `S` of a property `<>S`, which is
+[reported](#errors-on-an-initial-state).
 An incomplete successor of a later state follows the rules for a later `Next`
 error above: the default profile reports it once `dive validate-trace` confirms
 the behavior and the partial successor, and `--compat=tlc` only when the
@@ -362,6 +364,25 @@ atom (2179, exit 255, 2 states, depth 2), and `TableauInitAtomError` (GENERAL
 the state concatenation error (2182, exit 255) with 2 states, 1 queued and
 depth 2; that formula sets no general priority between action and state
 errors.
+
+### Errors on an initial state
+
+TLC first enumerates Init, checking the invariants on each new state and
+stopping at the first violation. It then evaluates the tableau's state
+predicates on each queued initial state, in order, before it expands any
+state. For a property `<>S`, that evaluates `S` on every initial state. If `S`
+fails there, both profiles report the error as TLC does: `GENERAL` (exit
+255), with the Init counts, depth 1 and no behavior. It comes ahead of a
+deadlock, a `Next` error, a later violation and a liveness verdict. The
+report's `error_witness` (trace format version 9) names the initial state and
+the error's source. Before reporting, `dive-trace` evaluates the properties on
+a freshly bound model and must reach the same error on that state.
+
+An invariant violation on an earlier initial state still wins. When the error
+falls on the violating state or an earlier one, TLC prints the violation and
+then reports the error; dive refuses that case by name. A predicate under
+another temporal shape, such as `(x = 1) \/ <>Bad`, is evaluated only when
+TLC reaches it, so an error there keeps the existing refusal.
 
 ## Language support
 

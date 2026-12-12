@@ -477,20 +477,24 @@ fn controlled_reads(model: &SpecModel, config: &std::path::Path, doc: &TraceDoc)
 
 /// #1700: an incomplete successor of the initial state is reported (2109)
 /// only where TLC's temporal work on the initial states cannot fail
-/// first; where `Live` divides by zero on `x = 0`, TLC reports that error
-/// first, and both profiles refuse by name. An incomplete successor of a
-/// later state is reported by default once `dive-trace` confirms its word
-/// (D-053); `--compat=tlc` refuses it, since other states lie outside Init.
+/// first; where `Live == <>S` divides by zero on `x = 0`, TLC reports that
+/// error first (GENERAL, exit 255), and so do both profiles (#1716). An
+/// incomplete successor of a later state is reported by default once
+/// `dive-trace` confirms its word (D-053); `--compat=tlc` refuses it, since
+/// other states lie outside Init.
 #[test]
 fn an_incomplete_successor_behind_an_initial_tableau_error_is_refused() -> TestResult {
     let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../conformance/corpus/next-error-temporal/specifications");
     for compat_tlc in [false, true] {
         for workers in [1, 4] {
-            for (name, refused) in [
-                ("PartialErringLive", true),
-                ("PartialFirstLive", false),
-                ("PartialLaterLive", compat_tlc),
+            for (name, verdict) in [
+                ("PartialErringLive", "evaluation-error"),
+                ("PartialFirstLive", "incomplete-state"),
+                (
+                    "PartialLaterLive",
+                    if compat_tlc { "unsupported" } else { "incomplete-state" },
+                ),
             ] {
                 let file = corpus.join(name).join(format!("{name}.tla"));
                 let report = check_file(&CheckRequest {
@@ -503,7 +507,13 @@ fn an_incomplete_successor_behind_an_initial_tableau_error_is_refused() -> TestR
                     ..CheckRequest::default()
                 })?;
                 let json = report.to_json();
-                if refused {
+                assert_eq!(json["verdict"], verdict, "{name}: {json}");
+                if verdict == "evaluation-error" {
+                    assert_eq!(json["tlc"]["code"], 1000, "{json}");
+                    assert_eq!(json["tlc"]["exit_status"], 255, "{json}");
+                    assert_eq!(json["error_site"], "temporal-initial-state", "{json}");
+                    assert!(json["counterexample"].is_null(), "{json}");
+                } else if verdict == "unsupported" {
                     assert_eq!(report.exit_code(), 3, "{name}: {json}");
                     assert_eq!(json["verdict"], "unsupported", "{json}");
                     assert!(json["counterexample"].is_null(), "{json}");
@@ -549,7 +559,8 @@ const SPEC: &str = "Spec == Init /\\ [][Next]_v";
 const FAIR: &str = "Spec == Init /\\ [][Next]_v /\\ WF_v(x' = 1 \\div x)";
 
 /// Where pinned TLC reports a temporal error on the initial states before
-/// an incomplete successor (exit 255), Core refuses by name; where TLC
+/// an incomplete successor (exit 255), Core reports it when it is the `S` of
+/// a property `<>S` (#1716) and refuses by name otherwise; where TLC
 /// reports the incomplete successor (2109, exit 75) or the temporal error
 /// itself, Core reports the same.
 const CASES: &[Case] = &[
@@ -560,7 +571,7 @@ const CASES: &[Case] = &[
         SPEC,
         "<>(1 \\div (1 - x) = 1)",
         "",
-        "unsupported",
+        "evaluation-error",
     ),
     (
         "ErrSecondSet",
@@ -569,7 +580,7 @@ const CASES: &[Case] = &[
         SPEC,
         "<>(1 \\div (1 - Cardinality(x)) = 1)",
         "",
-        "unsupported",
+        "evaluation-error",
     ),
     (
         "NonBooleanSecond",

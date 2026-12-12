@@ -119,6 +119,10 @@ pub const BAD_PREFIX_VERSION: u64 = 7;
 /// (`terminal`).
 pub const TERMINAL_VERSION: u64 = 8;
 
+/// Version for a temporal property's state predicate that raises an error on
+/// an initial state (`initial-temporal-error`, #1716).
+pub const INITIAL_TEMPORAL_ERROR_VERSION: u64 = 9;
+
 /// What a trace claims about its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -223,6 +227,15 @@ pub enum Ending {
         /// Untrusted observed bindings/source, requiring fresh Init generation.
         endpoint: crate::PartialStateEndpoint,
     },
+    /// The trace's one state is an initial state on which a temporal
+    /// property `<>S` raises this error in `S`, before any successor is
+    /// computed. The validator finds the first such error itself.
+    InitialTemporalError {
+        /// The error's class (`EC` name), not TLC's `GENERAL` wrapper.
+        ec: String,
+        /// Untrusted original source context of the error.
+        endpoint: crate::TemporalStateEndpoint,
+    },
 }
 
 impl Ending {
@@ -266,6 +279,9 @@ impl Ending {
             }
             Self::PartialInit { endpoint } => {
                 json!({"kind":"partial-state","ec":"TLC_INITIAL_STATE","endpoint":endpoint.to_json()})
+            }
+            Self::InitialTemporalError { ec, endpoint } => {
+                json!({"kind":"error", "ec":ec, "endpoint":endpoint.to_initial_json()})
             }
         }
     }
@@ -321,6 +337,18 @@ impl Ending {
                         .ok_or("unsupported tableau endpoint error class")?
                         .to_owned(),
                     endpoint: crate::TableauSuccessorEndpoint::from_json(&j["endpoint"])?,
+                });
+            }
+            if j["endpoint"]["stage"] == crate::endpoint::INITIAL_STAGE {
+                return Ok(Self::InitialTemporalError {
+                    ec: j["ec"]
+                        .as_str()
+                        .filter(|ec| {
+                            matches!(*ec, "TLC_MODULE_DIVISION_BY_ZERO" | "TLC_MODULE_EVALUATING")
+                        })
+                        .ok_or("unsupported initial temporal error class")?
+                        .to_owned(),
+                    endpoint: crate::TemporalStateEndpoint::from_initial_json(&j["endpoint"])?,
                 });
             }
             if j["endpoint"]["stage"] == "view-source-terminal" {
@@ -654,6 +682,11 @@ fn check_ending_version(version: Option<u64>, ending: Option<&Ending>) -> Result
     if matches!(ending, Some(Ending::Terminal)) != (version == Some(TERMINAL_VERSION)) {
         return Err("a terminal ending requires exactly dive-trace version 8".into());
     }
+    if matches!(ending, Some(Ending::InitialTemporalError { .. }))
+        != (version == Some(INITIAL_TEMPORAL_ERROR_VERSION))
+    {
+        return Err("an initial temporal error requires exactly dive-trace version 9".into());
+    }
     Ok(())
 }
 
@@ -882,10 +915,11 @@ impl TraceDoc {
                     | VIEW_SOURCE_ERROR_VERSION
                     | BAD_PREFIX_VERSION
                     | TERMINAL_VERSION
+                    | INITIAL_TEMPORAL_ERROR_VERSION
             )
         ) {
             return Err(format!(
-                "unsupported {FORMAT} version {version:?}; this build reads versions {VERSION}, {INVARIANT_ERROR_VERSION}, {PARTIAL_STATE_VERSION}, {CANDIDATE_ERROR_VERSION}, {TEMPORAL_SOURCE_ERROR_VERSION}, {VIEW_SOURCE_ERROR_VERSION}, {BAD_PREFIX_VERSION} and {TERMINAL_VERSION}"
+                "unsupported {FORMAT} version {version:?}; this build reads versions {VERSION}, {INVARIANT_ERROR_VERSION}, {PARTIAL_STATE_VERSION}, {CANDIDATE_ERROR_VERSION}, {TEMPORAL_SOURCE_ERROR_VERSION}, {VIEW_SOURCE_ERROR_VERSION}, {BAD_PREFIX_VERSION}, {TERMINAL_VERSION} and {INITIAL_TEMPORAL_ERROR_VERSION}"
             ));
         }
         let variables = strings(j.get("variables")).ok_or("`variables` must be a list of names")?;
@@ -1108,6 +1142,8 @@ impl TraceDoc {
             BAD_PREFIX_VERSION
         } else if matches!(self.ending, Some(Ending::Terminal)) {
             TERMINAL_VERSION
+        } else if matches!(self.ending, Some(Ending::InitialTemporalError { .. })) {
+            INITIAL_TEMPORAL_ERROR_VERSION
         } else {
             VERSION
         };
