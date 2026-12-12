@@ -30,12 +30,11 @@ entries = [
     "action-guard-07",
     "action-guard-08",
     "action-guard-09",
-    "action-guard-implies",
-    "action-guard-equiv",
 ]
 through = "witness"
 
-# The action shapes the engine refuses, with the refusal.
+# The action shapes the engine refuses, with the refusal, and the guards
+# both engines walk to the end.
 [[gate]]
 entries = [
     "action-guard-05",
@@ -44,6 +43,8 @@ entries = [
     "action-guard-2*",
     "action-guard-forced",
     "action-guard-implies-action",
+    "action-guard-implies",
+    "action-guard-equiv",
 ]
 through = "end"
 

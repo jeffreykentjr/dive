@@ -72,6 +72,19 @@ fn guard_builtin(op: BuiltinOp) -> bool {
     )
 }
 
+/// Whether the conclusion of an implication guard is a single test. TLC
+/// walks the conclusion of `A => B` as an action where A holds, so B could
+/// count several witnesses; a single test counts one. Kept out of line so
+/// that the witness walk's frame stays small on long conjunctions.
+#[inline(never)]
+fn test_conclusion(ir: &dive_ir::Ir, conclusion: ExprId) -> Result<bool, Error> {
+    Ok(match &eval::node(ir, conclusion)?.expr {
+        Expr::Bool(_) | Expr::Const(_) | Expr::Var { .. } | Expr::Not(_) | Expr::Equiv(..) => true,
+        Expr::Builtin { op, .. } => guard_builtin(*op),
+        _ => false,
+    })
+}
+
 /// The state variable `expr` reads and whether it is primed, when it is one.
 fn variable(cx: &Cx<'_>, expr: ExprId) -> Result<Option<(dive_ir::VarId, bool)>, Error> {
     Ok(match &eval::node(cx.ir, expr)?.expr {
@@ -275,14 +288,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
     }
     let admitted = match &node.expr {
         Expr::Bool(_) | Expr::Not(_) | Expr::Equiv(..) | Expr::Const(_) => true,
-        // TLC walks the conclusion of `A => B` as an action where A holds,
-        // so B may count several witnesses; one that is a single test does
-        // not.
-        Expr::Implies(_, conclusion) => match &eval::node(ir, *conclusion)?.expr {
-            Expr::Bool(_) | Expr::Const(_) | Expr::Var { .. } | Expr::Not(_) | Expr::Equiv(..) => true,
-            Expr::Builtin { op, .. } => guard_builtin(*op),
-            _ => false,
-        },
+        Expr::Implies(_, conclusion) => test_conclusion(ir, *conclusion)?,
         Expr::Quant {
             kind: QuantKind::Forall,
             body,

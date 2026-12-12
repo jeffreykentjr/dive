@@ -29,7 +29,7 @@ fn module(next: &str, extra: &str) -> String {
         "---- MODULE Guard ----
 EXTENDS Naturals
 VARIABLES a, b
-TypeOK == a \\in 0..2 /\\ b \\in BOOLEAN
+TypeOK == a \\in 0..2 /\\ b \\in {{TRUE, FALSE}}
 Init == a = 0 /\\ b = FALSE
 Next == {next}
 {extra}
@@ -38,7 +38,8 @@ Next == {next}
     )
 }
 
-const CONFIG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeOK\n";
+// Some guards leave a state without a successor, which is not the point here.
+const CONFIG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
 
 /// Actions whose guards are implications or equivalences, before and after
 /// the assignments they read.
