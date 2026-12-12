@@ -235,6 +235,131 @@ fn modulo_is_floor_modulo() -> Outcome<()> {
     )
 }
 
+/// `\div` is floor division, as in TLA+ and Python's `//`, for a divisor
+/// of either sign; unary minus negates.
+#[test]
+fn division_floors_and_negation_negates() -> Outcome<()> {
+    let cases = [
+        "7 \\div 2 = 3",
+        "(-7) \\div 2 = -4",
+        "7 \\div (-2) = -4",
+        "(-7) \\div (-2) = 3",
+        "(-1) \\div 2 = -1",
+        "6 \\div (-3) = -2",
+        "0 \\div (-5) = 0",
+        "-(3) = 0 - 3",
+        "-(-3) = 3",
+        "-0 = 0",
+        "-2147483647 = 0 - 2147483647",
+        "(-2147483647 - 1) \\div 2147483647 = -2",
+    ];
+    all_true("Integers", &cases)?;
+    with_defs_in(
+        Profile::Default,
+        "Integers",
+        &cases
+            .iter()
+            .enumerate()
+            .map(|(index, expr)| format!("T{index} == {expr}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        |cx| {
+            for (index, expr) in cases.iter().enumerate() {
+                assert!(truth(cx, &format!("T{index}"))?, "{expr}");
+            }
+            Ok(())
+        },
+    )
+}
+
+/// A specification that loads `Naturals` but not `Integers` divides as
+/// TLC's `Naturals.Divide` in the TLC profile, as Core does: a negative
+/// quotient that truncates to 0 stays 0, and `-2^31 \div -1` wraps. The
+/// default profile floors.
+#[test]
+fn naturals_division_follows_core_in_each_profile() -> Outcome<()> {
+    let defs = "A == (0 - 1) \\div 2\nB == 1 \\div (0 - 2)\nC == (0 - 7) \\div 2\nD == ((0 - 2147483647) - 1) \\div (0 - 1)";
+    let keys = |cx: &mut Cx<'_>, name: &str| -> Outcome<Vec<Key>> {
+        match value(cx, name).map_err(text)? {
+            Value::Atom(atom) => Ok(atom.0.keys().cloned().collect()),
+            other => Err(format!("{name} is not a scalar: {other:?}")),
+        }
+    };
+    with_defs("Naturals", defs, |cx| {
+        assert_eq!(keys(cx, "A")?, [Key::Int(0)]);
+        assert_eq!(keys(cx, "B")?, [Key::Int(0)]);
+        assert_eq!(keys(cx, "C")?, [Key::Int(-4)]);
+        assert_eq!(keys(cx, "D")?, [Key::Int(-2_147_483_648)]);
+        Ok(())
+    })?;
+    with_defs_in(Profile::Default, "Naturals", defs, |cx| {
+        assert_eq!(keys(cx, "A")?, [Key::Int(-1)]);
+        assert_eq!(keys(cx, "B")?, [Key::Int(-1)]);
+        assert_eq!(keys(cx, "C")?, [Key::Int(-4)]);
+        assert_eq!(keys(cx, "D")?, [Key::Int(2_147_483_648)]);
+        Ok(())
+    })
+}
+
+/// The divisor is checked on each live pair: a zero that the state can
+/// take refuses, one under a dead condition does not.
+#[test]
+fn a_zero_divisor_is_refused_per_live_pair() -> Outcome<()> {
+    with_defs("Integers", "", |cx| {
+        let (b0, _) = bits(cx)?;
+        let n0 = cx.manager.not(&b0).map_err(text)?;
+        let truth = cx.manager.constant(true);
+        let falsity = cx.manager.constant(false);
+        let seven = atom(&[(Key::Int(-7), &truth)]);
+        let divisor = atom(&[(Key::Int(2), &b0), (Key::Int(0), &n0)]);
+        assert_eq!(
+            refusal(numeric::numeric(
+                cx,
+                StdOp::IntegersDiv,
+                &[seven.clone(), divisor]
+            ))?,
+            "division by zero"
+        );
+        let divisor = atom(&[(Key::Int(2), &b0), (Key::Int(-2), &n0), (Key::Int(0), &falsity)]);
+        assert_eq!(
+            numeric::numeric(cx, StdOp::IntegersDiv, &[seven, divisor]).map_err(text)?,
+            atom(&[(Key::Int(-4), &b0), (Key::Int(3), &n0)])
+        );
+        Ok(())
+    })
+}
+
+/// Negation keeps each alternative's condition and gives the canonical key
+/// at the edge of 64 bits: `-(-2^63)` is wide, `-(2^63)` is small again.
+#[test]
+fn negation_is_exact_at_the_edges_of_64_bits() -> Outcome<()> {
+    let defs = "Min == (0 - 9223372036854775807) - 1\nN == -Min\nM == -N\nW == -18446744073709551616";
+    with_defs_in(Profile::Default, "Integers", defs, |cx| {
+        let always = cx.manager.constant(true);
+        let wide = |n: BigInt| Key::BigInt(n);
+        assert_eq!(
+            value(cx, "N").map_err(text)?,
+            atom(&[(wide(BigInt::from(1_u8) << 63_u32), &always)])
+        );
+        assert_eq!(
+            value(cx, "M").map_err(text)?,
+            atom(&[(Key::Int(i64::MIN), &always)])
+        );
+        assert_eq!(
+            value(cx, "W").map_err(text)?,
+            atom(&[(wide(-(BigInt::from(1_u8) << 64_u32)), &always)])
+        );
+        let (b0, _) = bits(cx)?;
+        let n0 = cx.manager.not(&b0).map_err(text)?;
+        let operand = atom(&[(Key::Int(3), &b0), (Key::Int(-3), &n0)]);
+        assert_eq!(
+            numeric::numeric(cx, StdOp::IntegersNeg, &[operand]).map_err(text)?,
+            atom(&[(Key::Int(-3), &b0), (Key::Int(3), &n0)])
+        );
+        Ok(())
+    })
+}
+
 #[test]
 fn the_integers_twins_evaluate_like_the_naturals() -> Outcome<()> {
     all_true(
@@ -290,7 +415,7 @@ fn every_refusal_carries_the_python_text() -> Outcome<()> {
         "Naturals, FiniteSets",
         &[
             ("1 \\in Nat", "IR standard operator NaturalsNat"),
-            ("7 \\div 2 = 3", "IR standard operator NaturalsDiv"),
+            ("7 \\div 0 = 3", "division by zero"),
             ("2^3 = 8", "IR standard operator NaturalsExpt"),
             ("1 + \"a\" = 1", "integer operands for NaturalsPlus"),
             ("TRUE < 1", "integer operands for NaturalsLt"),
@@ -320,10 +445,14 @@ fn every_refusal_carries_the_python_text() -> Outcome<()> {
     refusals(
         "Integers",
         &[
-            ("-1 < 0", "IR standard operator NaturalsNeg"),
+            ("-\"a\" < 0", "integer operands for NaturalsNeg"),
+            ("-{1} < 0", "integer operands for NaturalsNeg"),
+            ("-(-2147483647 - 1) > 0", "integer outside the nominal TLC range"),
             ("1 \\in Int", "IR standard operator NaturalsInt"),
             ("1 \\in Nat", "IR standard operator NaturalsNat"),
-            ("7 \\div 2 = 3", "IR standard operator NaturalsDiv"),
+            ("\"a\" \\div 2 = 3", "integer operands for NaturalsDiv"),
+            ("7 \\div (1 - 1) = 3", "division by zero"),
+            ("(-2147483647 - 1) \\div (-1) > 0", "integer outside the nominal TLC range"),
             ("{1} + 1 = 1", "integer operands for NaturalsPlus"),
             ("1 * \"a\" = 1", "integer operands for NaturalsTimes"),
             ("\"a\" - 1 = 1", "integer operands for NaturalsMinus"),

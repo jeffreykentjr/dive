@@ -58,6 +58,16 @@ def exact_integer(value):
     return value if abs(value) <= EXACT_INTEGER else {"int": str(value)}
 
 
+def natural_divide(x, y):
+    """Naturals.Divide on TLC's 32-bit integers: Java's truncating division,
+    decremented only when the quotient is negative and inexact, and wrapping
+    on -2**31 \\div -1."""
+    quotient = abs(x) // abs(y) * (1 if (x < 0) == (y < 0) else -1)
+    if quotient < 0 and quotient * y != x:
+        quotient -= 1
+    return -(2**31) if quotient == 2**31 else quotient
+
+
 def read_integer(value):
     """The integer of a trace value form (a bare integer or {"int": digits}), or None."""
     if type(value) is int:
@@ -799,10 +809,25 @@ class SourceModel(FiniteRelation):
                           for n in range(len(counts) + 1)]
             return Atom((self.integer(n), possible) for n, possible in enumerate(counts)
                         if possible != self.b.false)
+        # Core divides as Naturals.Divide in the TLC profile for a
+        # specification that loads Naturals but not Integers.
+        natural_division = op == "NaturalsDiv" and self.doc["profile"] == "tlc"
         if op.startswith("Integers"):
             op = "Naturals" + op.removeprefix("Integers")
+        if op == "NaturalsNeg":
+            value, = args
+            require(isinstance(value, Atom), "integer operands for " + op)
+            result = Atom()
+            for key, guard in value.items():
+                if guard == self.b.false or self.padding(key):
+                    continue
+                require(isinstance(key, tuple) and key[0] == "int", "integer operands for " + op)
+                k = self.integer(-key[1])
+                result[k] = result.get(k, self.b.false) | guard
+            return result
         arithmetic = {"NaturalsPlus": operator.add, "NaturalsMinus": operator.sub, "NaturalsTimes": operator.mul,
-                      "NaturalsMod": operator.mod}
+                      "NaturalsMod": operator.mod,
+                      "NaturalsDiv": natural_divide if natural_division else operator.floordiv}
         compares = {"NaturalsLeq": operator.le, "NaturalsGeq": operator.ge,
                     "NaturalsLt": operator.lt, "NaturalsGt": operator.gt}
         require(op in arithmetic or op in compares or op == "NaturalsDotDot", "IR standard operator " + op)
@@ -824,6 +849,9 @@ class SourceModel(FiniteRelation):
                 x, y = left[1], right[1]
                 if op == "NaturalsMod":
                     require(y > 0, "modulus must be a positive integer")
+                if op == "NaturalsDiv":
+                    # Core stops with an error here; the engine never answers.
+                    require(y != 0, "division by zero")
                 if op == "NaturalsDotDot":
                     require(guard == self.b.true and y - x < 16384, "nonconstant or oversized integer interval")
                     # Core holds interval ends inline, in 61 bits, and refuses
