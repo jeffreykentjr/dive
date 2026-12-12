@@ -86,15 +86,6 @@ class PropertyModel(SourceModel):
             return FunctionSpace(Members((k, self.b.true) for k in value), codomain or Members())
         raise ValueError("unsupported value in inferred Init layout")
 
-    def join_layout(self, left, right):
-        require(type(left) is type(right), "inconsistent shapes in inferred layout")
-        if isinstance(left, FunctionSpace):
-            require(left.domain == right.domain, "changing function domain in inferred layout")
-            return FunctionSpace(left.domain, self.join_layout(left.codomain, right.codomain))
-        if isinstance(left, PowerSet):
-            return PowerSet(self.join_layout(left.domain, right.domain))
-        return Members(left | right)
-
     def layout_escape(self, path, outside, guard, reason):
         if not self.infer_layout or guard is None:
             super().layout_escape(path, outside, guard, reason)
