@@ -198,6 +198,102 @@ fn checkpoint(control: &EvaluationControl) -> Result<(), Verdict> {
     })
 }
 
+/// Confirms a temporal property's error on an initial state (#1716) on a
+/// freshly bound model, through dive-trace's own reading of the properties,
+/// or refuses it by name.
+pub(super) fn certify_initial_temporal(
+    report: &mut CheckReport,
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+) {
+    let Phase::Checked(result) = &report.phase else {
+        return;
+    };
+    let Verdict::EvaluationError {
+        site: dive_runtime::ErrorSite::InitialTemporal,
+        cause,
+        ..
+    } = &result.verdict
+    else {
+        return;
+    };
+    let refuse = |detail: String| Verdict::Unsupported {
+        feature: format!(
+            "a temporal property's error on an initial state that independent validation does not confirm: {detail}"
+        ),
+    };
+    let verification = (|| {
+        let control =
+            EvaluationControl::new(&options.budget, BudgetPhase::Validation).map_err(|error| {
+                Verdict::InternalError {
+                    message: error.to_string(),
+                }
+            })?;
+        checkpoint(&control)?;
+        let Some([state]) = result
+            .diagnostic_witness
+            .as_ref()
+            .map(dive_runtime::DiagnosticWitness::states)
+        else {
+            return Err(refuse("the initial state is missing".into()));
+        };
+        let endpoint = dive_trace::TemporalStateEndpoint::from_initial_error(ir, cause)
+            .ok_or_else(|| {
+                refuse(format!(
+                    "{} has no source dive-trace replays",
+                    cause.ec().name()
+                ))
+            })?;
+        let mut values = serde_json::Map::new();
+        for (name, value) in result.var_names.iter().zip(&state.values) {
+            let value = dive_trace::value_json::to_json(value, options.eval.ctx).map_err(refuse)?;
+            values.insert(name.clone(), value);
+        }
+        let document = TraceDoc {
+            variables: result.var_names.clone(),
+            states: vec![values],
+            labels: vec![None],
+            ending: Some(dive_trace::Ending::InitialTemporalError {
+                ec: cause.ec().name().to_owned(),
+                endpoint,
+            }),
+            length: Some(1),
+            source: dive_trace::Source::Dive,
+            properties: Vec::new(),
+            concrete_closure: false,
+            witnesses: Vec::new(),
+            draws: Vec::new(),
+            startup_draws: Vec::new(),
+            ending_draws: Vec::new(),
+            run: None,
+        };
+        let wire = document.to_json();
+        verify_document(&wire, ir, config, options, &control).map_err(|verdict| match verdict {
+            Verdict::Unsupported { feature } => refuse(feature),
+            other => other,
+        })?;
+        Ok(wire)
+    })();
+    let Phase::Checked(result) = &mut report.phase else {
+        return;
+    };
+    match verification {
+        Ok(wire) => report.initial_temporal_witness = Some(wire),
+        Err(verdict) => {
+            if let Verdict::EvaluationError { cause, .. } = &result.verdict {
+                result.notes.push(format!(
+                    "Observed initial temporal evaluation error: {}",
+                    cause.tool_text()
+                ));
+            }
+            result.verdict = verdict;
+            result.diagnostic_witness = None;
+            result.tlc_prints_stats = false;
+        }
+    }
+}
+
 fn verify(
     result: &CheckResult,
     endpoint: &CandidateStateEndpoint,

@@ -502,6 +502,7 @@ impl<'a> Run<'a> {
             trace.ending,
             Ending::TemporalStateError { .. }
                 | Ending::TableauSuccessorError { .. }
+                | Ending::InitialTemporalError { .. }
                 | Ending::TemporalSourceError { .. }
                 | Ending::NextStateError { .. }
                 | Ending::ViewSourceError { .. }
@@ -1197,7 +1198,8 @@ impl<'a> Run<'a> {
                 Goal::Terminal
             }
             Ending::Behavior => Goal::Behavior,
-            Ending::TemporalStateError { .. } | Ending::TableauSuccessorError { .. } => {
+            Ending::TemporalStateError { .. } | Ending::TableauSuccessorError { .. }
+            | Ending::InitialTemporalError { .. } => {
                 Goal::TemporalStateError
             }
             Ending::NextStateError { .. } | Ending::TemporalSourceError { .. }
@@ -2522,8 +2524,55 @@ fn controlled_report(run: &mut Run<'_>, trace: &Trace) -> Result<Report, Validat
     } else {
         None
     };
+    let initial = matches!(trace.ending, Ending::InitialTemporalError { .. });
+    if initial {
+        if !run.host.private {
+            return Ok(Report {
+                validation: Validation::Unsupported(
+                    "an initial temporal error requires a privately reconstructed source session"
+                        .into(),
+                ),
+                notes: Vec::new(),
+                length: trace.logical_length(),
+            });
+        }
+        if !trace.properties.is_empty() || trace.states.len() != 1 {
+            return Ok(Report {
+                validation: Validation::Invalid(Failure {
+                    state: 0,
+                    check: Check::Shape,
+                    detail: "an initial temporal error is a one-state word with no temporal property claims".into(),
+                }),
+                notes: Vec::new(),
+                length: trace.logical_length(),
+            });
+        }
+        run.endpoint_prepared = true;
+    }
     let result = run.validate_result(trace);
     let mut validation = controlled_result(run, result)?;
+    if validation == Validation::Valid
+        && initial
+        && let Ending::InitialTemporalError { ec, endpoint } = &trace.ending
+    {
+        match crate::initial_temporal::replay(
+            run.model,
+            &trace.states[0],
+            ec,
+            endpoint,
+            run.control.as_deref(),
+        ) {
+            Ok(Ok(())) => {}
+            Ok(Err(detail)) => {
+                validation = Validation::Invalid(Failure {
+                    state: 0,
+                    check: Check::Ending,
+                    detail,
+                });
+            }
+            Err(error) => return endpoint_refusal(run, trace, error, Some(0)),
+        }
+    }
     if validation == Validation::Valid
         && let Some(program) = endpoint
     {

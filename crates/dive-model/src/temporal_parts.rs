@@ -28,7 +28,10 @@ impl Model {
             let pred = &property.pred;
             if pred.scope.has_substitutions()
                 || self.evaluator.scope_has_effects(&pred.scope)
-                || !state_parts_total(self, &pred.scope, pred.expr, state, true, 64)?
+                || !matches!(
+                    state_parts(self, &pred.scope, pred.expr, state, true, 64)?,
+                    Part::Total
+                )
             {
                 return Ok(false);
             }
@@ -165,8 +168,243 @@ impl Model {
     }
 }
 
+/// A temporal property's state-level part that raised an evaluation error on
+/// an initial state (#1716).
+#[derive(Debug)]
+pub struct InitialTemporalError {
+    /// The initial state.
+    pub state: Arc<[Option<Value>]>,
+    /// The error.
+    pub error: EvalError,
+    /// Initial states generated.
+    pub generated: u64,
+    /// Distinct initial states.
+    pub distinct: u64,
+}
+
+/// TLC's first event on the initial states under temporal properties.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum InitialTemporalOrder {
+    /// Every state-level part of the temporal properties evaluates on the
+    /// initial states TLC queues: the check's own verdict stands.
+    Clear,
+    /// A part raised an evaluation error and no invariant or implied initial
+    /// predicate fails on an initial state: TLC reports the error.
+    Error(InitialTemporalError),
+    /// A part raised an evaluation error on an initial state at or before one
+    /// where an invariant or implied initial predicate fails. TLC prints the
+    /// violation's trace and then reports the error.
+    BehindViolation,
+    /// The walk does not follow the initial predicate or a property, an
+    /// invariant does not evaluate, a part is not a Boolean, or a constraint
+    /// drops an initial state.
+    Unknown,
+}
+
+impl Model {
+    /// TLC's first event on the initial states under this model's temporal
+    /// properties.
+    ///
+    /// TLC first enumerates Init in order, checking the invariants and
+    /// implied initial predicates on each new state and stopping at the first
+    /// that fails. Then, on each queued state in order, it evaluates the
+    /// state-level parts of the temporal properties, as
+    /// [`Self::temporal_state_parts_total`] walks them. An evaluation error in
+    /// a part is reported (`GENERAL`, exit 255) ahead of the violation, any
+    /// deadlock and any later state. An error in Init itself comes first.
+    ///
+    /// A tableau node's predicates are evaluated in turn until one is false,
+    /// so only the `S` of a property `<>S`, alone on its node, is certain to
+    /// be reached. An error found only in a part of another shape is not
+    /// reported. `poll` runs once per state and may interrupt.
+    ///
+    /// # Errors
+    /// As [`Self::temporal_state_parts_total`], or `poll`'s error.
+    pub fn first_initial_temporal_error(
+        &self,
+        poll: &mut dyn FnMut() -> Result<(), EvalError>,
+    ) -> Result<InitialTemporalOrder, EvalError> {
+        if self.temporals.is_empty() && self.implied_temporals.is_empty() {
+            return Ok(InitialTemporalOrder::Clear);
+        }
+        for action in &self.init_actions {
+            if self
+                .ir
+                .node(action.expr())
+                .effects
+                .intersects(dive_ir::Effects::IMPURE)
+                || self.evaluator.action_shares_side_effects(action)
+                || action.scope().has_substitutions()
+            {
+                return Ok(InitialTemporalOrder::Unknown);
+            }
+        }
+        for property in self.temporals.iter().chain(&self.implied_temporals) {
+            let pred = &property.pred;
+            if pred.scope.has_substitutions()
+                || self.evaluator.scope_has_effects(&pred.scope)
+                || !startup_admits(self, &pred.scope, pred.expr, 64)?
+            {
+                return Ok(InitialTemporalOrder::Unknown);
+            }
+        }
+        let phase = match init_phase(self, poll)? {
+            Ok(phase) => phase,
+            Err(order) => return Ok(order),
+        };
+        let InitPhase {
+            queued,
+            violated,
+            generated,
+            distinct,
+        } = phase;
+        // TLC's tableau phase over the queued states. A tableau node's state
+        // predicates are evaluated in turn until one is false, so an error in
+        // a part of another shape is certain only if TLC reaches it. Either
+        // way an error ends the run with the same class and counts.
+        for state in queued {
+            poll()?;
+            for property in self.temporals.iter().chain(&self.implied_temporals) {
+                let pred = &property.pred;
+                let part = match eventually_state(self, pred.expr, 64) {
+                    Some(body) => state_parts(self, &pred.scope, body, &state, false, 64)?,
+                    None => match state_parts(self, &pred.scope, pred.expr, &state, true, 64)? {
+                        // TLC may not reach it; a certain error must follow.
+                        Part::Error(_) => continue,
+                        other => other,
+                    },
+                };
+                match part {
+                    Part::Total => {}
+                    Part::Error(_) if violated => {
+                        return Ok(InitialTemporalOrder::BehindViolation);
+                    }
+                    Part::Error(error) => {
+                        return Ok(InitialTemporalOrder::Error(InitialTemporalError {
+                            state,
+                            error,
+                            generated: u64::try_from(generated).unwrap_or(u64::MAX),
+                            distinct: u64::try_from(distinct).unwrap_or(u64::MAX),
+                        }));
+                    }
+                    Part::NotBoolean | Part::Unknown => {
+                        return Ok(InitialTemporalOrder::Unknown);
+                    }
+                }
+            }
+        }
+        Ok(InitialTemporalOrder::Clear)
+    }
+}
+
+/// What TLC's Init phase leaves: the queued initial states in order, whether
+/// the last violates an invariant or implied initial predicate, and the
+/// counts.
+struct InitPhase {
+    queued: Vec<Arc<[Option<Value>]>>,
+    violated: bool,
+    generated: usize,
+    distinct: usize,
+}
+
+/// TLC's Init phase ([`Model::first_initial_temporal_error`]), or the answer
+/// when the walk stops there: `Clear` when Init itself fails (the check
+/// reports that), `Unknown` for a state the walk does not follow.
+fn init_phase(
+    model: &Model,
+    poll: &mut dyn FnMut() -> Result<(), EvalError>,
+) -> Result<Result<InitPhase, InitialTemporalOrder>, EvalError> {
+    use dive_eval::next::Flow;
+    #[allow(
+        clippy::mutable_key_type,
+        reason = "a value's interior mutability is its caches, which never change its equality or hash"
+    )]
+    let mut seen = std::collections::HashSet::new();
+    let mut queued: Vec<Arc<[Option<Value>]>> = Vec::new();
+    let mut violated = false;
+    let mut generated = 0_usize;
+    let mut unknown = false;
+    let mut failure = None;
+    // `None`: a state this walk does not follow.
+    let mut visit = |state: Arc<[Option<Value>]>| -> Result<Option<Flow>, EvalError> {
+        poll()?;
+        if !seen.insert(state.clone()) {
+            return Ok(Some(Flow::Continue));
+        }
+        let st = dive_eval::St::state(state.clone());
+        for constraint in &model.constraints {
+            let pred = &constraint.pred;
+            if !matches!(
+                evaluated(model.evaluator.eval_scoped(&pred.scope, pred.expr, &st))?,
+                Some(Value::Bool(true))
+            ) {
+                return Ok(None);
+            }
+        }
+        queued.push(state);
+        for named in model.invariants.iter().chain(&model.implied_inits) {
+            let pred = &named.pred;
+            match evaluated(model.evaluator.eval_scoped(&pred.scope, pred.expr, &st))? {
+                Some(Value::Bool(true)) => {}
+                Some(Value::Bool(false)) => {
+                    violated = true;
+                    return Ok(Some(Flow::Stop));
+                }
+                _ => return Ok(None),
+            }
+        }
+        Ok(Some(Flow::Continue))
+    };
+    let outcome = model
+        .evaluator
+        .init_states(&model.init_actions, &mut |candidate| {
+            generated += 1;
+            if generated > INITIAL_STATE_LIMIT || !candidate.complete() {
+                unknown = true;
+                return Flow::Stop;
+            }
+            match visit(candidate.state.into()) {
+                Ok(Some(flow)) => flow,
+                Ok(None) => {
+                    unknown = true;
+                    Flow::Stop
+                }
+                Err(error) => {
+                    failure = Some(error);
+                    Flow::Stop
+                }
+            }
+        });
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    match outcome {
+        Ok(_) => {}
+        Err(failure)
+            if matches!(
+                failure.error.class(),
+                ErrorClass::Eval | ErrorClass::Unsupported
+            ) =>
+        {
+            return Ok(Err(InitialTemporalOrder::Clear));
+        }
+        Err(failure) => return Err(failure.error),
+    }
+    if unknown {
+        return Ok(Err(InitialTemporalOrder::Unknown));
+    }
+    Ok(Ok(InitPhase {
+        distinct: seen.len(),
+        queued,
+        violated,
+        generated,
+    }))
+}
+
 /// The most initial states
-/// [`Model::first_initial_next_error_precedes_temporal_errors`] enumerates.
+/// [`Model::first_initial_next_error_precedes_temporal_errors`] and
+/// [`Model::first_initial_temporal_error`] enumerate.
 pub const INITIAL_STATE_LIMIT: usize = 65_536;
 
 /// An evaluation result with ordinary evaluation failures as `None`.
@@ -241,6 +479,58 @@ fn startup_admits(
     Ok(true)
 }
 
+/// The state predicate `S` of a property `<>S`, through definitions without
+/// arguments. TLC's tableau for its negation `[]~S` has one node, whose only
+/// state predicate is `~S`, so TLC evaluates `S` on every initial state it
+/// queues.
+fn eventually_state(
+    model: &Model,
+    expression: dive_ir::ExprId,
+    fuel: u32,
+) -> Option<dive_ir::ExprId> {
+    let fuel = fuel.checked_sub(1)?;
+    let expr = model.ir.expr(expression);
+    match expr {
+        dive_ir::Expr::Def(definition)
+        | dive_ir::Expr::Apply {
+            callee: dive_ir::OpRef::Def(definition),
+            ..
+        } => eventually_state(model, plain_body(model, *definition, expr)?, fuel),
+        dive_ir::Expr::Eventually(body)
+            if model.ir.node(*body).level == dive_ir::Level::State
+                && !may_reach_enabled(model, *body, &mut 4096) =>
+        {
+            Some(*body)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `expression` may evaluate `ENABLED`, whose errors TLC's tableau
+/// reports by a path not measured here. `true` once `budget` nodes are seen.
+fn may_reach_enabled(model: &Model, expression: dive_ir::ExprId, budget: &mut u32) -> bool {
+    let Some(left) = budget.checked_sub(1) else {
+        return true;
+    };
+    *budget = left;
+    let expr = model.ir.expr(expression);
+    if matches!(expr, dive_ir::Expr::Enabled(_)) {
+        return true;
+    }
+    if let dive_ir::Expr::Def(definition)
+    | dive_ir::Expr::Apply {
+        callee: dive_ir::OpRef::Def(definition),
+        ..
+    } = expr
+        && may_reach_enabled(model, model.ir.def(*definition).body, budget)
+    {
+        return true;
+    }
+    expr.children()
+        .into_iter()
+        .any(|child| may_reach_enabled(model, child, budget))
+}
+
 /// The body of a definition referenced without arguments, unless it is
 /// redirected, overridden, recursive or a standard operator.
 fn plain_body(
@@ -277,35 +567,38 @@ fn plain_body(
 /// `WF_v(A)`; TLC rejects `[]` of `SF` or of a quantifier at startup. `F ~> G`
 /// with a constant `F` is `TRUE` to TLC when `F` is `FALSE`, and `[]<>G` when
 /// it is `TRUE`.
-fn state_parts_total(
+fn state_parts(
     model: &Model,
     scope: &dive_eval::Scope,
     expression: dive_ir::ExprId,
     state: &Arc<[Option<Value>]>,
     outer: bool,
     fuel: u32,
-) -> Result<bool, EvalError> {
+) -> Result<Part, EvalError> {
     let Some(fuel) = fuel.checked_sub(1) else {
-        return Ok(false);
+        return Ok(Part::Unknown);
     };
     let node = model.ir.node(expression);
     match node.level {
         dive_ir::Level::Constant | dive_ir::Level::State => {
             let st = dive_eval::St::state(state.clone());
             return match model.evaluator.eval_scoped(scope, expression, &st) {
-                Ok(Value::Bool(_)) => Ok(true),
-                Ok(_) => Ok(false),
-                Err(error)
-                    if matches!(error.class(), ErrorClass::Eval | ErrorClass::Unsupported) =>
-                {
-                    Ok(false)
-                }
+                Ok(Value::Bool(_)) => Ok(Part::Total),
+                Ok(_) => Ok(Part::NotBoolean),
+                Err(error) if error.class() == ErrorClass::Eval => Ok(Part::Error(error)),
+                Err(error) if error.class() == ErrorClass::Unsupported => Ok(Part::Unknown),
                 Err(error) => Err(error),
             };
         }
         // TLC rejects such an action at startup (2214); the default profile
         // checks it with its TLA+ meaning, after Next (D-048).
-        dive_ir::Level::Action => return Ok(!model.evaluator.options().is_tlc()),
+        dive_ir::Level::Action => {
+            return Ok(if model.evaluator.options().is_tlc() {
+                Part::Unknown
+            } else {
+                Part::Total
+            });
+        }
         dive_ir::Level::Temporal => {}
     }
     let expr = model.ir.expr(expression);
@@ -316,10 +609,10 @@ fn state_parts_total(
             (expr, model.ir.expr(*inner))
         && model.ir.node(*body).level != dive_ir::Level::Temporal
     {
-        return Ok(true);
+        return Ok(Part::Total);
     }
     if outer && fairness(model, expression, fuel) {
-        return Ok(true);
+        return Ok(Part::Total);
     }
     if outer
         && let dive_ir::Expr::Always(inner) = expr
@@ -328,12 +621,12 @@ fn state_parts_total(
             dive_ir::Expr::Always(_) | dive_ir::Expr::Wf { .. }
         ) || weak_fairness_definition(model, *inner))
     {
-        return state_parts_total(model, scope, *inner, state, outer, fuel);
+        return state_parts(model, scope, *inner, state, outer, fuel);
     }
     if let dive_ir::Expr::LeadsTo(from, to) = expr
         && constant_leads_to_holds(model, scope, *from, *to, outer)?
     {
-        return Ok(true);
+        return Ok(Part::Total);
     }
     let outer = outer
         && !matches!(
@@ -359,20 +652,33 @@ fn state_parts_total(
         | dive_ir::Expr::LeadsTo(..)
         | dive_ir::Expr::Wf { .. }
         | dive_ir::Expr::Sf { .. } => None,
-        _ => return Ok(false),
+        _ => return Ok(Part::Unknown),
     };
     if let Some(definition) = definition {
         let Some(body) = plain_body(model, definition, expr) else {
-            return Ok(false);
+            return Ok(Part::Unknown);
         };
-        return state_parts_total(model, scope, body, state, outer, fuel);
+        return state_parts(model, scope, body, state, outer, fuel);
     }
     for child in expr.children() {
-        if !state_parts_total(model, scope, child, state, outer, fuel)? {
-            return Ok(false);
+        match state_parts(model, scope, child, state, outer, fuel)? {
+            Part::Total => {}
+            other => return Ok(other),
         }
     }
-    Ok(true)
+    Ok(Part::Total)
+}
+
+/// What [`state_parts`] found on one state.
+enum Part {
+    /// Every state-level part evaluated to a Boolean.
+    Total,
+    /// The first part it reached raised this evaluation error.
+    Error(EvalError),
+    /// The first part it reached evaluated to a value that is not a Boolean.
+    NotBoolean,
+    /// A shape, substitution or limit the walk does not follow.
+    Unknown,
 }
 
 /// Whether `expression` names a definition, without arguments, whose body is

@@ -71,16 +71,16 @@
       "java": {
         "source": "pinned",
         "version": "17.0.20.1+1",
-        "sha256": "190480874ccceb358cbc840393207f77ac3e63a4c5f8129d0e23e9518b96ad05",
-        "platform": "macos-aarch64",
+        "sha256": "0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62",
+        "platform": "linux-x86_64",
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:694ca46d1c03682d42df503995d6ed550481c5c6e367405fc760ad058060ebdb",
+    "corpus_commit": "sha256:7efd7d4993edaa43a89191c5e6441599e525e41f14adaef53d65c83b59ed96ef",
     "command": [
-      "$DIVE_CACHE_DIR/jre/190480874ccceb358cbc840393207f77ac3e63a4c5f8129d0e23e9518b96ad05/jdk-17.0.20.1+1-jre/Contents/Home/bin/java",
+      "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
-      "-Xmx256m",
+      "-Xmx3g",
       "-Xss8m",
       "-Duser.home=$DIVE_CACHE_DIR/home",
       "-Djava.io.tmpdir=$TMP",
@@ -106,10 +106,10 @@
       "-metadir",
       "$TMP/states"
     ],
-    "timeout_seconds": 60,
-    "reason": "Issue451 primary temporal atom timing: delayed sibling prefix; per-solution action/state competing errors; combined-claim unused atom; candidate residual-tableau Init consistency. Establish real classes/exits/counts/queue/depth/word/order before implementation; all outcomes initially UNKNOWN.",
-    "generator": "dive-conformance 0.0.0",
-    "generated_at": "2026-10-24T09:28:13Z",
-    "elapsed_ms": 229
+    "timeout_seconds": 300,
+    "reason": "#1716: the models now declare a runtime, so the corpus identity changed and the tiers select them; regenerated with their SANY goldens",
+    "generator": "dive-conformance 0.2.0",
+    "generated_at": "2026-12-12T15:47:44Z",
+    "elapsed_ms": 432
   }
 }

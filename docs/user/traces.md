@@ -225,9 +225,10 @@ A counterexample is a JSON document with `"format": "dive-trace"` and a
 | 6 | `view-source-terminal`: an error while evaluating VIEW | [VIEW errors](reports-and-errors.md#view-errors) |
 | 7 | `bad-prefix`: a finite refutation of a temporal property | [Bad prefixes](#bad-prefixes) |
 | 8 | `terminal`: a sample that stopped at a state with no admitted successor, deadlock checking off | [Simulation samples](#simulation-samples) |
+| 9 | `temporal-initial-state`: an error in a temporal property's state predicate on an initial state | [Error endpoints](#error-endpoints) |
 
 Each ending has exactly one version, and a document may not be relabeled with
-another. Readers accept all eight and fail closed on an unknown version or
+another. Readers accept all nine and fail closed on an unknown version or
 ending. Tags, endings and loop indexing follow the
 [compatibility policy](reports-and-errors.md#report-compatibility).
 
@@ -308,6 +309,11 @@ stage and source:
   assertion 2132 also needs this.
 - A temporal state-row error reports its stage and source; see
   [errors on a source row](temporal.md#errors-on-a-source-row).
+- `temporal-initial-state` (version 9): a one-state word whose state is an
+  initial state on which the `S` of a property `<>S` fails. The validator
+  checks that Init produces the state and that the first such property to
+  fail there raises the claimed class at the claimed source; see
+  [errors on an initial state](temporal.md#errors-on-an-initial-state).
 
 ```json
 {"kind":"error","ec":"TLC_MODULE_DIVISION_BY_ZERO","endpoint":{"stage":"next-before-successor","source":{"module":"M","start":40,"end":49,"instance":null}}}

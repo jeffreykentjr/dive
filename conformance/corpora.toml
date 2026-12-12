@@ -577,3 +577,10 @@ id = "std-definition-override"
 path = "conformance/corpus/std-definition-override"
 license = "MIT"
 layout = "examples-manifest"
+
+# Temporal state predicates that fail on an initial state before a safety verdict (#1716).
+[[corpus]]
+id = "temporal-init-error-order"
+path = "conformance/corpus/temporal-init-error-order"
+license = "MIT"
+layout = "examples-manifest"

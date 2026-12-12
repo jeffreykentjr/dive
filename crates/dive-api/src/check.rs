@@ -346,6 +346,9 @@ pub struct CheckReport {
     view_error_endpoint: Option<dive_trace::ViewSourceEndpoint>,
     /// Observed partial candidate captured while its original IR is owned.
     partial_terminal_endpoint: Option<dive_trace::PartialNextEndpoint>,
+    /// The independently confirmed witness of a temporal property's error on
+    /// an initial state (#1716).
+    initial_temporal_witness: Option<Value>,
 }
 
 /// Names the first coordinator option that distributed safety does not admit,
@@ -750,6 +753,7 @@ fn check_file_on_stack(
         candidate_error_endpoint: None,
         view_error_endpoint: None,
         partial_terminal_endpoint: None,
+        initial_temporal_witness: None,
     };
     // TLC's Spec constructor parses ModelConfig before creating SpecProcessor
     // (tlaplus 94d0c50). Keep the file API's existing module-first order.
@@ -934,6 +938,7 @@ fn check_file_on_stack(
     candidate_error::certify(&mut report, &ir, &model, &armed);
     candidate_error::certify_view(&mut report, &ir, &model, &armed);
     candidate_error::certify_invariant(&mut report, &ir, &model, &armed);
+    candidate_error::certify_initial_temporal(&mut report, &ir, &model, &armed);
     if let Phase::Checked(result) = &report.phase
         && let Verdict::NotCompletelySpecified {
             initial,
@@ -2135,7 +2140,9 @@ impl CheckReport {
                         "trace": transported.unwrap_or(Value::Null),
                     });
                 }
-                if let Some(witness) = &r.diagnostic_witness {
+                if let Some(witness) = &self.initial_temporal_witness {
+                    doc["error_witness"] = witness.clone();
+                } else if let Some(witness) = &r.diagnostic_witness {
                     let transported = trace_doc(r, witness.states(), ctx, None, None, None, None);
                     doc["diagnostic_witness"] =
                         json!({"trace": transported.unwrap_or(Value::Null)});
