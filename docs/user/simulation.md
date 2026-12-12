@@ -61,8 +61,10 @@ states, counted in trace order.
 `Print` and `PrintT` run through captured operators, with their arguments,
 rendering and return values evaluated. `RandomElement`, `RandomSubset` and
 `RandomSetOfSubsets` in `Init` and `Next` draw from the trace's own stream
-(see [Random choices](#random-choices)). A register, `RandomSubsetSet` or
-another unsupported host effect refuses
+(see [Random choices](#random-choices)). A register other than
+`TLCGet("level")`, `TLCGet("config")`, `TLCGet("duration")` and
+`TLCSet("exit", _)` (see [Stopping on `TLCSet("exit", TRUE)`](#stopping-on-tlcsetexit-true)),
+`RandomSubsetSet` or another unsupported host effect refuses
 by name when the simulation reaches it; a branch that is never taken does not
 run it.
 
@@ -446,6 +448,22 @@ trace document records the simulation fields under `run`, so `dive validate-trac
 it regenerates part of. `traces` is exact in the default profile; TLC and
 `--compat=tlc` narrow it to a 32-bit integer
 ([D-045](../tlc-differences.md#d-045-simulation-config-record)).
+
+### Stopping on `TLCSet("exit", TRUE)`
+
+A check that evaluates `TLCSet("exit", TRUE)` stops the run. The trace that
+asked is discarded, so the run is exactly the traces before it, and the lowest
+asking trace stops the run at any worker count. The result stays `sampled`;
+the JSON report gives `exit.trace`, `exit.traces_before` and `exit.seed`, and
+a note names the command that replays the run, such as `--seed 7 --traces 41`.
+
+`TLCGet("duration")`, the whole seconds since the run started, can be read
+only inside the value of `TLCSet("exit", _)`, as in `SmokeEWD998`'s
+`TLCSet("exit", TLCGet("duration") > 1)`. There the clock decides nothing but
+where the run stops, so the traces before the stop replay from the seed.
+`clock_read` says whether the run read it. Reading it anywhere else refuses by
+name ([D-055](../tlc-differences.md#d-055-the-simulation-clock-and-exit)).
+Every other register still refuses in simulation.
 
 ## Constructive successors
 

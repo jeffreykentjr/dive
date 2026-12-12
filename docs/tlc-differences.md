@@ -28,6 +28,9 @@ reproduce TLC:
   `TLCGet("config").traces` is that total, and -1 for an unbounded run, where
   TLC at `-workers W` reports `W` times `num` and `-W`
   ([D-045](#d-045-simulation-config-record)).
+- `TLCSet("exit", TRUE)` in simulation ends the run with the traces before the
+  one that asked; TLC also counts the traces its workers abandoned
+  ([D-055](#d-055-the-simulation-clock-and-exit)).
 - Seeded simulation does not reproduce TLC's choice stream: for a given seed
   and aril, dive samples different traces and reports a different generated
   count than TLC (31 against 29 for `SimChoice` at seed 0, aril 0). Every
@@ -2144,6 +2147,40 @@ of, so evaluating `TLCGet("config")` there refuses by name. The receipts are
 reports the physical worker count. dive's `num` stays a total rather than a
 per-worker count, so `traces` is the total dive samples, not TLC's
 `workers * num` ([compat gaps](#compat-gaps)).
+
+## D-055: The simulation clock and exit
+
+| | |
+|---|---|
+| **Kind** | Different counts (only for specs that call `TLCSet("exit", TRUE)` in simulation) |
+| **Default** | Stop at the lowest trace that asks to exit; the run is the traces before it |
+| **TLC behavior** | The same rule under `--compat=tlc` (documented gap) |
+| **Status** | implemented |
+
+**What TLC does.** `TLCSet("exit", TRUE)` stops the simulator at once. The
+traces each worker was sampling are abandoned and still counted: the pinned
+TLC reports 1 trace at one worker and 4 at four for a constraint
+`TLCSet("exit", TLCGet("level") = 3)`. `TLCGet("duration")` reads the whole
+seconds since the run started, so a stop such as the Examples' `SmokeEWD998`
+constraint `TLCSet("exit", TLCGet("duration") > 1)` falls wherever the clock
+says.
+
+**What dive does.** `dive simulate` serves `TLCGet("duration")` only inside
+the value of a `TLCSet("exit", _)`, where the clock can decide nothing but
+whether the run stops: `TLCSet` is `TRUE` whatever its value. Reading it
+anywhere else, through another definition, or with a computed `TLCGet` key
+refuses by name. When a check asks to exit, the trace that asked is discarded
+and the run is the traces before it, the lowest asking trace at any worker
+count. The report gives the trace (`exit.trace`), the seed and the count
+before it (`exit.seed`, `exit.traces_before`), says whether the run read the
+clock (`clock_read`), and adds a note with the command that replays it:
+`--seed S --traces k` samples the same traces with the same verdict. The
+trace validator reads the clock as 0 and treats exit as `TRUE`, which is
+sound for the same reason. An exit argument that fails for some clock values
+gives an error that depends on timing, as in TLC.
+
+**TLC's behavior.** `--compat=tlc` follows the same rule; the abandoned traces
+TLC counts are not reproduced ([compat gaps](#compat-gaps)).
 
 ## D-052: Negative integers in cfg files
 
