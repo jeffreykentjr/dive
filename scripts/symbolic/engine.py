@@ -598,7 +598,23 @@ class SourceModel(FiniteRelation):
         return result
 
     def atom(self, key):
+        # The key of a set stands for that set: a bound element of a set of
+        # sets is the set itself.
+        if isinstance(key, tuple) and key[0] == "subset":
+            return Members(((member, self.b.true) for member in key[1]), enumeration=Enumeration.UNIQUE)
         return Atom({key: self.b.true})
+
+    def set_key(self, members):
+        """The key of a set whose members do not depend on the state."""
+        require(all(v in (self.b.true, self.b.false) for v in members.values()),
+                "set-valued element with state-dependent members")
+        live = [k for k, v in members.items() if v == self.b.true]
+        self.comparable(live)
+        return ("subset", tuple(sorted(live, key=repr)))
+
+    def element(self, value):
+        """A set where a scalar may stand becomes the scalar of its key."""
+        return Atom({self.set_key(value): self.b.true}) if isinstance(value, Members) else value
 
     def literal(self, value):
         if isinstance(value, bool):
@@ -619,6 +635,8 @@ class SourceModel(FiniteRelation):
         raise Unsupported("configured value outside model-value or finite set fragment")
 
     def key(self, atom):
+        if isinstance(atom, Members):
+            return self.set_key(atom)
         require(isinstance(atom, Atom), "expected a ground model value")
         keys = [k for k, v in atom.items() if v != self.b.false]
         require(len(keys) == 1 and atom[keys[0]] == self.b.true, "symbolic function index or binder element")
@@ -707,6 +725,10 @@ class SourceModel(FiniteRelation):
             return self.subset(value, space.domain)
         if isinstance(value, cudd.Function):
             value = self.boolean_atom(value)
+        if isinstance(value, Members) and isinstance(space, Members):
+            require(all(isinstance(k, tuple) and k[0] == "subset" for k in space),
+                    "set membership requires a finite family of sets")
+            return self.any(active & self.same(value, self.atom(k)) for k, active in space.items())
         require(isinstance(space, Members) and isinstance(value, Atom), "membership kind")
         self.comparable(value, space)
         return self.any(bit & space.get(k, self.b.false) for k, bit in value.items())
@@ -929,7 +951,7 @@ class SourceModel(FiniteRelation):
                 if tag == "SetFilter":
                     result[key] = active & self.boolean(self.eval(x["pred"], scope, assigned))
                 else:
-                    elem = self.eval(x["expr"], scope, assigned)
+                    elem = self.element(self.eval(x["expr"], scope, assigned))
                     require(isinstance(elem, Atom), "set map of compound values")
                     for k, g in elem.items():
                         result[k] = result.get(k, self.b.false) | (active & g)
@@ -1033,6 +1055,7 @@ class SourceModel(FiniteRelation):
                 atom = sub(expr)
                 if isinstance(atom, cudd.Function):
                     atom = self.boolean_atom(atom)
+                atom = self.element(atom)
                 require(isinstance(atom, Atom), "set of nonscalars")
                 for k, g in atom.items():
                     out[k] = out.get(k, self.b.false) | g

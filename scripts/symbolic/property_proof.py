@@ -193,13 +193,6 @@ class PropertyModel(SourceModel):
             value = Members((key, guard) for key, guard in value.items() if guard != self.b.false)
         return super().static_set(value)
 
-    def contains(self, value, space):
-        if isinstance(value, Members) and isinstance(space, Members):
-            require(all(isinstance(k, tuple) and k[0] == "subset" for k in space),
-                    "set membership requires a finite family of sets")
-            return self.any(active & self.same(value, self.atom(k)) for k, active in space.items())
-        return super().contains(value, space)
-
     def member_domain(self, expr, env, assigned):
         domain = self.eval(expr, env, assigned)
         if not isinstance(domain, PowerSet):
@@ -235,11 +228,6 @@ class PropertyModel(SourceModel):
                 and len(values) ** len(keys) <= 65536, "Init function exceeds finite enumeration budget")
         for choices in itertools.product(values, repeat=len(keys)):
             yield self.b.true, Function((key, self.bound_value(value)) for key, value in zip(keys, choices))
-
-    def atom(self, key):
-        if isinstance(key, tuple) and key[0] == "subset":
-            return Members(((member, self.b.true) for member in key[1]), enumeration=Enumeration.UNIQUE)
-        return super().atom(key)
 
     def bindings(self, q, env, assigned, *, multiple=False, known_domains=None):
         if not any(bound["tuple"] for bound in q["bounds"]):

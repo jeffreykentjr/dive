@@ -347,8 +347,8 @@ fn arguments_are_evaluated_left_to_right_before_the_body() -> Outcome<()> {
     let defs = r#"
 Three(a, b, c) == {c, "body"}
 Call == Three("a", "b", "c")
-Refused == Three("a", {{"b"}}, "c")
-Choose == Three((CHOOSE k \in {"a"} : TRUE), {{"b"}}, "c")
+Refused == Three("a", {[p \in {1} |-> "b"]}, "c")
+Choose == Three((CHOOSE k \in {"a"} : TRUE), {[p \in {1} |-> "b"]}, "c")
 "#;
     assert_eq!(order(defs, "Call")?, (seen(&["a", "b", "c", "body"]), None));
     // The first argument to refuse decides; the ones after it are not read.
@@ -570,8 +570,8 @@ fn values_outside_the_fragment_are_refused() -> Outcome<()> {
         r#"
 Application == {1}[1]
 Index == [p \in {1} |-> TRUE][2]
-Symbolic == [p \in {1} |-> TRUE][{1}]
-Nonscalars == {{1}}
+Symbolic == [p \in {1} |-> TRUE][[q \in {1} |-> 1]]
+Nonscalars == {[p \in {1} |-> 1]}
 Through == [[p \in {1} |-> 1] EXCEPT ![1][2] = 2]
 Outside == [[p \in {1} |-> 1] EXCEPT ![2] = 2]
 Unary == DOMAIN [p \in {1} |-> 1]

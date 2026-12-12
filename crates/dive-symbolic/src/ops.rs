@@ -115,21 +115,74 @@ pub fn integer(value: &BigInt) -> Result<Key, Error> {
 /// The value that is exactly `key`. Base body of the
 /// [`atom`](crate::dialect::Dialect::atom) hook.
 ///
+/// The key of a set ([`Key::Subset`]) stands for that set, so a bound
+/// element of a set of sets is the set itself, with a unique enumeration.
+///
 /// # Errors
 ///
 /// None; the hook's signature.
 pub fn atom(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
     let truth = cx.manager.constant(true);
+    if let Key::Subset(members) = key {
+        return Ok(Members::new(
+            members.iter().map(|member| (member.clone(), truth.clone())),
+            Enumeration::Unique,
+        )
+        .into());
+    }
     Ok(Atom::from_iter([(key.clone(), truth)]).into())
 }
 
-/// The single key of a ground scalar.
+/// The key of a set whose members do not depend on the state: its members
+/// in `repr` order. The inverse of [`atom`] on a [`Key::Subset`].
 ///
 /// # Errors
 ///
-/// A refusal of a value that is not a scalar, and of a scalar that is not
-/// one alternative under every state.
+/// A refusal of a set with a member that is there only in some states, and
+/// of members of different kinds.
+pub fn set_key(cx: &mut Cx<'_>, set: &Members) -> Result<Key, Error> {
+    let mut live = Vec::new();
+    for (member, when) in set.items.iter() {
+        if cx.manager.is_true(when) {
+            live.push(member.clone());
+        } else {
+            require(
+                cx.manager.is_false(when),
+                "set-valued element with state-dependent members",
+            )?;
+        }
+    }
+    comparable([live.iter()])?;
+    Ok(Key::Subset(pyrepr::sorted(live)?))
+}
+
+/// `value` as a scalar where a set may stand: a set whose members do not
+/// depend on the state becomes the scalar of its [`set_key`]; anything else
+/// is returned as it is.
+///
+/// # Errors
+///
+/// The refusals of [`set_key`].
+pub fn element(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    let Value::Members(set) = &value else {
+        return Ok(value);
+    };
+    let key = set_key(cx, set)?;
+    let truth = cx.manager.constant(true);
+    Ok(Atom::from_iter([(key, truth)]).into())
+}
+
+/// The single key of a ground scalar, or the [`set_key`] of a set.
+///
+/// # Errors
+///
+/// A refusal of a value that is neither a scalar nor a set, of a scalar
+/// that is not one alternative under every state, and the refusals of
+/// [`set_key`].
 pub fn key(cx: &mut Cx<'_>, value: &Value) -> Result<Key, Error> {
+    if let Value::Members(set) = value {
+        return set_key(cx, set);
+    }
     let Value::Atom(atom) = value else {
         return Err(Error::refusal("expected a ground model value"));
     };
@@ -474,8 +527,8 @@ pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error
 /// # Errors
 ///
 /// A refusal unless `value` is a function and `space` a function space,
-/// `space` a powerset, or `value` a scalar and `space` a set; then the
-/// refusals of [`same`] and [`subset`].
+/// `space` a powerset, `value` a set and `space` a set of sets, or `value` a
+/// scalar and `space` a set; then the refusals of [`same`] and [`subset`].
 pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Error> {
     match space {
         Value::FunctionSpace(functions) => {
@@ -497,6 +550,20 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
             cx.manager.and(&domain, &inside)
         }
         Value::PowerSet(subsets) => subset(cx, value, &subsets.domain),
+        Value::Members(family) if matches!(value, Value::Members(_)) => {
+            require(
+                family.items.keys().all(|key| matches!(key, Key::Subset(_))),
+                "set membership requires a finite family of sets",
+            )?;
+            let mut found = cx.manager.constant(false);
+            for (key, active) in family.items.iter() {
+                let member = dialect::atom(cx, key)?;
+                let equal = dialect::same(cx, value, &member)?;
+                let term = cx.manager.and(active, &equal)?;
+                found = cx.manager.or(&found, &term)?;
+            }
+            Ok(found)
+        }
         _ => {
             let scalar;
             let value = match value {

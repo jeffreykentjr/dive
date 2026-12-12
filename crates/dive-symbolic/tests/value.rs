@@ -297,6 +297,8 @@ const REFUSALS: &[&str] = &[
     "mixed-type IF",
     "mixed-type equality",
     "nonconstant domain",
+    "set membership requires a finite family of sets",
+    "set-valued element with state-dependent members",
     "subset of non-set",
     "symbolic function index or binder element",
     "typed model values",

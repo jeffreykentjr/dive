@@ -11,8 +11,7 @@
 //! | `complete_layout` | a variable the layout leaves out is a projected integer counter ([`counters`]) |
 //! | `eval` | `x \in Nat`, `Int` and their negations over finite integer alternatives; tuples and Cartesian products; `BOOLEAN` as a reducible set; no read of a counter; closed state predicates evaluated once |
 //! | `static_set` | members whose condition is false are left out |
-//! | `contains` | membership of a set in a finite family of sets |
-//! | `member_domain`, `atom` | `SUBSET S` binders range over the subsets of `S` as scalars |
+//! | `member_domain` | `SUBSET S` binders range over the subsets of `S` as scalars |
 //! | `initial_choices` | `Init` choices of a function from `[D -> C]` and `[D -> SUBSET C]` |
 //! | `bindings` | a tuple pattern `<<x, y>> \in S` |
 //! | `boolean` | a Boolean-valued scalar is a Boolean |
@@ -636,29 +635,6 @@ impl Dialect for Property {
         ops::static_set(cx, &live.into()).map(Some)
     }
 
-    fn contains(
-        &self,
-        cx: &mut Cx<'_>,
-        value: &Value,
-        space: &Value,
-    ) -> Result<Option<Bdd>, Error> {
-        let (Value::Members(_), Value::Members(family)) = (value, space) else {
-            return Ok(None);
-        };
-        require(
-            family.items.keys().all(|key| matches!(key, Key::Subset(_))),
-            "set membership requires a finite family of sets",
-        )?;
-        let mut found = cx.manager.constant(false);
-        for (key, active) in family.items.iter() {
-            let member = dialect::atom(cx, key)?;
-            let equal = dialect::same(cx, value, &member)?;
-            let term = cx.manager.and(active, &equal)?;
-            found = cx.manager.or(&found, &term)?;
-        }
-        Ok(Some(found))
-    }
-
     fn member_domain(
         &self,
         cx: &mut Cx<'_>,
@@ -724,20 +700,6 @@ impl Dialect for Property {
                 return Ok(true);
             }
         }
-    }
-
-    fn atom(&self, cx: &mut Cx<'_>, key: &Key) -> Result<Option<Value>, Error> {
-        let Key::Subset(members) = key else {
-            return Ok(None);
-        };
-        let truth = cx.manager.constant(true);
-        Ok(Some(
-            Members::new(
-                members.iter().map(|member| (member.clone(), truth.clone())),
-                Enumeration::Unique,
-            )
-            .into(),
-        ))
     }
 
     fn bindings(
