@@ -775,10 +775,10 @@ fn integer_membership(
     }))
 }
 
-/// `=`, `/=`, `\in`, `\notin`, `\subseteq`, `\cup`, `\cap`, `\` and `SUBSET`
-/// (`Builtin`). The first operand is evaluated before the arity of the
-/// operator is checked, the second after. Membership in `Nat` or `Int`
-/// is decided without evaluating the set.
+/// `BOOLEAN`, `=`, `/=`, `\in`, `\notin`, `\subseteq`, `\cup`, `\cap`, `\`
+/// and `SUBSET` (`Builtin`). The first operand is evaluated before the
+/// arity of the operator is checked, the second after. Membership in `Nat`
+/// or `Int` is decided without evaluating the set.
 ///
 /// # Errors
 ///
@@ -791,6 +791,15 @@ pub fn builtin(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
+    if op == BuiltinOp::Boolean && args.is_empty() {
+        // `{FALSE, TRUE}`, a literal set.
+        let truth = cx.manager.constant(true);
+        return Ok(Members::new(
+            [(Key::Bool(false), truth.clone()), (Key::Bool(true), truth)],
+            Enumeration::Reducible,
+        )
+        .into());
+    }
     let Some((&first, rest)) = args.split_first() else {
         return Err(Error::refusal(format!(
             "unsupported nullary builtin {}",
