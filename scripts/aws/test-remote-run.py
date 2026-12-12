@@ -29,7 +29,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 PORT = HERE / "remote-run.py"
-SHELL = os.environ.get("REMOTE_RUN_SH", "")
+SHELL = str(Path(os.environ["REMOTE_RUN_SH"]).resolve()) if os.environ.get("REMOTE_RUN_SH") else ""
 I = "i-0123456789abcdef0"
 H = "/home/gate"
 
