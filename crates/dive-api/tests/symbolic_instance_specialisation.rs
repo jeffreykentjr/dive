@@ -193,6 +193,7 @@ Next == \/ \E msg \in Message : SSend(msg)
         \/ BufSend
         \/ RRcv
 Channels == InChan!TypeInvariant /\ OutChan!TypeInvariant
+Spec == Init /\ [][Next]_<<in, out, q>>
 ====
 ";
 
@@ -234,6 +235,7 @@ Next == \/ \E msg \in Message : SSend(msg)
         \/ BufSend
         \/ RRcv
 Channels == InChan_TypeInvariant /\ OutChan_TypeInvariant
+Spec == Init /\ [][Next]_<<in, out, q>>
 ====
 ";
 
@@ -258,11 +260,17 @@ fn inner_fifo_agrees_with_core_and_with_its_hand_expansion() -> Checked {
             let cfg = format!("{FIFO_CFG}INVARIANT {invariants}\n");
             folder.agrees_with_core(&model, &cfg, 5)?;
         }
-        // The channels stay well typed on every path of five steps.
-        let cfg = format!("{FIFO_CFG}INVARIANT Channels\n");
-        let (status, row) = folder.check(&model, &cfg, 5)?;
-        assert_eq!(status, Status::Success, "{fifo}: {row:?}");
-        assert_eq!(text(&row, "verdict"), "bounded-safe");
+        // The channels stay well typed on every path of five steps, read
+        // from `Init` and `Next` or through the specification.
+        let by_spec = FIFO_CFG.replace("INIT Init\nNEXT Next\n", "SPECIFICATION Spec\n");
+        for base in [FIFO_CFG, by_spec.as_str()] {
+            let cfg = format!("{base}INVARIANT Channels\n");
+            let (status, row) = folder.check(&model, &cfg, 5)?;
+            assert_eq!(status, Status::Success, "{fifo}: {cfg}: {row:?}");
+            assert_eq!(text(&row, "verdict"), "bounded-safe");
+        }
+        let cfg = format!("{by_spec}INVARIANT Channels Short\n");
+        folder.agrees_with_core(&model, &cfg, 5)?;
     }
     Ok(())
 }
@@ -293,6 +301,7 @@ Next == \/ A!Inc /\ B!Keep
 NotBoth == ~(A!Done /\ B!Done)
 Bounded == a + b <= 4
 Ordered == B!Done => A!Done
+Spec == Init /\ [][Next]_<<a, b>>
 ====
 ";
 
@@ -302,8 +311,10 @@ fn two_instances_with_primed_references_agree_with_core() -> Checked {
     // Both cells are full after four steps; the sum never passes 4; and `b`
     // can fill before `a`.
     for invariant in ["NotBoth", "Bounded", "Ordered"] {
-        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {invariant}\nCHECK_DEADLOCK FALSE\n");
-        folder.agrees_with_core(TWO, &cfg, 6)?;
+        for roles in ["INIT Init\nNEXT Next", "SPECIFICATION Spec"] {
+            let cfg = format!("{roles}\nINVARIANT {invariant}\nCHECK_DEADLOCK FALSE\n");
+            folder.agrees_with_core(TWO, &cfg, 6)?;
+        }
     }
     Ok(())
 }

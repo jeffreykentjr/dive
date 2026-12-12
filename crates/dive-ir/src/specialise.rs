@@ -170,6 +170,9 @@ struct Specialiser<'a> {
     reads: Vec<Reads>,
     fixed: &'a BTreeSet<DefId>,
     defs: HashMap<(DefId, Vec<(DeclId, Bound)>), DefId>,
+    /// Each tree already written out under an environment, so a tree
+    /// reached twice under the same bindings is written out once.
+    exprs: HashMap<(ExprId, Vec<(DeclId, Bound)>), ExprId>,
     cloned: usize,
 }
 
@@ -194,7 +197,7 @@ impl Specialiser<'_> {
         let node = &self.original.exprs[like.index()];
         self.out.exprs.push(Node {
             expr,
-            origin: node.origin.clone(),
+            origin: node.origin,
             level: node.level,
             effects: node.effects,
         });
@@ -202,7 +205,7 @@ impl Specialiser<'_> {
             self.out.sema_nodes.push(sema);
         }
         if let Some((_, origin)) = self.original.prime_origins.iter().find(|(e, _)| *e == like) {
-            self.out.prime_origins.push((id, origin.clone()));
+            self.out.prime_origins.push((id, *origin));
         }
         id
     }
@@ -314,6 +317,16 @@ impl Specialiser<'_> {
 
     /// The tree at `e` under `env`: itself when nothing in it changes.
     fn expr(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialised> {
+        let key = (e, env.iter().map(|(d, b)| (*d, *b)).collect::<Vec<_>>());
+        if let Some(&done) = self.exprs.get(&key) {
+            return Ok(done);
+        }
+        let done = self.written(e, env)?;
+        self.exprs.insert(key, done);
+        Ok(done)
+    }
+
+    fn written(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialised> {
         let node = self.original.exprs[e.index()].expr.clone();
         match node {
             Expr::SubstRef { decl, primed } => match env.get(&decl) {
@@ -407,6 +420,10 @@ impl Specialiser<'_> {
 
 /// Visits the direct expression children of `expr` mutably, in the order of
 /// [`Expr::try_for_each_child`].
+#[allow(
+    clippy::too_many_lines,
+    reason = "one ordered arm per expression variant"
+)]
 fn children_mut(expr: &mut Expr, visit: &mut dyn FnMut(&mut ExprId)) {
     match expr {
         Expr::Bool(_)
@@ -540,7 +557,10 @@ impl Ir {
     /// context reads no instance substitution of a plain variable or
     /// constant, with the root each one now is, in order. Existing nodes and
     /// definitions keep their ids and meaning; the specialised ones are
-    /// appended (see [`crate::specialise`]). The definitions in `fixed`,
+    /// appended (see [`crate::specialise`]). The definitions in `bodies`
+    /// are the exception: each one's body is written out in place, so that
+    /// a consumer reading it, such as the `SPECIFICATION` that names the
+    /// next-state relation, finds the same written-out roots. The definitions in `fixed`,
     /// which the consumer replaces by their values, are read as they are.
     /// So is a Java override.
     ///
@@ -566,7 +586,7 @@ impl Ir {
     /// let analysis = dive_sema::analyze_file(&dir.join("Two.tla"), &Options::default())?;
     /// let ir = lower(&analysis).map_err(|e| format!("{e:?}"))?.with_renamings_resolved();
     /// let next = ir.def(ir.root_def("Next").ok_or("Next")?).body;
-    /// let (specialised, roots) = ir.with_instances_specialised(&[next], &Default::default())?;
+    /// let (specialised, roots) = ir.with_instances_specialised(&[next], &[], &Default::default())?;
     /// let mut stack = vec![roots[0]];
     /// while let Some(e) = stack.pop() {
     ///     let node = specialised.expr(e);
@@ -582,6 +602,7 @@ impl Ir {
     pub fn with_instances_specialised(
         &self,
         roots: &[ExprId],
+        bodies: &[DefId],
         fixed: &BTreeSet<DefId>,
     ) -> Result<(Ir, Vec<ExprId>), Unspecialised> {
         let mut s = Specialiser {
@@ -590,6 +611,7 @@ impl Ir {
             reads: reads(self),
             fixed,
             defs: HashMap::new(),
+            exprs: HashMap::new(),
             cloned: 0,
         };
         let env = Env::new();
@@ -597,6 +619,19 @@ impl Ir {
             .iter()
             .map(|&root| s.expr(root, &env))
             .collect::<Result<Vec<_>, _>>()?;
+        for &def in bodies {
+            let Some(old) = self.defs.get(def.index()).map(|d| d.body) else {
+                continue;
+            };
+            let new = s.expr(old, &env)?;
+            if new != old {
+                let d = &mut s.out.defs[def.index()];
+                d.body = new;
+                if matches!(self.exprs[old.index()].expr, Expr::Subst { .. }) {
+                    d.source = None;
+                }
+            }
+        }
         let mut out = s.out;
         if out.exprs.len() != self.exprs.len() || out.defs.len() != self.defs.len() {
             crate::analysis::compute_effects(&mut out);
