@@ -1752,6 +1752,9 @@ formula, fairness included, evaluates to a Boolean there and on every initial
 state. Otherwise it refuses by name, as it does for this example; see
 [compat gaps](#compat-gaps).
 
+A successor of a later state that leaves a variable unassigned (2109) follows
+the same rules.
+
 ## D-049: Inductive-safety proofs
 
 ```sh

@@ -341,7 +341,11 @@ fails there is reported first. dive reports a `Next` error, or a successor
 that leaves a variable unassigned (2109), on an initial state only when it is
 the first initial state and every temporal state predicate evaluates to a
 Boolean on every initial state. Otherwise both profiles refuse by name.
-An incomplete successor of a later state is refused by name in both profiles.
+An incomplete successor of a later state follows the rules for a later `Next`
+error above: the default profile reports it once `dive validate-trace` confirms
+the behavior and the partial successor, and `--compat=tlc` only when the
+state it comes from is the only state outside Init. The `PartialLaterLive`
+probe reports by default and refuses under `--compat=tlc`.
 
 A quiet earlier action may reach a later state error; an earlier failing action
 takes priority. Unknown source order, targets other than the source itself,

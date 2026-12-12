@@ -655,7 +655,6 @@ fn check_configured_inner(
     }
     dive_runtime::capture::refuse_unproved_temporal_next_error(&model, &mut safety);
     dive_runtime::capture::refuse_next_error_behind_initial_tableau_error(&model, &mut safety);
-    dive_runtime::capture::refuse_later_incomplete_successor_under_temporal(&model, &mut safety);
     refuse_next_error_behind_later_tableau(
         &model,
         &mut safety,
@@ -768,7 +767,8 @@ pub(crate) fn later_next_error_note(note: &str) -> bool {
 /// The named refusal of a later Next error behind unproved tableau predicates.
 pub(crate) const LATER_NEXT_ERROR_REFUSAL: &str = "a later Next error where the state predicates of the temporal properties are not proved total on the erroring state";
 
-/// A Next error on a later state under temporal properties.
+/// A Next error, or an incomplete successor, of a later state under temporal
+/// properties.
 ///
 /// The default profile reports it, marked with [`LATER_NEXT_ERROR_NOTE`], once
 /// the check validates its word (D-053): which of several real errors is
@@ -781,23 +781,29 @@ fn refuse_next_error_behind_later_tableau(
     control: &Arc<EvaluationControl>,
     capture: Option<(&NativeGraph, &mut NativeValues<'_>)>,
 ) {
-    let Verdict::EvaluationError {
-        site: dive_runtime::ErrorSite::Next,
-        cause,
-        ..
-    } = &result.verdict
-    else {
-        return;
+    let cause = match &result.verdict {
+        Verdict::EvaluationError {
+            site: dive_runtime::ErrorSite::Next,
+            cause,
+            ..
+        } => Some(cause.tool_text()),
+        Verdict::NotCompletelySpecified { initial: false, .. } => None,
+        _ => return,
     };
     if model.temporals.is_empty() && model.implied_temporals.is_empty() {
         return;
     }
-    let Some([_, .., terminal]) = result
-        .counterexample
-        .as_ref()
-        .map(|word| word.states.as_slice())
-    else {
-        return;
+    // The state whose Next failed; an incomplete successor's word ends with
+    // the partial candidate after it.
+    let terminal = match (
+        &cause,
+        result
+            .counterexample
+            .as_ref()
+            .map(|word| word.states.as_slice()),
+    ) {
+        (Some(_), Some([_, .., terminal])) | (None, Some([_, .., terminal, _])) => terminal,
+        _ => return,
     };
     if !model.evaluator.options().is_tlc() {
         result.notes.push(LATER_NEXT_ERROR_NOTE.into());
@@ -820,10 +826,18 @@ fn refuse_next_error_behind_later_tableau(
         },
         Err(verdict) => verdict,
     };
-    result.notes.push(format!(
-        "Observed Next evaluation error: {}",
-        cause.tool_text()
-    ));
+    let Some(cause) = cause else {
+        // #1700's named refusal of a later incomplete successor.
+        if matches!(verdict, Verdict::Unsupported { .. }) {
+            dive_runtime::capture::refuse_later_incomplete_successor_under_temporal(model, result);
+        } else {
+            result.verdict = verdict;
+            result.tlc_prints_stats = false;
+            result.counterexample = None;
+        }
+        return;
+    };
+    result.notes.push(format!("Observed Next evaluation error: {cause}"));
     result.verdict = verdict;
     result.tlc_prints_stats = false;
     result.counterexample = None;

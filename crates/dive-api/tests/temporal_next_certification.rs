@@ -479,7 +479,8 @@ fn controlled_reads(model: &SpecModel, config: &std::path::Path, doc: &TraceDoc)
 /// only where TLC's temporal work on the initial states cannot fail
 /// first; where `Live` divides by zero on `x = 0`, TLC reports that error
 /// first, and both profiles refuse by name. An incomplete successor of a
-/// later state is refused in both profiles until `dive-trace` confirms it.
+/// later state is reported by default once `dive-trace` confirms its word
+/// (D-053); `--compat=tlc` refuses it, since other states lie outside Init.
 #[test]
 fn an_incomplete_successor_behind_an_initial_tableau_error_is_refused() -> TestResult {
     let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -489,7 +490,7 @@ fn an_incomplete_successor_behind_an_initial_tableau_error_is_refused() -> TestR
             for (name, refused) in [
                 ("PartialErringLive", true),
                 ("PartialFirstLive", false),
-                ("PartialLaterLive", true),
+                ("PartialLaterLive", compat_tlc),
             ] {
                 let file = corpus.join(name).join(format!("{name}.tla"));
                 let report = check_file(&CheckRequest {
@@ -515,6 +516,13 @@ fn an_incomplete_successor_behind_an_initial_tableau_error_is_refused() -> TestR
                 } else {
                     assert_eq!(json["verdict"], "incomplete-state", "{json}");
                     assert_eq!(json["tlc"]["code"], 2109, "{json}");
+                    // The check keeps the D-053 note only once dive-trace
+                    // has confirmed the word.
+                    assert_eq!(
+                        json["notes"].to_string().contains("(D-053)"),
+                        name == "PartialLaterLive",
+                        "{json}"
+                    );
                 }
             }
         }

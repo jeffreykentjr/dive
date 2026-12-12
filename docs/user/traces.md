@@ -352,8 +352,10 @@ control failure returns no completed validation report.
 
 Under a temporal property, an incomplete successor of the first initial
 state validates when every temporal formula evaluates on the initial states,
-the rule for a `Next` error there; otherwise, and for an incomplete successor
-of a later state, the replay refuses by name.
+the rule for a `Next` error there; otherwise the replay refuses by name. An
+incomplete successor of a later state validates with the temporal properties
+as bystanders, as a later `Next` error does
+([D-053](../tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property)).
 
 An incomplete Init keeps `counterexample` null and gives an `error_witness`
 instead; extract that in the example above and use `ErInitIncomplete`. Its
