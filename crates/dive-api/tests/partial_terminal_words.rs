@@ -360,8 +360,7 @@ fn incomplete_under_temporal(
 }
 
 #[test]
-fn an_incomplete_successor_validates_under_a_temporal_property()
--> TestResult {
+fn an_incomplete_successor_validates_under_a_temporal_property() -> TestResult {
     // #1699: TLC reports the incomplete successor before any temporal work
     // once every temporal formula evaluates on the initial states.
     let first = "Init == x = 0 /\\ y = 0\nNext == x' = x + 1\n\
@@ -398,8 +397,7 @@ fn an_incomplete_successor_validates_under_a_temporal_property()
         }
         // The source is the only state outside Init and `Live` evaluates
         // everywhere, so TLC reports the incomplete successor too.
-        let (result, validation) =
-            incomplete_under_temporal("PartialSoleLive", sole, compat_tlc)?;
+        let (result, validation) = incomplete_under_temporal("PartialSoleLive", sole, compat_tlc)?;
         assert_eq!(result["tlc"]["code"], 2109, "{result}");
         assert_eq!(validation, Some(Validation::Valid), "{result}");
     }

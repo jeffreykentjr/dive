@@ -795,15 +795,14 @@ fn refuse_next_error_behind_later_tableau(
     }
     // The state whose Next failed; an incomplete successor's word ends with
     // the partial candidate after it.
-    let terminal = match (
+    let ((Some(_), Some([_, .., terminal])) | (None, Some([_, .., terminal, _]))) = (
         &cause,
         result
             .counterexample
             .as_ref()
             .map(|word| word.states.as_slice()),
-    ) {
-        (Some(_), Some([_, .., terminal])) | (None, Some([_, .., terminal, _])) => terminal,
-        _ => return,
+    ) else {
+        return;
     };
     if !model.evaluator.options().is_tlc() {
         result.notes.push(LATER_NEXT_ERROR_NOTE.into());
@@ -837,7 +836,9 @@ fn refuse_next_error_behind_later_tableau(
         }
         return;
     };
-    result.notes.push(format!("Observed Next evaluation error: {cause}"));
+    result
+        .notes
+        .push(format!("Observed Next evaluation error: {cause}"));
     result.verdict = verdict;
     result.tlc_prints_stats = false;
     result.counterexample = None;
