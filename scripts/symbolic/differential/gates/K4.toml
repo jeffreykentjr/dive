@@ -58,3 +58,8 @@ through = "init"
 [[gate]]
 entries = ["boolean-function", "boolean-choice"]
 through = "end"
+
+# EXCEPT with several clauses, read by both engines to the end.
+[[gate]]
+entries = ["except-clauses", "except-clauses-goal"]
+through = "end"
