@@ -1,5 +1,6 @@
 //! Symbolic paths over roles reached through `INSTANCE`: plain renamings are
-//! read through, any other substitution keeps a named refusal.
+//! read through, instances of root variables are written out, and any other
+//! substitution keeps a named refusal.
 
 use std::path::{Path, PathBuf};
 
@@ -169,7 +170,7 @@ fn a_named_renaming_instance_is_read_through() -> Checked {
 }
 
 #[test]
-fn instances_with_different_captures_keep_a_named_refusal() -> Checked {
+fn instances_with_different_captures_are_refused_or_written_out() -> Checked {
     let folder = Folder::new("captures")?;
     // Conflating the two values of N would change the answer: with N = 2 the
     // counter stays below 3, with N = 5 it reaches 3.
@@ -179,18 +180,18 @@ fn instances_with_different_captures_keep_a_named_refusal() -> Checked {
                 ====\n";
     let renamed = "---- MODULE Wrap ----\nEXTENDS Naturals\nCONSTANT N\nVARIABLE y\n\
                    INSTANCE Counter WITH x <- y\n====\n";
-    for (module, cfg, reason) in [
-        (
-            pair,
-            "INIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n",
-            "Dive frontend: instance binding of N to an expression",
-        ),
-        (renamed, CFG, "Dive frontend: unsupported captured role"),
-    ] {
-        let (status, row) = folder.check(module, cfg)?;
-        assert_eq!(status, Status::Unsupported, "{cfg}: {row:?}");
-        assert_eq!(text(&row, "reason"), reason, "{module}");
-    }
+    let (status, row) = folder.check(pair, "INIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n")?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "Dive frontend: instance binding of N to an expression"
+    );
+    // Renaming `x` to `y` is written out: Core reaches y = 3 after three
+    // steps with N = 5.
+    let (status, row) = folder.check(renamed, CFG)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), Some(3));
+    folder.replay()?;
     Ok(())
 }
 

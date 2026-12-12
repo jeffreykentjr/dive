@@ -314,7 +314,8 @@ fn two_instances_with_primed_references_agree_with_core() -> Checked {
     for invariant in ["NotBoth", "Bounded", "Ordered"] {
         for roles in ["INIT Init\nNEXT Next", "SPECIFICATION Spec"] {
             let cfg = format!("{roles}\nINVARIANT {invariant}\nCHECK_DEADLOCK FALSE\n");
-            folder.agrees_with_core(TWO, &cfg, 6)?;
+            // Every behaviour stops after four steps.
+            folder.agrees_with_core(TWO, &cfg, 4)?;
         }
     }
     Ok(())
