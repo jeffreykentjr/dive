@@ -229,8 +229,10 @@ pub fn call(
     // top-level one; a name it captures from the enclosing frame is
     // refused as a `captured local`.
     require(
-        matches!(definition.scope, DefScope::TopLevel | DefScope::Local { .. })
-            && definition.source.is_none()
+        matches!(
+            definition.scope,
+            DefScope::TopLevel | DefScope::Local { .. }
+        ) && definition.source.is_none()
             && !definition.recursive
             && definition.std.is_none(),
         &format!(
