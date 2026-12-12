@@ -144,7 +144,10 @@ fn implication_and_equivalence_invariants_agree_with_core() -> Checked {
         &format!("{CONFIG}INVARIANT Fails\n"),
     )?;
     let core_report = core(&dir.0)?;
-    assert_eq!(core_report["verdict"], "invariant-violation", "{core_report}");
+    assert_eq!(
+        core_report["verdict"], "invariant-violation",
+        "{core_report}"
+    );
     let (status, row) = symbolic(&dir.0)?;
     assert_eq!(status, Status::Violation, "{row:?}");
     assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
