@@ -653,12 +653,15 @@ fn check_configured_inner(
     {
         stopped.phase = Phase::Capture;
     }
+    let state_atoms: Vec<_> = graph_check.native_predicates().collect();
     report_initial_temporal_error(
         &model,
         &mut safety,
         &control,
         all_initial.then_some((&graph, &mut values)),
+        &state_atoms,
     );
+    drop(state_atoms);
     dive_runtime::capture::refuse_unproved_temporal_next_error(&model, &mut safety);
     dive_runtime::capture::refuse_next_error_behind_initial_tableau_error(&model, &mut safety);
     refuse_next_error_behind_later_tableau(
@@ -782,28 +785,32 @@ pub(crate) const LATER_NEXT_ERROR_REFUSAL: &str = "a later Next error where the 
 /// diagnostic context, never a behavior; the report confirms it on a freshly
 /// bound model before it claims the error.
 ///
-/// When the capture holds every initial state and none violates an
-/// invariant, the walk runs only if one of them errs: the capture's roots are
-/// the states TLC queues, and walking Init again costs as much as Core's own
-/// enumeration.
+/// When the capture holds every initial state and the check ends after
+/// Init, its roots are the states TLC queues: the walk runs only if exactly
+/// one `<>S` part errs on exactly one of them. Several errors, an error in
+/// another shape, or one the walk cannot place end in a named refusal, never
+/// the check's own ending.
 fn report_initial_temporal_error(
     model: &dive_model::Model,
     result: &mut CheckResult,
     control: &Arc<EvaluationControl>,
     capture: Option<(&NativeGraph, &mut NativeValues<'_>)>,
+    atoms: &[&dive_liveness::plan::PredicateAtom],
 ) {
     if model.temporals.is_empty() && model.implied_temporals.is_empty() {
         return;
     }
-    let initial_violation = matches!(
-        result.verdict,
-        Verdict::InvariantViolated { initial: true, .. }
-            | Verdict::PropertyViolatedInitially { .. }
-    );
-    if !initial_violation && let Some((graph, values)) = capture {
-        match roots_may_err(model, control, graph, values) {
-            Ok(false) => return,
-            Ok(true) => {}
+    let mut one_root_error = false;
+    if dive_runtime::capture::ends_after_init(result)
+        && let Some((graph, values)) = capture
+    {
+        match classify_roots(model, control, graph, values, atoms) {
+            Ok(Roots::Clear) => return,
+            Ok(Roots::One) => one_root_error = true,
+            Ok(Roots::Refuse(feature)) => {
+                dive_runtime::capture::refuse_initial_temporal(result, feature);
+                return;
+            }
             Err(verdict) => {
                 result.verdict = verdict;
                 result.counterexample = None;
@@ -813,9 +820,12 @@ fn report_initial_temporal_error(
     }
     let found = match control.enter(&model.evaluator) {
         Ok(_scope) => {
-            dive_runtime::capture::report_initial_temporal_error(model, result, &mut || {
-                model.evaluator.poll_host_control()
-            })
+            dive_runtime::capture::report_initial_temporal_error(
+                model,
+                result,
+                one_root_error,
+                &mut || model.evaluator.poll_host_control(),
+            )
         }
         Err(error) => {
             result.verdict = Verdict::InternalError {
@@ -855,43 +865,84 @@ fn report_initial_temporal_error(
     }
 }
 
-/// Whether a `<>S` part errs on one of the capture's initial states
-/// ([`dive_model::Model::initial_temporal_part_errs`]).
-fn roots_may_err(
+/// What the capture's initial states show ([`report_initial_temporal_error`]).
+enum Roots {
+    /// No temporal part errs on any of them.
+    Clear,
+    /// Exactly one `<>S` part errs, on exactly one of them.
+    One,
+    /// Refused by this name.
+    Refuse(&'static str),
+}
+
+/// Evaluates the temporal properties' state-level parts on every initial
+/// state of the capture. Where the walk does not classify a property, every
+/// state-predicate atom of the checked formulas is evaluated instead, and an
+/// error or a non-Boolean value is refused.
+fn classify_roots(
     model: &dive_model::Model,
     control: &Arc<EvaluationControl>,
     graph: &NativeGraph,
     values: &mut NativeValues<'_>,
-) -> Result<bool, Verdict> {
+    atoms: &[&dive_liveness::plan::PredicateAtom],
+) -> Result<Roots, Verdict> {
+    use dive_runtime::capture::{INITIAL_TEMPORAL_SEVERAL, INITIAL_TEMPORAL_SHAPE};
     let _scope = control
         .enter(&model.evaluator)
         .map_err(|error| Verdict::InternalError {
             message: format!("could not control the initial temporal states: {error}"),
         })?;
+    let failed = |error: &dive_eval::EvalError| {
+        control
+            .verdict(error)
+            .unwrap_or_else(|| Verdict::InternalError {
+                message: format!("the initial temporal states failed: {error}"),
+            })
+    };
     let input = graph.input();
+    let mut errors = 0_usize;
     for &vertex in input.roots {
         let Some(&row) = input.representatives.get(vertex) else {
-            return Ok(true);
+            return Err(Verdict::InternalError {
+                message: "an initial state without a retained row".into(),
+            });
         };
         let state = values
             .read_retained(graph, row as usize, control)
             .map_err(crate::core_native_graph::source_error)?;
-        let errs = model
+        let parts = model
             .evaluator
             .poll_host_control()
-            .and_then(|()| model.initial_temporal_part_errs(&state))
-            .map_err(|error| {
-                control
-                    .verdict(&error)
-                    .unwrap_or_else(|| Verdict::InternalError {
-                        message: format!("the initial temporal states failed: {error}"),
-                    })
-            })?;
-        if errs {
-            return Ok(true);
+            .and_then(|()| model.initial_temporal_parts(&state))
+            .map_err(|error| failed(&error))?;
+        if parts.other_failure {
+            return Ok(Roots::Refuse(INITIAL_TEMPORAL_SHAPE));
+        }
+        if parts.unclassified {
+            let st = dive_eval::St::state(state.clone());
+            for atom in atoms {
+                if atom.kind != dive_liveness::formula::AtomKind::State
+                    || !matches!(atom.test, dive_liveness::plan::AtomTest::Predicate)
+                {
+                    continue;
+                }
+                match atom.evaluate(model, &st) {
+                    Ok(_) => {}
+                    Err(error) if error.class() == dive_eval::ErrorClass::Eval => {
+                        return Ok(Roots::Refuse(INITIAL_TEMPORAL_SHAPE));
+                    }
+                    // The check's own evaluation reaches the same refusal.
+                    Err(error) if error.class() == dive_eval::ErrorClass::Unsupported => {}
+                    Err(error) => return Err(failed(&error)),
+                }
+            }
+        }
+        errors += parts.eventually_errors;
+        if errors > 1 {
+            return Ok(Roots::Refuse(INITIAL_TEMPORAL_SEVERAL));
         }
     }
-    Ok(false)
+    Ok(if errors == 1 { Roots::One } else { Roots::Clear })
 }
 
 /// A Next error, or an incomplete successor, of a later state under temporal

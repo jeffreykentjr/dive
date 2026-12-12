@@ -378,11 +378,19 @@ report's `error_witness` (trace format version 9) names the initial state and
 the error's source. Before reporting, `dive-trace` evaluates the properties on
 a freshly bound model and must reach the same error on that state.
 
+dive reports the error only when exactly one such `S` fails, on exactly one
+initial state. With several, TLC reports the first it reaches while it
+enumerates Init, and dive refuses by name. An initial state that a
+`CONSTRAINT` excludes is neither counted nor checked, as in TLC.
+
 An invariant violation on an earlier initial state still wins. When the error
 falls on the violating state or an earlier one, TLC prints the violation and
-then reports the error; dive refuses that case by name. A predicate under
-another temporal shape, such as `(x = 1) \/ <>Bad`, is evaluated only when
-TLC reaches it, so an error there keeps the existing refusal.
+then reports the error; dive refuses that case by name. A state predicate that
+fails on an initial state in any other shape is refused by name rather than
+reported with the check's own ending. That covers a predicate under another
+temporal operator, such as `(x = 1) \/ <>Bad`, `P ~> Q` or
+`WF_x(Next) => <>Bad`, an operator with arguments, an `INSTANCE`d property,
+and an `S` that is not a Boolean.
 
 ## Language support
 

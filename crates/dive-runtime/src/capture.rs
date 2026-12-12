@@ -136,45 +136,24 @@ pub fn refuse_later_incomplete_successor_under_temporal(
 /// it independently. Stops, budget and internal outcomes, refusals and
 /// endings that TLC reaches while it enumerates Init are left alone.
 ///
+/// `one_root_error` holds when the caller has found exactly one `<>S` part
+/// that errs, on exactly one of its own initial states
+/// ([`Model::initial_temporal_parts`]); then anything but that error is
+/// refused by name, never left to the check's own ending.
+///
 /// # Errors
 /// An interruption from `poll`.
 pub fn report_initial_temporal_error(
     model: &Model,
     result: &mut CheckResult,
+    one_root_error: bool,
     poll: &mut dyn FnMut() -> Result<(), dive_eval::EvalError>,
 ) -> Result<Option<std::sync::Arc<[Option<dive_value::Value>]>>, dive_eval::EvalError> {
     if model.temporals.is_empty() && model.implied_temporals.is_empty() {
         return Ok(None);
     }
-    let later = result
-        .counterexample
-        .as_ref()
-        .is_some_and(|word| word.states.len() > 1);
-    let after_init = match &result.verdict {
-        Verdict::Success
-        | Verdict::Deadlock
-        | Verdict::ActionPropertyViolated { .. }
-        | Verdict::PostconditionFalse { .. }
-        | Verdict::NotCompletelySpecified { initial: false, .. } => true,
-        Verdict::InvariantViolated { initial, .. } => !initial,
-        Verdict::EvaluationError { site, .. } => match site {
-            crate::ErrorSite::Next
-            | crate::ErrorSite::ActionConstraint
-            | crate::ErrorSite::ImpliedAction
-            | crate::ErrorSite::Postcondition => true,
-            crate::ErrorSite::Constraint
-            | crate::ErrorSite::View
-            | crate::ErrorSite::Fingerprint
-            | crate::ErrorSite::Invariant => later,
-            _ => false,
-        },
-        _ => false,
-    };
-    let initial_violation = matches!(
-        result.verdict,
-        Verdict::InvariantViolated { initial: true, .. }
-            | Verdict::PropertyViolatedInitially { .. }
-    );
+    let after_init = ends_after_init(result);
+    let initial_violation = ends_initially_violated(result);
     if !after_init && !initial_violation {
         return Ok(None);
     }
@@ -202,8 +181,79 @@ pub fn report_initial_temporal_error(
             result.counterexample = None;
             Ok(None)
         }
+        _ if one_root_error => {
+            refuse_initial_temporal(result, INITIAL_TEMPORAL_UNORDERED);
+            Ok(None)
+        }
         _ => Ok(None),
     }
+}
+
+/// Refused: a temporal property's error on an initial state that Core does
+/// not place in TLC's Init enumeration.
+pub const INITIAL_TEMPORAL_UNORDERED: &str = "a temporal property's error on an initial state that Core cannot place in TLC's enumeration of Init (a constraint or invariant that does not evaluate, or more initial states than it walks)";
+
+/// Refused: errors on several initial states, or in several properties. TLC
+/// reports the first it reaches (exit 75 or 255), which depends on its Init
+/// enumeration.
+pub const INITIAL_TEMPORAL_SEVERAL: &str =
+    "temporal property errors on several initial states, or in several properties";
+
+/// Refused: a temporal property's state predicate fails on an initial state
+/// in a shape other than the `S` of a property `<>S`, or an `S` is not a
+/// Boolean.
+pub const INITIAL_TEMPORAL_SHAPE: &str = "a temporal property's state predicate that fails on an initial state outside a property `<>S` with a Boolean `S`";
+
+/// Replaces the check's ending with the refusal `feature`.
+pub fn refuse_initial_temporal(result: &mut CheckResult, feature: &str) {
+    result.verdict = Verdict::Unsupported {
+        feature: feature.into(),
+    };
+    result.tlc_prints_stats = false;
+    result.counterexample = None;
+    result.diagnostic_witness = None;
+    result.collision = None;
+}
+
+/// Whether the check's ending comes after TLC's tableau has run on the
+/// initial states: success, a deadlock, a Next-time error or a violation on
+/// a later state.
+#[must_use]
+pub fn ends_after_init(result: &CheckResult) -> bool {
+    let later = result
+        .counterexample
+        .as_ref()
+        .is_some_and(|word| word.states.len() > 1);
+    match &result.verdict {
+        Verdict::Success
+        | Verdict::Deadlock
+        | Verdict::ActionPropertyViolated { .. }
+        | Verdict::PostconditionFalse { .. }
+        | Verdict::NotCompletelySpecified { initial: false, .. } => true,
+        Verdict::InvariantViolated { initial, .. } => !initial,
+        Verdict::EvaluationError { site, .. } => match site {
+            crate::ErrorSite::Next
+            | crate::ErrorSite::ActionConstraint
+            | crate::ErrorSite::ImpliedAction
+            | crate::ErrorSite::Postcondition => true,
+            crate::ErrorSite::Constraint
+            | crate::ErrorSite::View
+            | crate::ErrorSite::Fingerprint
+            | crate::ErrorSite::Invariant => later,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Whether the check ends on an initial state that violates an invariant or
+/// implied initial predicate.
+#[must_use]
+pub fn ends_initially_violated(result: &CheckResult) -> bool {
+    matches!(
+        result.verdict,
+        Verdict::InvariantViolated { initial: true, .. } | Verdict::PropertyViolatedInitially { .. }
+    )
 }
 
 /// Refuses a Next error on an initial state, or an incomplete successor of

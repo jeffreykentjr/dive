@@ -495,7 +495,11 @@ fn an_incomplete_successor_behind_an_initial_tableau_error_is_refused() -> TestR
                 ("PartialFirstLive", "incomplete-state"),
                 (
                     "PartialLaterLive",
-                    if compat_tlc { "unsupported" } else { "incomplete-state" },
+                    if compat_tlc {
+                        "unsupported"
+                    } else {
+                        "incomplete-state"
+                    },
                 ),
             ] {
                 let file = corpus.join(name).join(format!("{name}.tla"));

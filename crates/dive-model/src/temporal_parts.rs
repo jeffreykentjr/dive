@@ -200,8 +200,8 @@ pub enum InitialTemporalOrder {
     /// violation's trace and then reports the error.
     BehindViolation,
     /// The walk does not follow the initial predicate or a property, an
-    /// invariant does not evaluate, a part is not a Boolean, or a constraint
-    /// drops an initial state.
+    /// invariant or constraint does not evaluate, a part is not a Boolean, or
+    /// Init has more than [`INITIAL_STATE_LIMIT`] states.
     Unknown,
 }
 
@@ -300,33 +300,58 @@ impl Model {
         Ok(InitialTemporalOrder::Clear)
     }
 
-    /// Whether the `S` of a property `<>S` raises an evaluation error on
-    /// `state`: the only error [`Self::first_initial_temporal_error`]
-    /// reports. A check that has already enumerated every initial state tests
-    /// them with this first and walks Init again only when one errs.
+    /// What the state-level parts of the temporal properties do on `state`,
+    /// one of the initial states a check has already enumerated. A check
+    /// tests each initial state with this first and walks Init again
+    /// ([`Self::first_initial_temporal_error`]) only when exactly one `S` of a
+    /// property `<>S` errs on exactly one of them.
     ///
     /// # Errors
     /// As [`Self::temporal_state_parts_total`].
-    pub fn initial_temporal_part_errs(
+    pub fn initial_temporal_parts(
         &self,
         state: &Arc<[Option<Value>]>,
-    ) -> Result<bool, EvalError> {
+    ) -> Result<InitialParts, EvalError> {
+        let mut parts = InitialParts::default();
         for property in self.temporals.iter().chain(&self.implied_temporals) {
             let pred = &property.pred;
             if pred.scope.has_substitutions() || self.evaluator.scope_has_effects(&pred.scope) {
+                parts.unclassified = true;
                 continue;
             }
-            if let Some(body) = eventually_state(self, pred.expr, 64)
-                && matches!(
-                    state_parts(self, &pred.scope, body, state, false, 64)?,
-                    Part::Error(_)
-                )
-            {
-                return Ok(true);
+            if let Some(body) = eventually_state(self, pred.expr, 64) {
+                match state_parts(self, &pred.scope, body, state, false, 64)? {
+                    Part::Total => {}
+                    Part::Error(_) => parts.eventually_errors += 1,
+                    Part::NotBoolean => parts.other_failure = true,
+                    Part::Unknown => parts.unclassified = true,
+                }
+                continue;
+            }
+            match state_parts(self, &pred.scope, pred.expr, state, true, 64)? {
+                Part::Total => {}
+                Part::Error(_) => parts.other_failure = true,
+                // A subscript is not a Boolean, and TLC evaluates it after Next.
+                Part::NotBoolean | Part::Unknown => parts.unclassified = true,
             }
         }
-        Ok(false)
+        Ok(parts)
     }
+}
+
+/// What the state-level parts of the temporal properties do on one initial
+/// state ([`Model::initial_temporal_parts`]).
+#[derive(Debug, Default)]
+#[non_exhaustive]
+pub struct InitialParts {
+    /// Properties `<>S` whose `S` raises an evaluation error.
+    pub eventually_errors: usize,
+    /// A part of another shape raises an evaluation error, or an `S` is not a
+    /// Boolean.
+    pub other_failure: bool,
+    /// A property whose shape, substitutions or effects the walk does not
+    /// follow.
+    pub unclassified: bool,
 }
 
 /// What TLC's Init phase leaves: the queued initial states in order, whether
@@ -366,11 +391,11 @@ fn init_phase(
         let st = dive_eval::St::state(state.clone());
         for constraint in &model.constraints {
             let pred = &constraint.pred;
-            if !matches!(
-                evaluated(model.evaluator.eval_scoped(&pred.scope, pred.expr, &st))?,
-                Some(Value::Bool(true))
-            ) {
-                return Ok(None);
+            match evaluated(model.evaluator.eval_scoped(&pred.scope, pred.expr, &st))? {
+                Some(Value::Bool(true)) => {}
+                // TLC neither keeps nor checks the state.
+                Some(Value::Bool(false)) => return Ok(Some(Flow::Continue)),
+                _ => return Ok(None),
             }
         }
         queued.push(state);
@@ -426,7 +451,7 @@ fn init_phase(
         return Ok(Err(InitialTemporalOrder::Unknown));
     }
     Ok(Ok(InitPhase {
-        distinct: seen.len(),
+        distinct: queued.len(),
         queued,
         violated,
         generated,
