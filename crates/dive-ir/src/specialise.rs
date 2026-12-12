@@ -1,0 +1,607 @@
+//! Instance substitutions of plain variables and constants, specialised
+//! away.
+//!
+//! `InChan == INSTANCE Channel WITH chan <- in` and `OutChan == INSTANCE
+//! Channel WITH chan <- out` bind one declaration to different variables, so
+//! [`Ir::with_renamings_resolved`] cannot write `chan` as either. Evaluating
+//! `InChan!Send(m)` reads `chan` through the dynamic substitution context:
+//! in `Send`'s body and in every definition of `Channel` it calls.
+//! [`Ir::with_instances_specialised`] writes each such evaluation out: the
+//! substitution node becomes its body with `chan` written as `in`, and every
+//! definition that body reaches and that reads `chan` is cloned with the
+//! same rewrite.
+//!
+//! Only what is exact is done. A binding must be an unprimed root variable
+//! or a constant once the enclosing bindings are applied, the substituted
+//! reads must not sit under an `ENABLED` the binding is outside of (TLC cuts
+//! the lookup off there), and a definition is cloned only when it is a
+//! non-recursive top-level one without `LET` or `LAMBDA` definitions. Anything
+//! else is an [`Unspecialised`] reason, and at most
+//! [`MAX_SPECIALISED_DEFINITIONS`] definitions are cloned.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use crate::{Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, Node, OpRef, VarId};
+
+/// The most definitions [`Ir::with_instances_specialised`] clones before it
+/// gives up.
+pub const MAX_SPECIALISED_DEFINITIONS: usize = 1024;
+
+/// Why [`Ir::with_instances_specialised`] left a substitution in place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unspecialised {
+    /// A binding substitutes an operator, or a substituted definition is
+    /// passed as an operator argument.
+    OperatorBinding(String),
+    /// A binding is an expression other than an unprimed root variable or a
+    /// constant.
+    ExpressionBinding(String),
+    /// A substituted read sits under an `ENABLED` outside of which it is
+    /// bound.
+    Enabled,
+    /// A definition to clone is `RECURSIVE`.
+    Recursive(String),
+    /// A definition to clone has `LET` or `LAMBDA` definitions, is one, or
+    /// is one the configuration replaces by another definition.
+    Local(String),
+    /// More than [`MAX_SPECIALISED_DEFINITIONS`] definitions would be cloned.
+    TooMany,
+}
+
+impl std::fmt::Display for Unspecialised {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OperatorBinding(name) => write!(f, "operator instance binding of {name}"),
+            Self::ExpressionBinding(name) => {
+                write!(f, "instance binding of {name} to an expression")
+            }
+            Self::Enabled => f.write_str("instance substitution under ENABLED"),
+            Self::Recursive(name) => {
+                write!(f, "recursive definition {name} under an instance substitution")
+            }
+            Self::Local(name) => write!(
+                f,
+                "definition {name} with LET or LAMBDA under an instance substitution"
+            ),
+            Self::TooMany => write!(
+                f,
+                "instance specialisation past {MAX_SPECIALISED_DEFINITIONS} definitions"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Unspecialised {}
+
+/// What a substituted declaration is written as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Target {
+    Var(VarId),
+    Const(ConstId),
+}
+
+/// One binding in force: its target, and whether an `ENABLED` entered since
+/// it was made cuts it off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Bound {
+    target: Target,
+    cut: bool,
+}
+
+type Env = BTreeMap<DeclId, Bound>;
+
+/// What evaluating a definition can read: the substituted declarations it
+/// or anything it uses names, and whether a substitution node is among them.
+#[derive(Debug, Clone, Default)]
+struct Reads {
+    decls: BTreeSet<DeclId>,
+    substitutes: bool,
+}
+
+/// The definitions a node refers to: through `Def`, `LET` and operator
+/// references.
+fn referenced(expr: &Expr, out: &mut Vec<DefId>) {
+    match expr {
+        Expr::Def(d) => out.push(*d),
+        Expr::Let { defs, .. } => out.extend(defs.iter().copied()),
+        _ => {}
+    }
+    for r in expr.op_refs() {
+        if let OpRef::Def(d) = r {
+            out.push(*d);
+        }
+    }
+}
+
+/// Every definition's [`Reads`], to a fixed point over the definitions it
+/// uses.
+fn reads(ir: &Ir) -> Vec<Reads> {
+    let mut direct = vec![Reads::default(); ir.defs.len()];
+    let mut uses: Vec<Vec<DefId>> = vec![Vec::new(); ir.defs.len()];
+    for (i, def) in ir.defs.iter().enumerate() {
+        if def.std.is_some() {
+            continue;
+        }
+        let mut stack = vec![def.body];
+        while let Some(e) = stack.pop() {
+            let Some(node) = ir.exprs.get(e.index()) else {
+                continue;
+            };
+            match &node.expr {
+                Expr::SubstRef { decl, .. } => {
+                    direct[i].decls.insert(*decl);
+                }
+                Expr::Subst { .. } => direct[i].substitutes = true,
+                _ => {}
+            }
+            for r in node.expr.op_refs() {
+                if let OpRef::Subst(d) = r {
+                    direct[i].decls.insert(*d);
+                }
+            }
+            referenced(&node.expr, &mut uses[i]);
+            node.expr.for_each_child(|child| stack.push(child));
+        }
+    }
+    let mut out = direct;
+    loop {
+        let mut changed = false;
+        for (i, used) in uses.iter().enumerate() {
+            for &d in used {
+                let Some(other) = out.get(d.index()).cloned() else {
+                    continue;
+                };
+                let this = &mut out[i];
+                let before = (this.decls.len(), this.substitutes);
+                this.decls.extend(other.decls);
+                this.substitutes |= other.substitutes;
+                changed |= before != (this.decls.len(), this.substitutes);
+            }
+        }
+        if !changed {
+            return out;
+        }
+    }
+}
+
+struct Specialiser<'a> {
+    original: &'a Ir,
+    out: Ir,
+    reads: Vec<Reads>,
+    fixed: &'a BTreeSet<DefId>,
+    defs: HashMap<(DefId, Vec<(DeclId, Bound)>), DefId>,
+    cloned: usize,
+}
+
+impl Specialiser<'_> {
+    fn decl_name(&self, decl: DeclId) -> String {
+        self.original
+            .decls
+            .get(decl.index())
+            .map_or_else(|| "?".to_owned(), |d| d.name.clone())
+    }
+
+    fn def_name(&self, def: DefId) -> String {
+        self.original
+            .defs
+            .get(def.index())
+            .map_or_else(|| "?".to_owned(), |d| d.name.clone())
+    }
+
+    /// Appends a node like `like`'s with expression `expr`.
+    fn push(&mut self, like: ExprId, expr: Expr) -> ExprId {
+        let id = ExprId::from_index(self.out.exprs.len());
+        let node = &self.original.exprs[like.index()];
+        self.out.exprs.push(Node {
+            expr,
+            origin: node.origin.clone(),
+            level: node.level,
+            effects: node.effects,
+        });
+        if let Some(&sema) = self.original.sema_nodes.get(like.index()) {
+            self.out.sema_nodes.push(sema);
+        }
+        if let Some((_, origin)) = self.original.prime_origins.iter().find(|(e, _)| *e == like) {
+            self.out.prime_origins.push((id, origin.clone()));
+        }
+        id
+    }
+
+    /// The bindings of `env` that evaluating `def` can read.
+    fn relevant(&self, def: DefId, env: &Env) -> Vec<(DeclId, Bound)> {
+        let Some(reads) = self.reads.get(def.index()) else {
+            return Vec::new();
+        };
+        env.iter()
+            .filter(|(d, _)| reads.decls.contains(d))
+            .map(|(d, b)| (*d, *b))
+            .collect()
+    }
+
+    /// `def` as evaluated under `env`: itself, or a clone that reads the
+    /// bindings directly.
+    fn def(&mut self, def: DefId, env: &Env) -> Result<DefId, Unspecialised> {
+        // A Java override's body is never evaluated, nor is that of a
+        // definition the consumer replaces by its value.
+        let opaque = self
+            .original
+            .defs
+            .get(def.index())
+            .is_none_or(|d| d.std.is_some());
+        if opaque || self.fixed.contains(&def) {
+            return Ok(def);
+        }
+        let relevant = self.relevant(def, env);
+        let substitutes = self.reads.get(def.index()).is_some_and(|r| r.substitutes);
+        if relevant.is_empty() && !substitutes {
+            return Ok(def);
+        }
+        let key = (def, relevant);
+        if let Some(&done) = self.defs.get(&key) {
+            return Ok(done);
+        }
+        let d = &self.original.defs[def.index()];
+        if d.recursive {
+            return Err(Unspecialised::Recursive(d.name.clone()));
+        }
+        if d.scope != DefScope::TopLevel || self.original.bound_defs.contains_key(&def) {
+            return Err(Unspecialised::Local(d.name.clone()));
+        }
+        if key.1.iter().any(|(_, b)| b.cut) {
+            return Err(Unspecialised::Enabled);
+        }
+        let inner: Env = key.1.iter().copied().collect();
+        let body = self.expr(d.body, &inner)?;
+        if body == d.body {
+            self.defs.insert(key, def);
+            return Ok(def);
+        }
+        if self.local_definitions(body) {
+            return Err(Unspecialised::Local(self.def_name(def)));
+        }
+        self.cloned += 1;
+        if self.cloned > MAX_SPECIALISED_DEFINITIONS {
+            return Err(Unspecialised::TooMany);
+        }
+        let mut clone: Def = d.clone();
+        clone.body = body;
+        // The clone's body is plain: it is no longer an instantiated body.
+        if matches!(self.original.exprs[d.body.index()].expr, Expr::Subst { .. }) {
+            clone.source = None;
+        }
+        let id = DefId::from_index(self.out.defs.len());
+        self.out.defs.push(clone);
+        self.defs.insert(key, id);
+        Ok(id)
+    }
+
+    /// Whether the tree at `e` of the output has a `LET` or a reference to
+    /// a definition that is not top level.
+    fn local_definitions(&self, e: ExprId) -> bool {
+        let mut stack = vec![e];
+        while let Some(e) = stack.pop() {
+            let node = &self.out.exprs[e.index()].expr;
+            let mut defs = Vec::new();
+            referenced(node, &mut defs);
+            if matches!(node, Expr::Let { .. })
+                || defs
+                    .iter()
+                    .any(|d| self.out.defs[d.index()].scope != DefScope::TopLevel)
+            {
+                return true;
+            }
+            node.for_each_child(|child| stack.push(child));
+        }
+        false
+    }
+
+    fn op(&mut self, op: &OpRef, env: &Env, argument: bool) -> Result<OpRef, Unspecialised> {
+        Ok(match op {
+            OpRef::Def(d) => {
+                let new = self.def(*d, env)?;
+                if argument && new != *d {
+                    // An operator argument is applied in another context.
+                    return Err(Unspecialised::OperatorBinding(self.def_name(*d)));
+                }
+                OpRef::Def(new)
+            }
+            OpRef::Subst(decl) if env.contains_key(decl) => {
+                return Err(Unspecialised::OperatorBinding(self.decl_name(*decl)));
+            }
+            other => other.clone(),
+        })
+    }
+
+    /// The tree at `e` under `env`: itself when nothing in it changes.
+    fn expr(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialised> {
+        let node = self.original.exprs[e.index()].expr.clone();
+        match node {
+            Expr::SubstRef { decl, primed } => match env.get(&decl) {
+                None => Ok(e),
+                Some(bound) if bound.cut => Err(Unspecialised::Enabled),
+                Some(bound) => Ok(self.push(
+                    e,
+                    match bound.target {
+                        Target::Var(var) => Expr::Var { var, primed },
+                        // A constant is the same in either state.
+                        Target::Const(c) => Expr::Const(c),
+                    },
+                )),
+            },
+            Expr::Subst { bindings, body } => {
+                let mut inner = env.clone();
+                for b in &bindings {
+                    let Arg::Expr { expr, .. } = &b.value else {
+                        return Err(Unspecialised::OperatorBinding(self.decl_name(b.decl)));
+                    };
+                    // The value is evaluated outside the substitution.
+                    let value = self.expr(*expr, env)?;
+                    let target = match self.out.exprs[value.index()].expr {
+                        Expr::Var { var, primed: false } => Target::Var(var),
+                        Expr::Const(c) => Target::Const(c),
+                        _ => {
+                            return Err(Unspecialised::ExpressionBinding(
+                                self.decl_name(b.decl),
+                            ));
+                        }
+                    };
+                    inner.insert(b.decl, Bound { target, cut: false });
+                }
+                self.expr(body, &inner)
+            }
+            Expr::Enabled(a) => {
+                let inner: Env = env
+                    .iter()
+                    .map(|(d, b)| (*d, Bound { cut: true, ..*b }))
+                    .collect();
+                let new = self.expr(a, &inner)?;
+                Ok(if new == a {
+                    e
+                } else {
+                    self.push(e, Expr::Enabled(new))
+                })
+            }
+            Expr::Def(d) => {
+                let new = self.def(d, env)?;
+                Ok(if new == d {
+                    e
+                } else {
+                    self.push(e, Expr::Def(new))
+                })
+            }
+            mut other => {
+                let mut changed = false;
+                if let Expr::Apply { callee, args } = &mut other {
+                    let new = self.op(callee, env, false)?;
+                    changed |= new != *callee;
+                    *callee = new;
+                    for a in &mut **args {
+                        if let Arg::Op { op, .. } = a {
+                            let new = self.op(op, env, true)?;
+                            changed |= new != *op;
+                            *op = new;
+                        }
+                    }
+                }
+                let mut failure = None;
+                children_mut(&mut other, &mut |child| {
+                    if failure.is_some() {
+                        return;
+                    }
+                    match self.expr(*child, env) {
+                        Ok(new) => {
+                            changed |= new != *child;
+                            *child = new;
+                        }
+                        Err(why) => failure = Some(why),
+                    }
+                });
+                if let Some(why) = failure {
+                    return Err(why);
+                }
+                Ok(if changed { self.push(e, other) } else { e })
+            }
+        }
+    }
+}
+
+/// Visits the direct expression children of `expr` mutably, in the order of
+/// [`Expr::try_for_each_child`].
+fn children_mut(expr: &mut Expr, visit: &mut dyn FnMut(&mut ExprId)) {
+    match expr {
+        Expr::Bool(_)
+        | Expr::Num(_)
+        | Expr::Decimal { .. }
+        | Expr::Str(_)
+        | Expr::Var { .. }
+        | Expr::Const(_)
+        | Expr::Local(_)
+        | Expr::SubstRef { .. }
+        | Expr::Def(_)
+        | Expr::ExceptAt
+        | Expr::Unbound(_)
+        | Expr::Unevaluable(_) => {}
+        Expr::Apply { args, .. } => {
+            for a in &mut **args {
+                if let Arg::Expr { expr, .. } = a {
+                    visit(expr);
+                }
+            }
+        }
+        Expr::Builtin { args: items, .. }
+        | Expr::Junction { items, .. }
+        | Expr::SetEnum(items)
+        | Expr::Tuple(items)
+        | Expr::Cartesian(items) => {
+            for item in &mut **items {
+                visit(item);
+            }
+        }
+        Expr::Not(a)
+        | Expr::Selected(a)
+        | Expr::Prime(a)
+        | Expr::Unchanged(a)
+        | Expr::Enabled(a)
+        | Expr::Always(a)
+        | Expr::Eventually(a) => visit(a),
+        Expr::Implies(a, b)
+        | Expr::Equiv(a, b)
+        | Expr::Cdot(a, b)
+        | Expr::LeadsTo(a, b)
+        | Expr::WhilePlus(a, b) => {
+            visit(a);
+            visit(b);
+        }
+        Expr::If { cond, then, other } => {
+            visit(cond);
+            visit(then);
+            visit(other);
+        }
+        Expr::Case { arms, other } => {
+            for a in &mut **arms {
+                visit(&mut a.guard);
+                visit(&mut a.value);
+            }
+            if let Some(other) = other {
+                visit(other);
+            }
+        }
+        Expr::Quant { bounds, body, .. }
+        | Expr::FcnCons { bounds, body }
+        | Expr::RecFcn { bounds, body, .. } => {
+            for b in &mut **bounds {
+                if let Some(domain) = &mut b.domain {
+                    visit(domain);
+                }
+            }
+            visit(body);
+        }
+        Expr::SetFilter { bound, pred } => {
+            if let Some(domain) = &mut bound.domain {
+                visit(domain);
+            }
+            visit(pred);
+        }
+        Expr::SetMap { expr, bounds } => {
+            for b in &mut **bounds {
+                if let Some(domain) = &mut b.domain {
+                    visit(domain);
+                }
+            }
+            visit(expr);
+        }
+        Expr::Record(fields) | Expr::RecordSet(fields) => {
+            for f in &mut **fields {
+                visit(&mut f.value);
+            }
+        }
+        Expr::FcnSet { domain, range } => {
+            visit(domain);
+            visit(range);
+        }
+        Expr::FcnApply { fcn, arg } => {
+            visit(fcn);
+            visit(arg);
+        }
+        Expr::RecordSelect { record, .. } => visit(record),
+        Expr::Except { base, updates } => {
+            visit(base);
+            for u in &mut **updates {
+                for step in &mut *u.path {
+                    visit(step);
+                }
+                visit(&mut u.value);
+            }
+        }
+        Expr::Let { body, .. } | Expr::Label { body, .. } | Expr::TemporalQuant { body, .. } => {
+            visit(body);
+        }
+        Expr::Subst { bindings, body } => {
+            for b in &mut **bindings {
+                if let Arg::Expr { expr, .. } = &mut b.value {
+                    visit(expr);
+                }
+            }
+            visit(body);
+        }
+        Expr::StepBox { action, sub } | Expr::StepAngle { action, sub } => {
+            visit(action);
+            visit(sub);
+        }
+        Expr::Wf { sub, action } | Expr::Sf { sub, action } => {
+            visit(sub);
+            visit(action);
+        }
+    }
+}
+
+impl Ir {
+    /// A copy in which evaluating each of `roots` from the root module's
+    /// context reads no instance substitution of a plain variable or
+    /// constant, with the root each one now is, in order. Existing nodes and
+    /// definitions keep their ids and meaning; the specialised ones are
+    /// appended (see [`crate::specialise`]). The definitions in `fixed`,
+    /// which the consumer replaces by their values, are read as they are.
+    /// So is a Java override.
+    ///
+    /// Meant, like [`Ir::with_renamings_resolved`] and after it, for
+    /// consumers that do not model dynamic substitution.
+    ///
+    /// # Errors
+    /// [`Unspecialised`] names the first substitution reached from a root
+    /// that cannot be written out exactly.
+    ///
+    /// ```
+    /// use dive_ir::{Expr, lower};
+    /// use dive_sema::Options;
+    ///
+    /// let inner = "---- MODULE Cell ----\nEXTENDS Naturals\nVARIABLE c\nInc == c' = c + 1\n====\n";
+    /// let outer = "---- MODULE Two ----\nEXTENDS Naturals\nVARIABLES a, b\n\
+    ///              A == INSTANCE Cell WITH c <- a\nB == INSTANCE Cell WITH c <- b\n\
+    ///              Next == A!Inc /\\ B!Inc\n====\n";
+    /// let dir = std::env::temp_dir().join(format!("dive-ir-specialise-{}", std::process::id()));
+    /// std::fs::create_dir_all(&dir)?;
+    /// std::fs::write(dir.join("Cell.tla"), inner)?;
+    /// std::fs::write(dir.join("Two.tla"), outer)?;
+    /// let analysis = dive_sema::analyze_file(&dir.join("Two.tla"), &Options::default())?;
+    /// let ir = lower(&analysis).map_err(|e| format!("{e:?}"))?.with_renamings_resolved();
+    /// let next = ir.def(ir.root_def("Next").ok_or("Next")?).body;
+    /// let (specialised, roots) = ir.with_instances_specialised(&[next], &Default::default())?;
+    /// let mut stack = vec![roots[0]];
+    /// while let Some(e) = stack.pop() {
+    ///     let node = specialised.expr(e);
+    ///     assert!(!matches!(node, Expr::Subst { .. } | Expr::SubstRef { .. }));
+    ///     if let Expr::Def(d) = node {
+    ///         stack.push(specialised.def(*d).body);
+    ///     }
+    ///     stack.extend(node.children());
+    /// }
+    /// # std::fs::remove_dir_all(&dir)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn with_instances_specialised(
+        &self,
+        roots: &[ExprId],
+        fixed: &BTreeSet<DefId>,
+    ) -> Result<(Ir, Vec<ExprId>), Unspecialised> {
+        let mut s = Specialiser {
+            original: self,
+            out: self.clone(),
+            reads: reads(self),
+            fixed,
+            defs: HashMap::new(),
+            cloned: 0,
+        };
+        let env = Env::new();
+        let roots = roots
+            .iter()
+            .map(|&root| s.expr(root, &env))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut out = s.out;
+        if out.exprs.len() != self.exprs.len() || out.defs.len() != self.defs.len() {
+            crate::analysis::compute_effects(&mut out);
+            crate::analysis::compute_hashes(&mut out);
+        }
+        Ok((out, roots))
+    }
+}
