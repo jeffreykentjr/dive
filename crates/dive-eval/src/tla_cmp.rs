@@ -57,9 +57,17 @@ pub(crate) fn equals(core: &Core, a: &Value, b: &Value) -> Result<bool> {
     if ca == cb && ca != Class::Scalar(3) {
         let a = equality_operand(core, a)?;
         let b = equality_operand(core, b)?;
-        // Same kind: TLA+'s extensional equality, which `Value`'s total
-        // equality implements (values of different kinds inside are unequal).
-        return Ok(a == b);
+        if a == b {
+            return Ok(true);
+        }
+        // Scratch: nested scalar equalities TLA+ leaves unspecified.
+        if !Value::elements_comparable(&[a.clone(), b.clone()]) {
+            let mut work = IDENTITY_WORK;
+            if let Identity::Unspecified(p, q) = identity(core, &a, &b, &mut work)? {
+                unspecified(core, &p, &q)?;
+            }
+        }
+        return Ok(false);
     }
     // Unspecified in TLA+, or model values: TLC's answer or TLC's error.
     Ok(tlc::equals(a, b, core.ctx)?)
@@ -248,11 +256,18 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             let elems = materialized_set.elements(core.ctx)?;
             let ce = class(&elem);
             let mut unspecified = false;
+            let mut compound_unknown: Option<(Value, Value)> = None;
             for x in elems.iter() {
                 let cx = class(x);
                 if ce == cx && ce != Class::Scalar(3) {
                     if &elem == x {
                         return Ok(true);
+                    }
+                    if matches!(ce, Class::Set | Class::Fcn) && compound_unknown.is_none() {
+                        let mut work = IDENTITY_WORK;
+                        if let Identity::Unspecified(p, q) = identity(core, &elem, x, &mut work)? {
+                            compound_unknown = Some((p, q));
+                        }
                     }
                 } else if matches!(ce, Class::Scalar(_))
                     || matches!(cx, Class::Scalar(_))
@@ -270,6 +285,9 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
                         Err(_) => unspecified = true,
                     }
                 }
+            }
+            if let Some((p, q)) = compound_unknown {
+                self::unspecified(core, &p, &q)?;
             }
             if unspecified {
                 return Ok(tlc::member(&elem, &materialized, core.ctx)?);

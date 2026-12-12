@@ -215,6 +215,7 @@ pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
     let eq = heap.eq(a, b);
     if !eq && !ca.is_scalar() {
         guard_equals(heap, a, b)?;
+        equals_identity(heap, a, b)?;
     }
     Ok(eq)
 }
@@ -226,7 +227,51 @@ pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
 /// compounds), so the first and last elements decide.
 pub(crate) fn miss(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<(), Error> {
     guard_member(heap, x, elems)?;
-    miss_scalars(heap, x, elems)
+    miss_scalars(heap, x, elems)?;
+    miss_identity(heap, x, elems)
+}
+
+/// Scratch: a compound miss whose answer depends on a nested scalar equality.
+fn miss_identity(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<(), Error> {
+    if !x.is_compound() || elems.is_empty() {
+        return Ok(());
+    }
+    let fast = (|| {
+        let mut acc = shape(heap, x)?;
+        for &e in elems {
+            include_shape(heap, &mut acc, e)?;
+        }
+        Some(())
+    })();
+    if fast.is_some() {
+        return Ok(());
+    }
+    let mut work = IDENTITY_WORK;
+    for &e in elems {
+        if e.is_compound()
+            && let Identity::Unspecified(p, q) = identity(heap, x, e, &mut work)?
+        {
+            return Err(mismatch(p, q));
+        }
+    }
+    Ok(())
+}
+
+/// Scratch: an equality whose answer depends on a nested scalar equality.
+fn equals_identity(heap: &Heap, a: Handle, b: Handle) -> Result<(), Error> {
+    if !a.is_compound() || !b.is_compound() {
+        return Ok(());
+    }
+    if scalar_function_shapes(heap, a, &[b])
+        || shape(heap, a).is_some_and(|mut acc| include_shape(heap, &mut acc, b).is_some())
+    {
+        return Ok(());
+    }
+    let mut work = IDENTITY_WORK;
+    if let Identity::Unspecified(p, q) = identity(heap, a, b, &mut work)? {
+        return Err(mismatch(p, q));
+    }
+    Ok(())
 }
 
 /// A demanded explicit-set miss. A certificate replaces the complete shape
@@ -251,7 +296,8 @@ pub(crate) fn miss_cached(
         // A failed proof always takes the original full path. In particular,
         // no cached shape certificate changes the refusal or its demand site.
         if tuple_proof(heap, x, witness) || guard_member(heap, x, &[witness]).is_ok() {
-            return miss_scalars(heap, x, elems);
+            miss_scalars(heap, x, elems)?;
+            return miss_identity(heap, x, elems);
         }
         return miss(heap, x, elems);
     }
