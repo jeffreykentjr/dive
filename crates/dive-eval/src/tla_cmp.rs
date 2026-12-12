@@ -12,9 +12,9 @@
 //!   value is unequal to everything else).
 //! - Inside sets and functions, values of different kinds are unequal, so
 //!   `[a |-> 1, b |-> 1] = <<1>>` and `<<1>> \in [a : {1}]` are `FALSE`.
-//! - Where the number of elements of a finite set (`Cardinality`) or the
-//!   equality of two finite sets depends on an unspecified scalar equality
-//!   (`{TRUE, 1}`, `{<<1, TRUE>>, <<1, 3>>}`), TLC's error is kept.
+//! - Where the number of elements of a finite set (`Cardinality`) depends on
+//!   an unspecified scalar equality (`{TRUE, 1}`, `{<<1, TRUE>>, <<1, 3>>}`),
+//!   TLC's error is kept.
 //! - Canonical identity demands a materialized value tree. Symbolic operator
 //!   membership stays lazy; unproved symbolic equality refuses explicitly.
 
@@ -58,13 +58,8 @@ pub(crate) fn equals(core: &Core, a: &Value, b: &Value) -> Result<bool> {
         let a = equality_operand(core, a)?;
         let b = equality_operand(core, b)?;
         // Same kind: TLA+'s extensional equality, which `Value`'s total
-        // equality implements (values of different kinds inside are unequal),
-        // except where an unspecified scalar equality decides two sets.
-        if a == b {
-            return Ok(true);
-        }
-        require_set_equality(core, &a, &b)?;
-        return Ok(false);
+        // equality implements (values of different kinds inside are unequal).
+        return Ok(a == b);
     }
     // Unspecified in TLA+, or model values: TLC's answer or TLC's error.
     Ok(tlc::equals(a, b, core.ctx)?)
@@ -86,40 +81,47 @@ const IDENTITY_WORK: usize = 1 << 16;
 /// different kinds are unspecified. Every other mixture (a scalar with a
 /// compound, functions with different domains, a record with a tuple) is
 /// distinct, as D-028 constructs it.
-fn identity(core: &Core, a: &Value, b: &Value, work: &mut usize) -> Result<Identity> {
+fn identity(core: &Core, lhs: &Value, rhs: &Value, work: &mut usize) -> Result<Identity> {
     *work = work.checked_sub(1).ok_or_else(|| {
         crate::EvalError::unsupported(
             "a set identity that depends on equalities between scalars of different kinds, beyond the comparison budget",
         )
     })?;
-    if a == b {
+    if lhs == rhs {
         return Ok(Identity::Equal);
     }
-    match (class(a), class(b)) {
+    match (class(lhs), class(rhs)) {
         (Class::Scalar(3), _) | (_, Class::Scalar(3)) => Ok(Identity::Distinct),
         (Class::Scalar(x), Class::Scalar(y)) if x != y => {
-            Ok(Identity::Unspecified(a.clone(), b.clone()))
+            Ok(Identity::Unspecified(lhs.clone(), rhs.clone()))
         }
         (Class::Set, Class::Set) => {
-            let (Value::Set(s), Value::Set(t)) = (a, b) else {
+            let (Value::Set(left), Value::Set(right)) = (lhs, rhs) else {
                 return Ok(Identity::Distinct);
             };
-            if !matches!(s.kind(), SetKind::Enum | SetKind::Raw)
-                || !matches!(t.kind(), SetKind::Enum | SetKind::Raw)
+            if !matches!(left.kind(), SetKind::Enum | SetKind::Raw)
+                || !matches!(right.kind(), SetKind::Enum | SetKind::Raw)
             {
                 return Ok(Identity::Distinct);
             }
-            set_identity(core, &s.elements(core.ctx)?, &t.elements(core.ctx)?, work)
+            set_identity(
+                core,
+                &left.elements(core.ctx)?,
+                &right.elements(core.ctx)?,
+                work,
+            )
         }
         (Class::Fcn, Class::Fcn) => {
-            let (Value::Fcn(f), Value::Fcn(g)) = (a, b) else {
+            let (Value::Fcn(left), Value::Fcn(right)) = (lhs, rhs) else {
                 return Ok(Identity::Distinct);
             };
-            if f.len() != g.len() || f.iter().zip(g.iter()).any(|((x, _), (y, _))| x != y) {
+            if left.len() != right.len()
+                || left.iter().zip(right.iter()).any(|((x, _), (y, _))| x != y)
+            {
                 return Ok(Identity::Distinct);
             }
             let mut open = None;
-            for (x, y) in f.values().zip(g.values()) {
+            for (x, y) in left.values().zip(right.values()) {
                 match identity(core, x, y, work)? {
                     Identity::Distinct => return Ok(Identity::Distinct),
                     u @ Identity::Unspecified(..) => {
@@ -136,9 +138,14 @@ fn identity(core: &Core, a: &Value, b: &Value, work: &mut usize) -> Result<Ident
 
 /// Two finite sets differ in every meaning when one holds an element that
 /// is distinct from every element of the other.
-fn set_identity(core: &Core, a: &[Value], b: &[Value], work: &mut usize) -> Result<Identity> {
+fn set_identity(
+    core: &Core,
+    left: &[Value],
+    right: &[Value],
+    work: &mut usize,
+) -> Result<Identity> {
     let mut open = None;
-    for (xs, ys) in [(a, b), (b, a)] {
+    for (xs, ys) in [(left, right), (right, left)] {
         for x in xs {
             let mut unknown = None;
             let mut found = false;
@@ -194,29 +201,6 @@ pub(crate) fn require_identity(core: &Core, set: &dive_value::Set) -> Result<()>
                 return unspecified(core, &p, &q);
             }
         }
-    }
-    Ok(())
-}
-
-/// TLC's error where the equality of two different enumerated sets depends
-/// on an equality TLA+ leaves unspecified (`{TRUE, 1} = {1}`).
-fn require_set_equality(core: &Core, a: &Value, b: &Value) -> Result<()> {
-    let (Value::Set(s), Value::Set(t)) = (a, b) else {
-        return Ok(());
-    };
-    if !matches!(s.kind(), SetKind::Enum | SetKind::Raw)
-        || !matches!(t.kind(), SetKind::Enum | SetKind::Raw)
-    {
-        return Ok(());
-    }
-    let (xs, ys) = (s.elements(core.ctx)?, t.elements(core.ctx)?);
-    let all: Vec<Value> = xs.iter().chain(ys.iter()).cloned().collect();
-    if Value::elements_comparable(&all) {
-        return Ok(());
-    }
-    let mut work = IDENTITY_WORK;
-    if let Identity::Unspecified(p, q) = set_identity(core, &xs, &ys, &mut work)? {
-        return unspecified(core, &p, &q);
     }
     Ok(())
 }

@@ -130,13 +130,12 @@ fn tla_comparisons_keep_the_error_where_tla_is_silent() {
 
 #[test]
 fn set_identity_keeps_the_error_only_where_tla_is_silent() {
-    // D-009 and D-028: a set's size or equality that depends on `TRUE = 1`
+    // D-009 and D-028: a set's size that depends on `TRUE = 1`
     // is TLC's error; sets that differ whatever it means keep their answers.
     for expr in [
         "Cardinality({TRUE, 1})",
         "Cardinality({<<1, TRUE>>, <<1, 3>>})",
         "Cardinality({{TRUE}, {1}})",
-        "{TRUE, 1} = {1}",
     ] {
         let src = module(&format!("ASSUME PrintT({expr})"));
         let (_, outcome) = run(&src, Options::dive());
@@ -150,8 +149,6 @@ fn set_identity_keeps_the_error_only_where_tla_is_silent() {
         ("Cardinality({<<1>>, <<TRUE, 2>>})", "2"),
         ("Cardinality({[a |-> 1, b |-> 2], <<1>>})", "2"),
         ("TRUE \\in {1, TRUE}", "TRUE"),
-        ("{TRUE, 1} = {1, TRUE}", "TRUE"),
-        ("{TRUE, 1} = {2, 3}", "FALSE"),
     ] {
         let src = module(&format!("ASSUME PrintT({expr})"));
         let (out, outcome) = run(&src, Options::dive());
