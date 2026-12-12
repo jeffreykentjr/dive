@@ -410,7 +410,7 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
     match (left, right) {
         (Value::Atom(atom), Value::Function(function))
         | (Value::Function(function), Value::Atom(atom)) => {
-            if let Some(records) = record_functions(cx, atom)? {
+            if let Some(records) = record_functions(cx, atom) {
                 let function = Value::Function(function.clone());
                 return over_records(cx, &records, |cx, record| {
                     dialect::same(cx, record, &function)
@@ -455,18 +455,18 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
 /// The live alternatives of `atom` as ground functions on their field names,
 /// with their conditions, when every one is a record; spare bit patterns
 /// are left out. `None` when one is not a record or none is live.
-fn record_functions(cx: &Cx<'_>, atom: &Atom) -> Result<Option<Vec<(Value, Bdd)>>, Error> {
+fn record_functions(cx: &Cx<'_>, atom: &Atom) -> Option<Vec<(Value, Bdd)>> {
     let mut records = Vec::new();
     for (key, when) in atom.0.iter() {
         if cx.manager.is_false(when) || key.is_padding() {
             continue;
         }
         let Key::Record(fields) = key else {
-            return Ok(None);
+            return None;
         };
         records.push((record_function(cx, fields), when.clone()));
     }
-    Ok((!records.is_empty()).then_some(records))
+    (!records.is_empty()).then_some(records)
 }
 
 /// The members of `set` as ground functions on their field names, with
@@ -548,7 +548,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
     // A record with scalar fields in a set of functions or of records with
     // nonscalar fields: each alternative as the function on its field names.
     if let (Value::Atom(atom), Value::FunctionSpace(_) | Value::RecordSpace(_)) = (value, space)
-        && let Some(records) = record_functions(cx, atom)?
+        && let Some(records) = record_functions(cx, atom)
     {
         return over_records(cx, &records, |cx, record| {
             dialect::contains(cx, record, space)
