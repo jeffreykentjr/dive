@@ -68,3 +68,8 @@ through = "end"
 [[gate]]
 entries = ["let-operator", "let-operator-violation", "let-operator-at"]
 through = "end"
+
+# Configured function constants, read by both engines to the end.
+[[gate]]
+entries = ["cfg-functions", "cfg-functions-select"]
+through = "end"
