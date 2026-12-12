@@ -12,6 +12,9 @@
 //!   value is unequal to everything else).
 //! - Inside sets and functions, values of different kinds are unequal, so
 //!   `[a |-> 1, b |-> 1] = <<1>>` and `<<1>> \in [a : {1}]` are `FALSE`.
+//! - Where the number of elements of a finite set (`Cardinality`) depends on
+//!   an unspecified scalar equality (`{TRUE, 1}`, `{<<1, TRUE>>, <<1, 3>>}`),
+//!   TLC's error is kept.
 //! - Canonical identity demands a materialized value tree. Symbolic operator
 //!   membership stays lazy; unproved symbolic equality refuses explicitly.
 
@@ -60,6 +63,146 @@ pub(crate) fn equals(core: &Core, a: &Value, b: &Value) -> Result<bool> {
     }
     // Unspecified in TLA+, or model values: TLC's answer or TLC's error.
     Ok(tlc::equals(a, b, core.ctx)?)
+}
+
+/// Whether two values are equal under every meaning TLA+ may give the
+/// equalities it leaves unspecified between scalars of different kinds.
+enum Identity {
+    Equal,
+    Distinct,
+    /// The answer depends on the equality of these two scalars.
+    Unspecified(Value, Value),
+}
+
+/// Comparisons one identity check may make before it refuses.
+const IDENTITY_WORK: usize = 1 << 16;
+
+/// Values of the same kind at the same place compare as usual. Scalars of
+/// different kinds are unspecified. Every other mixture (a scalar with a
+/// compound, functions with different domains, a record with a tuple) is
+/// distinct, as D-028 constructs it.
+fn identity(core: &Core, lhs: &Value, rhs: &Value, work: &mut usize) -> Result<Identity> {
+    *work = work.checked_sub(1).ok_or_else(|| {
+        crate::EvalError::unsupported(
+            "a set identity that depends on equalities between scalars of different kinds, beyond the comparison budget",
+        )
+    })?;
+    if lhs == rhs {
+        return Ok(Identity::Equal);
+    }
+    match (class(lhs), class(rhs)) {
+        (Class::Scalar(3), _) | (_, Class::Scalar(3)) => Ok(Identity::Distinct),
+        (Class::Scalar(x), Class::Scalar(y)) if x != y => {
+            Ok(Identity::Unspecified(lhs.clone(), rhs.clone()))
+        }
+        (Class::Set, Class::Set) => {
+            let (Value::Set(left), Value::Set(right)) = (lhs, rhs) else {
+                return Ok(Identity::Distinct);
+            };
+            if !matches!(left.kind(), SetKind::Enum | SetKind::Raw)
+                || !matches!(right.kind(), SetKind::Enum | SetKind::Raw)
+            {
+                return Ok(Identity::Distinct);
+            }
+            set_identity(
+                core,
+                &left.elements(core.ctx)?,
+                &right.elements(core.ctx)?,
+                work,
+            )
+        }
+        (Class::Fcn, Class::Fcn) => {
+            let (Value::Fcn(left), Value::Fcn(right)) = (lhs, rhs) else {
+                return Ok(Identity::Distinct);
+            };
+            if left.len() != right.len()
+                || left.iter().zip(right.iter()).any(|((x, _), (y, _))| x != y)
+            {
+                return Ok(Identity::Distinct);
+            }
+            let mut open = None;
+            for (x, y) in left.values().zip(right.values()) {
+                match identity(core, x, y, work)? {
+                    Identity::Distinct => return Ok(Identity::Distinct),
+                    u @ Identity::Unspecified(..) => {
+                        open.get_or_insert(u);
+                    }
+                    Identity::Equal => {}
+                }
+            }
+            Ok(open.unwrap_or(Identity::Distinct))
+        }
+        _ => Ok(Identity::Distinct),
+    }
+}
+
+/// Two finite sets differ in every meaning when one holds an element that
+/// is distinct from every element of the other.
+fn set_identity(
+    core: &Core,
+    left: &[Value],
+    right: &[Value],
+    work: &mut usize,
+) -> Result<Identity> {
+    let mut open = None;
+    for (xs, ys) in [(left, right), (right, left)] {
+        for x in xs {
+            let mut unknown = None;
+            let mut found = false;
+            for y in ys {
+                match identity(core, x, y, work)? {
+                    Identity::Equal => {
+                        found = true;
+                        break;
+                    }
+                    u @ Identity::Unspecified(..) => {
+                        unknown.get_or_insert(u);
+                    }
+                    Identity::Distinct => {}
+                }
+            }
+            if found {
+                continue;
+            }
+            match unknown {
+                None => return Ok(Identity::Distinct),
+                Some(u) => {
+                    open.get_or_insert(u);
+                }
+            }
+        }
+    }
+    Ok(open.unwrap_or(Identity::Distinct))
+}
+
+/// TLC's own error for comparing the two scalars of an unspecified pair.
+fn unspecified(core: &Core, x: &Value, y: &Value) -> Result<()> {
+    tlc::equals(x, y, core.ctx)?;
+    Ok(())
+}
+
+/// TLC's error where the number of distinct elements of an enumerated set
+/// depends on an equality TLA+ leaves unspecified: `{TRUE, 1}` has one
+/// element if `TRUE = 1`. D-009 keeps TLC's error there; sets whose
+/// elements differ in every meaning, such as `{<<1, TRUE>>, <<2, 3>>}` or
+/// the mixed structured sets of D-028, are unchanged.
+pub(crate) fn require_identity(core: &Core, set: &dive_value::Set) -> Result<()> {
+    if !matches!(set.kind(), SetKind::Enum | SetKind::Raw) {
+        return Ok(());
+    }
+    let elems = set.elements(core.ctx)?;
+    if elems.len() < 2 || Value::elements_comparable(&elems) {
+        return Ok(());
+    }
+    let mut work = IDENTITY_WORK;
+    for (i, x) in elems.iter().enumerate() {
+        for y in &elems[i + 1..] {
+            if let Identity::Unspecified(p, q) = identity(core, x, y, &mut work)? {
+                return unspecified(core, &p, &q);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `elem \in set`.

@@ -136,6 +136,30 @@ fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
 justification = "D-009: reflexive a \\in {1,a} succeeds in the default profile despite TLC's earlier typed-model comparison refusal; pinned TLC fingerprint exception2147 stops at 1 distinct/1 generated/depth1, while default completes at 2/2/depth2. No trace or TLC-profile differences are authorized."
 link = "docs/divergences.md#registry"
 
+# D-009: a membership that holds whatever TLA+'s unspecified scalar
+# equalities mean. Exact literal-set-history controls, default profile only.
+[[divergence]]
+id = "d009-raw-scalar-prefix-membership"
+pattern = "specifications/RawScalarPrefixError/RawScalarPrefixError.cfg"
+profile = "dive"
+exit_code_pair = { expected = 76, actual = 0 }
+generated_count_pair = { expected = 2, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-009: TRUE \\in {1, TRUE} is TRUE in TLA+ whatever TRUE = 1 means, so the default profile completes at 3/3/depth3; pinned TLC's raw search compares TRUE with 1 first and stops with an invariant evaluation error at 2/2/depth2. No TLC-profile or trace-validation difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d009-raw-tuple-prefix-membership"
+pattern = "specifications/RawTuplePrefixError/RawTuplePrefixError.cfg"
+profile = "dive"
+exit_code_pair = { expected = 76, actual = 0 }
+generated_count_pair = { expected = 2, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-009: <<TRUE>> \\in {<<1>>, <<TRUE>>} is TRUE in TLA+ whatever TRUE = 1 means, so the default profile completes at 3/3/depth3; pinned TLC's raw search compares <<TRUE>> with <<1>> first and stops with an invariant evaluation error at 2/2/depth2. No TLC-profile or trace-validation difference is authorized."
+link = "docs/divergences.md#registry"
+
 # D-023: established native exit statuses previously omitted by comparison.
 # Exact measured model paths only; no wildcard for future liveness outcomes.
 # Every other compared field and independent trace validation must still agree.
