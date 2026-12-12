@@ -77,9 +77,9 @@ Heavy review work runs on an AWS review node, never on a workstation: review
 lenses, probe ladders, Python-oracle differentials, release builds and anything
 memory-hungry or meant to crash. `scripts/aws/review-node.sh` launches one
 (c7i.16xlarge, terminates itself after `DIVE_REVIEW_HOURS`, default 8), and
-`scripts/aws/remote-run.sh <node> <ref> <name> -- <command>` runs a command in a
+`scripts/aws/remote-run.py <node> <ref> <name> -- <command>` runs a command in a
 worktree of a pushed ref with a target kept per name; different names run at
-once. Its header covers `--fetch`, `--wait` and `--clean`.
+once. Its `--help` covers `--fetch`, `--wait` and `--clean`.
 
 ## The `ci` nextest profile
 

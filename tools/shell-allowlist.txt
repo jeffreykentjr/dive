@@ -8,7 +8,6 @@ crates/dive-model/acceptance/dump_models.sh
 scripts/aws/bench-node.sh
 scripts/aws/gate-node.sh
 scripts/aws/remote-gate.sh
-scripts/aws/remote-run.sh
 scripts/aws/review-node.sh
 scripts/aws/ssm.sh
 scripts/check-ai-markers.sh
