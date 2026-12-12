@@ -16,13 +16,14 @@ S == << (z + 7) \div (z + 2), (z - 7) \div (z + 2), (z + 7) \div (z - 2), (z - 7
         (z - 2147483647 - 1) \div (z - 1),
         (z + 7) % (z + 2), (z - 7) % (z + 2), (z - 1) % (z + 2), (z - 6) % (z + 3) >>
 M == << 1 \div (z - 2), (0 - 1) \div (z + 2), 7 \div (z - 2), (0 - 7) \div (z + 2) >>
-\* The values pinned TLC computes (see NatDivTrace's golden).
+\* The values pinned TLC computes (NatDivTrace's golden shows them). Each
+\* invariant mentions z so that it is state-level.
 Expected == << 3, 0 - 4, 0 - 4, 3, 0, 0, 0, 0, 0 - 2, 0 - 2, 2, 0,
                0 - 2147483647 - 1, 1, 1, 1, 0 >>
 ExpectedM == << 0, 0, 0 - 4, 0 - 4 >>
 Init == z = 0
 Next == z' = z
-ConstantValues == C = Expected
-StateValues == S = Expected
-MixedValues == M = ExpectedM
+ConstantValues == z = 0 /\ C = Expected
+StateValues == z = 0 /\ S = Expected
+MixedValues == z = 0 /\ M = ExpectedM
 ====
