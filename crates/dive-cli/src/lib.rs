@@ -1372,6 +1372,14 @@ fn validate_trace_command(
         Ok(d) => d,
         Err(e) => return usage_error(err, &e),
     };
+    // A check report records a model check, whose levels are breadth-first:
+    // its word cannot select the simulator's position levels for itself.
+    if input_document.is_some() && doc.simulation {
+        return usage_error(
+            err,
+            "the counterexample of a check report (--inputs) cannot claim a simulation search",
+        );
+    }
     if let Some(c) = claim {
         let ending = match dive_api::trace::Ending::parse(c) {
             Ok(e) => e,

@@ -63,6 +63,7 @@ fn direct_and_instantiated_fairness_words_match_primary_observations() {
                 ending: Ending::Lasso { back_to: 0 },
                 properties: vec!["P".into()],
                 concrete_closure: false,
+                simulation: false,
                 witnesses: Vec::new(),
                 draws: Vec::new(),
             };

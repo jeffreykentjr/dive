@@ -588,8 +588,11 @@ impl<'a> Run<'a> {
             matches!(goal, Goal::Behavior) && matches!(self.finite_scope, FiniteScope::Behavior);
         // A BFS counterexample's state k is at level k + 1 only if the path
         // is as short as the search's. A check that reads the level past
-        // the first state needs that proved (`bfs_levels`).
+        // the first state needs that proved (`bfs_levels`). A word that
+        // simulation produced reads its position as the level, as TLC's
+        // simulator does ([`crate::TraceDoc::simulation`]).
         let path_level = (self.finite_scope == FiniteScope::Behavior
+            && !trace.simulation
             && matches!(
                 goal,
                 Goal::Invariant(_)
@@ -880,16 +883,17 @@ impl<'a> Run<'a> {
             Goal::Deadlock | Goal::Terminal => {
                 let bfs_deadlock =
                     self.finite_scope == FiniteScope::Behavior && matches!(goal, Goal::Deadlock);
-                if bfs_deadlock {
+                if bfs_deadlock || self.finite_scope == FiniteScope::SampledDeadlock {
                     // The last state is the source: its level, as for a
-                    // step out of it.
+                    // step out of it. A sampled one's level is its position,
+                    // which is the same number.
                     self.host.set_replay_level(last + 1);
                 }
                 // A path can be longer than the shortest path to its last
                 // state. When the successor search reads the level, the
                 // position is proved to be the BFS discovery level below.
-                let level =
-                    (bfs_deadlock && last > 0).then(|| LevelWatch::new(Arc::clone(&self.host)));
+                let level = (bfs_deadlock && last > 0 && !trace.simulation)
+                    .then(|| LevelWatch::new(Arc::clone(&self.host)));
                 let drawn = match &m.next {
                     Some(next) => self.drawn_ending(next, &trace.states[last], last, what)?,
                     None => DrawnEnding::Declined,
@@ -2859,7 +2863,7 @@ pub(crate) fn replay_next_controlled(
     } else {
         last
     };
-    let level = (source > 0).then(|| LevelWatch::new(Arc::clone(&run.host)));
+    let level = (source > 0 && !trace.simulation).then(|| LevelWatch::new(Arc::clone(&run.host)));
     let replay = match &trace.ending {
         Ending::ViewSourceError { ec, endpoint } => crate::ordered_prefix::view(
             model,
