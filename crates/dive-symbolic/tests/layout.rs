@@ -602,7 +602,7 @@ Incomplete == x \in {0, 1}
 Empty == x \in {} /\ y \in {0}
 ScalarBound == x \in {0, 1} /\ y \in Three
 ScalarDomain == x \in [Three -> {0, 1}] /\ y \in {0}
-StateRead == x \in {0, 1} /\ y \in {x}
+StateRead == y \in {x} /\ x \in {0, 1}
 Replaced == x \in {0, 1} /\ Bounds
 Fields == x \in {0} /\ Wide
 Bits == x \in [Procs -> {0, 1}] /\ y \subseteq Procs
@@ -670,7 +670,7 @@ fn layout_inference_refusals() -> Outcome<()> {
             "Incomplete",
             "need one finite bound for every state variable",
         ),
-        // The layout is read as Init is: no state variable has a value yet.
+        // A bound may read only variables bounded before it (#1638).
         ("StateRead", "unbound state read in Init or layout: x"),
     ] {
         assert_eq!(

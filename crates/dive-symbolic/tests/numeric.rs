@@ -484,21 +484,37 @@ fn an_interval_without_a_live_pair_is_the_empty_scalar() -> Outcome<()> {
     })
 }
 
-/// An interval answers at the first live pair: it must be constant there.
+/// An interval with a constant first live pair answers there. With ends
+/// that vary, each integer is present under the pairs that hold it (#1638).
 #[test]
-fn an_interval_needs_constant_ends() -> Outcome<()> {
+fn an_interval_answers_at_a_constant_pair_or_spreads() -> Outcome<()> {
     with_defs("Naturals", "", |cx| {
         let (b0, _) = bits(cx)?;
         let n0 = cx.manager.not(&b0).map_err(text)?;
         let truth = cx.manager.constant(true);
         let varying = atom(&[(Key::Int(1), &b0), (Key::Int(2), &n0)]);
         let three = atom(&[(Key::Int(3), &truth)]);
+        let Value::Members(spread) =
+            numeric::numeric(cx, StdOp::NaturalsDotDot, &[varying.clone(), three.clone()])
+                .map_err(text)?
+        else {
+            return Err("a varying interval is not a set".to_owned());
+        };
+        assert_eq!(spread.enumeration, Enumeration::Unique);
+        let keys: Vec<&Key> = spread.items.keys().collect();
+        assert_eq!(keys, [&Key::Int(1), &Key::Int(2), &Key::Int(3)]);
+        assert_eq!(spread.items.get(&Key::Int(1)), Some(&b0));
+        for key in [Key::Int(2), Key::Int(3)] {
+            let present = spread
+                .items
+                .get(&key)
+                .ok_or_else(|| "a missing member".to_owned())?;
+            assert!(cx.manager.is_true(present), "{key:?}");
+        }
+        // Varying ends still refuse an interval of 16384 or more beyond its first.
+        let far = atom(&[(Key::Int(16_386), &truth)]);
         assert_eq!(
-            refusal(numeric::numeric(
-                cx,
-                StdOp::NaturalsDotDot,
-                &[varying, three.clone()]
-            ))?,
+            refusal(numeric::numeric(cx, StdOp::NaturalsDotDot, &[varying, far]))?,
             "nonconstant or oversized integer interval"
         );
         // The first live pair is constant: later pairs are never looked at.
