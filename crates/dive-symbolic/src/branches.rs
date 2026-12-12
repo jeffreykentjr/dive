@@ -176,7 +176,14 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             require(
                 matches!(
                     op,
-                    StdOp::NaturalsLeq | StdOp::NaturalsGeq | StdOp::NaturalsLt | StdOp::NaturalsGt
+                    StdOp::NaturalsLeq
+                        | StdOp::NaturalsGeq
+                        | StdOp::NaturalsLt
+                        | StdOp::NaturalsGt
+                        | StdOp::IntegersLeq
+                        | StdOp::IntegersGeq
+                        | StdOp::IntegersLt
+                        | StdOp::IntegersGt
                 ),
                 "nondeterministic standard action guard",
             )?;
