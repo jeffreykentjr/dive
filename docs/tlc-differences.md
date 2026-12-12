@@ -2176,8 +2176,9 @@ before it (`exit.seed`, `exit.traces_before`), says whether the run read the
 clock (`clock_read`), and adds a note with the command that replays it:
 `--seed S --traces k` samples the same traces with the same verdict. The
 trace validator reads the clock as 0 and treats exit as `TRUE`, which is
-sound for the same reason. An exit argument that fails for some clock values
-gives an error that depends on timing, as in TLC.
+sound for the same reason. An exit argument whose evaluation errors, draws or
+prints after it read the clock refuses by name, because a replay could take
+another branch; so does a `TLCSet("exit", _)` nested in another's value.
 
 **TLC's behavior.** `--compat=tlc` follows the same rule; the abandoned traces
 TLC counts are not reproduced ([compat gaps](#compat-gaps)).

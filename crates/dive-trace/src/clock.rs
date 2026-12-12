@@ -17,8 +17,8 @@ use dive_ir::{Arg, Expr, ExprId, Ir, OpRef, StdOp};
 ///
 /// The feature that keeps the clock out, by name: a `TLCGet("duration")`
 /// elsewhere (in a check, an action, or a definition that an exit argument
-/// calls), a `TLCGet` whose key is not a literal, or `TLCGet` passed as an
-/// operator argument.
+/// calls), a `TLCGet` whose key is not a literal, `TLCGet` passed as an
+/// operator argument, or a `TLCSet("exit", _)` inside another's value.
 pub fn clock_decides_only_exit(ir: &Ir) -> Result<(), String> {
     let count = ir.expr_frames().len();
     let ids = || (0..count).filter_map(|i| u32::try_from(i).ok().map(ExprId));
@@ -59,6 +59,17 @@ pub fn clock_decides_only_exit(ir: &Ir) -> Result<(), String> {
             {
                 return Err("TLCGet passed as an operator argument, with the clock".to_owned());
             }
+        }
+        // An exit nested in another's value would end the outer argument's
+        // clock dependence early in the simulator's bookkeeping.
+        if std(callee) == Some(StdOp::TlcTLCSet)
+            && inside.get(id.index()).copied().unwrap_or(false)
+            && let Some(Arg::Expr { expr: key, .. }) = args.first()
+            && literal(*key) == Some("exit")
+        {
+            return Err(
+                "TLCSet(\"exit\", _) inside the value of another, with the clock".to_owned(),
+            );
         }
         if std(callee) != Some(StdOp::TlcTLCGet) {
             continue;

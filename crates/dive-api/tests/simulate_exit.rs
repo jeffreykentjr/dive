@@ -18,10 +18,8 @@ impl Drop for Scratch {
 }
 
 fn scratch(name: &str, stop: &str) -> Result<Scratch> {
-    let dir = std::env::temp_dir().join(format!(
-        "dive-simulate-exit-{name}-{}",
-        std::process::id()
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("dive-simulate-exit-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     std::fs::write(

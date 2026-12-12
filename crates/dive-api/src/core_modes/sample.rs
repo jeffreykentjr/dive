@@ -421,6 +421,8 @@ impl Native {
                 &mut report,
             );
             report.clock_read = self.machine.simulation.clock_read;
+            let outcome = std::mem::replace(&mut report.outcome, Outcome::Sampled);
+            report.outcome = clock_free(&self.machine, outcome);
             let Some(init) = init else {
                 self.flush_driver_output(&mut report);
                 return report;
@@ -1162,6 +1164,26 @@ fn classify_step(error: &Error, wrapper: Option<u32>) -> Outcome {
     }
 }
 
+/// What an evaluation decided, unless it stopped inside a
+/// `TLCSet("exit", _)` argument after reading `TLCGet("duration")`: that
+/// error may depend on the clock, which a replay and the validator (which
+/// reads 0) do not see the same way.
+fn clock_free(machine: &Machine, outcome: Outcome) -> Outcome {
+    if machine.simulation.clock_pending.is_none() {
+        return outcome;
+    }
+    match outcome {
+        Outcome::Error { .. } | Outcome::Violation { .. } => Outcome::Unsupported(CLOCK_ERROR.into()),
+        Outcome::Unsupported(reason) if reason.starts_with(super::UNVERIFIED_ERROR) => {
+            Outcome::Unsupported(CLOCK_ERROR.into())
+        }
+        outcome => outcome,
+    }
+}
+
+const CLOCK_ERROR: &str =
+    "an error inside TLCSet(\"exit\", ...) that depends on TLCGet(\"duration\") cannot be replayed";
+
 fn classify_init(error: &Error) -> Outcome {
     classify_step(error, Some(1000))
 }
@@ -1216,6 +1238,10 @@ fn trace(
             Ok(Some(outcome)) | Err(outcome) => end = End::Deciding(outcome),
         }
     }
+    end = match end {
+        End::Deciding(outcome) => End::Deciding(clock_free(machine, outcome)),
+        end => end,
+    };
     run.clock_read = machine.simulation.clock_read;
     let (printed, failure) = machine.take_output();
     run.printed = printed;

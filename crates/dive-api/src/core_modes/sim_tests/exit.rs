@@ -188,3 +188,40 @@ fn the_clock_outside_an_exit_argument_refuses_by_name() {
         );
     }
 }
+
+#[test]
+fn an_error_after_the_clock_in_an_exit_argument_refuses() {
+    let stop = r#"TLCSet("exit", TLCGet("duration") >= 0 /\ (x >= 3 => 1 \div 0 = 0))"#;
+    let report = run(&source(stop), &options(RandomMode::Dive, 1, 5), Instant::now());
+    assert!(
+        matches!(&report.outcome, Outcome::Unsupported(reason)
+            if reason == r#"an error inside TLCSet("exit", ...) that depends on TLCGet("duration") cannot be replayed"#),
+        "{report:?}"
+    );
+    // Before the clock is read, the error is the spec's own.
+    let stop = r#"TLCSet("exit", (x >= 3 => 1 \div 0 = 0) /\ TLCGet("duration") >= 0)"#;
+    let report = run(&source(stop), &options(RandomMode::Dive, 1, 5), Instant::now());
+    assert!(
+        matches!(&report.outcome, Outcome::Unsupported(reason)
+            if reason.starts_with("unverified native finite evaluation-error context")),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn output_after_the_clock_or_a_nested_exit_refuses() {
+    let stop = r#"TLCSet("exit", TLCGet("duration") >= 0 /\ PrintT(x))"#;
+    let report = run(&source(stop), &options(RandomMode::Dive, 1, 5), Instant::now());
+    assert!(
+        matches!(&report.outcome, Outcome::Unsupported(reason)
+            if reason.contains("a draw or an output inside TLCSet")),
+        "{report:?}"
+    );
+    let stop = r#"TLCSet("exit", TLCSet("exit", FALSE) /\ TLCGet("duration") > 100000)"#;
+    let report = run(&source(stop), &options(RandomMode::Dive, 1, 5), Instant::now());
+    assert!(
+        matches!(&report.outcome, Outcome::Unsupported(reason)
+            if reason.contains(r#"TLCSet("exit", _) inside the value of another"#)),
+        "{report:?}"
+    );
+}

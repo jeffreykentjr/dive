@@ -461,7 +461,8 @@ a note names the command that replays the run, such as `--seed 7 --traces 41`.
 only inside the value of `TLCSet("exit", _)`, as in `SmokeEWD998`'s
 `TLCSet("exit", TLCGet("duration") > 1)`. There the clock decides nothing but
 where the run stops, so the traces before the stop replay from the seed.
-`clock_read` says whether the run read it. Reading it anywhere else refuses by
+`clock_read` says whether the run read it. Reading it anywhere else, or an
+error, draw or `Print` in the exit argument after the read, refuses by
 name ([D-055](../tlc-differences.md#d-055-the-simulation-clock-and-exit)).
 Every other register still refuses in simulation.
 

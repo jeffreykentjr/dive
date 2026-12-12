@@ -168,11 +168,22 @@ fn simulation_register(
                 Err(error) => return Some(Err(error)),
             };
             m.simulation.clock_read = true;
+            let mark = (m.draws, m.printed.len(), m.warnings.len());
+            m.simulation.clock_pending.get_or_insert(mark);
             // `TLCGetSet` narrows the seconds to an int.
             let seconds = seconds.clamp(0, i64::from(i32::MAX));
             Some(Handle::int(seconds).ok_or_else(|| Error::internal("duration")))
         }
         (StdOp::TlcTLCSet, "exit", [_, value]) => {
+            // The clock decides which branch of the argument ran, so a draw
+            // or an output after it would differ in a replay.
+            if let Some(mark) = m.simulation.clock_pending.take()
+                && mark != (m.draws, m.printed.len(), m.warnings.len())
+            {
+                return Some(Err(Error::unsupported(
+                    "a draw or an output inside TLCSet(\"exit\", ...) after TLCGet(\"duration\") cannot be replayed",
+                )));
+            }
             if matches!(value, Value::Bool(true)) {
                 m.simulation.exit_requested = true;
             }

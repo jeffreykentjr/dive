@@ -166,6 +166,11 @@ pub struct SimulationRequests {
     pub exit_requested: bool,
     /// `TLCGet("duration")` was read.
     pub clock_read: bool,
+    /// Set by a read of `TLCGet("duration")` and taken when the
+    /// `TLCSet("exit", _)` around it is served: the draws, the printed lines
+    /// and the warnings counted at that first read. While it is set, an
+    /// error may depend on the clock.
+    pub clock_pending: Option<(u64, usize, usize)>,
 }
 
 /// What of a live checker `TLCGet`/`TLCSet` may read.
