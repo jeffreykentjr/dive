@@ -243,8 +243,15 @@ fn a_next_error_is_neither_reported_nor_valid_when_a_property_predicate_fails_on
             assert_ne!(validation(&file, tlc, &forged), "valid");
             word = one["trace"].clone();
         }
+        // The `S` of `<>S` fails on the only initial state: TLC's GENERAL
+        // 1000 (#1716), never the Next error.
+        write("<>((1 \\div x) = 1)");
+        let one = same_at(&file, tlc, &WIDTHS);
+        assert_eq!(one["verdict"], "evaluation-error", "{one}");
+        assert_eq!(one["tlc"]["code"], 1000, "{one}");
+        assert_eq!(one["error_site"], "temporal-initial-state", "{one}");
+        assert!(validation(&file, tlc, &word).starts_with("unsupported"));
         for live in [
-            "<>((1 \\div x) = 1)",
             "((1 \\div x) = 1) ~> (x = 1)",
             "<>([]<>((1 \\div x) = 1))",
             // Shapes TLC rejects before it computes a state.
@@ -305,8 +312,9 @@ fn golden(name: &str) -> Value {
 /// TLC evaluates a property's state predicates on every initial state before
 /// Next on any of them, so their error (GENERAL 1000, or 2102 for a value that
 /// is not a Boolean) is its primary and the Next error is never reached. dive
-/// refuses by name at every worker count and never reports the Next error
-/// (#1467).
+/// never reports the Next error (#1467): it reports TLC's error where one `S`
+/// of a property `<>S` fails on one initial state (#1716) and refuses by name
+/// at every worker count otherwise.
 #[test]
 fn a_next_error_behind_a_failing_initial_tableau_predicate_is_refused_at_every_worker_count() {
     for (name, code) in [
@@ -327,13 +335,29 @@ fn a_next_error_behind_a_failing_initial_tableau_predicate_is_refused_at_every_w
                 .is_some_and(|codes| codes.iter().any(|found| *found == code)),
             "{name}: {codes}"
         );
+        let expected = &golden(name)["result"];
         for tlc in [false, true] {
             let one = same_at(&file, tlc, &WIDTHS);
+            if one["verdict"] == "evaluation-error" {
+                assert_eq!(one["error_site"], "temporal-initial-state", "{name}: {one}");
+                assert_eq!(one["tlc"]["code"], expected["verdict_code"], "{name}");
+                assert_eq!(one["exit_code"], expected["exit_code"], "{name}");
+                assert_eq!(
+                    one["statistics"]["distinct"], expected["counts"]["distinct_states"],
+                    "{name}"
+                );
+                assert_eq!(
+                    one["statistics"]["generated"], expected["counts"]["states_generated"],
+                    "{name}"
+                );
+                continue;
+            }
             assert_refusal(&one, &file);
             assert!(
-                one["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains("state predicates of the temporal")),
+                one["message"].as_str().is_some_and(|message| {
+                    message.contains("state predicates of the temporal")
+                        || message.contains("a temporal property's state predicate that fails")
+                }),
                 "{name}: {one}"
             );
         }

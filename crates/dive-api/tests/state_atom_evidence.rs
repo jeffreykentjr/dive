@@ -43,22 +43,33 @@ fn a_response_label_on_a_missing_lease_names_its_source_and_keeps_the_capture() 
         };
         let report = dive_api::check_file(&request).expect("response check");
         let json = report.to_json();
-        refused::assert_refused(&json, report.exit_code(), "liveness atom for Response");
-        assert!(json["tlc"].is_null());
-        assert!(json["property"].is_null());
-        assert_eq!(json["diagnostics"][0]["code"], "DIVE-L0033");
-        assert_eq!(
-            json["diagnostics"][0]["location"],
-            "line 7, col 39 to line 7, col 55 of module Lease"
-        );
-        let message = json["message"].as_str().expect("evaluation cause");
-        assert!(message.contains("select field \"counter\" from a non-record value NoLease"));
-        assert!(message.contains("line 7, col 39 to line 7, col 51 of module Lease"));
-        assert_eq!(json["execution"]["stage"], "atoms");
-        assert_eq!(json["execution"]["capture_completed"], true);
-        assert_eq!(json["statistics"]["distinct"], 1);
-        assert_eq!(json["statistics"]["generated"], 2);
-        assert_eq!(json["statistics"]["depth"], 1);
+        if compat_tlc {
+            // TLC's comparison of a record with a tuple also fails in the
+            // `<>` conjunct on the initial state: two errors there, which
+            // dive does not order (#1716).
+            refused::assert_refused(
+                &json,
+                report.exit_code(),
+                "a temporal property's state predicate that fails on an initial state",
+            );
+        } else {
+            refused::assert_refused(&json, report.exit_code(), "liveness atom for Response");
+            assert!(json["tlc"].is_null());
+            assert!(json["property"].is_null());
+            assert_eq!(json["diagnostics"][0]["code"], "DIVE-L0033");
+            assert_eq!(
+                json["diagnostics"][0]["location"],
+                "line 7, col 39 to line 7, col 55 of module Lease"
+            );
+            let message = json["message"].as_str().expect("evaluation cause");
+            assert!(message.contains("select field \"counter\" from a non-record value NoLease"));
+            assert!(message.contains("line 7, col 39 to line 7, col 51 of module Lease"));
+            assert_eq!(json["execution"]["stage"], "atoms");
+            assert_eq!(json["execution"]["capture_completed"], true);
+            assert_eq!(json["statistics"]["distinct"], 1);
+            assert_eq!(json["statistics"]["generated"], 2);
+            assert_eq!(json["statistics"]["depth"], 1);
+        }
 
         let domains = dive_api::check_file(&dive_api::CheckRequest {
             config: Some(directory.join("Domains.cfg")),

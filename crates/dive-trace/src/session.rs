@@ -111,6 +111,7 @@ impl Session {
             Some(
                 crate::Ending::TemporalStateError { .. }
                     | crate::Ending::TableauSuccessorError { .. }
+                    | crate::Ending::InitialTemporalError { .. }
                     | crate::Ending::TemporalSourceError { .. }
                     | crate::Ending::NextStateError { .. }
                     | crate::Ending::ViewSourceError { .. }
@@ -430,6 +431,7 @@ impl Session {
             Some(
                 crate::Ending::TemporalStateError { .. }
                     | crate::Ending::TableauSuccessorError { .. }
+                    | crate::Ending::InitialTemporalError { .. }
                     | crate::Ending::TemporalSourceError { .. }
                     | crate::Ending::NextStateError { .. }
                     | crate::Ending::ViewSourceError { .. }
@@ -802,6 +804,7 @@ impl Session {
             Some(
                 crate::Ending::TemporalStateError { .. }
                     | crate::Ending::TableauSuccessorError { .. }
+                    | crate::Ending::InitialTemporalError { .. }
                     | crate::Ending::TemporalSourceError { .. }
                     | crate::Ending::NextStateError { .. }
                     | crate::Ending::ViewSourceError { .. }

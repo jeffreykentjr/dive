@@ -377,6 +377,27 @@ pub fn assumption_error(e: &EvalError, message: String) -> Verdict {
     verdict(ErrorSite::Assumption, 2105, true, 2105, message, e, None)
 }
 
+/// A temporal property's state predicate that fails to evaluate on an
+/// initial state. TLC evaluates the tableau on the queued initial states after
+/// `doInit`, so no Init replay follows, and reports `GENERAL` around the error
+/// (exit 255; corpus `temporal-init-error-order`, #1716).
+#[must_use]
+#[doc(hidden)]
+pub fn initial_temporal_error(e: &EvalError) -> Verdict {
+    if let Some(v) = not_eval(e) {
+        return v;
+    }
+    verdict(
+        ErrorSite::InitialTemporal,
+        1000,
+        e.is_eval_exception(),
+        1000,
+        e.tool_text(),
+        e,
+        None,
+    )
+}
+
 /// A `POSTCONDITION` that fails to evaluate after a complete search
 /// (`Tool.checkPostConditionWithContext`): `TLC_POSTCONDITION_EVALUATION_ERROR`
 /// around the error (fixtures `ErPost*`).

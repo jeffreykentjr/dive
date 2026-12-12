@@ -340,7 +340,9 @@ predicates on the initial states before it expands `Next`, so a predicate that
 fails there is reported first. dive reports a `Next` error, or a successor
 that leaves a variable unassigned (2109), on an initial state only when it is
 the first initial state and every temporal state predicate evaluates to a
-Boolean on every initial state. Otherwise both profiles refuse by name.
+Boolean on every initial state. Otherwise both profiles refuse by name,
+unless the failing predicate is the `S` of a property `<>S`, which is
+[reported](#errors-on-an-initial-state).
 An incomplete successor of a later state follows the rules for a later `Next`
 error above: the default profile reports it once `dive validate-trace` confirms
 the behavior and the partial successor, and `--compat=tlc` only when the
@@ -362,6 +364,34 @@ atom (2179, exit 255, 2 states, depth 2), and `TableauInitAtomError` (GENERAL
 the state concatenation error (2182, exit 255) with 2 states, 1 queued and
 depth 2; that formula sets no general priority between action and state
 errors.
+
+### Errors on an initial state
+
+TLC first enumerates Init, checking the invariants on each new state and
+stopping at the first violation. It then evaluates the tableau's state
+predicates on each queued initial state, in order, before it expands any
+state. For a property `<>S`, that evaluates `S` on every initial state. If `S`
+fails there, both profiles report the error as TLC does: `GENERAL` (exit
+255), with the Init counts, depth 1 and no behavior. It comes ahead of a
+deadlock, a `Next` error, a later violation and a liveness verdict. The
+report's `error_witness` (trace format version 9) names the initial state and
+the error's source. Before reporting, `dive-trace` evaluates the properties on
+a freshly bound model and must reach the same error on that state.
+
+dive reports the error only when exactly one such `S` fails, on exactly one
+initial state. With several, TLC reports the first it reaches while it
+enumerates Init, and dive refuses by name. An initial state that a
+`CONSTRAINT` excludes is neither counted nor checked, as in TLC.
+
+An invariant violation on an earlier initial state still wins. When the error
+falls on the violating state or an earlier one, TLC prints the violation and
+then reports the error; dive refuses that case by name. A state predicate that
+fails on an initial state in any other shape is refused by name rather than
+reported with the check's own ending. That covers a predicate under another
+temporal operator, such as `(x = 1) \/ <>Bad`, `P ~> Q` or
+`WF_x(Next) => <>Bad`, an operator with arguments, an `INSTANCE`d property,
+and an `S` that is not a Boolean. When the search itself succeeds, the
+liveness check meets such a failure on its own and reports or refuses it.
 
 ## Language support
 
