@@ -241,3 +241,14 @@ refusal. In the default profile:
 
 `--compat=tlc` checks only certified VIEWs and refuses the other cases, a
 documented compat gap.
+
+## Semantics TLA+ leaves unspecified (ADR 0172)
+
+The owner asked for a general procedure, grounded in principles above TLA+
+and TLC, for cases such as `Cardinality({TRUE, 1})` or `<<1, TRUE>> = <<1, 3>>`.
+ADR 0172 proposes one: answer what TLA+ determines, what the cfg fixes, and
+what holds under every interpretation of the silly parts; use one declared
+chooser for CHOOSE; otherwise report a named `unspecified-value` error. Its
+"Owner decisions" section lists five calls for the owner, the first being
+whether the D-028-pinned successes become errors. #1723 and the
+literal-set-history-primary corpus wait on this.
