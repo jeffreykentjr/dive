@@ -57,7 +57,10 @@ impl std::fmt::Display for Unspecialised {
             }
             Self::Enabled => f.write_str("instance substitution under ENABLED"),
             Self::Recursive(name) => {
-                write!(f, "recursive definition {name} under an instance substitution")
+                write!(
+                    f,
+                    "recursive definition {name} under an instance substitution"
+                )
             }
             Self::Local(name) => write!(
                 f,
@@ -353,9 +356,7 @@ impl Specialiser<'_> {
                         Expr::Var { var, primed: false } => Target::Var(var),
                         Expr::Const(c) => Target::Const(c),
                         _ => {
-                            return Err(Unspecialised::ExpressionBinding(
-                                self.decl_name(b.decl),
-                            ));
+                            return Err(Unspecialised::ExpressionBinding(self.decl_name(b.decl)));
                         }
                     };
                     inner.insert(b.decl, Bound { target, cut: false });
