@@ -362,7 +362,7 @@ fn errors_are_classified_and_keep_the_exporter_messages() -> Result {
 /// A module the frontend rejects is refused with the diagnostics `dive check`
 /// prints: file, line, column, stable code and message (issue 1728).
 #[test]
-fn a_rejected_module_is_refused_with_its_diagnostics() -> Result {
+fn a_rejected_module_is_refused_with_its_diagnostics() {
     for (expression, at, between) in [
         (r"(0 - N) * 2 \div 2", "5:25", r"`*` and `\div`"),
         (r"-y \div -1", "5:21", r"`\div` and prefix `-`"),
@@ -404,7 +404,6 @@ fn a_rejected_module_is_refused_with_its_diagnostics() -> Result {
             "{expression}"
         );
     }
-    Ok(())
 }
 
 #[test]
