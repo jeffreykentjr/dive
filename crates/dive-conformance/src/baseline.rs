@@ -328,6 +328,120 @@ fn line<T: Serialize + ?Sized>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "null".to_owned())
 }
 
+/// Which entries [`Baseline::only`] keeps (`report baseline --only`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// The models, without the modules.
+    Models,
+    /// The modules, without the models.
+    Modules,
+}
+
+impl Part {
+    /// Parses `models` or `modules`.
+    ///
+    /// # Errors
+    /// Fails on any other text.
+    pub fn parse(text: &str) -> Result<Self> {
+        match text {
+            "models" => Ok(Self::Models),
+            "modules" => Ok(Self::Modules),
+            other => Err(Error::Usage(format!(
+                "--only must be models or modules (got `{other}`)"
+            ))),
+        }
+    }
+}
+
+impl Baseline {
+    /// The baseline with only its models or only its modules, so a large
+    /// baseline can be committed as two files that [`Baseline::merge`] joins.
+    #[must_use]
+    pub fn only(mut self, part: Part) -> Self {
+        match part {
+            Part::Models => self.modules.clear(),
+            Part::Modules => self.models.clear(),
+        }
+        self
+    }
+
+    /// Joins the parts of one baseline split across files (`run --baseline`
+    /// given more than once). Each part is labelled, usually with its path.
+    /// The merged source run id lists the parts' distinct ids, joined by `+`.
+    ///
+    /// ```
+    /// use dive_conformance::baseline::{Baseline, Part};
+    ///
+    /// let whole: Baseline = serde_json::from_str(r#"{
+    ///     "schema_version": 1, "source_run_id": "r0", "implementation": "dive",
+    ///     "profile": "tlc", "golden_oracle": "o", "tier": "small", "workers": [1],
+    ///     "corpora": ["examples"], "filters": [],
+    ///     "models": {"examples:M.cfg": {"outcome": "agree", "runs": []}},
+    ///     "modules": {"examples:M.tla": "agree"}
+    /// }"#).unwrap();
+    /// let parts = [Part::Models, Part::Modules]
+    ///     .map(|p| (format!("{p:?}"), whole.clone().only(p)));
+    /// assert_eq!(Baseline::merge(parts).unwrap(), whole);
+    /// ```
+    ///
+    /// # Errors
+    /// Fails when there are no parts, when two parts describe different runs
+    /// (schema, implementation, profile, engine, golden oracle, tier, workers,
+    /// corpora or filters), or when two parts list the same model or module.
+    pub fn merge(parts: impl IntoIterator<Item = (String, Self)>) -> Result<Self> {
+        let mut parts = parts.into_iter();
+        let Some((first_label, mut merged)) = parts.next() else {
+            return Err(Error::Usage("no baseline to merge".to_owned()));
+        };
+        let mut run_ids = vec![merged.source_run_id.clone()];
+        for (label, part) in parts {
+            let differ = [
+                ("schema", merged.schema_version == part.schema_version),
+                (
+                    "implementation",
+                    merged.implementation == part.implementation,
+                ),
+                ("profile", merged.profile == part.profile),
+                ("engine", merged.engine == part.engine),
+                ("golden oracle", merged.golden_oracle == part.golden_oracle),
+                ("tier", merged.tier == part.tier),
+                ("workers", merged.workers == part.workers),
+                ("corpora", merged.corpora == part.corpora),
+                ("filters", merged.filters == part.filters),
+            ]
+            .into_iter()
+            .filter(|(_, same)| !same)
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>();
+            if !differ.is_empty() {
+                return Err(Error::Config(format!(
+                    "baselines {first_label} and {label} describe different runs: {} differ",
+                    differ.join(", ")
+                )));
+            }
+            for (id, entry) in part.models {
+                if merged.models.insert(id.clone(), entry).is_some() {
+                    return Err(Error::Config(format!(
+                        "baseline {label} lists model {id}, which an earlier --baseline also lists"
+                    )));
+                }
+            }
+            for (id, outcome) in part.modules {
+                if merged.modules.insert(id.clone(), outcome).is_some() {
+                    return Err(Error::Config(format!(
+                        "baseline {label} lists module {id}, which an earlier --baseline also lists"
+                    )));
+                }
+            }
+            if !run_ids.contains(&part.source_run_id) {
+                run_ids.push(part.source_run_id);
+            }
+        }
+        merged.source_run_id = run_ids.join("+");
+        Ok(merged)
+    }
+}
+
 /// One entry of a baseline comparison.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
@@ -726,6 +840,52 @@ mod tests {
         assert_eq!(d.regressions, []);
         assert_eq!(ids(&d.other), ["e:D"]);
         Ok(())
+    }
+
+    #[test]
+    fn split_parts_merge_back_to_the_whole() -> Result<()> {
+        let parts = [Part::Models, Part::Modules].map(|p| (format!("{p:?}"), base().only(p)));
+        assert!(parts[0].1.modules.is_empty() && parts[1].1.models.is_empty());
+        assert_eq!(Baseline::merge(parts)?, base());
+        Ok(())
+    }
+
+    #[test]
+    fn merging_refuses_entries_listed_twice() {
+        let message = |parts: Vec<(String, Baseline)>| {
+            Baseline::merge(parts)
+                .map(|_| ())
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_default()
+        };
+        let models = base().only(Part::Models);
+        let err = message(vec![("a".into(), models.clone()), ("b".into(), models)]);
+        assert!(err.contains("baseline b lists model e:A"), "{err}");
+        let err = message(vec![
+            ("a".into(), base()),
+            ("b".into(), base().only(Part::Modules)),
+        ]);
+        assert!(err.contains("baseline b lists module e:M.tla"), "{err}");
+    }
+
+    #[test]
+    fn merging_refuses_parts_of_different_runs() {
+        let mut other = base().only(Part::Modules);
+        other.corpora = vec!["examples".to_owned(), "probes".to_owned()];
+        let err = Baseline::merge([
+            ("a".to_owned(), base().only(Part::Models)),
+            ("b".to_owned(), other),
+        ])
+        .map(|_| ())
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+        assert!(
+            err.contains("baselines a and b describe different runs: corpora differ"),
+            "{err}"
+        );
+        assert!(Baseline::merge(Vec::new()).is_err());
     }
 
     #[test]
