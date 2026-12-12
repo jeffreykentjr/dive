@@ -94,7 +94,10 @@ fn a_simulation_violation_reads_its_position_as_the_level() {
 fn a_simulation_violation_must_hold_at_its_position() {
     // At position 1 the level is 2, and `Inv` holds there.
     for validation in [whole(&[0, 1], true), streamed(&[0, 1], true)] {
-        assert!(matches!(validation, Validation::Invalid(_)), "{validation:?}");
+        assert!(
+            matches!(validation, Validation::Invalid(_)),
+            "{validation:?}"
+        );
     }
 }
 

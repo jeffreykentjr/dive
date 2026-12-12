@@ -2788,8 +2788,7 @@ pub(crate) fn replay_next_controlled(
     } else {
         last
     };
-    let level =
-        (source > 0 && !trace.simulation).then(|| LevelWatch::new(Arc::clone(&run.host)));
+    let level = (source > 0 && !trace.simulation).then(|| LevelWatch::new(Arc::clone(&run.host)));
     let replay = match &trace.ending {
         Ending::ViewSourceError { ec, endpoint } => crate::ordered_prefix::view(
             model,
