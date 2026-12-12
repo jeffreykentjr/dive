@@ -53,13 +53,14 @@ fn request(dir: &Path, compat_tlc: bool, workers: usize, traces: u64) -> Simulat
     built
 }
 
-/// The traces' states and validations, without the run's trace count that
-/// each document records.
+/// The traces' states and validations, without the run's trace and worker
+/// counts that each document records.
 fn sampled(document: &Value) -> Value {
     let mut traces = document["traces"].clone();
     for trace in traces.as_array_mut().into_iter().flatten() {
         if let Some(run) = trace["document"]["run"].as_object_mut() {
             run.remove("traces");
+            run.remove("worker");
         }
     }
     traces
