@@ -50,30 +50,6 @@ Safe == Len(s) <= 2
 ====
 '''
 [entry.files."Seqs.cfg"]
-
-# The layers never leave Init's layout, but the induction step starts from
-# every state of it: from the unreachable x = 1 /\ y = 1, y leaves it. The
-# growth retry names the induction step, and the next trial proves Safe.
-[[entry]]
-id = "path-inferred-induction-escape"
-kind = "path"
-revisions = [["Pair.tla", "Pair.cfg"]]
-[entry.options]
-path_bound = [2]
-k_induction = 1
-[entry.files."Pair.tla"]
-text = '''
----- MODULE Pair ----
-EXTENDS Naturals
-VARIABLES x, y
-Init == \/ x = 0 /\ y = 1
-        \/ x = 1 /\ y = 0
-Next == /\ x' = x
-        /\ y' = IF x = 1 /\ y = 1 THEN 2 ELSE y
-Safe == y # 3
-====
-'''
-[entry.files."Pair.cfg"]
 text = '''
 INIT Init
 NEXT Next
@@ -192,6 +168,35 @@ INIT Init
 NEXT Next
 INVARIANT Inv
 CHECK_DEADLOCK FALSE
+'''
+
+# The layers never leave Init's layout, but the induction step starts from
+# every state of it: from the unreachable x = 1 /\ y = 1, y leaves it. The
+# growth retry names the induction step, and the next trial proves Safe.
+[[entry]]
+id = "path-inferred-induction-escape"
+kind = "path"
+revisions = [["Pair.tla", "Pair.cfg"]]
+[entry.options]
+path_bound = [2]
+k_induction = 1
+[entry.files."Pair.tla"]
+text = '''
+---- MODULE Pair ----
+EXTENDS Naturals
+VARIABLES x, y
+Init == \/ x = 0 /\ y = 1
+        \/ x = 1 /\ y = 0
+Next == /\ x' = x
+        /\ y' = IF x = 1 /\ y = 1 THEN 2 ELSE y
+Safe == y # 3
+====
+'''
+[entry.files."Pair.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Safe
 '''
 
 # A counter that leaves every grown layout: the trial loop gives up, and
