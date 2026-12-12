@@ -709,6 +709,52 @@ fn malformed_applications_are_refused_by_name() -> Outcome<()> {
 /// and a result of 2^4096 or more in magnitude is refused by name.
 #[test]
 fn the_default_profile_holds_wide_integers() -> Outcome<()> {
+    let (holds, refused) = wide_cases();
+    let mut defs: Vec<String> = holds
+        .iter()
+        .enumerate()
+        .map(|(index, expr)| format!("T{index} == {expr}"))
+        .collect();
+    defs.extend(
+        refused
+            .iter()
+            .enumerate()
+            .map(|(index, (expr, _))| format!("R{index} == {expr}")),
+    );
+    with_defs_in(
+        Profile::Default,
+        "Integers, FiniteSets",
+        &defs.join("\n"),
+        |cx| {
+            for (index, expr) in holds.iter().enumerate() {
+                assert!(truth(cx, &format!("T{index}"))?, "{expr}");
+            }
+            for (index, (expr, reason)) in refused.iter().enumerate() {
+                assert_eq!(refusal(value(cx, &format!("R{index}")))?, *reason, "{expr}");
+            }
+            Ok(())
+        },
+    )?;
+    // The same values are outside TLC's integers, refused in its profile.
+    with_defs(
+        "Integers",
+        "R0 == 2147483647 + 1 > 0\nR1 == 18446744073709551616 > 0",
+        |cx| {
+            for name in ["R0", "R1"] {
+                assert_eq!(
+                    refusal(value(cx, name))?,
+                    "integer outside the nominal TLC range",
+                    "{name}"
+                );
+            }
+            Ok(())
+        },
+    )
+}
+
+/// The expressions that hold in the default profile, and those it refuses
+/// with their reasons.
+fn wide_cases() -> (Vec<String>, Vec<(String, &'static str)>) {
     let top = BigInt::from(1_u8) << ops::ENGINE_BITS;
     let below = &top - 1_u8;
     let holds: Vec<String> = [
@@ -786,46 +832,7 @@ fn the_default_profile_holds_wide_integers() -> Outcome<()> {
             "integer interval bound outside the core's 61-bit range",
         ),
     ];
-    let mut defs: Vec<String> = holds
-        .iter()
-        .enumerate()
-        .map(|(index, expr)| format!("T{index} == {expr}"))
-        .collect();
-    defs.extend(
-        refused
-            .iter()
-            .enumerate()
-            .map(|(index, (expr, _))| format!("R{index} == {expr}")),
-    );
-    with_defs_in(
-        Profile::Default,
-        "Integers, FiniteSets",
-        &defs.join("\n"),
-        |cx| {
-            for (index, expr) in holds.iter().enumerate() {
-                assert!(truth(cx, &format!("T{index}"))?, "{expr}");
-            }
-            for (index, (expr, reason)) in refused.iter().enumerate() {
-                assert_eq!(refusal(value(cx, &format!("R{index}")))?, *reason, "{expr}");
-            }
-            Ok(())
-        },
-    )?;
-    // The same values are outside TLC's integers, refused in its profile.
-    with_defs(
-        "Integers",
-        "R0 == 2147483647 + 1 > 0\nR1 == 18446744073709551616 > 0",
-        |cx| {
-            for name in ["R0", "R1"] {
-                assert_eq!(
-                    refusal(value(cx, name))?,
-                    "integer outside the nominal TLC range",
-                    "{name}"
-                );
-            }
-            Ok(())
-        },
-    )
+    (holds, refused.into())
 }
 
 /// Every integer outside 64 bits is a [`Key::BigInt`] and every one inside a
