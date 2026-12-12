@@ -343,8 +343,8 @@ fn negation_and_division() -> Vec<Model> {
         ("Integers", "-(2147483647)".into(), "0 - 2147483647".into(), [Answer, Answer]),
         ("Integers", "-(0 - 2147483647)".into(), "2147483647".into(), [Answer, Answer]),
         // TLC's 32 bits overflow: Core stops, the engine refuses.
-        ("Integers", "-((0 - 2147483647) - 1)".into(), "2147483648".into(), [Answer, Error(tlc_range)]),
-        ("Integers", "((0 - 2147483647) - 1) \\div (0 - 1)".into(), "2147483648".into(), [Answer, Error(tlc_range)]),
+        ("Integers", "-((0 - 2147483647) - 1)".into(), "2147483647 + 1".into(), [Answer, Error(tlc_range)]),
+        ("Integers", "((0 - 2147483647) - 1) \\div (0 - 1)".into(), "2147483647 + 1".into(), [Answer, Error(tlc_range)]),
         // Naturals.Divide in the TLC profile: a negative quotient that
         // truncates to 0 stays 0, and -2^31 \div -1 wraps. The default
         // profile floors, so one of each pair of invariants fails there.
@@ -411,6 +411,7 @@ fn negation_and_division() -> Vec<Model> {
                  Next == \\/ published < 2 /\\ published' = published + 1 /\\ UNCHANGED read\n\
                  \x20       \\/ \\E r \\in Readers : read[r] < published\n\
                  \x20             /\\ read' = [read EXCEPT ![r] = @ + 1] /\\ UNCHANGED published\n\
+                 \x20       \\/ published = 2 /\\ UNCHANGED <<published, read>>\n\
                  Inv == {invariant}\n"
             ),
             [Answer, Answer],

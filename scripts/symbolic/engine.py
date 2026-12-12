@@ -1103,7 +1103,8 @@ class SourceModel(FiniteRelation):
         if tag == "Let":
             yield from self.branches(x["body"], self.let_scope(x, env, assigned), init, guard, assigned)
         elif tag == "Apply" and "Std" in x["callee"]:
-            require(x["callee"]["Std"] in ("NaturalsLeq", "NaturalsGeq", "NaturalsLt", "NaturalsGt"), "nondeterministic standard action guard")
+            require(x["callee"]["Std"].replace("Integers", "Naturals", 1) in ("NaturalsLeq", "NaturalsGeq", "NaturalsLt", "NaturalsGt"),
+                    "nondeterministic standard action guard")
             yield guard & self.boolean(self.eval(i, env, assigned)), assigned
         elif tag in ("Def", "Apply") and not (tag == "Def" and x in self.overrides):
             body, args = self.call(tag, x, env, assigned)
