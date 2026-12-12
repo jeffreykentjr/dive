@@ -144,10 +144,10 @@ pub fn finite_group(declaration: &Symmetry) -> Result<Group, Error> {
 
 /// `key` with its model values renamed by `mapping`.
 ///
-/// A model value is renamed; a record's field values are renamed and its
-/// field names, which are TLA+ strings, are kept. Every other key (strings,
-/// integers, Booleans, tuples, subsets, padding) stays fixed, as in the
-/// Python engine.
+/// A model value is renamed; a record's field values and a tuple's
+/// components are renamed, and record field names, which are TLA+
+/// strings, are kept. Strings, integers, Booleans and padding stay fixed,
+/// as in the Python engine.
 ///
 /// ```
 /// use dive_symbolic::ordered::OrderedMap;
@@ -157,21 +157,34 @@ pub fn finite_group(declaration: &Symmetry) -> Result<Group, Error> {
 /// let mapping: OrderedMap<String, String> = [("p".to_owned(), "q".to_owned())].into_iter().collect();
 /// let record = Key::Record(vec![("sender".to_owned(), Key::Model("p".to_owned()))]);
 /// assert_eq!(
-///     rename_value(&record, &mapping),
+///     rename_value(&record, &mapping)?,
 ///     Key::Record(vec![("sender".to_owned(), Key::Model("q".to_owned()))])
 /// );
-/// assert_eq!(rename_value(&Key::Str("p".to_owned()), &mapping), Key::Str("p".to_owned()));
+/// assert_eq!(rename_value(&Key::Str("p".to_owned()), &mapping)?, Key::Str("p".to_owned()));
+/// # Ok::<(), dive_symbolic::Error>(())
 /// ```
-#[must_use]
-pub fn rename_value(key: &Key, mapping: &OrderedMap<String, String>) -> Key {
-    match key {
+///
+/// # Errors
+///
+/// A refusal of a subset key, whose renamed members would need the
+/// canonical order again; only the property proofs, which drop the
+/// symmetry, build them.
+pub fn rename_value(key: &Key, mapping: &OrderedMap<String, String>) -> Result<Key, Error> {
+    Ok(match key {
         Key::Model(name) => Key::Model(mapping.get(name).unwrap_or(name).clone()),
         Key::Record(fields) => Key::Record(
             fields
                 .iter()
-                .map(|(field, item)| (field.clone(), rename_value(item, mapping)))
-                .collect(),
+                .map(|(field, item)| Ok((field.clone(), rename_value(item, mapping)?)))
+                .collect::<Result<_, Error>>()?,
         ),
-        other => other.clone(),
-    }
+        Key::Tuple(items) => Key::Tuple(
+            items
+                .iter()
+                .map(|item| rename_value(item, mapping))
+                .collect::<Result<_, Error>>()?,
+        ),
+        Key::Str(_) | Key::Int(_) | Key::Bool(_) | Key::Padding(_) => key.clone(),
+        Key::Subset(_) => return Err(Error::refusal("symmetry on set-valued scalars")),
+    })
 }

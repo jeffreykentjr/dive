@@ -279,13 +279,13 @@ fn finite_group_lists_every_element_and_least_generators() -> Outcome<()> {
 }
 
 #[test]
-fn rename_value_moves_model_values_only() {
+fn rename_value_moves_model_values_only() -> Result<(), dive_symbolic::Error> {
     let mapping: OrderedMap<String, String> =
         [("p".to_owned(), "q".to_owned())].into_iter().collect();
     let p = Key::Model("p".to_owned());
     let q = Key::Model("q".to_owned());
-    assert_eq!(rename_value(&p, &mapping), q);
-    assert_eq!(rename_value(&q, &mapping), q);
+    assert_eq!(rename_value(&p, &mapping)?, q);
+    assert_eq!(rename_value(&q, &mapping)?, q);
     let record = Key::Record(vec![
         ("p".to_owned(), p.clone()),
         (
@@ -294,24 +294,33 @@ fn rename_value_moves_model_values_only() {
         ),
     ]);
     assert_eq!(
-        rename_value(&record, &mapping),
+        rename_value(&record, &mapping)?,
         Key::Record(vec![
             ("p".to_owned(), q.clone()),
-            ("inner".to_owned(), Key::Record(vec![("x".to_owned(), q)])),
+            (
+                "inner".to_owned(),
+                Key::Record(vec![("x".to_owned(), q.clone())])
+            ),
         ])
     );
-    // Strings, integers, Booleans, tuples, subsets and padding stay fixed,
-    // as in the Python engine.
+    // A tuple's components are renamed, also inside a record.
+    let tuple = Key::Tuple(vec![p.clone(), Key::Int(1)]);
+    assert_eq!(
+        rename_value(&Key::Record(vec![("t".to_owned(), tuple)]), &mapping)?,
+        Key::Record(vec![("t".to_owned(), Key::Tuple(vec![q, Key::Int(1)]))])
+    );
+    // Strings, integers, Booleans and padding stay fixed, as in the Python
+    // engine; a subset key is refused.
     for fixed in [
         Key::Str("p".to_owned()),
         Key::Int(1),
         Key::Bool(true),
-        Key::Tuple(vec![p.clone()]),
-        Key::Subset(vec![p]),
         Key::Padding(3),
     ] {
-        assert_eq!(rename_value(&fixed, &mapping), fixed);
+        assert_eq!(rename_value(&fixed, &mapping)?, fixed);
     }
+    assert!(rename_value(&Key::Subset(vec![p]), &mapping).is_err());
+    Ok(())
 }
 
 #[test]
@@ -496,13 +505,15 @@ fn bit_permutation_refuses_a_layout_the_renaming_does_not_close() -> Outcome<()>
         // A membership bit whose image comes after it in the layout.
         let image_of = |path: &Vec<Key>| {
             let mut image = vec![path[0].clone()];
-            image.extend(path[1..].iter().map(|key| rename_value(key, &mapping)));
-            image
+            for key in &path[1..] {
+                image.push(rename_value(key, &mapping)?);
+            }
+            Ok::<_, dive_symbolic::Error>(image)
         };
         let (member, image) = layout
             .iter()
             .filter(|(path, leaf)| leaf.choices.is_none() && path.len() > 1)
-            .map(|(path, _)| (path.clone(), image_of(path)))
+            .filter_map(|(path, _)| Some((path.clone(), image_of(path).ok()?)))
             .find(|(path, image)| layout.position(image) > layout.position(path))
             .ok_or("no membership field")?;
         assert_ne!(image, member);

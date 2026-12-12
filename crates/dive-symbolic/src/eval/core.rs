@@ -476,8 +476,14 @@ pub fn fcn_apply(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let function = eval::eval(cx, fcn, env, assigned)?;
-    let Value::Function(function) = function else {
-        return Err(Error::refusal("function application"));
+    let function = match function {
+        Value::Function(function) => function,
+        Value::Atom(tuples) => {
+            let argument = eval::eval(cx, arg, env, assigned)?;
+            let key = ops::key(cx, &argument)?;
+            return super::records::component(cx, &tuples, &key);
+        }
+        _ => return Err(Error::refusal("function application")),
     };
     let argument = eval::eval(cx, arg, env, assigned)?;
     let key = ops::key(cx, &argument)?;

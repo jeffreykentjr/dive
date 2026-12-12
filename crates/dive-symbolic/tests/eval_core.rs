@@ -254,6 +254,56 @@ Outside == [Zero EXCEPT ![1] = 1, ![3] = 1]
     })
 }
 
+/// A tuple is a scalar keyed by its components, `\X` is the set of them
+/// and `t[i]` selects a component.
+#[test]
+fn tuples_are_scalars() -> Outcome<()> {
+    let defs = r#"
+Pair == <<1, "a">>
+T1 == Pair \in {1, 2} \X {"a"}
+T2 == <<1, 2>>[2] = 2
+T3 == \E t \in {1, 2} \X {3} : t[1] = 2
+T4 == <<1, 2>> /= <<2, 1>>
+T5 == <<>> = <<>>
+T6 == <<TRUE, 1>> = <<1 = 1, 1>>
+T7 == ({1, 2} \X {1, 2}) \ {<<1, 1>>, <<2, 2>>} = {<<2, 1>>, <<1, 2>>}
+T8 == \A t \in {1} \X {2} \X {3} : t[1] + t[2] = t[3]
+F1 == <<1, 2>> = <<2, 1>>
+F2 == <<1>> \in {<<2>>}
+F3 == \E t \in {1, 2} \X {3} : t[2] = 1
+"#;
+    with_defs(defs, |cx| {
+        for index in 1..=8 {
+            assert!(truth(cx, &format!("T{index}"))?, "T{index}");
+        }
+        for index in 1..=3 {
+            assert!(!truth(cx, &format!("F{index}"))?, "F{index}");
+        }
+        let pair = Key::Tuple(vec![Key::Int(1), string("a")]);
+        assert_eq!(value(cx, "Pair").map_err(text)?, atom(cx, &[pair]));
+        Ok(())
+    })?;
+    refusals(
+        r"
+Component == <<{1}>>
+Position == <<1, 2>>[3]
+Scalar == 1[1]
+Factor == {1} \X 1
+Function == <<1>> = [i \in {1} |-> 1]
+",
+        &[
+            (
+                "Component",
+                "tuple components must have finite scalar values",
+            ),
+            ("Position", "index outside finite function domain"),
+            ("Scalar", "function application"),
+            ("Factor", "Cartesian product of a non-set"),
+            ("Function", "mixed-type equality"),
+        ],
+    )
+}
+
 #[test]
 fn functions_sets_and_spaces_keep_python_order() -> Outcome<()> {
     let defs = r#"
