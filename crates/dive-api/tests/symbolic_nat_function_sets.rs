@@ -7,10 +7,11 @@
 //! the function's domain must equal the set's, and each value must be a
 //! natural, a member of a filter of `Nat` (`{n \in Nat : n > 0}`), or in turn
 //! a member of the nested function set. A value outside `Nat` makes the
-//! membership false, as in Core. Any other infinite codomain, and a value
-//! that is not a function where a function set expects one, is refused by
-//! name. The Python engine (`scripts/symbolic/engine.py`) decides them the
-//! same way.
+//! membership false, as in Core. Core refuses a filter of `Nat` as the
+//! codomain in an invariant, so only the `ASSUME` uses one here. Any other
+//! infinite codomain, and a value that is not a function where a function
+//! set expects one, is refused by name. The Python engine
+//! (`scripts/symbolic/engine.py`) decides them the same way.
 
 use std::path::{Path, PathBuf};
 
@@ -29,29 +30,27 @@ impl Drop for Directory {
 
 /// Jugs filled to a capacity and emptied; `Spill` drives one below zero.
 const ROOT: &str = "---- MODULE Jugs ----
-EXTENDS Integers
+EXTENDS Naturals
 VARIABLE contents
 Jug == {\"small\", \"big\"}
 Cap == [j \\in Jug |-> IF j = \"small\" THEN 3 ELSE 5]
 ASSUME Cap \\in [Jug -> {n \\in Nat : n > 0}]
-TypeOK == contents \\in [Jug -> -1..5]
+TypeOK == contents \\in [Jug -> (0 - 1)..5]
 Init == contents = [j \\in Jug |-> 0]
 Fill == \\E j \\in Jug : contents[j] < Cap[j] /\\ contents' = [contents EXCEPT ![j] = Cap[j]]
 Empty == \\E j \\in Jug : contents[j] > 0 /\\ contents' = [contents EXCEPT ![j] = 0]
 Next == Fill \\/ Empty
-Spill == \\E j \\in Jug : contents[j] = 0 /\\ contents' = [contents EXCEPT ![j] = -1]
+Spill == \\E j \\in Jug : contents[j] = 0 /\\ contents' = [contents EXCEPT ![j] = 0 - 1]
 SpillNext == Next \\/ Spill
 NatOK == contents \\in [Jug -> Nat]
-IntOK == contents \\in [Jug -> Int]
 NotNat == contents \\notin [Jug -> Nat] => \\E j \\in Jug : contents[j] < 0
-Bounded == contents \\in [Jug -> {n \\in Nat : n <= Cap[\"big\"]}]
 Nested == [j \\in Jug |-> contents] \\in [Jug -> [Jug -> Nat]]
 Domain == ~([j \\in {\"small\"} |-> contents[j]] \\in [Jug -> Nat])
 ====
 ";
 
 const HOLDS: &str =
-    "INIT Init\nNEXT Next\nINVARIANT TypeOK NatOK IntOK NotNat Bounded Nested Domain\n";
+    "INIT Init\nNEXT Next\nINVARIANT TypeOK NatOK NotNat Nested Domain\n";
 
 fn folder(name: &str, source: &str, config: &str) -> std::io::Result<Directory> {
     let path = std::env::temp_dir().join(format!(
@@ -131,7 +130,7 @@ fn a_negative_value_falsifies_the_membership_at_cores_depth() -> Checked {
     let dir = folder(
         "violation",
         ROOT,
-        "INIT Init\nNEXT SpillNext\nINVARIANT TypeOK IntOK NotNat NatOK\n",
+        "INIT Init\nNEXT SpillNext\nINVARIANT TypeOK NotNat NatOK\n",
     )?;
     let core = core(&dir.0)?;
     assert_eq!(core["verdict"], "invariant-violation", "{core}");
