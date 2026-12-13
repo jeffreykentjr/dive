@@ -301,6 +301,7 @@ const REFUSALS: &[&str] = &[
     "set-valued element with state-dependent members",
     "subset of non-set",
     "symbolic function index or binder element",
+    "tuple components must have finite scalar values",
     "typed model values",
     "unsupported configuration value",
     "varying function domain",
