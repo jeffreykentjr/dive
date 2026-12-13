@@ -330,7 +330,12 @@ Both == a # {1, 2}
 #[test]
 fn a_primed_choice_from_a_powerset_filter_agrees_with_core() -> Checked {
     Folder::new("primed", PRIMED, CFG)?.agrees_with_core(3)?;
-    Folder::new("primed-violation", PRIMED, &format!("{CFG}INVARIANT Both\n"))?.agrees_with_core(3)
+    Folder::new(
+        "primed-violation",
+        PRIMED,
+        &format!("{CFG}INVARIANT Both\n"),
+    )?
+    .agrees_with_core(3)
 }
 
 /// The same over a powerset and a filter that read the state.
