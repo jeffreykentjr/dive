@@ -198,6 +198,9 @@ pub struct Model {
     /// Whether `e'` is being read: every state read is of the successor, as
     /// far as the conjuncts to its left have assigned it.
     pub priming: bool,
+    /// How many reads of a stale binding (see [`Env::is_stale`]) have been
+    /// made: a binding whose evaluation moved it is stale itself.
+    pub stale_reads: u64,
     /// Whether counts are orbit counts.
     pub symmetry: bool,
     /// Whether wide set fields are narrowed to learned members.
@@ -259,6 +262,7 @@ impl Model {
             state: OrderedMap::new(),
             reading_init: true,
             priming: false,
+            stale_reads: 0,
             symmetry: false,
             refining: false,
             whole_domains: OrderedMap::new(),

@@ -179,6 +179,7 @@ class SourceModel(FiniteRelation):
         self.state = {}
         self.reading_init = True
         self.priming = False
+        self.stale_reads = 0
         for index, (name, expr) in enumerate(doc["assumptions"], 1):
             # Only ground operators implemented by this interpreter can discharge
             # an assumption. A false or unevaluable premise never yields Holds.
@@ -793,17 +794,23 @@ class SourceModel(FiniteRelation):
         )
         args = [] if tag == "Def" else data["args"]
         require(len(args) == len(d["params"]), "operator arity")
-        frame = {i: self.eval(a["Expr"]["expr"], env, assigned) for i, a in enumerate(args)}
+        frame = {}
         for i, a in enumerate(args):
-            if self.stale(a["Expr"]["expr"]):
+            before = self.stale_reads
+            frame[i] = self.eval(a["Expr"]["expr"], env, assigned)
+            if self.stale(a["Expr"]["expr"], before):
                 mark_stale(frame, i, True)
         return d["body"], frame
 
-    def stale(self, expr):
+    def stale(self, expr, before):
         """Whether a slot bound to `expr` here holds a current-state value: `expr`
-        is above constant level and is read outside `e'`. Bound variables range
-        over constant members and are never stale."""
-        return not self.priming and self.ir["exprs"][expr]["level"] != "Constant"
+        is read outside `e'`, and it is above constant level or its evaluation,
+        which began at stale_reads `before`, read a stale binding. A parameter's
+        own level is constant, so the second test carries the mark through each
+        call and LET. Bound variables range over constant members and are never
+        stale."""
+        return not self.priming and (self.ir["exprs"][expr]["level"] != "Constant"
+                                     or self.stale_reads != before)
 
     def member_domain(self, expr, env, assigned):
         return self.eval(expr, env, assigned)
@@ -887,8 +894,9 @@ class SourceModel(FiniteRelation):
                     and not definition["params"] and not definition["recursive"],
                     "non-value or recursive LET")
             slot = scope["LetValue"]["slot"]
+            before = self.stale_reads
             local[slot] = self.eval(definition["body"], local, assigned)
-            mark_stale(local, slot, self.stale(definition["body"]))
+            mark_stale(local, slot, self.stale(definition["body"], before))
         return local
 
     @staticmethod
@@ -1062,7 +1070,9 @@ class SourceModel(FiniteRelation):
             return (assigned if x["primed"] else self.state)[name]
         if tag == "Local":
             require(x["up"] == 0, "captured local")
-            require(not (self.priming and x["slot"] in env.get(STALE, ())), STALE_PRIME)
+            if x["slot"] in env.get(STALE, ()):
+                require(not self.priming, STALE_PRIME)
+                self.stale_reads += 1
             return env[x["slot"]]
         if tag == "Const":
             return self.constants[x]
@@ -1146,7 +1156,9 @@ class SourceModel(FiniteRelation):
         if tag == "ExceptAt":
             # A LET operator applied in an update runs in its own frame, without @.
             require("@" in env, "@ outside the frame of its EXCEPT update")
-            require(not (self.priming and "@" in env.get(STALE, ())), STALE_PRIME)
+            if "@" in env.get(STALE, ()):
+                require(not self.priming, STALE_PRIME)
+                self.stale_reads += 1
             return env["@"]
         if tag == "Except":
             base = sub(x["base"])

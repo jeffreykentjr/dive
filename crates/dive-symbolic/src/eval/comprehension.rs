@@ -55,8 +55,9 @@ pub fn let_scope(
             }
             _ => return Err(Error::refusal("non-value or recursive LET")),
         };
+        let before = cx.model.stale_reads;
         let value = eval::eval(cx, definition.body, &local, assigned)?;
-        local.mark_stale(slot, core::stale(cx, definition.body));
+        local.mark_stale(slot, core::stale(cx, definition.body, before));
         local.locals.insert(slot, value);
     }
     Ok(local)

@@ -155,16 +155,36 @@ impl Folder {
     /// Checks that Core finds a violation of `module` and that both symbolic
     /// checks refuse it, the path check with `reason`.
     fn refuses_where_core_fails(&self, module: &str, cfg: &str, reason: &str) -> Checked {
+        let core = self.refuses(module, cfg, reason)?;
+        assert_eq!(core["verdict"], "invariant-violation", "{core}");
+        Ok(())
+    }
+
+    /// Checks that both symbolic checks refuse `module`, the path check with
+    /// `reason`, where Core gives a verdict; returns Core's report.
+    fn refuses(
+        &self,
+        module: &str,
+        cfg: &str,
+        reason: &str,
+    ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
         let (status, row) = self.check(module, cfg, 3)?;
         let core = self.core()?;
-        assert_eq!(core["verdict"], "invariant-violation", "{core}");
+        eprintln!("Core: {}", core["verdict"]);
+        assert!(
+            matches!(
+                core["verdict"].as_str(),
+                Some("invariant-violation" | "success")
+            ),
+            "{core}"
+        );
         assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(text(&row, "reason"), reason, "{row:?}");
         let (status, row) = self.whole("TypeOK", None)?;
         assert_eq!(status, Status::Unsupported, "{row:?}");
         eprintln!("whole: {}", text(&row, "reason"));
         assert!(text(&row, "reason").contains("rime"), "{row:?}");
-        Ok(())
+        Ok(core)
     }
 }
 
@@ -345,13 +365,93 @@ Inv == x < 4
 ====
 ";
 
+/// `G(b) == b'` reached through `F(a) == G(a)`.
+const HOP_CALL: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+G(b) == b'
+F(a) == G(a)
+Next == x' = (x + 1) % 3 /\ y' = F(x)
+Inv == ~(x = 1 /\ y = 1)
+====
+";
+
+/// `G(b) == b'` reached through `F(a) == G(a + 1)`.
+const HOP_SUM: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+G(b) == b'
+F(a) == G(a + 1)
+Next == x' = (x + 1) % 3 /\ y' = F(x) % 3
+Inv == ~(x = 1 /\ y = 2)
+====
+";
+
+/// `F(a) == LET w == a IN w'`.
+const HOP_LET: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+F(a) == LET w == a IN w'
+Next == x' = (x + 1) % 3 /\ y' = F(x)
+Inv == ~(x = 1 /\ y = 1)
+====
+";
+
+/// `LET v == x IN LET w == v IN w'`.
+const HOP_LET_LET: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 3 /\ y' = LET v == x IN LET w == v IN w'
+Inv == ~(x = 1 /\ y = 1)
+====
+";
+
+/// `LET v == x IN F(v)` with `F(a) == a'`.
+const HOP_LET_CALL: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+F(a) == a'
+Next == x' = (x + 1) % 3 /\ y' = LET v == x IN F(v)
+Inv == ~(x = 1 /\ y = 1)
+====
+";
+
+/// `[f EXCEPT ![1] = G(@)]` with `G(b) == b'`.
+const HOP_AT: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES f, y
+TypeOK == f \in [{1} -> 0..2] /\ y \in [{1} -> 0..2]
+Init == f = [i \in {1} |-> 0] /\ y = f
+G(b) == b'
+Next == f' = [f EXCEPT ![1] = (@ + 1) % 3] /\ y' = [f EXCEPT ![1] = G(@)]
+Inv == ~(f[1] = 1 /\ y[1] = 1)
+====
+";
+
 #[test]
 fn a_prime_over_a_state_level_argument_or_let_value_is_refused() -> Checked {
     let folder = Folder::new("stale")?;
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK Inv\nCHECK_DEADLOCK FALSE\n";
-    for module in [LET_VALUE, PARAMETER, CHANGED] {
+    // The mark follows the value through each operator call, `LET` and `@`,
+    // where a parameter's own level is constant.
+    for module in [
+        LET_VALUE, PARAMETER, CHANGED, HOP_CALL, HOP_SUM, HOP_LET, HOP_LET_LET, HOP_LET_CALL,
+    ] {
         folder.refuses_where_core_fails(module, cfg, STALE)?;
     }
+    // TLC binds `@` to a value, so Core may read `@'` as `@`; the engines
+    // refuse it either way.
+    folder.refuses(HOP_AT, cfg, STALE)?;
     Ok(())
 }
 

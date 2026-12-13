@@ -160,11 +160,16 @@ pub fn prime(
 pub const STALE_PRIME: &str = "prime of an operator argument or LET value bound outside it";
 
 /// Whether a slot bound to `expr` here holds a current-state value that
-/// `e'` must not read: `expr` is above constant level and is read outside
-/// `e'`. Bound variables range over constant members and are never stale.
+/// `e'` must not read: `expr` is read outside `e'`, and it is above
+/// constant level or its evaluation, which began when
+/// [`Model::stale_reads`](crate::model::Model::stale_reads) was `before`,
+/// read a stale binding. A parameter's own level is constant, so the
+/// second test carries the mark through each operator call and `LET`.
+/// Bound variables range over constant members and are never stale.
 #[must_use]
-pub fn stale(cx: &Cx<'_>, expr: ExprId) -> bool {
-    !cx.model.priming && cx.ir.node(expr).level > Level::Constant
+pub fn stale(cx: &Cx<'_>, expr: ExprId, before: u64) -> bool {
+    !cx.model.priming
+        && (cx.ir.node(expr).level > Level::Constant || cx.model.stale_reads != before)
 }
 
 /// A bound variable, operator argument or `LET` value (`Local`).
@@ -176,7 +181,10 @@ pub fn stale(cx: &Cx<'_>, expr: ExprId) -> bool {
 /// the current state ([`STALE_PRIME`]).
 pub fn local(cx: &mut Cx<'_>, local: LocalRef, env: &Env) -> Result<Value, Error> {
     require(local.up == 0, "captured local")?;
-    require(!(cx.model.priming && env.is_stale(local.slot)), STALE_PRIME)?;
+    if env.is_stale(local.slot) {
+        require(!cx.model.priming, STALE_PRIME)?;
+        cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);
+    }
     env.locals
         .get(&local.slot)
         .cloned()
@@ -286,10 +294,11 @@ pub fn call(
         let Arg::Expr { expr, .. } = arg else {
             return Err(Error::refusal("operator argument"));
         };
+        let before = cx.model.stale_reads;
         let value = eval::eval(cx, *expr, env, assigned)?;
         let slot = u32::try_from(index)
             .map_err(|_| Error::Bug("an operator with more than 2^32 arguments".to_owned()))?;
-        if stale(cx, *expr) {
+        if stale(cx, *expr, before) {
             frame.mark_stale(Slot(slot), true);
         }
         frame.locals.insert(Slot(slot), value);
@@ -579,7 +588,10 @@ pub fn except_at(cx: &mut Cx<'_>, env: &Env) -> Result<Value, Error> {
         .at()
         .cloned()
         .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))?;
-    require(!(cx.model.priming && env.at_stale()), STALE_PRIME)?;
+    if env.at_stale() {
+        require(!cx.model.priming, STALE_PRIME)?;
+        cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);
+    }
     Ok(at)
 }
 

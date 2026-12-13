@@ -319,3 +319,160 @@ INVARIANT TypeOK
 INVARIANT Inv
 CHECK_DEADLOCK FALSE
 '''
+
+# `G(b) == b'` reached through `F(a) == G(a)`.
+[[entry]]
+id = "prime-stale-hop"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+G(b) == b'
+F(a) == G(a)
+Next == x' = (x + 1) % 3 /\ y' = F(x)
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `G(b) == b'` reached through `F(a) == G(a + 1)`.
+[[entry]]
+id = "prime-stale-hop-sum"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+G(b) == b'
+F(a) == G(a + 1)
+Next == x' = (x + 1) % 3 /\ y' = F(x) % 3
+Inv == ~(x = 1 /\ y = 2)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `F(a) == LET w == a IN w'`.
+[[entry]]
+id = "prime-stale-hop-let"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+F(a) == LET w == a IN w'
+Next == x' = (x + 1) % 3 /\ y' = F(x)
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `LET v == x IN LET w == v IN w'`.
+[[entry]]
+id = "prime-stale-let-let"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 3 /\ y' = LET v == x IN LET w == v IN w'
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `LET v == x IN F(v)` with `F(a) == a'`.
+[[entry]]
+id = "prime-stale-let-call"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+F(a) == a'
+Next == x' = (x + 1) % 3 /\ y' = LET v == x IN F(v)
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `[f EXCEPT ![1] = G(@)]` with `G(b) == b'`.
+[[entry]]
+id = "prime-stale-at"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES f, y
+TypeInvariant == f \in [{1} -> 0..2] /\ y \in [{1} -> 0..2]
+Init == f = [i \in {1} |-> 0] /\ y = f
+G(b) == b'
+Next == f' = [f EXCEPT ![1] = (@ + 1) % 3] /\ y' = [f EXCEPT ![1] = G(@)]
+Inv == ~(f[1] = 1 /\ y[1] = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
