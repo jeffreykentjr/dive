@@ -12,6 +12,9 @@
 //! UTF-8 bytes. Under the TLC profile names follow TLC's intern order, which
 //! is not ported, so a choice between two names is refused.
 //!
+//! A spare code of a layout field is a member of `S` only in states outside
+//! the layout's valid codes, which no search reaches, so it is no candidate.
+//!
 //! Where no member satisfies `P`, Core stops with an evaluation error. The
 //! choice is refused unless no such state is one in which Core evaluates
 //! it: [`Model::choose_guard`](crate::model::Model::choose_guard), the path
@@ -42,6 +45,9 @@ pub const NO_WITNESS: &str = "CHOOSE with no element satisfying its predicate";
 
 /// The refusal of members whose order is not ported.
 pub const KINDS: &str = "CHOOSE over members of more than one scalar kind";
+
+/// The refusal of a spare layout code that is a member in a valid state.
+pub const SPARE: &str = "CHOOSE over a spare layout code";
 
 /// The refusal of a choice between names under the TLC profile.
 pub const INTERN_ORDER: &str = "CHOOSE over names in TLC's intern order";
@@ -86,8 +92,8 @@ fn order(left: &Key, right: &Key) -> Ordering {
 ///
 /// # Errors
 ///
-/// The refusals `unbounded or tuple CHOOSE`, [`KINDS`], [`INTERN_ORDER`]
-/// and [`NO_WITNESS`], the binder's and the body's refusals, and a stop.
+/// The refusals `unbounded or tuple CHOOSE`, [`SPARE`], [`KINDS`],
+/// [`INTERN_ORDER`] and [`NO_WITNESS`], the binder's and the body's refusals, and a stop.
 pub fn choose(
     cx: &mut Cx<'_>,
     bounds: &[Bound],
@@ -113,6 +119,14 @@ pub fn choose(
                 "a single-variable binder bound several keys".to_owned(),
             ));
         };
+        // A spare code of a layout field is no value. It is a member only in
+        // states outside the layout's valid codes, which no search reaches;
+        // one that is a member in a valid state is refused.
+        if key.is_padding() {
+            let legal = branches::legal_codes(cx)?;
+            let valid = cx.manager.and(&member, &legal)?;
+            return require(cx.manager.is_false(&valid), SPARE);
+        }
         let value = super::eval(cx, body, scope, assigned)?;
         let holds = dialect::boolean(cx, &value)?;
         if !cx.manager.is_false(&member) {

@@ -915,6 +915,12 @@ class SourceModel(FiniteRelation):
         """
         candidates = []
         for k, member, scope in bindings:
+            # A spare code of a layout field is no value. It is a member only in
+            # states outside the layout's valid codes, which no search reaches;
+            # one that is a member in a valid state is refused.
+            if self.padding(k):
+                require(member & self.legal_codes() == self.b.false, "CHOOSE over a spare layout code")
+                continue
             holds = self.boolean(self.eval(q["body"], scope, assigned))
             if member != self.b.false:
                 candidates.append((k, member & holds))
@@ -935,11 +941,15 @@ class SourceModel(FiniteRelation):
         if self.choose_guard is not None:
             none &= self.choose_guard
         if none != self.b.false:
-            none &= self.conjunction(~self.encoding(fields, index)
-                                     for fields, choices in self.layout.values() if choices
-                                     for index, key in enumerate(choices) if self.padding(key))
+            none &= self.legal_codes()
         require(none == self.b.false, "CHOOSE with no element satisfying its predicate")
         return result
+
+    def legal_codes(self):
+        """The states in which no field takes one of its padding codes: the only states a search can reach."""
+        return self.conjunction(~self.encoding(fields, index)
+                                for fields, choices in self.layout.values() if choices
+                                for index, key in enumerate(choices) if self.padding(key))
 
     @staticmethod
     def choose_kind(key):

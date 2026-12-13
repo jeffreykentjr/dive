@@ -241,6 +241,29 @@ fn an_exists_binding_guards_the_choice() -> Checked {
     Folder::new("exists", EXISTS, CFG)?.agrees_with_core(6)
 }
 
+/// Disruptor's `MinReadSequence` shape: the least value of a state function,
+/// chosen from its range. The field of `9..11` has a spare code next to the
+/// least value's: its codes follow the values' `repr` order, `10, 11, 9`,
+/// then the spare one. The spare code is no candidate.
+const RANGE: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES f, lo
+TypeOK == f \in [{1, 2} -> 9..11] /\ lo \in 9..11
+Init == f = [i \in {1, 2} |-> 11] /\ lo = 11
+Next == \E i \in {1, 2} :
+          /\ f[i] > 9
+          /\ f' = [f EXCEPT ![i] = @ - 1]
+          /\ lo' = CHOOSE m \in {f[j] : j \in {1, 2}} : \A j \in {1, 2} : m <= f[j]
+Low == lo # 9
+====
+";
+
+#[test]
+fn a_choice_from_a_state_functions_range_agrees_with_core() -> Checked {
+    Folder::new("range", RANGE, CFG)?.agrees_with_core(6)?;
+    Folder::new("range-violation", RANGE, &format!("{CFG}INVARIANT Low\n"))?.agrees_with_core(6)
+}
+
 /// A guard in a sibling disjunct does not guard the choice: at `x = 3` Core
 /// evaluates the second disjunct and stops with an error.
 const SIBLING: &str = r"---- MODULE Model ----

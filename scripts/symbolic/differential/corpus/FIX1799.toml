@@ -153,6 +153,32 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
+# Disruptor's MinReadSequence shape: the least value of a state function,
+# from its range; the field's spare code is no candidate.
+[[entry]]
+id = "choose-range"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES f, lo
+TypeInvariant == f \in [{1, 2} -> 9..11] /\ lo \in 9..11
+Init == f = [i \in {1, 2} |-> 11] /\ lo = 11
+Next == \E i \in {1, 2} :
+          /\ f[i] > 9
+          /\ f' = [f EXCEPT ![i] = @ - 1]
+          /\ lo' = CHOOSE m \in {f[j] : j \in {1, 2}} : \A j \in {1, 2} : m <= f[j]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
 # Members whose order is not ported are refused by name.
 [[entry]]
 id = "choose-tuples"
