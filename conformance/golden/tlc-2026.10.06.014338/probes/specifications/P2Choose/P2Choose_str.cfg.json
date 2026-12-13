@@ -101,14 +101,14 @@
       "java": {
         "source": "pinned",
         "version": "17.0.20.1+1",
-        "sha256": "190480874ccceb358cbc840393207f77ac3e63a4c5f8129d0e23e9518b96ad05",
-        "platform": "macos-aarch64",
+        "sha256": "0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62",
+        "platform": "linux-x86_64",
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:a15ccbed4f892c331d3c652b3ed1a4d81ee9fcd85e68122c4b00a48154797eac",
+    "corpus_commit": "sha256:b667992e374059a10f9c6799759bd224c4ef0f4a363da0a1334e708a036fefd0",
     "command": [
-      "$DIVE_CACHE_DIR/jre/190480874ccceb358cbc840393207f77ac3e63a4c5f8129d0e23e9518b96ad05/jdk-17.0.20.1+1-jre/Contents/Home/bin/java",
+      "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
       "-Xmx3g",
       "-Xss8m",
@@ -137,7 +137,7 @@
       "$TMP/states"
     ],
     "trace_command": [
-      "$DIVE_CACHE_DIR/jre/190480874ccceb358cbc840393207f77ac3e63a4c5f8129d0e23e9518b96ad05/jdk-17.0.20.1+1-jre/Contents/Home/bin/java",
+      "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
       "-Xmx3g",
       "-Xss8m",
@@ -169,9 +169,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "issue #18: import the competitive-analysis probes (docs/survey/competitive.md, P1-P9, M1-M2) as the dive-owned probes corpus",
-    "generator": "dive-conformance 0.0.0",
-    "generated_at": "2026-10-08T23:03:18Z",
-    "elapsed_ms": 855
+    "reason": "probes corpus pin moved: the D-030 Order regression joined the corpus (#1501)",
+    "generator": "dive-conformance 0.2.0",
+    "generated_at": "2026-12-13T22:03:33Z",
+    "elapsed_ms": 459
   }
 }

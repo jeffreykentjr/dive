@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_run_id": "20261213T211059695-dive-small",
+  "source_run_id": "20261213T220528155-dive-small",
   "implementation": "dive",
   "profile": "dive",
   "engine": "core",
@@ -231,6 +231,7 @@
     "nested-powerset-primary:specifications/RequiredInnerComponentOverflow/RequiredInnerComponentOverflow.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
     "probes:specifications/M1Syntax/M1Syntax.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"parse-error","error_class":"TLC_PARSING_FAILED","exit_code":150}]},
     "probes:specifications/M2Undefined/M2Undefined.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"semantic-error","error_class":"TLC_PARSING_FAILED","exit_code":150}]},
+    "probes:specifications/Order/Order.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2110,"error_class":"TLC_INVARIANT_VIOLATED_BEHAVIOR","exit_code":12,"violated_property":"Safe","distinct_states":4,"states_generated":4,"depth":3}]},
     "probes:specifications/P1Overflow/P1Overflow.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":3,"states_generated":3,"depth":3}]},
     "probes:specifications/P2Choose/P2Choose_seq.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":1,"states_generated":2,"depth":1}]},
     "probes:specifications/P2Choose/P2Choose_set.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":1,"states_generated":2,"depth":1}]},

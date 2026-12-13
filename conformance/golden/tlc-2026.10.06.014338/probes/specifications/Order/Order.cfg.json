@@ -222,9 +222,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "#1501: D-030 whole-layer deadlock versus generated invariant violation",
+    "reason": "probes corpus pin moved: the D-030 Order regression joined the corpus (#1501)",
     "generator": "dive-conformance 0.2.0",
-    "generated_at": "2026-12-10T21:31:21Z",
-    "elapsed_ms": 435
+    "generated_at": "2026-12-13T22:03:33Z",
+    "elapsed_ms": 426
   }
 }

@@ -72,9 +72,9 @@
       "Order.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "#1501: SANY golden for the D-030 Order probe",
+    "reason": "probes corpus pin moved: the D-030 Order regression joined the corpus (#1501)",
     "generator": "dive-conformance 0.2.0",
-    "generated_at": "2026-12-10T21:32:20Z",
-    "elapsed_ms": 158
+    "generated_at": "2026-12-13T22:03:35Z",
+    "elapsed_ms": 170
   }
 }
