@@ -2549,28 +2549,21 @@ impl Machine {
                     return Err(Error::unsupported("CHOOSE with several bound variables"));
                 }
                 let d = self.eval(code, binds[0].domain)?;
-                // An interval beyond dive's enumeration limit refuses from
-                // its ends before any work. The powerset of one is searched
-                // as before, the empty set first, for at most as many
-                // candidates.
-                if self.heap.interval_exceeds(d, MAX_ENUMERATE) {
-                    return Err(Error::unsupported(
-                        "CHOOSE over an interval larger than dive's enumeration limit of 2147483647 elements",
-                    ));
-                }
-                let capped = self.heap.kind(d) == Some(Kind::Subset)
-                    && self
-                        .heap
-                        .interval_exceeds(self.heap.view(d).data[0], MAX_ENUMERATE);
-                let mut tried = 0usize;
+                // An interval beyond dive's enumeration limit, or the
+                // powerset of one (the empty set first, then singletons), is
+                // searched in order for at most that many candidates.
+                let base = if self.heap.kind(d) == Some(Kind::Subset) {
+                    self.heap.view(d).data[0]
+                } else {
+                    d
+                };
+                let mut cap = CandidateCap::new(
+                    self.heap.interval_exceeds(base, MAX_ENUMERATE),
+                    MAX_ENUMERATE,
+                );
                 let mut cur = self.choice_cursor(d)?;
                 loop {
-                    if capped && tried == MAX_ENUMERATE {
-                        return Err(Error::unsupported(
-                            "CHOOSE over the powerset of an interval larger than dive's enumeration limit of 2147483647 elements, with no witness among its first 2147483647 candidates",
-                        ));
-                    }
-                    tried += 1;
+                    cap.take()?;
                     // Free a rejected candidate, and the predicate's
                     // transients, by arena rollback, as `filter` does.
                     let before = self.heap.mark();
@@ -4332,5 +4325,54 @@ mod same_vars {
         assert_eq!(m.eval(&code, 15).unwrap(), Handle::FALSE);
         assert!((0..3).all(|slot| m.slot(slot).is_empty()));
         m.leave(frame);
+    }
+}
+
+/// The candidates a `CHOOSE` may still try over a domain beyond dive's
+/// enumeration limit; unbounded otherwise.
+struct CandidateCap {
+    left: Option<usize>,
+}
+
+impl CandidateCap {
+    fn new(capped: bool, cap: usize) -> Self {
+        Self {
+            left: capped.then_some(cap),
+        }
+    }
+
+    /// Counts one candidate, refusing by name once the cap is spent.
+    fn take(&mut self) -> Result<(), Error> {
+        match &mut self.left {
+            Some(0) => Err(Error::unsupported(
+                "CHOOSE over an interval larger than dive's enumeration limit of 2147483647 elements, with no witness among its first 2147483647 candidates",
+            )),
+            Some(n) => {
+                *n -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod candidate_cap_tests {
+    use super::CandidateCap;
+
+    #[test]
+    fn a_capped_search_refuses_after_its_candidates() {
+        let mut cap = CandidateCap::new(true, 3);
+        for _ in 0..3 {
+            assert!(cap.take().is_ok());
+        }
+        let refused = cap.take().map_err(|e| e.to_string());
+        let named = "with no witness among its first 2147483647 candidates";
+        assert!(
+            refused.as_ref().is_err_and(|m| m.contains(named)),
+            "{refused:?}"
+        );
+        let mut open = CandidateCap::new(false, 0);
+        assert!((0..10).all(|_| open.take().is_ok()));
     }
 }
