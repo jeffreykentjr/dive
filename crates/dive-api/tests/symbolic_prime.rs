@@ -445,7 +445,14 @@ fn a_prime_over_a_state_level_argument_or_let_value_is_refused() -> Checked {
     // The mark follows the value through each operator call, `LET` and `@`,
     // where a parameter's own level is constant.
     for module in [
-        LET_VALUE, PARAMETER, CHANGED, HOP_CALL, HOP_SUM, HOP_LET, HOP_LET_LET, HOP_LET_CALL,
+        LET_VALUE,
+        PARAMETER,
+        CHANGED,
+        HOP_CALL,
+        HOP_SUM,
+        HOP_LET,
+        HOP_LET_LET,
+        HOP_LET_CALL,
     ] {
         folder.refuses_where_core_fails(module, cfg, STALE)?;
     }
