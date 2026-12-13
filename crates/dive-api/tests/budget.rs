@@ -186,6 +186,7 @@ fn an_exhausted_time_limit_stops_safety_search_in_both_profiles_and_widths()
         for workers in [1, 4] {
             let report = dive_api::check_file(&CheckRequest {
                 time_limit: BudgetSetting::Explicit(Duration::from_millis(300)),
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::Expansion),
                 ..request(&file, compat_tlc, workers)
             })?;
             let json = report.to_json();
@@ -223,6 +224,7 @@ fn an_exhausted_time_limit_stops_graph_capture_with_no_temporal_claim()
     for compat_tlc in [false, true] {
         let report = dive_api::check_file(&CheckRequest {
             time_limit: BudgetSetting::Explicit(Duration::from_millis(300)),
+            hold_time_until: Some(dive_runtime::budget::HoldPoint::Search),
             ..request(&file, compat_tlc, 1)
         })?;
         let json = report.to_json();
@@ -291,6 +293,7 @@ fn an_exhausted_time_limit_stops_a_long_initial_state_enumeration()
     for compat_tlc in [false, true] {
         let json = dive_api::check_file(&CheckRequest {
             time_limit: BudgetSetting::Explicit(Duration::from_millis(300)),
+            hold_time_until: Some(dive_runtime::budget::HoldPoint::Search),
             ..request(&file, compat_tlc, 1)
         })?
         .to_json();
@@ -426,6 +429,7 @@ fn a_large_interval_reaches_the_initial_state_budget_without_materialization()
         let report = dive_api::check_file(&CheckRequest {
             time_limit: BudgetSetting::Explicit(Duration::from_millis(50)),
             max_memory: BudgetSetting::Explicit(1 << 30),
+            hold_time_until: Some(dive_runtime::budget::HoldPoint::Search),
             ..request(&file, compat_tlc, 1)
         })?;
         let json = report.to_json();
@@ -457,6 +461,7 @@ fn a_large_interval_reaches_the_successor_budget_at_each_worker_width()
             let report = dive_api::check_file(&CheckRequest {
                 time_limit: BudgetSetting::Explicit(Duration::from_millis(50)),
                 max_memory: BudgetSetting::Explicit(1 << 30),
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::Search),
                 ..request(&file, compat_tlc, workers)
             })?;
             let json = report.to_json();
@@ -592,6 +597,7 @@ fn evaluator_loops_stop_next_even_when_no_successor_is_emitted()
             let report = dive_api::check_file(&CheckRequest {
                 time_limit: BudgetSetting::Explicit(Duration::from_millis(50)),
                 max_memory: BudgetSetting::Unlimited,
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::Expansion),
                 ..request(&file, compat_tlc, workers)
             })?;
             let json = report.to_json();

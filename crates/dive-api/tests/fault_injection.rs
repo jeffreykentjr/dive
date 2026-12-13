@@ -21,8 +21,9 @@
 //!
 //! Runs use the default profile, seed 0, fp 0 and the exact store; seeds
 //! whose reference takes over a second are skipped, since the memory budget
-//! measures the whole test process. The fast test checks a fixed seed list.
-//! `DIVE_FAULTS=all` checks every fixture, and `DIVE_FAULTS_REPORT=<path>`
+//! measures the whole test process. The fast test checks a fixed seed list
+//! with no time limit and no wall-clock skip, so a loaded machine cannot
+//! change what it checks (#1790). `DIVE_FAULTS=all` checks every fixture, and `DIVE_FAULTS_REPORT=<path>`
 //! writes a JSON summary of that sweep.
 
 use std::collections::BTreeMap;
@@ -109,6 +110,13 @@ impl Rng {
 // ---------------------------------------------------------------------------
 // Runs and observables
 
+/// Whether this run is the opt-in sweep over every fixture. Only the sweep
+/// bounds runs by wall-clock time; the fixed seeds are small and bounded by
+/// `MAX_STATES`.
+fn sweeping() -> bool {
+    std::env::var("DIVE_FAULTS").as_deref() == Ok("all")
+}
+
 fn request(spec: &Path) -> CheckRequest {
     CheckRequest {
         file: spec.to_path_buf(),
@@ -118,7 +126,11 @@ fn request(spec: &Path) -> CheckRequest {
         workers: Some(1),
         store: Store::Exact,
         max_states: Some(MAX_STATES),
-        time_limit: BudgetSetting::Explicit(TIME_LIMIT),
+        time_limit: if sweeping() {
+            BudgetSetting::Explicit(TIME_LIMIT)
+        } else {
+            BudgetSetting::Unlimited
+        },
         ..CheckRequest::default()
     }
 }
@@ -575,9 +587,10 @@ fn check_seed(workspace: &Path, rel: &str, tally: &mut Tally) -> Result<()> {
     };
     let skip = if safe_stop(&reference) {
         Some("the reference stops")
-    } else if reference["elapsed_ms"]
-        .as_u64()
-        .is_none_or(|ms| ms > MAX_BASE_MS)
+    } else if sweeping()
+        && reference["elapsed_ms"]
+            .as_u64()
+            .is_none_or(|ms| ms > MAX_BASE_MS)
     {
         Some("the reference is slower than a second")
     } else if ["unsupported", "rejected", "internal-error"].contains(&verdict(&reference)) {
@@ -736,7 +749,7 @@ fn incomplete_diagnostic_replay_refuses_an_uncertified_error_class() -> Result<(
 
 #[test]
 fn every_fixture_survives_faults_when_requested() -> Result<()> {
-    if std::env::var("DIVE_FAULTS").as_deref() != Ok("all") {
+    if !sweeping() {
         return Ok(());
     }
     let seeds = all_seeds(&workspace_root());

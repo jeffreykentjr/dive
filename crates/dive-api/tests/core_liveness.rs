@@ -90,6 +90,7 @@ fn capture_budget_stop_retains_actual_periodic_checks() {
                 time_limit: dive_api::BudgetSetting::Explicit(std::time::Duration::from_millis(
                     500,
                 )),
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::Expansion),
                 max_memory: dive_api::BudgetSetting::Unlimited,
                 ..CheckRequest::default()
             })

@@ -9,7 +9,11 @@ fn ordinary_native_capture_budget_stops_keep_schema_phase_and_actual_work() {
         std::env::temp_dir().join(format!("dive-native-resources-{}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("directory");
     let file = directory.join("ManyInitial.tla");
-    std::fs::write(&file, "---- MODULE ManyInitial ----\nEXTENDS Naturals\nVARIABLE x\nInit == x \\in 0..1000000\nNext == UNCHANGED x\nP == <>(x = 1000001)\n====\n").expect("spec");
+    // The deadline counts from the first expansion, after every initial
+    // state is distinct, and each expansion evaluates a guard of 10000
+    // steps, so the time stop lands in capture with actual work on any
+    // machine, loaded or idle (#1790).
+    std::fs::write(&file, "---- MODULE ManyInitial ----\nEXTENDS Naturals\nVARIABLE x\nInit == x \\in 0..100000\nNext == (\\A i \\in 1..10000 : i + x >= 0) /\\ UNCHANGED x\nP == <>(x = 1000001)\n====\n").expect("spec");
     let config = file.with_extension("cfg");
     std::fs::write(&config, "INIT Init\nNEXT Next\nPROPERTY P\n").expect("config");
     for compat_tlc in [false, true] {
@@ -22,6 +26,7 @@ fn ordinary_native_capture_budget_stops_keep_schema_phase_and_actual_work() {
                 seed: Some(0),
                 fp: Some(0),
                 time_limit: BudgetSetting::Explicit(Duration::from_millis(150)),
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::Expansion),
                 max_memory: BudgetSetting::Unlimited,
                 ..CheckRequest::default()
             };
@@ -71,6 +76,7 @@ fn ordinary_native_postcapture_budget_is_a_structured_stop_without_fallback() {
                 seed: Some(0),
                 fp: Some(0),
                 time_limit: BudgetSetting::Explicit(Duration::from_millis(300)),
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::TemporalAtoms),
                 max_memory: BudgetSetting::Unlimited,
                 ..CheckRequest::default()
             })
