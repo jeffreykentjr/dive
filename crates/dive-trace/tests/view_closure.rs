@@ -23,6 +23,7 @@ CopySpec == Init /\\ [][Copy]_vars /\\ WF_vars(Copy)
 View == x
 Never == []<>(x = 2)
 Big == []<>(h > 100)
+Small == <>[](h < 2)
 ====
 ";
 
@@ -140,7 +141,7 @@ fn an_atom_reading_dropped_data_is_refused() {
 }
 
 #[test]
-fn a_loop_whose_kept_data_depends_on_dropped_data_is_refused() {
+fn a_loop_step_that_leaves_its_class_is_refused() {
     // Copy sets x from h: from (0, 2) the loop does not repeat.
     let (model, values) = model("CopySpec", "Never");
     let trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Never");
@@ -163,4 +164,37 @@ fn a_view_closure_without_named_properties_is_invalid() {
         "{v:?}"
     );
     let _ = values;
+}
+
+#[test]
+fn a_missing_closing_successor_is_invalid() {
+    // Claims a VIEW closure but ends on the loop's own last state, whose
+    // VIEW is not the loop target's.
+    let (model, values) = model("Spec", "Never");
+    let trace = word(&model, &[(0, 0), (1, 1)], "Never");
+    for v in both(&model, &values, &trace) {
+        assert!(
+            matches!(&v, Validation::Invalid(f) if f.check == Check::Ending),
+            "{v:?}"
+        );
+    }
+    let one = word(&model, &[(0, 0)], "Never");
+    let v = dive_trace::validate(&model, &one).validation;
+    assert!(
+        matches!(&v, Validation::Invalid(f) if f.check == Check::Shape),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn a_closing_state_differing_where_an_atom_reads_is_refused() {
+    // The closing state has x's VIEW but h = 2; Small reads h.
+    let (model, values) = model("Spec", "Small");
+    let trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Small");
+    for v in both(&model, &values, &trace) {
+        assert!(
+            matches!(&v, Validation::Unsupported(why) if why.contains("reads data the VIEW drops")),
+            "{v:?}"
+        );
+    }
 }
