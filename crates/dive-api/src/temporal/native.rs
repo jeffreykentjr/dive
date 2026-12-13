@@ -89,6 +89,57 @@ impl ValidatedNativePrefix {
     }
 }
 
+/// An independently validated finite prefix every extension of which violates
+/// the property: TLC's finite-prefix ending (2116 with a finite trace). The
+/// capture stopped at the first completed source, so exploration is unfinished.
+#[derive(Clone, Debug)]
+pub struct ValidatedBadPrefix {
+    property: String,
+    states: Vec<dive_trace::State>,
+    safety: Box<CheckResult>,
+    counters: dive_runtime::Stats,
+    document: TraceDoc,
+    validation: ValidationReport,
+}
+
+impl ValidatedBadPrefix {
+    /// The violated temporal property.
+    #[must_use]
+    pub fn property(&self) -> &str {
+        &self.property
+    }
+
+    /// The prefix's original states, from an initial state.
+    #[must_use]
+    pub fn states(&self) -> &[dive_trace::State] {
+        &self.states
+    }
+
+    /// The safety result of the search up to the stop.
+    #[must_use]
+    pub fn safety_result(&self) -> &CheckResult {
+        &self.safety
+    }
+
+    /// Actual counters at the stop, including any unexplored queue.
+    #[must_use]
+    pub const fn stats(&self) -> dive_runtime::Stats {
+        self.counters
+    }
+
+    /// Independently validated serialized prefix, ending `bad-prefix`.
+    #[must_use]
+    pub const fn document(&self) -> &TraceDoc {
+        &self.document
+    }
+
+    /// Independent serialized replay, always valid.
+    #[must_use]
+    pub const fn validation(&self) -> &ValidationReport {
+        &self.validation
+    }
+}
+
 pub(super) fn facts(result: &CheckResult, stats: dive_runtime::Stats) -> ExplorationEvidence {
     ExplorationEvidence {
         stats,
@@ -159,6 +210,105 @@ fn validate_word(
         return Err(rejected(word, report));
     }
     Ok((document, report))
+}
+
+/// Validates a finite prefix as a bad prefix of `property` on a fresh model:
+/// its steps, and that no extension of it can satisfy the property.
+pub(super) fn validate_bad_prefix(
+    ir: &Arc<Ir>,
+    config: &ModelConfig,
+    options: &CheckOptions,
+    property: &str,
+    states: &[dive_trace::State],
+) -> Result<(TraceDoc, ValidationReport), Failure> {
+    let rejected = |report| {
+        rejected(
+            &NativeWord {
+                target_property: property.to_owned(),
+                properties: Vec::new(),
+                states: states.to_vec(),
+                back_to: 0,
+                edges: Vec::new(),
+            },
+            report,
+        )
+    };
+    let control =
+        validation_control(options).map_err(|error| Failure::before(error, Stage::Validation))?;
+    validation_checkpoint(&control).map_err(|error| interrupted(&control, error))?;
+    let model =
+        bind_controlled(ir, config, options, &control).map_err(validation_binding_failure)?;
+    let trace = Trace {
+        states: states.to_vec(),
+        labels: vec![None; states.len()],
+        ending: Ending::BadPrefix(property.to_owned()),
+        length: Some(states.len()),
+        properties: Vec::new(),
+        concrete_closure: false,
+        simulation: false,
+        witnesses: Vec::new(),
+        draws: Vec::new(),
+    };
+    let report = dive_trace::validate_controlled(&model, &trace, control.clone())
+        .map_err(|error| interrupted(&control, error))?;
+    if report.validation != Validation::Valid {
+        return Err(rejected(report));
+    }
+    let document = trace
+        .to_doc(&model)
+        .map_err(|error| Failure::before(Error::Document(error), Stage::Document))?;
+    let report = validate_native_document(&model, &document, &control)
+        .map_err(|error| interrupted(&control, error))?;
+    if report.validation != Validation::Valid {
+        return Err(rejected(report));
+    }
+    Ok((document, report))
+}
+
+/// The bad-prefix stop's report, after fresh independent validation.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "same native producer and independent proof boundary"
+)]
+pub(crate) fn core_bad_prefix_report(
+    ir: &Arc<Ir>,
+    config: &ModelConfig,
+    options: &CheckOptions,
+    property: String,
+    states: Vec<dive_trace::State>,
+    safety: CheckResult,
+    counters: dive_runtime::Stats,
+    checks: Option<Checks>,
+    started: Instant,
+) -> Result<Report, Failure> {
+    let symmetry_liveness = safety.symmetry_liveness.clone();
+    match validate_bad_prefix(ir, config, options, &property, &states) {
+        Ok((document, validation)) => Ok(Report {
+            symmetry_liveness,
+            outcome: Outcome::NativeBadPrefix(Box::new(ValidatedBadPrefix {
+                property,
+                states,
+                safety: Box::new(safety),
+                counters,
+                document,
+                validation,
+            })),
+            options: options.clone(),
+            elapsed: started.elapsed(),
+            periodic: checks,
+            memory_samples: options.budget.memory_samples(),
+            configuration: Some(core_file_configuration()),
+        }),
+        Err(mut failure) => {
+            failure.exploration = Some(Box::new(facts(&safety, counters)));
+            failure.incomplete = true;
+            failure.elapsed = started.elapsed();
+            failure.periodic = checks.map(Box::new);
+            failure.configuration = Some(Box::new(core_file_configuration()));
+            failure.symmetry_liveness = symmetry_liveness.map(Box::new);
+            Err(failure)
+        }
+    }
 }
 
 fn outcome(
@@ -336,7 +486,7 @@ pub(crate) fn core_startup_stop(
 pub(crate) fn core_startup_tautology(
     started: Instant,
     checks: Option<Checks>,
-    symmetry_liveness: dive_model::SymmetryLivenessResolution,
+    symmetry_liveness: Option<dive_model::SymmetryLivenessResolution>,
     output: Vec<dive_model::Message>,
 ) -> Failure {
     let error = dive_liveness::analyze::AnalysisError::StartupTautology { output };
@@ -347,7 +497,7 @@ pub(crate) fn core_startup_tautology(
     failure.elapsed = started.elapsed();
     failure.periodic = checks.map(Box::new);
     failure.configuration = Some(Box::new(core_file_configuration()));
-    failure.symmetry_liveness = Some(Box::new(symmetry_liveness));
+    failure.symmetry_liveness = symmetry_liveness.map(Box::new);
     failure
 }
 
@@ -432,7 +582,7 @@ pub(crate) fn core_analysis(
             word: word.word,
             exploration: word.exploration,
         }),
-        Outcome::Safety(result) => panic!("native outcome: {result:?}"),
+        Outcome::NativeBadPrefix(_) | Outcome::Safety(_) => panic!("native outcome"),
     }
 }
 

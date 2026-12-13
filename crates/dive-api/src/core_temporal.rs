@@ -421,7 +421,18 @@ fn check_configured_inner(
     if exact {
         sink.use_exact_identities();
     }
-    if let Some(setup) = source_setup {
+    // TLC's finite-prefix ending (#1788): with one claim whose violation
+    // normalizes to `TRUE`, its tableau reaches an accepting sink at the first
+    // completed source, which ends the run with that prefix.
+    let every_behavior = model.property_claims().len() == 1
+        && dive_liveness::analyze::startup_every_behavior_violates(
+            &model,
+            options,
+            configuration.limits,
+        );
+    if every_behavior {
+        sink.stop_at_first_source();
+    } else if let Some(setup) = source_setup {
         sink.prepare_source_rows(setup);
     }
     // D-053 bounds a later Next error over every initial state's row.
@@ -466,6 +477,7 @@ fn check_configured_inner(
     let graph_error = sink.take_error();
     let source_error = sink.take_source_error();
     let source_rows = sink.take_source_rows();
+    let bad_prefix = sink.take_bad_prefix();
     let (graph, mut values) = sink.finish();
     if let Some(message) = atoms.audit_mismatch() {
         return internal(message, options, ir);
@@ -505,6 +517,7 @@ fn check_configured_inner(
         .as_ref()
         .filter(|rows| rows.has_error())
         .and(out.trace.clone());
+    let bad_prefix_trace = bad_prefix.and(out.trace.clone());
     let mut safety = crate::core_engine::safety_result(&search, &model, &store, &plan, start, out);
     if let Some(reason) = one_worker
         && safety.workers.used == 1
@@ -599,6 +612,89 @@ fn check_configured_inner(
         );
         record_metrics(run, &graph, &values, &atoms);
         return CoreOutcome::TemporalFailure(Box::new(failure));
+    }
+    if bad_prefix.is_some() {
+        if !graph_stopped
+            || !matches!(&graph_error, Some(Verdict::Unsupported { feature }) if feature == crate::core_native_graph::BAD_PREFIX_STOP)
+        {
+            return internal(
+                "native bad-prefix stop lost its actual graph stop",
+                options,
+                ir,
+            );
+        }
+        let stats = dive_runtime::Stats {
+            generated: producer_stats.generated,
+            distinct: producer_stats.distinct,
+            depth: producer_stats.depth,
+            left_on_queue: producer_stats.left_on_queue,
+            initial_generated: producer_stats.initial_generated,
+        };
+        safety.stats = Some(stats);
+        safety.symmetry_liveness = Some(model.symmetry_liveness().clone());
+        record_metrics(run, &graph, &values, &atoms);
+        let stop = |verdict, safety: &CheckResult| {
+            CoreOutcome::TemporalFailure(Box::new(crate::temporal::core_capture_stop(
+                verdict,
+                safety,
+                false,
+                started,
+                graph_check.periodic_checks(),
+            )))
+        };
+        if matches!(
+            safety.verdict,
+            Verdict::Stopped(_) | Verdict::BudgetMeasurement { .. }
+        ) {
+            return stop(safety.verdict.clone(), &safety);
+        }
+        let trace = match bad_prefix_trace {
+            Some(Ok(trace)) => trace,
+            Some(Err(error)) => return internal(&error, options, ir),
+            None => return internal("native bad-prefix stop has no source word", options, ir),
+        };
+        let word = match crate::core_engine::counterexample(&model, &store, &trace, budget) {
+            Ok(word) => word,
+            Err(verdict @ (Verdict::Stopped(_) | Verdict::BudgetMeasurement { .. })) => {
+                return stop(verdict, &safety);
+            }
+            Err(Verdict::InternalError { message }) => return internal(&message, options, ir),
+            Err(verdict) => {
+                return internal(
+                    &format!("unexpected trace verdict: {verdict:?}"),
+                    options,
+                    ir,
+                );
+            }
+        };
+        let prefix_states = word
+            .states
+            .into_iter()
+            .map(|state| state.values.into_iter().map(Some).collect())
+            .collect();
+        let property = model.property_claims()[0].name.clone();
+        let checks = graph_check.periodic_checks();
+        drop(atoms);
+        drop(values);
+        drop(graph);
+        drop(plan);
+        drop(store);
+        safety.verdict = Verdict::Success;
+        return report_outcome(
+            crate::temporal::core_bad_prefix_report(
+                ir,
+                config,
+                options,
+                property,
+                prefix_states,
+                safety,
+                stats,
+                checks,
+                started,
+            ),
+            options,
+            ir,
+        );
     }
     if let Some(error) = source_error {
         safety.verdict = error.clone();

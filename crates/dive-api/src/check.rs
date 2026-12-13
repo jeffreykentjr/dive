@@ -1361,7 +1361,8 @@ impl CheckReport {
             Phase::Temporal(r) => match r.outcome() {
                 crate::temporal::Outcome::NativeHolds(_) => "success",
                 crate::temporal::Outcome::NativeViolation(_)
-                | crate::temporal::Outcome::NativePrefixViolation(_) => "liveness-violation",
+                | crate::temporal::Outcome::NativePrefixViolation(_)
+                | crate::temporal::Outcome::NativeBadPrefix(_) => "liveness-violation",
                 crate::temporal::Outcome::Safety(_) => "internal-error",
             },
             Phase::TemporalError(e) => temporal_failure_kind(e),
@@ -1424,8 +1425,12 @@ impl CheckReport {
             Phase::Unlowered(_) => exit::UNSUPPORTED,
             Phase::Temporal(r) => match r.outcome() {
                 crate::temporal::Outcome::NativeHolds(_) => exit::SUCCESS,
+                // TLC records its finite-prefix ending as a behavior safety
+                // error (`TLC_INVARIANT_VIOLATED_BEHAVIOR`), exit 12.
+                crate::temporal::Outcome::NativeBadPrefix(_) if tlc => 12,
                 crate::temporal::Outcome::NativeViolation(_)
-                | crate::temporal::Outcome::NativePrefixViolation(_) => {
+                | crate::temporal::Outcome::NativePrefixViolation(_)
+                | crate::temporal::Outcome::NativeBadPrefix(_) => {
                     if tlc {
                         13
                     } else {
@@ -1886,9 +1891,13 @@ impl CheckReport {
                     crate::temporal::Outcome::NativeViolation(_)
                         | crate::temporal::Outcome::NativePrefixViolation(_)
                 );
+                let bad_prefix =
+                    matches!(r.outcome(), crate::temporal::Outcome::NativeBadPrefix(_));
                 doc["execution"]["exhausted"] =
-                    json!(r.periodic().is_none_or(|checks| checks.exhausted));
-                doc["tlc"] = if violation {
+                    json!(!bad_prefix && r.periodic().is_none_or(|checks| checks.exhausted));
+                doc["tlc"] = if bad_prefix {
+                    json!({"code":2116,"name":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_status":12,"verified":true})
+                } else if violation {
                     json!({"code":2116,"name":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_status":13,"verified":true})
                 } else {
                     json!({"code":2193,"name":"TLC_SUCCESS","exit_status":0,"verified":true})
@@ -2571,12 +2580,17 @@ fn temporal_evaluation(failure: &crate::temporal::Failure) -> Option<&dive_eval:
 }
 
 fn temporal_startup_tautology(failure: &crate::temporal::Failure) -> bool {
-    matches!(
-        failure.error(),
+    match failure.error() {
         crate::temporal::Error::Analysis(
-            dive_liveness::analyze::AnalysisError::StartupTautology { .. }
-        )
-    )
+            dive_liveness::analyze::AnalysisError::StartupTautology { .. },
+        ) => true,
+        // An empty bounded `\A` property is TLC's same start-up tautology,
+        // found while the binder splits the property (#1789).
+        crate::temporal::Error::Binding(failure) => {
+            failure.error.code() == Some(dive_model::Ec::TlcLiveFormulaTautology.code())
+        }
+        _ => false,
+    }
 }
 
 fn temporal_failure_kind(failure: &crate::temporal::Failure) -> &'static str {
@@ -2679,13 +2693,16 @@ fn temporal_evidence(
     if let Some(complete) = temporal_native_complete(report) {
         return Some(producer_facts(complete.safety_result(), complete.stats()));
     }
-    if let crate::temporal::Outcome::NativePrefixViolation(word) = report.outcome() {
-        return Some(producer_facts(
+    match report.outcome() {
+        crate::temporal::Outcome::NativePrefixViolation(word) => Some(producer_facts(
             word.evidence().safety_result(),
             word.evidence().stats(),
-        ));
+        )),
+        crate::temporal::Outcome::NativeBadPrefix(prefix) => {
+            Some(producer_facts(prefix.safety_result(), prefix.stats()))
+        }
+        _ => None,
     }
-    None
 }
 
 /// The store of the exploration behind a temporal report.
@@ -2693,10 +2710,13 @@ fn temporal_store(report: &crate::temporal::Report) -> Option<dive_store::StoreM
     if let Some(complete) = temporal_native_complete(report) {
         return Some(complete.safety_result().store);
     }
-    if let crate::temporal::Outcome::NativePrefixViolation(word) = report.outcome() {
-        return Some(word.evidence().safety_result().store);
+    match report.outcome() {
+        crate::temporal::Outcome::NativePrefixViolation(word) => {
+            Some(word.evidence().safety_result().store)
+        }
+        crate::temporal::Outcome::NativeBadPrefix(prefix) => Some(prefix.safety_result().store),
+        _ => None,
     }
-    None
 }
 
 fn temporal_word(report: &crate::temporal::Report) -> Option<(&str, &dive_trace::TraceDoc, usize)> {
@@ -2711,7 +2731,9 @@ fn temporal_word(report: &crate::temporal::Report) -> Option<(&str, &dive_trace:
             word.document(),
             word.word().back_to,
         )),
-        crate::temporal::Outcome::NativeHolds(_) | crate::temporal::Outcome::Safety(_) => None,
+        crate::temporal::Outcome::NativeHolds(_)
+        | crate::temporal::Outcome::NativeBadPrefix(_)
+        | crate::temporal::Outcome::Safety(_) => None,
     }
 }
 
@@ -2765,6 +2787,17 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
     };
     let complete = temporal_native_complete(report).is_some();
     doc["execution"] = json!({"stage": if complete {"complete"} else {"prefix"}, "capture_completed": complete, "exhausted": complete});
+    if let crate::temporal::Outcome::NativeBadPrefix(prefix) = report.outcome() {
+        doc["execution"]["stage"] = json!("capture");
+        let document = prefix.document();
+        doc["property"] = json!(prefix.property());
+        doc["properties"] = json!([prefix.property()]);
+        doc["counterexample"] = json!({
+            "length": document.states.len(), "ending": "bad-prefix", "back_to": null,
+            "states": document.states.iter().enumerate().map(|(i,s)| json!({"index":i+1,"label":null,"action":null,"values":s})).collect::<Vec<_>>(),
+            "trace": document.to_json(), "validation": "valid",
+        });
+    }
     if let crate::temporal::Outcome::NativePrefixViolation(word) = report.outcome() {
         doc["execution"]["level"] = json!(word.evidence().level());
     }
@@ -2828,6 +2861,15 @@ fn temporal_human(report: &crate::temporal::Report) -> String {
             let _ = writeln!(out, "State {}: {}", i + 1, json!(state));
         }
         let _ = writeln!(out, "Back to state {}.", back_to + 1);
+    } else if let crate::temporal::Outcome::NativeBadPrefix(prefix) = report.outcome() {
+        let _ = writeln!(out, "Temporal property {} was violated.", prefix.property());
+        let _ = writeln!(
+            out,
+            "Independently validated finite counterexample; every extension violates the property:"
+        );
+        for (i, state) in prefix.document().states.iter().enumerate() {
+            let _ = writeln!(out, "State {}: {}", i + 1, json!(state));
+        }
     }
     if let Some(checks) = report.periodic() {
         let _ = writeln!(

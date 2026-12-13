@@ -267,6 +267,12 @@ impl Normalized {
         self.build.nodes[self.dnf] == Node::Bool(false)
     }
 
+    /// Only TLC's syntactic normalization result: the violation is `TRUE`,
+    /// one solution with no promise and no tableau obligation.
+    pub(crate) fn every_behavior(&self) -> bool {
+        self.build.nodes[self.dnf] == Node::Bool(true)
+    }
+
     pub(crate) fn into_source_program(self) -> Result<Option<SourceProgram>, FormulaError> {
         if self.zero_solutions() {
             return Ok(None);

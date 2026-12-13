@@ -1354,6 +1354,23 @@ fn startup_normalization_check(
     limits: Limits,
     control: &dive_runtime::budget::EvaluationControl,
 ) -> Result<(), AnalysisError> {
+    if startup_normalized(model, limits, control)?
+        .as_ref()
+        .is_some_and(crate::tlc_plan::demand::Normalized::zero_solutions)
+    {
+        return Err(AnalysisError::StartupTautology {
+            output: model.output.clone(),
+        });
+    }
+    Ok(())
+}
+
+/// TLC's start-up normalization of the violation of the temporal roles.
+fn startup_normalized(
+    model: &Model,
+    limits: Limits,
+    control: &dive_runtime::budget::EvaluationControl,
+) -> Result<Option<crate::tlc_plan::demand::Normalized>, AnalysisError> {
     // TLC's startup input is the actual temporal role sequence after binding,
     // not the original configured roots retained for later attribution.
     let claims = model
@@ -1374,15 +1391,7 @@ fn startup_normalization_check(
     if crate::budget::exhausted() {
         return Err(AnalysisError::Limit(crate::budget::EXHAUSTED));
     }
-    if normalized
-        .as_ref()
-        .is_some_and(crate::tlc_plan::demand::Normalized::zero_solutions)
-    {
-        return Err(AnalysisError::StartupTautology {
-            output: model.output.clone(),
-        });
-    }
-    Ok(())
+    Ok(normalized)
 }
 
 /// Whether TLC's start-up normalization of `model`'s temporal properties
@@ -1417,6 +1426,42 @@ pub fn startup_tautology(model: &Model, opts: &CheckOptions, limits: Limits) -> 
     matches!(
         startup_normalization_check(model, limits, &control),
         Err(AnalysisError::StartupTautology { .. })
+    )
+}
+
+/// Whether TLC's start-up normalization of the violation of `model`'s
+/// temporal properties is `TRUE`: every behavior violates them, as for a
+/// constant-`FALSE` property such as `\E i \in {} : []TRUE`. TLC's tableau
+/// checker then has no promise to wait for and stops at its first
+/// expanded state with a finite counterexample (2116, exit 12). Fairness
+/// adds promises, so a fair specification is never in this case.
+///
+/// Planning is effect-free, as for [`startup_tautology`]. Any planning
+/// failure is `false`.
+///
+/// ```
+/// # fn ask(model: &dive_model::Model) {
+/// let options = dive_runtime::CheckOptions::tlc(0, 0);
+/// let limits = dive_liveness::analyze::Limits::default();
+/// if dive_liveness::analyze::startup_every_behavior_violates(model, &options, limits) {
+///     // The first expanded state already ends a counterexample.
+/// }
+/// # }
+/// ```
+#[must_use]
+pub fn startup_every_behavior_violates(model: &Model, opts: &CheckOptions, limits: Limits) -> bool {
+    if model.implied_temporals.is_empty() || validate_analysis_context(model).is_err() {
+        return false;
+    }
+    let Ok(control) = evaluator_control(opts) else {
+        return false;
+    };
+    let Ok(_entered) = control.enter(&model.evaluator) else {
+        return false;
+    };
+    matches!(
+        startup_normalized(model, limits, &control),
+        Ok(Some(normalized)) if normalized.every_behavior()
     )
 }
 

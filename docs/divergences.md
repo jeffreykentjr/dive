@@ -575,8 +575,9 @@ silent repair/default is adopted.
 Eligible ordinary TLC-profile requests now reuse the existing pure bounded final
 analyzer, actual configured-role dispatch and fresh independent word validation.
 The selected schedule is reported as final, with deterministic short witnesses;
-periodic scheduling, finite-prefix stopping and general temporal error timing are
-not implemented by this route. Actual completed counters remain observable in
+periodic scheduling, finite-prefix stopping (except for one property that every
+behavior violates) and general temporal error timing are not implemented by this
+route. Actual completed counters remain observable in
 schema 2; safety-only roles keep the complete ordinary schema-1 result and startup
 host. Ordinary default-profile requests use D-014's deterministic completed-level
 schedule instead. Excluded options retain their

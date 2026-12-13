@@ -295,6 +295,7 @@ fn pinned_constant_domain_quantifiers_match_verdicts_and_counts() {
                 .join(format!("{name}.stdout")),
         )
         .expect("oracle");
+        let cfg_text = cfg.clone();
         let (ir, cfg) = text(&src, &cfg);
         for opts in [CheckOptions::tlc(0, 17), CheckOptions::dive(17)] {
             {
@@ -303,6 +304,24 @@ fn pinned_constant_domain_quantifiers_match_verdicts_and_counts() {
                     store,
                     ..opts.clone()
                 };
+                // Every behavior violates `\E i \in {}`: TLC's finite
+                // prefix at the first expanded state (#1788).
+                if name == "QtEmpty" {
+                    let report = core_final::run(&src, &cfg_text, &opts);
+                    let temporal = report.temporal_result().expect(name);
+                    let dive_api::temporal::Outcome::NativeBadPrefix(prefix) = temporal.outcome()
+                    else {
+                        panic!("{name}: {:?}", temporal.outcome())
+                    };
+                    assert_eq!(prefix.validation().validation, Validation::Valid);
+                    let s = prefix.stats();
+                    assert_eq!(
+                        (s.generated, s.distinct, s.depth),
+                        counts(&stdout),
+                        "{name}"
+                    );
+                    continue;
+                }
                 let report = core_final::check(&ir, &cfg, &opts).expect(name);
                 let c = match report.outcome() {
                     Outcome::Holds(c) => {
@@ -310,10 +329,7 @@ fn pinned_constant_domain_quantifiers_match_verdicts_and_counts() {
                         c.as_ref()
                     }
                     Outcome::Violation(v) => {
-                        assert!(
-                            name == "QtVisit" || name == "QtStable" || name == "QtEmpty",
-                            "{name}"
-                        );
+                        assert!(name == "QtVisit" || name == "QtStable", "{name}");
                         assert_eq!(v.validation().validation, Validation::Valid);
                         &v.candidate().exploration
                     }

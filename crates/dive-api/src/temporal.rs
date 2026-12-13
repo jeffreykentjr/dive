@@ -26,10 +26,10 @@ use dive_trace::{
 mod native;
 #[cfg(test)]
 pub(crate) use native::core_analysis;
-pub use native::{ValidatedNativeCounterexample, ValidatedNativePrefix};
+pub use native::{ValidatedBadPrefix, ValidatedNativeCounterexample, ValidatedNativePrefix};
 pub(crate) use native::{
-    core_capture_stop, core_native_report, core_source_row_failure, core_startup_stop,
-    core_startup_tautology,
+    core_bad_prefix_report, core_capture_stop, core_native_report, core_source_row_failure,
+    core_startup_stop, core_startup_tautology,
 };
 
 /// The outcome of a bounded temporal run on Core, distinguishing real prefixes.
@@ -42,6 +42,10 @@ pub enum Outcome {
     NativeViolation(Box<ValidatedNativeCounterexample>),
     /// Independently validated native word with unfinished-prefix facts.
     NativePrefixViolation(Box<ValidatedNativePrefix>),
+    /// Independently validated finite prefix that every extension violates:
+    /// the violation normalizes to `TRUE`, so capture stops at the first
+    /// completed source, as TLC's finite-prefix ending does.
+    NativeBadPrefix(Box<ValidatedBadPrefix>),
     /// The ordinary safety result when no properties are configured, when
     /// configured properties bind entirely to safety roles, or a safety stop
     /// before temporal checking completes. This preserves its verdict,
@@ -211,7 +215,9 @@ pub(crate) fn finish_report(
             None
         }
         // These witnesses already passed fresh independent validation.
-        Outcome::NativeViolation(_) | Outcome::NativePrefixViolation(_) => None,
+        Outcome::NativeViolation(_)
+        | Outcome::NativePrefixViolation(_)
+        | Outcome::NativeBadPrefix(_) => None,
     }
 }
 
