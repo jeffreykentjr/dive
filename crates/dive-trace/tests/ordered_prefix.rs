@@ -627,3 +627,37 @@ fn earlier_deadlocks_and_completed_rows_cannot_borrow_later_word_authority() -> 
     }
     Ok(())
 }
+
+#[test]
+fn a_diagnostic_tuple_literal_apply_is_refused() -> TestResult {
+    // Pinned TLC decides 2147 here (`InvReplayTupleIndex`): its diagnostic
+    // copy of the literal tuple carries a source.
+    let source = "---- MODULE TupleApply ----\nEXTENDS Naturals\nVARIABLES a, b, c, x\nInit == a = 0 /\\ b = 0 /\\ c = 0 /\\ x = 0\nNext == x < 3 /\\ x' = x + 1 /\\ \\/ a' = (a + 1) % 4 /\\ UNCHANGED <<b, c>>\n                               \\/ b' = (b + 1) % 4 /\\ UNCHANGED <<a, c>>\n                               \\/ c' = (c + 1) % 4 /\\ UNCHANGED <<a, b>>\nInv == x < 3 \\/ a # 2 \\/ <<a, b, c>>[9] = 0\n====\n";
+    for options in [Options::dive(), Options::tlc()] {
+        let analysis =
+            dive_sema::analyze_source("TupleApply.tla", source, &dive_sema::Options::default());
+        let ir = Arc::new(dive_ir::lower(&analysis)?);
+        let config = dive_config::parse("INIT Init\nNEXT Next\nINVARIANT Inv\n")
+            .into_config()
+            .ok_or("config")?;
+        let session = Session::new(Recipe::new(ir, config, options, false), Some(run_config()));
+        let word = TraceDoc::behavior(
+            [(0, 0, 0, 0), (1, 0, 0, 1), (2, 0, 0, 2), (2, 1, 0, 3)]
+                .into_iter()
+                .map(|(a, b, c, x)| json!({"a": a, "b": b, "c": c, "x": x}))
+                .collect(),
+        )?
+        .with_ending(Ending::InvariantError {
+            name: "Inv".into(),
+            ec: "GENERAL".into(),
+        });
+        assert_eq!(session.try_read(&word)?.0.validation, Validation::Valid);
+        let (proof, class) = session.invariant_error_class(&word, None)?;
+        assert!(class.is_none(), "{class:?}");
+        assert!(
+            matches!(proof.validation, Validation::Unsupported(_)),
+            "{proof:?}"
+        );
+    }
+    Ok(())
+}
