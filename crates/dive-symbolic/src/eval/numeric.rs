@@ -299,7 +299,7 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
             }
             match kind {
                 Binary::Interval => {
-                    if let Some(whole) = interval_pair(cx, pair, &guard, &mut spread)? {
+                    if let Some(whole) = interval_pair(cx, &pair, &guard, &mut spread)? {
                         return Ok(whole);
                     }
                 }
@@ -342,11 +342,11 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
 /// under that condition (ends that vary with the state, #1638).
 fn interval_pair(
     cx: &mut Cx<'_>,
-    pair: Pair,
+    pair: &Pair,
     guard: &Bdd,
     spread: &mut Option<BTreeMap<i128, Bdd>>,
 ) -> Result<Option<Value>, Error> {
-    let narrow = match &pair {
+    let narrow = match pair {
         Pair::Small(x, y) => y - x < INTERVAL_LIMIT,
         Pair::Big(x, y) => y - x < BigInt::from(INTERVAL_LIMIT),
     };
@@ -354,10 +354,8 @@ fn interval_pair(
     // Core holds interval ends inline, in 61 bits, and refuses others;
     // nothing independent would check such a set. An end outside 64 bits is
     // outside that range.
-    let ends = match pair {
-        Pair::Small(x, y)
-            if CORE_INTERVAL.contains(&x) && CORE_INTERVAL.contains(&y) =>
-        {
+    let ends = match *pair {
+        Pair::Small(x, y) if CORE_INTERVAL.contains(&x) && CORE_INTERVAL.contains(&y) => {
             Some((x, y))
         }
         _ => None,
