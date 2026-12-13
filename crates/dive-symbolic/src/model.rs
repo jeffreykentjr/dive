@@ -63,6 +63,11 @@ pub struct Env {
     /// Bound variables, operator arguments and `LET` values of the current
     /// frame, by slot.
     pub locals: OrderedMap<Slot, Value>,
+    /// The definitions bound to the operator parameters of the current
+    /// frame (`P` in `Op(P(_)) == P(1)`), by slot: an operator argument is
+    /// passed by name. Shared and absent when there are none, so that an
+    /// environment stays small on the action walk's stack.
+    pub operators: Option<Rc<OrderedMap<Slot, DefId>>>,
     /// The value `@` stands for inside an `EXCEPT` update.
     pub at: Option<Value>,
     /// `LET` values read where they are used, by slot: a definition whose
