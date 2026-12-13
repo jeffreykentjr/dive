@@ -164,7 +164,8 @@ fn run_host(options: &CheckOptions) -> RunHost {
         dive_eval::Profile::Tlc => RandomMode::Tlc,
         dive_eval::Profile::Dive => RandomMode::Dive,
     };
-    let host = RunHost::new(Streams::new(options.seed, mode), None);
+    let host =
+        RunHost::new(Streams::new(options.seed, mode), None).with_java_time(options.java_time);
     if let Some(inputs) = &options.inputs {
         host.with_inputs(inputs.clone())
     } else {

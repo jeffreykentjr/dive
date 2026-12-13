@@ -63,6 +63,8 @@ fn report(name: &str, config: &str, extra: &[&str], exit: i32, verdict: &str) ->
             "0",
             "--fp",
             "0",
+            "--java-time",
+            "0",
             "--time-limit",
             "none",
             "--max-memory",

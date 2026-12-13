@@ -568,10 +568,13 @@ fn bind(ir: &Arc<Ir>, config: &ModelConfig, options: &CheckOptions) -> Result<Mo
     } else {
         dive_stdlib::random::RandomMode::Dive
     };
-    let host = Arc::new(dive_stdlib::host::RunHost::new(
-        dive_stdlib::random::Streams::new(options.seed, mode),
-        None,
-    ));
+    let host = Arc::new(
+        dive_stdlib::host::RunHost::new(
+            dive_stdlib::random::Streams::new(options.seed, mode),
+            None,
+        )
+        .with_java_time(options.java_time),
+    );
     dive_model::bind(
         ir.clone(),
         config,
@@ -635,10 +638,13 @@ fn bind_controlled(
     } else {
         dive_stdlib::random::RandomMode::Dive
     };
-    let host = Arc::new(dive_stdlib::host::RunHost::new(
-        dive_stdlib::random::Streams::new(options.seed, mode),
-        None,
-    ));
+    let host = Arc::new(
+        dive_stdlib::host::RunHost::new(
+            dive_stdlib::random::Streams::new(options.seed, mode),
+            None,
+        )
+        .with_java_time(options.java_time),
+    );
     dive_model::bind_controlled(
         ir.clone(),
         config,
@@ -837,10 +843,13 @@ fn validate_row(
     } else {
         dive_stdlib::random::RandomMode::Dive
     };
-    let host = Arc::new(dive_stdlib::host::RunHost::new(
-        dive_stdlib::random::Streams::new(options.seed, mode),
-        None,
-    ));
+    let host = Arc::new(
+        dive_stdlib::host::RunHost::new(
+            dive_stdlib::random::Streams::new(options.seed, mode),
+            None,
+        )
+        .with_java_time(options.java_time),
+    );
     // Encoding still uses a genuine fresh model, but no earlier binding or
     // Behavior validation may erase an intrinsic error before the fallible path.
     let model = recipe
@@ -880,7 +889,7 @@ fn validate_row(
         .to_doc(&model)
         .map_err(|error| (Error::Document(error), None))?
         .with_ending(ending);
-    let session = dive_trace::Session::new(recipe, None);
+    let session = dive_trace::Session::new(recipe, None).with_java_time(options.java_time);
     let (report, _) = session
         .read_controlled(&document, control.clone())
         .map_err(|error| validation_run_error(&control, error))?;

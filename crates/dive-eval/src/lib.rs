@@ -91,7 +91,7 @@ pub use crate::error::{
 };
 pub use crate::host::{
     Counter, Host, HostBinding, HostBindingScope, HostBindingStamp, HostControl,
-    HostControlConflict, HostControlScope, HostError, Interrupted, NativeHooks,
+    HostControlConflict, HostControlScope, HostError, Interrupted, JAVA_TIME_MAX, NativeHooks,
     PRIMED_LEVEL_UNSUPPORTED, RunConfig, RunMode, SimulationConfig, TLCGET_NAMES,
 };
 pub use crate::lazy::{LazyFcn, deferred_filter_normalization_operand};
@@ -414,6 +414,13 @@ impl Evaluator {
             .map(|_| SimulationLease {
                 active: &self.core.simulation_active,
             })
+    }
+
+    /// The installed host's `JavaTime` ([`Host::java_time`]), for an engine
+    /// that compiles `JavaTime` as the run's constant.
+    #[must_use]
+    pub fn java_time(&self) -> Option<u32> {
+        self.core.host.get().and_then(|host| host.java_time())
     }
 
     /// Installs the run hosting the evaluator (see [`Host`]): the model

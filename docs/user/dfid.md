@@ -15,7 +15,9 @@ depth-bounded run can exit 0.
 The default seed drives a replayable native selection. TLC instead draws fresh,
 unrecorded worker seeds for each iteration. `--worker-seeds S,...` records the
 replay choices explicitly and labels a TLC-profile request as mixed; dive does
-not treat TLC's unrecorded seeds as deterministic.
+not treat TLC's unrecorded seeds as deterministic. `JavaTime` is one value for
+the run, reported as `options.java_time` when given or read by the spec; `--java-time N` sets it
+([D-054](../tlc-differences.md#d-054-one-javatime-per-run)).
 
 VIEW, symmetry, liveness and unsupported runtime or storage combinations refuse
 by name. Every counterexample must pass independent validation.

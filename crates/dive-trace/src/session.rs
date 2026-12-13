@@ -30,6 +30,7 @@ pub struct Session {
     recipe: Recipe,
     config: Option<dive_eval::RunConfig>,
     inputs: Option<dive_eval::inputs::RecordedInputs>,
+    java_time: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -52,7 +53,17 @@ impl Session {
             recipe,
             config,
             inputs: None,
+            java_time: None,
         }
+    }
+
+    /// Supplies the producing run's `JavaTime` (D-054), which every fresh
+    /// binding evaluates `TLC!JavaTime` as (a document's `java_time`).
+    /// Without one, `JavaTime` is refused by name.
+    #[must_use]
+    pub fn with_java_time(mut self, java_time: Option<u32>) -> Self {
+        self.java_time = java_time;
+        self
     }
 
     /// Supplies explicit external assumptions for fresh, ordered source replay.
@@ -74,7 +85,7 @@ impl Session {
             .map(|inputs| dive_eval::inputs::InputReplay::new(inputs.clone()).map(Arc::new))
             .transpose()
             .map_err(|error| error.message)?;
-        Ok(TraceHost::startup_context(inputs, choices))
+        Ok(TraceHost::startup_context(inputs, choices, self.java_time))
     }
 
     pub(crate) fn bind(&self) -> Result<(Model, Arc<TraceHost>), String> {

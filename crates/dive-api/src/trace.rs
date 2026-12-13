@@ -98,6 +98,9 @@ pub struct TraceOptions {
     /// The worker count `TLCGet("config").worker` reports with
     /// [`Self::run`]; `None` reports the logical count, 1.
     pub run_workers: Option<i64>,
+    /// The producing run's `JavaTime` (a trace document's `java_time`,
+    /// D-054), which `TLC!JavaTime` evaluates to; `None` refuses it by name.
+    pub java_time: Option<u32>,
     /// Modules searched before the standard modules.
     pub library_paths: Vec<PathBuf>,
     /// Modules searched after the standard modules (TLC's classpath).
@@ -112,6 +115,28 @@ pub struct SpecModel {
     model_values: Vec<String>,
     session: dive_trace::Session,
     recipe: dive_model::Recipe,
+}
+
+/// The run's `JavaTime` a trace document records: the bound model's value
+/// when the specification can read `TLC!JavaTime`
+/// ([`dive_model::reads_java_time`]), so documents of other specifications
+/// are unchanged (D-054).
+pub(crate) fn recorded_java_time(model: &dive_model::Model) -> Option<u32> {
+    model
+        .reads_java_time
+        .then(|| model.evaluator.java_time())
+        .flatten()
+}
+
+/// The host of a binding that has no run stream but a recorded `JavaTime`:
+/// it supplies only that value.
+#[derive(Debug)]
+struct FixedJavaTime(u32);
+
+impl dive_eval::Host for FixedJavaTime {
+    fn java_time(&self) -> Option<u32> {
+        Some(self.0)
+    }
 }
 
 pub(crate) fn make_run_config(
@@ -270,7 +295,7 @@ impl SpecModel {
                 feature: error.message,
             })?;
         let host = streams.map(|s| {
-            let host = dive_stdlib::host::RunHost::new(s, None);
+            let host = dive_stdlib::host::RunHost::new(s, None).with_java_time(opts.java_time);
             Arc::new(if let Some(replay) = &replay {
                 host.with_inputs(replay.clone())
             } else {
@@ -285,6 +310,10 @@ impl SpecModel {
                     replay
                         .clone()
                         .map(|replay| -> Arc<dyn dive_eval::Host> { replay })
+                })
+                .or_else(|| {
+                    opts.java_time
+                        .map(|time| -> Arc<dyn dive_eval::Host> { Arc::new(FixedJavaTime(time)) })
                 }),
             ..if opts.compat_tlc {
                 dive_model::BindOptions::tlc()
@@ -351,7 +380,8 @@ impl SpecModel {
                             host.as_ref()
                                 .and_then(|host| dive_eval::Host::config(&**host))
                         }),
-                    );
+                    )
+                    .with_java_time(opts.java_time);
                     if let Some(inputs) = &opts.inputs {
                         session.with_inputs(inputs.clone())
                     } else {
@@ -388,10 +418,10 @@ impl SpecModel {
         mode: dive_stdlib::random::RandomMode,
         control: Arc<dyn dive_eval::HostControl>,
     ) -> Result<dive_model::Model, String> {
-        let host = Arc::new(dive_stdlib::host::RunHost::new(
-            dive_stdlib::random::Streams::new(seed, mode),
-            None,
-        ));
+        let host = Arc::new(
+            dive_stdlib::host::RunHost::new(dive_stdlib::random::Streams::new(seed, mode), None)
+                .with_java_time(self.model.evaluator.java_time()),
+        );
         // Core compiles its plan from this model, so in the default profile
         // it evaluates the pure constant definitions its roles use only as
         // values, as `dive check` does (issue #1142).
@@ -727,7 +757,9 @@ pub(crate) fn finite_witness(
         "property" => Ending::Property(name.unwrap_or_default().to_owned()),
         _ => Ending::Deadlock,
     };
-    let document = TraceDoc::behavior(objects)?.with_ending(ending);
+    let document = TraceDoc::behavior(objects)?
+        .with_ending(ending)
+        .with_java_time(recorded_java_time(model.model()));
     let validation = model
         .validate_mode(&document, control)
         .map_err(|error| error.to_string())?;

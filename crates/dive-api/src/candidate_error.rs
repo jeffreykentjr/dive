@@ -161,6 +161,7 @@ pub(super) fn certify_invariant(
             let validation = std::thread::scope(|scope| {
                 dive_core::spawn_worker(scope, || {
                     Session::new(recipe, Some(run_config(options)))
+                        .with_java_time(options.java_time)
                         .invariant_error_class(&document, Some(control.clone()))
                 })
                 .map_err(|error| Verdict::InternalError {
@@ -341,6 +342,8 @@ pub(super) fn certify_initial_temporal(
             startup_draws: Vec::new(),
             ending_draws: Vec::new(),
             run: None,
+            // Validation below runs with this run's `JavaTime`.
+            java_time: None,
         };
         let wire = document.to_json();
         verify_document(&wire, ir, config, options, &control).map_err(|verdict| match verdict {
@@ -418,6 +421,7 @@ fn verify_document(
     let validation = std::thread::scope(|scope| {
         dive_core::spawn_worker(scope, || {
             Session::new(recipe, Some(run_config(options)))
+                .with_java_time(options.java_time)
                 .read_controlled(&document, control.clone())
         })
         .map_err(|error| Verdict::InternalError {

@@ -226,6 +226,10 @@ pub struct CheckRequest {
     pub store: Store,
     /// `--seed`; a fresh seed otherwise (always reported).
     pub seed: Option<i64>,
+    /// `--java-time`: the value of `TLC!JavaTime` for the whole run, at most
+    /// [`dive_eval::JAVA_TIME_MAX`]. `None` reads the clock once at start-up
+    /// (D-054). Always reported, so `--seed` with `--java-time` replays a run.
+    pub java_time: Option<u32>,
     /// `--core-sample N` (`--engine core`): after the search, compare the
     /// successors of `N` sampled expanded states with the dive-eval
     /// evaluator's. Diagnostic
@@ -327,6 +331,11 @@ pub struct CheckReport {
     profile: Profile,
     opts: CheckOptions,
     seed_given: bool,
+    /// Where the run's `JavaTime` came from: `flag` or `clock`.
+    java_time_source: &'static str,
+    /// The `JavaTime` counterexample documents record: the run's, when the
+    /// specification uses `JavaTime`.
+    recorded_java_time: Option<u32>,
     symmetry_liveness_explicit: bool,
     fp_given: bool,
     workers_requested: usize,
@@ -681,6 +690,10 @@ fn check_file_on_stack(
         o.fp_index = fp;
         o
     };
+    opts.java_time = Some(
+        req.java_time
+            .unwrap_or_else(dive_stdlib::host::java_time_now),
+    );
     opts.eval.host_access = req.host_access;
     if !req.host_access.is_empty() {
         opts.inputs = Some(Arc::new(dive_stdlib::inputs::LiveInputs::new(
@@ -740,6 +753,12 @@ fn check_file_on_stack(
         profile,
         opts,
         seed_given: req.seed.is_some(),
+        java_time_source: if req.java_time.is_some() {
+            "flag"
+        } else {
+            "clock"
+        },
+        recorded_java_time: None,
         symmetry_liveness_explicit: req.symmetry_liveness.is_some(),
         fp_given: req.fp.is_some(),
         workers_requested,
@@ -802,6 +821,9 @@ fn check_file_on_stack(
             return Ok(report);
         }
     };
+    report.recorded_java_time = dive_model::reads_java_time(&ir, &model)
+        .then_some(report.opts.java_time)
+        .flatten();
     // One clock and one ceiling for every stage of the check itself; loading,
     // parsing and lowering above are not budgeted.
     memory_resolution.map_err(crate::ApiError::BudgetMeasurement)?;
@@ -1108,7 +1130,9 @@ fn independent_check(
         )
         .with_symmetry_liveness(options.symmetry_liveness);
         let (checked, _) = crate::trace::on_big_stack(|| {
-            dive_trace::Session::new(recipe, None).read_controlled(&doc, control)
+            dive_trace::Session::new(recipe, None)
+                .with_java_time(options.java_time)
+                .read_controlled(&doc, control)
         })
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
@@ -1253,7 +1277,7 @@ fn certify_next_receiver(
         options.no_deadlock,
     )
     .with_symmetry_liveness(options.symmetry_liveness);
-    let session = dive_trace::Session::new(recipe, None);
+    let session = dive_trace::Session::new(recipe, None).with_java_time(options.java_time);
     match session.read_controlled(&document, control) {
         Ok((report, _)) if report.validation == dive_trace::Validation::Valid => {
             if let Verdict::EvaluationError { code, name, verified, .. } = &mut result.verdict {
@@ -1635,6 +1659,8 @@ impl CheckReport {
             "fingerprint": fingerprint,
             "seed": o.seed,
             "seed_source": if self.seed_given { "flag" } else if self.checkpoint_request.as_ref().is_some_and(|r| r.action == dive_runtime::checkpoint::Action::Recover) { "checkpoint" } else { "fresh" },
+            "java_time": if self.java_time_source == "flag" { o.java_time } else { self.recorded_java_time },
+            "java_time_source": self.java_time_source,
             "deadlock_flag": o.no_deadlock,
             "workers": self.workers_json(),
             "candidate_memory_bytes_per_worker": o.candidate_memory_bytes,
@@ -1790,7 +1816,7 @@ impl CheckReport {
     ///                "unit": "ms" | "bytes" | "states" | "levels", "phase", "hint" }   (only when stopped),
     ///   "options": { "profile", "int", "choose_order", "explore_order",
     ///                "comparisons", "warnings", "store", "fingerprint",
-    ///                "seed", "seed_source", "deadlock_flag",
+    ///                "seed", "seed_source", "java_time", "java_time_source", "deadlock_flag",
     ///                "budget": { "time_limit_ms", "time_limit_source",
     ///                            "max_memory_bytes", "max_memory_source", "max_states", "max_depth", "scope" },
     ///                "workers": { "requested", "used", "sequential", "reason",
@@ -2186,6 +2212,7 @@ impl CheckReport {
                         startup_draws: Vec::new(),
                         ending_draws: Vec::new(),
                         run: None,
+                        java_time: None,
                     };
                     doc["error_witness"] = witness.to_json();
                 }
@@ -2240,6 +2267,19 @@ impl CheckReport {
                 doc["core"]["sample"] = core.sample.clone();
             }
         }
+        // Every exported trace document records the run's JavaTime, so the
+        // independent validator replays it without `--java-time` (D-054).
+        if let Some(time) = self.recorded_java_time {
+            for pointer in [
+                "/counterexample/trace",
+                "/diagnostic_witness/trace",
+                "/error_witness",
+            ] {
+                if let Some(trace) = doc.pointer_mut(pointer).and_then(Value::as_object_mut) {
+                    trace.insert("java_time".to_owned(), json!(time));
+                }
+            }
+        }
         doc
     }
 
@@ -2270,6 +2310,12 @@ impl CheckReport {
             self.workers_requested,
             self.workers_used()
         );
+        if let Some(time) = self.recorded_java_time {
+            let _ = writeln!(
+                out,
+                "JavaTime {time} for the whole run (replay with --java-time {time})."
+            );
+        }
         if self.multiworker_temporal_request() {
             out.push_str("Worker width applies to source expansion. Initial states, ordered commits, temporal analysis and trace validation each use one thread when run.\n");
             let _ = writeln!(out, "Reason: {TEMPORAL_SERIAL_REASON}.");
@@ -2531,6 +2577,7 @@ fn trace_doc(
         startup_draws: Vec::new(),
         ending_draws,
         run: None,
+        java_time: None,
     };
     Ok(doc.to_json())
 }

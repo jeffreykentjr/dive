@@ -361,6 +361,7 @@ impl<'a> Run<'a> {
             predicate_next: AtomicBool::new(false),
             witnesses: Mutex::new(None),
             inputs: None,
+            java_time: inner.as_ref().and_then(|host| host.java_time()),
         });
         model.evaluator.set_host(host.clone());
         Self {
@@ -2088,6 +2089,9 @@ pub(crate) struct TraceHost {
     predicate_next: AtomicBool,
     /// The recorded existential witnesses of the step being checked.
     witnesses: Mutex<Option<Arc<[Value]>>>,
+    /// The producing run's `JavaTime` (D-054): the bound model's host's, or
+    /// the one the session was given; `None` refuses `JavaTime`.
+    java_time: Option<u32>,
 }
 
 /// Records whether the evaluations made while it lives read
@@ -2137,7 +2141,7 @@ pub(crate) fn next_cache_domain() -> u64 {
 impl TraceHost {
     #[cfg(test)]
     pub(crate) fn startup() -> Arc<Self> {
-        Self::startup_context(None, None)
+        Self::startup_context(None, None, None)
     }
 
     pub(crate) fn set_replay_level(&self, level: usize) {
@@ -2147,6 +2151,7 @@ impl TraceHost {
     pub(crate) fn startup_context(
         inputs: Option<Arc<dive_eval::inputs::InputReplay>>,
         choices: Option<Arc<crate::choices::Search>>,
+        java_time: Option<u32>,
     ) -> Arc<Self> {
         Arc::new(Self {
             inputs,
@@ -2169,6 +2174,7 @@ impl TraceHost {
             predicate_init: AtomicBool::new(false),
             predicate_next: AtomicBool::new(false),
             witnesses: Mutex::new(None),
+            java_time,
         })
     }
 
@@ -2210,6 +2216,10 @@ impl TraceHost {
 }
 
 impl Host for TraceHost {
+    fn java_time(&self) -> Option<u32> {
+        self.java_time
+    }
+
     fn existential_witnesses(&self) -> Option<Arc<[Value]>> {
         self.witnesses
             .lock()

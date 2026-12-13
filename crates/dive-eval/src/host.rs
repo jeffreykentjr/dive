@@ -433,7 +433,20 @@ pub trait Host: Send + Sync + std::fmt::Debug {
     fn request_exit(&self) -> bool {
         false
     }
+
+    /// The run's `JavaTime` (D-054): one natural number in
+    /// `0..=`[`JAVA_TIME_MAX`] that every evaluation in the run sees, as the
+    /// constant `JavaTime == CHOOSE n : n \in Nat` of `TLC.tla` means. `None`:
+    /// the run supplies none, and `JavaTime` is refused by name. A host never
+    /// reads the clock here; the run fixes the value before binding.
+    fn java_time(&self) -> Option<u32> {
+        None
+    }
 }
+
+/// The largest `JavaTime`: TLC's `TLC.JavaTime` masks the clock's
+/// milliseconds to 31 bits.
+pub const JAVA_TIME_MAX: u32 = 0x7FFF_FFFF;
 
 /// The refusal of a primed `TLCGet("level")` ([`Host::successor_level`]).
 pub const PRIMED_LEVEL_UNSUPPORTED: &str =
@@ -856,6 +869,17 @@ impl Core {
     /// The cache domain lazy results are read from and written to.
     pub(crate) fn expression_cache(&self) -> u64 {
         self.host.cache_domain()
+    }
+
+    /// `TLC!JavaTime`: the run's fixed value ([`Host::java_time`]).
+    pub(crate) fn java_time(&self) -> Result<Value> {
+        let time = self.host.get().and_then(|host| host.java_time());
+        match time {
+            Some(time) => Ok(Value::int(Int::Small(i64::from(time)))),
+            None => Err(EvalError::unsupported(
+                "TLC!JavaTime (this run fixes no JavaTime value)",
+            )),
+        }
     }
 
     /// `RandomElement` and the `Randomization` operators, through the host.
