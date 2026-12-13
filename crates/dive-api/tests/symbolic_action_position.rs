@@ -89,7 +89,8 @@ fn write(dir: &Path, next: &str) -> std::io::Result<()> {
 }
 
 fn symbolic(dir: &Path) -> Result<(Status, Row), Box<dyn std::error::Error>> {
-    let mut request = CheckRequest::new(dir.join("Pos.tla"), dir.join("Pos.cfg"), Strategy::Symbolic);
+    let mut request =
+        CheckRequest::new(dir.join("Pos.tla"), dir.join("Pos.cfg"), Strategy::Symbolic);
     request.proof_key = ProofKey::None;
     request.type_invariant = Some("TypeOK".to_owned());
     let mut rows = Vec::new();
