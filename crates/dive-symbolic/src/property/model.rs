@@ -610,8 +610,11 @@ impl Dialect for Property {
         }
         // A nullary operator denotes one Boolean function on this revision's
         // fixed state bits. Keep it only after the layout and Init, when no
-        // lexical arguments or pending primed assignments are in scope.
+        // lexical arguments or pending primed assignments are in scope, and
+        // outside an assignment's right side, where a CHOOSE in it is
+        // checked against the assignment's path condition only.
         if !cx.model.reading_init
+            && cx.model.choose_guard.is_none()
             && env.locals.is_empty()
             && env.at.is_none()
             && assigned.is_empty()

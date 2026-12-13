@@ -530,7 +530,15 @@ feature:
   `x \in [S -> T]` in Init is accepted for a constant `S` and a set `T` of
   integers, strings or model values, one initial state per function; other
   codomains are refused (`Init choice over a function set with a non-atomic
-  codomain`), as are `\E f \in [S -> T]`, `BOOLEAN` and `CHOOSE`;
+  codomain`), as are `\E f \in [S -> T]` and `BOOLEAN`;
+- a `CHOOSE x \in S : P` whose members are not all integers, all Booleans,
+  all strings or all model values, a choice between strings or model values
+  under `DIVE_COMPAT=tlc`, where TLC's order is its intern order, and one
+  that can find no witness in a state where `dive check` would evaluate it
+  and stop with an error. The conjuncts to the left of an assignment
+  `x' = e`, the enclosing `IF` and `CASE` arms and `\E` bindings count;
+  a sibling disjunct does not. Otherwise the choice is the least member, in
+  `dive check`'s value order, that satisfies `P`;
 - a configuration the selected strategy does not admit, such as constraints
   for `compiled` or symmetry for `symbolic-path`;
 - the TLC profile with `--strategy finite-induction`;

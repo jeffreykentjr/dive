@@ -1,0 +1,325 @@
+//! `CHOOSE x \in S : P` on the symbolic routes (#1799).
+//!
+//! Core takes the first member of `S`, in its value order, that satisfies
+//! `P`, and stops with an error where none does. The symbolic engines take
+//! the same member in every state, so their verdicts, counts, depths and
+//! replayed counterexamples are Core's. A state without a witness is refused
+//! unless Core never evaluates the choice there: the conjuncts to the left of
+//! its assignment, the enclosing `IF` arm and `\E` binding rule it out, a
+//! sibling disjunct does not. The Python engine (`scripts/symbolic/engine.py`)
+//! reads them the same way.
+
+use std::path::PathBuf;
+
+use dive_api::symbolic::{
+    self, CheckRequest, Json, Outcome, PathReceipt, ProofKey, Replay, Revision, Row, Status,
+    Strategy,
+};
+
+type Checked = Result<(), Box<dyn std::error::Error>>;
+
+struct Folder(PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Folder {
+    /// A folder holding `Model.tla` and `Model.cfg`.
+    fn new(name: &str, module: &str, cfg: &str) -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!("dive-choose-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path)?;
+        let folder = Self(path);
+        std::fs::write(folder.file("Model.tla"), module)?;
+        std::fs::write(folder.file("Model.cfg"), cfg)?;
+        Ok(folder)
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    fn run(&self, mut request: CheckRequest) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let mut rows = Vec::new();
+        request.trace = Some(self.file("word.json"));
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        let Outcome::Done(status) = outcome else {
+            return Err(format!("no row: {outcome:?}").into());
+        };
+        Ok((status, rows.pop().ok_or("no row")?))
+    }
+
+    /// The full symbolic check, in the TLC profile when `tlc`.
+    fn whole(&self, tlc: bool) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let mut request = CheckRequest::new(
+            self.file("Model.tla"),
+            self.file("Model.cfg"),
+            Strategy::Symbolic,
+        );
+        request.proof_key = ProofKey::None;
+        request.type_invariant = Some("TypeOK".to_owned());
+        request.compat_tlc = tlc;
+        self.run(request)
+    }
+
+    /// Symbolic paths of up to `bound` steps.
+    fn path(&self, bound: u32) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let _ = std::fs::remove_file(self.file("word.json"));
+        let request = CheckRequest::new(
+            self.file("Model.tla"),
+            self.file("Model.cfg"),
+            Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
+        );
+        self.run(request)
+    }
+
+    /// Core's report at one worker.
+    fn core(&self) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+        let request = dive_api::CheckRequest {
+            file: self.file("Model.tla"),
+            config: Some(self.file("Model.cfg")),
+            workers: Some(1),
+            ..dive_api::CheckRequest::default()
+        };
+        Ok(dive_api::check_file(&request)?.to_json())
+    }
+
+    /// Replays the word the last path check wrote, independently of it.
+    fn replay(&self) -> Checked {
+        let text = std::fs::read_to_string(self.file("word.json"))?;
+        let word = json(&serde_json::from_str(&text)?);
+        let revision = Revision::new(self.file("Model.tla"), self.file("Model.cfg"));
+        symbolic::validate_trace(&revision, &word, Replay::Default)?;
+        Ok(())
+    }
+
+    /// Both symbolic checks give Core's answer: its counts where it
+    /// succeeds, its depth and a replayed word where it finds a violation.
+    fn agrees_with_core(&self, bound: u32) -> Checked {
+        let core = self.core()?;
+        let (status, row) = self.whole(false)?;
+        let (path_status, path_row) = self.path(bound)?;
+        match core["verdict"].as_str() {
+            Some("success") => {
+                assert_eq!(status, Status::Success, "{row:?}");
+                for key in ["distinct", "generated", "depth"] {
+                    assert_eq!(row.get(key), Some(&number(&core, key)?), "{key}: {core}");
+                }
+                assert_eq!(path_status, Status::Success, "{path_row:?}");
+                assert_eq!(text(&path_row, "verdict"), "bounded-safe");
+            }
+            Some("invariant-violation") => {
+                assert_eq!(status, Status::Violation, "{row:?}");
+                assert_eq!(row.get("depth"), Some(&number(&core, "depth")?), "{core}");
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                assert_eq!(path_status, Status::Violation, "{path_row:?}");
+                let length = core["counterexample"]["trace"]["states"]
+                    .as_array()
+                    .ok_or("no Core word")?
+                    .len();
+                let depth = path_row
+                    .get("path_depth")
+                    .and_then(Json::as_int)
+                    .and_then(|depth| i64::try_from(depth).ok());
+                assert_eq!(depth, Some(i64::try_from(length)? - 1), "{core}");
+                assert_eq!(path_row.get("trace_validated"), Some(&Json::Bool(true)));
+                self.replay()?;
+            }
+            other => return Err(format!("Core answered {other:?}: {core}").into()),
+        }
+        Ok(())
+    }
+
+    /// Both symbolic checks refuse with `reason`.
+    fn refuses(&self, reason: &str, tlc: bool) -> Checked {
+        let (status, row) = self.whole(tlc)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), reason, "{row:?}");
+        if !tlc {
+            let (status, row) = self.path(3)?;
+            assert_eq!(status, Status::Unsupported, "{row:?}");
+            assert_eq!(text(&row, "reason"), reason, "{row:?}");
+        }
+        Ok(())
+    }
+}
+
+/// Core's `statistics` member `key`.
+fn number(report: &serde_json::Value, key: &str) -> Result<Json, String> {
+    report["statistics"][key]
+        .as_u64()
+        .map(Json::from)
+        .ok_or_else(|| format!("no {key} in {report}"))
+}
+
+/// `value` as the engine's JSON.
+fn json(value: &serde_json::Value) -> Json {
+    match value {
+        serde_json::Value::Null => Json::Null,
+        serde_json::Value::Bool(flag) => Json::Bool(*flag),
+        serde_json::Value::Number(number) => number
+            .as_i64()
+            .map_or_else(|| Json::Float(number.as_f64().unwrap_or(0.0)), Json::from),
+        serde_json::Value::String(text) => Json::Str(text.clone()),
+        serde_json::Value::Array(items) => Json::Array(items.iter().map(json).collect()),
+        serde_json::Value::Object(members) => Json::object(
+            members
+                .iter()
+                .map(|(key, value)| (key.clone(), json(value))),
+        ),
+    }
+}
+
+fn text(row: &Row, key: &str) -> String {
+    row.get(key)
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+const CFG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeOK\n";
+
+/// Two candidates satisfy the predicate in most states, so the order
+/// decides: `{3, 1, 2}` is walked as `1, 2, 3`. The conjunct to the left
+/// rules out the state with no witness.
+const ORDER: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+TypeOK == x \in 0..3
+Init == x = 0
+Next == \/ /\ x < 3
+           /\ x' = CHOOSE v \in {3, 1, 2} : v > x
+        \/ /\ x = 3
+           /\ x' = 0
+Two == x # 2
+====
+";
+
+#[test]
+fn the_least_witness_in_cores_order_is_chosen() -> Checked {
+    Folder::new("order", ORDER, CFG)?.agrees_with_core(6)?;
+    Folder::new("order-violation", ORDER, &format!("{CFG}INVARIANT Two\n"))?.agrees_with_core(6)
+}
+
+/// APCat's shape over strings, each choice under the `IF` arm that gives it
+/// a witness.
+const CAT: &str = r#"---- MODULE Model ----
+VARIABLE dir
+TypeOK == dir \in {"left", "right"}
+Init == dir = "right"
+Next == IF dir = "right"
+        THEN dir' = CHOOSE d \in {"right", "left"} : d # dir
+        ELSE dir' = CHOOSE d \in {"right"} : d # dir
+Left == dir # "left"
+====
+"#;
+
+#[test]
+fn choices_under_if_arms_agree_with_core() -> Checked {
+    Folder::new("cat", CAT, CFG)?.agrees_with_core(4)?;
+    Folder::new("cat-violation", CAT, &format!("{CFG}INVARIANT Left\n"))?.agrees_with_core(4)
+}
+
+/// The `\E` binding is part of the path condition: `m` is a member only
+/// where `m > x`, which is where the choice has a witness.
+const EXISTS: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+TypeOK == x \in 0..3
+Init == x = 0
+Next == \/ \E m \in {k \in 1..3 : k > x} : x' = CHOOSE v \in {m} : v > x
+        \/ /\ x = 3
+           /\ x' = 0
+====
+";
+
+#[test]
+fn an_exists_binding_guards_the_choice() -> Checked {
+    Folder::new("exists", EXISTS, CFG)?.agrees_with_core(6)
+}
+
+/// A guard in a sibling disjunct does not guard the choice: at `x = 3` Core
+/// evaluates the second disjunct and stops with an error.
+const SIBLING: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+TypeOK == x \in 0..3
+Init == x = 0
+Next == \/ /\ x = 3
+           /\ x' = 0
+        \/ x' = CHOOSE v \in {1, 2, 3} : v > x
+====
+";
+
+#[test]
+fn a_sibling_disjunct_does_not_guard_the_choice() -> Checked {
+    let folder = Folder::new("sibling", SIBLING, CFG)?;
+    let core = folder.core()?;
+    assert!(
+        !matches!(
+            core["verdict"].as_str(),
+            Some("success" | "invariant-violation")
+        ),
+        "{core}"
+    );
+    folder.refuses("CHOOSE with no element satisfying its predicate", false)
+}
+
+/// Model values, walked by their names' bytes in the default profile; a
+/// choice between names follows TLC's intern order in the TLC profile.
+const NAMES: &str = r"---- MODULE Model ----
+CONSTANTS a, b, c
+VARIABLE p
+TypeOK == p \in {a, b, c}
+Init == p = c
+Next == p' = CHOOSE q \in {c, a, b} : q # p
+NotB == p # b
+====
+";
+
+const NAMES_CFG: &str = "CONSTANTS\n  a = a\n  b = b\n  c = c\nINIT Init\nNEXT Next\nINVARIANT TypeOK\n";
+
+#[test]
+fn model_values_follow_their_names_in_the_default_profile() -> Checked {
+    Folder::new("names", NAMES, NAMES_CFG)?.agrees_with_core(4)?;
+    Folder::new(
+        "names-violation",
+        NAMES,
+        &format!("{NAMES_CFG}INVARIANT NotB\n"),
+    )?
+    .agrees_with_core(4)
+}
+
+#[test]
+fn a_choice_between_names_is_refused_in_the_tlc_profile() -> Checked {
+    Folder::new("names-tlc", NAMES, NAMES_CFG)?
+        .refuses("CHOOSE over names in TLC's intern order", true)
+}
+
+/// Members whose order is not ported, and an unbounded binder.
+#[test]
+fn unported_choices_are_refused_by_name() -> Checked {
+    for (name, choice, reason) in [
+        (
+            "tuples",
+            r"CHOOSE t \in {<<1>>, <<2>>} : TRUE",
+            "CHOOSE over members of more than one scalar kind",
+        ),
+        (
+            "mixed",
+            r"CHOOSE v \in {1, TRUE} : TRUE",
+            "CHOOSE over members of more than one scalar kind",
+        ),
+        ("unbounded", r"CHOOSE v : v = 1", "unbounded or tuple CHOOSE"),
+    ] {
+        let module = format!(
+            "---- MODULE Model ----\nVARIABLE x\nTypeOK == x \\in {{0, 1}}\nInit == x = 0\n\
+             Next == x' = IF {choice} = 0 THEN 0 ELSE 1\n====\n"
+        );
+        Folder::new(name, &module, CFG)?.refuses(reason, false)?;
+    }
+    Ok(())
+}

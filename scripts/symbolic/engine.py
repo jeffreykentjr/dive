@@ -154,6 +154,9 @@ def require_index_permutation(condition, reason):
 
 class SourceModel(FiniteRelation):
     cluster_record_fields = False
+    # While the right side of an assignment is read, its path condition: the
+    # states in which Core evaluates it. None elsewhere, where every state counts.
+    choose_guard = None
 
     def __init__(self, doc, type_invariant, manager=None, order_by_path=False, single_partition=False,
                  learned=None, table_order="inner", state_bit_limit=512):
@@ -901,6 +904,55 @@ class SourceModel(FiniteRelation):
                 return local["slot"], self.names[var["var"]]
         return None
 
+    def choose(self, q, bindings, env, assigned):
+        """CHOOSE x \\in S : P: the least member in Core's value order for which P holds.
+
+        In each state Core takes the first member of S, in its value order, that
+        satisfies P. Over the layout that is candidate k under m_k & P_k and no
+        earlier candidate's m_j & P_j. The order is ported for one kind of member
+        at a time; a state with no witness is refused unless Core never evaluates
+        the choice there (choose_guard).
+        """
+        candidates = []
+        for k, member, scope in bindings:
+            holds = self.boolean(self.eval(q["body"], scope, assigned))
+            if member != self.b.false:
+                candidates.append((k, member & holds))
+        kinds = {self.choose_kind(k) for k, _ in candidates}
+        require(not candidates or (len(kinds) == 1 and None not in kinds),
+                "CHOOSE over members of more than one scalar kind")
+        require(self.doc["profile"] != "tlc" or not kinds & {"string", "model"} or len(candidates) <= 1,
+                "CHOOSE over names in TLC's intern order")
+        candidates.sort(key=lambda item: self.choose_order(item[0]))
+        result = Atom()
+        taken = self.b.false
+        for k, satisfied in candidates:
+            chosen = satisfied & ~taken
+            if chosen != self.b.false:
+                result[k] = chosen
+            taken |= satisfied
+        none = ~taken
+        if self.choose_guard is not None:
+            none &= self.choose_guard
+        if none != self.b.false:
+            none &= self.conjunction(~self.encoding(fields, index)
+                                     for fields, choices in self.layout.values() if choices
+                                     for index, key in enumerate(choices) if self.padding(key))
+        require(none == self.b.false, "CHOOSE with no element satisfying its predicate")
+        return result
+
+    @staticmethod
+    def choose_kind(key):
+        if isinstance(key, str):
+            return "model"
+        return {"int": "integer", "boolean": "boolean", "string": "string"}.get(key[0])
+
+    @staticmethod
+    def choose_order(key):
+        if isinstance(key, str):
+            return key.encode()
+        return key[1].encode() if key[0] == "string" else key[1]
+
     def pair_exclusion(self, q, env, assigned):
         """Forbid two independently indexed literal matches without forming all pairs."""
         if q["kind"] != "Forall" or len(q["bounds"]) != 1:
@@ -1252,13 +1304,18 @@ class SourceModel(FiniteRelation):
                 exclusion = self.pair_exclusion(x, env, assigned)
                 if exclusion is not None:
                     return exclusion
-            bindings = self.bindings(x, env, assigned, multiple=(tag == "Quant"))
+            if tag == "Quant" and x["kind"] == "Choose":
+                require(all(not b["tuple"] and b["domain"] is not None for b in x["bounds"]),
+                        "unbounded or tuple CHOOSE")
+            bindings = self.bindings(x, env, assigned, multiple=(tag == "Quant" and x["kind"] != "Choose"))
             if tag == "FcnCons":
                 out = Function()
                 for k, guard, scope in bindings:
                     require(guard == self.b.true, "symbolic function domain")
                     out[k] = self.eval(x["body"], scope, assigned)
                 return out
+            if x["kind"] == "Choose":
+                return self.choose(x, bindings, env, assigned)
             require(x["kind"] in ("Forall", "Exists"), "quantifier " + x["kind"])
             terms = ((g, self.boolean(self.eval(x["body"], scope, assigned))) for _, g, scope in bindings)
             return (
@@ -1527,7 +1584,15 @@ class SourceModel(FiniteRelation):
         ):
             name = self.names[self.node(x["args"][0])[1]["var"]]
             require(name not in assigned, "duplicate assignment " + name)
-            yield guard, {**assigned, name: self.eval(x["args"][1], env, assigned)}
+            # The path condition of this assignment: the conjuncts to its left,
+            # the enclosing IF and CASE arms and \E bindings, never a sibling
+            # disjunct.
+            outer, self.choose_guard = self.choose_guard, guard
+            try:
+                value = self.eval(x["args"][1], env, assigned)
+            finally:
+                self.choose_guard = outer
+            yield guard, {**assigned, name: value}
         else:
             require(
                 tag in ("Bool", "Not", "Const")

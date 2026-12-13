@@ -1,0 +1,175 @@
+# CHOOSE x \in S : P in both engines (#1799): Core's order, and the path
+# condition under which a state without a witness is ruled out.
+
+# Two candidates satisfy the predicate in most states, so Core's order
+# decides: {3, 1, 2} is walked as 1, 2, 3.
+[[entry]]
+id = "choose-order"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == \/ /\ x < 3
+           /\ x' = CHOOSE v \in {3, 1, 2} : v > x
+        \/ /\ x = 3
+           /\ x' = 0
+Two == x # 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The same, with a violation only the least witness reaches at depth 3.
+[[entry]]
+id = "choose-order-violation"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == \/ /\ x < 3
+           /\ x' = CHOOSE v \in {3, 1, 2} : v > x
+        \/ /\ x = 3
+           /\ x' = 0
+Two == x # 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Two
+'''
+
+# APCat's shape over strings: each choice under the IF arm that gives it
+# a witness.
+[[entry]]
+id = "choose-if-arms"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE dir
+TypeInvariant == dir \in {"left", "right"}
+Init == dir = "right"
+Next == IF dir = "right"
+        THEN dir' = CHOOSE d \in {"right", "left"} : d # dir
+        ELSE dir' = CHOOSE d \in {"right"} : d # dir
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The \E binding guards the choice: m is a member only where m > x.
+[[entry]]
+id = "choose-exists"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == \/ \E m \in {k \in 1..3 : k > x} : x' = CHOOSE v \in {m} : v > x
+        \/ /\ x = 3
+           /\ x' = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A guard in a sibling disjunct does not guard the choice: refused.
+[[entry]]
+id = "choose-sibling"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == \/ /\ x = 3
+           /\ x' = 0
+        \/ x' = CHOOSE v \in {1, 2, 3} : v > x
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# Model values by their names' bytes in the default profile.
+[[entry]]
+id = "choose-names"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+CONSTANTS a, b, c
+VARIABLE p
+TypeInvariant == p \in {a, b, c}
+Init == p = c
+Next == p' = CHOOSE q \in {c, a, b} : q # p
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANTS
+  a = a
+  b = b
+  c = c
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# Members whose order is not ported are refused by name.
+[[entry]]
+id = "choose-tuples"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE x
+TypeInvariant == x \in {0, 1}
+Init == x = 0
+Next == x' = IF (CHOOSE t \in {<<1>>, <<2>>} : TRUE) = <<1>> THEN 0 ELSE 1
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''

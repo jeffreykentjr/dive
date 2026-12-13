@@ -138,6 +138,10 @@ pub struct Model {
     /// Whether `Init` or the layout is being read: state reads must come
     /// from the branch's assignments.
     pub reading_init: bool,
+    /// While the right side of an assignment `x' = e` (`x = e` in `Init`)
+    /// is read, its path condition: the states in which Core evaluates it.
+    /// `None` elsewhere, where every state counts.
+    pub choose_guard: Option<Bdd>,
     /// Whether counts are orbit counts.
     pub symmetry: bool,
     /// Whether wide set fields are narrowed to learned members.
@@ -198,6 +202,7 @@ impl Model {
             names,
             state: OrderedMap::new(),
             reading_init: true,
+            choose_guard: None,
             symmetry: false,
             refining: false,
             whole_domains: OrderedMap::new(),
