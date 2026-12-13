@@ -64,6 +64,15 @@ jobs:
             # New branch, force push, or manual run: scan full history.
             scripts/check-ai-markers.sh all "$SHA"
           fi
+      - name: Shell ratchet
+        # No tracked shell outside tools/shell-allowlist.txt, and no growth of
+        # it or its baseline against the base branch. tools/bin/ai-markers is the
+        # pinned release; its lock covers it and the vendored hook and tests.
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: |
+          (cd tools/bin && sha256sum --quiet -c ai-markers.sha256)
+          tools/bin/ai-markers shell --base "origin/$BASE_REF"
       - name: Note a draft pull request
         # Drafts skip the gates below. The run stays green so a draft push
         # does not send a failure notification; GitHub does not merge a
@@ -108,6 +117,10 @@ jobs:
         run: python3 -I scripts/test-check-release-docs.py
       - name: Review-node remote-run tests
         run: python3 -I scripts/aws/test-remote-run.py
+      - name: Pre-commit hook and ai-markers pin tests
+        run: |
+          python3 -I tools/test_pre_commit.py
+          python3 -I tools/test_ai_markers.py
       - name: Install pinned toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2

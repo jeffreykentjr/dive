@@ -151,8 +151,10 @@ binary from PATH or `~/.local/bin` and exits 2 without it), by the CI job
 hooks with `--no-verify`.
 
 No new shell scripts: port shell to Python or Rust with tests that pin its
-behaviour; `tools/check_shell.py` (in the pre-commit hook) fails on shell
-outside `tools/shell-allowlist.txt`, which only shrinks.
+behaviour; `tools/bin/ai-markers shell` (in the pre-commit hook, and in CI's
+`No AI authorship markers` job against the base branch) fails on shell
+outside `tools/shell-allowlist.txt`, which only shrinks, as does
+`tools/shell-allowlist.baseline`.
 
 ## Workflow mode
 
