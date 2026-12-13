@@ -139,6 +139,39 @@ pub(crate) fn role(
 ) -> Result<Role, String> {
     let substs = role_substs(model, &name, scope)?;
     let def = scope.def();
+    let slots = frame_slots(model, scope, def, 0)?;
+    // A `LET` operator or `LAMBDA` that splitting inlined runs in its own
+    // frame inside the frames of its lexical parents; their split slots come
+    // along, outermost first.
+    let mut outer = Vec::new();
+    let mut inner = def;
+    let mut up = 0;
+    while let dive_ir::DefScope::Local { parent } | dive_ir::DefScope::Inline { parent } =
+        model.ir.def(inner).scope
+    {
+        up += 1;
+        outer.push((parent, frame_slots(model, scope, parent, up)?));
+        inner = parent;
+    }
+    outer.reverse();
+    Ok(Role {
+        name,
+        expr,
+        def,
+        slots,
+        outer,
+        substs,
+    })
+}
+
+/// The slots splitting bound in the frame of `def`, `up` frames out of
+/// `scope`.
+fn frame_slots(
+    model: &dive_model::Model,
+    scope: &dive_eval::Scope,
+    def: dive_ir::DefId,
+    up: u32,
+) -> Result<Vec<(Slot, Value)>, String> {
     let n = model.ir.def(def).frame.len();
     let mut slots = Vec::new();
     for i in 0..n {
@@ -148,18 +181,12 @@ pub(crate) fn role(
         if is_let_slot(model, def, slot) {
             continue;
         }
-        let view = model.evaluator.scope_slot(scope, LocalRef { up: 0, slot });
+        let view = model.evaluator.scope_slot(scope, LocalRef { up, slot });
         if let Some(v) = slot_value(model, view)? {
             slots.push((slot, v));
         }
     }
-    Ok(Role {
-        name,
-        expr,
-        def,
-        slots,
-        substs,
-    })
+    Ok(slots)
 }
 
 /// Whether a frame slot holds a `LET` value.

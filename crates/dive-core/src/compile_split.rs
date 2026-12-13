@@ -58,7 +58,13 @@ impl Compiler<'_> {
                 bodies.clear();
                 compiler_context = current;
             }
-            if role.slots.is_empty() || !role.substs.is_empty() || self.code.source_map.is_some() {
+            // A role inside a `LET` operator also reads the slots of its
+            // outer frames, which the shared body's key does not hold.
+            if role.slots.is_empty()
+                || !role.outer.is_empty()
+                || !role.substs.is_empty()
+                || self.code.source_map.is_some()
+            {
                 actions.push(self.action(role, false)?);
                 continue;
             }

@@ -100,6 +100,7 @@ fn named_selection_is_true_but_whole_function_demand_still_errors() {
                     expr,
                     def: action,
                     slots: Vec::new(),
+                    outer: Vec::new(),
                     substs: Vec::new(),
                 }],
                 check_deadlock: false,
