@@ -72,6 +72,8 @@ const CORPUS_ARGS: &[&str] = &[
     "fcnset-lazy-range",
     "--corpus",
     "let-operator-roles",
+    "--corpus",
+    "liveness-atom-error-timing",
     "--tier",
     "small",
     "--workers",
