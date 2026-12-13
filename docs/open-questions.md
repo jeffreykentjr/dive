@@ -184,6 +184,23 @@ successor from every state for one result of the draw and none for the other.
   code, since it may not depend on the checker. **Recommended:** keep `valid`
   with the note until (a) is decided.
 
+## What counts as one draw (#1471)
+
+`dive validate-trace` tells two draws at one place apart by the values of the
+`\E`/`\A` variables and recursion parameters around them. For three shapes
+the default profile does not say how many draws a call makes, so those places
+keep one value per place:
+
+- a draw under a bound variable inside a deferred set or lazy function
+  (`{i \in Nat : RandomElement({1, 2}) = 1}`): one per membership test, or one
+  per element?
+- a draw whose bound arguments read primed variables that take different
+  values on different branches: one draw, or one per branch?
+- a draw in a definition reached through `CONSTANT C <- S` or `INSTANCE`: one
+  per reference, or one per expansion?
+
+Not needed for 0.3.
+
 ## Deductive proof system scope
 
 Should dive support proof handoff to existing TLAPS, maintain a companion

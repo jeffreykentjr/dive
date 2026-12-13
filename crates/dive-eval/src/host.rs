@@ -294,6 +294,30 @@ pub trait Host: Send + Sync + std::fmt::Debug {
         self.random(op, args, ctx)
     }
 
+    /// The slots of the current frame whose values identify one random
+    /// call at `site` apart from another call there: the bound variables
+    /// and parameters the host has shown to be pure and in scope at the
+    /// site. `None` (the default) identifies a call by its place only.
+    fn random_scope(&self, _site: dive_ir::ExprId) -> Option<Arc<[dive_ir::Slot]>> {
+        None
+    }
+
+    /// [`Self::random_at`] with the values of the [`Self::random_scope`]
+    /// slots at the call, or `None` when the scope is `None` or a value is
+    /// unavailable: a primed variable was already assigned, an instance
+    /// substitution is in effect, or a slot holds no value it could read
+    /// without evaluating something else.
+    fn random_bound(
+        &self,
+        site: dive_ir::ExprId,
+        op: StdOp,
+        args: &[Value],
+        ctx: Ctx,
+        _bindings: Option<&[Value]>,
+    ) -> Option<Result<Value, HostError>> {
+        self.random_at(site, op, args, ctx)
+    }
+
     /// Members a sampled trace records for the existentials of the step
     /// being checked (simulation's draws from unbounded sets, D-040). A
     /// boolean `\E v \in S : P` over an infinite `S` tries each recorded
@@ -835,20 +859,66 @@ impl Core {
     }
 
     /// `RandomElement` and the `Randomization` operators, through the host.
-    pub(crate) fn call_random(&self, op: StdOp, args: &[Value], site: ExprId) -> Result<Value> {
+    pub(crate) fn call_random(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        op: StdOp,
+        args: &[Value],
+        site: ExprId,
+    ) -> Result<Value> {
         let Some(host) = self.host.get() else {
             return Err(EvalError::unsupported(format!(
                 "{} without a random stream (the evaluator runs outside a model checker that seeds one)",
                 op.qualified_name()
             )));
         };
-        match host.random_at(site, op, args, self.ctx) {
+        let bindings = host
+            .random_scope(site)
+            .and_then(|slots| self.random_bindings(env, st, &slots, site));
+        match host.random_bound(site, op, args, self.ctx, bindings.as_deref()) {
             Some(r) => r.map_err(host_error),
             None => Err(EvalError::unsupported(format!(
                 "{} (this run provides no random stream)",
                 op.qualified_name()
             ))),
         }
+    }
+
+    /// The values of `slots` of the current frame at a random call, or
+    /// `None` when they cannot identify it: a primed variable is already
+    /// assigned (a binding may have read it), an instance substitution is
+    /// in effect, or a slot holds no plain value. A parameter's argument is
+    /// forced; the host names only parameters whose arguments are pure.
+    fn random_bindings(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        slots: &[dive_ir::Slot],
+        site: ExprId,
+    ) -> Option<Vec<Value>> {
+        let primed = match &st.s1 {
+            StateRef::Vals(values) => values.iter().any(Option::is_some),
+            StateRef::Named(_) => true,
+            StateRef::Null | StateRef::Empty => false,
+        };
+        if primed || env.dynamic.subst.is_some() {
+            return None;
+        }
+        let mut out = Vec::with_capacity(slots.len());
+        for slot in slots {
+            let sv = env.frame.slots.get(slot.index())?.clone();
+            let value = match &sv {
+                crate::env::Sv::Val(v) => v.clone(),
+                crate::env::Sv::Thunk(_) => match self.force(env, &sv, st, site) {
+                    Ok(Ev::V(v)) => v,
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            out.push(value);
+        }
+        Some(out)
     }
 
     /// `TLCGetSet.TLCGetEval`.

@@ -903,8 +903,8 @@ fn a_recorded_draw_is_bound_to_one_place_of_the_expansion() {
 
 /// The deadlock of a drawing specification validates with a `CONSTRAINT`,
 /// an `ACTION_CONSTRAINT` and several initial states, in both profiles. A
-/// draw made inside a recursive definition is one place called twice: its
-/// deadlock validates for a record that gives both calls one value.
+/// draw made inside a recursive definition is one draw per depth: its
+/// deadlock validates for any record of two results.
 #[test]
 fn a_drawing_deadlock_validates_with_constraints_initial_states_and_recursion() {
     use dive_api::trace::Validation;
@@ -943,25 +943,17 @@ fn a_drawing_deadlock_validates_with_constraints_initial_states_and_recursion() 
             let document = report["counterexample"]["trace"].clone();
             assert_eq!(ending_draws(&document), drawn, "{name}: {document:#}");
             let outcome = validation(&spec, compat, &document);
+            assert_eq!(outcome, Validation::Valid, "{name}: {document:#}");
             if drawn == 0 {
-                assert_eq!(outcome, Validation::Valid, "{name}: {document:#}");
                 continue;
             }
-            // The recursion draws twice at one place of the specification,
-            // and the validator gives a place one value: the record stands
-            // when the two draws agree and is left unvalidated otherwise.
-            let draws = &document["ending_draws"][0];
-            if draws[0] == draws[1] {
-                assert_eq!(outcome, Validation::Valid, "{name}: {document:#}");
-            } else {
-                assert!(
-                    matches!(outcome, Validation::Unsupported(_)),
-                    "{name}: {outcome:?}"
-                );
-            }
+            // The recursion draws once per depth, so every pair of results
+            // is an honest record (#1471).
             for record in [
                 serde_json::json!([[1, 1]]),
-                serde_json::json!([[2]]),
+                serde_json::json!([[1, 2]]),
+                serde_json::json!([[2, 1]]),
+                serde_json::json!([[2, 2]]),
             ] {
                 let mut same = document.clone();
                 same["ending_draws"] = record;
@@ -972,7 +964,7 @@ fn a_drawing_deadlock_validates_with_constraints_initial_states_and_recursion() 
                 );
             }
             for record in [
-                serde_json::json!([[1, 2]]),
+                serde_json::json!([[2]]),
                 serde_json::json!([[3, 3]]),
                 serde_json::json!([[1, 1, 1]]),
                 serde_json::json!([[]]),
@@ -1884,5 +1876,257 @@ fn draws_reused_after_a_quantifier_or_through_recursion_refuse_under_compat() {
             }
         }
     }
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
+
+/// The shapes of #1471: a draw under `\E i` and one in a `RECURSIVE`
+/// operator draw a different result per binding or depth. Their honest
+/// deadlocks validate in both profiles, with whatever results the run drew.
+#[test]
+fn draws_told_apart_by_a_bound_variable_or_recursion_depth_validate() {
+    use dive_api::trace::Validation;
+    let dir = std::env::temp_dir().join(format!("dive-core-random-bound-{}", std::process::id()));
+    let quantified = drawing_spec(
+        &dir,
+        "Quantified",
+        "(\\E i \\in {1, 2} : RandomElement({i}) = 0) /\\ x' = 1",
+    );
+    let recursive = drawing_module(
+        &dir,
+        "Recursive",
+        "RECURSIVE Sum(_)\nSum(n) == IF n = 0 THEN 0 ELSE RandomElement({1, 2}) + Sum(n - 1)\nInit == x = 0\nNext == Sum(2) = 0 /\\ x' = x + 1",
+        "",
+    );
+    for compat in [false, true] {
+        // RandomElement({i}) is i: the record is [[1, 2]].
+        assert_eq!(
+            validation(
+                &quantified,
+                compat,
+                &claimed_deadlock(&serde_json::json!([[1, 2]]))
+            ),
+            Validation::Valid
+        );
+        let mut apart = false;
+        for seed in 0..12 {
+            for spec in [&quantified, &recursive] {
+                let report = run(spec, compat, seed, 1);
+                assert_eq!(report["verdict"], "deadlock", "{spec:?}: {report}");
+                let document = report["counterexample"]["trace"].clone();
+                let draws = &document["ending_draws"][0];
+                apart |= spec == &recursive && draws[0] != draws[1];
+                assert_eq!(
+                    validation(spec, compat, &document),
+                    Validation::Valid,
+                    "{spec:?} at seed {seed}: {document}"
+                );
+            }
+        }
+        assert!(apart, "no seed drew two different results in Sum");
+    }
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
+
+/// A `LET` the generator evaluates on two branches is one draw per binding
+/// of `i`, so a specification that always has a successor never validates
+/// a deadlock, whatever the record says.
+#[test]
+fn a_let_draw_under_a_bound_variable_is_one_draw_per_binding() {
+    use dive_api::trace::Validation;
+    let dir =
+        std::env::temp_dir().join(format!("dive-core-random-bound-let-{}", std::process::id()));
+    let spec = drawing_spec(
+        &dir,
+        "BoundLet",
+        "\\E i \\in {1, 2} : LET s == RandomElement({1, 2}) IN (s = 1 /\\ x' = i) \\/ (s = 2 /\\ x' = i + 2)",
+    );
+    let values = [Value::from(1), Value::from(2)];
+    for compat in [false, true] {
+        for record in forged_records(&values) {
+            let outcome = validation(&spec, compat, &claimed_deadlock(&record));
+            assert_ne!(outcome, Validation::Valid, "{record}");
+        }
+        let mut records = Vec::new();
+        for a in &values {
+            for b in &values {
+                for c in &values {
+                    for d in &values {
+                        records.push(serde_json::json!([[a, b, c, d]]));
+                        records.push(serde_json::json!([[a, b], [c, d]]));
+                        records.push(serde_json::json!([[a], [b], [c], [d]]));
+                    }
+                }
+            }
+        }
+        for record in records {
+            let outcome = validation(&spec, compat, &claimed_deadlock(&record));
+            assert_ne!(outcome, Validation::Valid, "{record}");
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
+
+/// Where how many draws a call makes is not settled, two different results
+/// at one place stay `unsupported`: a draw in a set constructor, under a
+/// bound variable whose domain reads a primed variable, and in a definition
+/// reached through a configuration substitution or an `INSTANCE`.
+#[test]
+fn draws_whose_identity_is_open_keep_one_value_per_place() {
+    use dive_api::trace::Validation;
+    let dir = std::env::temp_dir().join(format!("dive-core-random-open-{}", std::process::id()));
+    let filter = drawing_spec(
+        &dir,
+        "Filter",
+        "{i \\in {1, 2} : RandomElement({i}) = i} = {} /\\ x' = 1",
+    );
+    let primed = drawing_spec(
+        &dir,
+        "Primed",
+        "x' \\in {1, 2} /\\ (\\E i \\in {x'} : RandomElement({i}) = 0)",
+    );
+    let substituted = drawing_module(
+        &dir,
+        "Substituted",
+        "CONSTANT D\nReal == \\E i \\in {1, 2} : RandomElement({i}) = 0\nInit == x = 0\nNext == D /\\ x' = 1",
+        "CONSTANT D <- Real\n",
+    );
+    std::fs::write(
+        dir.join("Inner.tla"),
+        "---- MODULE Inner ----\nEXTENDS Naturals, TLC\nReal == \\E i \\in {1, 2} : RandomElement({i}) = 0\n====\n",
+    )
+    .expect("inner module");
+    let instance = drawing_module(
+        &dir,
+        "Instanced",
+        "I == INSTANCE Inner\nInit == x = 0\nNext == I!Real /\\ x' = 1",
+        "",
+    );
+    for spec in [&filter, &primed, &substituted, &instance] {
+        for compat in [false, true] {
+            let outcome = validation(
+                spec,
+                compat,
+                &claimed_deadlock(&serde_json::json!([[1, 2]])),
+            );
+            assert!(
+                matches!(outcome, Validation::Unsupported(_)),
+                "{spec:?}: {outcome:?}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
+
+/// A zero-arity definition that draws is computed once at start-up, as TLC
+/// does, so `D` and `~D` in two actions read one value and the expansion
+/// makes no draw. A record claiming a deadlock from a draw of `D` (Q7y), or
+/// from draws under a bound variable inside `D` (Q7x), is never valid. Nor
+/// is one for the variants where `D` draws at each use: a `LET`, an
+/// operator with an argument and an instantiated definition.
+#[test]
+fn a_definition_read_by_two_actions_is_one_value_in_a_deadlock() {
+    use dive_api::trace::Validation;
+    let dir = std::env::temp_dir().join(format!("dive-core-random-q7-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("private directory");
+    std::fs::write(
+        dir.join("Q7Inner.tla"),
+        "---- MODULE Q7Inner ----\nEXTENDS Naturals, TLC\nD == RandomElement({1, 2}) = 1\n====\n",
+    )
+    .expect("inner module");
+    let split = |d: &str, pos: &str, neg: &str| {
+        format!(
+            "{d}\nInit == x = 0\nNext == (x = 0 /\\ {pos} /\\ x' = 1) \\/ (x = 0 /\\ {neg} /\\ x' = 2)"
+        )
+    };
+    let forged = [
+        serde_json::json!([[1]]),
+        serde_json::json!([[2]]),
+        serde_json::json!([[1, 2]]),
+        serde_json::json!([[2, 1]]),
+        serde_json::json!([[2], [1]]),
+        serde_json::json!([[1], [2]]),
+        serde_json::json!([[2], [2]]),
+        serde_json::json!([[2, 1], [2, 1]]),
+        serde_json::json!([[]]),
+    ];
+    let mut specs = vec![
+        drawing_module(
+            &dir,
+            "Q7y",
+            &split("D == RandomElement({1, 2}) = 1", "D", "~D"),
+            "",
+        ),
+        drawing_module(
+            &dir,
+            "Q7x",
+            &split(
+                "D == \\E i \\in {1, 2} : RandomElement({1, 2}) = i",
+                "D",
+                "~D",
+            ),
+            "",
+        ),
+        drawing_module(
+            &dir,
+            "Q7Arg",
+            &split("D(v) == RandomElement({1, 2}) = v", "D(1)", "~D(1)"),
+            "",
+        ),
+        drawing_module(
+            &dir,
+            "Q7Instance",
+            &split("I == INSTANCE Q7Inner", "I!D", "~I!D"),
+            "",
+        ),
+    ];
+    specs.push(drawing_module(
+        &dir,
+        "Q7Let",
+        "Init == x = 0\nNext == LET D == RandomElement({1, 2}) = 1 IN (x = 0 /\\ D /\\ x' = 1) \\/ (x = 0 /\\ ~D /\\ x' = 2)",
+        "",
+    ));
+    for spec in &specs {
+        for compat in [false, true] {
+            for record in &forged {
+                let outcome = validation(spec, compat, &claimed_deadlock(record));
+                assert_ne!(outcome, Validation::Valid, "{spec:?} with {record}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("cleanup");
+}
+
+/// Finding the keyed places takes linear time in a chain of `RECURSIVE`
+/// operators that each lose their keys in turn: the last is applied inside
+/// a set filter, and each of the others only in the body of the next.
+#[test]
+fn a_long_chain_of_recursive_operators_validates_quickly() {
+    use dive_api::trace::Validation;
+    let dir = std::env::temp_dir().join(format!("dive-core-random-chain-{}", std::process::id()));
+    let length = 1000;
+    let names: Vec<String> = (1..=length).map(|k| format!("F{k}(_)")).collect();
+    let chain = (2..=length)
+        .map(|k| {
+            let below = k - 1;
+            format!("F{k}(n) == IF n > 5 THEN F{below}(n) ELSE RandomElement({{1, 2}}) = 3\n")
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    let body = format!(
+        "RECURSIVE {}\nF1(n) == IF n > 5 THEN F1(n - 1) ELSE RandomElement({{1, 2}}) = 3\n{chain}\
+         Init == x = 0\nNext == x = 0 /\\ \\E y \\in {{z \\in {{1}} : F{length}(z)}} : x' = 1",
+        names.join(", ")
+    );
+    let spec = drawing_module(&dir, "Chain", &body, "");
+    let start = std::time::Instant::now();
+    for compat in [false, true] {
+        let outcome = validation(&spec, compat, &claimed_deadlock(&serde_json::json!([[2]])));
+        assert_eq!(outcome, Validation::Valid);
+    }
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        start.elapsed()
+    );
     std::fs::remove_dir_all(dir).expect("cleanup");
 }

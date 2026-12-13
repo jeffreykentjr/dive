@@ -1586,7 +1586,16 @@ impl Core {
         args: &[Arg],
         e: ExprId,
     ) -> Result<OpTarget> {
-        let d = self.redirect(d);
+        let r = self.redirect(d);
+        // TLC's lookup gives the value start-up computed (`processConstantDefns`),
+        // as `eval_def_use` does; only `Op <- D` evaluates `D`'s body at every use.
+        if r == d
+            && args.is_empty()
+            && let Some(v) = self.startup[d.index()].get()
+        {
+            return Ok(OpTarget::Value(Ev::V(v.clone())));
+        }
+        let d = r;
         if let Some(v) = self.def_values.get(&d) {
             return Ok(OpTarget::Value(Ev::V(v.clone())));
         }
@@ -1705,7 +1714,12 @@ impl Core {
     /// A zero-arity definition TLC's lookup finds as an `OpDefNode`: its body
     /// in a fresh frame (`None` when the lookup gives a value instead).
     fn def_follow(&self, env: &Env, d: DefId) -> Option<(Env, ExprId)> {
-        let d = self.redirect(d);
+        let r = self.redirect(d);
+        // A start-up value is what the lookup gives (`def_target`).
+        if r == d && self.startup[d.index()].get().is_some() {
+            return None;
+        }
+        let d = r;
         let def = self.ir.def(d);
         if self.def_values.contains_key(&d)
             || def.std.is_some()
