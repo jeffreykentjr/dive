@@ -54,7 +54,7 @@ use dive_ir::{BuiltinOp, DefScope, Expr, ExprId, JunctionKind, Level, OpRef, Qua
 use crate::allocate::{Plan, TableOrder};
 use crate::bdd::{Bdd, Manager};
 use crate::bind::{self, Request};
-use crate::branches::Call;
+use crate::branches::{self, Call};
 use crate::dialect::{self, Binder, Dialect, EmitBinding, EmitBranch, EmitChoice};
 use crate::encode;
 use crate::error::{Error, require};
@@ -392,7 +392,7 @@ impl Property {
 
     /// One witness that assigns nothing, guarded by the formula's value.
     fn guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<bool, Error> {
-        let value = eval::eval(cx, call.expr, call.env, call.assigned)?;
+        let value = branches::formula(cx, call)?;
         let holds = dialect::boolean(cx, &value)?;
         let active = cx.manager.and(&call.guard, &holds)?;
         emit(cx, active, call.assigned)?;
@@ -623,7 +623,15 @@ impl Dialect for Property {
             if let Some(value) = self.closed_guard_values.borrow().get(&expr) {
                 return Ok(Some(Value::Bool(value.clone())));
             }
-            let value = eval::base(cx, expr, env, assigned)?;
+            // The retained value is read under every context and in action
+            // position too, so it is computed under none, exploring every
+            // disjunct: a partial operator refuses wherever it can fail.
+            let saved = cx.context.take();
+            let action = std::mem::replace(&mut cx.action_formula, true);
+            let value = eval::base(cx, expr, env, assigned);
+            cx.context = saved;
+            cx.action_formula = action;
+            let value = value?;
             if let Value::Bool(function) = &value {
                 self.closed_guard_values
                     .borrow_mut()
@@ -896,7 +904,9 @@ impl Dialect for Property {
             && matches!(bound.codomain, Value::Members(_))
         {
             let bound = Value::FunctionSpace(Rc::clone(bound));
-            let domain = dialect::member_domain(cx, right, call.env, assigned)?;
+            let domain = branches::within(cx, call, |cx| {
+                dialect::member_domain(cx, right, call.env, assigned)
+            })?;
             if bound == domain {
                 // These bits range over every function in the bound.
                 // Membership rules out padding, and the remaining Init

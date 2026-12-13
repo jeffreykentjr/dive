@@ -44,6 +44,11 @@ entries = [
 ]
 through = "end"
 
+# Universal action guards over 1500 elements agree to the end.
+[[gate]]
+entries = ["forall-wide-*"]
+through = "end"
+
 # The whole-value fallback after witness enumeration is not ported.
 [[gate]]
 entries = ["paint-overlap", "pair-deadlock", "pair-escape"]

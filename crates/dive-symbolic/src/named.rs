@@ -38,7 +38,7 @@ use num_bigint::BigUint;
 use sha2::{Digest as _, Sha256};
 
 use crate::bdd::{Bdd, Bit, Manager};
-use crate::branches::Call;
+use crate::branches::{self, Call};
 use crate::count::{self, Identities};
 use crate::dialect::{self, Binder, Dialect, EmitBinding, EmitBranch, EmitChoice};
 use crate::error::{Error, require};
@@ -281,7 +281,7 @@ impl Dialect for Induction {
         } = &eval::node(cx.ir, call.expr)?.expr
         {
             if !cx.manager.is_false(&call.guard) {
-                let value = eval::eval(cx, call.expr, call.env, call.assigned)?;
+                let value = branches::formula(cx, call)?;
                 let holds = dialect::boolean(cx, &value)?;
                 let active = cx.manager.and(&call.guard, &holds)?;
                 emit(cx, active, call.assigned)?;
