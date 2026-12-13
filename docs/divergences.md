@@ -14,6 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behaviour (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| Counts at an initial invariant error (D-056) | After an invariant fails to evaluate on an initial state, TLC resets its generated counter and generates the initial states again to report the error; when that diagnostic run raises `TLC_FINGERPRINT_EXCEPTION` (2147), its catch-all handler lets generation run to the end, so TLC reports every initial state as generated | The counts at the stop: the initial states generated up to and including the one whose invariant failed | `--compat=tlc` reports the same counts; a documented gap | changing | default on Core; both profiles refuse these models today because Core does not prove the 2147 class | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | Early stop on a safety-only property (D-055) | TLC's tableau checker ends with a finite trace only when its bookkeeping records an accepting tableau node on an already expanded state; it can print a longer trace | Once `dive-trace` refutes the shortest prefix no extension can satisfy, finish expanding the states at its depth, then report it as a `bad-prefix` word, 2116, exit 12 | `--compat=tlc` takes the same stop; the trace length and counts are a documented gap. Changed fields: trace length and counts; past 4096 states also the verdict, error class, property and exit code when a safety error comes between TLC's stop and dive's | changing | default on Core | `TfpSafetyTableau`, `TfpSafetyBounded` (`temporal-finite-prefix`); `crates/dive-api/tests/temporal_finite_prefix.rs` |
 | One `JavaTime` per run (`--java-time`; D-054) | `JavaTime` reads the clock (milliseconds, masked to 31 bits) on every evaluation, so two evaluations in one run can differ and no seed reproduces a run that uses it | One value for the whole run, as `JavaTime == CHOOSE n \in Nat` in `TLC.tla` means: the clock read once at start-up, or `--java-time`; reported as `options.java_time` and recorded in trace documents, so `--seed` with `--java-time` replays the run | the same under `--compat=tlc`, a documented gap | changing | default in both profiles | `crates/dive-api/tests/java_time.rs`, `crates/dive-cli/tests/java_time_replay.rs` |
 | Negative and wide cfg integers (default; D-052) | `N = -1` in a `.cfg` is not an integer: `-` is a model value and `1` starts an entry with no `=`, so TLC rejects the file (5006, exit 151). A numeral beyond 2^31 - 1 fails with `GENERAL` (1000, exit 255) | `-` directly followed by decimal digits is the TLA+ integer, in values and in sets; a `-` followed by a space stays a model value. Decimal numerals of any size are exact integers | `--compat=tlc` keeps TLC's 5006 and `GENERAL` rejections | changing | default (owner, 2026-12-11) | `crates/dive-config/tests/negative.rs`, `crates/dive-config/tests/wide.rs`, `negative_cfg_integers_follow_the_profile` in `crates/dive-cli/tests/cli.rs`; corpus `cfg-wide-integers`; Examples `Disruptor/APDisruptor_MPMC.cfg` and `APDisruptor_SPMC.cfg` (`NULL = -1`) |
@@ -1455,6 +1456,36 @@ a bound variable, and a use after a conjunct with several successors
 (`x' \in S`, a disjunction, `\E`, `[A]_v` or action composition). Operator
 arguments follow the same rules, except that a second use in one conjunct
 runs. A binding used once before any of these runs with TLC's draws. See [the user explanation](tlc-differences.md#d-050-one-value-per-let-bound-draw).
+
+## D-056: Counts at an initial invariant error
+
+When an invariant fails to evaluate on an initial state, TLC's first pass
+stops at that state. TLC then sets its generated counter to 0 and generates
+the initial states again with its diagnostic tool, checking every one, to
+find the error's call stack (`ModelChecker.modelCheckImpl`, `doInit(cTool,
+true)`). The diagnostic tool gives the values it builds a source, so a
+tuple, record or function method that fails on such a value raises a
+`FingerprintException` (2147). `DoInitFunctor.addElement` catches that in
+its catch-all handler, records it and lets `getInitStates` continue, counting
+each remaining state without inserting it. TLC's generated count is then the
+number of initial states, while its distinct count is the first pass's. This
+is TLC bookkeeping, so dive does not reproduce it: Core reports the counts
+at the stop.
+
+| Model | TLC (generated / distinct / queued) | Core |
+|---|---|---|
+| `init-error-order/specifications/IeoTupleErr/IeoTupleErr.cfg` (`s \in {<<>>, <<1>>}`, `s[1] = 1`) | 2 / 1 / 1 | 1 / 1 / 1 |
+| `init-error-order/specifications/IeoTupleErr3/IeoTupleErr3.cfg` (`s \in {<<1>>, <<>>, <<2>>}`) | 3 / 1 / 1 | 1 / 1 / 1 |
+| `init-error-order/specifications/IeoScalarApply/IeoScalarApply.cfg` (`<<1>>[s]`, `s \in {1, 0, 2}`) | 3 / 1 / 1 | 1 / 1 / 1 |
+
+TLC and Core both generate `<<>>` and `0` first and report the error on the
+same state; the distinct counts and queues agree. Core refuses these three
+models in both profiles today, because it does not prove TLC's 2147 class
+for these receivers, so the harness compares no counts. `--compat=tlc` keeps
+Core's counts, a documented gap: reproducing TLC's would mean generating the
+rest of `Init` after the error, where a later generation error changes TLC's
+class as well. See
+[the user explanation](tlc-differences.md#d-056-counts-at-an-initial-invariant-error).
 
 ## D-055: Early stop on a safety-only property
 

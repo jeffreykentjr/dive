@@ -46,6 +46,9 @@ reproduce TLC:
   model larger than 4096 states the stop can come at a later level than
   TLC's, with larger counts, and a safety error found in between is reported
   in place of the property ([D-055](#d-055-early-stop-on-a-safety-only-property)).
+- After an invariant fails to evaluate on an initial state, TLC can report
+  every initial state as generated; dive reports the states generated up to
+  the error ([D-056](#d-056-counts-at-an-initial-invariant-error)).
 - `JavaTime` is one value for the whole run, as in the default profile;
   TLC reads the clock at every evaluation
   ([D-054](#d-054-one-javatime-per-run)).
@@ -1749,6 +1752,24 @@ names the case. A binding used once, before any such conjunct, runs
 with TLC's draws. The same rules apply to `Print` and `PrintT`, and to an
 operator argument, except that TLC keeps an argument's value for a second use
 in the same conjunct, so that use runs.
+
+## D-056: Counts at an initial invariant error
+
+```tla
+VARIABLE s
+Init == s \in {<<>>, <<1>>}
+Next == UNCHANGED s
+Inv == s[1] = 1
+```
+
+`Inv` fails to evaluate on `s = <<>>`, the first initial state both TLC and
+dive generate. TLC reports the error after 2 states generated and 1
+distinct; dive reports 1 generated and 1 distinct. TLC's extra state comes
+from how it reports the error: it generates the initial states a second
+time to find the error's location, and when that second pass fails inside a
+tuple, record or function value, it counts the rest of the initial states
+too. dive reports the counts at the point where the error was found. Under
+`--compat=tlc` this difference is a [compat gap](#compat-gaps).
 
 ## D-055: Early stop on a safety-only property
 

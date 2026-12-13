@@ -671,3 +671,11 @@ id = "init-operator-arguments"
 path = "conformance/corpus/init-operator-arguments"
 license = "MIT"
 layout = "examples-manifest"
+
+# Counts at an invariant error on an initial state: TLC's diagnostic replay
+# counts every initial state again (#1782, D-056), pinned from TLC.
+[[corpus]]
+id = "init-error-order"
+path = "conformance/corpus/init-error-order"
+license = "MIT"
+layout = "examples-manifest"
