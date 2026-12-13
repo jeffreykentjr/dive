@@ -11,7 +11,7 @@ revisions = [["M.tla", "M.cfg"]]
 text = '''
 ---- MODULE M ----
 VARIABLE seen
-TypeOK == seen \in SUBSET {1, 2, 3}
+TypeInvariant == seen \in SUBSET {1, 2, 3}
 Init == seen = {}
 Next == \E s \in SUBSET {1, 2, 3} : seen \subseteq s /\ s # seen /\ seen' = s
 Full == seen # {1, 2, 3}
@@ -21,7 +21,7 @@ Full == seen # {1, 2, 3}
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
 
@@ -34,7 +34,7 @@ revisions = [["M.tla", "M.cfg"]]
 text = '''
 ---- MODULE M ----
 VARIABLE seen
-TypeOK == seen \in SUBSET {1, 2, 3}
+TypeInvariant == seen \in SUBSET {1, 2, 3}
 Init == seen = {}
 Next == \E s \in SUBSET {1, 2, 3} : seen \subseteq s /\ s # seen /\ seen' = s
 Full == seen # {1, 2, 3}
@@ -44,7 +44,7 @@ Full == seen # {1, 2, 3}
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 INVARIANT Full
 '''
@@ -58,7 +58,7 @@ revisions = [["M.tla", "M.cfg"]]
 text = '''
 ---- MODULE M ----
 VARIABLE rcvd
-TypeOK == rcvd \in SUBSET ({1, 2} \X {"a", "b"})
+TypeInvariant == rcvd \in SUBSET ({1, 2} \X {"a", "b"})
 Init == rcvd = {}
 Next == \E r \in SUBSET ({1, 2} \X {"a", "b"}) : rcvd \subseteq r /\ rcvd' = r
 Apart == ~(<<1, "a">> \in rcvd /\ <<2, "b">> \in rcvd)
@@ -68,7 +68,7 @@ Apart == ~(<<1, "a">> \in rcvd /\ <<2, "b">> \in rcvd)
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
 
@@ -81,7 +81,7 @@ revisions = [["M.tla", "M.cfg"]]
 text = '''
 ---- MODULE M ----
 VARIABLE rcvd
-TypeOK == rcvd \in SUBSET ({1, 2} \X {"a", "b"})
+TypeInvariant == rcvd \in SUBSET ({1, 2} \X {"a", "b"})
 Init == rcvd = {}
 Next == \E r \in SUBSET ({1, 2} \X {"a", "b"}) : rcvd \subseteq r /\ rcvd' = r
 Apart == ~(<<1, "a">> \in rcvd /\ <<2, "b">> \in rcvd)
@@ -91,7 +91,7 @@ Apart == ~(<<1, "a">> \in rcvd /\ <<2, "b">> \in rcvd)
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 INVARIANT Apart
 '''
@@ -105,7 +105,7 @@ revisions = [["M.tla", "M.cfg"]]
 text = '''
 ---- MODULE M ----
 VARIABLES left, right
-TypeOK == left \in SUBSET {1, 2, 3} /\ right \in SUBSET {1, 2, 3}
+TypeInvariant == left \in SUBSET {1, 2, 3} /\ right \in SUBSET {1, 2, 3}
 Init == left = {1, 2, 3} /\ right = {}
 Next == \/ \E S \in SUBSET left :
              /\ S # {}
@@ -122,7 +122,7 @@ Crossed == left # {}
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
 
@@ -135,7 +135,7 @@ revisions = [["M.tla", "M.cfg"]]
 text = '''
 ---- MODULE M ----
 VARIABLES left, right
-TypeOK == left \in SUBSET {1, 2, 3} /\ right \in SUBSET {1, 2, 3}
+TypeInvariant == left \in SUBSET {1, 2, 3} /\ right \in SUBSET {1, 2, 3}
 Init == left = {1, 2, 3} /\ right = {}
 Next == \/ \E S \in SUBSET left :
              /\ S # {}
@@ -152,7 +152,7 @@ Crossed == left # {}
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 INVARIANT Crossed
 '''
@@ -166,7 +166,7 @@ revisions = [["M.tla", "M.cfg"]]
 text = '''
 ---- MODULE M ----
 VARIABLE seen
-TypeOK == seen \in SUBSET {1, 2, 3}
+TypeInvariant == seen \in SUBSET {1, 2, 3}
 Init == seen = {1}
 Next == \E s \in {t \in SUBSET {1, 2, 3} : seen \subseteq t /\ t # seen} : seen' = s
 Two == 2 \notin seen
@@ -176,7 +176,7 @@ Two == 2 \notin seen
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
 
@@ -189,7 +189,7 @@ revisions = [["M.tla", "M.cfg"]]
 text = '''
 ---- MODULE M ----
 VARIABLE seen
-TypeOK == seen \in SUBSET {1, 2, 3}
+TypeInvariant == seen \in SUBSET {1, 2, 3}
 Init == seen = {1}
 Next == \E s \in {t \in SUBSET {1, 2, 3} : seen \subseteq t /\ t # seen} : seen' = s
 Two == 2 \notin seen
@@ -199,7 +199,7 @@ Two == 2 \notin seen
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 INVARIANT Two
 '''
@@ -214,7 +214,7 @@ text = '''
 ---- MODULE M ----
 EXTENDS Naturals
 VARIABLE n
-TypeOK == n \in 0..2
+TypeInvariant == n \in 0..2
 Init == n = 0
 Next == \E s \in SUBSET {} : s = {} /\ n < 2 /\ n' = n + 1
 Two == n # 2
@@ -224,7 +224,7 @@ Two == n # 2
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
 
@@ -238,7 +238,7 @@ text = '''
 ---- MODULE M ----
 EXTENDS Naturals
 VARIABLE n
-TypeOK == n \in 0..2
+TypeInvariant == n \in 0..2
 Init == n = 0
 Next == \E s \in SUBSET {} : s = {} /\ n < 2 /\ n' = n + 1
 Two == n # 2
@@ -248,7 +248,7 @@ Two == n # 2
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 INVARIANT Two
 '''
@@ -263,7 +263,7 @@ text = '''
 ---- MODULE M ----
 EXTENDS Naturals
 VARIABLES k, pick
-TypeOK == k \in 0..3 /\ pick \in SUBSET {1, 2, 3}
+TypeInvariant == k \in 0..3 /\ pick \in SUBSET {1, 2, 3}
 Init == k = 0 /\ pick = {}
 Next == \E s \in SUBSET {i \in 1..3 : i <= k} :
           /\ pick' = s
@@ -275,7 +275,7 @@ All == pick # {1, 2, 3}
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
 
@@ -289,7 +289,7 @@ text = '''
 ---- MODULE M ----
 EXTENDS Naturals
 VARIABLES k, pick
-TypeOK == k \in 0..3 /\ pick \in SUBSET {1, 2, 3}
+TypeInvariant == k \in 0..3 /\ pick \in SUBSET {1, 2, 3}
 Init == k = 0 /\ pick = {}
 Next == \E s \in SUBSET {i \in 1..3 : i <= k} :
           /\ pick' = s
@@ -301,7 +301,7 @@ All == pick # {1, 2, 3}
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 INVARIANT All
 '''
@@ -316,7 +316,7 @@ text = '''
 ---- MODULE M ----
 EXTENDS Naturals
 VARIABLE x
-TypeOK == x \in 0..3
+TypeInvariant == x \in 0..3
 Init == x = 0
 Next == x' = IF \A s \in SUBSET {1, 2, 3} : s # {x, 3} THEN x + 1 ELSE 0
 Low == x < 1
@@ -326,7 +326,7 @@ Low == x < 1
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
 
@@ -340,7 +340,7 @@ text = '''
 ---- MODULE M ----
 EXTENDS Naturals
 VARIABLE x
-TypeOK == x \in 0..3
+TypeInvariant == x \in 0..3
 Init == x = 0
 Next == x' = IF \A s \in SUBSET {1, 2, 3} : s # {x, 3} THEN x + 1 ELSE 0
 Low == x < 1
@@ -350,7 +350,7 @@ Low == x < 1
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 INVARIANT Low
 '''
@@ -365,7 +365,7 @@ text = '''
 ---- MODULE M ----
 EXTENDS Naturals
 VARIABLE x
-TypeOK == x \in 0..1
+TypeInvariant == x \in 0..1
 Init == x = 0
 Next == \E s \in SUBSET (0..12) : 0 \in s /\ x' = 1 - x
 ====
@@ -374,6 +374,6 @@ Next == \E s \in SUBSET (0..12) : 0 \in s /\ x' = 1 - x
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
