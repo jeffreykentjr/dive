@@ -764,6 +764,24 @@ struct Tally {
     reasons: std::collections::BTreeMap<String, (usize, String)>,
 }
 
+/// What is wrong with a strategy's `answer` for what the model wants.
+fn unwanted(want: Want, label: &str, answer: &Answer) -> Option<String> {
+    match (want, answer) {
+        (Want::Answer, Answer::NoVerdict { .. }) => {
+            Some(format!("{label} {answer:?} where it must answer"))
+        }
+        (Want::Refuse(wanted) | Want::Error(wanted), Answer::NoVerdict { reason, .. })
+            if reason.contains(wanted) =>
+        {
+            None
+        }
+        (Want::Refuse(wanted) | Want::Error(wanted), _) => {
+            Some(format!("{label} {answer:?} where it must refuse: {wanted}"))
+        }
+        _ => None,
+    }
+}
+
 fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
     let module = folder.join(format!("{}.tla", model.name));
     let config = folder.join(format!("{}.cfg", model.name));
@@ -820,28 +838,18 @@ fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
                     tally.replayed += 1;
                 }
             }
-            let cfg_rejected =
-                matches!(&expected, Answer::NoVerdict { kind, .. } if kind == "rejected");
-            match (want, &answer) {
-                (Want::Answer, Answer::NoVerdict { .. }) => {
-                    finding(format!("{label} {answer:?} where it must answer"));
-                }
-                (Want::Refuse(wanted) | Want::Error(wanted), Answer::NoVerdict { reason, .. })
-                    if reason.contains(wanted) => {}
-                (Want::Refuse(wanted) | Want::Error(wanted), _) => {
-                    finding(format!("{label} {answer:?} where it must refuse: {wanted}"));
-                }
-                _ => {}
+            if let Some(text) = unwanted(want, label, &answer) {
+                finding(text);
             }
             match (&answer, &expected) {
                 (Answer::Broken(row), _) => finding(format!("{label} error row: {row}")),
                 // A cfg file Core rejects has no model to check.
-                (Answer::Success { .. } | Answer::Violation { .. }, _) if cfg_rejected => {
+                (Answer::Success { .. } | Answer::Violation { .. }, _) if rejected => {
                     finding(format!("{label} {answer:?}, Core rejected the cfg file"));
                 }
                 (Answer::NoVerdict { reason, kind }, _) => {
                     // The rejection names the reader's error.
-                    if cfg_rejected && !reason.contains("invalid configuration: ") {
+                    if rejected && !reason.contains("invalid configuration: ") {
                         finding(format!(
                             "{label} {kind} without the reader's error: {reason}"
                         ));
