@@ -121,10 +121,10 @@ fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
 /// Whether `node` is a formula over the current state that TLC's successor
 /// walk, and Core's, follows along one path, so that one witness guarded
 /// by its value is exact. Its leaves are `TRUE`, constants, unprimed
-/// variables, function applications, `~`, `<=>` and the tests of
-/// [`guard_builtin`], joined by
-/// `/\`, by `=>` (TLC walks the conclusion where the premise holds) and by
-/// bounded `\A` (walked as the conjunction of its instances). A
+/// variables, applications of a state variable's function, `~`, `<=>` and
+/// the tests of [`guard_builtin`], joined by `/\`, by `=>` (TLC walks the
+/// conclusion where the premise holds) and by bounded `\A` (walked as the
+/// conjunction of its instances). A
 /// disjunction, `\E`, `IF`, `CASE` or an operator call may branch and is
 /// not one path; nor is a formula nested deeper than [`ONE_PATH_DEPTH`].
 fn one_path(ir: &dive_ir::Ir, node: &dive_ir::Node, depth: usize) -> Result<bool, Error> {
@@ -132,13 +132,18 @@ fn one_path(ir: &dive_ir::Ir, node: &dive_ir::Node, depth: usize) -> Result<bool
         return Ok(false);
     }
     Ok(match &node.expr {
-        // TLC evaluates a function application as one value: `active[i]`.
         Expr::Bool(_)
         | Expr::Const(_)
         | Expr::Not(_)
         | Expr::Equiv(..)
-        | Expr::FcnApply { .. }
         | Expr::Var { primed: false, .. } => true,
+        // TLC evaluates a state variable's function as one value, as in
+        // `active[i]`, but walks the body of a function constructor, as in
+        // `[i \in S |-> A \/ B][a]`, as an action.
+        Expr::FcnApply { fcn, .. } => matches!(
+            eval::node(ir, *fcn)?.expr,
+            Expr::Var { primed: false, .. }
+        ),
         Expr::Builtin { op, .. } => guard_builtin(*op),
         Expr::Junction {
             kind: JunctionKind::And,

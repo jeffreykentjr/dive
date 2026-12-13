@@ -476,7 +476,8 @@ through a lazy Boolean parameter or after the final assignment.
 
 Terminal guards support Boolean literals, negation, equivalence (`<=>`),
 equality, inequality, membership, nonmembership and subset tests, Boolean
-variables and function applications such as `active[i]`, and any formula
+variables and applications of a state variable's function such as
+`active[i]`, and any formula
 over the current state that joins them with `/\`, `=>` and bounded `\A`,
 also as an arm of a state-level disjunction: TLC follows such a guard along
 one path. A disjunction nested in a disjunction, as in `A \/ B \/ C` (which

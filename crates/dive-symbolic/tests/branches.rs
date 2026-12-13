@@ -273,6 +273,11 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
             "choice without assignment in action guard",
         ),
         (
+            // TLC walks the body of a function constructor as an action.
+            format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"),
+            "unsupported action guard: FcnApply",
+        ),
+        (
             // The walk enters the arm the condition selects, as TLC does,
             // and refuses the arm.
             format!(r"(IF x=x THEN {GUARD} ELSE FALSE) /\ {KEEP}"),
