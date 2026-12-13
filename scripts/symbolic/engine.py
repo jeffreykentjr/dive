@@ -1290,7 +1290,7 @@ class SourceModel(FiniteRelation):
                 combined = self.b.false
                 for item in items:
                     tag, v = self.node(item)
-                    require(tag in ("Const", "Bool") or (tag == "Builtin" and v["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")),
+                    require(tag in ("Const", "Bool") or self.one_path(item),
                             "unsupported action guard: " + tag)
                     alt = self.boolean(self.eval(item, env, assigned))
                     if alt & combined & guard != self.b.false:
@@ -1386,18 +1386,37 @@ class SourceModel(FiniteRelation):
                 or (tag == "Implies" and (
                     self.node(x[1])[0] in ("Bool", "Const", "Var", "Not", "Equiv")
                     or (self.node(x[1])[0] == "Builtin"
-                        and self.node(x[1])[1]["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq"))))
+                        and self.node(x[1])[1]["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq"))
+                    or self.one_path(x[1])))
                 or (
                     tag == "Quant" and x["kind"] == "Forall"
                     and self.ir["exprs"][i]["level"] in ("Constant", "State")
-                    and self.node(x["body"])[0] == "Builtin"
-                    and self.node(x["body"])[1]["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")
+                    and self.one_path(x["body"])
                 )
                 or (tag == "Builtin" and x["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq"))
-                or (tag == "Var" and not x["primed"]),
+                or (tag == "Var" and not x["primed"])
+                or self.one_path(i),
                 "unsupported action guard: " + tag,
             )
             yield guard & self.boolean(self.eval(i, env, assigned)), assigned
+
+    def one_path(self, i, depth=0):
+        """Whether TLC's successor walk follows state formula i along one path (branches.rs `one_path`)."""
+        if depth > 64 or self.ir["exprs"][i]["level"] not in ("Constant", "State"):
+            return False
+        tag, x = self.node(i)
+        if tag in ("Bool", "Const", "Not", "Equiv") or (tag == "Var" and not x["primed"]):
+            return True
+        if tag == "Builtin":
+            return x["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")
+        if tag == "Junction":
+            return x["kind"] == "And" and all(self.one_path(item, depth + 1) for item in x["items"])
+        if tag == "Implies":
+            return self.one_path(x[1], depth + 1)
+        if tag == "Quant":
+            return (x["kind"] == "Forall" and all(b["domain"] is not None for b in x["bounds"])
+                    and self.one_path(x["body"], depth + 1))
+        return False
 
     def initial_choices(self, domain):
         if isinstance(domain, FunctionSpace):

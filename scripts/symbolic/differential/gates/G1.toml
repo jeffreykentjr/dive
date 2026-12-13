@@ -1,0 +1,16 @@
+# Slice G1: one-path state guards through the result. Every entry of
+# corpus/G1.toml is a fresh single-revision check that agrees with the
+# oracle through the whole stream.
+
+[[gate]]
+entries = [
+    "guard-implies",
+    "guard-disjunction-conjunction",
+    "guard-forall-conjunction",
+    "guard-not-conjunction",
+    "guard-equiv",
+    "guard-overlapping-arms",
+    "guard-equiv-invariant-violation",
+    "guard-implies-branching-refused",
+]
+through = "end"

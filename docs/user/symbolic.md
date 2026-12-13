@@ -112,6 +112,9 @@ usual Boolean, set and arithmetic operators, including unary minus and `\div`.
 divides as TLC's `Naturals` module does. A divisor that can be zero is
 refused as `division by zero`, where `dive check` stops with TLC's error. A
 primed variable must be assigned before it is read.
+A guard over the current state may combine tests with `~`,
+`/\`, `=>`, `<=>` and bounded `\A`, also inside a disjunction; an implication
+whose conclusion is a disjunction or `\E` is refused by name.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.

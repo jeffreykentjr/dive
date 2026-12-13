@@ -27,7 +27,7 @@
 //! | `x \in S` in `Init` | one per member of `S`, or per function of a function set `[D -> T]` |
 //! | `x' \in S` in an action, `x'` not yet assigned | one per member of `S` |
 //! | `x' = e` (`x = e` in `Init`) | one, assigning `e` |
-//! | a guard (`TRUE`, `~`, `<=>`, a constant, a Boolean state variable, `=`, `/=`, `\in`, `\notin`, `\subseteq`, `A => B` with one of those as `B`, a state-level `\A` over one of those) | one, guarded by it |
+//! | a guard: a test, or a state-level formula TLC follows along one path ([`one_path`]) | one, guarded by it |
 //!
 //! A false guard ends a branch before its formula is read; a witness whose
 //! guard became false on the last step is still yielded, so the generated
@@ -89,32 +89,81 @@ fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
         | Expr::Var { primed: false, .. } => true,
         // TLC walks the conclusion of `A => B` as an action where A holds,
         // so B could count several witnesses; a single test counts one.
-        Expr::Implies(_, conclusion) => match &eval::node(ir, *conclusion)?.expr {
-            Expr::Bool(_) | Expr::Const(_) | Expr::Var { .. } | Expr::Not(_) | Expr::Equiv(..) => {
-                true
+        Expr::Implies(_, conclusion) => {
+            let conclusion = eval::node(ir, *conclusion)?;
+            match &conclusion.expr {
+                Expr::Bool(_)
+                | Expr::Const(_)
+                | Expr::Var { .. }
+                | Expr::Not(_)
+                | Expr::Equiv(..) => true,
+                Expr::Builtin { op, .. } => guard_builtin(*op),
+                _ => one_path(ir, conclusion, 0)?,
             }
-            Expr::Builtin { op, .. } => guard_builtin(*op),
-            _ => false,
-        },
+        }
         Expr::Quant {
             kind: QuantKind::Forall,
             body,
             ..
         } => {
             matches!(node.level, Level::Constant | Level::State)
-                && matches!(
-                    &eval::node(ir, *body)?.expr,
-                    Expr::Builtin { op, .. } if guard_builtin(*op)
-                )
+                && one_path(ir, eval::node(ir, *body)?, 0)?
         }
         Expr::Builtin { op, .. } => guard_builtin(*op),
-        _ => false,
+        _ => one_path(ir, node, 0)?,
     };
     require(
         admitted,
         &format!("unsupported action guard: {}", node.expr.tag()),
     )
 }
+
+/// Whether `node` is a formula over the current state that TLC's successor
+/// walk, and Core's, follows along one path, so that one witness guarded
+/// by its value is exact. Its leaves are `TRUE`, constants, unprimed
+/// variables, `~`, `<=>` and the tests of [`guard_builtin`], joined by
+/// `/\`, by `=>` (TLC walks the conclusion where the premise holds) and by
+/// bounded `\A` (walked as the conjunction of its instances). A
+/// disjunction, `\E`, `IF`, `CASE` or an operator call may branch and is
+/// not one path; nor is a formula nested deeper than [`ONE_PATH_DEPTH`].
+fn one_path(ir: &dive_ir::Ir, node: &dive_ir::Node, depth: usize) -> Result<bool, Error> {
+    if depth > ONE_PATH_DEPTH || !matches!(node.level, Level::Constant | Level::State) {
+        return Ok(false);
+    }
+    Ok(match &node.expr {
+        Expr::Bool(_)
+        | Expr::Const(_)
+        | Expr::Not(_)
+        | Expr::Equiv(..)
+        | Expr::Var { primed: false, .. } => true,
+        Expr::Builtin { op, .. } => guard_builtin(*op),
+        Expr::Junction {
+            kind: JunctionKind::And,
+            items,
+            ..
+        } => {
+            for &item in items {
+                if !one_path(ir, eval::node(ir, item)?, depth + 1)? {
+                    return Ok(false);
+                }
+            }
+            true
+        }
+        Expr::Implies(_, conclusion) => one_path(ir, eval::node(ir, *conclusion)?, depth + 1)?,
+        Expr::Quant {
+            kind: QuantKind::Forall,
+            bounds,
+            body,
+        } => {
+            bounds.iter().all(|bound| bound.domain.is_some())
+                && one_path(ir, eval::node(ir, *body)?, depth + 1)?
+        }
+        _ => false,
+    })
+}
+
+/// The deepest nesting [`one_path`] reads.
+const ONE_PATH_DEPTH: usize = 64;
 
 /// The state variable `expr` reads and whether it is primed, when it is one.
 fn variable(cx: &Cx<'_>, expr: ExprId) -> Result<Option<(dive_ir::VarId, bool)>, Error> {
@@ -543,8 +592,7 @@ fn boolean_alternatives(
         let node = eval::node(cx.ir, item)?;
         let admitted = match &node.expr {
             Expr::Const(_) | Expr::Bool(_) => true,
-            Expr::Builtin { op, .. } => guard_builtin(*op),
-            _ => false,
+            _ => one_path(cx.ir, node, 0)?,
         };
         require(
             admitted,
