@@ -1,0 +1,19 @@
+# Records of functions and sets: both engines agree on the whole stream,
+# including the refusals.
+[[gate]]
+entries = [
+    "record-functions-ring",
+    "record-functions-violation",
+    "record-functions-mixed",
+    "record-functions-set",
+    "record-functions-scalar",
+    "record-functions-boolean-field",
+    "record-functions-boolean-violated",
+]
+through = "end"
+
+# The bounded path agrees through its last layer; its row's query is the v2
+# receipt Python cannot write (normalize/T1.toml, `path-receipt-v2`).
+[[gate]]
+entries = ["record-functions-path"]
+through = "layer"

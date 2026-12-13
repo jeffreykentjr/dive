@@ -157,7 +157,7 @@ fn a_record_is_one_scalar_with_its_fields_sorted_by_name() -> Outcome<()> {
 Get == [b |-> 1, a |-> "on"].a
 Equal == [b |-> 1, a |-> 2] = [a |-> 2, b |-> 1]"#,
         |cx| {
-            // A model value; a Boolean is a diagram, which a field refuses.
+            // A model value.
             cx.model.constants = vec![Some(
                 Atom::from_iter(ground(cx, &[Key::Model("p1".to_owned())])).into(),
             )];
@@ -338,6 +338,33 @@ fn selection_skips_padding_and_refuses_other_alternatives() -> Outcome<()> {
     })
 }
 
+/// A Boolean field of a scalar record is the scalar with the alternatives
+/// FALSE and TRUE, as `[smoking |-> {r} \cup dealer = Ingredients]` needs.
+#[test]
+fn a_boolean_field_is_a_scalar_with_both_truth_values() -> Outcome<()> {
+    with_defs(
+        r"Yes == [a |-> TRUE = TRUE, b |-> 1]
+No == [a |-> 1 = 2]
+Read == [a |-> 1 = 2].a
+Equal == [a |-> 1 = 1] = [a |-> TRUE]",
+        |cx| {
+            let yes = record(&[("a", Key::Bool(true)), ("b", int(1))]);
+            let expected: Value = Atom::from_iter(ground(cx, &[yes])).into();
+            assert_eq!(value(cx, "Yes").map_err(text)?, expected);
+            let no = record(&[("a", Key::Bool(false))]);
+            let expected: Value = Atom::from_iter(ground(cx, &[no])).into();
+            assert_eq!(value(cx, "No").map_err(text)?, expected);
+            let falsity: Value = Atom::from_iter(ground(cx, &[Key::Bool(false)])).into();
+            assert_eq!(value(cx, "Read").map_err(text)?, falsity);
+            match value(cx, "Equal").map_err(text)? {
+                Value::Bool(truth) => assert!(cx.manager.is_true(&truth)),
+                other => return Err(format!("Equal: {other:?}")),
+            }
+            Ok(())
+        },
+    )
+}
+
 #[test]
 fn every_refusal_carries_the_python_text() -> Outcome<()> {
     let defs = r#"
@@ -347,10 +374,13 @@ Scalar == (1).a
 Text == "on".a
 Lacks == [a |-> 1].c
 Other == [a |-> 1].b
-Setvalued == [a |-> {1}]
-Boolean == [a |-> TRUE = TRUE]
 Spaces == [a : 1]
-Function == [a |-> [p \in {1} |-> p]]
+SpaceAndScalar == [a : [{1} -> {1}], b : 1]
+SpaceAndValue == [a |-> {1}, b |-> [{1} -> {1}]]
+Mixed == [a |-> {1}] = [a |-> 1]
+SetOf == {[a |-> {1}]}
+Indexed == [p \in {1} |-> 0][[a |-> {1}]]
+Scalars == [a |-> {1}] \in [a : {1}]
 "#;
     refusals(
         defs,
@@ -361,12 +391,145 @@ Function == [a |-> [p \in {1} |-> p]]
             ("Text", "field selection outside a finite record domain"),
             ("Lacks", "record lacks field c"),
             ("Other", "record lacks field b"),
-            ("Setvalued", "record fields must have finite scalar values"),
-            ("Boolean", "record fields must have finite scalar values"),
             ("Spaces", "record fields must have finite scalar values"),
-            ("Function", "record fields must have finite scalar values"),
+            (
+                "SpaceAndScalar",
+                "record fields must have finite scalar values",
+            ),
+            (
+                "SpaceAndValue",
+                "record fields must have finite scalar values",
+            ),
+            // A record of a set is never compared with, merged into or
+            // looked up among scalar records.
+            ("Mixed", "mixed-type equality"),
+            ("SetOf", "set of nonscalars"),
+            ("Indexed", "expected a ground model value"),
+            ("Scalars", "mixed-type equality"),
         ],
     )
+}
+
+/// A record with scalar fields equals the function on its field names, on
+/// either side, and is a member of a set of such functions; a function on
+/// field names is a member of a set of scalar records. Each answers as
+/// `dive check` does.
+#[test]
+fn a_scalar_record_is_the_function_on_its_fields() -> Outcome<()> {
+    let defs = r#"
+Equal == [a |-> 1] = [f \in {"a"} |-> 1]
+EqualRight == [f \in {"a"} |-> 1] = [a |-> 1]
+Unequal == [a |-> 1] = [f \in {"a"} |-> 2]
+OtherDomain == [a |-> 1, b |-> 2] = [f \in {"a"} |-> 1]
+Differs == [a |-> 1] # [f \in {"a"} |-> 1]
+InFunctions == [a |-> 1, b |-> 2] \in [{"a", "b"} -> {1, 2}]
+OutsideFunctions == [a |-> 3] \in [{"a"} -> {1, 2}]
+OtherFunctions == [a |-> 1] \in [{"b"} -> {1, 2}]
+InRecords == [f \in {"a"} |-> 1] \in [a : {1, 2}]
+OutsideRecords == [f \in {"a"} |-> 3] \in [a : {1, 2}]
+OtherRecords == [f \in {"b"} |-> 1] \in [a : {1, 2}]
+InSpace == [a |-> 1, b |-> 2] \in [a : {1}, b : [{} -> {}]]
+"#;
+    with_defs(defs, |cx| {
+        for (name, expected) in [
+            ("Equal", true),
+            ("EqualRight", true),
+            ("Unequal", false),
+            ("OtherDomain", false),
+            ("Differs", false),
+            ("InFunctions", true),
+            ("OutsideFunctions", false),
+            ("OtherFunctions", false),
+            ("InRecords", true),
+            ("OutsideRecords", false),
+            ("OtherRecords", false),
+        ] {
+            let Value::Bool(holds) = value(cx, name).map_err(text)? else {
+                return Err(format!("{name} is not a Boolean"));
+            };
+            assert!(
+                cx.manager.is_true(&holds) || cx.manager.is_false(&holds),
+                "{name}"
+            );
+            assert_eq!(cx.manager.is_true(&holds), expected, "{name}");
+        }
+        // A scalar against a function value of a record space is still
+        // refused by kind.
+        assert!(matches!(value(cx, "InSpace"), Err(Error::Refusal(_))));
+        Ok(())
+    })
+}
+
+#[test]
+fn a_record_of_a_set_or_function_is_the_function_on_its_fields() -> Outcome<()> {
+    let defs = r#"
+Setvalued == [a |-> {1}, b |-> 2]
+Nested == [a |-> [p \in {1} |-> p]]
+Same == [a |-> {1}, b |-> 2] = [f \in {"a", "b"} |-> IF f = "a" THEN {1} ELSE 2]
+Differs == [a |-> {1}, b |-> 2] = [a |-> {2}, b |-> 2]
+Selected == [a |-> {1}, b |-> 2].a
+Updated == [[a |-> [p \in {1, 2} |-> 0], b |-> {}] EXCEPT !.a[2] = 1, !.b = @ \cup {3}]
+InSpace == [a |-> {1}, b |-> 2] \in [a : SUBSET {1, 2}, b : {2}]
+InFunctions == [a |-> {1}, b |-> {2}] \in [{"a", "b"} -> SUBSET {1, 2}]
+Outside == [a |-> {3}, b |-> 2] \in [a : SUBSET {1, 2}, b : {2}]
+OtherFields == [a |-> {1}] \in [a : SUBSET {1}, c : {2}]
+"#;
+    with_defs(defs, |cx| {
+        let truth = cx.manager.constant(true);
+        let Value::Function(record) = value(cx, "Setvalued").map_err(text)? else {
+            return Err("Setvalued is not a function".to_owned());
+        };
+        let keys: Vec<Key> = record.0.keys().cloned().collect();
+        assert_eq!(keys, [Key::Str("a".into()), Key::Str("b".into())]);
+        assert!(matches!(
+            record.0.get(&Key::Str("a".into())),
+            Some(Value::Members(_))
+        ));
+        assert_eq!(
+            record.0.get(&Key::Str("b".into())),
+            Some(&Value::from(Atom::from_iter([(int(2), truth.clone())])))
+        );
+        assert!(matches!(
+            value(cx, "Nested").map_err(text)?,
+            Value::Function(_)
+        ));
+        for (name, expected) in [
+            ("Same", true),
+            ("Differs", false),
+            ("InSpace", true),
+            ("InFunctions", true),
+            ("Outside", false),
+            ("OtherFields", false),
+        ] {
+            let Value::Bool(holds) = value(cx, name).map_err(text)? else {
+                return Err(format!("{name} is not a Boolean"));
+            };
+            assert_eq!(cx.manager.is_true(&holds), expected, "{name}");
+            assert!(
+                cx.manager.is_true(&holds) || cx.manager.is_false(&holds),
+                "{name}"
+            );
+        }
+        assert!(matches!(
+            value(cx, "Selected").map_err(text)?,
+            Value::Members(_)
+        ));
+        let Value::Function(updated) = value(cx, "Updated").map_err(text)? else {
+            return Err("Updated is not a function".to_owned());
+        };
+        let Some(Value::Function(slots)) = updated.0.get(&Key::Str("a".into())) else {
+            return Err("Updated.a is not a function".to_owned());
+        };
+        assert_eq!(
+            slots.0.get(&int(2)),
+            Some(&Value::from(Atom::from_iter([(int(1), truth.clone())])))
+        );
+        let Some(Value::Members(b)) = updated.0.get(&Key::Str("b".into())) else {
+            return Err("Updated.b is not a set".to_owned());
+        };
+        assert_eq!(b.items.keys().cloned().collect::<Vec<_>>(), [int(3)]);
+        Ok(())
+    })
 }
 
 /// A set literal of `n` distinct strings.
