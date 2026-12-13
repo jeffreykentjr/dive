@@ -28,8 +28,8 @@ counter cannot see lock contention, atomics or cache misses: #495, the largest
   token parameter) and `DIVE_AWS_GH_TOKEN_PARAM` (the SSM SecureString
   parameter holding a GitHub token); none has a committed default. It builds the revision, sets SMT and turbo off at 2.4 GHz,
   pins CPUs 0–15 and leaves `runs.jsonl` and `summary.json` under
-  `/home/bench/out`. Fetch them with `scripts/aws/ssm.sh` in gzip+base64
-  chunks (SSM truncates output at about 24 KB), keep only a compact JSON
+  `/home/bench/out`. Fetch them with `scripts/aws/remote-run.py <id> --fetch`, which
+  copies in gzip+base64 chunks (SSM truncates output at about 24 KB), keep only a compact JSON
   summary, and terminate the node.
 - The bench node terminates itself: `DIVE_BENCH_HOURS` (default 24) after
   boot, and when the run ends, `DIVE_BENCH_LINGER_MINUTES` later. The linger
@@ -49,7 +49,7 @@ the gate report. Use it when local gates are slow. It is not a benchmark host.
   nextest for the named crates.
 - Results are cached on the node per revision, mode and crate list.
 - The node terminates itself after `DIVE_GATE_HOURS` (default 24) hours.
-  Extend the cap with `scripts/aws/ssm.sh <id> shutdown -h +<minutes>`.
+  Extend the cap with `scripts/aws/remote-run.py <id> --raw shutdown -h +<minutes>`.
 
 **Local Apple Silicon.** Used for development measurements, labelled as
 indicative. Before each run, record `uptime` and the top CPU consumers. Discard

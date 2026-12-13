@@ -16,10 +16,10 @@
 # - when the run ends, successful or not, it uploads ~/out as a tarball to
 #   DIVE_BENCH_UPLOAD_URL (a presigned PUT URL, optional) and powers off
 #   DIVE_BENCH_LINGER_MINUTES later: by default at once after an upload, otherwise
-#   after 60 minutes, which is the window to fetch results with scripts/aws/ssm.sh
+#   after 60 minutes, which is the window to fetch results with scripts/aws/remote-run.py --fetch
 #   (as /home/bench/out/...). `none` keeps it up until the hours cap, for a node
 #   bootstrapped with `--list` and driven over SSM.
-# Extend with `scripts/aws/ssm.sh <id> shutdown -h +<minutes>`. Terminate it when done.
+# Extend with `scripts/aws/remote-run.py <id> --raw shutdown -h +<minutes>`. Terminate it when done.
 # DRY_RUN=1 prints the generated user data instead of launching.
 # Required environment: AWS_PROFILE, DIVE_AWS_AMI (AMI id), DIVE_AWS_INSTANCE_PROFILE
 # (IAM instance profile) and DIVE_AWS_GH_TOKEN_PARAM (SSM SecureString parameter

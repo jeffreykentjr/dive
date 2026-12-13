@@ -7,6 +7,6 @@
 # usable about 10 minutes after launch. Drive it with scripts/aws/remote-run.sh.
 # Prints the instance id; export it as DIVE_REVIEW_NODE. The node terminates itself
 # after DIVE_REVIEW_HOURS (default 8) hours; extend with
-# `scripts/aws/ssm.sh <id> shutdown -h +<minutes>`. Terminate it when done.
+# `scripts/aws/remote-run.py <id> --raw shutdown -h +<minutes>`. Terminate it when done.
 # Environment as for scripts/aws/gate-node.sh, which this runs with --review.
 exec "$(dirname "$0")/gate-node.sh" --review

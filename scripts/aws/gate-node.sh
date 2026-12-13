@@ -10,7 +10,7 @@
 # DIVE_GATE_NODE. Gates are accepted about 10 minutes after launch; slot warming
 # finishes later, and a gate queued before then waits for its slot.
 # The node powers off, and so terminates, after DIVE_GATE_HOURS (default 24) hours.
-# Extend with `scripts/aws/ssm.sh <id> shutdown -h +<minutes>`. Terminate it when done.
+# Extend with `scripts/aws/remote-run.py <id> --raw shutdown -h +<minutes>`. Terminate it when done.
 # --review (what scripts/aws/review-node.sh runs) launches a review node instead: no
 # slots, warming or cargo-deny; it adds Python 3.11 with the dd/CUDD venv of
 # scripts/symbolic/requirements.txt (~/symbolic-python, via uv), the Examples corpus

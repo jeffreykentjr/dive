@@ -46,8 +46,11 @@ H = "/home/gate"
 #   clean         output of the clean command
 #   file_b64      base64 that the fetch command leaves in its temporary file
 #   short_chunks  chunk reads return 10 characters too few
+#   raw_out       stdout of any other command (default empty)
+#   raw_err       its stderr; raw_code its ResponseCode (default 0)
+#   push_bad      a pushed file's checksum comes back wrong
 FAKE_AWS = r'''
-import json, os, re, resource, sys
+import base64, gzip, hashlib, json, os, re, resource, sys
 from pathlib import Path
 
 state = Path(os.environ["FAKE_AWS_STATE"])
@@ -96,7 +99,11 @@ def respond(cmd):
         if scenario.get("short_chunks"):
             n -= 10
         return scenario["file_b64"][off - 1:off - 1 + n]
-    return ""
+    m = re.search(r"echo (\S+) \| base64 -d \| gunzip > ", cmd)
+    if m:
+        digest = hashlib.sha256(gzip.decompress(base64.b64decode(m.group(1)))).hexdigest()
+        return ("0" * 64 if scenario.get("push_bad") else digest) + "\n"
+    return scenario.get("raw_out", "")
 
 def status(cid):
     polls = load("polls", {})
@@ -136,6 +143,11 @@ def main():
             emit(status(cid), flag("--output"))
         elif q == "StandardOutputContent":
             emit(c["out"], flag("--output"))
+        elif q is None:
+            seq = scenario.get("statuses", ["Success"])
+            emit({"Status": seq[-1], "StandardOutputContent": c["out"],
+                  "StandardErrorContent": scenario.get("raw_err", ""),
+                  "ResponseCode": scenario.get("raw_code", 0)}, flag("--output"))
         else:
             return 252
         return 0
@@ -260,6 +272,8 @@ class Harness:
             p.chmod(0o755)
 
     def run(self, *args: str, scenario: dict | None = None, env: dict | None = None, cwd: Path | None = None) -> Result:
+        for stale in self.state.iterdir():
+            stale.unlink()
         (self.state / "scenario.json").write_text(json.dumps(scenario or {}))
         e = {"PATH": f"{self.bin}{os.pathsep}/usr/bin:/bin", "HOME": str(self.root),
              "FAKE_AWS_STATE": str(self.state), "AWS_PROFILE": "test", "LC_ALL": "C"}
@@ -549,6 +563,107 @@ class Fetch(RemoteRunCase):
         self.assertEqual(r.code, 1)
         self.assertEqual(r.err, f"fetch of {H}/big was incomplete\n")
         self.assertFalse((self.h.root / "big").exists() and (self.h.root / "big").stat().st_size)
+
+
+
+@unittest.skipIf(SHELL, "raw mode is new in the port")
+class Raw(RemoteRunCase):
+    """--raw: status, stdout, stderr and an exit status that reflects the command."""
+
+    def test_success(self) -> None:
+        r = self.run_script(I, "--raw", "uptime", "-p", scenario={"raw_out": "up 3 hours"})
+        self.assertEqual(r.code, 0, r.err)
+        self.assertEqual(r.out, "[Success]\nup 3 hours\n")
+        self.assertEqual(r.commands, ["uptime -p"])
+        send = next(c["argv"] for c in r.calls if c["argv"][1] == "send-command")
+        params = json.loads(send[send.index("--parameters") + 1])
+        self.assertEqual(params["executionTimeout"], ["3600"])
+
+    def test_stderr_and_failed_status(self) -> None:
+        r = self.run_script(I, "--raw", "--", "false", scenario={
+            "statuses": ["InProgress", "Failed"], "raw_out": "partial\n", "raw_err": "boom", "raw_code": 3})
+        self.assertEqual(r.code, 3)
+        self.assertEqual(r.out, "[Failed]\npartial\n--- stderr\nboom\n")
+
+    def test_failed_without_a_code_and_timed_out(self) -> None:
+        r = self.run_script(I, "--raw", "x", scenario={"statuses": ["Failed"], "raw_code": -1})
+        self.assertEqual(r.code, 1)
+        r = self.run_script(I, "--raw", "x", scenario={"statuses": ["TimedOut"]})
+        self.assertEqual((r.code, r.out), (124, "[TimedOut]\n"))
+        r = self.run_script(I, "--raw", "x", scenario={"statuses": ["Cancelled"]})
+        self.assertEqual(r.code, 1)
+
+    def test_timeout_bounds_the_wait(self) -> None:
+        r = self.run_script(I, "--raw", "--timeout", "7200", "--", "sleep", "9999",
+                            scenario={"statuses": ["InProgress"]})
+        self.assertEqual(r.code, 1)
+        self.assertIn("is still InProgress; it was not waited for", r.err)
+        self.assertEqual(sum(r.sleeps), 7320)
+        send = next(c["argv"] for c in r.calls if c["argv"][1] == "send-command")
+        self.assertEqual(json.loads(send[send.index("--parameters") + 1])["executionTimeout"], ["7200"])
+
+    def test_send_failure_and_usage(self) -> None:
+        r = self.run_script(I, "--raw", "true", scenario={"send_fail": True})
+        self.assertEqual(r.code, 1)
+        self.assertIn("could not send", r.err)
+        for args, message in (((I, "--raw"), "no command given"), ((I, "--raw", "--"), "no command given"),
+                              ((I, "--raw", "--timeout", "0", "x"), "--timeout takes seconds")):
+            r = self.run_script(*args)
+            self.assertEqual(r.code, 2, args)
+            self.assertIn(message, r.err)
+            self.assertEqual(r.calls, [])
+
+
+@unittest.skipIf(SHELL, "node names are new in the port")
+class NodeName(RemoteRunCase):
+    def test_name_from_state_file(self) -> None:
+        state = self.h.root / "nodes"
+        state.write_text(f"# campaign\nsmall={I}\nshard1='i-00000000000000001'\n")
+        r = self.run_script("small", "--raw", "true", env={"DIVE_PERF_STATE": str(state)})
+        self.assertEqual(r.code, 0, r.err)
+        send = next(c["argv"] for c in r.calls if c["argv"][1] == "send-command")
+        self.assertEqual(send[send.index("--instance-ids") + 1], I)
+        r = self.run_script("shard1", "--raw", "true", env={"DIVE_PERF_STATE": str(state)})
+        send = next(c["argv"] for c in r.calls if c["argv"][1] == "send-command")
+        self.assertEqual(send[send.index("--instance-ids") + 1], "i-00000000000000001")
+
+    def test_unknown_name(self) -> None:
+        state = self.h.root / "nodes"
+        state.write_text(f"small={I}\n")
+        r = self.run_script("mac", "--raw", "true", env={"DIVE_PERF_STATE": str(state)})
+        self.assertEqual(r.code, 2)
+        self.assertIn("no node mac in", r.err)
+        r = self.run_script("small", "--raw", "true")
+        self.assertEqual(r.code, 2)
+        self.assertIn("set DIVE_PERF_STATE", r.err)
+        self.assertEqual(r.calls, [])
+
+
+@unittest.skipIf(SHELL, "push is new in the port")
+class Push(RemoteRunCase):
+    def test_push_checks_the_remote_sha(self) -> None:
+        tool = self.h.root / "node-prep.sh"
+        tool.write_bytes(b"echo hi\n")
+        r = self.run_script(I, "--push", str(tool), "/home/bench/tools/node-prep.sh")
+        self.assertEqual(r.code, 0, r.err)
+        self.assertRegex(r.out, r"^pushed .*node-prep.sh to /home/bench/tools/node-prep.sh \([0-9a-f]{16}\)\n$")
+        self.assertIn("chown bench: /home/bench/tools/node-prep.sh", r.commands[0])
+        r = self.run_script(I, "--push", str(tool), "/tmp/x", "--owner", "gate", scenario={"push_bad": True})
+        self.assertEqual(r.code, 1)
+        self.assertIn("remote SHA-256 " + "0" * 64, r.err)
+        self.assertIn("chown gate: /tmp/x", r.commands[0])
+
+    def test_push_refusals(self) -> None:
+        big = self.h.root / "big"
+        big.write_bytes(random.Random(1).randbytes(60000))
+        for args, code, message in (((I, "--push", str(big), "/tmp/big"), 1, "too big for one SSM command"),
+                                    ((I, "--push", str(big), "tmp/big"), 2, "absolute remote path"),
+                                    ((I, "--push", "/nonexistent/x", "/tmp/x"), 1, "cannot read"),
+                                    ((I, "--push", str(big)), 1, "2: remote path")):
+            r = self.run_script(*args)
+            self.assertEqual(r.code, code, args)
+            self.assertIn(message, r.err)
+            self.assertEqual(r.calls, [])
 
 
 if __name__ == "__main__":

@@ -28,7 +28,7 @@ The operator side needs the AWS CLI (SSO login), `jq`, `zsh`, Python 3 with
 |---|---|---|
 | `AWS_PROFILE` | `ops/*`, `scripts/aws/*` | SSO profile for the dive account |
 | `AWS_REGION` | same | defaults to `us-east-1` |
-| `DIVE_PERF_STATE` | `ops/n`, `vol`, `watch`, `mac-up` | a private file of `name=instance-id` lines (`small=...`, `shard1=...`, `spot1=...`); keep it outside the repository |
+| `DIVE_PERF_STATE` | `scripts/aws/remote-run.py`, `vol`, `watch`, `mac-up` | a private file of `name=instance-id` lines (`small=...`, `shard1=...`, `spot1=...`); keep it outside the repository |
 | `DIVE_EVIDENCE_BUCKET`, `DIVE_PERF_PREFIX` | `ops/presign.py` | evidence bucket name and the campaign prefix, for example `release-perf/2026-11-18/` |
 | `DIVE_AWS_AMI`, `DIVE_AWS_INSTANCE_PROFILE`, `DIVE_AWS_GH_TOKEN_PARAM` | `scripts/aws/bench-node.sh`, `ops/mac-up` | as documented in `bench-node.sh` |
 | `DIVE_REV` | `node/chain-*.sh`, `node/d4x.sh`, `node/d7-mac.sh` | revision passed to `dive-bench --dive-revision`; defaults to the checkout's `HEAD` |
@@ -58,17 +58,17 @@ governor, builds `<rev>`, and fetches the oracle and corpora; `--list` makes
 its own `dive-bench` run a no-op. The node terminates itself
 `DIVE_BENCH_HOURS` after boot (default 24); `DIVE_BENCH_LINGER_MINUTES=none`
 stops it also powering off an hour after that no-op run. Extend the cap with
-`scripts/aws/ssm.sh <id> shutdown -h +<minutes>`. For spot nodes, `DRY_RUN=1
+`scripts/aws/remote-run.py <id> --raw shutdown -h +<minutes>`. For spot nodes, `DRY_RUN=1
 scripts/aws/bench-node.sh <rev> --list` prints the same user data, which was
 passed to `aws ec2 run-instances` with `--instance-market-options
 MarketType=spot`.
 
-Copy the node tools (each file must be under about 40 KB; `push` sends it
-through one SSM command):
+Copy the node tools (each file must be under about 40 KB encoded; `--push` sends
+it through one SSM command and checks its SHA-256 on the node):
 
 ```sh
 for f in scripts/perf/release/node/*; do
-  scripts/perf/release/ops/push small "$f" "/home/bench/tools/$(basename "$f")"
+  scripts/aws/remote-run.py small --push "$f" "/home/bench/tools/$(basename "$f")"
 done
 ```
 
@@ -78,12 +78,12 @@ Independent builds of one source on different nodes were not byte-identical,
 so the release binary is built on one node and copied:
 
 ```sh
-scripts/perf/release/ops/n small 'sudo -iu bench bash ~/tools/node-prep.sh <rev>'
+scripts/aws/remote-run.py small --raw 'sudo -iu bench bash ~/tools/node-prep.sh <rev>'
 # writes ~/bins/{dive,dive-bench,dive-conformance} and ~/hostinfo.txt; then upload:
 URL=$(scripts/perf/release/ops/presign.py put bins/dive)
-scripts/perf/release/ops/n small "curl -sS -T /home/bench/bins/dive '$URL'"
+scripts/aws/remote-run.py small --raw "curl -sS -T /home/bench/bins/dive '$URL'"
 # on every other node (spot-prep.sh downloads, checks <rev>, records host facts):
-scripts/perf/release/ops/n spot1 "sudo -iu bench bash ~/tools/spot-prep.sh '<dive-get-url>' '<bench-get-url>' <rev>"
+scripts/aws/remote-run.py spot1 --raw "sudo -iu bench bash ~/tools/spot-prep.sh '<dive-get-url>' '<bench-get-url>' <rev>"
 ```
 
 Check `sha256sum ~/bins/dive` on every node against the first node's.
@@ -98,12 +98,12 @@ with `numactl`, warms the page cache, and times one checker at a time. Long jobs
 run as transient systemd units so they survive the SSM command:
 
 ```sh
-N=scripts/perf/release/ops/n
+N() { scripts/aws/remote-run.py "$1" --raw "${@:2}"; }
 R2='env -i PATH=/usr/bin:/bin HOME=/home/bench DIVE_CACHE_DIR=/home/bench/.cache/dive /home/bench/bins/dive-conformance --repo-root /home/bench/dive r2'
-$N small "systemd-run --unit=r2-classify --uid=bench --working-directory=/home/bench $R2 classify --filter-file /home/bench/tools/selection.txt --out /home/bench/r2"
+N small "systemd-run --unit=r2-classify --uid=bench --working-directory=/home/bench $R2 classify --filter-file /home/bench/tools/selection.txt --out /home/bench/r2"
 # copy ~/r2/r2-classes.json to every shard node's ~/r2/, then:
-$N small  "systemd-run --unit=r2-small --uid=bench ... $R2 small --classes /home/bench/r2/r2-classes.json --dive-bin /home/bench/bins/dive --out /home/bench/r2"
-$N shard1 "systemd-run --unit=r2-large --uid=bench ... $R2 large --classes /home/bench/r2/r2-classes.json --shard 1/4 --dive-bin /home/bench/bins/dive --out /home/bench/r2"
+N small  "systemd-run --unit=r2-small --uid=bench ... $R2 small --classes /home/bench/r2/r2-classes.json --dive-bin /home/bench/bins/dive --out /home/bench/r2"
+N shard1 "systemd-run --unit=r2-large --uid=bench ... $R2 large --classes /home/bench/r2/r2-classes.json --shard 1/4 --dive-bin /home/bench/bins/dive --out /home/bench/r2"
 ```
 
 `--shard K/N` splits the large class by longest processing time on the golden
@@ -151,11 +151,11 @@ PUT, then note the SHA-256 for the record's `raw` field:
 
 ```sh
 URL=$(scripts/perf/release/ops/presign.py put small-node-raw.tar.gz)
-$N small "cd /home/bench && tar czf /tmp/small-node-raw.tar.gz r2 m hostinfo.txt chain.log && sha256sum /tmp/small-node-raw.tar.gz && curl -sS -T /tmp/small-node-raw.tar.gz '$URL'"
+N small "cd /home/bench && tar czf /tmp/small-node-raw.tar.gz r2 m hostinfo.txt chain.log && sha256sum /tmp/small-node-raw.tar.gz && curl -sS -T /tmp/small-node-raw.tar.gz '$URL'"
 ```
 
-`ops/pull <node> <remote-file> <local-file>` fetches a single summary through
-SSM in gzip+base64 chunks when the tarball is not needed. Keep pulled data
+`scripts/aws/remote-run.py <node> --fetch <remote-file> <local-file>` fetches a
+single summary through SSM in gzip+base64 chunks, and fails on a truncated copy, when the tarball is not needed. Keep pulled data
 outside the repository. Terminate every node when its data is archived.
 
 ### 7. Build the records
@@ -241,7 +241,7 @@ S1 to S6 compare Sail with the dive CLI; S7 compares Sail+dive with a fresh
 TLC process per check. The Sail node is bootstrapped with
 `sail/sail-node-ud.sh` (S1 to S6) or `sail/s7-node-ud.sh` (S7) as EC2 user
 data, after prepending `AWS_REGION=`, `TOKEN_PARAM=` and `SAIL_REF=` lines;
-everything else is driven through `ops/n` with the node's name in the state
+everything else is driven through `scripts/aws/remote-run.py <name> --raw` with the node's name in the state
 file. Copy `sail/*` to `~/tools/` on the node.
 
 - `sail/sail-build.sh` (S1 to S6) builds one Sail checkout, the staged worker
