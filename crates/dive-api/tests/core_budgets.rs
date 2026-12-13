@@ -168,8 +168,11 @@ fn endless() -> PathBuf {
 #[test]
 fn time_and_memory_limits_stop_the_core() {
     let spec = endless();
+    // The deadline counts from the first expansion, so a loaded machine
+    // cannot spend it before any state is distinct (#1790).
     let core = run(&spec, |r| {
         r.time_limit = BudgetSetting::Explicit(Duration::from_millis(300));
+        r.hold_time_until = Some(dive_runtime::budget::HoldPoint::Expansion);
     });
     assert_eq!(core["verdict"], "stopped", "{core:#}");
     assert_eq!(core["stopped"]["resource"], "time", "{core:#}");

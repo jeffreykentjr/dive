@@ -224,10 +224,10 @@ fn actual_history_handoff_words_replay_and_reject_mutated_middle_states() {
 }
 
 /// Checks one effect case under a time limit that must stop it inside the bulk
-/// evaluation, after the effect. Every run must stop on its time budget. A
-/// loaded host can spend a short limit before the run reaches the effect: that
-/// run is still asserted to be a real stop, and the case reruns with a doubled
-/// limit until the stop lands in the bulk, up to 1.6 s.
+/// evaluation, after the effect. The limit counts from the end of start-up
+/// (`HoldPoint::Search`), and the bulk set cannot be built within it, so
+/// the stop lands in the safety search after the effect however loaded the
+/// host is (#1790).
 fn bulk_budget_stop(
     file: &std::path::Path,
     initial: bool,
@@ -237,63 +237,46 @@ fn bulk_budget_stop(
 ) {
     use dive_api::BudgetSetting;
     use std::time::Duration;
-    let mut limit = Duration::from_millis(100);
-    loop {
-        let req = CheckRequest {
-            file: file.to_path_buf(),
-            config: Some(file.with_extension("cfg")),
-            compat_tlc: compat,
-            workers: Some(workers),
-            time_limit: BudgetSetting::Explicit(limit),
-            max_memory: BudgetSetting::Explicit(1024 * 1024 * 1024),
-            ..CheckRequest::default()
-        };
-        let case = format!("{initial}/{print}/{compat}/{workers}/{limit:?}");
-        let report = check_file_core_opts(&req, "").expect("actual file route");
-        let doc = report.to_json();
-        assert_eq!(doc["verdict"], "stopped", "{case}: {doc}");
-        assert_eq!(report.exit_code(), 5, "{case}");
-        assert!(doc["tlc"].is_null(), "{case}");
-        assert_eq!(doc["stopped"]["resource"], "time", "{case}: {doc}");
-        assert_eq!(doc["options"]["workers"]["requested"], workers, "{case}");
-        let output = doc["output"].as_array().expect("output");
-        let expected_states = u64::from(!initial);
-        // Nothing observable happened yet, although the case expects a
-        // state or a printed effect: the limit ran out before the effect.
-        let early = doc["statistics"]["distinct"] == 0
-            && doc["statistics"]["generated"] == 0
-            && output.is_empty()
-            && (expected_states == 1 || print);
-        if early {
-            assert!(
-                limit < Duration::from_millis(1600),
-                "{case}: never reached the bulk evaluation: {doc}"
-            );
-            limit *= 2;
-            continue;
-        }
-        assert_eq!(doc["stopped"]["phase"], "safety-search", "{case}: {doc}");
-        assert_eq!(doc["options"]["workers"]["used"], 1, "{case}");
-        assert_eq!(
-            doc["statistics"]["distinct"], expected_states,
+    let req = CheckRequest {
+        file: file.to_path_buf(),
+        config: Some(file.with_extension("cfg")),
+        compat_tlc: compat,
+        workers: Some(workers),
+        time_limit: BudgetSetting::Explicit(Duration::from_millis(100)),
+        hold_time_until: Some(dive_runtime::budget::HoldPoint::Search),
+        max_memory: BudgetSetting::Explicit(1024 * 1024 * 1024),
+        ..CheckRequest::default()
+    };
+    let case = format!("{initial}/{print}/{compat}/{workers}");
+    let report = check_file_core_opts(&req, "").expect("actual file route");
+    let doc = report.to_json();
+    assert_eq!(doc["verdict"], "stopped", "{case}: {doc}");
+    assert_eq!(report.exit_code(), 5, "{case}");
+    assert!(doc["tlc"].is_null(), "{case}");
+    assert_eq!(doc["stopped"]["resource"], "time", "{case}: {doc}");
+    assert_eq!(doc["options"]["workers"]["requested"], workers, "{case}");
+    let output = doc["output"].as_array().expect("output");
+    let expected_states = u64::from(!initial);
+    assert_eq!(doc["stopped"]["phase"], "safety-search", "{case}: {doc}");
+    assert_eq!(doc["options"]["workers"]["used"], 1, "{case}");
+    assert_eq!(
+        doc["statistics"]["distinct"], expected_states,
+        "{case}: {doc}"
+    );
+    assert_eq!(
+        doc["statistics"]["generated"], expected_states,
+        "{case}: {doc}"
+    );
+    assert_eq!(doc["statistics"]["depth"], expected_states, "{case}: {doc}");
+    if print {
+        assert_eq!(output.len(), 1, "{case}: {doc}");
+        assert!(
+            output[0]
+                .as_str()
+                .expect("printed text")
+                .contains("owned-budget-effect"),
             "{case}: {doc}"
         );
-        assert_eq!(
-            doc["statistics"]["generated"], expected_states,
-            "{case}: {doc}"
-        );
-        assert_eq!(doc["statistics"]["depth"], expected_states, "{case}: {doc}");
-        if print {
-            assert_eq!(output.len(), 1, "{case}: {doc}");
-            assert!(
-                output[0]
-                    .as_str()
-                    .expect("printed text")
-                    .contains("owned-budget-effect"),
-                "{case}: {doc}"
-            );
-        }
-        return;
     }
 }
 
