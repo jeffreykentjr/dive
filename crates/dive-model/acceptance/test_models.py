@@ -1,4 +1,4 @@
-"""Lists tlaplus test-model configurations for dump_models.sh.
+"""Lists tlaplus test-model configurations for scripts/tlc-dump.py models.
 
     python3 -I test_models.py <tlaplus-checkout>
 

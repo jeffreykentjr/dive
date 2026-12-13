@@ -4,7 +4,7 @@
 //!
 //! `--tsv` lists the models (`acceptance/test_models.py`, or
 //! `crates/dive-ir/acceptance/models.py`); `--dump` is
-//! `acceptance/dump_models.sh` output for the same list. With
+//! `scripts/tlc-dump.py models` output for the same list. With
 //! `--dump-trace`, dive loads the modules TLC's `-dumpTrace json` loads; use
 //! it with a dump made with `dumptrace`. Prints one line per model and a
 //! summary; exits non-zero if any model is `WRONG`.

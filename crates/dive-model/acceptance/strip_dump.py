@@ -1,4 +1,4 @@
-"""Strips a dump_models.sh output for committing: drops TLC's console output,
+"""Strips a scripts/tlc-dump.py models output for committing: drops TLC's console output,
 the constant-definition values and the intern table (large, and reproducible
 with the tooling), keeping the binding itself.
 

@@ -1,6 +1,6 @@
 //! `dive-config` against TLC's own cfg reader.
 //!
-//! The `.jsonl` files were produced by `acceptance/regenerate.sh`, which runs
+//! The `.jsonl` files were produced by `scripts/tlc-dump.py cfg`, which runs
 //! the pinned `tla2tools.jar`'s `tlc2.tool.impl.ModelConfig.parse()` on each
 //! file and records what it built (or the error it threw) in a canonical
 //! compact JSON form. These tests render dive's result in the same form and

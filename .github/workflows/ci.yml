@@ -124,6 +124,8 @@ jobs:
           python3 -I scripts/symbolic/test-package-worker.py
       - name: Installed symbolic smoke tests
         run: python3 -I scripts/symbolic/test-installed-smoke.py
+      - name: TLC dump driver tests
+        run: python3 -I scripts/test-tlc-dump.py
       - name: Pre-commit hook and ai-markers pin tests
         run: |
           python3 -I tools/test_pre_commit.py

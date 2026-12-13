@@ -1,4 +1,4 @@
-"""Lists the repository's own models for dump_models.sh.
+"""Lists the repository's own models for scripts/tlc-dump.py models.
 
     python3 -I repo_models.py <repository>
 

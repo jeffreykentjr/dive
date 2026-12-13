@@ -1,10 +1,6 @@
 # Committed baseline for tools/shell-allowlist.txt: every allowlist entry must
 # be listed here too. `ai-markers shell` checks growth against it when there
 # is no git history. Delete lines when scripts are ported; never add.
-crates/dive-config/acceptance/regenerate.sh
-crates/dive-ir/acceptance/dump_actions.sh
-crates/dive-ir/acceptance/dump_var_order.sh
-crates/dive-model/acceptance/dump_models.sh
 scripts/aws/bench-node.sh
 scripts/aws/gate-node.sh
 scripts/aws/remote-gate.sh
