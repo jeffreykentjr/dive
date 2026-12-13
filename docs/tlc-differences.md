@@ -42,8 +42,10 @@ reproduce TLC:
 - A property such as `~(\A i \in {} : []TRUE)` is checked, where TLC stops at
   start-up with error 2214 and exit 255.
 - A safety-only temporal property ends with a validated finite prefix, exit
-  12, as in TLC, but at dive's own stop, so the trace length and, on a large
-  model, the counts and depth can differ ([D-055](#d-055-early-stop-on-a-safety-only-property)).
+  12, as in TLC, but at dive's own stop, so the trace length can differ. On a
+  model larger than 4096 states the stop can come at a later level than
+  TLC's, with larger counts, and a safety error found in between is reported
+  in place of the property ([D-055](#d-055-early-stop-on-a-safety-only-property)).
 - `JavaTime` is one value for the whole run, as in the default profile;
   TLC reads the clock at every evaluation
   ([D-054](#d-054-one-javatime-per-run)).
@@ -1758,15 +1760,18 @@ every state at the depth of the word's last state, as TLC does, so a
 deadlock, `Next` error, `Assert` or invariant violation found there is
 reported instead, as without the property. Because dive looks for the word
 on a schedule (every level up to 4096 states, then each time the count
-doubles), its stop can come later than TLC's on a large model, with larger
-counts. `dive validate-trace` checks that no extension of the word satisfies
+doubles), on a model larger than 4096 states its stop can come at a later
+level than TLC's, with larger counts, and a deadlock, `Next` error, `Assert`
+or invariant violation found in between is reported in place of the
+property. `dive validate-trace` checks that no extension of the word satisfies
 the property before dive reports it.
 
 This applies when the configured property is the only one and there is no
 fairness. With another property alongside, even an invariant or an action
 property such as `[][A]_v`, dive keeps the lasso.
-`--compat=tlc` takes the same stop; the trace length and count differences
-are a [compat gap](#compat-gaps).
+`--compat=tlc` takes the same stop; the trace length, the counts and, past
+4096 states, a safety error reported in place of the property are a
+[compat gap](#compat-gaps).
 
 ## D-053: A later Next error under a temporal property
 
