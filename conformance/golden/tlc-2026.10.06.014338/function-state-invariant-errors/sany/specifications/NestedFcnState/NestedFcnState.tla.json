@@ -72,9 +72,9 @@
       "NestedFcnState.tla"
     ],
     "timeout_seconds": 300,
-    "reason": null,
+    "reason": "new corpus function-state-invariant-errors (#1769)",
     "generator": "dive-conformance 0.2.0",
-    "generated_at": "2026-12-13T07:59:44Z",
+    "generated_at": "2026-12-13T09:06:30Z",
     "elapsed_ms": 189
   }
 }

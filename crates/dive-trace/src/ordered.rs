@@ -870,9 +870,10 @@ fn scalar_tuple(value: &Value, depth: usize, work: &mut usize) -> bool {
 
 /// A materialized invariant state field the ledger keys exactly: a scalar, or
 /// a tuple, record or function whose domain is scalars of one kind and whose
-/// values are again such fields. Every domain element and value counts against
-/// the state's 64 nodes, nested at most eight deep. Sets, big integers and
-/// mixed-kind domains stay outside this proof.
+/// values are again such fields, nested at most eight deep. Every value counts
+/// against the state's 64 nodes, and so does each domain element of a function
+/// that is neither a tuple nor a record. Sets, big integers and mixed-kind
+/// domains stay outside this proof.
 fn closed_value(value: &Value, depth: usize, work: &mut usize) -> bool {
     *work += 1;
     if depth > 8 || *work > 64 {

@@ -198,8 +198,9 @@ dive check crates/dive-api/tests/fixtures/next-receiver-lifetime/EmptyLazyQuery.
 An error while evaluating a named invariant is a version-2 word with an
 `invariant-error` ending. Certification can reconstruct several Init emissions
 and bounded state fields that are tuples, sequences, records or functions over
-a domain of one scalar kind, nested at most eight deep, with at most 64 values
-and domain elements in a state. A state holding a set, a big integer or a
+a domain of one scalar kind, nested at most eight deep, with at most 64 nodes
+in a state: each value is a node, and so is each domain element of a function
+that is neither a tuple nor a record. A state holding a set, a big integer or a
 larger field refuses with `ordered prefix requires bounded complete scalar
 states, or for an invariant bounded tuple, record or scalar-domain function
 fields, before key demand`. An earlier source with no successors,
