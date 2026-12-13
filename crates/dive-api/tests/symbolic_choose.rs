@@ -263,8 +263,9 @@ fn a_choice_from_a_state_functions_range_agrees_with_core() -> Checked {
     // Every path ends where both values are 9, which Core would report as
     // a deadlock.
     let cfg = format!("{CFG}CHECK_DEADLOCK FALSE\n");
-    Folder::new("range", RANGE, &cfg)?.agrees_with_core(6)?;
-    Folder::new("range-violation", RANGE, &format!("{cfg}INVARIANT Low\n"))?.agrees_with_core(6)
+    // Every execution has four steps, so paths are checked up to four.
+    Folder::new("range", RANGE, &cfg)?.agrees_with_core(4)?;
+    Folder::new("range-violation", RANGE, &format!("{cfg}INVARIANT Low\n"))?.agrees_with_core(4)
 }
 
 /// The same model with deadlock checking on: Core's deadlock, at its depth,
@@ -279,7 +280,7 @@ fn a_deadlock_after_choices_from_a_range_replays_at_cores_depth() -> Checked {
     assert_eq!(text(&row, "verdict"), "deadlock", "{row:?}");
     assert_eq!(row.get("depth"), Some(&number(&core, "depth")?), "{core}");
     assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
-    let (status, row) = folder.path(6)?;
+    let (status, row) = folder.path(4)?;
     assert_eq!(status, Status::Violation, "{row:?}");
     let length = core["counterexample"]["trace"]["states"]
         .as_array()
@@ -362,10 +363,11 @@ fn unported_choices_are_refused_by_name() -> Checked {
             r"CHOOSE t \in {<<1>>, <<2>>} : TRUE",
             "CHOOSE over members of more than one scalar kind",
         ),
+        // The set itself is refused before the choice reads it.
         (
             "mixed",
             r"CHOOSE v \in {1, TRUE} : TRUE",
-            "CHOOSE over members of more than one scalar kind",
+            "incomparable finite values",
         ),
         (
             "unbounded",
