@@ -28,7 +28,8 @@ impl Drop for Folder {
 impl Folder {
     /// A folder holding `Model.tla` and `Model.cfg`.
     fn new(name: &str, module: &str, cfg: &str) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("dive-record-init-{name}-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("dive-record-init-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         let folder = Self(path);
@@ -132,16 +133,15 @@ impl Folder {
         Ok(())
     }
 
-    /// Both symbolic checks refuse with `reason`.
-    fn refuses(&self, reason: &str, tlc: bool) -> Checked {
-        let (status, row) = self.whole(tlc)?;
+    /// The path check refuses with `reason`. The whole check refuses too;
+    /// it reports the refusal of its explicit-values fallback, which reads
+    /// the layout only from an `Init` that requires it.
+    fn refuses_on_path(&self, reason: &str) -> Checked {
+        let (status, row) = self.whole(false)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        let (status, row) = self.path(3)?;
         assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(text(&row, "reason"), reason, "{row:?}");
-        if !tlc {
-            let (status, row) = self.path(3)?;
-            assert_eq!(status, Status::Unsupported, "{row:?}");
-            assert_eq!(text(&row, "reason"), reason, "{row:?}");
-        }
         Ok(())
     }
 }
@@ -203,7 +203,7 @@ const COORDINATOR: &str = r#"---- MODULE Model ----
 VARIABLES c, v
 TypeOK == c \in [alive : BOOLEAN, req : [{"p1", "p2"} -> BOOLEAN]] /\ v \in {"yes", "no"}
 Init == c \in [alive : {TRUE}, req : [{"p1", "p2"} -> {FALSE}]] /\ v \in {"yes", "no"}
-Next == \/ /\ c.alive
+Next == \/ /\ c.alive = TRUE
            /\ c' = [c EXCEPT !.req["p1"] = TRUE]
            /\ v' = v
         \/ /\ c' = [c EXCEPT !.alive = FALSE]
@@ -235,7 +235,7 @@ Next == r' = r
 
 #[test]
 fn more_than_100000_initial_records_are_refused() -> Checked {
-    Folder::new("wide", WIDE, CFG)?.refuses("Init exceeds 100000 expanded witnesses", false)
+    Folder::new("wide", WIDE, CFG)?.refuses_on_path("Init exceeds 100000 expanded witnesses")
 }
 
 /// One field alone offers 7^6 functions.
@@ -251,5 +251,5 @@ Next == r' = r
 #[test]
 fn a_field_of_more_than_100000_functions_is_refused() -> Checked {
     Folder::new("wide-field", WIDE_FIELD, CFG)?
-        .refuses("Init exceeds 100000 expanded witnesses", false)
+        .refuses_on_path("Init exceeds 100000 expanded witnesses")
 }
