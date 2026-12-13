@@ -519,19 +519,32 @@ pub fn bound_value(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
 }
 
 /// The members of a constant set in `repr` order. Base body of the
-/// [`static_set`](crate::dialect::Dialect::static_set) hook.
+/// [`static_set`](crate::dialect::Dialect::static_set) hook. A candidate
+/// that is absent in every state, such as `FALSE` in `{TRUE}`, is no member.
 ///
 /// # Errors
 ///
-/// A refusal of a value that is not a set, of a member that is not there
-/// under every state, and of members of different kinds.
+/// A refusal of a value that is not a set, of a member that is there in
+/// some states only, and of members of different kinds.
 pub fn static_set(cx: &mut Cx<'_>, value: &Value) -> Result<Vec<Key>, Error> {
     let constant = match value {
-        Value::Members(set) if set.items.values().all(|when| cx.manager.is_true(when)) => set,
+        Value::Members(set)
+            if set
+                .items
+                .values()
+                .all(|when| cx.manager.is_true(when) || cx.manager.is_false(when)) =>
+        {
+            set
+        }
         _ => return Err(Error::refusal("nonconstant domain")),
     };
     comparable([constant.items.keys()])?;
-    pyrepr::sorted(constant.items.keys().cloned())
+    let present = constant
+        .items
+        .iter()
+        .filter(|(_, when)| cx.manager.is_true(when))
+        .map(|(key, _)| key.clone());
+    pyrepr::sorted(present)
 }
 
 /// `value` as a Boolean expression: a Boolean expression, or a scalar over

@@ -1034,6 +1034,9 @@ pub fn initial_choices(
     if let Value::FunctionSpace(space) = domain {
         return initial_functions(cx, space, emit);
     }
+    if let Value::RecordSpace(space) = domain {
+        return initial_records(cx, space, emit);
+    }
     let Value::Members(members) = domain else {
         return Err(Error::refusal("Init choice over a non-atomic set"));
     };
@@ -1099,6 +1102,59 @@ fn initial_functions(
             position -= 1;
             digits[position] += 1;
             if digits[position] < choices.len() {
+                break;
+            }
+            digits[position] = 0;
+        }
+    }
+}
+
+/// The values `x \in [f : S, g : T, ...]` offers in `Init` when a field set
+/// is a set of functions or records: every record, one witness each, the
+/// first field varying slowest. Each field offers what `x \in S` would offer
+/// on its own, so the generated count is the product of the fields' counts.
+/// A field offering more than [`INIT_LIMIT`](crate::encode::INIT_LIMIT)
+/// values is refused as `Init` would be.
+fn initial_records(
+    cx: &mut Cx<'_>,
+    space: &crate::value::RecordSpace,
+    emit: &mut EmitChoice<'_>,
+) -> Result<(), Error> {
+    let mut fields = Vec::with_capacity(space.0.len());
+    for (name, set) in &space.0 {
+        let mut choices: Vec<(Value, Bdd)> = Vec::new();
+        dialect::initial_choices(cx, set, &mut |_, included, value| {
+            require(
+                choices.len() < crate::encode::INIT_LIMIT,
+                "Init exceeds 100000 expanded witnesses",
+            )?;
+            choices.push((value, included));
+            Ok(())
+        })?;
+        if choices.is_empty() {
+            return Ok(());
+        }
+        fields.push((name, choices));
+    }
+    let mut digits = vec![0_usize; fields.len()];
+    loop {
+        let mut record = crate::value::Function::default();
+        let mut included = cx.manager.constant(true);
+        for ((name, choices), &digit) in fields.iter().zip(&digits) {
+            let (value, when) = &choices[digit];
+            record.0.insert((*name).clone(), value.clone());
+            included = cx.manager.and(&included, when)?;
+        }
+        emit(cx, included, record.into())?;
+        // The next record: the last field varies fastest.
+        let mut position = digits.len();
+        loop {
+            if position == 0 {
+                return Ok(());
+            }
+            position -= 1;
+            digits[position] += 1;
+            if digits[position] < fields[position].1.len() {
                 break;
             }
             digits[position] = 0;

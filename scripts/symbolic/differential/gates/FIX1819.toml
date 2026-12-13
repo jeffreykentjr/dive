@@ -1,0 +1,17 @@
+# Record Init choices: both engines agree on the whole stream, refusals included.
+[[gate]]
+entries = [
+    "record-init",
+    "record-init-violation",
+    "record-init-coordinator",
+    "record-init-coordinator-violation",
+    "record-init-wide",
+    "record-init-wide-field",
+]
+through = "end"
+
+# The bounded path agrees through its last layer; its row's query is the v2
+# receipt Python cannot write (normalize/T1.toml, `path-receipt-v2`).
+[[gate]]
+entries = ["record-init-coordinator-path"]
+through = "layer"

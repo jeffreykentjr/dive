@@ -24,6 +24,7 @@ entries = [
     "path-inductive",
     "record-functions-path",
     "record-functions-inferred",
+    "record-init-coordinator-path",
     "reachable-partial-smokers",
     "reachable-partial-smokers-violation",
     "reachable-partial-cycle",
