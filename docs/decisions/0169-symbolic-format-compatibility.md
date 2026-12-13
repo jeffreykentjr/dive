@@ -52,8 +52,9 @@ identity even when the discharge code differed.
 4. **The identity epoch** (`formats::EPOCH`) covers every source that can
    change a verdict an artifact vouches for, listed in
    `formats::EPOCH_COVERS`: all of `dive-bdd`, `dive-symbolic`, `dive-eval`,
-   `dive-model`, `dive-ir` and `dive-value`, and the `dive-api` symbolic code
-   with the finite-induction helper. The evaluator and binder are covered
+   `dive-model`, `dive-ir` and `dive-value`, the `dive-api` symbolic code
+   with the finite-induction helper, and `dive-trace`'s value decoder, which
+   reads sealed finite-induction tables back. The evaluator and binder are covered
    because the finite-induction certificate and whole-values seals bind
    source-level data, not diagram content, so a fix there must not let an
    old seal skip a closure check. `formats::EPOCH_SOURCES` records the

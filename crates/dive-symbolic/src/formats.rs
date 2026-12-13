@@ -78,8 +78,9 @@ pub const IMPLEMENTATION: &str = concat!(
 /// The sources [`EPOCH`] covers, relative to the workspace root; a path
 /// ending in `/` covers every file below it. They are every source that can
 /// change a verdict an artifact vouches for: the decision diagrams, the
-/// whole symbolic engine, the evaluator, model, IR and value crates, and the
-/// `dive-api` symbolic code with the finite-induction helper. Some seals
+/// whole symbolic engine, the evaluator, model, IR and value crates, the
+/// `dive-api` symbolic code with the finite-induction helper, and the value
+/// decoder that reads a sealed finite-induction table back. Some seals
 /// (the finite-induction certificate, the whole-values predicate) bind
 /// source-level data rather than diagram content, so a fix to evaluation or
 /// binding must change the identity too. This file itself is left out: it
@@ -94,6 +95,7 @@ pub const EPOCH_COVERS: &[&str] = &[
     "crates/dive-api/src/symbolic.rs",
     "crates/dive-api/src/symbolic/",
     "crates/dive-api/examples/finite_induction/",
+    "crates/dive-trace/src/value_json.rs",
 ];
 
 /// The one file under [`EPOCH_COVERS`] the digest leaves out: this one.

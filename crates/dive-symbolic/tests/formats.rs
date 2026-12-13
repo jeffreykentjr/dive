@@ -117,9 +117,8 @@ fn round_trip(document: &Value, bits: u32) -> (PredicateNodes, num_bigint::BigUi
     )
 }
 
-#[test]
-fn the_epoch_covers_the_discharge_sources() {
-    let root = root();
+/// Every file under [`formats::EPOCH_COVERS`], as absolute paths.
+fn covered_files(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for covered in formats::EPOCH_COVERS {
         let path = root.join(covered);
@@ -140,6 +139,58 @@ fn the_epoch_covers_the_discharge_sources() {
             files.push(path);
         }
     }
+    files
+}
+
+/// Whether `relative`, a path from the workspace root, is under
+/// [`formats::EPOCH_COVERS`].
+fn is_covered(relative: &str) -> bool {
+    formats::EPOCH_COVERS.iter().any(|covered| {
+        if covered.ends_with('/') {
+            relative.starts_with(covered)
+        } else {
+            relative == *covered
+        }
+    })
+}
+
+/// A `dive-trace` module that covered code calls can change what a sealed
+/// artifact reads back, such as the value decoder of a finite-induction
+/// table, so it must be covered too.
+#[test]
+fn the_epoch_covers_the_trace_modules_covered_code_uses() {
+    let root = root();
+    let prefix = "dive_trace::";
+    let mut uncovered = Vec::new();
+    for file in covered_files(&root) {
+        let text = std::fs::read_to_string(&file).expect("a UTF-8 source");
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(prefix) {
+            rest = &rest[at + prefix.len()..];
+            let module: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if module.is_empty() || module.starts_with(char::is_uppercase) {
+                continue;
+            }
+            let file_path = format!("crates/dive-trace/src/{module}.rs");
+            let dir_path = format!("crates/dive-trace/src/{module}/");
+            if !is_covered(&file_path) && !is_covered(&dir_path) && !uncovered.contains(&module) {
+                uncovered.push(module);
+            }
+        }
+    }
+    assert!(
+        uncovered.is_empty(),
+        "covered sources use dive_trace modules the epoch does not cover: {uncovered:?}"
+    );
+}
+
+#[test]
+fn the_epoch_covers_the_discharge_sources() {
+    let root = root();
+    let files = covered_files(&root);
     let mut pairs: Vec<(String, String)> = files
         .into_iter()
         .map(|file| {
