@@ -276,16 +276,28 @@ impl Machine {
                 BigInt::one() << bits
             }
             Kind::FcnSet if data.len() == 2 => {
+                // Emptiness decides before any operand is sized, so an
+                // empty domain or range never meets the size cap.
+                let (Some(empty_domain), Some(empty_range)) = (
+                    self.exact_empty(data[0], depth + 1)?,
+                    self.exact_empty(data[1], depth + 1)?,
+                ) else {
+                    return Ok(None);
+                };
+                if empty_domain {
+                    return Ok(Some(BigInt::one()));
+                }
+                if empty_range {
+                    return Ok(Some(BigInt::zero()));
+                }
                 let Some(domain) = self.exact_composite_size(data[0], depth + 1)? else {
                     return Ok(None);
                 };
                 let Some(range) = self.exact_composite_size(data[1], depth + 1)? else {
                     return Ok(None);
                 };
-                if domain.is_zero() || range.is_one() {
+                if range.is_one() {
                     BigInt::one()
-                } else if range.is_zero() {
-                    BigInt::zero()
                 } else {
                     let power = domain
                         .to_u64()
@@ -304,6 +316,18 @@ impl Machine {
                 } else {
                     0
                 };
+                // Every factor is proved, and an empty one answers 0, before
+                // any is sized.
+                let mut any_empty = false;
+                for &child in &data[start..] {
+                    let Some(empty) = self.exact_empty(child, depth + 1)? else {
+                        return Ok(None);
+                    };
+                    any_empty |= empty;
+                }
+                if any_empty {
+                    return Ok(Some(BigInt::zero()));
+                }
                 let mut size = BigInt::one();
                 for &child in &data[start..] {
                     let Some(n) = self.exact_composite_size(child, depth + 1)? else {
@@ -319,6 +343,47 @@ impl Machine {
             _ => return Ok(None),
         };
         Ok(Some(size))
+    }
+
+    /// Whether a set [`Self::exact_composite_size`] admits is empty, decided
+    /// without sizing it; `None` for a shape it does not admit.
+    fn exact_empty(&mut self, h: Handle, depth: u8) -> Result<Option<bool>, Error> {
+        self.charge(1)?;
+        if depth >= 64 || !h.is_compound() || self.heap.is_lazy(h) {
+            return Ok(None);
+        }
+        let view = self.heap.view(h);
+        let (kind, lo) = (view.kind, view.lo);
+        let data: Vec<Handle> = view.data.to_vec();
+        Ok(match kind {
+            Kind::Set => crate::compare::materialized(&self.heap, h, 0)?.then_some(data.is_empty()),
+            Kind::Interval => data.first().and_then(|v| v.as_int()).map(|hi| hi < lo),
+            Kind::Subset if data.len() == 1 => self.exact_empty(data[0], depth + 1)?.map(|_| false),
+            Kind::FcnSet if data.len() == 2 => {
+                let domain = self.exact_empty(data[0], depth + 1)?;
+                let range = self.exact_empty(data[1], depth + 1)?;
+                domain.zip(range).map(|(d, r)| !d && r)
+            }
+            Kind::Product | Kind::RecSet
+                if (kind == Kind::Product && data.len() >= 2)
+                    || (kind == Kind::RecSet && data.len().is_multiple_of(2)) =>
+            {
+                let start = if kind == Kind::RecSet {
+                    data.len() / 2
+                } else {
+                    0
+                };
+                let mut any = false;
+                for &child in &data[start..] {
+                    let Some(empty) = self.exact_empty(child, depth + 1)? else {
+                        return Ok(None);
+                    };
+                    any |= empty;
+                }
+                Some(any)
+            }
+            _ => None,
+        })
     }
 
     /// `Cardinality` of a function, record, powerset or product set from

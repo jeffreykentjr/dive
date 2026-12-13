@@ -151,3 +151,30 @@ fn an_astronomical_size_refuses_by_name() {
         "{report:#}"
     );
 }
+
+/// Emptiness decides before any operand is sized, so an empty factor,
+/// field, domain or range answers even beside an operand too large to size.
+#[test]
+fn an_empty_operand_decides_before_the_size_cap() {
+    for (name, inv) in [
+        (
+            "EmptyFactor",
+            "Cardinality((SUBSET (1..(2^20 + x))) \\X {}) = 0",
+        ),
+        (
+            "EmptyDomain",
+            "Cardinality([{} -> SUBSET SUBSET (1..(30 + x))]) = 1",
+        ),
+        (
+            "EmptyIntervalDomain",
+            "Cardinality([1..x -> SUBSET (1..(2^21 + x))]) = 1",
+        ),
+        (
+            "EmptyField",
+            "Cardinality([a : SUBSET SUBSET (1..(30 + x)), c : {}]) = 0",
+        ),
+    ] {
+        let report = holds(name, inv, false);
+        assert_eq!(report["verdict"], "success", "{name}: {report:#}");
+    }
+}
