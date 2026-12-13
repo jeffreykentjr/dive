@@ -343,10 +343,10 @@ fn selection_skips_padding_and_refuses_other_alternatives() -> Outcome<()> {
 #[test]
 fn a_boolean_field_is_a_scalar_with_both_truth_values() -> Outcome<()> {
     with_defs(
-        r#"Yes == [a |-> TRUE = TRUE, b |-> 1]
+        r"Yes == [a |-> TRUE = TRUE, b |-> 1]
 No == [a |-> 1 = 2]
 Read == [a |-> 1 = 2].a
-Equal == [a |-> 1 = 1] = [a |-> TRUE]"#,
+Equal == [a |-> 1 = 1] = [a |-> TRUE]",
         |cx| {
             let yes = record(&[("a", Key::Bool(true)), ("b", int(1))]);
             let expected: Value = Atom::from_iter(ground(cx, &[yes])).into();
