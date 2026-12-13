@@ -63,8 +63,8 @@ cp conformance/studies/small-temporal-53.txt .claude/worktrees/final-study/confo
 cd .claude/worktrees/final-study
 export CARGO_TARGET_DIR=target
 cargo build --release --locked -p dive-cli -p dive-conformance
-HARNESS=target/release/dive-conformance scripts/final-temporal-study.sh \
-  conformance/studies/small-temporal-53.txt --impl-profile tlc --workers 1 \
+target/release/dive-conformance study final --corpus examples --tier all \
+  --filter-file conformance/studies/small-temporal-53.txt --impl-profile tlc --workers 1 \
   --timeout 600 --dive-bin target/release/dive \
   --out conformance/reports/studies/small-temporal-53-final-short-tlc.json
 ```

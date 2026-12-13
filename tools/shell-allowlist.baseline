@@ -9,10 +9,7 @@ scripts/aws/bench-node.sh
 scripts/aws/gate-node.sh
 scripts/aws/remote-gate.sh
 scripts/aws/review-node.sh
-scripts/check-ai-markers.sh
 scripts/conformance-gate.sh
-scripts/final-temporal-study.sh
-scripts/gate-lock.sh
 scripts/package-release.sh
 scripts/perf/release/node/chain-shard.sh
 scripts/perf/release/node/chain-small.sh
@@ -24,18 +21,12 @@ scripts/perf/release/node/node-prep.sh
 scripts/perf/release/node/sim-chain.sh
 scripts/perf/release/node/spot-prep.sh
 scripts/perf/release/node/y2-chain.sh
-scripts/perf/release/ops/mac-up
 scripts/perf/release/ops/vol
-scripts/perf/release/ops/w
 scripts/perf/release/ops/watch
 scripts/perf/release/sail/s7-build.sh
 scripts/perf/release/sail/s7-chain-0.2.sh
-scripts/perf/release/sail/s7-chain.sh
-scripts/perf/release/sail/s7-chain2.sh
 scripts/perf/release/sail/s7-env.sh
 scripts/perf/release/sail/s7-node-ud.sh
-scripts/perf/release/sail/sail-build.sh
-scripts/perf/release/sail/sail-node-ud.sh
 scripts/perf/scale/kvs-large-cell.sh
 scripts/perf/scale/replay-fixtures.sh
 scripts/perf/scale/replay-race.sh
@@ -43,5 +34,4 @@ scripts/smoke-release-archive.sh
 scripts/symbolic/fetch-recomp-inputs.sh
 scripts/symbolic/package-worker.sh
 scripts/symbolic/run-differential.sh
-scripts/test-gate-lock.sh
 scripts/test-rust-consumer.sh

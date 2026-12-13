@@ -28,9 +28,9 @@ The operator side needs the AWS CLI (SSO login), `jq`, `zsh`, Python 3 with
 |---|---|---|
 | `AWS_PROFILE` | `ops/*`, `scripts/aws/*` | SSO profile for the dive account |
 | `AWS_REGION` | same | defaults to `us-east-1` |
-| `DIVE_PERF_STATE` | `scripts/aws/remote-run.py`, `vol`, `watch`, `mac-up` | a private file of `name=instance-id` lines (`small=...`, `shard1=...`, `spot1=...`); keep it outside the repository |
+| `DIVE_PERF_STATE` | `scripts/aws/remote-run.py`, `vol`, `watch` | a private file of `name=instance-id` lines (`small=...`, `shard1=...`, `spot1=...`); keep it outside the repository |
 | `DIVE_EVIDENCE_BUCKET`, `DIVE_PERF_PREFIX` | `ops/presign.py` | evidence bucket name and the campaign prefix, for example `release-perf/2026-11-18/` |
-| `DIVE_AWS_AMI`, `DIVE_AWS_INSTANCE_PROFILE`, `DIVE_AWS_GH_TOKEN_PARAM` | `scripts/aws/bench-node.sh`, `ops/mac-up` | as documented in `bench-node.sh` |
+| `DIVE_AWS_AMI`, `DIVE_AWS_INSTANCE_PROFILE`, `DIVE_AWS_GH_TOKEN_PARAM` | `scripts/aws/bench-node.sh` | as documented in `bench-node.sh` |
 | `DIVE_REV` | `node/chain-*.sh`, `node/d4x.sh`, `node/d7-mac.sh` | revision passed to `dive-bench --dive-revision`; defaults to the checkout's `HEAD` |
 | `DIVE_REPO` | `records/d4record.py` | dive checkout holding `conformance/expected-divergences.toml`; defaults to this repository |
 
@@ -239,14 +239,15 @@ KVS and TCommit formulas, and the failure paths of the runner and builders.
 
 S1 to S6 compare Sail with the dive CLI; S7 compares Sail+dive with a fresh
 TLC process per check. The Sail node is bootstrapped with
-`sail/sail-node-ud.sh` (S1 to S6) or `sail/s7-node-ud.sh` (S7) as EC2 user
-data, after prepending `AWS_REGION=`, `TOKEN_PARAM=` and `SAIL_REF=` lines;
-everything else is driven through `scripts/aws/remote-run.py <name> --raw` with the node's name in the state
+`sail/s7-node-ud.sh` as EC2 user data (S1 to S6 used `sail/sail-node-ud.sh`,
+which commit 44235db35 holds), after prepending `AWS_REGION=`, `TOKEN_PARAM=` and
+`SAIL_REF=` lines; everything else is driven through
+`scripts/aws/remote-run.py <name> --raw` with the node's name in the state
 file. Copy `sail/*` to `~/tools/` on the node.
 
-- `sail/sail-build.sh` (S1 to S6) builds one Sail checkout, the staged worker
-  and the `temporal_bench` example, and the dive CLI at the revision Sail
-  pins. `sail/s7-build.sh <label> <sail-ref>` builds one Sail revision into
+- For S1 to S6, `sail/sail-build.sh` (in commit 44235db35) built one Sail checkout,
+  the staged worker, the `temporal_bench` example, and the dive CLI at the
+  revision Sail pinned. `sail/s7-build.sh <label> <sail-ref>` builds one Sail revision into
   `~/inst-<label>`; S7 used the labels `before`, `cache`, `mimalloc`, `final`
   and `lto` (commits in the S7 record's `sources`).
 - `sail/temporal_bench.rs` is copied into Sail's `crates/sail-dive/examples/`
@@ -263,7 +264,8 @@ file. Copy `sail/*` to `~/tools/` on the node.
   so `S7_FRESH=1` gives every Sail check job its own `wall_time_ms` and every
   path does the check; rows record `cache_hit` either way.
   For 0.1.0, `sail/s7-chain.sh` ran the `before`, `cache` and `mimalloc`
-  parts, and `sail/s7-chain2.sh` built `final` and `lto` and ran the rest.
+  parts, and `sail/s7-chain2.sh` built `final` and `lto` and ran the rest;
+  commit 44235db35 holds both.
   For 0.2.0, `sail/s7-chain-0.2.sh <sail-ref> <dive-rev>` builds `rc`,
   records that Sail links `<dive-rev>`, and runs every part fresh (`rc`) and
   then latency, loop and throughput as built (`rcreplay`). `sail/s7-env.sh`

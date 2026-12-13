@@ -8,10 +8,7 @@ scripts/aws/bench-node.sh  # waits for #1588
 scripts/aws/gate-node.sh  # waits for #1588
 scripts/aws/remote-gate.sh  # waits for #1588
 scripts/aws/review-node.sh  # waits for #1588
-scripts/check-ai-markers.sh  # not yet ported (#1720)
 scripts/conformance-gate.sh  # waits for #1588
-scripts/final-temporal-study.sh  # not yet ported (#1720)
-scripts/gate-lock.sh  # not yet ported (#1720)
 scripts/package-release.sh  # not yet ported (#1720)
 scripts/perf/release/node/chain-shard.sh  # not yet ported (#1720)
 scripts/perf/release/node/chain-small.sh  # not yet ported (#1720)
@@ -23,18 +20,12 @@ scripts/perf/release/node/node-prep.sh  # not yet ported (#1720)
 scripts/perf/release/node/sim-chain.sh  # not yet ported (#1720)
 scripts/perf/release/node/spot-prep.sh  # not yet ported (#1720)
 scripts/perf/release/node/y2-chain.sh  # not yet ported (#1720)
-scripts/perf/release/ops/mac-up  # not yet ported (#1720)
 scripts/perf/release/ops/vol  # not yet ported (#1720)
-scripts/perf/release/ops/w  # not yet ported (#1720)
 scripts/perf/release/ops/watch  # not yet ported (#1720)
 scripts/perf/release/sail/s7-build.sh  # not yet ported (#1720)
 scripts/perf/release/sail/s7-chain-0.2.sh  # not yet ported (#1720)
-scripts/perf/release/sail/s7-chain.sh  # not yet ported (#1720)
-scripts/perf/release/sail/s7-chain2.sh  # not yet ported (#1720)
 scripts/perf/release/sail/s7-env.sh  # not yet ported (#1720)
 scripts/perf/release/sail/s7-node-ud.sh  # not yet ported (#1720)
-scripts/perf/release/sail/sail-build.sh  # not yet ported (#1720)
-scripts/perf/release/sail/sail-node-ud.sh  # not yet ported (#1720)
 scripts/perf/scale/kvs-large-cell.sh  # not yet ported (#1720)
 scripts/perf/scale/replay-fixtures.sh  # not yet ported (#1720)
 scripts/perf/scale/replay-race.sh  # not yet ported (#1720)
@@ -42,5 +33,4 @@ scripts/smoke-release-archive.sh  # not yet ported (#1720)
 scripts/symbolic/fetch-recomp-inputs.sh  # not yet ported (#1720)
 scripts/symbolic/package-worker.sh  # not yet ported (#1720)
 scripts/symbolic/run-differential.sh  # waits for #1588
-scripts/test-gate-lock.sh  # not yet ported (#1720)
 scripts/test-rust-consumer.sh  # waits for #1588
