@@ -105,7 +105,7 @@ tests=(
     'test_checked_orbit|slow|cli|env DIVE_ORBIT_BIN="$installed" "$py" "$repo/scripts/perf/scale/test_checked_orbit.py"'
     'test_certified_orbit|slow|cli|env DIVE_ORBIT_BIN="$installed" DIVE_ORBIT_GRAPH="$orbit_graph" DIVE_ORBIT_EXPORTER="$exporter" "$py" "$repo/scripts/perf/scale/test_certified_orbit.py"'
     'test_whole_value_predicate|fast|cli|"$py" "$here/test_whole_value_predicate.py" "$installed" --native'
-    'test_installed|fast|cli|"$here/test-installed.sh" "$installed"'
+    'test_installed|fast|cli|"$py" -I "$here/installed-smoke.py" "$installed"'
     'probe_selftest|fast|python|"$py" "$here/differential/compare.py" selftest --exporter "$exporter" --examples "$examples" --recomp "$recomp" ${self_base:+--base "$self_base"}'
     'probe_ladder|fast|port|"$py" "$here/differential/compare.py" run --mode port --right "$probe" --exporter "$exporter" --examples "$examples" --recomp "$recomp" ${base:+--base "$base"} ${allow_ahead:+--allow-ahead}'
     'checker_rows|fast|port|"$py" "$here/differential/rowdiff.py" --complete --dive "$dive" --exporter "$exporter" --examples "$examples" --recomp "$recomp" ${rust_checker:+--rust "$rust_checker"} ${base:+--base "$base"}'

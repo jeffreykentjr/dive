@@ -99,7 +99,7 @@ jobs:
           smoke=$(mktemp -d)
           export CARGO_HOME="$smoke/cargo"
           cargo install --locked --path crates/dive-cli --root "$smoke/install"
-          scripts/symbolic/test-installed.sh "$smoke/install/bin/dive"
+          python3 -I scripts/symbolic/installed-smoke.py "$smoke/install/bin/dive"
 
   publish:
     needs: [build, crates]

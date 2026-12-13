@@ -361,7 +361,7 @@ BIG = 1_000_000
 # (id, module, cfg, type invariant, patch, search limits). A limit of None
 # stands for the number of occupancies and -1 for one fewer.
 CASES = [
-    # check_occupancy.py and test-installed.sh
+    # check_occupancy.py and installed-smoke.py
     ("crew", "Crew", crew(), "Bounds", None, [BIG, 1, None, -1]),
     ("crew-two-inits", "Crew", crew(init="Mixed"), "Bounds", None, [BIG, 1, 2]),
     ("crew-one-init", "Crew", crew(init="Empty"), "Bounds", None, [BIG]),

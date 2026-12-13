@@ -13,8 +13,8 @@ beside the binary) is refused with exit 1. Usage errors exit 2.
 Every run asserts its exact exit status: 0 for a result, 1 for a validated
 violation, 2 for an inconclusive proof or a usage error, 4 for a symbolic
 budget stop, and for `auto`'s Core fallbacks the Core status (13 for a
-liveness violation, 3 for a resource limit, 5 for a stop). Port of
-`test-installed.sh`; `test-installed-smoke.py` holds its offline tests.
+liveness violation, 3 for a resource limit, 5 for a stop).
+`test-installed-smoke.py` holds its offline tests.
 """
 
 from __future__ import annotations

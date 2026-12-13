@@ -47,6 +47,5 @@ scripts/smoke-release-archive.sh
 scripts/symbolic/fetch-recomp-inputs.sh
 scripts/symbolic/package-worker.sh
 scripts/symbolic/run-differential.sh
-scripts/symbolic/test-installed.sh
 scripts/test-gate-lock.sh
 scripts/test-rust-consumer.sh

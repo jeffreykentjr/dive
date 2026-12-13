@@ -250,7 +250,7 @@ hex digits of the tagged commit (from the `.cargo_vcs_info.json` Cargo writes
 into the package). A build from a Git checkout prints `git describe` output
 instead. Then check a small specification with `dive check` and `tlc`, and
 build a scratch crate that depends on `dive-api = "=X.Y.Z"`. From the release
-source checkout, run `scripts/symbolic/test-installed.sh "$CARGO_HOME/bin/dive"`
+source checkout, run `python3 -I scripts/symbolic/installed-smoke.py "$CARGO_HOME/bin/dive"`
 to check the registry-installed executable with an empty environment and PATH.
 
 A broken published version cannot be replaced: yank it
