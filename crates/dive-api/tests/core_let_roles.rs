@@ -89,6 +89,7 @@ fn a_nested_role_without_its_frames_is_refused_by_name() {
         overrides: HashSet::new(),
         deferred: std::collections::BTreeSet::new(),
         startup_evaluator: None,
+        java_time: None,
         assumptions: Vec::new(),
         init: vec![Role {
             name: "Init".into(),

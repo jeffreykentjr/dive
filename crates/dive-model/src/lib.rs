@@ -73,6 +73,7 @@ mod control;
 mod defer;
 mod error;
 pub mod intern;
+mod java_time;
 pub mod level;
 mod model;
 mod periodic;
@@ -93,6 +94,7 @@ use dive_ir::Ir;
 pub use bind::{BindOptions, HANOI_BITS_CLASS_SHA256, local_java_class_digests};
 pub use control::ControlledBindError;
 pub use error::{BindError, Ec, ErrorKind, Failure, Message};
+pub use java_time::reads_java_time;
 pub use model::{Init, Model, Named, Pred, Settings, Unsupported, UnsupportedKind};
 pub use randomness::transformed_randomness;
 pub use reach::TLC_CDOT;
@@ -735,6 +737,7 @@ fn run(
         unsupported: Vec::new(),
         sequential: Vec::new(),
         sequential_names_only: false,
+        reads_java_time: reads_java_time(&ir, b.cfg),
         runtime_name_order: false,
         stateful_checking: None,
         deferred_constants: std::mem::take(&mut b.deferred),

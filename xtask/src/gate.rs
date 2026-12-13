@@ -84,6 +84,8 @@ const CORPUS_ARGS: &[&str] = &[
     "function-state-invariant-errors",
     "--corpus",
     "invariant-replay-errors",
+    "--corpus",
+    "temporal-finite-prefix",
     "--tier",
     "small",
     "--workers",

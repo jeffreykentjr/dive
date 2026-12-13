@@ -646,6 +646,12 @@ fn check_command_mode(
                     None => return usage_error(err, "--seed expects a 64-bit integer"),
                 }
             }
+            "--java-time" => match value().as_deref().and_then(dive_api::parse_java_time) {
+                Some(time) => req.java_time = Some(time),
+                None => {
+                    return usage_error(err, "--java-time expects an integer from 0 to 2147483647");
+                }
+            },
             "--fp" | "-fp" => {
                 let v = value();
                 match number::<usize>(flag, v.as_ref(), err) {
@@ -1272,6 +1278,12 @@ fn validate_trace_command(
                 Some(s) => seed = Some(s),
                 None => return usage_error(err, "--seed expects a 64-bit integer"),
             },
+            "--java-time" => match it.next().and_then(|v| dive_api::parse_java_time(v)) {
+                Some(time) => opts.java_time = Some(time),
+                None => {
+                    return usage_error(err, "--java-time expects an integer from 0 to 2147483647");
+                }
+            },
             "--fp" | "-fp" => match it.next().and_then(|v| v.parse::<usize>().ok()) {
                 Some(n) if n < 131 => fp = Some(n),
                 _ => return usage_error(err, "--fp expects a polynomial index from 0 to 130"),
@@ -1389,6 +1401,10 @@ fn validate_trace_command(
             return usage_error(err, "--claim contradicts the trace's own `ending`");
         }
         doc = doc.with_ending(ending);
+    }
+    // The producing run's `JavaTime`, unless `--java-time` gives one.
+    if opts.java_time.is_none() {
+        opts.java_time = doc.java_time;
     }
     // A sampled trace records the simulation's `TLCGet("config")` fields.
     if let Some(run) = &doc.run {
@@ -1651,6 +1667,17 @@ fn simulate_command(
                 };
                 if request.seed.replace(seed).is_some() {
                     return simulation_usage_error(err, "--seed given twice");
+                }
+            }
+            "--java-time" => {
+                let Some(time) = it.next().and_then(|v| dive_api::parse_java_time(v)) else {
+                    return simulation_usage_error(
+                        err,
+                        "--java-time expects an integer from 0 to 2147483647",
+                    );
+                };
+                if request.java_time.replace(time).is_some() {
+                    return simulation_usage_error(err, "--java-time given twice");
                 }
             }
             "--traces" if it.peek().is_some_and(|value| *value == "unlimited") => {
@@ -1981,6 +2008,12 @@ fn dfid_command(
             "--seed" | "-seed" => match value().as_deref().and_then(dive_api::parse_seed) {
                 Some(seed) => req.seed = Some(seed),
                 None => return usage_error(err, "--seed expects a 64-bit seed"),
+            },
+            "--java-time" => match value().as_deref().and_then(dive_api::parse_java_time) {
+                Some(time) => req.java_time = Some(time),
+                None => {
+                    return usage_error(err, "--java-time expects an integer from 0 to 2147483647");
+                }
             },
             "--worker-seeds" => match value().map(|v| {
                 v.split(',')

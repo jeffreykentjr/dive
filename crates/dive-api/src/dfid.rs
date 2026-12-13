@@ -34,6 +34,9 @@ pub struct DfidRequest {
     pub max_level: u32,
     /// Reported run seed; native workers derive replay streams from it.
     pub seed: Option<i64>,
+    /// `--java-time`: `TLC!JavaTime` for the whole run; the clock read once
+    /// at start-up when omitted (D-054). Always reported.
+    pub java_time: Option<u32>,
     /// Fingerprint polynomial, default zero.
     pub fp: usize,
     /// Explicit selection seed per iteration. TLC profile becomes mixed.
@@ -110,6 +113,9 @@ impl DfidReport {
 )]
 pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
     let seed = req.seed.unwrap_or_else(dive_stdlib::random::fresh_seed);
+    let java_time = req
+        .java_time
+        .unwrap_or_else(dive_stdlib::host::java_time_now);
     let config = req
         .config
         .clone()
@@ -130,7 +136,8 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
         "file": req.file.display().to_string(), "config": config.display().to_string(),
         "exhaustive": false, "model_proved": false, "violation_validated": false,
         "result": "internal-error", "termination": "unavailable", "tlc_code": null,
-        "options": {"seed": seed, "seed_given": req.seed.is_some(), "fp": req.fp,
+        "options": {"seed": seed, "seed_given": req.seed.is_some(),
+            "java_time": req.java_time, "java_time_given": req.java_time.is_some(), "fp": req.fp,
             "max_level": req.max_level, "workers_requested": req.workers.unwrap_or(1), "workers_used": 0,
             "worker_seeds": [], "worker_seed_override": req.worker_seeds,
             "cli_seed_controls_workers": !req.compat_tlc, "store": if req.exact { "exact" } else { "fingerprint+exact-collision-guard" },
@@ -163,10 +170,17 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
             run: Some((seed, req.fp)),
             library_paths: req.library_paths.clone(),
             module_paths: req.module_paths.clone(),
+            java_time: Some(java_time),
             ..TraceOptions::default()
         },
     ) {
-        Ok(model) => model,
+        Ok(model) => {
+            // The report names a clock value only when the spec reads it.
+            if model.model().reads_java_time {
+                document["options"]["java_time"] = json!(java_time);
+            }
+            model
+        }
         Err(e) => {
             let (kind, exit) = match e {
                 crate::ApiError::Unsupported { .. } => ("unsupported", 3),

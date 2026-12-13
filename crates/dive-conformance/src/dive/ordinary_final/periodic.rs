@@ -14,6 +14,9 @@ pub(super) fn read(value: &Value, physical_exit: Option<i32>) -> Result<Fields, 
     {
         return Err("deterministic report contradicts its physical status or options".into());
     }
+    if let Some(fields) = super::bad_prefix(value, physical_exit)? {
+        return Ok(fields);
+    }
     let verdict = value["verdict"]
         .as_str()
         .ok_or("missing temporal verdict")?;

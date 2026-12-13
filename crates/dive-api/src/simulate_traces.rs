@@ -67,6 +67,7 @@ impl<'a> SimStates<'a> {
             .unwrap_or_else(|_| unreachable!("an empty behavior is a document"))
             .with_ending(ending)
             .with_startup_draws(startup)
+            .with_java_time(crate::trace::recorded_java_time(self.model))
             // TLC's simulator reads a state's position as its level.
             .with_simulation();
         header.variables = self.names.iter().map(|(name, _)| name.clone()).collect();

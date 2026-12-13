@@ -17,7 +17,7 @@ reason = """The Rust checker binds a path receipt as dive-symbolic-path-receipt-
 
 [[probe]]
 id = "path-receipt-v2"
-entries = ["path-controls", "path-violation", "path-short", "path-inductive"]
+entries = ["path-controls", "path-violation", "path-short", "path-inductive", "record-functions-path"]
 stage = "result"
 field = "row.query.format"
 python = "query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary"

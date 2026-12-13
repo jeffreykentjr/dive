@@ -232,7 +232,8 @@ std_ops! {
     TlcPrintT = ("TLC", "PrintT", 1, Value, ModuleClass, Core, true, "tlc2.module.TLC.PrintT");
     TlcToString = ("TLC", "ToString", 1, Value, ModuleClass, Core, false, "tlc2.module.TLC.ToString");
     TlcAssert = ("TLC", "Assert", 2, Value, ModuleClass, Core, false, "tlc2.module.TLC.Assert");
-    TlcJavaTime = ("TLC", "JavaTime", 0, Value, ModuleClass, Core, true, "tlc2.module.TLC.JavaTime");
+    // One value per run (D-054), so no effect: the run fixes it before binding.
+    TlcJavaTime = ("TLC", "JavaTime", 0, Value, ModuleClass, Core, false, "tlc2.module.TLC.JavaTime");
     TlcMakeFcn = ("TLC", ":>", 2, Value, ModuleClass, Core, false, "tlc2.module.TLC.MakeFcn");
     TlcCombineFcn = ("TLC", "@@", 2, Value, ModuleClass, Core, false, "tlc2.module.TLC.CombineFcn");
     TlcSortSeq = ("TLC", "SortSeq", 2, Value, ModuleClass, Core, false, "tlc2.module.TLC.SortSeq");

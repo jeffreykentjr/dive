@@ -31,6 +31,8 @@ struct AliasHost {
     config: Option<dive_eval::RunConfig>,
     refused: Mutex<Option<String>>,
     domain: u64,
+    /// The run's `JavaTime` (D-054), so an `ALIAS` reading it renders it.
+    java_time: Option<u32>,
 }
 
 impl AliasHost {
@@ -78,6 +80,10 @@ impl Host for AliasHost {
 
     fn check_register_access(&self) -> Result<(), HostError> {
         Err(self.refuse("register access while rendering ALIAS".to_owned()))
+    }
+
+    fn java_time(&self) -> Option<u32> {
+        self.java_time
     }
 
     fn check_action_composition(&self) -> Result<(), HostError> {
@@ -136,6 +142,7 @@ pub(crate) fn render_values(
         config: previous.as_ref().and_then(|host| host.config()),
         refused: Mutex::new(None),
         domain: next_domain(),
+        java_time: previous.as_ref().and_then(|host| host.java_time()),
     });
     let installed = model.evaluator.replace_host(Some(host.clone()));
     let result = render_with(model, alias, states, &host, poll);

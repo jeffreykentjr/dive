@@ -41,11 +41,19 @@
 //! possible outcome of the expansion however its calls share draws; no
 //! successor under it is the deadlock the checker reports.
 //!
+//! A place [`crate::draw_scope`] keys by its bindings (under `\E`/`\A`
+//! over pure domains, or in a `RECURSIVE` operator applied to pure
+//! arguments) has one value per binding instead. The generator's second
+//! evaluation of a `LET` keeps the bindings and so the value; a new bound
+//! value or recursion depth is a new draw. A call there whose bindings the
+//! evaluator could not read refuses once the place has a keyed value.
+//!
 //! **A draw nothing announced.** Each check says beforehand whether the
 //! expression it evaluates can draw ([`Search::seal`]). A random call made
 //! while the search is sealed refuses the verdict: no purity test saw it,
 //! so the check may have taken a route that is sound only without draws.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 use dive_eval::HostError;
@@ -105,9 +113,19 @@ struct Replay {
     leftover: bool,
     /// Why a call had no usable recorded value.
     failure: Option<String>,
-    /// The value given to each place of the specification that drew.
-    assigned: Vec<(dive_ir::ExprId, Value)>,
+    /// The value given to each draw: its place and, for a place keyed by
+    /// its bindings ([`crate::draw_scope`]), their values.
+    assigned: HashMap<Draw, Value>,
+    /// The keyed places some call gave a value by its bindings.
+    keyed: HashSet<dive_ir::ExprId>,
+    /// The places keyed by their bindings, and their binding slots.
+    scopes: crate::draw_scope::Scopes,
+    /// The places some call reached without its bindings.
+    unkeyed: HashSet<dive_ir::ExprId>,
 }
+
+/// One draw of the expansion: a place, with its bindings when keyed.
+type Draw = (dive_ir::ExprId, Option<Vec<Value>>);
 
 /// The reason given when a random operator is applied by a check whose
 /// expression no purity test found a draw in.
@@ -168,15 +186,23 @@ impl Search {
 
     /// Starts the single generation of the last state's successors: from
     /// here each random call is given its recorded value and nothing else.
-    pub(crate) fn begin_ending(&self) {
+    pub(crate) fn begin_ending(&self, scopes: crate::draw_scope::Scopes) {
         let mut choices = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let records = std::mem::take(&mut choices.ending_draws);
         choices.binding = false;
         choices.sealed = false;
         choices.ending = Some(Replay {
             records,
+            scopes,
             ..Replay::default()
         });
+    }
+
+    /// The binding slots that key the place `site` in the replay of a
+    /// deadlock's expansion, if it is keyed.
+    pub(crate) fn scope(&self, site: dive_ir::ExprId) -> Option<std::sync::Arc<[dive_ir::Slot]>> {
+        let choices = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        choices.ending.as_ref()?.scopes.get(&site).cloned()
     }
 
     /// The generation moves to action `action`.
@@ -308,11 +334,24 @@ impl Search {
         args: &[Value],
         ctx: Ctx,
     ) -> Result<Value, HostError> {
+        self.random_bound(site, None, op, args, ctx)
+    }
+
+    /// [`Self::random`] with the values of the place's binding slots, when
+    /// the evaluator could read them.
+    pub(crate) fn random_bound(
+        &self,
+        site: Option<dive_ir::ExprId>,
+        bindings: Option<&[Value]>,
+        op: StdOp,
+        args: &[Value],
+        ctx: Ctx,
+    ) -> Result<Value, HostError> {
         let (recorded, startup) = {
             let mut choices = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             choices.random = true;
             if let Some(replay) = &mut choices.ending {
-                return replay.draw(site, op, args, ctx);
+                return replay.draw(site, bindings, op, args, ctx);
             }
             if choices.sealed {
                 return Err(choices.refuse(format!("{}: {UNFORESEEN_DRAW}", op.qualified_name())));
@@ -519,6 +558,7 @@ impl Replay {
     fn draw(
         &mut self,
         site: Option<dive_ir::ExprId>,
+        bindings: Option<&[Value]>,
         op: StdOp,
         args: &[Value],
         ctx: Ctx,
@@ -527,12 +567,31 @@ impl Replay {
         self.calls += 1;
         let name = op.qualified_name();
         let recorded = self.records.get(action).and_then(|record| record.get(call));
-        let earlier = site.and_then(|site| {
-            self.assigned
-                .iter()
-                .find_map(|(place, value)| (*place == site).then_some(value))
-        });
-        let failure = match (site, earlier, recorded) {
+        // A keyed place read without its bindings, or by both kinds of
+        // call, may give one draw two values: refuse.
+        let keyed = site.filter(|site| self.scopes.contains_key(site));
+        let key: Option<Draw> = match (site, keyed, bindings) {
+            (Some(site), Some(_), Some(values)) if !self.unkeyed.contains(&site) => {
+                Some((site, Some(values.to_vec())))
+            }
+            (Some(site), Some(_), _) => {
+                self.unkeyed.insert(site);
+                if self.keyed.contains(&site) {
+                    let message = self
+                        .failure
+                        .get_or_insert(format!(
+                            "a {name} call is identified by its bound variables at one evaluation and by its place at another"
+                        ))
+                        .clone();
+                    return Err(HostError { code: 0, message });
+                }
+                Some((site, None))
+            }
+            (Some(site), None, _) => Some((site, None)),
+            (None, ..) => None,
+        };
+        let earlier = key.as_ref().and_then(|key| self.assigned.get(key));
+        let failure = match (key, earlier, recorded) {
             (None, ..) => format!("the place of a {name} call is unknown"),
             (Some(_), Some(value), _) if !crate::draws::admits(op, args, value, ctx) => format!(
                 "a {name} call cannot return the value recorded for an earlier call at the same place"
@@ -543,9 +602,12 @@ impl Replay {
                 }
                 return Ok(value.clone());
             }
-            (Some(site), None, Some(value)) if crate::draws::admits(op, args, value, ctx) => {
+            (Some(key), None, Some(value)) if crate::draws::admits(op, args, value, ctx) => {
                 self.next += 1;
-                self.assigned.push((site, value.clone()));
+                if key.1.is_some() {
+                    self.keyed.insert(key.0);
+                }
+                self.assigned.insert(key, value.clone());
                 return Ok(value.clone());
             }
             (Some(_), None, Some(_)) => {

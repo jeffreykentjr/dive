@@ -122,6 +122,16 @@ class PowerSet:
     domain: Members
 
 
+@dataclass
+class RecordSpace:
+    """`[f : S, ...]` with a field set of functions, sets or such records.
+
+    Its members are records whose fields are not all scalars: functions on
+    their field names, `("string", f)` keys in field-name order.
+    """
+    fields: list
+
+
 def merged_keys(a, b):
     """Keys of both mappings in a defined order: those of a, then the new ones of b."""
     return [*a, *(k for k in b if k not in a)]
@@ -161,6 +171,7 @@ class SourceModel(FiniteRelation):
         self.names = [self.ir["decls"][d]["name"] for d in self.ir["vars"]]
         require(len(set(self.names)) == len(self.names), "ambiguous state variable names")
         self.state = {}
+        self.record_paths = set()
         self.reading_init = True
         for index, (name, expr) in enumerate(doc["assumptions"], 1):
             # Only ground operators implemented by this interpreter can discharge
@@ -443,6 +454,11 @@ class SourceModel(FiniteRelation):
                 for k in keys:
                     describe(bound.codomain, (*path, k), tuple(keys))
                 return
+            if isinstance(bound, RecordSpace):
+                keys = tuple(k for k, _ in bound.fields)
+                for k, field in bound.fields:
+                    describe(field, (*path, k), keys)
+                return
             if isinstance(bound, PowerSet):
                 keys = indices(bound.domain)
                 planned_bits += len(keys)
@@ -558,9 +574,15 @@ class SourceModel(FiniteRelation):
                 require(fields.keys() == set(slots), "asymmetric finite layout")
                 self.roles.append([fields[k] for k in slots])
 
+        # The paths of record-valued fields, which a witness writes as records.
+        self.record_paths = set()
+
         def build(bound, path):
             if isinstance(bound, FunctionSpace):
                 return Function((k, build(bound.codomain, (*path, k))) for k in self.static_set(bound.domain))
+            if isinstance(bound, RecordSpace):
+                self.record_paths.add(path)
+                return Function((k, build(field, (*path, k))) for k, field in bound.fields)
             if isinstance(bound, PowerSet):
                 return Members((k, self.layout[(*path, k)][0][0]) for k in self.static_set(bound.domain))
             fields, choices = self.layout[path]
@@ -711,6 +733,15 @@ class SourceModel(FiniteRelation):
         if (isinstance(a, Atom) and isinstance(b, cudd.Function)
                 and a and a.keys() <= {("boolean", False), ("boolean", True)}):
             b = self.boolean_atom(b)
+        # A record with scalar fields is a scalar alternative; one whose
+        # fields are functions or sets is the function on its field names.
+        # The two forms are equal when the record is that function.
+        if isinstance(a, Function) and isinstance(b, Atom):
+            a, b = b, a
+        if isinstance(a, Atom) and isinstance(b, Function):
+            records = self.record_functions(a)
+            if records is not None:
+                return self.over_records(records, lambda record: self.same(record, b))
         require(type(a) is type(b), "mixed-type equality")
         if isinstance(a, (Atom, Members)):
             self.comparable(a, b)
@@ -729,13 +760,69 @@ class SourceModel(FiniteRelation):
         self.comparable(a, b)
         return self.conjunction(~v | b.get(k, self.b.false) for k, v in a.items())
 
+    def record_functions(self, atom):
+        """The live alternatives of a scalar as ground functions on their field
+        names, with their conditions, when every one is a record; spare bit
+        patterns left out. None when one is not a record or none is live."""
+        records = []
+        for key, bit in atom.items():
+            if bit == self.b.false or self.padding(key):
+                continue
+            if not (isinstance(key, tuple) and key[0] == "record"):
+                return None
+            records.append((self.record_function(key[1]), bit))
+        return records or None
+
+    def record_members(self, members):
+        """The candidates of a set as ground functions on their field names,
+        with their conditions, when every one is a record."""
+        records = []
+        for key, present in members.items():
+            if self.padding(key):
+                continue
+            if not (isinstance(key, tuple) and key[0] == "record"):
+                return None
+            records.append((self.record_function(key[1]), present))
+        return records or None
+
+    def record_function(self, fields):
+        """[f |-> k, ...] as the function on its field names."""
+        return Function((("string", name), Atom([(key, self.b.true)])) for name, key in fields)
+
+    def over_records(self, records, test):
+        found = self.b.false
+        for record, bit in records:
+            found |= bit & test(record)
+        return found
+
     def contains(self, value, space):
+        # A record with scalar fields in a set of functions or of records
+        # with nonscalar fields: each alternative as the function on its
+        # field names.
+        if isinstance(value, Atom) and isinstance(space, (FunctionSpace, RecordSpace)):
+            records = self.record_functions(value)
+            if records is not None:
+                return self.over_records(records, lambda record: self.contains(record, space))
+        # A function on field names in a set of records with scalar fields:
+        # equal to one of its members.
+        if isinstance(value, Function) and isinstance(space, Members):
+            records = self.record_members(space)
+            if records is not None:
+                return self.over_records(records, lambda record: self.same(value, record))
         if isinstance(space, FunctionSpace):
             require(isinstance(value, Function), "function-space element kind")
             domain = Members((k, self.b.true) for k in value)
             return self.same(domain, space.domain) & self.conjunction(
                 self.contains(v, space.codomain) for v in value.values()
             )
+        if isinstance(space, RecordSpace):
+            # A record is the function on its field names.
+            require(isinstance(value, Function), "record-set element kind")
+            domain = self.same(Members((k, self.b.true) for k in value),
+                               Members((k, self.b.true) for k, _ in space.fields))
+            if domain == self.b.false:
+                return domain
+            return domain & self.conjunction(self.contains(value[k], field) for k, field in space.fields)
         if isinstance(space, PowerSet):
             return self.subset(value, space.domain)
         if isinstance(value, cudd.Function):
@@ -888,6 +975,27 @@ class SourceModel(FiniteRelation):
                     for i, old in enumerate(more)]
         return ~more[-1]
 
+    def integer_set(self, expr):
+        """False for Nat, True for Int, None for any other set or a configured Nat or Int."""
+        # A configuration that gives Nat or Int a value replaces the set;
+        # the general path refuses it by name.
+        if any(self.ir["defs"][d]["std"] in ("NaturalsNat", "IntegersNat", "IntegersInt") for d in self.overrides):
+            return None
+        kind, set_expr = self.node(expr)
+        if kind == "Apply" and not set_expr["args"] and set_expr["callee"] in (
+                {"Std": "NaturalsNat"}, {"Std": "IntegersNat"}, {"Std": "IntegersInt"}):
+            return set_expr["callee"] == {"Std": "IntegersInt"}
+        return None
+
+    def integer_membership(self, value, signed):
+        """Whether a choice among integers is in Int (signed) or Nat."""
+        message = "integer membership requires finite integer alternatives"
+        require(isinstance(value, Atom), message)
+        # Padding codes are no value of the state, as `r.f` skips them.
+        keys = [(key, bit) for key, bit in value.items() if not self.padding(key)]
+        require(all(isinstance(key, tuple) and key[0] == "int" for key, _ in keys), message)
+        return self.any(bit for key, bit in keys if signed or key[1] >= 0)
+
     def numeric(self, op, args):
         if op == "FiniteSetsCardinality":
             members, = args
@@ -972,6 +1080,35 @@ class SourceModel(FiniteRelation):
                            enumeration=Enumeration.UNIQUE)
         return truth if op in compares else result
 
+    def except_field(self, records, k, replace):
+        # A record field in an EXCEPT path: @ is the field as r.f reads it,
+        # and each new value joins each record under both conditions.
+        fields, live = Atom(), []
+        for record, guard in records.items():
+            if self.padding(record):
+                continue
+            require(isinstance(record, tuple) and record[0] == "record", "EXCEPT through a nonfunction")
+            entries = dict(record[1])
+            name = k[1] if isinstance(k, tuple) and k[0] == "string" else None
+            require(name in entries, "EXCEPT index outside finite function domain")
+            member = entries[name]
+            fields[member] = fields.get(member, self.b.false) | guard
+            live.append((record[1], name, guard))
+        values = replace(fields)
+        if isinstance(values, cudd.Function):
+            values = self.boolean_atom(values)
+        require(isinstance(values, Atom), "record fields must have finite scalar values")
+        require(len(live) * len(values) <= 16384, "record domain exceeds 16384 alternatives")
+        out = Atom()
+        for entries, name, guard in live:
+            for value, condition in values.items():
+                both = guard & condition
+                if both == self.b.false:
+                    continue
+                key = ("record", tuple((f, value if f == name else m) for f, m in entries))
+                out[key] = out.get(key, self.b.false) | both
+        return out
+
     def eval(self, i, env, assigned):
         tag, x = self.node(i)
 
@@ -1041,8 +1178,21 @@ class SourceModel(FiniteRelation):
             names = [f["name"] for f in fields]
             require(len(names) == len(set(names)), "duplicate record field")
             values = [sub(f["value"]) for f in fields]
+            if tag == "Record" and not any(isinstance(v, (Members, Function)) for v in values):
+                # A Boolean field of a scalar record is the scalar with the
+                # alternatives FALSE and TRUE.
+                values = [self.boolean_atom(v) if isinstance(v, cudd.Function) else v for v in values]
             kind = Atom if tag == "Record" else Members
-            require(all(isinstance(v, kind) for v in values), "record fields must have finite scalar values")
+            if not all(isinstance(v, kind) for v in values):
+                # A record with a function or set field is the function on
+                # its field names; a record set with a set of such values
+                # for a field is a RecordSpace.
+                compound = (Members, Function) if tag == "Record" else (FunctionSpace, PowerSet, RecordSpace)
+                allowed = (Atom, cudd.Function, *compound) if tag == "Record" else (Members, *compound)
+                require(any(isinstance(v, compound) for v in values) and all(isinstance(v, allowed) for v in values),
+                        "record fields must have finite scalar values")
+                keyed = [(("string", n), v) for n, v in zip(names, values)]
+                return Function(keyed) if tag == "Record" else RecordSpace(keyed)
             total = math.prod(len(v) for v in values)
             require(total <= 16384, "record domain exceeds 16384 alternatives")
             result = kind()
@@ -1079,6 +1229,10 @@ class SourceModel(FiniteRelation):
             return result
         if tag == "RecordSelect":
             records = sub(x["record"])
+            if isinstance(records, Function):
+                key = ("string", x["field"])
+                require(key in records, "record lacks field " + x["field"])
+                return records[key]
             require(isinstance(records, Atom), "field selection on a non-record")
             result = Atom()
             for record, guard in records.items():
@@ -1155,11 +1309,13 @@ class SourceModel(FiniteRelation):
             for update in x["updates"]:
                 path = [self.key(sub(e)) for e in update["path"]]
 
-                def replace(value, depth, path=path, update=update):
+                def replace(value, depth, update=update, path=path):
                     if depth == len(path):
                         return self.eval(update["value"], {**env, "@": value}, assigned)
-                    require(isinstance(value, Function), "EXCEPT through a nonfunction")
                     k = path[depth]
+                    if isinstance(value, Atom):
+                        return self.except_field(value, k, lambda field: replace(field, depth + 1))
+                    require(isinstance(value, Function), "EXCEPT through a nonfunction")
                     require(k in value, "EXCEPT index outside finite function domain")
                     return Function({**value, k: replace(value[k], depth + 1)})
 
@@ -1194,21 +1350,18 @@ class SourceModel(FiniteRelation):
                 return PowerSet(a)
             require(len(x["args"]) == 2, "unsupported builtin " + op)
             kind, set_expr = self.node(x["args"][1])
-            # A configuration that gives Nat or Int a value replaces the set;
-            # the general path refuses it by name.
-            replaced = any(self.ir["defs"][d]["std"] in ("NaturalsNat", "IntegersNat", "IntegersInt")
-                           for d in self.overrides)
-            if op in ("In", "NotIn") and not replaced and kind == "Apply" and not set_expr["args"] and set_expr["callee"] in (
-                    {"Std": "NaturalsNat"}, {"Std": "IntegersNat"}, {"Std": "IntegersInt"}):
+            if op in ("In", "NotIn") and (signed := self.integer_set(x["args"][1])) is not None:
                 # Membership in Nat or Int, decided without evaluating the set.
-                message = "integer membership requires finite integer alternatives"
-                require(isinstance(a, Atom), message)
-                # Padding codes are no value of the state, as `r.f` skips them.
-                keys = [(key, bit) for key, bit in a.items() if not self.padding(key)]
-                require(all(isinstance(key, tuple) and key[0] == "int" for key, _ in keys), message)
-                signed = set_expr["callee"] == {"Std": "IntegersInt"}
-                present = self.any(bit for key, bit in keys if signed or key[1] >= 0)
+                present = self.integer_membership(a, signed)
                 return ~present if op == "NotIn" else present
+            if op in ("In", "NotIn") and kind == "FcnSet" and (signed := self.integer_set(set_expr["range"])) is not None:
+                # [S -> Nat] and [S -> Int]: the domain is evaluated, the
+                # codomain decided per value as above.
+                domain = sub(set_expr["domain"])
+                require(isinstance(a, Function), "function-space element kind")
+                inside = self.same(Members((k, self.b.true) for k in a), domain) & self.conjunction(
+                    self.integer_membership(v, signed) for v in a.values())
+                return ~inside if op == "NotIn" else inside
             b = sub(x["args"][1])
             if op in ("Eq", "Neq"):
                 eq = self.same(a, b)
@@ -1552,6 +1705,8 @@ class SourceModel(FiniteRelation):
             return exact_integer(key[1]) if key[0] == "int" else key[1]
 
         def read(schema, path):
+            if isinstance(schema, Function) and path in self.record_paths:
+                return {"record": {k[1]: read(v, (*path, k)) for k, v in schema.items()}}
             if isinstance(schema, Function):
                 return {"fcn": [[scalar(k), read(v, (*path, k))] for k, v in schema.items()]}
             if isinstance(schema, Members):

@@ -267,6 +267,38 @@ impl Normalized {
         self.build.nodes[self.dnf] == Node::Bool(false)
     }
 
+    /// Whether every behavior violates in the way TLC ends at once: the
+    /// normalized violation is `TRUE` after folding `<>TRUE` to `TRUE` and
+    /// `[]FALSE` to `FALSE` through `~`, `/\` and `\/`. TLC's tableau for
+    /// those forms has no obligation left at the first state, so it ends there
+    /// with a finite trace as for a literal `TRUE`. `[]TRUE` and `<>FALSE` are
+    /// not folded: TLC keeps an obligation for them and reports a lasso, and
+    /// so do `[]<>` and `<>[]` of a constant (`TfpEvFalse`, `TfpInfOftenFalse`
+    /// and `TfpEvAlwaysFalse` in the `temporal-finite-prefix` corpus). [`Self::zero_solutions`] keeps TLC's syntactic result.
+    pub(crate) fn every_behavior(&self) -> bool {
+        self.trivially(self.dnf, true)
+    }
+
+    /// Whether node `at` folds to the constant `value` under the rules of
+    /// [`Self::every_behavior`].
+    fn trivially(&self, at: usize, value: bool) -> bool {
+        match &self.build.nodes[at] {
+            Node::Bool(constant) => *constant == value,
+            Node::Atom(_) => false,
+            Node::Not(child) => self.trivially(*child, !value),
+            Node::Eventually(child) => value && self.trivially(*child, true),
+            Node::Always(child) => !value && self.trivially(*child, false),
+            Node::And(children) | Node::Or(children) => {
+                let and = matches!(self.build.nodes[at], Node::And(_));
+                if value == and {
+                    children.iter().all(|&child| self.trivially(child, value))
+                } else {
+                    children.iter().any(|&child| self.trivially(child, value))
+                }
+            }
+        }
+    }
+
     pub(crate) fn into_source_program(self) -> Result<Option<SourceProgram>, FormulaError> {
         if self.zero_solutions() {
             return Ok(None);

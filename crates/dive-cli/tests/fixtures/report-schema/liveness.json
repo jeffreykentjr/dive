@@ -340,6 +340,8 @@
     "frontier_memory_bytes_per_queue": null,
     "frontier_record_bytes_limit": null,
     "int": "big",
+    "java_time": 0,
+    "java_time_source": "flag",
     "lasso": "short",
     "lncheck": "deterministic",
     "predecessor_memory_bytes": null,

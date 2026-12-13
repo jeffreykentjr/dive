@@ -1,0 +1,211 @@
+//! Records whose fields are functions or sets on the symbolic route (#1694):
+//! a ring-buffer record checked with Core's counts and depth, a
+//! counterexample that replays and writes the record as a record, and the
+//! record read as the function on its field names. The Python engine agrees
+//! (`corpus/FIX1694.toml`).
+
+use std::path::{Path, PathBuf};
+
+use dive_api::symbolic::{self, CheckRequest, Outcome, ProofKey, Row, Status, Strategy};
+use dive_symbolic::Json;
+
+type Checked = Result<(), Box<dyn std::error::Error>>;
+
+struct Directory(PathBuf);
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn folder(name: &str) -> std::io::Result<Directory> {
+    let path = std::env::temp_dir().join(format!(
+        "dive-symbolic-record-functions-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+/// Writes `M.tla` and `M.cfg` into `dir`.
+fn write(dir: &Path, invariant: &str) -> std::io::Result<()> {
+    std::fs::write(dir.join("M.tla"), RING)?;
+    std::fs::write(
+        dir.join("M.cfg"),
+        format!("INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT {invariant}\n"),
+    )
+}
+
+fn symbolic(dir: &Path, strategy: Strategy) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    let mut request = CheckRequest::new(dir.join("M.tla"), dir.join("M.cfg"), strategy);
+    request.proof_key = ProofKey::None;
+    request.type_invariant = Some("TypeOK".to_owned());
+    request.trace = Some(dir.join("word.json"));
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    let Outcome::Done(status) = outcome else {
+        return Err(format!("no rows: {outcome:?}").into());
+    };
+    Ok((status, rows.pop().ok_or("no row")?))
+}
+
+/// Core's report on the same files, at one worker.
+fn core(dir: &Path) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let request = dive_api::CheckRequest {
+        file: dir.join("M.tla"),
+        config: Some(dir.join("M.cfg")),
+        workers: Some(1),
+        ..dive_api::CheckRequest::default()
+    };
+    Ok(dive_api::check_file(&request)?.to_json())
+}
+
+fn field<'a>(row: &'a Row, key: &str) -> Result<&'a Json, String> {
+    row.get(key).ok_or_else(|| format!("no {key} in {row:?}"))
+}
+
+fn number(report: &serde_json::Value, key: &str) -> Result<Json, String> {
+    report["statistics"][key]
+        .as_u64()
+        .map(Json::from)
+        .ok_or_else(|| format!("no {key} in {report}"))
+}
+
+/// Whether `value` holds `{"record": {...}}` with a field named `name`.
+fn has_record_with(value: &serde_json::Value, name: &str) -> bool {
+    match value {
+        serde_json::Value::Object(members) => {
+            members
+                .get("record")
+                .and_then(|record| record.get(name))
+                .is_some()
+                || members.values().any(|item| has_record_with(item, name))
+        }
+        serde_json::Value::Array(items) => items.iter().any(|item| has_record_with(item, name)),
+        _ => false,
+    }
+}
+
+/// The shape of the Disruptor ring buffer: each slot holds a value and the
+/// set of its readers.
+const RING: &str = "---- MODULE M ----
+EXTENDS Naturals
+VARIABLE rb
+Idx == 0..1
+Readers == {\"r1\", \"r2\"}
+TypeOK == rb \\in [slots : [Idx -> 0..2], readers : [Idx -> SUBSET Readers]]
+Init == rb = [slots |-> [i \\in Idx |-> 0], readers |-> [i \\in Idx |-> {}]]
+Write(i) ==
+    /\\ rb.readers[i] = {}
+    /\\ rb' = [rb EXCEPT !.slots[i] = (@ + 1) % 3]
+BeginRead(i, r) ==
+    /\\ r \\notin rb.readers[i]
+    /\\ rb' = [rb EXCEPT !.readers[i] = @ \\cup {r}]
+EndRead(i, r) ==
+    /\\ r \\in rb.readers[i]
+    /\\ rb' = [rb EXCEPT !.readers[i] = @ \\ {r}, !.slots[i] = @]
+Next ==
+    \\E i \\in Idx :
+        \\/ Write(i)
+        \\/ \\E r \\in Readers : BeginRead(i, r) \\/ EndRead(i, r)
+AsFunction ==
+    rb = [f \\in {\"readers\", \"slots\"} |-> IF f = \"slots\" THEN rb.slots ELSE rb.readers]
+NoRace == \\A i \\in Idx : rb.slots[i] < 2 \\/ rb.readers[i] = {}
+====
+";
+
+#[test]
+fn a_record_of_functions_gives_cores_counts() -> Checked {
+    let dir = folder("success")?;
+    write(&dir.0, "AsFunction")?;
+    let core = core(&dir.0)?;
+    assert_eq!(core["verdict"], "success", "{core}");
+    let (status, row) = symbolic(&dir.0, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for key in ["distinct", "generated", "depth"] {
+        assert_eq!(field(&row, key)?, &number(&core, key)?, "{key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_violation_replays_and_writes_the_record() -> Checked {
+    let dir = folder("violation")?;
+    write(&dir.0, "NoRace")?;
+    let core = core(&dir.0)?;
+    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    // The layered search reports Core's depth; the bounded path, its word.
+    for (strategy, layered) in [
+        (Strategy::Symbolic, true),
+        (
+            Strategy::symbolic_path(vec![5], None, symbolic::PathReceipt::default()),
+            false,
+        ),
+    ] {
+        let _ = std::fs::remove_file(dir.0.join("word.json"));
+        let (status, row) = symbolic(&dir.0, strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(
+            field(&row, "trace_validated")?,
+            &Json::from(true),
+            "{row:?}"
+        );
+        if layered {
+            assert_eq!(field(&row, "depth")?, &number(&core, "depth")?, "{row:?}");
+        }
+        let word: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.0.join("word.json"))?)?;
+        assert!(has_record_with(&word, "slots"), "{word}");
+        assert!(has_record_with(&word, "readers"), "{word}");
+    }
+    Ok(())
+}
+
+/// A record with scalar fields compared with, and tested for membership in,
+/// the function on its field names, in both directions.
+const SCALAR: &str = "---- MODULE M ----
+EXTENDS Naturals
+VARIABLE r
+TypeOK == r \\in [a : {1, 2}]
+Init == r = [a |-> 1]
+Next == r' = [a |-> IF r.a = 1 THEN 2 ELSE 1]
+AsFunction ==
+    /\\ r = [x \\in {\"a\"} |-> r.a]
+    /\\ [x \\in {\"a\"} |-> r.a] = r
+    /\\ r \\in [{\"a\"} -> {1, 2}]
+    /\\ [x \\in {\"a\"} |-> r.a] \\in [a : {1, 2}]
+NotTwo == r # [x \\in {\"a\"} |-> 2]
+====
+";
+
+#[test]
+fn a_scalar_record_equals_the_function_on_its_fields_as_core_says() -> Checked {
+    for (invariant, verdict) in [("AsFunction", "success"), ("NotTwo", "invariant-violation")] {
+        let dir = folder(invariant)?;
+        std::fs::write(dir.0.join("M.tla"), SCALAR)?;
+        std::fs::write(
+            dir.0.join("M.cfg"),
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT {invariant}\n"),
+        )?;
+        let core = core(&dir.0)?;
+        assert_eq!(core["verdict"], verdict, "{core}");
+        let (status, row) = symbolic(&dir.0, Strategy::Symbolic)?;
+        if verdict == "success" {
+            assert_eq!(status, Status::Success, "{row:?}");
+            for key in ["distinct", "generated", "depth"] {
+                assert_eq!(field(&row, key)?, &number(&core, key)?, "{key}");
+            }
+        } else {
+            assert_eq!(status, Status::Violation, "{row:?}");
+            assert_eq!(field(&row, "depth")?, &number(&core, "depth")?, "{row:?}");
+            assert_eq!(
+                field(&row, "trace_validated")?,
+                &Json::from(true),
+                "{row:?}"
+            );
+        }
+    }
+    Ok(())
+}

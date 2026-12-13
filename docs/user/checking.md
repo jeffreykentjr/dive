@@ -9,6 +9,13 @@ dive check docs/user/examples/Counter.tla --seed 7 --workers auto --output json
 dive check docs/user/examples/Counter.tla --compat=tlc --seed 7 --fp 0 --workers 8 --store exact --output json
 ```
 
+A run that uses `TLC!JavaTime` sees one value throughout: the clock read once
+at start-up, or `--java-time N` (`0` to `2147483647`). The report gives it as
+`options.java_time` with `java_time_source` (`flag` or `clock`); a clock
+value is reported only when the spec reads `JavaTime`. A
+counterexample records it, so the reported `--seed` and `--java-time`
+reproduce the run ([D-054](../tlc-differences.md#d-054-one-javatime-per-run)).
+
 `--compat=tlc`, `--compat tlc` or `DIVE_COMPAT=tlc` selects the TLC profile,
 and `dive` in any of these forms selects the default profile. The flag wins
 over the environment. Any other value, such as `TLC` or `none`, is a usage

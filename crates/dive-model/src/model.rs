@@ -163,6 +163,10 @@ pub struct Model {
     /// This conservative source inventory remains available to checkpoint
     /// admission after a proof discharges the corresponding worker restriction.
     pub sequential_names_only: bool,
+    /// Whether the specification can read `TLC!JavaTime`
+    /// ([`crate::reads_java_time`]); its reports and trace documents then
+    /// record the run's value (D-054).
+    pub reads_java_time: bool,
     /// Checking may create runtime names whose encounter order is observable
     /// under the selected value or exploration order. Remains true when other
     /// sequential effects are also reachable.

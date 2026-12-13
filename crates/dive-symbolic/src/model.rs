@@ -132,6 +132,9 @@ pub struct Model {
     pub names: Vec<String>,
     /// The current-state value of each variable over the layout.
     pub state: OrderedMap<VarId, Value>,
+    /// The paths of record-valued fields of [`Model::state`] whose fields
+    /// are not all scalars: a witness writes them as records.
+    pub records: Vec<Path>,
     /// Whether `Init` or the layout is being read: state reads must come
     /// from the branch's assignments.
     pub reading_init: bool,
@@ -198,6 +201,7 @@ impl Model {
             symmetry: false,
             refining: false,
             whole_domains: OrderedMap::new(),
+            records: Vec::new(),
             missing: OrderedMap::new(),
             initial_missing: Vec::new(),
             types: OrderedMap::new(),

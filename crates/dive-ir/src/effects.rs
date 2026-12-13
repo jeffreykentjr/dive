@@ -19,8 +19,9 @@ impl Effects {
     /// No effects: pure, cannot fail, no `ENABLED`, not temporal.
     pub const NONE: Effects = Effects(0);
     /// Evaluation can do something besides compute a value: `Print`,
-    /// `PrintT`, `TLCSet`, `RandomElement` and `Randomization`, `JavaTime`,
-    /// `TLCGet` of a register or live counter, I/O, or reading checker state.
+    /// `PrintT`, `TLCSet`, `RandomElement` and `Randomization`, `TLCGet` of
+    /// a register or live counter, I/O, or reading checker state. `JavaTime`
+    /// is not one: it is the run's constant (D-054).
     pub const IMPURE: Effects = Effects(1);
     /// Reads a value the checker changes while it runs: `TLCGet` of
     /// `"generated"`, `"distinct"`, `"queue"`, `"diameter"`, `"duration"`,

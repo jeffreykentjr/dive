@@ -95,6 +95,7 @@ fn init_request(model: &dive_model::Model) -> Result<TraceDoc, Box<dyn std::erro
         startup_draws: Vec::new(),
         ending_draws: Vec::new(),
         run: None,
+        java_time: None,
     })
 }
 
@@ -439,6 +440,7 @@ fn level_request(
         startup_draws: Vec::new(),
         ending_draws: Vec::new(),
         run: None,
+        java_time: None,
     })
 }
 

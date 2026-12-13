@@ -93,10 +93,23 @@ fn run(file: &Path, config: &Path) -> Result<Value> {
         fp: Some(0),
         workers: Some(1),
         max_states: Some(MAX_STATES),
-        time_limit: BudgetSetting::Explicit(TIME_LIMIT),
+        time_limit: if sweeping() {
+            BudgetSetting::Explicit(TIME_LIMIT)
+        } else {
+            BudgetSetting::Unlimited
+        },
         ..CheckRequest::default()
     })?;
     Ok(report.to_json())
+}
+
+/// Whether this is the opt-in sweep over every fixture (`DIVE_DIRECTIONAL=all`).
+/// Only the sweep selects seeds by wall time: it bounds each run by
+/// [`TIME_LIMIT`] and skips seeds slower than [`MAX_BASE_MS`]. The fixed fast
+/// seeds are bounded by [`MAX_STATES`] alone, so a loaded host cannot skip one
+/// (#1790).
+fn sweeping() -> bool {
+    std::env::var("DIVE_DIRECTIONAL").as_deref() == Ok("all")
 }
 
 struct Seed {
@@ -472,9 +485,10 @@ fn check_seed(workspace: &Path, rel: &str, tally: &mut Tally) -> Result<()> {
         skip("stopped");
         return Ok(());
     }
-    if base["elapsed_ms"]
-        .as_u64()
-        .is_none_or(|ms| ms > MAX_BASE_MS)
+    if sweeping()
+        && base["elapsed_ms"]
+            .as_u64()
+            .is_none_or(|ms| ms > MAX_BASE_MS)
     {
         skip("slower than a second");
         return Ok(());

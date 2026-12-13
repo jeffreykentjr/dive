@@ -226,6 +226,10 @@ pub struct CheckRequest {
     pub store: Store,
     /// `--seed`; a fresh seed otherwise (always reported).
     pub seed: Option<i64>,
+    /// `--java-time`: the value of `TLC!JavaTime` for the whole run, at most
+    /// [`dive_eval::JAVA_TIME_MAX`]. `None` reads the clock once at start-up
+    /// (D-054). Always reported, so `--seed` with `--java-time` replays a run.
+    pub java_time: Option<u32>,
     /// `--core-sample N` (`--engine core`): after the search, compare the
     /// successors of `N` sampled expanded states with the dive-eval
     /// evaluator's. Diagnostic
@@ -279,12 +283,13 @@ pub struct CheckRequest {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub cancel: Option<Arc<AtomicBool>>,
-    /// Test-only: the time limit counts from the first entry to temporal
-    /// atom evaluation instead of from the start, so a phase-specific budget
-    /// test cannot expire earlier when its runner is descheduled. Not part
-    /// of the supported API.
+    /// Test-only: the time limit counts from this point of the run instead
+    /// of from the start (the end of start-up, the end of `Init`, or the
+    /// first temporal atom evaluation), so a phase-specific budget test
+    /// cannot expire in an earlier phase when its runner is descheduled.
+    /// Not part of the supported API.
     #[doc(hidden)]
-    pub hold_time_until_temporal_atoms: bool,
+    pub hold_time_until: Option<dive_runtime::budget::HoldPoint>,
     /// `--max-memory`: the whole process's resident-memory
     /// ceiling, in bytes.
     pub max_memory: BudgetSetting<u64>,
@@ -326,6 +331,11 @@ pub struct CheckReport {
     profile: Profile,
     opts: CheckOptions,
     seed_given: bool,
+    /// Where the run's `JavaTime` came from: `flag` or `clock`.
+    java_time_source: &'static str,
+    /// The `JavaTime` counterexample documents record: the run's, when the
+    /// specification uses `JavaTime`.
+    recorded_java_time: Option<u32>,
     symmetry_liveness_explicit: bool,
     fp_given: bool,
     workers_requested: usize,
@@ -680,6 +690,10 @@ fn check_file_on_stack(
         o.fp_index = fp;
         o
     };
+    opts.java_time = Some(
+        req.java_time
+            .unwrap_or_else(dive_stdlib::host::java_time_now),
+    );
     opts.eval.host_access = req.host_access;
     if !req.host_access.is_empty() {
         opts.inputs = Some(Arc::new(dive_stdlib::inputs::LiveInputs::new(
@@ -724,8 +738,8 @@ fn check_file_on_stack(
     };
     let (memory, memory_source) = memory_resolution.unwrap_or((None, "unavailable"));
     opts.budget = dive_runtime::budget::Budget::new(time, memory).with_cancel(req.cancel.clone());
-    if req.hold_time_until_temporal_atoms {
-        opts.budget = opts.budget.hold_time_until_released();
+    if let Some(point) = req.hold_time_until {
+        opts.budget = opts.budget.hold_time_until(point);
     }
     let cfg_path = req
         .config
@@ -739,6 +753,12 @@ fn check_file_on_stack(
         profile,
         opts,
         seed_given: req.seed.is_some(),
+        java_time_source: if req.java_time.is_some() {
+            "flag"
+        } else {
+            "clock"
+        },
+        recorded_java_time: None,
         symmetry_liveness_explicit: req.symmetry_liveness.is_some(),
         fp_given: req.fp.is_some(),
         workers_requested,
@@ -801,6 +821,9 @@ fn check_file_on_stack(
             return Ok(report);
         }
     };
+    report.recorded_java_time = dive_model::reads_java_time(&ir, &model)
+        .then_some(report.opts.java_time)
+        .flatten();
     // One clock and one ceiling for every stage of the check itself; loading,
     // parsing and lowering above are not budgeted.
     memory_resolution.map_err(crate::ApiError::BudgetMeasurement)?;
@@ -1107,7 +1130,9 @@ fn independent_check(
         )
         .with_symmetry_liveness(options.symmetry_liveness);
         let (checked, _) = crate::trace::on_big_stack(|| {
-            dive_trace::Session::new(recipe, None).read_controlled(&doc, control)
+            dive_trace::Session::new(recipe, None)
+                .with_java_time(options.java_time)
+                .read_controlled(&doc, control)
         })
         .map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())?;
@@ -1252,7 +1277,7 @@ fn certify_next_receiver(
         options.no_deadlock,
     )
     .with_symmetry_liveness(options.symmetry_liveness);
-    let session = dive_trace::Session::new(recipe, None);
+    let session = dive_trace::Session::new(recipe, None).with_java_time(options.java_time);
     match session.read_controlled(&document, control) {
         Ok((report, _)) if report.validation == dive_trace::Validation::Valid => {
             if let Verdict::EvaluationError { code, name, verified, .. } = &mut result.verdict {
@@ -1360,7 +1385,8 @@ impl CheckReport {
             Phase::Temporal(r) => match r.outcome() {
                 crate::temporal::Outcome::NativeHolds(_) => "success",
                 crate::temporal::Outcome::NativeViolation(_)
-                | crate::temporal::Outcome::NativePrefixViolation(_) => "liveness-violation",
+                | crate::temporal::Outcome::NativePrefixViolation(_)
+                | crate::temporal::Outcome::NativeBadPrefix(_) => "liveness-violation",
                 crate::temporal::Outcome::Safety(_) => "internal-error",
             },
             Phase::TemporalError(e) => temporal_failure_kind(e),
@@ -1423,8 +1449,12 @@ impl CheckReport {
             Phase::Unlowered(_) => exit::UNSUPPORTED,
             Phase::Temporal(r) => match r.outcome() {
                 crate::temporal::Outcome::NativeHolds(_) => exit::SUCCESS,
+                // TLC records its finite-prefix ending as a behavior safety
+                // error (`TLC_INVARIANT_VIOLATED_BEHAVIOR`), exit 12.
+                crate::temporal::Outcome::NativeBadPrefix(_) if tlc => 12,
                 crate::temporal::Outcome::NativeViolation(_)
-                | crate::temporal::Outcome::NativePrefixViolation(_) => {
+                | crate::temporal::Outcome::NativePrefixViolation(_)
+                | crate::temporal::Outcome::NativeBadPrefix(_) => {
                     if tlc {
                         13
                     } else {
@@ -1629,6 +1659,8 @@ impl CheckReport {
             "fingerprint": fingerprint,
             "seed": o.seed,
             "seed_source": if self.seed_given { "flag" } else if self.checkpoint_request.as_ref().is_some_and(|r| r.action == dive_runtime::checkpoint::Action::Recover) { "checkpoint" } else { "fresh" },
+            "java_time": if self.java_time_source == "flag" { o.java_time } else { self.recorded_java_time },
+            "java_time_source": self.java_time_source,
             "deadlock_flag": o.no_deadlock,
             "workers": self.workers_json(),
             "candidate_memory_bytes_per_worker": o.candidate_memory_bytes,
@@ -1784,7 +1816,7 @@ impl CheckReport {
     ///                "unit": "ms" | "bytes" | "states" | "levels", "phase", "hint" }   (only when stopped),
     ///   "options": { "profile", "int", "choose_order", "explore_order",
     ///                "comparisons", "warnings", "store", "fingerprint",
-    ///                "seed", "seed_source", "deadlock_flag",
+    ///                "seed", "seed_source", "java_time", "java_time_source", "deadlock_flag",
     ///                "budget": { "time_limit_ms", "time_limit_source",
     ///                            "max_memory_bytes", "max_memory_source", "max_states", "max_depth", "scope" },
     ///                "workers": { "requested", "used", "sequential", "reason",
@@ -1885,9 +1917,13 @@ impl CheckReport {
                     crate::temporal::Outcome::NativeViolation(_)
                         | crate::temporal::Outcome::NativePrefixViolation(_)
                 );
+                let bad_prefix =
+                    matches!(r.outcome(), crate::temporal::Outcome::NativeBadPrefix(_));
                 doc["execution"]["exhausted"] =
-                    json!(r.periodic().is_none_or(|checks| checks.exhausted));
-                doc["tlc"] = if violation {
+                    json!(!bad_prefix && r.periodic().is_none_or(|checks| checks.exhausted));
+                doc["tlc"] = if bad_prefix {
+                    json!({"code":2116,"name":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_status":12,"verified":true})
+                } else if violation {
                     json!({"code":2116,"name":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_status":13,"verified":true})
                 } else {
                     json!({"code":2193,"name":"TLC_SUCCESS","exit_status":0,"verified":true})
@@ -2176,6 +2212,7 @@ impl CheckReport {
                         startup_draws: Vec::new(),
                         ending_draws: Vec::new(),
                         run: None,
+                        java_time: None,
                     };
                     doc["error_witness"] = witness.to_json();
                 }
@@ -2230,6 +2267,19 @@ impl CheckReport {
                 doc["core"]["sample"] = core.sample.clone();
             }
         }
+        // Every exported trace document records the run's JavaTime, so the
+        // independent validator replays it without `--java-time` (D-054).
+        if let Some(time) = self.recorded_java_time {
+            for pointer in [
+                "/counterexample/trace",
+                "/diagnostic_witness/trace",
+                "/error_witness",
+            ] {
+                if let Some(trace) = doc.pointer_mut(pointer).and_then(Value::as_object_mut) {
+                    trace.insert("java_time".to_owned(), json!(time));
+                }
+            }
+        }
         doc
     }
 
@@ -2260,6 +2310,12 @@ impl CheckReport {
             self.workers_requested,
             self.workers_used()
         );
+        if let Some(time) = self.recorded_java_time {
+            let _ = writeln!(
+                out,
+                "JavaTime {time} for the whole run (replay with --java-time {time})."
+            );
+        }
         if self.multiworker_temporal_request() {
             out.push_str("Worker width applies to source expansion. Initial states, ordered commits, temporal analysis and trace validation each use one thread when run.\n");
             let _ = writeln!(out, "Reason: {TEMPORAL_SERIAL_REASON}.");
@@ -2521,6 +2577,7 @@ fn trace_doc(
         startup_draws: Vec::new(),
         ending_draws,
         run: None,
+        java_time: None,
     };
     Ok(doc.to_json())
 }
@@ -2570,12 +2627,17 @@ fn temporal_evaluation(failure: &crate::temporal::Failure) -> Option<&dive_eval:
 }
 
 fn temporal_startup_tautology(failure: &crate::temporal::Failure) -> bool {
-    matches!(
-        failure.error(),
+    match failure.error() {
         crate::temporal::Error::Analysis(
-            dive_liveness::analyze::AnalysisError::StartupTautology { .. }
-        )
-    )
+            dive_liveness::analyze::AnalysisError::StartupTautology { .. },
+        ) => true,
+        // An empty bounded `\A` property is TLC's same start-up tautology,
+        // found while the binder splits the property (#1789).
+        crate::temporal::Error::Binding(failure) => {
+            failure.error.code() == Some(dive_model::Ec::TlcLiveFormulaTautology.code())
+        }
+        _ => false,
+    }
 }
 
 fn temporal_failure_kind(failure: &crate::temporal::Failure) -> &'static str {
@@ -2678,13 +2740,16 @@ fn temporal_evidence(
     if let Some(complete) = temporal_native_complete(report) {
         return Some(producer_facts(complete.safety_result(), complete.stats()));
     }
-    if let crate::temporal::Outcome::NativePrefixViolation(word) = report.outcome() {
-        return Some(producer_facts(
+    match report.outcome() {
+        crate::temporal::Outcome::NativePrefixViolation(word) => Some(producer_facts(
             word.evidence().safety_result(),
             word.evidence().stats(),
-        ));
+        )),
+        crate::temporal::Outcome::NativeBadPrefix(prefix) => {
+            Some(producer_facts(prefix.safety_result(), prefix.stats()))
+        }
+        _ => None,
     }
-    None
 }
 
 /// The store of the exploration behind a temporal report.
@@ -2692,10 +2757,13 @@ fn temporal_store(report: &crate::temporal::Report) -> Option<dive_store::StoreM
     if let Some(complete) = temporal_native_complete(report) {
         return Some(complete.safety_result().store);
     }
-    if let crate::temporal::Outcome::NativePrefixViolation(word) = report.outcome() {
-        return Some(word.evidence().safety_result().store);
+    match report.outcome() {
+        crate::temporal::Outcome::NativePrefixViolation(word) => {
+            Some(word.evidence().safety_result().store)
+        }
+        crate::temporal::Outcome::NativeBadPrefix(prefix) => Some(prefix.safety_result().store),
+        _ => None,
     }
-    None
 }
 
 fn temporal_word(report: &crate::temporal::Report) -> Option<(&str, &dive_trace::TraceDoc, usize)> {
@@ -2710,7 +2778,9 @@ fn temporal_word(report: &crate::temporal::Report) -> Option<(&str, &dive_trace:
             word.document(),
             word.word().back_to,
         )),
-        crate::temporal::Outcome::NativeHolds(_) | crate::temporal::Outcome::Safety(_) => None,
+        crate::temporal::Outcome::NativeHolds(_)
+        | crate::temporal::Outcome::NativeBadPrefix(_)
+        | crate::temporal::Outcome::Safety(_) => None,
     }
 }
 
@@ -2764,6 +2834,17 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
     };
     let complete = temporal_native_complete(report).is_some();
     doc["execution"] = json!({"stage": if complete {"complete"} else {"prefix"}, "capture_completed": complete, "exhausted": complete});
+    if let crate::temporal::Outcome::NativeBadPrefix(prefix) = report.outcome() {
+        doc["execution"]["stage"] = json!("capture");
+        let document = prefix.document();
+        doc["property"] = json!(prefix.property());
+        doc["properties"] = json!([prefix.property()]);
+        doc["counterexample"] = json!({
+            "length": document.states.len(), "ending": "bad-prefix", "back_to": null,
+            "states": document.states.iter().enumerate().map(|(i,s)| json!({"index":i+1,"label":null,"action":null,"values":s})).collect::<Vec<_>>(),
+            "trace": document.to_json(), "validation": "valid",
+        });
+    }
     if let crate::temporal::Outcome::NativePrefixViolation(word) = report.outcome() {
         doc["execution"]["level"] = json!(word.evidence().level());
     }
@@ -2827,6 +2908,15 @@ fn temporal_human(report: &crate::temporal::Report) -> String {
             let _ = writeln!(out, "State {}: {}", i + 1, json!(state));
         }
         let _ = writeln!(out, "Back to state {}.", back_to + 1);
+    } else if let crate::temporal::Outcome::NativeBadPrefix(prefix) = report.outcome() {
+        let _ = writeln!(out, "Temporal property {} was violated.", prefix.property());
+        let _ = writeln!(
+            out,
+            "Independently validated finite counterexample; every extension violates the property:"
+        );
+        for (i, state) in prefix.document().states.iter().enumerate() {
+            let _ = writeln!(out, "State {}: {}", i + 1, json!(state));
+        }
     }
     if let Some(checks) = report.periodic() {
         let _ = writeln!(

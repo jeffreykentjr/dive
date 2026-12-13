@@ -81,6 +81,7 @@ fn named_selection_is_true_but_whole_function_demand_still_errors() {
                 ir: &ir,
                 ctx,
                 action_composition: true,
+                java_time: None,
                 constants: vec![None; ir.consts().len()],
                 redirects: HashMap::new(),
                 std_redirects: HashMap::new(),

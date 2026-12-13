@@ -998,6 +998,7 @@ fn evaluate_scalar(
         ir: &ir,
         ctx: eval.ctx,
         action_composition: eval.action_composition == dive_eval::ActionComposition::Tla,
+        java_time: None,
         constants: Vec::new(),
         redirects: HashMap::new(),
         std_redirects: HashMap::new(),

@@ -186,6 +186,7 @@ fn an_exhausted_time_limit_stops_safety_search_in_both_profiles_and_widths()
         for workers in [1, 4] {
             let report = dive_api::check_file(&CheckRequest {
                 time_limit: BudgetSetting::Explicit(Duration::from_millis(300)),
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::Expansion),
                 ..request(&file, compat_tlc, workers)
             })?;
             let json = report.to_json();
@@ -223,6 +224,7 @@ fn an_exhausted_time_limit_stops_graph_capture_with_no_temporal_claim()
     for compat_tlc in [false, true] {
         let report = dive_api::check_file(&CheckRequest {
             time_limit: BudgetSetting::Explicit(Duration::from_millis(300)),
+            hold_time_until: Some(dive_runtime::budget::HoldPoint::Search),
             ..request(&file, compat_tlc, 1)
         })?;
         let json = report.to_json();
@@ -291,6 +293,7 @@ fn an_exhausted_time_limit_stops_a_long_initial_state_enumeration()
     for compat_tlc in [false, true] {
         let json = dive_api::check_file(&CheckRequest {
             time_limit: BudgetSetting::Explicit(Duration::from_millis(300)),
+            hold_time_until: Some(dive_runtime::budget::HoldPoint::Search),
             ..request(&file, compat_tlc, 1)
         })?
         .to_json();
@@ -426,6 +429,7 @@ fn a_large_interval_reaches_the_initial_state_budget_without_materialization()
         let report = dive_api::check_file(&CheckRequest {
             time_limit: BudgetSetting::Explicit(Duration::from_millis(50)),
             max_memory: BudgetSetting::Explicit(1 << 30),
+            hold_time_until: Some(dive_runtime::budget::HoldPoint::Search),
             ..request(&file, compat_tlc, 1)
         })?;
         let json = report.to_json();
@@ -457,6 +461,7 @@ fn a_large_interval_reaches_the_successor_budget_at_each_worker_width()
             let report = dive_api::check_file(&CheckRequest {
                 time_limit: BudgetSetting::Explicit(Duration::from_millis(50)),
                 max_memory: BudgetSetting::Explicit(1 << 30),
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::Search),
                 ..request(&file, compat_tlc, workers)
             })?;
             let json = report.to_json();
@@ -592,6 +597,7 @@ fn evaluator_loops_stop_next_even_when_no_successor_is_emitted()
             let report = dive_api::check_file(&CheckRequest {
                 time_limit: BudgetSetting::Explicit(Duration::from_millis(50)),
                 max_memory: BudgetSetting::Unlimited,
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::Expansion),
                 ..request(&file, compat_tlc, workers)
             })?;
             let json = report.to_json();
@@ -640,7 +646,7 @@ fn evaluator_loops_stop_temporal_atoms_after_actual_complete_capture()
             temporal_refusal: Some(refused::FINAL_SHORT.into()),
             time_limit: BudgetSetting::Explicit(Duration::from_millis(50)),
             max_memory: BudgetSetting::Unlimited,
-            hold_time_until_temporal_atoms: true,
+            hold_time_until: Some(dive_runtime::budget::HoldPoint::TemporalAtoms),
             ..request(&file, compat_tlc, 1)
         };
         // Only the retired reference engine ran bounded final checking
@@ -654,7 +660,7 @@ fn evaluator_loops_stop_temporal_atoms_after_actual_complete_capture()
         );
         budgeted.temporal_refusal = None;
         let wall_clock = dive_api::check_file(&CheckRequest {
-            hold_time_until_temporal_atoms: false,
+            hold_time_until: None,
             ..budgeted.clone()
         })?;
         let json = wall_clock.to_json();
@@ -770,6 +776,67 @@ fn a_time_budget_spent_at_startup_stops_in_check_startup() -> Result<(), Box<dyn
         assert_eq!(json["verdict"], "unsupported", "{json}");
         refused::assert_refused(&json, report.exit_code(), refused::TEMPORAL_SPILLED_STORE);
         assert_eq!(report.exit_code(), exit::UNSUPPORTED, "{json}");
+    }
+    Ok(())
+}
+
+/// A time limit that runs out while capture sets up its native source rows
+/// is a time stop, never a resource limit or an internal error (#1790 found
+/// both). A zero deadline held until that setup is exhausted at its first
+/// budget check on every machine.
+#[test]
+fn a_time_limit_during_source_row_setup_is_a_time_stop() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = scratch()?;
+    let specs = [
+        (
+            "LoopAtom",
+            "Init == x=0\nNext == x'=x\nP == []<>(\\A y \\in 1..1000 : \\A z \\in 1..10000 : x+y+z >= 0)\n",
+            "INIT Init\nNEXT Next\nPROPERTY P\n",
+        ),
+        (
+            "FairAtom",
+            "Init == x=0\nNext == x'=x\nSpec == Init /\\ [][Next]_x /\\ WF_x(Next)\nP == []<>(x = 0) /\\ <>[](x >= 0)\nQ == [](x = 0 => <>(x = 0))\n",
+            "SPECIFICATION Spec\nPROPERTY P Q\n",
+        ),
+    ];
+    for (name, body, cfg) in specs {
+        let file = scratch.0.join(format!("{name}.tla"));
+        std::fs::write(
+            &file,
+            format!("---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLE x\n{body}====\n"),
+        )?;
+        std::fs::write(scratch.0.join(format!("{name}.cfg")), cfg)?;
+        for compat_tlc in [false, true] {
+            let report = dive_api::check_file(&CheckRequest {
+                time_limit: BudgetSetting::Explicit(Duration::ZERO),
+                max_memory: BudgetSetting::Unlimited,
+                hold_time_until: Some(dive_runtime::budget::HoldPoint::SourceRows),
+                ..request(&file, compat_tlc, 1)
+            })?;
+            let json = report.to_json();
+            assert_eq!(json["verdict"], "stopped", "{name}: {json}");
+            assert_eq!(json["stopped"]["resource"], "time", "{name}: {json}");
+            assert_eq!(
+                json["stopped"]["phase"], "temporal-analysis",
+                "{name}: {json}"
+            );
+            assert_eq!(json["execution"]["stage"], "capture", "{name}: {json}");
+            assert_eq!(
+                json["execution"]["capture_completed"], false,
+                "{name}: {json}"
+            );
+            assert_eq!(json["statistics"]["distinct"], 1, "{name}: {json}");
+            assert_eq!(json["statistics"]["initial_generated"], 1, "{name}: {json}");
+            assert!(json["tlc"].is_null(), "{name}: {json}");
+            assert!(json["counterexample"].is_null(), "{name}: {json}");
+            for convention in [ExitConvention::Native, ExitConvention::Tlc] {
+                assert_eq!(
+                    report.exit_code_for(convention),
+                    exit::STOPPED,
+                    "{name}: {json}"
+                );
+            }
+        }
     }
     Ok(())
 }

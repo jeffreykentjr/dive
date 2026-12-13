@@ -703,3 +703,49 @@ fn deep_walks_refuse_by_name_on_a_small_stack() -> Outcome<()> {
     }
     Ok(())
 }
+
+/// A product `Init` over five variables, with `size` values each.
+fn product_init(size: usize) -> String {
+    let set = format!("0..{}", size - 1);
+    let bounds = ["p", "q", "r", "s", "t"].map(|var| format!("{var} \\in {set}"));
+    format!(
+        "---- MODULE Grid ----
+EXTENDS Naturals
+VARIABLES p, q, r, s, t
+TypeInvariant == {all}
+Init == {all}
+Next == UNCHANGED <<p, q, r, s, t>>
+====
+",
+        all = bounds.join(" /\\ ")
+    )
+}
+
+/// Declared difference `large-product-init`: Python refuses every `Init`
+/// with more than 100000 witnesses; a product `Init` past the cap binds as
+/// a predicate with the product as its generated count. Within the cap,
+/// and with the predicate turned off, `Init` is enumerated.
+#[test]
+fn a_large_product_init_binds_as_a_predicate() -> Outcome<()> {
+    assert!(DECLARED.contains("id = \"large-product-init\""));
+    let initial = |size: usize, limits: &Limits| -> Outcome<String> {
+        let doc = document(&product_init(size), &[])?;
+        Ok(match bind_limited(&doc, limits, &mut Silent) {
+            Ok(bound) => bound.model.initial_generated.to_string(),
+            Err(error) => format!("{error:?}"),
+        })
+    };
+    let default = Limits::default();
+    assert_eq!(initial(11, &default)?, "161051");
+    assert_eq!(initial(10, &default)?, "100000");
+    let enumerated = Limits::default().with_initial_predicate_above(usize::MAX);
+    assert_eq!(
+        initial(11, &enumerated)?,
+        "Refusal(\"Init exceeds 100000 expanded witnesses\")"
+    );
+    let predicate = Limits::default().with_initial_predicate_above(0);
+    for size in [1, 2, 3] {
+        assert_eq!(initial(size, &predicate)?, initial(size, &enumerated)?);
+    }
+    Ok(())
+}

@@ -382,6 +382,31 @@ fn the_integers_twins_evaluate_like_the_naturals() -> Outcome<()> {
     )
 }
 
+/// `f \in [S -> Nat]` and `[S -> Int]` evaluate `S` and decide each value
+/// of `f`; a value that is not a choice among integers is refused.
+#[test]
+fn integer_function_sets_are_decided_per_value() -> Outcome<()> {
+    all_true(
+        "Integers",
+        &[
+            "[p \\in {1, 2} |-> p] \\in [{1, 2} -> Nat]",
+            "[p \\in {1, 2} |-> p - 2] \\notin [{1, 2} -> Nat]",
+            "[p \\in {1, 2} |-> p - 2] \\in [{1, 2} -> Int]",
+            "[p \\in {1, 2} |-> p] \\notin [{1} -> Nat]",
+        ],
+    )?;
+    refusals(
+        "Integers",
+        &[
+            (
+                "[p \\in {1} |-> \"a\"] \\in [{1} -> Nat]",
+                "integer membership requires finite integer alternatives",
+            ),
+            ("1 \\in [{1} -> Int]", "function-space element kind"),
+        ],
+    )
+}
+
 #[test]
 fn values_have_the_python_shape() -> Outcome<()> {
     let defs = "Interval == (0 - 1)..2\nEmpty == 3..1\nSum == 2 + 3\nCount == Cardinality({1, 2, 3})\nCompare == 1 > 2";

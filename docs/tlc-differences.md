@@ -39,6 +39,11 @@ reproduce TLC:
   ([D-053](#d-053-a-later-next-error-under-a-temporal-property)).
 - Temporal checking uses dive's own schedule and validated counterexamples;
   TLC's `-lncheck off` and `-lncheck final` behavior is not reproduced.
+- A property such as `~(\A i \in {} : []TRUE)` is checked, where TLC stops at
+  start-up with error 2214 and exit 255.
+- `JavaTime` is one value for the whole run, as in the default profile;
+  TLC reads the clock at every evaluation
+  ([D-054](#d-054-one-javatime-per-run)).
 - PlusCal rejects a call followed by a goto to an unknown label, which TLC's
   translator accepts (`CallGoto`).
 - Multi-worker results equal the one-worker result; TLC's multi-worker queue
@@ -562,8 +567,12 @@ TLC reports `Temporal property P was violated` (2116), prints one finite
 initial state, and exits **12**, normally the safety status, with 2 generated,
 1 distinct and depth 1, because `LiveCheck.printErrorTrace` stores invariant
 code 2110 after printing 2116. A script that classifies by exit status alone
-mislabels this violation. dive refuses this finite case by name; cyclic
-temporal violations exit 13. TLC's raw output for it is in
+mislabels this violation. dive reports it as TLC does: it stops at the same
+state with the same counts and exits 12, with a one-state `bad-prefix`
+counterexample that the trace validator proves no extension can satisfy.
+With several configured properties that each have a temporal part, dive still
+reports a lasso, exit 13, as for cyclic temporal violations; properties that
+are only initial predicates, invariants or actions do not count. TLC's raw output for it is in
 `crates/dive-conformance/tests/fixtures/temporal-prefix/`.
 
 **Coverage.** `--source-coverage` and `--coverage 0` (TLC `-coverage 0`)
@@ -1037,7 +1046,7 @@ dive refuses by name where it cannot match TLC. These are the refusals.
     `dive analyze` does not re-translate (`dive translate` does), so it could accept
     such a module. No corpus module or mutant has shown this.
 - **Evaluation refusals.** The evaluator refuses, naming the feature, instead of guessing:
-  - a Java-overridden operator dive does not implement: `JavaTime`, Json file operations and representation-dependent Array/Object entry points, most of `TLCExt` (`AssertError`, `TLCCache`, `TLCFP`, ...), `Randomization!RandomSubsetSet`, and the CommunityModules operators `FiniteSetsExt!kSubset`, `Combinatorics`, `Statistics!ChiSquare`, `VectorClocks!CausalOrder`, `GraphViz`, SVG layout and element serialization. `SVG!PointOnLine` works on literal stored records, as described in [modules](user/modules.md); other SVG argument forms refuse. TLC never uses these operators' TLA+ definitions, so dive does not either;
+  - a Java-overridden operator dive does not implement: Json file operations and representation-dependent Array/Object entry points, most of `TLCExt` (`AssertError`, `TLCCache`, `TLCFP`, ...), `Randomization!RandomSubsetSet`, and the CommunityModules operators `FiniteSetsExt!kSubset`, `Combinatorics`, `Statistics!ChiSquare`, `VectorClocks!CausalOrder`, `GraphViz`, SVG layout and element serialization. `SVG!PointOnLine` works on literal stored records, as described in [modules](user/modules.md); other SVG argument forms refuse. TLC never uses these operators' TLA+ definitions, so dive does not either;
   - cases of implemented overrides whose TLC result depends on something dive does not track: TLC-order `BagsExt!FoldBag` on a bag of two or more elements, `Bags!BagOfAll` with an operator that has side effects, and the error a few `Bags`, `Functions` and `IsInjective`/`AntiFunction` cases raise when values TLC cannot compare meet in an order dive does not know;
   - `TLCGet` keys that read TLC's internal description of the run (`"spec"`, `"action"`, `"revision"`) or its JVM (`"-D..."`), the live counters (`"generated"`, `"distinct"`, `"queue"`, `"diameter"`, `"stats"`, `"duration"`) while states are being checked (they are provided while assumptions are checked), and `TLCSet("pause", TRUE)`;
   - the random operators when the evaluator runs without a model checker providing a random stream (for example `ASSUME`s evaluated on their own);
@@ -2177,3 +2186,33 @@ outside their range.
 with TLC's error class and exit status. With `DIVE_COMPAT=tlc` the symbolic
 strategies read the file as TLC does too, and refuse it as an invalid
 configuration, naming the reader's error.
+
+## D-054: One JavaTime per run
+
+**Kind:** different answer. **Status:** default in both profiles.
+
+```tla
+VARIABLE x
+Init == x = JavaTime
+Next == x' = JavaTime
+Same == x = JavaTime
+```
+
+**TLC's behavior.** `JavaTime` returns the clock's milliseconds, masked to
+31 bits, each time it is evaluated. `INVARIANT Same` can fail when the clock
+ticks between two evaluations, and no seed reproduces a run that uses
+`JavaTime`.
+
+**What dive does.** `TLC.tla` defines `JavaTime == CHOOSE n : n \in Nat`,
+one natural number. dive reads the clock once at start-up, or takes
+`--java-time N` (`0` to `2147483647`), and every evaluation, worker and
+simulated trace sees that value, so `Same` holds. The report gives it as
+`options.java_time` (with `java_time_source` under `dive check`, and
+`java_time_given` under `dive simulate` and `dive dfid`). A trace document of
+a specification that uses `JavaTime` records it as `java_time`, and
+`dive validate-trace` replays it; `--java-time` overrides it. Run with the
+reported seed and `--java-time` to reproduce a run. A checkpoint refuses a
+specification that uses `JavaTime`.
+
+**TLC's behavior in dive.** `--compat=tlc` fixes one value too; reading the
+clock at every evaluation is a [compat gap](#compat-gaps).

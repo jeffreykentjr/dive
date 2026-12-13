@@ -53,6 +53,9 @@ pub struct EvalStats {
 pub trait WorkControl: std::fmt::Debug + Send + Sync {
     /// Whether evaluation may continue.
     fn proceed(&self) -> bool;
+    /// The explorer has generated every initial state and is about to expand
+    /// the first one. The default does nothing.
+    fn initial_states_done(&self) {}
 }
 
 /// One worker's evaluation state.

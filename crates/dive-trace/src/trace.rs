@@ -271,6 +271,11 @@ impl Trace {
             startup_draws: Vec::new(),
             ending_draws: Vec::new(),
             run: None,
+            // The run's value when the specification can read it (D-054).
+            java_time: model
+                .reads_java_time
+                .then(|| model.evaluator.java_time())
+                .flatten(),
         })
     }
 }

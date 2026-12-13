@@ -431,6 +431,7 @@ pub(crate) fn handoff<'a>(
         ir,
         ctx: ev.options().ctx,
         action_composition: ev.options().action_composition == dive_eval::ActionComposition::Tla,
+        java_time: ev.java_time(),
         constants,
         redirects,
         std_redirects,
@@ -724,8 +725,9 @@ pub(crate) enum Early {
     StartupTautology {
         /// The binder's output.
         output: Vec<dive_model::Message>,
-        /// The bound model's symmetry resolution for the report.
-        symmetry_liveness: dive_model::SymmetryLivenessResolution,
+        /// The bound model's symmetry resolution for the report, absent
+        /// when the binder found the tautology.
+        symmetry_liveness: Option<dive_model::SymmetryLivenessResolution>,
     },
 }
 
@@ -759,10 +761,13 @@ fn prepare_observed(
     } else {
         dive_stdlib::random::RandomMode::Dive
     };
-    let host = Arc::new(dive_stdlib::host::RunHost::new(
-        dive_stdlib::random::Streams::new(options.seed, mode),
-        None,
-    ));
+    let host = Arc::new(
+        dive_stdlib::host::RunHost::new(
+            dive_stdlib::random::Streams::new(options.seed, mode),
+            None,
+        )
+        .with_java_time(options.java_time),
+    );
     let defaults = dive_model::BindOptions::dive();
     let bind_options = |host: &Arc<dive_stdlib::host::RunHost>| dive_model::BindOptions {
         eval: options.eval,
@@ -787,6 +792,17 @@ fn prepare_observed(
     };
     let mut model = match bound {
         Ok(m) => m,
+        // An empty bounded `\A` property is the same start-up tautology,
+        // found while the binder splits it (#1789).
+        Err(f)
+            if temporal
+                && f.error.code() == Some(dive_model::Ec::TlcLiveFormulaTautology.code()) =>
+        {
+            return Err(Early::StartupTautology {
+                output: f.output,
+                symmetry_liveness: None,
+            });
+        }
         Err(f) => return Err(early(binding_failure(ir, options, &f))),
     };
     // On the temporal route the binder still evaluates the start-up
@@ -857,7 +873,7 @@ fn prepare_observed(
     {
         return Err(Early::StartupTautology {
             output: model.output.clone(),
-            symmetry_liveness: model.symmetry_liveness().clone(),
+            symmetry_liveness: Some(model.symmetry_liveness().clone()),
         });
     }
     // The core compiles its plan, evaluating the pure ASSUMEs the binding
@@ -966,10 +982,16 @@ fn prepare_observed(
 /// The stop of a budget that start-up work (binding, constant folding,
 /// compiling the plan, the ASSUMEs) has already spent: phase
 /// `check-startup`, before `Init` is evaluated, rather than at the search's
-/// first poll (#968). `None` while the budget holds.
+/// first poll (#968). `None` while the budget holds; start-up has then
+/// ended, and a test deadline held until the search starts counting.
 pub(crate) fn startup_stop(options: &CheckOptions) -> Option<Verdict> {
     match options.budget.poll() {
-        Ok(None) => None,
+        Ok(None) => {
+            options
+                .budget
+                .release_held_time(dive_runtime::budget::HoldPoint::Search);
+            None
+        }
         Ok(Some(exhausted)) => Some(Verdict::Stopped(Box::new(
             exhausted.during(dive_runtime::budget::Phase::Startup),
         ))),
@@ -2257,6 +2279,10 @@ pub(crate) fn search_work_control(
     impl dive_core::eval::WorkControl for Control {
         fn proceed(&self) -> bool {
             matches!(self.0.poll(), Ok(None))
+        }
+        fn initial_states_done(&self) {
+            self.0
+                .release_held_time(dive_runtime::budget::HoldPoint::Expansion);
         }
     }
     Arc::new(Control(budget.clone()))

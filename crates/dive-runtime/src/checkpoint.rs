@@ -314,6 +314,8 @@ fn admit_native(op: dive_ir::StdOp) -> std::result::Result<(), Verdict> {
             dive_ir::StdOp::TlcTLCGet
                 | dive_ir::StdOp::TlcTLCSet
                 | dive_ir::StdOp::TlcExtTLCGetOrDefault
+                // A recovered run would fix another value (D-054).
+                | dive_ir::StdOp::TlcJavaTime
         )
     {
         Err(unsupported(format!(
