@@ -465,7 +465,7 @@ pub fn initial_predicate(cx: &mut Cx<'_>, init: ExprId) -> Result<Option<(Bdd, B
         }
         let state = Value::Atom(state);
         let term = match choice {
-            Choice::Member(set) => dialect::contains(cx, &state, set),
+            Choice::Member(set) => ops::contains(cx, &state, set),
             Choice::Equal(value) => dialect::same(cx, &state, value),
         };
         let term = match term {

@@ -20,6 +20,7 @@ use crate::dialect;
 use crate::encode;
 use crate::error::{Error, require};
 use crate::model::{Assigned, Cx, Env, Path, Types};
+use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::{self, Key};
 use crate::value::{Members, Value};
@@ -62,7 +63,7 @@ pub fn initial_layout(cx: &mut Cx<'_>) -> Result<Types, Error> {
         for (var, _, keys) in choices {
             let mut joined: Option<Value> = None;
             for key in &keys {
-                let value = dialect::atom(cx, key)?;
+                let value = ops::atom(cx, key)?;
                 let bound = value_layout(cx, &value)?;
                 joined = Some(match joined {
                     Some(known) => join_layout(cx, &known, &bound)?,
