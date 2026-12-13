@@ -279,12 +279,13 @@ pub struct CheckRequest {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub cancel: Option<Arc<AtomicBool>>,
-    /// Test-only: the time limit counts from the first entry to temporal
-    /// atom evaluation instead of from the start, so a phase-specific budget
-    /// test cannot expire earlier when its runner is descheduled. Not part
-    /// of the supported API.
+    /// Test-only: the time limit counts from this point of the run instead
+    /// of from the start (the end of start-up, the end of `Init`, or the
+    /// first temporal atom evaluation), so a phase-specific budget test
+    /// cannot expire in an earlier phase when its runner is descheduled.
+    /// Not part of the supported API.
     #[doc(hidden)]
-    pub hold_time_until_temporal_atoms: bool,
+    pub hold_time_until: Option<dive_runtime::budget::HoldPoint>,
     /// `--max-memory`: the whole process's resident-memory
     /// ceiling, in bytes.
     pub max_memory: BudgetSetting<u64>,
@@ -724,8 +725,8 @@ fn check_file_on_stack(
     };
     let (memory, memory_source) = memory_resolution.unwrap_or((None, "unavailable"));
     opts.budget = dive_runtime::budget::Budget::new(time, memory).with_cancel(req.cancel.clone());
-    if req.hold_time_until_temporal_atoms {
-        opts.budget = opts.budget.hold_time_until_released();
+    if let Some(point) = req.hold_time_until {
+        opts.budget = opts.budget.hold_time_until(point);
     }
     let cfg_path = req
         .config
