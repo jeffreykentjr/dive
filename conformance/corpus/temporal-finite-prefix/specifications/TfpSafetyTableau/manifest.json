@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/1795"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "temporal"
+  ],
+  "modules": [
+    {
+      "path": "specifications/TfpSafetyTableau/TfpSafetyTableau.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/TfpSafetyTableau/TfpSafetyTableau.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

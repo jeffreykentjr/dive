@@ -7,6 +7,8 @@
 //! stops capture at the same point and returns a `bad-prefix` word that
 //! dive-trace independently proves refutes every extension. Fair
 //! specifications, other properties and several claims keep the ordinary path.
+//! A safety-only property also stops at its shortest refuted prefix (D-055),
+//! in both profiles, once the states at the prefix's depth are expanded.
 #![allow(clippy::expect_used, clippy::panic, reason = "test setup")]
 
 #[path = "support/core_final.rs"]
@@ -71,7 +73,10 @@ fn bad_prefix(report: &dive_api::CheckReport) -> Value {
     };
     assert!(prefix.validation().validation.is_valid());
     assert_eq!(prefix.property(), "P");
-    assert_eq!(prefix.states().len(), 1);
+    assert_eq!(
+        json["counterexample"]["length"].as_u64(),
+        u64::try_from(prefix.states().len()).ok()
+    );
     json
 }
 
@@ -89,6 +94,7 @@ fn a_constant_false_property_stops_at_the_first_source_with_tlcs_counts() {
         );
         for tlc in [true, false] {
             let json = bad_prefix(&check(&files, tlc, 1));
+            assert_eq!(json["counterexample"]["length"], 1, "{json}");
             assert_eq!(counts(&json), expected, "{init} {next} tlc={tlc}: {json}");
             assert_eq!(
                 json["counterexample"]["states"][0]["values"]["x"], 0,
@@ -190,15 +196,34 @@ fn fair_specs_other_properties_and_several_claims_keep_the_ordinary_path() {
         ),
         "SPECIFICATION Spec\nPROPERTY P\n",
     );
-    // A tableau with a safety-only promise-free violation (#1795).
-    let safety_tableau = Files::new(
+    // A safety-only property under fairness (D-055 needs none).
+    let fair_safety = Files::new(
+        &source(
+            "x = 0",
+            "x' = (x + 1) % 3",
+            "Init /\\ [][Next]_x /\\ WF_x(Next)",
+            SAFETY,
+        ),
+        "SPECIFICATION Spec\nPROPERTY P\n",
+    );
+    // A liveness property has no finite bad prefix.
+    let live = Files::new(
         &source(
             "x = 0",
             "x' = (x + 1) % 3",
             "Init /\\ [][Next]_x",
-            "P == [](x = 1 => [](x = 1))",
+            "P == []<>(x = 3)",
         ),
         "SPECIFICATION Spec\nPROPERTY P\n",
+    );
+    let several_safety = Files::new(
+        &source(
+            "x = 0",
+            "x' = (x + 1) % 3",
+            "Init /\\ [][Next]_x",
+            &format!("{SAFETY}\nQ == []<>(x = 1)"),
+        ),
+        "SPECIFICATION Spec\nPROPERTY P\nPROPERTY Q\n",
     );
     let several = Files::new(
         &source(
@@ -209,11 +234,140 @@ fn fair_specs_other_properties_and_several_claims_keep_the_ordinary_path() {
         ),
         "SPECIFICATION Spec\nPROPERTY P\nPROPERTY Q\n",
     );
-    for files in [&fair, &safety_tableau, &several] {
+    for files in [&fair, &fair_safety, &live, &several_safety, &several] {
         for tlc in [true, false] {
             ordinary(&check(files, tlc, 1));
         }
     }
+}
+
+const SAFETY: &str = "P == [](x = 1 => [](x = 1))";
+
+/// The #1795 spec, and its bounded variant.
+fn safety_specs() -> [(Files, [u64; 4]); 2] {
+    [
+        // The search ends before a deeper level exists: the final counts.
+        ("x' = (x + 1) % 3", [3, 4, 0, 3]),
+        // The stop comes once x = 2 is expanded, as in TLC.
+        ("x' = IF x < 3 THEN x + 1 ELSE x", [4, 4, 1, 4]),
+    ]
+    .map(|(next, counts)| {
+        (
+            Files::new(
+                &source("x = 0", next, "Init /\\ [][Next]_x", SAFETY),
+                "SPECIFICATION Spec\nPROPERTY P\n",
+            ),
+            counts,
+        )
+    })
+}
+
+#[test]
+fn both_profiles_stop_a_safety_only_property_at_its_shortest_bad_prefix() {
+    // D-055: once a refuted prefix is found and its depth is expanded.
+    for (files, expected) in safety_specs() {
+        for tlc in [false, true] {
+            let json = bad_prefix(&check(&files, tlc, 1));
+            assert_eq!(counts(&json), expected, "tlc={tlc}: {json}");
+            let shown: Vec<_> = json["counterexample"]["states"]
+                .as_array()
+                .expect("states")
+                .iter()
+                .map(|state| state["values"]["x"].clone())
+                .collect();
+            assert_eq!(shown, [0, 1, 2], "{json}");
+            let first = bad_prefix(&check(&files, tlc, 4));
+            for _ in 0..3 {
+                let again = bad_prefix(&check(&files, tlc, 4));
+                assert_eq!(counts(&again), counts(&first), "{again}");
+                assert_eq!(again["counterexample"], first["counterexample"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn another_invariant_or_action_property_keeps_the_lasso() {
+    // Each configured property is planned for the temporal check, so with a
+    // second one the stop does not apply and the run keeps its lasso.
+    let with = |extra: &str, names: &str| {
+        Files::new(
+            &source(
+                "x = 0",
+                "x' = (x + 1) % 3",
+                "Init /\\ [][Next]_x",
+                &format!("{SAFETY}\n{extra}"),
+            ),
+            &format!("SPECIFICATION Spec\nPROPERTY {names}\n"),
+        )
+    };
+    let invariant = with("Q == [](x < 5)", "Q P");
+    let action = with("A == [][x' # x]_x", "A P");
+    for tlc in [false, true] {
+        ordinary(&check(&invariant, tlc, 1));
+        ordinary(&check(&action, tlc, 1));
+    }
+}
+
+#[test]
+fn a_safety_error_on_the_prefix_level_comes_before_the_stop() {
+    // The stop waits until the states at the prefix's depth are expanded, so
+    // a deadlock or invariant violation found there is reported as usual.
+    let deadlock = Files::new(
+        &source(
+            "x = 0",
+            "x < 2 /\\ x' = x + 1",
+            "Init /\\ [][Next]_x",
+            SAFETY,
+        ),
+        "SPECIFICATION Spec\nPROPERTY P\n",
+    );
+    let invariant = Files::new(
+        &source(
+            "x = 0",
+            "x' = (x + 1) % 30",
+            "Init /\\ [][Next]_x",
+            &format!("{SAFETY}\nInv == x < 3"),
+        ),
+        "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY P\n",
+    );
+    for tlc in [false, true] {
+        for workers in [1, 4] {
+            let report = check(&deadlock, tlc, workers);
+            let json = report.to_json_with_exit_convention(ExitConvention::Tlc);
+            assert_eq!(json["verdict"], "deadlock", "tlc={tlc}: {json}");
+            assert_eq!(report.exit_code_for(ExitConvention::Tlc), 11, "{json}");
+            let report = check(&invariant, tlc, workers);
+            let json = report.to_json_with_exit_convention(ExitConvention::Tlc);
+            assert_eq!(json["verdict"], "invariant-violation", "tlc={tlc}: {json}");
+            assert_eq!(json["property"], "Inv", "{json}");
+        }
+    }
+}
+
+#[test]
+fn the_validator_rejects_a_forged_safety_bad_prefix() {
+    let [(files, _), _] = safety_specs();
+    let json = bad_prefix(&check(&files, false, 1));
+    let mut document =
+        dive_api::trace::TraceDoc::from_json(&json["counterexample"]["trace"]).expect("document");
+    let model = dive_api::trace::SpecModel::load(
+        &files.file,
+        &files.file.with_extension("cfg"),
+        &dive_api::trace::TraceOptions::default(),
+    )
+    .expect("model");
+    assert!(model.validate(&document).validation.is_valid());
+    // The prefix 0, 1 alone does not refute P.
+    document.states.truncate(2);
+    document.labels.truncate(2);
+    document.length = Some(2);
+    let report = model.validate(&document);
+    assert!(
+        matches!(report.validation, dive_trace::Validation::Invalid(_)),
+        "{:?}",
+        report.validation
+    );
 }
 
 #[test]

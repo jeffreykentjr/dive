@@ -265,10 +265,22 @@ Errors that final checking reports:
   validator proves that no extension of the prefix satisfies the property.
   The same holds when folding `<>TRUE` to `TRUE` and `[]FALSE` to `FALSE`
   reduces the violation to `TRUE`, as for `~<>TRUE`. As in TLC, `[]TRUE`,
-  `<>FALSE`, `[]<>FALSE` and `<>[]FALSE` end in the usual lasso. This applies in both profiles when exactly one configured
-  property has a temporal part and there is no fairness; properties that are
-  only initial predicates, invariants or actions are checked as usual.
-  Otherwise the run ends in the usual lasso, exit 13.
+  `<>FALSE`, `[]<>FALSE` and `<>[]FALSE` end in the usual lasso. This applies
+  in both profiles when exactly one configured property has a temporal part
+  and there is no fairness; properties that are only initial predicates,
+  invariants or actions are checked as usual. Otherwise the run ends in the
+  usual lasso, exit 13.
+- A safety-only property such as `[](x = 1 => [](x = 1))`, when it is the only
+  configured property and there is no fairness, stops once the explored graph
+  holds a prefix that no extension can satisfy (checked at every level up to
+  4096 distinct states, then each time the count doubles) and every state at
+  the depth of its last state has been expanded. A deadlock or other safety
+  error found by then is reported as usual. Otherwise dive reports the
+  shortest such prefix the same way (`bad-prefix`, 2116, exit 12) once the
+  trace validator refutes it, with the counts at the stop, which can differ
+  from TLC's
+  ([D-055](../divergences.md#d-055-early-stop-on-a-safety-only-property)).
+  This applies in both profiles.
 
 Synthetic nonboolean results and uncertain compound or multiple-property action
 errors refuse. Some residual-tableau constructor errors refuse during replay

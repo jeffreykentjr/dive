@@ -41,6 +41,9 @@ reproduce TLC:
   TLC's `-lncheck off` and `-lncheck final` behavior is not reproduced.
 - A property such as `~(\A i \in {} : []TRUE)` is checked, where TLC stops at
   start-up with error 2214 and exit 255.
+- A safety-only temporal property ends with a validated finite prefix, exit
+  12, as in TLC, but at dive's own stop, so the trace length and, on a large
+  model, the counts and depth can differ ([D-055](#d-055-early-stop-on-a-safety-only-property)).
 - `JavaTime` is one value for the whole run, as in the default profile;
   TLC reads the clock at every evaluation
   ([D-054](#d-054-one-javatime-per-run)).
@@ -1736,6 +1739,34 @@ names the case. A binding used once, before any such conjunct, runs
 with TLC's draws. The same rules apply to `Print` and `PrintT`, and to an
 operator argument, except that TLC keeps an argument's value for a second use
 in the same conjunct, so that use runs.
+
+## D-055: Early stop on a safety-only property
+
+```tla
+Init == x = 0
+Next == x' = (x + 1) % 3
+Spec == Init /\ [][Next]_x
+P == [](x = 1 => [](x = 1))
+```
+
+`P` is violated as soon as `x` leaves 1, so `x = 0, 1, 2` is a prefix that
+no behavior can extend to satisfy `P`. TLC prints `Temporal property P was
+violated` with the finite trace `x = 0, 1, 2, 0` and exits 12, after 4
+generated and 3 distinct states. dive reports the 3-state `bad-prefix` word
+`x = 0, 1, 2`, exit 12, with the same counts. Before it stops, dive expands
+every state at the depth of the word's last state, as TLC does, so a
+deadlock, `Next` error, `Assert` or invariant violation found there is
+reported instead, as without the property. Because dive looks for the word
+on a schedule (every level up to 4096 states, then each time the count
+doubles), its stop can come later than TLC's on a large model, with larger
+counts. `dive validate-trace` checks that no extension of the word satisfies
+the property before dive reports it.
+
+This applies when the configured property is the only one and there is no
+fairness. With another property alongside, even an invariant or an action
+property such as `[][A]_v`, dive keeps the lasso.
+`--compat=tlc` takes the same stop; the trace length and count differences
+are a [compat gap](#compat-gaps).
 
 ## D-053: A later Next error under a temporal property
 

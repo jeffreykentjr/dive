@@ -375,6 +375,54 @@ impl<'a, T: TruthAccess> ImplicitProduct<'a, T> {
             .map(|i| start + i)
     }
 
+    /// The behavior vertices of a shortest path from a root to a product
+    /// vertex whose tableau node satisfies `target`, found by breadth-first
+    /// search in root and row order.
+    ///
+    /// # Errors
+    /// An inconsistent row, an allocation failure or the run budget.
+    pub(crate) fn shortest_path_to(
+        &self,
+        target: impl Fn(usize) -> bool,
+    ) -> Result<Option<Vec<usize>>, ProductError> {
+        let count = self.states.len();
+        let mut parent: Vec<usize> = Vec::new();
+        parent
+            .try_reserve_exact(count)
+            .map_err(|_| ProductError::Limit("product path allocation"))?;
+        parent.resize(count, usize::MAX);
+        let mut queue = std::collections::VecDeque::new();
+        for &root in &self.roots {
+            if parent[root] == usize::MAX {
+                parent[root] = root;
+                queue.push_back(root);
+            }
+        }
+        while let Some(v) = queue.pop_front() {
+            if crate::budget::exhausted() {
+                return Err(ProductError::Limit(crate::budget::EXHAUSTED));
+            }
+            if target(self.nodes[v]) {
+                let mut path = vec![self.states[v]];
+                let mut at = v;
+                while parent[at] != at {
+                    at = parent[at];
+                    path.push(self.states[at]);
+                }
+                path.reverse();
+                return Ok(Some(path));
+            }
+            let mut cursor = self.cursor(v);
+            while let Some((to, _)) = self.advance(v, &mut cursor).map_err(ProductError::Search)? {
+                if parent[to] == usize::MAX {
+                    parent[to] = v;
+                    queue.push_back(to);
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// Product vertices and the edges a full row walk would yield.
     #[cfg(test)]
     pub(crate) fn dimensions(&self) -> (usize, usize) {

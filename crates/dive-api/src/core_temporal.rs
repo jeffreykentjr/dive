@@ -375,12 +375,79 @@ fn check_configured_inner(
         atoms.enable_live_emissions(&model, options);
     }
     let defer_admission = atoms.all_native();
+    // TLC's finite-prefix ending (#1788): with one claim whose violation
+    // normalizes to `TRUE`, its tableau reaches an accepting sink at the first
+    // completed source, which ends the run with that prefix.
+    let temporal_claim =
+        dive_liveness::analyze::only_temporal_claim(&model).map(|claim| claim.name.clone());
+    let every_behavior = temporal_claim.is_some()
+        && dive_liveness::analyze::startup_every_behavior_violates(
+            &model,
+            options,
+            configuration.limits,
+        );
+    // D-055: in both profiles, a safety-only property ends once a checked
+    // completed level's explored graph holds a prefix that no extension can
+    // satisfy and fresh independent validation refutes it. TLC also ends this
+    // class with a finite trace, while it expands the states at the prefix's
+    // depth; so the stop waits until that level is expanded and its
+    // successors checked, and any safety error TLC reaches first is reported
+    // first by the ordinary path.
+    let mut bad_prefix_search = !every_behavior && graph_check.bad_prefix_possible();
+    let mut bad_prefix_checked = 0_u64;
+    let mut pending_prefix: Option<BadPrefix> = None;
+    let mut level_prefix: Option<BadPrefix> = None;
+    let property = temporal_claim.clone().unwrap_or_default();
     let mut on_level = |level: u64, graph: &NativeGraph, values: &mut NativeValues<'_>, stats| {
+        if let Some(pending) = pending_prefix.take() {
+            if prefix_level_expanded(&pending.0, stats) {
+                level_prefix = Some(pending);
+                return Ok(true);
+            }
+            // Until then nothing else may end the run first.
+            pending_prefix = Some(pending);
+            return Ok(false);
+        }
+        let due = graph_check.native_level_due(stats);
+        let probe = bad_prefix_search
+            && stats.left_on_queue != 0
+            && bad_prefix_due(stats.distinct, bad_prefix_checked);
         // Final-only and not-yet-due levels do not scan any retained CSR.
-        if !graph_check.native_level_due(stats) {
+        if !due && !probe {
             return Ok(false);
         }
         let csr = CsrCapture::checked_targets(graph.input(), graph.limits(), &control)?;
+        if probe {
+            bad_prefix_checked = stats.distinct;
+            let mut read = crate::core_native_atoms::Reader::new(graph, values, &mut atoms);
+            read.live_prefix(true);
+            read.live_emission_capture(&csr);
+            // Anything short of a refuted word leaves the run on its ordinary
+            // path, as before this search existed.
+            match graph_check.bad_prefix_native_with_reader(&csr, &mut read) {
+                Ok(Some(states)) => {
+                    match crate::temporal::validate_bad_prefix(
+                        ir, config, options, &property, &states,
+                    ) {
+                        Ok((document, validation)) => {
+                            let found = (states, document, validation);
+                            if prefix_level_expanded(&found.0, stats) {
+                                level_prefix = Some(found);
+                                return Ok(true);
+                            }
+                            pending_prefix = Some(found);
+                            return Ok(false);
+                        }
+                        Err(_) => bad_prefix_search = false,
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => bad_prefix_search = false,
+            }
+            if !due {
+                return Ok(false);
+            }
+        }
         let mut read = crate::core_native_atoms::Reader::new(graph, values, &mut atoms);
         read.live_prefix(true);
         read.live_emission_capture(&csr);
@@ -421,16 +488,6 @@ fn check_configured_inner(
     if exact {
         sink.use_exact_identities();
     }
-    // TLC's finite-prefix ending (#1788): with one claim whose violation
-    // normalizes to `TRUE`, its tableau reaches an accepting sink at the first
-    // completed source, which ends the run with that prefix.
-    let temporal_claim = only_temporal_claim(&model).map(|claim| claim.name.clone());
-    let every_behavior = temporal_claim.is_some()
-        && dive_liveness::analyze::startup_every_behavior_violates(
-            &model,
-            options,
-            configuration.limits,
-        );
     if every_behavior {
         sink.stop_at_first_source();
     } else if let Some(setup) = source_setup {
@@ -614,6 +671,56 @@ fn check_configured_inner(
         record_metrics(run, &graph, &values, &atoms);
         return CoreOutcome::TemporalFailure(Box::new(failure));
     }
+    // A prefix still waiting for its level's expansion when the search
+    // completes without a safety error stops here, with the final counts.
+    if level_prefix.is_none()
+        && prefix.is_none()
+        && !graph_stopped
+        && safety.verdict == Verdict::Success
+    {
+        level_prefix = pending_prefix.take();
+    }
+    if let Some((prefix_states, document, validation)) = level_prefix.take() {
+        let stats = dive_runtime::Stats {
+            generated: producer_stats.generated,
+            distinct: producer_stats.distinct,
+            depth: producer_stats.depth,
+            left_on_queue: producer_stats.left_on_queue,
+            initial_generated: producer_stats.initial_generated,
+        };
+        safety.stats = Some(stats);
+        safety.symmetry_liveness = Some(model.symmetry_liveness().clone());
+        record_metrics(run, &graph, &values, &atoms);
+        if safety.verdict != Verdict::Success {
+            return internal(
+                "a validated bad prefix lost its successful search",
+                options,
+                ir,
+            );
+        }
+        let checks = graph_check.periodic_checks();
+        drop(atoms);
+        drop(values);
+        drop(graph);
+        drop(plan);
+        drop(store);
+        return report_outcome(
+            crate::temporal::core_bad_prefix_report(
+                ir,
+                config,
+                options,
+                property,
+                prefix_states,
+                safety,
+                stats,
+                checks,
+                started,
+                Some((document, validation)),
+            ),
+            options,
+            ir,
+        );
+    }
     if bad_prefix.is_some() {
         if !graph_stopped
             || !matches!(&graph_error, Some(Verdict::Unsupported { feature }) if feature == crate::core_native_graph::BAD_PREFIX_STOP)
@@ -673,13 +780,13 @@ fn check_configured_inner(
             .into_iter()
             .map(|state| state.values.into_iter().map(Some).collect())
             .collect();
-        let Some(property) = temporal_claim else {
+        if temporal_claim.is_none() {
             return internal(
                 "native bad-prefix stop lost its temporal claim",
                 options,
                 ir,
             );
-        };
+        }
         let checks = graph_check.periodic_checks();
         drop(atoms);
         drop(values);
@@ -698,6 +805,7 @@ fn check_configured_inner(
                 stats,
                 checks,
                 started,
+                None,
             ),
             options,
             ir,
@@ -1229,17 +1337,29 @@ fn state_label_error(state: Option<&dive_liveness::analyze::StateEvaluation>) ->
     })
 }
 
-/// The one configured property that contributes temporal roles, when exactly
-/// one does. Claims that bind only to initial predicates, invariants or
-/// implied actions are checked by the search and do not count.
-fn only_temporal_claim(model: &dive_model::Model) -> Option<&dive_model::Named> {
-    let roles = model.implied_temporal_action_names();
-    let mut temporal = model
-        .property_claims()
-        .iter()
-        .filter(|claim| model.configured_properties.is_empty() || roles.contains(&claim.name));
-    let claim = temporal.next()?;
-    temporal.next().is_none().then_some(claim)
+/// A validated D-055 bad prefix: its states, document and validation.
+type BadPrefix = (
+    Vec<dive_trace::State>,
+    dive_trace::TraceDoc,
+    dive_trace::Report,
+);
+
+/// Whether the states at the depth of `prefix`'s last state have all been
+/// expanded at a completed level with `stats`, with more left to expand: a
+/// deeper level exists. Their deadlocks, `Next` errors and the invariants of
+/// their successors have then been checked. When nothing is left, the search
+/// completes and the prefix is reported after it.
+fn prefix_level_expanded(prefix: &[dive_trace::State], stats: dive_runtime::Stats) -> bool {
+    let depth = u64::try_from(prefix.len()).unwrap_or(u64::MAX);
+    stats.depth > depth && stats.left_on_queue != 0
+}
+
+/// Whether D-055's bad-prefix search checks a completed level with `distinct`
+/// states, after a check at `last`: every level up to 4096 states, then each
+/// time the count has doubled, so the searches cost at most about twice the
+/// final graph.
+fn bad_prefix_due(distinct: u64, last: u64) -> bool {
+    distinct > last && (distinct <= 1 << 12 || distinct >= last.saturating_mul(2))
 }
 
 fn report_outcome(
