@@ -371,6 +371,17 @@ the invariants and, when deadlock is checked, are not deadlocked. When both
 the base and the step hold, the verdict is `inductive-safety` with
 `model_proved: true`; otherwise `induction-inconclusive`.
 
+A partial operator in an invariant or in `Next`, such as a `CHOOSE` with no
+witness or `%` by zero, refuses the path query only where a state it checks
+meets the operator's failing states: a state of an exact layer, the last one
+included, or of the induction chain, which starts from every legal state
+that satisfies the invariants. `CigaretteSmokers`' choice of a lit
+ingredient fails only where no ingredient is lit, which no execution reaches,
+so its paths are answered. The refusal names the operator and states only
+that a checked state reaches it; `dive check` reports the evaluation error.
+The other symbolic strategies still refuse such an operator wherever it can
+fail in a legal state.
+
 `--write-path-receipt FILE` records the query and its answer.
 `--verify-path-receipt FILE` repeats the query on the current files and fails
 unless the answer is the same. This strategy refuses symmetry, an explicit
@@ -551,7 +562,8 @@ feature:
   all strings or all model values, a choice between strings or model values
   under `DIVE_COMPAT=tlc`, where TLC's order is its intern order, and one
   that can find no witness in a state where `dive check` would evaluate it
-  and stop with an error. The conjuncts to the left of an assignment
+  and stop with an error (`symbolic-path` checks only the states it reaches;
+  see [bounded paths](#bounded-paths-and-k-induction)). The conjuncts to the left of an assignment
   `x' = e`, the enclosing `IF` and `CASE` arms and `\E` bindings count;
   a sibling disjunct does not. Otherwise the choice is the least member, in
   `dive check`'s value order, that satisfies `P`;

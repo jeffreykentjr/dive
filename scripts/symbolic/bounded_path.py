@@ -31,6 +31,8 @@ class PathModel(SourceModel):
     infers it.
     """
 
+    defers_partials = True
+
     def __init__(self, doc, type_invariant, manager, inferred=None):
         self.infer_layout = type_invariant is None
         self.inferred = inferred
@@ -64,6 +66,13 @@ class PathModel(SourceModel):
             PropertyModel.record_escapes(self, path, outside, guard)
 
 
+def refuse_reached(model, states, partials):
+    # The first recorded partial operator that fails in one of states: TLC
+    # evaluates it there and stops with an evaluation error.
+    for reason, bad in partials.items():
+        require(states & bad == model.b.false, reason)
+
+
 def image(model, layer):
     admitted = layer & model.constraint
     require(admitted & model.invalid_sources == model.b.false, OUTSIDE_LAYOUT)
@@ -86,9 +95,14 @@ def induction_step(model, length):
     legal = model.conjunction(~model.encoding(bits, index)
                               for bits, choices in model.layout.values() if choices
                               for index, key in enumerate(choices) if model.padding(key))
+    # The invariants are read in every legal state and every state the chain reaches.
+    refuse_reached(model, legal, model.invariant_partials)
     frontier = legal & safe
     for depth in range(1, length + 1):
+        # Every admitted state of the chain takes TLC's actions.
+        refuse_reached(model, frontier & model.constraint, model.action_partials)
         frontier = image(model, frontier)
+        refuse_reached(model, frontier, model.invariant_partials)
         if depth < length:
             frontier &= safe
     bad = frontier & ~safe
@@ -111,12 +125,17 @@ def solve(model, bounds, induction):
             # and revisits. Only admitted source states can take another step.
             layers.append(image(model, layers[-1]))
         layer = layers[-1]
+        # TLC fails on a partial operator in a state's invariants before it
+        # judges them.
+        refuse_reached(model, layer, model.invariant_partials)
         for name, safe in model.properties:
             bad = layer & ~safe
             if bad != model.b.false:
                 row, trace = model.failure(layers, bad, dict(kind="invariant", name=name), reused=False)
                 row.update(path_depth=depth, completed_bounds=completed, model_proved=False)
                 return row, trace, timings
+        # Every admitted state of the layer, the last one too, takes TLC's actions.
+        refuse_reached(model, layer & model.constraint, model.action_partials)
         if dead is not None and layer & dead != model.b.false:
             row, trace = model.failure(layers, layer & dead, dict(kind="deadlock"), reused=False)
             row.update(path_depth=depth, completed_bounds=completed, model_proved=False)

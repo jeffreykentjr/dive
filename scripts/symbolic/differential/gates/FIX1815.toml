@@ -1,0 +1,24 @@
+# Partial operators on reached states. An answered path agrees through its
+# last layer or induction event (its row's query is the v2 receipt,
+# normalize/T1.toml); a refused one agrees to the end.
+[[gate]]
+entries = [
+    "reachable-partial-smokers",
+    "reachable-partial-smokers-violation",
+    "reachable-partial-cycle",
+]
+through = "layer"
+
+[[gate]]
+entries = ["reachable-partial-smokers-strengthened"]
+through = "induction"
+
+[[gate]]
+entries = [
+    "reachable-partial-smokers-reached",
+    "reachable-partial-primed",
+    "reachable-partial-climb",
+    "reachable-partial-smokers-induction",
+    "reachable-partial-cycle-induction",
+]
+through = "end"

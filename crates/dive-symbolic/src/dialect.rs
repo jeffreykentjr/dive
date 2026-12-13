@@ -106,6 +106,15 @@ pub trait Dialect {
         true
     }
 
+    /// Whether a partial operator that fails while the invariants or `Next`
+    /// are read is recorded on its states, for a check against every state
+    /// the search reaches, instead of refused at once
+    /// ([`crate::ops::reached`]). Only the symbolic path, which checks each
+    /// exact layer and each induction frontier, says yes.
+    fn defers_partials(&self) -> bool {
+        false
+    }
+
     /// Whether `left` equals `right`.
     ///
     /// # Errors

@@ -156,6 +156,19 @@ pub struct Model {
     pub types: Types,
     /// Sources that emit an assignment outside the layout.
     pub invalid_sources: Bdd,
+    /// Which formula is being read for a dialect that checks partial
+    /// operators against the states it reaches
+    /// ([`Dialect::defers_partials`]): `None` elsewhere, where a partial
+    /// operator that can fail refuses at once ([`crate::ops::reached`]).
+    pub deferring: Option<Deferred>,
+    /// The current states in which an action reaches a partial operator's
+    /// failing alternative, by refusal: each admitted reached state is
+    /// checked against them before it takes a step.
+    pub action_partials: OrderedMap<String, Bdd>,
+    /// The states in which an invariant reaches a partial operator's
+    /// failing alternative, by refusal: each reached state is checked
+    /// against them before its invariants are.
+    pub invariant_partials: OrderedMap<String, Bdd>,
     /// The initial states.
     pub initial: Bdd,
     /// Enabled `Init` witnesses, before duplicate elimination.
@@ -211,6 +224,9 @@ impl Model {
             initial_missing: Vec::new(),
             types: OrderedMap::new(),
             invalid_sources: manager.constant(false),
+            deferring: None,
+            action_partials: OrderedMap::new(),
+            invariant_partials: OrderedMap::new(),
             initial: manager.constant(false),
             initial_generated: BigUint::default(),
             constraint: manager.constant(true),
@@ -229,6 +245,16 @@ impl Model {
     pub fn variables(&self) -> impl ExactSizeIterator<Item = Bit> + use<> {
         (0..self.width).map(Bit)
     }
+}
+
+/// The formula whose partial operators are being recorded
+/// ([`Model::deferring`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deferred {
+    /// The invariants.
+    Invariants,
+    /// `Next`.
+    Actions,
 }
 
 /// A bound model and the dialect that bound it.

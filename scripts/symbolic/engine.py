@@ -157,6 +157,14 @@ class SourceModel(FiniteRelation):
     # While the right side of an assignment is read, its path condition: the
     # states in which Core evaluates it. None elsewhere, where every state counts.
     choose_guard = None
+    # Whether a partial operator that fails while the invariants or Next are
+    # read is recorded on its states, for a check against every state the
+    # search reaches, instead of refused at once (reached). Only the symbolic
+    # path says yes.
+    defers_partials = False
+    # Which formula is being read for such a dialect: "invariants",
+    # "actions" or None.
+    deferring = None
 
     def __init__(self, doc, type_invariant, manager=None, order_by_path=False, single_partition=False,
                  learned=None, table_order="inner", state_bit_limit=512):
@@ -222,7 +230,13 @@ class SourceModel(FiniteRelation):
             raise Grow(self.initial_missing)
         self.reading_init = False
         self.constraint = self.conjunction(self.boolean(self.eval(expr, {}, {})) for expr in doc["constraints"])
+        # The current states in which an invariant or an action reaches a
+        # partial operator's failing alternative, by refusal.
+        self.invariant_partials = {}
+        self.action_partials = {}
+        self.deferring = "invariants" if self.defers_partials else None
         self.properties = [(name, self.boolean(self.eval(expr, {}, {}))) for name, expr in doc["invariants"]]
+        self.deferring = "actions" if self.defers_partials else None
         updates = []
         for index, (guard, assigns) in enumerate(self.branches(doc["next"], {}, False, self.b.true, {})):
             if self.refining and index and index % 64 == 0:
@@ -231,6 +245,7 @@ class SourceModel(FiniteRelation):
             change = {n: v for n, v in self.encode(assigns, guard).items() if v != self.b.var(n)}
             if guard != self.b.false:
                 updates.append((guard, change))
+        self.deferring = None
         if self.symmetry:
             self.check_equivariance(updates)
         # Disjoint witnesses with identical effect can share an image while
@@ -942,7 +957,7 @@ class SourceModel(FiniteRelation):
             none &= self.choose_guard
         if none != self.b.false:
             none &= self.legal_codes()
-        require(none == self.b.false, "CHOOSE with no element satisfying its predicate")
+        self.reached(none, "CHOOSE with no element satisfying its predicate")
         return result
 
     def legal_codes(self):
@@ -1287,7 +1302,21 @@ class SourceModel(FiniteRelation):
 
     def partial(self, guard, reason):
         live = guard if self.context is None else guard & self.context
-        require(live == self.b.false, reason)
+        self.reached(live, reason)
+
+    def reached(self, bad, reason):
+        """Refuse reason where a partial operator fails, in the states bad,
+        unless the formula being read is recorded (deferring). Then bad,
+        projected onto the current state, joins the states of reason: a
+        state is bad when any alternative TLC evaluates there fails."""
+        if bad == self.b.false:
+            return
+        require(self.deferring is not None, reason)
+        others = set(bad.support) - set(self.variables)
+        if others:
+            bad = self.b.exist(others, bad)
+        table = self.invariant_partials if self.deferring == "invariants" else self.action_partials
+        table[reason] = table[reason] | bad if reason in table else bad
 
     def narrowed(self, condition, thunk):
         saved = self.context

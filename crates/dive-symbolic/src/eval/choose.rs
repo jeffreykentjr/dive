@@ -19,7 +19,8 @@
 //! choice is refused unless no such state is one in which Core evaluates
 //! it: [`Model::choose_guard`](crate::model::Model::choose_guard), the path
 //! condition of the assignment whose right side is being read, or every
-//! state elsewhere.
+//! state elsewhere. A dialect that checks partial operators against the
+//! states it reaches records those states instead ([`crate::ops::reached`]).
 //!
 //! Ported from `scripts/symbolic/engine.py` (`choose`). Refusals carry its
 //! text and come in its order: the binder, then the domain and every
@@ -174,6 +175,6 @@ pub fn choose(
         let legal = branches::legal_codes(cx)?;
         none = cx.manager.and(&none, &legal)?;
     }
-    require(cx.manager.is_false(&none), NO_WITNESS)?;
+    crate::ops::reached(cx, &none, NO_WITNESS)?;
     Ok(Atom(result).into())
 }
