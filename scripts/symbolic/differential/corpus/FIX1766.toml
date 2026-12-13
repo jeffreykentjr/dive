@@ -208,3 +208,31 @@ NEXT Next
 INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
+
+# A flag flipped at a moving index by a Boolean update of `@`, as the
+# Disruptor's `published` is; `Ordered` fails after four flips.
+[[entry]]
+id = "state-except-flips"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES at, published
+TypeInvariant == at \in 0..2 /\ published \in [0..2 -> BOOLEAN]
+Xor(A, B) == A = ~B
+Init == at = 0 /\ published = [k \in 0..2 |-> FALSE]
+Next == /\ at' = (at + 1) % 3
+        /\ published' = [published EXCEPT ![at] = Xor(TRUE, @)]
+Ordered == published[1] => published[0]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Ordered
+CHECK_DEADLOCK FALSE
+'''

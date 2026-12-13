@@ -645,7 +645,13 @@ fn replace(
                 let member = function.0.get(key).cloned().ok_or_else(|| {
                     Error::Bug("a checked EXCEPT index left the domain".to_owned())
                 })?;
-                let replaced = replace(cx, member, rest, update, env, assigned)?;
+                let replaced = replace(cx, member.clone(), rest, update, env, assigned)?;
+                // A Boolean update of a scalar member, such as `~@`, is read
+                // as a scalar, so the alternatives are of one kind.
+                let replaced = match (&member, replaced) {
+                    (Value::Atom(_), Value::Bool(bit)) => ops::boolean_atom(cx, &bit)?,
+                    (_, other) => other,
+                };
                 let mut copy = (*function).clone();
                 copy.0.insert(key.clone(), replaced);
                 let candidate = Value::from(copy);

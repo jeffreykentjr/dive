@@ -9,5 +9,6 @@ entries = [
     "state-except-clauses",
     "state-except-ring",
     "state-except-outside",
+    "state-except-flips",
 ]
 through = "end"

@@ -1328,7 +1328,12 @@ class SourceModel(FiniteRelation):
                         require(all(key in value for key, _ in k.live), "EXCEPT index outside finite function domain")
                         result = value
                         for key, when in k.live:
-                            result = self.select(when, Function({**value, key: replace(value[key], depth + 1)}), result)
+                            new = replace(value[key], depth + 1)
+                            # A Boolean update of a scalar member, such as ~@, is
+                            # read as a scalar, so the alternatives are of one kind.
+                            if isinstance(value[key], Atom) and isinstance(new, cudd.Function):
+                                new = self.boolean_atom(new)
+                            result = self.select(when, Function({**value, key: new}), result)
                         return result
                     if isinstance(value, Atom):
                         return self.except_field(value, k, lambda field: replace(field, depth + 1))

@@ -228,19 +228,36 @@ Low == buf.slots[0] < 2
 ====
 "#;
 
+/// A flag flipped at a moving index by a Boolean update of `@`, as the
+/// Disruptor's `published` is.
+const FLIPS: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES at, published
+TypeInvariant == at \in 0..2 /\ published \in [0..2 -> BOOLEAN]
+Xor(A, B) == A = ~B
+Init == at = 0 /\ published = [k \in 0..2 |-> FALSE]
+Next == /\ at' = (at + 1) % 3
+        /\ published' = [published EXCEPT ![at] = Xor(TRUE, @)]
+Ordered == published[1] => published[0]
+====
+";
+
 #[test]
 fn except_at_a_state_dependent_index_agrees_with_core() -> Checked {
     let folder = Folder::new("except")?;
     // `NoTwo` fails where `i = j` (after two steps) and `Low` after four;
     // `Small` and `Agree` hold on every path of five steps. `Sequenced`
     // holds only if the second clause reads the first clause's result; read
-    // from the original `f`, it fails after three steps.
+    // from the original `f`, it fails after three steps. `Ordered` fails
+    // after four flips.
     for (module, invariants) in [
         (CLAUSES, "TypeInvariant Small"),
         (CLAUSES, "TypeInvariant NoTwo"),
         (CLAUSES, "TypeInvariant Sequenced"),
         (RING_BUFFER, "TypeInvariant Agree"),
         (RING_BUFFER, "TypeInvariant Low"),
+        (FLIPS, "TypeInvariant"),
+        (FLIPS, "TypeInvariant Ordered"),
     ] {
         let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {invariants}\nCHECK_DEADLOCK FALSE\n");
         folder.agrees_with_core(module, &cfg, 5)?;
