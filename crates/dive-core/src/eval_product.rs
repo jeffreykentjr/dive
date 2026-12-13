@@ -2,9 +2,19 @@
 //! isFinite/isEmpty/size methods, Sequences.isFinite and Nat/Int overrides,
 //! 94d0c50.
 
+use num_bigint::BigInt;
+use num_traits::{One, ToPrimitive, Zero};
+
 use super::Machine;
 use crate::node::Kind;
 use crate::{Error, Handle};
+
+/// The most bits an exact composite size may have.
+const MAX_SIZE_BITS: u64 = 1 << 20;
+
+fn too_large() -> Error {
+    Error::unsupported("Cardinality of a set of more than 2^(2^20) elements")
+}
 
 fn refused() -> Error {
     Error::unsupported("Cardinality/IsFiniteSet of a Product with an unproved factor shape or size")
@@ -219,6 +229,204 @@ impl Machine {
             }
             _ => Err(refused()),
         }
+    }
+
+    /// The exact size of a function, record, product or powerset set, from
+    /// the sizes of its operands, without enumerating it (canonical integer
+    /// semantics). Operands are materialized explicit sets, intervals or such
+    /// sets again; `None` for any other shape, which the caller sizes as
+    /// before.
+    pub(super) fn exact_composite_size(
+        &mut self,
+        h: Handle,
+        depth: u8,
+    ) -> Result<Option<BigInt>, Error> {
+        self.charge(1)?;
+        if depth >= 64 || !h.is_compound() || self.heap.is_lazy(h) {
+            return Ok(None);
+        }
+        let view = self.heap.view(h);
+        let (kind, lo) = (view.kind, view.lo);
+        let data: Vec<Handle> = view.data.to_vec();
+        let size = match kind {
+            Kind::Set => {
+                if !crate::compare::materialized(&self.heap, h, 0)? {
+                    return Ok(None);
+                }
+                BigInt::from(data.len())
+            }
+            Kind::Interval => {
+                let Some(hi) = data.first().and_then(|v| v.as_int()) else {
+                    return Ok(None);
+                };
+                if hi < lo {
+                    BigInt::zero()
+                } else {
+                    BigInt::from(hi) - lo + 1
+                }
+            }
+            Kind::Subset if data.len() == 1 => {
+                let Some(n) = self.exact_composite_size(data[0], depth + 1)? else {
+                    return Ok(None);
+                };
+                let bits = n
+                    .to_u64()
+                    .filter(|&b| b <= MAX_SIZE_BITS)
+                    .ok_or_else(too_large)?;
+                BigInt::one() << bits
+            }
+            Kind::FcnSet if data.len() == 2 => {
+                // Emptiness decides before any operand is sized, so an
+                // empty domain or range never meets the size cap.
+                let (Some(empty_domain), Some(empty_range)) = (
+                    self.exact_empty(data[0], depth + 1)?,
+                    self.exact_empty(data[1], depth + 1)?,
+                ) else {
+                    return Ok(None);
+                };
+                if empty_domain {
+                    return Ok(Some(BigInt::one()));
+                }
+                if empty_range {
+                    return Ok(Some(BigInt::zero()));
+                }
+                let Some(domain) = self.exact_composite_size(data[0], depth + 1)? else {
+                    return Ok(None);
+                };
+                let Some(range) = self.exact_composite_size(data[1], depth + 1)? else {
+                    return Ok(None);
+                };
+                if range.is_one() {
+                    BigInt::one()
+                } else {
+                    let power = domain
+                        .to_u64()
+                        .filter(|&d| d.saturating_mul(range.bits()) <= MAX_SIZE_BITS)
+                        .and_then(|d| u32::try_from(d).ok())
+                        .ok_or_else(too_large)?;
+                    range.pow(power)
+                }
+            }
+            Kind::Product | Kind::RecSet
+                if (kind == Kind::Product && data.len() >= 2)
+                    || (kind == Kind::RecSet && data.len().is_multiple_of(2)) =>
+            {
+                let start = if kind == Kind::RecSet {
+                    data.len() / 2
+                } else {
+                    0
+                };
+                // Every factor is proved, and an empty one answers 0, before
+                // any is sized.
+                let mut any_empty = false;
+                for &child in &data[start..] {
+                    let Some(empty) = self.exact_empty(child, depth + 1)? else {
+                        return Ok(None);
+                    };
+                    any_empty |= empty;
+                }
+                if any_empty {
+                    return Ok(Some(BigInt::zero()));
+                }
+                let mut size = BigInt::one();
+                for &child in &data[start..] {
+                    let Some(n) = self.exact_composite_size(child, depth + 1)? else {
+                        return Ok(None);
+                    };
+                    size *= n;
+                    if size.bits() > MAX_SIZE_BITS {
+                        return Err(too_large());
+                    }
+                }
+                size
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(size))
+    }
+
+    /// Whether a set [`Self::exact_composite_size`] admits is empty, decided
+    /// without sizing it; `None` for a shape it does not admit.
+    fn exact_empty(&mut self, h: Handle, depth: u8) -> Result<Option<bool>, Error> {
+        self.charge(1)?;
+        if depth >= 64 || !h.is_compound() || self.heap.is_lazy(h) {
+            return Ok(None);
+        }
+        let view = self.heap.view(h);
+        let (kind, lo) = (view.kind, view.lo);
+        let data: Vec<Handle> = view.data.to_vec();
+        Ok(match kind {
+            Kind::Set => crate::compare::materialized(&self.heap, h, 0)?.then_some(data.is_empty()),
+            Kind::Interval => data.first().and_then(|v| v.as_int()).map(|hi| hi < lo),
+            Kind::Subset if data.len() == 1 => self.exact_empty(data[0], depth + 1)?.map(|_| false),
+            Kind::FcnSet if data.len() == 2 => {
+                let domain = self.exact_empty(data[0], depth + 1)?;
+                let range = self.exact_empty(data[1], depth + 1)?;
+                domain.zip(range).map(|(d, r)| !d && r)
+            }
+            Kind::Product | Kind::RecSet
+                if (kind == Kind::Product && data.len() >= 2)
+                    || (kind == Kind::RecSet && data.len().is_multiple_of(2)) =>
+            {
+                let start = if kind == Kind::RecSet {
+                    data.len() / 2
+                } else {
+                    0
+                };
+                let mut any = false;
+                for &child in &data[start..] {
+                    let Some(empty) = self.exact_empty(child, depth + 1)? else {
+                        return Ok(None);
+                    };
+                    any |= empty;
+                }
+                Some(any)
+            }
+            _ => None,
+        })
+    }
+
+    /// `Cardinality` of a function, record, powerset or product set from
+    /// its operands' sizes: `Ok(n)`, or `Err(operand)` to size as before
+    /// (normalized, except a Product).
+    pub(super) fn composite_cardinality(
+        &mut self,
+        s: Handle,
+    ) -> Result<Result<Handle, Handle>, Error> {
+        let kind = self.heap.kind(s);
+        if !matches!(
+            kind,
+            Some(Kind::FcnSet | Kind::RecSet | Kind::Subset | Kind::Product)
+        ) {
+            return Ok(Err(s));
+        }
+        if self.heap.int_mode() == crate::int::IntMode::Big {
+            if let Some(n) = self.exact_composite_size(s, 0)? {
+                return Ok(Ok(self.heap.int_from_big(&n)));
+            }
+        } else if kind != Some(Kind::Product)
+            && let Some(n) = self.tlc_composite_cardinality(s)?
+        {
+            return Ok(Ok(n));
+        }
+        if kind == Some(Kind::Product) {
+            Ok(Err(s))
+        } else {
+            self.work_norm(s).map(Err)
+        }
+    }
+
+    /// `Cardinality` of a function, record or powerset set in the TLC
+    /// profile, sized as a Product is (TLC's 32-bit bound); `None` when an
+    /// operand is not an admitted shape.
+    pub(super) fn tlc_composite_cardinality(&mut self, h: Handle) -> Result<Option<Handle>, Error> {
+        if !self.finite_factor(h, 0)? {
+            return Ok(None);
+        }
+        let size = self.finite_size(h, 0)?;
+        Handle::int(i64::try_from(size).map_err(|_| refused())?)
+            .ok_or_else(refused)
+            .map(Some)
     }
 
     pub(super) fn product_cardinality(&mut self, h: Handle) -> Result<Handle, Error> {
