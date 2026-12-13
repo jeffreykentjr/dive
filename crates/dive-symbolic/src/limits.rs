@@ -146,6 +146,11 @@ pub struct Limits {
     pub cancel: Option<CancelHook>,
     /// Expression nesting the evaluator follows before it refuses.
     pub depth_limit: usize,
+    /// The most initial states `Init` is enumerated for when it also has
+    /// an exact predicate form (`encode::build_initial`). Larger products
+    /// are built as the predicate. Both forms give the same states and
+    /// counts; zero always takes the predicate, which A/B tests use.
+    pub initial_predicate_above: usize,
 }
 
 impl Default for Limits {
@@ -155,6 +160,7 @@ impl Default for Limits {
             memory_estimate: DEFAULT_MEMORY_ESTIMATE,
             cancel: None,
             depth_limit: EVAL_DEPTH_LIMIT,
+            initial_predicate_above: crate::encode::INIT_LIMIT,
         }
     }
 }
@@ -185,6 +191,14 @@ impl Limits {
     #[must_use]
     pub fn with_depth_limit(mut self, depth: usize) -> Self {
         self.depth_limit = depth;
+        self
+    }
+
+    /// Build `Init` as a predicate once its product of choices exceeds
+    /// `states`, where it has that form.
+    #[must_use]
+    pub fn with_initial_predicate_above(mut self, states: usize) -> Self {
+        self.initial_predicate_above = states;
         self
     }
 
@@ -236,6 +250,7 @@ impl fmt::Debug for Limits {
             .field("memory_estimate", &self.memory_estimate)
             .field("cancel", &self.cancel.is_some())
             .field("depth_limit", &self.depth_limit)
+            .field("initial_predicate_above", &self.initial_predicate_above)
             .finish()
     }
 }

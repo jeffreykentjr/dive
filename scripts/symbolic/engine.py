@@ -647,6 +647,31 @@ class SourceModel(FiniteRelation):
         if set(value) == {"set"}:
             return Members(((self.key(self.literal(v)), self.b.true) for v in value["set"]),
                            enumeration=Enumeration.REDUCIBLE)
+        # Core writes a function whose domain is all strings as a record; TLC
+        # does not tell the two apart, and it is applied as a function.
+        if set(value) == {"record"}:
+            require(isinstance(value["record"], dict), "unsupported configuration value")
+            return Function((("string", name), self.literal(v)) for name, v in value["record"].items())
+        if set(value) == {"fcn"}:
+            pairs = value["fcn"]
+            require(isinstance(pairs, list) and all(isinstance(p, list) and len(p) == 2 for p in pairs),
+                    "unsupported configuration value")
+            out = Function()
+            for argument, member in pairs:
+                k = self.key(self.literal(argument))
+                out[k] = self.literal(member)
+            return out
+        if set(value) == {"seq"}:
+            require(isinstance(value["seq"], list), "unsupported configuration value")
+            require_index_permutation(not self.doc["symmetry"], "symmetry on tuple-valued finite domains")
+            keys = []
+            for v in value["seq"]:
+                component = self.literal(v)
+                if isinstance(component, cudd.Function):
+                    component = self.boolean_atom(component)
+                require(isinstance(component, Atom), "tuple components must have finite scalar values")
+                keys.append(self.key(component))
+            return self.atom(("tuple", tuple(keys)))
         raise Unsupported("configured value outside model-value or finite set fragment")
 
     def key(self, atom):

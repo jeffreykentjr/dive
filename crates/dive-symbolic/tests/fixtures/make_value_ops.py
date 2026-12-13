@@ -128,6 +128,12 @@ LITERALS = [
     '{"set": [1, {"int": "5"}]}', '{"set": [2147483648]}', '{"set": [{"model": "a_1"}]}',
     '{"set": [1, null]}', "{}", '{"model": "a", "set": []}', '{"int": "5"}', '{"seq": [1]}',
     '{"record": {}}', '{"fcn": []}', '{"unbound": "C"}',
+    '{"record": {"a": 1, "b": {"set": ["x"]}}}', '{"record": 5}', '{"record": {"a": 1.5}}',
+    '{"fcn": [[1, 2], [{"model": "a"}, true]]}', '{"fcn": [[{"set": [1]}, 1]]}', '{"fcn": [[1]]}',
+    '{"fcn": [[1, 1.5], 7]}', '{"fcn": [["s", {"fcn": [[1, 2]]}]]}',
+    '{"seq": []}', '{"seq": [1, true, "s", {"model": "a"}]}', '{"seq": [{"seq": [1]}, 2]}',
+    '{"seq": [{"set": [1]}]}', '{"seq": [{"fcn": [[1, 2]]}]}', '{"seq": 5}', '{"set": [{"seq": [1, 2]}]}',
+    '{"seq": [1.5]}',
 ]
 
 INTEGERS = ["0", "-2147483648", "2147483647", "2147483648", "-2147483649", "36893488147419103232"]
@@ -142,7 +148,7 @@ def tuples(key):
 class Bench:
     def __init__(self):
         self.model = object.__new__(engine.SourceModel)
-        self.model.doc = {"profile": "tlc"}
+        self.model.doc = {"profile": "tlc", "symmetry": None}
         self.model.b = cudd.BDD()
         self.model.b.configure(reordering=False)
         for bit in range(3):

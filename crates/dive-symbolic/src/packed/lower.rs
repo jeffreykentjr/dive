@@ -305,6 +305,12 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
         model.roles.is_empty() || lane_widths.len() == 1,
         "unequal compiled symmetry lanes",
     )?;
+    // The rows are explicit; an `Init` built as a predicate
+    // (`encode::initial_predicate`) may hold more than enumeration admits.
+    require(
+        model.initial_generated <= num_bigint::BigUint::from(crate::encode::INIT_LIMIT),
+        "Init exceeds 100000 expanded witnesses",
+    )?;
     let mut initials = Vec::new();
     for point in manager.pick_iter(&model.initial, &bits)? {
         initials.push(word_of(&point?));
