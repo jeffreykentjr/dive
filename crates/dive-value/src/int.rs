@@ -426,6 +426,20 @@ impl From<i32> for Int {
     }
 }
 
+/// An exact count: a `Big` when the count is past `i64` range.
+impl From<u64> for Int {
+    fn from(v: u64) -> Self {
+        i64::try_from(v).map_or_else(|_| Self::Big(Arc::new(BigInt::from(v))), Self::Small)
+    }
+}
+
+/// An exact count: a `Big` when the count is past `i64` range.
+impl From<usize> for Int {
+    fn from(v: usize) -> Self {
+        i64::try_from(v).map_or_else(|_| Self::Big(Arc::new(BigInt::from(v))), Self::Small)
+    }
+}
+
 /// Numeric order. A `Big` that fits in an `i64` (possible only by building the
 /// variant directly) still compares by value.
 impl Ord for Int {

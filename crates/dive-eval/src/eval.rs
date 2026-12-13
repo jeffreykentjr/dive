@@ -3035,6 +3035,15 @@ impl Core {
         let Value::Set(s) = a else {
             return Err(EvalError::bug("subseteq of a non-set"));
         };
+        // Canonical semantics decide an interval against an interval, `Nat`
+        // or `Int` from its ends, as Core does, so a huge interval needs no
+        // enumeration; TLC's comparisons enumerate it.
+        if self.opts.comparisons == Comparisons::Tla
+            && let Value::Set(t) = b
+            && let Some(r) = s.interval_subseteq(t)
+        {
+            return Ok(r);
+        }
         let elems = self.explore(s)?;
         for x in elems.iter() {
             if !self.member(x, b)? {
@@ -3298,8 +3307,7 @@ impl Core {
     /// `FunctionValue.getDomain` for a computed function.
     fn domain(&self, f: &dive_value::Fcn) -> Result<Value> {
         if let Some(t) = f.as_tuple() {
-            let n = i64::try_from(t.len()).unwrap_or(i64::MAX);
-            return Ok(Value::interval(Int::ONE, Int::Small(n), self.ctx));
+            return Ok(Value::interval(Int::ONE, Int::from(t.len()), self.ctx));
         }
         let keys = f.iter().map(|(d, _)| d).collect();
         Ok(if self.opts.comparisons == Comparisons::Tla {

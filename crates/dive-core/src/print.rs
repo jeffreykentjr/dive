@@ -66,6 +66,7 @@ pub enum Conversion {
 /// # Errors
 /// A value `dive-value` cannot represent, and (for
 /// [`Conversion::Print`]) a set whose printed form the core cannot know.
+#[allow(clippy::too_many_lines, reason = "one arm per value class")]
 pub fn to_value(
     heap: &mut Heap,
     names: &Interner,
@@ -116,7 +117,12 @@ pub fn to_value(
     let keep = conv != Conversion::Report
         && matches!(
             kind,
-            Kind::Interval | Kind::Subset | Kind::FcnSet | Kind::RecSet | Kind::Product
+            Kind::Interval
+                | Kind::BigRange
+                | Kind::Subset
+                | Kind::FcnSet
+                | Kind::RecSet
+                | Kind::Product
         );
     if keep || !heap.is_finite(h) {
         return symbolic_value(heap, names, h, ctx, conv);
@@ -415,6 +421,14 @@ fn symbolic_value(
         return Ok(Value::interval(
             dive_value::Int::from(lo),
             dive_value::Int::from(hi),
+            ctx,
+        ));
+    }
+    if kind == Kind::BigRange {
+        let (lo, hi) = heap.big_range(h).ok_or("a big interval without its ends")?;
+        return Ok(Value::interval(
+            dive_value::Int::from_big(lo),
+            dive_value::Int::from_big(hi),
             ctx,
         ));
     }

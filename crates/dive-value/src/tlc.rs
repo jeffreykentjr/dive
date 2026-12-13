@@ -1015,8 +1015,7 @@ fn member_fcn_set(
     let dom_ok = match &f {
         FcnView::Intv(e) => {
             // `IntervalValue(1, n).equals(domain)`.
-            let n = i64::try_from(e.len()).unwrap_or(i64::MAX);
-            let intv = Value::interval(crate::Int::ONE, crate::Int::Small(n), ctx);
+            let intv = Value::interval(crate::Int::ONE, crate::Int::from(e.len()), ctx);
             equals(&intv, domain, ctx)?
         }
         FcnView::Array(ps) => {

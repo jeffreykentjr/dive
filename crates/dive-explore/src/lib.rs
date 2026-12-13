@@ -1396,7 +1396,7 @@ fn closed_fingerprintable(heap: &dive_core::Heap, h: Handle) -> bool {
         Kind::Set | Kind::IntFcn | Kind::Fcn => {
             v.data.iter().all(|&d| closed_fingerprintable(heap, d))
         }
-        Kind::BigInt | Kind::Interval => true,
+        Kind::BigInt | Kind::Interval | Kind::BigRange => true,
         _ => false,
     }
 }

@@ -191,7 +191,7 @@ impl Core {
                     let f = o(0)?;
                     let item = |i: usize| -> Value {
                         if domain {
-                            Value::Int(i64::try_from(i).unwrap_or(i64::MAX) + 1)
+                            Value::int(Int::from(i + 1))
                         } else {
                             t[i].clone()
                         }
@@ -603,8 +603,7 @@ impl Core {
     /// `FunctionValue.getDomain()`.
     fn fcn_domain(&self, f: &dive_value::Fcn) -> Result<Value> {
         if let Some(t) = f.as_tuple() {
-            let n = i64::try_from(t.len()).unwrap_or(i64::MAX);
-            return Ok(Value::interval(Int::Small(1), Int::Small(n), self.ctx));
+            return Ok(Value::interval(Int::ONE, Int::from(t.len()), self.ctx));
         }
         Ok(Value::set(f.iter().map(|(d, _)| d).collect(), self.ctx)?)
     }
@@ -1166,7 +1165,7 @@ impl Core {
                 continue;
             };
             if self.test_bool(env, st, op, test, x, e)? {
-                return Ok(Value::Int(i64::try_from(i).unwrap_or(i64::MAX)));
+                return Ok(Value::int(Int::from(i)));
             }
         }
         Ok(Value::Int(0))
@@ -1344,9 +1343,7 @@ impl Core {
             return Err(self.arg_error("third", name, "function", fun));
         };
         let domain: Vec<Value> = match fc.as_tuple() {
-            Some(t) => (1..=t.len())
-                .map(|i| Value::Int(i64::try_from(i).unwrap_or(i64::MAX)))
-                .collect(),
+            Some(t) => (1..=t.len()).map(|i| Value::int(Int::from(i))).collect(),
             None => match self.fcn_domain(fc)? {
                 Value::Set(s) => s.elements(self.ctx)?.to_vec(),
                 _ => Vec::new(),

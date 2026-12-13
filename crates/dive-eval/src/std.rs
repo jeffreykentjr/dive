@@ -23,7 +23,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
 use dive_ir::{Arg, Expr, ExprId, StdKind, StdOp, StdSupport};
-use dive_value::{Atom, Int, Set, SetKind, Value, print, tlc};
+use dive_value::{Atom, Int, IntMode, Set, SetKind, Value, print, tlc};
 
 use crate::core::{Core, is_enumerable, java_class};
 use crate::env::{Env, Ev, OpVal, St, control};
@@ -393,8 +393,18 @@ impl Core {
                     return Err(EvalError::bug("enumerable non-set"));
                 };
                 self.size_guard(set)?;
+                if self.ctx.int_mode == IntMode::Big
+                    && let Some((lo, hi)) = set.as_interval()
+                {
+                    // Exact past 2^64, where `size` stops.
+                    if hi < lo {
+                        return Ok(Value::Int(0));
+                    }
+                    let n = hi.sub(lo, IntMode::Big)?.add(&Int::ONE, IntMode::Big)?;
+                    return Ok(Value::int(n));
+                }
                 let n = set.size(self.ctx)?;
-                Ok(Value::int(Int::Small(i64::try_from(n).unwrap_or(i64::MAX))))
+                Ok(Value::int(Int::from(n)))
             }
             StdOp::FiniteSetsIsFiniteSet => self.is_finite_set(v(0)?).map(Value::Bool),
             StdOp::SequencesSeq => Ok(Value::seq_set(v(0)?.clone(), self.ctx)),
@@ -404,7 +414,7 @@ impl Core {
                     return Ok(Value::Int(i64::from(a.utf16_len())));
                 }
                 match self.to_tuple(s) {
-                    Some(t) => Ok(Value::Int(i64::try_from(t.len()).unwrap_or(i64::MAX))),
+                    Some(t) => Ok(Value::int(Int::from(t.len()))),
                     None => Err(self.one_arg_error("Len", "sequence", s)),
                 }
             }

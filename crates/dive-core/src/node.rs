@@ -67,6 +67,11 @@ pub enum Kind {
     /// identity: it is normalized like any finite symbolic set
     /// (`03-value-model.md` §8).
     SetEnum,
+    /// `lo..hi` with a bound outside the inline 61-bit range:
+    /// `data = [lo, hi]`, integer handles of which at least one is a
+    /// [`Kind::BigInt`], and `lo <= hi` (an empty interval is the empty
+    /// set). Built only by [`crate::heap::Heap::interval_of`].
+    BigRange,
 }
 
 /// [`View::flags`] bits. They describe a value's representation, never its

@@ -556,6 +556,32 @@ impl Set {
         }
     }
 
+    /// `self \subseteq other` decided from interval ends, when `self` is an
+    /// interval and `other` is an interval, `Nat` or `Int`; `None` otherwise.
+    ///
+    /// ```
+    /// use dive_value::{Ctx, Int, Value};
+    /// let ctx = Ctx::default();
+    /// let (Value::Set(a), Value::Set(b)) = (
+    ///     Value::interval(Int::Small(2), Int::Small(3), ctx),
+    ///     Value::interval(Int::Small(1), Int::Small(9), ctx),
+    /// ) else { unreachable!() };
+    /// assert_eq!(a.interval_subseteq(&b), Some(true));
+    /// ```
+    #[must_use]
+    pub fn interval_subseteq(&self, other: &Self) -> Option<bool> {
+        let (lo, hi) = self.as_interval()?;
+        if hi < lo {
+            return Some(true);
+        }
+        match &other.0.repr {
+            SetRepr::Interval(blo, bhi) => Some(blo <= lo && hi <= bhi),
+            SetRepr::Nat => Some(*lo >= Int::Small(0)),
+            SetRepr::Int => Some(true),
+            _ => None,
+        }
+    }
+
     /// The domain and range, if this is `[S -> T]`.
     #[must_use]
     pub fn as_fcn_set(&self) -> Option<(&Value, &Value)> {

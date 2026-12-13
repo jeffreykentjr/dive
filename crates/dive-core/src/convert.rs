@@ -169,6 +169,13 @@ fn transient(heap: &mut Heap, v: &Value, ctx: Ctx, remaining: &mut usize) -> Res
                 let Some((lo, hi)) = s.as_interval() else {
                     return Err(Error::internal("interval without bounds"));
                 };
+                // Integers are unbounded in big mode; TLC's 32-bit mode keeps
+                // the refusal of ends outside the inline range.
+                if heap.int_mode() == crate::int::IntMode::Big {
+                    let lo = heap.int_from_big(&lo.to_big());
+                    let hi = heap.int_from_big(&hi.to_big());
+                    return Ok(heap.interval_of(lo, hi));
+                }
                 let (lo, hi) = (int(lo)?, int(hi)?);
                 let lo = lo.as_int().unwrap_or(0);
                 let hi = hi.as_int().unwrap_or(-1);

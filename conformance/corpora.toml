@@ -614,3 +614,10 @@ id = "let-operator-roles"
 path = "conformance/corpus/let-operator-roles"
 license = "MIT"
 layout = "examples-manifest"
+
+# Interval membership, Cardinality, equality and subset, pinned from TLC (#1761).
+[[corpus]]
+id = "interval-ends"
+path = "conformance/corpus/interval-ends"
+license = "MIT"
+layout = "examples-manifest"

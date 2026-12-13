@@ -440,7 +440,7 @@ fn shape(heap: &Heap, h: Handle) -> Option<Shape> {
             }
             Some(Shape::Set(Box::new(acc)))
         }
-        Kind::Interval => Some(Shape::Set(Box::new(Shape::Int))),
+        Kind::Interval | Kind::BigRange => Some(Shape::Set(Box::new(Shape::Int))),
         Kind::IntFcn if v.data.is_empty() => Some(Shape::EmptyFcn),
         Kind::IntFcn => {
             let mut m = std::collections::BTreeMap::new();
@@ -551,7 +551,7 @@ fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
             }
             Some(())
         }
-        Kind::Interval => {
+        Kind::Interval | Kind::BigRange => {
             let S::Set(inner) = acc else {
                 return None;
             };

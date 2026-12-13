@@ -14,6 +14,10 @@ use crate::store::Store;
 /// The largest set the core materializes.
 pub const MAX_MATERIALIZE: usize = 1 << 24;
 
+/// dive's enumeration limit (2^31 - 1), the most elements of an interval
+/// that `CHOOSE` or a filter streams.
+pub const MAX_ENUMERATE: usize = (1 << 31) - 1;
+
 /// The most elements of a constant quantifier domain whose enumeration a
 /// heap keeps ([`Heap::enumerate_constant`]).
 pub const MAX_CONSTANT_DOMAIN: usize = 1 << 16;
@@ -1091,6 +1095,57 @@ impl Heap {
         self.symbolic(Kind::Interval, lo, &[hi_h])
     }
 
+    /// `lo..hi` for integer handles of any size: a [`Kind::Interval`] when
+    /// both ends are inline, the empty set when `hi < lo`, and otherwise a
+    /// [`Kind::BigRange`].
+    pub fn interval_of(&mut self, lo: Handle, hi: Handle) -> Handle {
+        if let (Some(l), Some(h)) = (lo.as_int(), hi.as_int()) {
+            return self.interval(l, h);
+        }
+        if self.int_cmp(lo, hi) == Some(Ordering::Greater) {
+            return self.empty_set();
+        }
+        self.symbolic(Kind::BigRange, 0, &[lo, hi])
+    }
+
+    /// The ends of a [`Kind::BigRange`].
+    #[must_use]
+    pub fn big_range(&self, h: Handle) -> Option<(num_bigint::BigInt, num_bigint::BigInt)> {
+        if !h.is_compound() {
+            return None;
+        }
+        let v = self.view(h);
+        if v.kind != Kind::BigRange {
+            return None;
+        }
+        Some((self.big(*v.data.first()?)?, self.big(*v.data.get(1)?)?))
+    }
+
+    /// The number of elements of a [`Kind::BigRange`].
+    #[must_use]
+    pub fn big_range_len(&self, h: Handle) -> Option<num_bigint::BigInt> {
+        self.big_range(h).map(|(lo, hi)| hi - lo + 1)
+    }
+
+    /// Whether `h` is an interval, inline or [`Kind::BigRange`], of more than
+    /// `cap` elements, decided from its ends without enumerating it.
+    #[must_use]
+    pub fn interval_exceeds(&self, h: Handle, cap: usize) -> bool {
+        if !h.is_compound() {
+            return false;
+        }
+        let v = self.view(h);
+        match v.kind {
+            Kind::Interval => v.data.first().and_then(|d| d.as_int()).is_some_and(|hi| {
+                i128::from(hi) - i128::from(v.lo) + 1 > i128::try_from(cap).unwrap_or(i128::MAX)
+            }),
+            Kind::BigRange => self
+                .big_range_len(h)
+                .is_some_and(|n| n > num_bigint::BigInt::from(cap)),
+            _ => false,
+        }
+    }
+
     // ------------------------------------------------------------------
     // Normalization and materialization
     // ------------------------------------------------------------------
@@ -1109,6 +1164,7 @@ impl Heap {
             | Kind::Lambda
             | Kind::BigInt
             | Kind::Interval
+            | Kind::BigRange
             | Kind::SetEnum => true,
             Kind::Nat | Kind::Int => false,
             Kind::SeqSet => self.view_is_empty_set(v.data[0]),
@@ -1245,6 +1301,11 @@ impl Heap {
     }
 
     fn materialize_fresh(&mut self, h: Handle) -> Result<Handle, Error> {
+        if self.interval_exceeds(h, MAX_MATERIALIZE) {
+            return Err(Error::unsupported(
+                "materializing a set of more than 2^24 elements",
+            ));
+        }
         let mut cur = self.cursor(h)?;
         let mut out = Vec::new();
         while let Some(e) = cur.next(self)? {
@@ -1268,6 +1329,11 @@ impl Heap {
             if v.kind == Kind::Set {
                 return Ok(v.data.to_vec());
             }
+        }
+        if self.interval_exceeds(h, MAX_MATERIALIZE) {
+            return Err(Error::unsupported(
+                "enumerating a set of more than 2^24 elements",
+            ));
         }
         let mut cur = self.cursor(h)?;
         let mut out = Vec::new();
@@ -1315,6 +1381,11 @@ impl Heap {
                         .map(|_| false)
                 }
             })),
+            // Never empty; sized as an interval is.
+            Kind::BigRange => Ok(self
+                .big_range_len(h)
+                .and_then(|n| i32::try_from(n).ok())
+                .map(|_| false)),
             Kind::Product => {
                 for &axis in view.data {
                     match self.concrete_product_empty(axis, depth + 1, work)? {
@@ -1346,6 +1417,12 @@ impl Heap {
                 cur: lo,
                 hi: data[0].as_int().unwrap_or(lo - 1),
             },
+            Kind::BigRange => {
+                let (cur, hi) = self
+                    .big_range(h)
+                    .ok_or_else(|| Error::internal("a big interval without integer ends"))?;
+                Cursor::BigRange { cur, hi }
+            }
             Kind::Product => {
                 // SetOfTuplesValue.elements first checks source-order emptiness.
                 // Do this at materialization, including compound components,
@@ -1451,6 +1528,12 @@ impl Heap {
             Kind::Interval => {
                 let hi = v.data[0].as_int().unwrap_or(v.lo - 1);
                 Ok(if hi < v.lo { 0 } else { (hi - v.lo + 1) as u64 })
+            }
+            Kind::BigRange => {
+                use num_traits::ToPrimitive as _;
+                self.big_range_len(h)
+                    .and_then(|n| n.to_u64())
+                    .ok_or_else(|| Error::unsupported("a set of more than 2^64 elements"))
             }
             _ => {
                 let m = self.norm(h)?;
@@ -1948,6 +2031,13 @@ pub enum Cursor {
         /// The last element.
         hi: i64,
     },
+    /// An interval with a bound outside the inline range.
+    BigRange {
+        /// The next element.
+        cur: num_bigint::BigInt,
+        /// The last element.
+        hi: num_bigint::BigInt,
+    },
     /// Functions, records or tuples over component sets, the last component
     /// fastest (canonical order).
     Odometer {
@@ -2005,6 +2095,14 @@ impl Cursor {
                 *cur += 1;
                 r.map(Some)
                     .ok_or_else(|| Error::unsupported("integer outside the 61-bit range"))
+            }
+            Self::BigRange { cur, hi } => {
+                if *cur > *hi {
+                    return Ok(None);
+                }
+                let r = heap.int_from_big(cur);
+                *cur += 1;
+                Ok(Some(r))
             }
             Self::Odometer {
                 shape,
