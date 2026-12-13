@@ -1,7 +1,10 @@
 # Primed expressions (#1775): `e'` reads the successor as far as the
 # conjuncts to its left have assigned it.
 
-# Termination detection on two nodes, after SyncTerminationDetection.
+# Termination detection on two nodes, after SyncTerminationDetection. The
+# probe ladder cannot hold `done' \in {done, terminated'}` (Python reads an
+# action's `x' \in S` as a guard, normalize/K4.toml `primed-membership`),
+# so detection is an assignment here; symbolic_prime.rs keeps the membership.
 [[entry]]
 id = "prime-sync"
 kind = "source"
@@ -17,7 +20,7 @@ TypeInvariant == active \in [Node -> BOOLEAN] /\ done \in BOOLEAN
 Init == active \in [Node -> BOOLEAN] /\ done \in {FALSE, terminated}
 Stop(i) == /\ active[i] = TRUE
            /\ active' = [active EXCEPT ![i] = FALSE]
-           /\ done' \in {done, terminated'}
+           /\ done' = (done \/ terminated')
 Wake(i, j) == active[i] = TRUE /\ active' = [active EXCEPT ![j] = TRUE] /\ UNCHANGED done
 Detect == active[1] = FALSE /\ active[2] = FALSE /\ done' = TRUE /\ UNCHANGED active
 Next == Detect \/ \E i \in Node : Stop(i) \/ \E j \in Node : Wake(i, j)
@@ -50,7 +53,7 @@ TypeInvariant == active \in [Node -> BOOLEAN] /\ done \in BOOLEAN
 Init == active \in [Node -> BOOLEAN] /\ done \in {FALSE, terminated}
 Stop(i) == /\ active[i] = TRUE
            /\ active' = [active EXCEPT ![i] = FALSE]
-           /\ done' \in {done, terminated'}
+           /\ done' = (done \/ terminated')
 Wake(i, j) == active[i] = TRUE /\ active' = [active EXCEPT ![j] = TRUE] /\ UNCHANGED done
 Detect == active[1] = FALSE /\ active[2] = FALSE /\ done' = TRUE /\ UNCHANGED active
 Next == Detect \/ \E i \in Node : Stop(i) \/ \E j \in Node : Wake(i, j)
