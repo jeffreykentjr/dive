@@ -60,8 +60,9 @@ const COUNTED: &[&str] = &[
     "\\E i \\in P : Ok(i) /\\ Step(i)",
     // A state-level conjunction around the disjunction.
     "\\E i \\in P : Both(i) /\\ Step(i)",
-    // A LET body.
-    "\\E i \\in P : (LET ok == i = 1 \\/ x # 2 IN ok) /\\ Step(i)",
+    // A LET body. A disjunction named by a LET definition stays refused
+    // as `unsupported action guard: Local`.
+    "\\E i \\in P : (LET j == i IN j = 1 \\/ x # 2) /\\ Step(i)",
     // The arm an IF selects.
     "\\E i \\in P : (IF x < 2 THEN Ok(i) ELSE FALSE) /\\ Step(i)",
     // The spanning-tree path: an IF's ELSE, an action disjunct, an
