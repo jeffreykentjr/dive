@@ -118,6 +118,7 @@ pub fn base(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Re
         Expr::Implies(premise, conclusion) => {
             core::implies(cx, *premise, *conclusion, env, assigned)
         }
+        Expr::Equiv(left, right) => core::equiv(cx, *left, *right, env, assigned),
         Expr::If { cond, then, other } => {
             core::if_then_else(cx, *cond, *then, *other, env, assigned)
         }

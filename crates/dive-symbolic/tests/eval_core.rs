@@ -578,7 +578,6 @@ Unary == DOMAIN [p \in {1} |-> 1]
 SetKind == {1} \cup [p \in {1} |-> 1]
 Mixed == {1, "one"}
 Case == CASE TRUE -> TRUE
-Equiv == TRUE <=> TRUE
 "#,
         &[
             ("Application", "function application"),
@@ -591,7 +590,6 @@ Equiv == TRUE <=> TRUE
             ("SetKind", "set operation kind"),
             ("Mixed", "incomparable finite values"),
             ("Case", "IR expression Case"),
-            ("Equiv", "IR expression Equiv"),
         ],
     )
 }

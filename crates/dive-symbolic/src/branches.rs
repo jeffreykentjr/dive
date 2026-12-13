@@ -27,7 +27,7 @@
 //! | `x \in S` in `Init` | one per member of `S`, or per function of a function set `[D -> T]` |
 //! | `x' \in S` in an action, `x'` not yet assigned | one per member of `S` |
 //! | `x' = e` (`x = e` in `Init`) | one, assigning `e` |
-//! | a guard (`TRUE`, `~`, a constant, a Boolean state variable, `=`, `/=`, `\in`, `\notin`, `\subseteq`, a state-level `\A` over one of those) | one, guarded by it |
+//! | a guard (`TRUE`, `~`, `<=>`, a constant, a Boolean state variable, `=`, `/=`, `\in`, `\notin`, `\subseteq`, `A => B` with one of those as `B`, a state-level `\A` over one of those) | one, guarded by it |
 //!
 //! A false guard ends a branch before its formula is read; a witness whose
 //! guard became false on the last step is still yielded, so the generated
@@ -69,6 +69,50 @@ fn guard_builtin(op: BuiltinOp) -> bool {
     matches!(
         op,
         BuiltinOp::Eq | BuiltinOp::Neq | BuiltinOp::In | BuiltinOp::NotIn | BuiltinOp::Subseteq
+    )
+}
+
+/// Refuses `node` unless it is an action conjunct read as one Boolean
+/// guard. Kept out of line so that the witness walk's frame stays small on
+/// long conjunctions.
+///
+/// # Errors
+///
+/// The refusal `unsupported action guard: <tag>`.
+#[inline(never)]
+fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
+    let admitted = match &node.expr {
+        Expr::Bool(_)
+        | Expr::Not(_)
+        | Expr::Equiv(..)
+        | Expr::Const(_)
+        | Expr::Var { primed: false, .. } => true,
+        // TLC walks the conclusion of `A => B` as an action where A holds,
+        // so B could count several witnesses; a single test counts one.
+        Expr::Implies(_, conclusion) => match &eval::node(ir, *conclusion)?.expr {
+            Expr::Bool(_) | Expr::Const(_) | Expr::Var { .. } | Expr::Not(_) | Expr::Equiv(..) => {
+                true
+            }
+            Expr::Builtin { op, .. } => guard_builtin(*op),
+            _ => false,
+        },
+        Expr::Quant {
+            kind: QuantKind::Forall,
+            body,
+            ..
+        } => {
+            matches!(node.level, Level::Constant | Level::State)
+                && matches!(
+                    &eval::node(ir, *body)?.expr,
+                    Expr::Builtin { op, .. } if guard_builtin(*op)
+                )
+        }
+        Expr::Builtin { op, .. } => guard_builtin(*op),
+        _ => false,
+    };
+    require(
+        admitted,
+        &format!("unsupported action guard: {}", node.expr.tag()),
     )
 }
 
@@ -273,26 +317,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         }
         _ => {}
     }
-    let admitted = match &node.expr {
-        Expr::Bool(_) | Expr::Not(_) | Expr::Const(_) | Expr::Var { primed: false, .. } => true,
-        Expr::Quant {
-            kind: QuantKind::Forall,
-            body,
-            ..
-        } => {
-            matches!(node.level, Level::Constant | Level::State)
-                && matches!(
-                    &eval::node(ir, *body)?.expr,
-                    Expr::Builtin { op, .. } if guard_builtin(*op)
-                )
-        }
-        Expr::Builtin { op, .. } => guard_builtin(*op),
-        _ => false,
-    };
-    require(
-        admitted,
-        &format!("unsupported action guard: {}", node.expr.tag()),
-    )?;
+    admit_guard(ir, node)?;
     yield_guard(cx, call, emit)
 }
 
