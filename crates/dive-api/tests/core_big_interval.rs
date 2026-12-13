@@ -34,16 +34,37 @@ fn check(name: &str, body: &str, cfg: &str, compat_tlc: bool) -> Value {
     .expect("module");
     std::fs::write(&config, cfg).expect("config");
     let request = dive_api::CheckRequest {
-        file: module,
-        config: Some(config),
+        file: module.clone(),
+        config: Some(config.clone()),
         workers: Some(1),
         seed: Some(0),
         compat_tlc,
         ..dive_api::CheckRequest::default()
     };
-    dive_api::check_file(&request)
-        .expect("check runs")
-        .to_json()
+    let checked = dive_api::check_file(&request).expect("check runs");
+    let mut report = checked.to_json();
+    report["exit"] = Value::from(checked.exit_code());
+    // Every counterexample passes the independent validator (dive-trace).
+    if !report["counterexample"]["trace"].is_null() {
+        let model = dive_api::trace::SpecModel::load(
+            &module,
+            &config,
+            &dive_api::trace::TraceOptions {
+                compat_tlc,
+                run: Some((0, 0)),
+                ..Default::default()
+            },
+        )
+        .expect("trace model");
+        let trace = dive_api::trace::TraceDoc::from_json(&report["counterexample"]["trace"])
+            .expect("trace document");
+        assert_eq!(
+            model.validate(&trace).validation,
+            dive_api::trace::Validation::Valid,
+            "{report:#}"
+        );
+    }
+    report
 }
 
 fn counts(v: &Value) -> (Value, Value, Value, Value) {
@@ -138,13 +159,14 @@ fn a_big_cfg_constant_bounds_an_interval() {
     assert_eq!(tlc["exit"], 255, "{tlc:#}");
 }
 
-/// A false fact about a big interval is a violation, not a refusal.
+/// A false state-level fact about a big interval is a violation, not a
+/// refusal, and its counterexample validates.
 #[test]
 fn a_false_big_interval_fact_is_a_violation() {
     let report = check(
         "BigFalse",
         "VARIABLE x\nInit == x = 0\nNext == UNCHANGED x\n\
-         Inv == Cardinality(0..2^64) = 2^64\n",
+         Inv == Cardinality(0..(2^64 + x)) = 2^64 + x\n",
         "INIT Init\nNEXT Next\nINVARIANT Inv\n",
         false,
     );
@@ -163,4 +185,141 @@ fn compat_tlc_keeps_the_overflow_error() {
     assert_ne!(report["verdict"], "success", "{report:#}");
     assert_ne!(report["verdict"], "unsupported", "{report:#}");
     assert!(report.to_string().contains("Overflow"), "{report:#}");
+}
+
+/// `Cardinality` is exact at and past `2^63`, where it once saturated to
+/// `2^63 - 1`: in constant expressions (an `ASSUME` and a constant
+/// invariant) and in state-level ones.
+#[test]
+fn cardinality_is_exact_around_2_63() {
+    let report = check(
+        "BigCard",
+        r"VARIABLE x
+M == 2^63
+Init == x \in {0, 1}
+Next == UNCHANGED x
+ASSUME /\ Cardinality(1..(M-1)) = M-1
+       /\ Cardinality(1..M) = M
+       /\ Cardinality(1..(2*M-1)) = 2*M-1
+       /\ Cardinality(1..M) # M-1
+Const == /\ Cardinality(1..(M-1)) = M-1
+         /\ Cardinality(1..M) = M
+         /\ Cardinality(1..(2*M-1)) = 2*M-1
+         /\ Cardinality(1..M) # M-1
+State == /\ Cardinality(1..(M-1+x)) = M-1+x
+         /\ Cardinality(1..(M+x)) = M+x
+         /\ Cardinality(1..(2*M-1-x)) = 2*M-1-x
+         /\ Cardinality(1..(M+x)) # M-1+x",
+        "INIT Init\nNEXT Next\nINVARIANT Const\nINVARIANT State\n",
+        false,
+    );
+    assert_eq!(
+        counts(&report),
+        (
+            Value::from("success"),
+            Value::from(4),
+            Value::from(2),
+            Value::from(1)
+        ),
+        "{report:#}"
+    );
+}
+
+/// A state-level `Cardinality` past `2^63` reaches its violation, and the
+/// validator agrees with the counterexample.
+#[test]
+fn a_cardinality_past_2_63_violation_validates() {
+    let report = check(
+        "BigCardFalse",
+        "VARIABLE x\nInit == x = 0\nNext == x' = x + 1\n\
+         Inv == Cardinality(0..(2^63 + x)) < 2^63 + 3\n",
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        false,
+    );
+    assert_eq!(report["verdict"], "invariant-violation", "{report:#}");
+    assert_eq!(report["counterexample"]["length"], 3, "{report:#}");
+}
+
+/// Subset violations decided from interval ends validate: against `Nat`
+/// with a big end, and between inline intervals too wide to enumerate.
+#[test]
+fn subset_violations_from_interval_ends_validate() {
+    for (name, body, length) in [
+        (
+            "BigSubNat",
+            "VARIABLE x\nInit == x = 2\nNext == x' = x - 1\n\
+             Inv == (x..2^62) \\subseteq Nat\n",
+            4,
+        ),
+        (
+            "BigSubInterval",
+            "VARIABLE x\nInit == x = 0\nNext == x' = x + 1\n\
+             Inv == (0..(2^59 + x)) \\subseteq (0..(2^59 + 2))\n",
+            4,
+        ),
+    ] {
+        let report = check(name, body, "INIT Init\nNEXT Next\nINVARIANT Inv\n", false);
+        assert_eq!(
+            report["verdict"], "invariant-violation",
+            "{name}: {report:#}"
+        );
+        assert_eq!(
+            report["counterexample"]["length"], length,
+            "{name}: {report:#}"
+        );
+    }
+}
+
+/// `CHOOSE` and `{y \in S : P}` over an interval of more than `2^24`
+/// elements, inline or big, never run unbounded. A `CHOOSE` witness among
+/// the first `2^24` elements is exact; a longer search, or such a filter,
+/// refuses by name, as `\A` does.
+#[test]
+fn choose_and_filter_over_a_huge_interval_are_bounded() {
+    let run = |name: &str, inv: &str| {
+        check(
+            name,
+            &format!("VARIABLE x\nInit == x = 0\nNext == UNCHANGED x\nInv == {inv}\n"),
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+            false,
+        )
+    };
+    for (name, hi) in [("Inline", "2^40"), ("Big", "2^62")] {
+        let found = run(
+            &format!("ChooseFound{name}"),
+            &format!("(CHOOSE y \\in x..(x + {hi}) : y = x + 5) = 5"),
+        );
+        assert_eq!(found["verdict"], "success", "{name}: {found:#}");
+        for (case, inv, feature) in [
+            (
+                "Choose",
+                format!("(CHOOSE y \\in x..(x + {hi}) : y < x) = 0"),
+                "CHOOSE over an interval of more than 2^24 elements",
+            ),
+            (
+                "ChooseSubset",
+                format!("(CHOOSE s \\in SUBSET (x..(x + {hi})) : -1 \\in s) = {{}}"),
+                "CHOOSE over an interval of more than 2^24 elements",
+            ),
+            (
+                "Filter",
+                format!("{{y \\in x..(x + {hi}) : y < 3}} = 0..2"),
+                "filtering an interval of more than 2^24 elements",
+            ),
+        ] {
+            let report = run(&format!("{case}{name}"), &inv);
+            assert_eq!(report["verdict"], "unsupported", "{case}{name}: {report:#}");
+            assert!(
+                report["message"]
+                    .as_str()
+                    .is_some_and(|m| m.contains(feature)),
+                "{case}{name}: {report:#}"
+            );
+        }
+        let forall = run(
+            &format!("Forall{name}"),
+            &format!("\\A y \\in x..(x + {hi}) : y >= x"),
+        );
+        assert_eq!(forall["verdict"], "unsupported", "{name}: {forall:#}");
+    }
 }

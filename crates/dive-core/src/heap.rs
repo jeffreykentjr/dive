@@ -1123,6 +1123,25 @@ impl Heap {
         self.big_range(h).map(|(lo, hi)| hi - lo + 1)
     }
 
+    /// Whether `h` is an interval, inline or [`Kind::BigRange`], of more than
+    /// `cap` elements, decided from its ends without enumerating it.
+    #[must_use]
+    pub fn interval_exceeds(&self, h: Handle, cap: usize) -> bool {
+        if !h.is_compound() {
+            return false;
+        }
+        let v = self.view(h);
+        match v.kind {
+            Kind::Interval => v.data.first().and_then(|d| d.as_int()).is_some_and(|hi| {
+                i128::from(hi) - i128::from(v.lo) + 1 > i128::try_from(cap).unwrap_or(i128::MAX)
+            }),
+            Kind::BigRange => self
+                .big_range_len(h)
+                .is_some_and(|n| n > num_bigint::BigInt::from(cap)),
+            _ => false,
+        }
+    }
+
     // ------------------------------------------------------------------
     // Normalization and materialization
     // ------------------------------------------------------------------
@@ -1278,6 +1297,11 @@ impl Heap {
     }
 
     fn materialize_fresh(&mut self, h: Handle) -> Result<Handle, Error> {
+        if self.interval_exceeds(h, MAX_MATERIALIZE) {
+            return Err(Error::unsupported(
+                "materializing a set of more than 2^24 elements",
+            ));
+        }
         let mut cur = self.cursor(h)?;
         let mut out = Vec::new();
         while let Some(e) = cur.next(self)? {
@@ -1301,6 +1325,11 @@ impl Heap {
             if v.kind == Kind::Set {
                 return Ok(v.data.to_vec());
             }
+        }
+        if self.interval_exceeds(h, MAX_MATERIALIZE) {
+            return Err(Error::unsupported(
+                "enumerating a set of more than 2^24 elements",
+            ));
         }
         let mut cur = self.cursor(h)?;
         let mut out = Vec::new();
