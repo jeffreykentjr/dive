@@ -150,7 +150,10 @@ pub fn value_layout(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
                 codomain.unwrap_or_else(|| Members::default().into()),
             ))
         }
-        Value::FunctionSpace(_) | Value::PowerSet(_) | Value::IntegerUpdate(_) => {
+        Value::FunctionSpace(_)
+        | Value::PowerSet(_)
+        | Value::RecordSpace(_)
+        | Value::IntegerUpdate(_) => {
             Err(Error::refusal("unsupported value in inferred Init layout"))
         }
     })

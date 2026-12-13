@@ -91,6 +91,7 @@ fn python_type(value: &Value) -> &'static str {
         Value::Members(_) => "Members",
         Value::FunctionSpace(_) => "FunctionSpace",
         Value::PowerSet(_) => "PowerSet",
+        Value::RecordSpace(_) => "RecordSpace",
         Value::IntegerUpdate(_) => "IntegerUpdate",
     }
 }

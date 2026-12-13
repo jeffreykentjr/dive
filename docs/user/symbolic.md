@@ -100,7 +100,11 @@ Intervals whose ends depend on the state, such as `0..n`, may appear in
 invariants, Init and actions.
 
 Supported state values are integers, strings, model values, records over
-them, subsets and functions with a fixed finite domain. Init may choose from
+them, subsets and functions with a fixed finite domain. A record can also
+hold functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
+SUBSET R]]`; it is the function on its field names, so it equals
+`[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
+inside a set, or as a function argument, is refused by name. Init may choose from
 finite sets, use bounded `\E` and have several branches; each enabled branch
 must assign every variable. `Next` may use bounded choices, disjunction,
 `UNCHANGED`, `IF`, `CASE` around actions, `EXCEPT` through known indices and
