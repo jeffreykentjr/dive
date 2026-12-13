@@ -128,6 +128,15 @@ impl Walk<'_> {
                 }
                 Ok(())
             }
+            Value::RecordSpace(space) => {
+                let keys: Vec<Key> = space.0.iter().map(|(key, _)| key.clone()).collect();
+                for (key, field) in &space.0 {
+                    let mut inner = path.clone();
+                    inner.push(key.clone());
+                    cx.nested(|cx| self.describe(cx, var, name, field, &inner, &keys))?;
+                }
+                Ok(())
+            }
             Value::PowerSet(set) => {
                 let keys = indices(cx, self.permuted, &set.domain)?;
                 self.planned_bits += keys.len() as u64;
@@ -520,6 +529,7 @@ pub fn allocate(
         }
     }
 
+    cx.model.records.clear();
     let mut state = OrderedMap::new();
     for (var, bound) in types.iter() {
         let name = cx.model.names.get(var.index()).cloned().ok_or_else(|| {
@@ -542,6 +552,18 @@ fn build(cx: &mut Cx<'_>, bound: &Value, path: &Path) -> Result<Value, Error> {
                 inner.push(key.clone());
                 let value = build(cx, &space.codomain, &inner)?;
                 function.0.insert(key, value);
+            }
+            Ok(function.into())
+        }
+        Value::RecordSpace(space) => {
+            // A witness writes the field at this path as a record.
+            cx.model.records.push(path.clone());
+            let mut function = Function::default();
+            for (key, field) in &space.0 {
+                let mut inner = path.clone();
+                inner.push(key.clone());
+                let value = build(cx, field, &inner)?;
+                function.0.insert(key.clone(), value);
             }
             Ok(function.into())
         }

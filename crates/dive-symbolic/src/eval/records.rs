@@ -17,13 +17,14 @@ use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::value::{Atom, Enumeration, Members, Value};
+use crate::value::{Atom, Enumeration, Function, Members, RecordSpace, Value};
 
 /// The most alternatives a record or record set may have.
 pub const RECORD_LIMIT: u128 = 16_384;
 
 /// `[f |-> e, ...]` (`Record`): a scalar with one alternative per
-/// combination of the fields' alternatives.
+/// combination of the fields' alternatives, a Boolean field contributing
+/// FALSE and TRUE under its condition.
 ///
 /// # Errors
 ///
@@ -36,7 +37,31 @@ pub fn record(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (names, values) = fields_of(cx, fields, env, assigned)?;
+    let (names, mut values) = fields_of(cx, fields, env, assigned)?;
+    let compound = |value: &Value| matches!(value, Value::Members(_) | Value::Function(_));
+    if !values.iter().any(compound) {
+        // Python's `boolean_atom`: a Boolean field of a scalar record is
+        // the scalar with the alternatives FALSE and TRUE.
+        for value in &mut values {
+            if let Value::Bool(flag) = value {
+                *value = ops::boolean_atom(cx, flag)?;
+            }
+        }
+    }
+    if !values.iter().all(|value| matches!(value, Value::Atom(_))) {
+        require(
+            values.iter().any(compound)
+                && values.iter().all(|value| {
+                    compound(value) || matches!(value, Value::Atom(_) | Value::Bool(_))
+                }),
+            NOT_SCALAR,
+        )?;
+        let mut function = Function::default();
+        for (name, value) in names.into_iter().zip(values) {
+            function.0.insert(Key::Str(name), value);
+        }
+        return Ok(function.into());
+    }
     let mut factors = Vec::with_capacity(values.len());
     for value in &values {
         match value {
@@ -66,6 +91,26 @@ pub fn record_set(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let (names, values) = fields_of(cx, fields, env, assigned)?;
+    if !values
+        .iter()
+        .all(|value| matches!(value, Value::Members(_)))
+    {
+        let compound = |value: &Value| {
+            matches!(
+                value,
+                Value::FunctionSpace(_) | Value::PowerSet(_) | Value::RecordSpace(_)
+            )
+        };
+        require(
+            values.iter().any(compound)
+                && values
+                    .iter()
+                    .all(|value| compound(value) || matches!(value, Value::Members(_))),
+            NOT_SCALAR,
+        )?;
+        let fields = names.into_iter().map(Key::Str).zip(values).collect();
+        return Ok(Value::RecordSpace(std::rc::Rc::new(RecordSpace(fields))));
+    }
     let mut sets = Vec::with_capacity(values.len());
     for value in &values {
         match value {
@@ -105,6 +150,13 @@ pub fn record_select(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let records = eval::eval(cx, record, env, assigned)?;
+    if let Value::Function(function) = &records {
+        return function
+            .0
+            .get(&Key::Str(field.to_owned()))
+            .cloned()
+            .ok_or_else(|| Error::refusal(format!("record lacks field {field}")));
+    }
     let Value::Atom(records) = records else {
         return Err(Error::refusal("field selection on a non-record"));
     };
@@ -256,10 +308,12 @@ pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, E
 /// The size refusals of records and tuples.
 const RECORD_SIZE: &str = "record domain exceeds 16384 alternatives";
 const TUPLE_SIZE: &str = "tuple domain exceeds 16384 alternatives";
+/// The refusal text of a field value of the wrong kind.
+const NOT_SCALAR: &str = "record fields must have finite scalar values";
 
 /// The refusal of a field value of the wrong kind.
 fn not_scalar() -> Error {
-    Error::refusal("record fields must have finite scalar values")
+    Error::refusal(NOT_SCALAR)
 }
 
 /// The field names in sorted order and their values, evaluated in that

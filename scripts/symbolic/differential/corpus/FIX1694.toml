@@ -1,0 +1,310 @@
+# Records whose fields are functions or sets (#1694): the Disruptor ring
+# buffer's shape, read as the function on its field names.
+
+# The record equals the function on its field names in every state.
+[[entry]]
+id = "record-functions-ring"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE rb
+Idx == 0..1
+Readers == {"r1", "r2"}
+TypeInvariant == rb \in [slots : [Idx -> 0..2], readers : [Idx -> SUBSET Readers]]
+Init == rb = [slots |-> [i \in Idx |-> 0], readers |-> [i \in Idx |-> {}]]
+Write(i) ==
+    /\ rb.readers[i] = {}
+    /\ rb' = [rb EXCEPT !.slots[i] = (@ + 1) % 3]
+BeginRead(i, r) ==
+    /\ r \notin rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \cup {r}]
+EndRead(i, r) ==
+    /\ r \in rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \ {r}, !.slots[i] = @]
+Next ==
+    \E i \in Idx :
+        \/ Write(i)
+        \/ \E r \in Readers : BeginRead(i, r) \/ EndRead(i, r)
+AsFunction ==
+    rb = [f \in {"readers", "slots"} |-> IF f = "slots" THEN rb.slots ELSE rb.readers]
+NoRace == \A i \in Idx : rb.slots[i] < 2 \/ rb.readers[i] = {}
+Mixed == rb # [slots |-> 0, readers |-> 0]
+Collected == {rb} # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT AsFunction
+'''
+
+# A slot written twice while it has a reader: a counterexample whose states
+# hold the record.
+[[entry]]
+id = "record-functions-violation"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE rb
+Idx == 0..1
+Readers == {"r1", "r2"}
+TypeInvariant == rb \in [slots : [Idx -> 0..2], readers : [Idx -> SUBSET Readers]]
+Init == rb = [slots |-> [i \in Idx |-> 0], readers |-> [i \in Idx |-> {}]]
+Write(i) ==
+    /\ rb.readers[i] = {}
+    /\ rb' = [rb EXCEPT !.slots[i] = (@ + 1) % 3]
+BeginRead(i, r) ==
+    /\ r \notin rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \cup {r}]
+EndRead(i, r) ==
+    /\ r \in rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \ {r}, !.slots[i] = @]
+Next ==
+    \E i \in Idx :
+        \/ Write(i)
+        \/ \E r \in Readers : BeginRead(i, r) \/ EndRead(i, r)
+AsFunction ==
+    rb = [f \in {"readers", "slots"} |-> IF f = "slots" THEN rb.slots ELSE rb.readers]
+NoRace == \A i \in Idx : rb.slots[i] < 2 \/ rb.readers[i] = {}
+Mixed == rb # [slots |-> 0, readers |-> 0]
+Collected == {rb} # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT NoRace
+'''
+
+# The same counterexample on a bounded path.
+[[entry]]
+id = "record-functions-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+path_bound = [5]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE rb
+Idx == 0..1
+Readers == {"r1", "r2"}
+TypeInvariant == rb \in [slots : [Idx -> 0..2], readers : [Idx -> SUBSET Readers]]
+Init == rb = [slots |-> [i \in Idx |-> 0], readers |-> [i \in Idx |-> {}]]
+Write(i) ==
+    /\ rb.readers[i] = {}
+    /\ rb' = [rb EXCEPT !.slots[i] = (@ + 1) % 3]
+BeginRead(i, r) ==
+    /\ r \notin rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \cup {r}]
+EndRead(i, r) ==
+    /\ r \in rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \ {r}, !.slots[i] = @]
+Next ==
+    \E i \in Idx :
+        \/ Write(i)
+        \/ \E r \in Readers : BeginRead(i, r) \/ EndRead(i, r)
+AsFunction ==
+    rb = [f \in {"readers", "slots"} |-> IF f = "slots" THEN rb.slots ELSE rb.readers]
+NoRace == \A i \in Idx : rb.slots[i] < 2 \/ rb.readers[i] = {}
+Mixed == rb # [slots |-> 0, readers |-> 0]
+Collected == {rb} # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT NoRace
+'''
+
+# A record of functions compared with a record of scalars is refused.
+[[entry]]
+id = "record-functions-mixed"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE rb
+Idx == 0..1
+Readers == {"r1", "r2"}
+TypeInvariant == rb \in [slots : [Idx -> 0..2], readers : [Idx -> SUBSET Readers]]
+Init == rb = [slots |-> [i \in Idx |-> 0], readers |-> [i \in Idx |-> {}]]
+Write(i) ==
+    /\ rb.readers[i] = {}
+    /\ rb' = [rb EXCEPT !.slots[i] = (@ + 1) % 3]
+BeginRead(i, r) ==
+    /\ r \notin rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \cup {r}]
+EndRead(i, r) ==
+    /\ r \in rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \ {r}, !.slots[i] = @]
+Next ==
+    \E i \in Idx :
+        \/ Write(i)
+        \/ \E r \in Readers : BeginRead(i, r) \/ EndRead(i, r)
+AsFunction ==
+    rb = [f \in {"readers", "slots"} |-> IF f = "slots" THEN rb.slots ELSE rb.readers]
+NoRace == \A i \in Idx : rb.slots[i] < 2 \/ rb.readers[i] = {}
+Mixed == rb # [slots |-> 0, readers |-> 0]
+Collected == {rb} # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Mixed
+'''
+
+# A set of records of functions is refused.
+[[entry]]
+id = "record-functions-set"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE rb
+Idx == 0..1
+Readers == {"r1", "r2"}
+TypeInvariant == rb \in [slots : [Idx -> 0..2], readers : [Idx -> SUBSET Readers]]
+Init == rb = [slots |-> [i \in Idx |-> 0], readers |-> [i \in Idx |-> {}]]
+Write(i) ==
+    /\ rb.readers[i] = {}
+    /\ rb' = [rb EXCEPT !.slots[i] = (@ + 1) % 3]
+BeginRead(i, r) ==
+    /\ r \notin rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \cup {r}]
+EndRead(i, r) ==
+    /\ r \in rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \ {r}, !.slots[i] = @]
+Next ==
+    \E i \in Idx :
+        \/ Write(i)
+        \/ \E r \in Readers : BeginRead(i, r) \/ EndRead(i, r)
+AsFunction ==
+    rb = [f \in {"readers", "slots"} |-> IF f = "slots" THEN rb.slots ELSE rb.readers]
+NoRace == \A i \in Idx : rb.slots[i] < 2 \/ rb.readers[i] = {}
+Mixed == rb # [slots |-> 0, readers |-> 0]
+Collected == {rb} # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Collected
+'''
+
+# A record with scalar fields equals, and is a member of a set of, the
+# function on its field names, on either side.
+[[entry]]
+id = "record-functions-scalar"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE r
+TypeOK == r \in [a : {1, 2}]
+Init == r = [a |-> 1]
+Next == r' = [a |-> IF r.a = 1 THEN 2 ELSE 1]
+AsFunction ==
+    /\ r = [x \in {"a"} |-> r.a]
+    /\ [x \in {"a"} |-> r.a] = r
+    /\ r \in [{"a"} -> {1, 2}]
+    /\ [x \in {"a"} |-> r.a] \in [a : {1, 2}]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT AsFunction
+'''
+
+# A Boolean record field (CigaretteSmokers' startSmoking shape): the record
+# is a scalar whose field takes FALSE or TRUE with its condition.
+[[entry]]
+id = "record-functions-boolean-field"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES smokers, turn
+R == {1, 2, 3}
+TypeInvariant ==
+    /\ smokers \in [R -> [smoking : BOOLEAN]]
+    /\ turn \in R
+Init ==
+    /\ smokers = [r \in R |-> [smoking |-> FALSE]]
+    /\ turn = 1
+Next ==
+    /\ smokers' = [r \in R |-> [smoking |-> {r} \cup {turn} = {turn}]]
+    /\ turn' = IF turn = 3 THEN 1 ELSE turn + 1
+AtMostOne == \A r, q \in R : smokers[r].smoking /\ smokers[q].smoking => r = q
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT AtMostOne
+'''
+
+# The same record shape with a smoker who must never light up.
+[[entry]]
+id = "record-functions-boolean-violated"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES smokers, turn
+R == {1, 2, 3}
+TypeInvariant ==
+    /\ smokers \in [R -> [smoking : BOOLEAN]]
+    /\ turn \in R
+Init ==
+    /\ smokers = [r \in R |-> [smoking |-> FALSE]]
+    /\ turn = 1
+Next ==
+    /\ smokers' = [r \in R |-> [smoking |-> {r} \cup {turn} = {turn}]]
+    /\ turn' = IF turn = 3 THEN 1 ELSE turn + 1
+NeverTwo == ~smokers[2].smoking
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT NeverTwo
+'''
