@@ -152,6 +152,8 @@ class Stream:
             return {"function_space": [self.value(value.domain), self.value(value.codomain)]}
         if isinstance(value, engine.PowerSet):
             return {"powerset": self.value(value.domain)}
+        if isinstance(value, engine.RecordSpace):
+            return {"record_space": [[repr(k), self.value(v)] for k, v in value.fields]}
         if isinstance(value, property_proof.IntegerUpdate):
             return {"integer_update": [value.relative, value.value]}
         return {"python": repr(value)}

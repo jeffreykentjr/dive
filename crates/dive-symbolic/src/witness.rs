@@ -93,7 +93,8 @@ impl Trace {
 /// declaration order. Base body of the
 /// [`decode`](crate::dialect::Dialect::decode) hook.
 ///
-/// A function is `{"fcn": [[key, value], ...]}` in its domain's order, a
+/// A function is `{"fcn": [[key, value], ...]}` in its domain's order (a
+/// record whose fields are not all scalars is `{"record": {...}}`), a
 /// set `{"set": [...]}` of the members whose bit is set, and a scalar the
 /// alternative its bits encode: a model value `{"model": name}`, a record
 /// `{"record": {...}}`, a tuple `{"seq": [...]}`, a set of scalars
@@ -128,6 +129,18 @@ fn read(
     path: &Path,
 ) -> Result<Json, Error> {
     match schema {
+        Value::Function(function) if model.records.contains(path) => {
+            let mut fields = Vec::with_capacity(function.0.len());
+            for (key, value) in function.0.iter() {
+                let Key::Str(name) = key else {
+                    return Err(bug("a record field that is not a string"));
+                };
+                let mut inner = path.clone();
+                inner.push(key.clone());
+                fields.push((name.clone(), read(model, point, value, &inner)?));
+            }
+            Ok(Json::object([("record", Json::object(fields))]))
+        }
         Value::Function(function) => {
             let mut pairs = Vec::with_capacity(function.0.len());
             for (key, value) in function.0.iter() {
