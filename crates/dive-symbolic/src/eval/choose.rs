@@ -83,7 +83,9 @@ fn integer(key: &Key) -> Option<BigInt> {
 fn order(left: &Key, right: &Key) -> Ordering {
     match (left, right) {
         (Key::Bool(a), Key::Bool(b)) => a.cmp(b),
-        (Key::Str(a), Key::Str(b)) | (Key::Model(a), Key::Model(b)) => a.as_bytes().cmp(b.as_bytes()),
+        (Key::Str(a), Key::Str(b)) | (Key::Model(a), Key::Model(b)) => {
+            a.as_bytes().cmp(b.as_bytes())
+        }
         _ => integer(left).cmp(&integer(right)),
     }
 }
@@ -113,28 +115,34 @@ pub fn choose(
         known_domains: None,
     };
     let mut candidates: Vec<(Key, Bdd)> = Vec::new();
-    dialect::bindings(cx, &binder, env, assigned, &mut |cx, keys, member, scope| {
-        let [key] = keys else {
-            return Err(Error::Bug(
-                "a single-variable binder bound several keys".to_owned(),
-            ));
-        };
-        // A spare code of a layout field is no value. It is a member only in
-        // states outside the layout's valid codes, which no search reaches;
-        // one that is a member in a valid state is refused.
-        if key.is_padding() {
-            let legal = branches::legal_codes(cx)?;
-            let valid = cx.manager.and(&member, &legal)?;
-            return require(cx.manager.is_false(&valid), SPARE);
-        }
-        let value = super::eval(cx, body, scope, assigned)?;
-        let holds = dialect::boolean(cx, &value)?;
-        if !cx.manager.is_false(&member) {
-            let satisfied = cx.manager.and(&member, &holds)?;
-            candidates.push((key.clone(), satisfied));
-        }
-        Ok(())
-    })?;
+    dialect::bindings(
+        cx,
+        &binder,
+        env,
+        assigned,
+        &mut |cx, keys, member, scope| {
+            let [key] = keys else {
+                return Err(Error::Bug(
+                    "a single-variable binder bound several keys".to_owned(),
+                ));
+            };
+            // A spare code of a layout field is no value. It is a member only in
+            // states outside the layout's valid codes, which no search reaches;
+            // one that is a member in a valid state is refused.
+            if key.is_padding() {
+                let legal = branches::legal_codes(cx)?;
+                let valid = cx.manager.and(&member, &legal)?;
+                return require(cx.manager.is_false(&valid), SPARE);
+            }
+            let value = super::eval(cx, body, scope, assigned)?;
+            let holds = dialect::boolean(cx, &value)?;
+            if !cx.manager.is_false(&member) {
+                let satisfied = cx.manager.and(&member, &holds)?;
+                candidates.push((key.clone(), satisfied));
+            }
+            Ok(())
+        },
+    )?;
     let mut kinds = candidates.iter().map(|(key, _)| kind(key));
     let first = kinds.next().flatten();
     require(

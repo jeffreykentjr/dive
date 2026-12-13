@@ -204,7 +204,7 @@ fn the_least_witness_in_cores_order_is_chosen() -> Checked {
     Folder::new("order-violation", ORDER, &format!("{CFG}INVARIANT Two\n"))?.agrees_with_core(6)
 }
 
-/// APCat's shape over strings, each choice under the `IF` arm that gives it
+/// The shape of `APCat`, over strings, each choice under the `IF` arm that gives it
 /// a witness.
 const CAT: &str = r#"---- MODULE Model ----
 VARIABLE dir
@@ -260,8 +260,11 @@ Low == lo # 9
 
 #[test]
 fn a_choice_from_a_state_functions_range_agrees_with_core() -> Checked {
-    Folder::new("range", RANGE, CFG)?.agrees_with_core(6)?;
-    Folder::new("range-violation", RANGE, &format!("{CFG}INVARIANT Low\n"))?.agrees_with_core(6)
+    // Every path ends where both values are 9, which Core would report as
+    // a deadlock.
+    let cfg = format!("{CFG}CHECK_DEADLOCK FALSE\n");
+    Folder::new("range", RANGE, &cfg)?.agrees_with_core(6)?;
+    Folder::new("range-violation", RANGE, &format!("{cfg}INVARIANT Low\n"))?.agrees_with_core(6)
 }
 
 /// A guard in a sibling disjunct does not guard the choice: at `x = 3` Core
@@ -303,7 +306,8 @@ NotB == p # b
 ====
 ";
 
-const NAMES_CFG: &str = "CONSTANTS\n  a = a\n  b = b\n  c = c\nINIT Init\nNEXT Next\nINVARIANT TypeOK\n";
+const NAMES_CFG: &str =
+    "CONSTANTS\n  a = a\n  b = b\n  c = c\nINIT Init\nNEXT Next\nINVARIANT TypeOK\n";
 
 #[test]
 fn model_values_follow_their_names_in_the_default_profile() -> Checked {
@@ -336,11 +340,15 @@ fn unported_choices_are_refused_by_name() -> Checked {
             r"CHOOSE v \in {1, TRUE} : TRUE",
             "CHOOSE over members of more than one scalar kind",
         ),
-        ("unbounded", r"CHOOSE v : v = 1", "unbounded or tuple CHOOSE"),
+        (
+            "unbounded",
+            r"CHOOSE v : v = 1",
+            "unbounded or tuple CHOOSE",
+        ),
     ] {
         let module = format!(
             "---- MODULE Model ----\nVARIABLE x\nTypeOK == x \\in {{0, 1}}\nInit == x = 0\n\
-             Next == x' = IF {choice} = 0 THEN 0 ELSE 1\n====\n"
+             Next == x' = IF ({choice}) = 0 THEN 0 ELSE 1\n====\n"
         );
         Folder::new(name, &module, CFG)?.refuses(reason, false)?;
     }
