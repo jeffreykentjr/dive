@@ -106,6 +106,11 @@ pub struct Role {
     /// Slots of that frame bound by splitting (`\E` variables and inlined
     /// parameters), with their values.
     pub slots: Vec<(Slot, Value)>,
+    /// When [`Self::def`] is a `LET` operator or `LAMBDA` that splitting
+    /// inlined, the frames around it, outermost (a top-level definition)
+    /// first: each enclosing definition with the slots splitting bound in
+    /// it. Empty for a top-level definition.
+    pub outer: Vec<(DefId, Vec<(Slot, Value)>)>,
     /// The `INSTANCE` substitutions active where splitting found the role
     /// (it found it inside an instantiated definition).
     pub substs: Vec<RoleSubst>,
@@ -2762,6 +2767,26 @@ impl Compiler<'_> {
         }
     }
 
+    /// That a role's [`Role::outer`] frames are the lexical chain of its
+    /// definition: each one the parent of the next, from a top-level
+    /// definition.
+    fn check_role_frames(&self, r: &Role) -> Result<(), Error> {
+        let mut def = r.def;
+        for (outer, _) in r.outer.iter().rev() {
+            match self.ir.def(def).scope {
+                DefScope::Local { parent } | DefScope::Inline { parent } if parent == *outer => {}
+                _ => return Err(Error::internal("a role's frames are not its lexical chain")),
+            }
+            def = *outer;
+        }
+        if self.ir.def(def).depth != 0 {
+            return Err(Error::unsupported(
+                "a role inside a LET or LAMBDA (M0 core)",
+            ));
+        }
+        Ok(())
+    }
+
     fn role_env(&mut self, r: &Role) -> Result<(usize, Vec<(u32, Handle)>), Error> {
         self.next_slot = 0;
         self.new_frame();
@@ -2775,24 +2800,37 @@ impl Compiler<'_> {
         self.def_cache.clear();
         self.at_stack.clear();
         self.role_name.clone_from(&r.name);
-        let def = self.ir.def(r.def);
-        if def.depth != 0 {
-            return Err(Error::unsupported(
-                "a role inside a LET or LAMBDA (M0 core)",
-            ));
-        }
-        let env = self.new_env(r.def, None);
+        self.check_role_frames(r)?;
+        // The frames around a role inlined from a `LET` operator or
+        // `LAMBDA` come first, so that its body reads their slots and `LET`
+        // values, and calls their other `LET` operators, as where splitting
+        // found it.
+        let mut parent = None;
+        let mut frames = Vec::with_capacity(r.outer.len() + 1);
         let mut preset = Vec::new();
-        for (slot, v) in &r.slots {
-            let flat = self.alloc();
-            let h = self.convert(v)?;
-            if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
-                *s = Sb::Flat(flat);
+        for (def, slots) in r
+            .outer
+            .iter()
+            .map(|(def, slots)| (*def, slots))
+            .chain(std::iter::once((r.def, &r.slots)))
+        {
+            let env = self.new_env(def, parent);
+            for (slot, v) in slots {
+                let flat = self.alloc();
+                let h = self.convert(v)?;
+                if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
+                    *s = Sb::Flat(flat);
+                }
+                preset.push((flat, h));
             }
-            preset.push((flat, h));
+            frames.push((env, def));
+            parent = Some(env);
         }
+        let env = parent.ok_or_else(|| Error::internal("a role without a frame"))?;
         self.reset_stack.push(Vec::new());
-        self.bind_role_lets(env, r.def);
+        for (frame, def) in frames {
+            self.bind_role_lets(frame, def);
+        }
         // Substitutions around the role: values are evaluated by name in
         // their own frame, outside any substitution (TLC's generator binds
         // them uncached: B5).

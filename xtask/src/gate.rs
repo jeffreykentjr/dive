@@ -70,6 +70,8 @@ const CORPUS_ARGS: &[&str] = &[
     "naturals-division",
     "--corpus",
     "fcnset-lazy-range",
+    "--corpus",
+    "let-operator-roles",
     "--tier",
     "small",
     "--workers",

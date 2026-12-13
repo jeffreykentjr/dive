@@ -1013,6 +1013,7 @@ fn evaluate_scalar(
             expr: ir.def(definition).body,
             def: definition,
             slots: Vec::new(),
+            outer: Vec::new(),
             substs: Vec::new(),
         }],
         constraints: Vec::new(),

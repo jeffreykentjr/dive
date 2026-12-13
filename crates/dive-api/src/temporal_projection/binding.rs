@@ -61,6 +61,9 @@ impl Values<'_> {
         if !r.substs.is_empty() {
             return Err(miss("INSTANCE substitutions in bound role"));
         }
+        if !r.outer.is_empty() {
+            return Err(miss("a role inside a LET or LAMBDA in bound role"));
+        }
         let slots = r
             .slots
             .iter()
