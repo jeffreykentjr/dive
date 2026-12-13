@@ -135,6 +135,6 @@ fn cfg_value(names: &Interner, v: &ConfigValue) {
                 cfg_value(names, &i.value);
             }
         }
-        ConfigValue::Int(_) | ConfigValue::Bool(_) => {}
+        ConfigValue::Int(_) | ConfigValue::BigInt(_) | ConfigValue::Bool(_) => {}
     }
 }

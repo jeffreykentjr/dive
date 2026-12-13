@@ -1211,6 +1211,12 @@ fn map_check_document(
                     );
                 }
                 result.error_class = tlc.get("name").and_then(Value::as_str).map(str::to_owned);
+                // TLC's cfg reader fails on a numeral beyond 32 bits with a
+                // Java exception, not a `CFG_*` error: `GENERAL`, exit 255,
+                // which the oracle classifies as any other error.
+                if verdict == Verdict::ConfigError && tlc_exit == Some(255) {
+                    result.verdict = Verdict::OtherError;
+                }
             }
             return CheckMapping::Result(Box::new(result));
         }
@@ -2035,6 +2041,28 @@ mod tests {
             panic!("a result");
         };
         assert_eq!((r.verdict, r.error_class), (Verdict::ParseError, None));
+        // TLC's cfg reader fails beyond 32 bits with GENERAL, exit 255.
+        let cfg = r#"{"schema_version":1,"command":"check","verdict":"rejected","message":null,
+            "diagnostics":[{"code":"DIVE-C0020","severity":"error","message":"TLC cannot read the integer"}],
+            "tlc":{"code":1000,"name":"GENERAL","exit_status":255,"verified":true}}"#;
+        let CheckMapping::Result(r) = check_result(&outcome(255, cfg), true) else {
+            panic!("a result");
+        };
+        assert_eq!(
+            (r.verdict, r.error_class.as_deref()),
+            (Verdict::OtherError, Some("GENERAL"))
+        );
+        let cfg = cfg.replace(
+            "1000,\"name\":\"GENERAL\",\"exit_status\":255",
+            "5006,\"name\":\"CFG_EXPECTED_SYMBOL\",\"exit_status\":151",
+        );
+        let CheckMapping::Result(r) = check_result(&outcome(151, &cfg), true) else {
+            panic!("a result");
+        };
+        assert_eq!(
+            (r.verdict, r.error_class.as_deref()),
+            (Verdict::ConfigError, Some("CFG_EXPECTED_SYMBOL"))
+        );
         // No statistics where TLC prints none.
         let init = violation.replace("\"reported_by_tlc\":true", "\"reported_by_tlc\":false");
         let CheckMapping::Result(r) = check_result(&outcome(12, &init), true) else {

@@ -126,6 +126,7 @@ fn read_string(src: &str, start: usize) -> (String, usize) {
 fn cfg_value(v: &ConfigValue, names: &Interner, ctx: Ctx) -> Result<Value, String> {
     Ok(match v {
         ConfigValue::Int(i) => Value::Int(i64::from(*i)),
+        ConfigValue::BigInt(i) => Value::from(dive_value::Int::from_big(i.clone())),
         ConfigValue::String(s) => Value::string(names, s),
         ConfigValue::Bool(b) => Value::Bool(*b),
         ConfigValue::ModelValue(m) => Value::model(names, m),

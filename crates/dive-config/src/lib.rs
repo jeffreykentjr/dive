@@ -14,6 +14,9 @@
 //!   and `1` starts the next entry. [`parse_with`] and [`Options::dive`]
 //!   read `-<digits>` as the TLA+ integer instead, as dive's default
 //!   profile does (divergence D-052); [`parse`] is TLC's reader.
+//! - **Integers beyond 32 bits.** TLC rejects `N = 9007199254740993`.
+//!   [`Options::dive`] reads decimal integers of any size
+//!   ([`ConfigValue::BigInt`] outside the 32-bit range, divergence D-052).
 //! - **Errors** stop at the first problem, in TLC's order. Each carries a
 //!   stable `DIVE-Cnnnn` code and TLC's own `EC` code, exit status and line
 //!   ([`TlcError`]). A lexical error anywhere TLC reads it rejects the file
@@ -121,6 +124,10 @@ pub struct Options {
     /// as TLA+ reads `-1`. TLC reads `-` as a model value there and rejects
     /// the file (5006). A `-` with a space after it stays a model value.
     pub negative_integers: bool,
+    /// Read a decimal integer of any size, as TLA+ reads it. TLC's reader
+    /// parses only 32-bit integers and rejects the file for a larger one
+    /// (`java.lang.NumberFormatException`, exit 255).
+    pub wide_integers: bool,
 }
 
 impl Options {
@@ -129,6 +136,7 @@ impl Options {
     pub const fn tlc() -> Self {
         Self {
             negative_integers: false,
+            wide_integers: false,
         }
     }
 
@@ -137,6 +145,7 @@ impl Options {
     pub const fn dive() -> Self {
         Self {
             negative_integers: true,
+            wide_integers: true,
         }
     }
 }

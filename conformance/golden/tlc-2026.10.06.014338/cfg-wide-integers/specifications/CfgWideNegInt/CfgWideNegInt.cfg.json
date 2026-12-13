@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "kind": "tlc-model",
+  "oracle": "tlc-2026.10.06.014338",
+  "corpus": "cfg-wide-integers",
+  "model": {
+    "id": "specifications/CfgWideNegInt/CfgWideNegInt.cfg",
+    "module": "specifications/CfgWideNegInt/CfgWideNegInt.tla",
+    "mode": {
+      "kind": "exhaustive"
+    },
+    "features": [],
+    "counts_comparable": true
+  },
+  "workers": 1,
+  "result": {
+    "verdict": "config-error",
+    "verdict_code": 5006,
+    "error_class": "CFG_EXPECTED_SYMBOL",
+    "exit_code": 151,
+    "exit_status": "ERROR_CONFIG_PARSE",
+    "violated_property": null,
+    "counts": {
+      "distinct_states": null,
+      "states_generated": null,
+      "states_left_on_queue": null,
+      "depth": null
+    },
+    "fingerprint_collision": null,
+    "trace": null,
+    "error_codes": [
+      5006
+    ],
+    "warning_codes": [],
+    "unresolved_modules": [],
+    "note": null
+  },
+  "provenance": {
+    "oracle": {
+      "id": "tlc-2026.10.06.014338",
+      "sha256": "7beec0f04818732a62fa193731711a99aa4f11279499b2360a7d156c519ea78d",
+      "upstream_commit": "94d0c5070852b37b801bb8998c436383ab7ee37b",
+      "classpath": [
+        {
+          "id": "community-modules-202610040242",
+          "pin": "b7fcd727fc5135a628e56d5015651c74ba70681bbaf88df1cd59e9afa64215ad"
+        },
+        {
+          "id": "community-modules-deps-202610040242",
+          "pin": "dddb19c3d7596913d92c43073b60d1408ac8f6d86716af4d19dd6861a95bfb7d"
+        }
+      ],
+      "module_libraries": [
+        {
+          "id": "apalache-modules-v0.62.3",
+          "pin": "3eb15b253482005222fabbf50bb7aae501eb9f8d"
+        },
+        {
+          "id": "tlapm-library-d8b9747",
+          "pin": "d8b9747a1dce9b4816bcc1ff130ccf7a3af2ce37"
+        }
+      ],
+      "capabilities": {
+        "dump_trace_json": true,
+        "no_generate_spec_te": true,
+        "sany_error_codes": true,
+        "names_temporal_properties": true,
+        "git_revision": "94d0c5070852b37b801bb8998c436383ab7ee37b",
+        "implementation_version": "2.0 2026-10-06"
+      },
+      "java": {
+        "source": "pinned",
+        "version": "17.0.20.1+1",
+        "sha256": "0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62",
+        "platform": "linux-x86_64",
+        "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
+      }
+    },
+    "corpus_commit": "sha256:d5b8e2f616af94f2f17c773e2f96577635000841cec63284cd1c143037e78db8",
+    "command": [
+      "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
+      "-XX:+UseParallelGC",
+      "-Xmx3g",
+      "-Xss8m",
+      "-Duser.home=$DIVE_CACHE_DIR/home",
+      "-Djava.io.tmpdir=$TMP",
+      "-Duser.language=en",
+      "-Duser.country=US",
+      "-Dfile.encoding=UTF-8",
+      "-cp",
+      "$DIVE_CACHE_DIR/sha256/7beec0f04818732a62fa193731711a99aa4f11279499b2360a7d156c519ea78d/tla2tools.jar:$DIVE_CACHE_DIR/sha256/b7fcd727fc5135a628e56d5015651c74ba70681bbaf88df1cd59e9afa64215ad/CommunityModules-202610040242.jar:$DIVE_CACHE_DIR/sha256/dddb19c3d7596913d92c43073b60d1408ac8f6d86716af4d19dd6861a95bfb7d/CommunityModules-deps-202610040242.jar:$DIVE_CACHE_DIR/git/apalache-modules-v0.62.3/3eb15b253482005222fabbf50bb7aae501eb9f8d/src/tla:$DIVE_CACHE_DIR/git/tlapm-library-d8b9747/d8b9747a1dce9b4816bcc1ff130ccf7a3af2ce37/library",
+      "tlc2.TLC",
+      "specifications/CfgWideNegInt/CfgWideNegInt.tla",
+      "-config",
+      "specifications/CfgWideNegInt/CfgWideNegInt.cfg",
+      "-workers",
+      "1",
+      "-lncheck",
+      "final",
+      "-cleanup",
+      "-tool",
+      "-fp",
+      "0",
+      "-seed",
+      "0",
+      "-metadir",
+      "$TMP/states"
+    ],
+    "timeout_seconds": 300,
+    "reason": "cfg integers outside TLC 32-bit reader (D-052)",
+    "generator": "dive-conformance 0.2.0",
+    "generated_at": "2026-12-11T22:10:47Z",
+    "elapsed_ms": 233
+  }
+}

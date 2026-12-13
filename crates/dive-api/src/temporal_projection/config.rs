@@ -42,7 +42,7 @@ impl Config {
         let constants=cfg.constants.iter().map(|entry| match entry {
             ConstantEntry::Substitution{name,module:None,target} => Ok(Constant::Substitute(name.text.clone(),target.text.clone())),
             ConstantEntry::Assignment{name,module:None,args,value} if args.is_empty() => {
-                fn literal(v:&ConfigValue)->bool {matches!(v,ConfigValue::Int(_) | ConfigValue::Bool(_) | ConfigValue::ModelValue(_))}
+                fn literal(v:&ConfigValue)->bool {matches!(v,ConfigValue::Int(_) | ConfigValue::BigInt(_) | ConfigValue::Bool(_) | ConfigValue::ModelValue(_))}
                 if !(literal(&value.value) || matches!(&value.value,ConfigValue::Set(items) if items.iter().all(|e|literal(&e.value)))) {
                     return Err(miss("requires finite flat literal constant assignments"));
                 }

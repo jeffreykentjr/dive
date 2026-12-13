@@ -14,7 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behaviour (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
-| Negative cfg integers (default; D-052) | `N = -1` in a `.cfg` is not an integer: `-` is a model value and `1` starts an entry with no `=`, so TLC rejects the file (5006, exit 151) | `-` directly followed by decimal digits is the TLA+ integer, down to -2^31, in values and in sets; a `-` followed by a space stays a model value | `--compat=tlc` keeps TLC's 5006 rejection | changing | default (owner, 2026-12-11) | `crates/dive-config/tests/negative.rs`, `negative_cfg_integers_follow_the_profile` in `crates/dive-cli/tests/cli.rs`; Examples `Disruptor/APDisruptor_MPMC.cfg` and `APDisruptor_SPMC.cfg` (`NULL = -1`) |
+| Negative and wide cfg integers (default; D-052) | `N = -1` in a `.cfg` is not an integer: `-` is a model value and `1` starts an entry with no `=`, so TLC rejects the file (5006, exit 151). A numeral beyond 2^31 - 1 fails with `GENERAL` (1000, exit 255) | `-` directly followed by decimal digits is the TLA+ integer, in values and in sets; a `-` followed by a space stays a model value. Decimal numerals of any size are exact integers | `--compat=tlc` keeps TLC's 5006 and `GENERAL` rejections | changing | default (owner, 2026-12-11) | `crates/dive-config/tests/negative.rs`, `crates/dive-config/tests/wide.rs`, `negative_cfg_integers_follow_the_profile` in `crates/dive-cli/tests/cli.rs`; corpus `cfg-wide-integers`; Examples `Disruptor/APDisruptor_MPMC.cfg` and `APDisruptor_SPMC.cfg` (`NULL = -1`) |
 | One value per LET-bound draw (Core; D-050) | A `LET` that `Init` or an action binds around the expression using it is evaluated again at every use, so `LET s == RandomElement({1, 2}) IN x' = s + s` can assign 3 | One value per evaluation of the `LET`, its TLA+ meaning | `--compat=tlc` refuses by name a second use in one conjunct, a use under a quantifier and a use after a conjunct with several successors; a single earlier use runs with TLC's draws; a use in two conjuncts refuses in both profiles | changing | default on Core | `let-random-reuse` corpus; `a_reused_let_draw_is_one_value_by_default_and_refused_under_compat` in `crates/dive-api/tests/core_random.rs`; fixture `RndLetRedraw` |
 | Inductive-safety proofs (`--prove-inductive`, `--verify-predicate`, `--property-proof`, `--strategy finite-induction`, `--strategy symbolic-path --k-induction`; D-049) | No proof verdict: safety is established only by exhausting the reachable states, and the report carries their counts | Core BFS; no proof verdict | The symbolic strategies report `proof: "inductive-safety"` (path rows: `verdict: "inductive-safety"`, `model_proved: true`), exit 0 and no state counts, after proving initial inclusion, preservation and the requested safety obligations; an undischarged obligation is `inconclusive`, exit 2, never a violation; `DIVE_COMPAT=tlc` does not change it and finite induction refuses that profile | changing (opt-in) | implemented in the in-process symbolic strategies | Symbolic regression suite: the predicate cases of `check_source.py`, `check_property_proof.py`, `test_finite_certificate.py`, `test_bounded_path.py`; frozen probe digests in `crates/dive-symbolic/tests/fixtures/probes/` |
 | Later `Next` error under a temporal property (D-053) | TLC reports the first of several evaluation errors in its own search order, so a temporal error can be named before a `Next` error on a later state | Report the `Next` error Core reaches once `dive-trace` validates it; refuse by name otherwise | `--compat=tlc` reports it only when the erroring state is the only state outside Init and every temporal formula evaluates there and on each initial state; refuses by name otherwise (documented gap) | changing | default on Core | `LaterTableauNextError` (`next-error-temporal`); `crates/dive-api/tests/temporal_next_certification.rs` |
@@ -216,8 +216,8 @@ where TLC accepts input that it will later fail to resolve. A future opt-in, res
 
 | Case | TLC behaviour |
 |---|---|
-| `CfgNegativeInt` | `N = -1` cannot be written: `-` becomes a model value, then 5006 on the next entry. The default profile reads `-1` as the integer ([D-052](#d-052-negative-cfg-integers)); `--compat=tlc` matches TLC. |
-| `CfgBigInt`, `CfgHexInt` | Integers above 2^31−1, or written in `\h`/`\o`/`\b` notation, fail as `GENERAL` (1000, exit 255), not as config errors (exit 151). |
+| `CfgNegativeInt` | `N = -1` cannot be written: `-` becomes a model value, then 5006 on the next entry. The default profile reads `-1` as the integer ([D-052](#d-052-negative-and-wide-cfg-integers)); `--compat=tlc` matches TLC. |
+| `CfgBigInt`, `CfgHexInt` | Integers above 2^31−1, or written in `\h`/`\o`/`\b` notation, fail as `GENERAL` (1000, exit 255), not as config errors (exit 151). The default profile reads decimal numerals of any size ([D-052](#d-052-negative-and-wide-cfg-integers)); `--compat=tlc` matches TLC. |
 | `CfgCommaList` | `INVARIANT A, B` is accepted with `,` as an invariant name; TLC fails later (2229). |
 | `CfgKeywordAsValue` | `INIT NEXT` makes `NEXT` the init predicate. |
 | `CfgSetTrailingComma` | `{1,}}` is a set containing the model value `}`. |
@@ -1493,7 +1493,7 @@ callbacks can produce different values, effects, verdicts, counts, diagnostics
 or traces. With TLC exploration order, both evaluators require a known order
 for the input. [Example and profile behavior](tlc-differences.md#d-031-bag-fold-order).
 
-## D-052: Negative cfg integers
+## D-052: Negative and wide cfg integers
 
 TLC's cfg reader has no negative literals. In `N = -1`, `-` is a model value
 and `1` begins another constant entry, which has no `=`, so TLC rejects the
@@ -1513,4 +1513,16 @@ The symbolic strategies read cfg files in the profile of the check, so
 under `DIVE_COMPAT=tlc` they refuse a file TLC rejects as an invalid
 configuration. Tests: `crates/dive-config/tests/negative.rs` and
 `negative_cfg_integers_follow_the_profile` in `crates/dive-cli/tests/cli.rs`.
-See [the user explanation](tlc-differences.md#d-052-negative-integers-in-cfg-files).
+
+TLC's reader also stores numerals as 32-bit `int`s: `N = 9007199254740993`
+fails with a `NumberFormatException`, reported as `GENERAL` (1000), exit 255,
+and `N = -9223372036854775809` fails with 5006 as above. The default profile
+reads a decimal numeral of any size, with or without a directly attached `-`,
+as the exact integer, which Core checks with unbounded integers (D-004). The
+symbolic strategies refuse a configured integer outside their range by name.
+`--compat=tlc` keeps TLC's errors, with TLC's class and exit status in the
+report; the symbolic strategies under `DIVE_COMPAT=tlc` refuse the file as an
+invalid configuration and give the reader's message. The corpus
+`cfg-wide-integers` holds both cases with the pinned TLC's results, and
+`crates/dive-config/tests/wide.rs` tests the reader.
+See [the user explanation](tlc-differences.md#d-052-negative-and-wide-integers-in-cfg-files).

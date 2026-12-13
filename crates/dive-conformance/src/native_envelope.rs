@@ -10,7 +10,12 @@ use serde_json::Value;
 pub(super) type CheckClass = (u64, &'static str, u64, &'static [&'static str]);
 
 const CLASSES: &[CheckClass] = &[
-    (1000, "GENERAL", 255, &["evaluation-error", "model-error"]),
+    (
+        1000,
+        "GENERAL",
+        255,
+        &["evaluation-error", "model-error", "rejected"],
+    ),
     (2102, "TLC_INITIAL_STATE", 255, &["incomplete-state"]),
     (2103, "TLC_NESTED_EXPRESSION", 75, &["evaluation-error"]),
     (2104, "TLC_ASSUMPTION_FALSE", 10, &["assumption-failure"]),
@@ -371,6 +376,12 @@ const CLASSES: &[CheckClass] = &[
         &["evaluation-error"],
     ),
     (3002, "TLC_PARSING_FAILED", 150, &["rejected"]),
+    (5002, "CFG_GENERAL", 151, &["rejected"]),
+    (5003, "CFG_MISSING_ID", 151, &["rejected"]),
+    (5004, "CFG_TWICE_KEYWORD", 151, &["rejected"]),
+    (5005, "CFG_EXPECT_ID", 151, &["rejected"]),
+    (5006, "CFG_EXPECTED_SYMBOL", 151, &["rejected"]),
+    (5007, "CFG_LEXICAL_ERROR", 151, &["rejected"]),
 ];
 
 pub(super) fn class(code: u64) -> Option<&'static CheckClass> {
@@ -494,7 +505,10 @@ pub(super) fn valid_check_report(physical_exit: Option<i32>, report: &Value) -> 
             // Ordinary temporal truth and specific temporal failures omit this
             // field in the current producer. This is transport admission only;
             // canonical temporal reading and independent word proof still run.
-            || (verdict == "rejected" && code == 3002) || temporal_without_reported,
+            || {
+                (verdict == "rejected" && matches!(code, 1000 | 3002 | 5002..=5007))
+                    || temporal_without_reported
+            },
             |reported| {
                 reported.as_u64().is_some_and(|reported| {
                     if temporal_without_reported {

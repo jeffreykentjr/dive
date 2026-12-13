@@ -76,6 +76,9 @@ reproduce TLC:
   2213 and 2214, refuse by name instead of reporting TLC's error. The `<=>`
   and `<><<A>>_v` shapes of
   [D-048](#d-048-temporal-formulas-tlc-refuses-at-start-up) do report it.
+- `Cardinality(s) * 2147483647 <= 2147483647` in an invariant refuses by name
+  ("candidate primary/diagnostic lifecycle is unproved") instead of reporting
+  TLC's integer overflow.
 
 None of these gaps can produce a false verdict or weaken counterexample
 validation. Where an entry below says dive matches TLC exactly, this list
@@ -2145,7 +2148,7 @@ reports the physical worker count. dive's `num` stays a total rather than a
 per-worker count, so `traces` is the total dive samples, not TLC's
 `workers * num` ([compat gaps](#compat-gaps)).
 
-## D-052: Negative integers in cfg files
+## D-052: Negative and wide integers in cfg files
 
 **Kind:** different answer. **Status:** default.
 
@@ -2153,18 +2156,24 @@ per-worker count, so `traces` is the total dive samples, not TLC's
 CONSTANTS
   Size = 4
   NULL = -1
+  Big = 9007199254740993
 ```
 
 **TLC's behavior.** TLC's cfg reader has no negative literals: `-` becomes a
 model value and `1` starts another entry, so TLC stops with
 `CFG_EXPECTED_SYMBOL` (5006), exit 151. The usual workaround is a definition
-in the module and `NULL <- MinusOne` in the cfg.
+in the module and `NULL <- MinusOne` in the cfg. TLC also reads numerals
+as 32-bit integers, so `Big = 9007199254740993` stops TLC with `GENERAL`
+(1000), exit 255.
 
 **What dive does.** `-1` is the integer -1, in a value or a set element such
 as `{-1, 0}`. The `-` must be followed directly by digits: `- 1` keeps TLC's
 reading and error. The Examples `Disruptor/APDisruptor_*.cfg` files use
-`NULL = -1`.
+`NULL = -1`. A decimal numeral of any size, negative or not, is that exact
+integer. The symbolic strategies refuse, by name, a configured integer
+outside their range.
 
-**TLC's behavior in dive.** `--compat=tlc` rejects the file as TLC does.
-With `DIVE_COMPAT=tlc` the symbolic strategies read the file as TLC does
-too, and refuse it as an invalid configuration.
+**TLC's behavior in dive.** `--compat=tlc` rejects the file as TLC does,
+with TLC's error class and exit status. With `DIVE_COMPAT=tlc` the symbolic
+strategies read the file as TLC does too, and refuse it as an invalid
+configuration, naming the reader's error.

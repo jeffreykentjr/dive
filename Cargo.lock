@@ -247,6 +247,7 @@ name = "dive-config"
 version = "0.2.0"
 dependencies = [
  "dive-syntax",
+ "num-bigint",
  "proptest",
  "serde_json",
 ]

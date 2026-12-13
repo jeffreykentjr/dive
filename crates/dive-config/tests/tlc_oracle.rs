@@ -60,6 +60,8 @@ fn q(s: &str) -> String {
 fn value(v: &ConfigValue) -> String {
     match v {
         ConfigValue::Int(i) => format!("{{\"int\":{i}}}"),
+        // TLC's reader never produces one.
+        ConfigValue::BigInt(i) => format!("{{\"bigint\":\"{i}\"}}"),
         ConfigValue::String(s) => format!("{{\"string\":{}}}", q(s)),
         ConfigValue::Bool(b) => format!("{{\"bool\":{b}}}"),
         ConfigValue::ModelValue(m) => format!("{{\"model\":{}}}", q(m)),

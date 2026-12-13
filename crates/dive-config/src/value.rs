@@ -34,6 +34,10 @@ pub enum ConfigValue {
     /// [`Options::negative_integers`](crate::Options::negative_integers),
     /// `-1` is the integer, down to `-2^31`.
     Int(i32),
+    /// A decimal integer outside the 32-bit range, read only with
+    /// [`Options::wide_integers`](crate::Options::wide_integers). TLC rejects
+    /// the file.
+    BigInt(num_bigint::BigInt),
     /// A string literal's contents between the quotes, verbatim. TLC does
     /// not process escapes here, so `"a\nb"` is four characters.
     String(String),

@@ -139,7 +139,8 @@ impl ConfigReport {
     ///              "model_values": [ "..." ] } | null }
     /// ```
     ///
-    /// A name object is `{ "text", "span" }`; a value is `{ "int" }`,
+    /// A name object is `{ "text", "span" }`; a value is `{ "int" }` (a JSON
+    /// number up to 2^53 in magnitude, decimal digits as a string beyond),
     /// `{ "string" }`, `{ "bool" }`, `{ "model_value" }` or `{ "set": [...] }`,
     /// each with a `span`.
     /// This is a nested configuration fragment. Its wire contract inherits
@@ -202,6 +203,17 @@ impl ConfigReport {
         let mut m = Map::new();
         match &v.value {
             ConfigValue::Int(i) => m.insert("int".to_owned(), json!(i)),
+            // Exact, as in traces: a JSON number up to 2^53 in magnitude,
+            // decimal digits as a string beyond it.
+            ConfigValue::BigInt(i) => m.insert(
+                "int".to_owned(),
+                match i64::try_from(i) {
+                    Ok(n) if n.unsigned_abs() <= dive_trace::value_json::EXACT_JSON_INTEGER => {
+                        json!(n)
+                    }
+                    _ => json!(i.to_string()),
+                },
+            ),
             ConfigValue::String(s) => m.insert("string".to_owned(), json!(s)),
             ConfigValue::Bool(b) => m.insert("bool".to_owned(), json!(b)),
             ConfigValue::ModelValue(s) => m.insert("model_value".to_owned(), json!(s)),

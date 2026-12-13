@@ -135,6 +135,27 @@ fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.leng
 justification = "Canonical CHOOSE order (D-006): CHOOSE e \\in {\"zeta\", \"alpha\", \"mid\"} : TRUE is \"alpha\" in the canonical order and \"zeta\" in TLC's interning order. TLA+ fixes neither, so SLex holds under dive's default and is violated under TLC's"
 link = "docs/divergences.md#registry"
 
+# D-052: cfg integers outside TLC's 32-bit reader.
+[[divergence]]
+id = "d052-cfg-wide-int"
+pattern = "specifications/CfgWideInt/CfgWideInt.cfg"
+profile = "dive"
+exit_code_pair = { expected = 255, actual = 0 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.*"]
+justification = "Wide cfg integers (D-052): TLC's reader fails on C = 9007199254740993 with a NumberFormatException (GENERAL, exit 255); dive reads the exact integer and the invariant holds after 1 distinct / 2 generated states"
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d052-cfg-wide-negative-int"
+pattern = "specifications/CfgWideNegInt/CfgWideNegInt.cfg"
+profile = "dive"
+exit_code_pair = { expected = 151, actual = 0 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.*"]
+justification = "Wide cfg integers (D-052): TLC reads C = -9223372036854775809 as the model value - and rejects the file (5006, exit 151); dive reads the exact integer and the invariant holds after 1 distinct / 2 generated states"
+link = "docs/divergences.md#registry"
+
 # D-009: reflexive membership succeeds before an unrelated raw prefix refusal.
 # Exact existing model/default profile only; no new comparison policy.
 [[divergence]]
@@ -709,7 +730,7 @@ fields = [
 ]
 exit_code_pair = { expected = 151, actual = 0 }
 justification = "D-052: NULL = -1 is the integer -1, so x = 0 satisfies x # NULL. TLC reads - as a model value and rejects the next entry (CFG_EXPECTED_SYMBOL 5006, exit 151). Under --compat=tlc dive reports TLC's rejection."
-link = "docs/divergences.md#d-052-negative-cfg-integers"
+link = "docs/divergences.md#d-052-negative-and-wide-cfg-integers"
 
 # D-053: Core reports the later Next error it reaches under a temporal property.
 [[divergence]]
