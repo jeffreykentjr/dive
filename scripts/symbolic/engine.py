@@ -1161,7 +1161,10 @@ class SourceModel(FiniteRelation):
             if self.reading_init:
                 require(not x["primed"] and name in assigned, "unbound state read in Init or layout: " + name)
                 return assigned[name]
-            return (assigned if x["primed"] else self.state)[name]
+            if x["primed"]:
+                require(name in assigned, "primed state read before assignment: " + name)
+                return assigned[name]
+            return self.state[name]
         if tag == "Local":
             require(x["up"] == 0, "captured local")
             return env[x["slot"]]
@@ -1520,6 +1523,21 @@ class SourceModel(FiniteRelation):
             for included, value in self.initial_choices(domain):
                 yield guard & included, {**assigned, name: value}
         elif (
+            not init and tag == "Builtin" and x["op"] == "In"
+            and self.node(x["args"][0])[0] == "Var"
+            and self.node(x["args"][0])[1]["primed"]
+            and (name := self.names[self.node(x["args"][0])[1]["var"]]) not in assigned
+        ):
+            # `x' \in S` with `x'` not yet assigned: one witness per member,
+            # as TLC's getNextStates enumerates the set with the loop its
+            # getInitStates uses for `x \in S`. A member under a false guard
+            # is no successor, and its value may lie outside the layout.
+            domain = self.member_domain(x["args"][1], env, assigned)
+            for included, value in self.next_choices(domain):
+                active = guard & included
+                if active != self.b.false:
+                    yield active, {**assigned, name: value}
+        elif (
             tag == "Builtin"
             and x["op"] == "Eq"
             and self.node(x["args"][0])[0] == "Var"
@@ -1542,6 +1560,19 @@ class SourceModel(FiniteRelation):
                 "unsupported action guard: " + tag,
             )
             yield guard & self.boolean(self.eval(i, env, assigned)), assigned
+
+    def next_choices(self, domain):
+        """The values `x' \\in domain` offers in an action, with Init's rules.
+
+        Not a dialect hook: a dialect's Init enumeration is not assumed to
+        hold for actions.
+        """
+        require(isinstance(domain, Members), "Next choice over a non-atomic set")
+        require(domain.enumeration != Enumeration.UNPROVED,
+                "Next membership may enumerate duplicate witnesses in a lazy set")
+        self.comparable(domain)
+        for key, included in domain.items():
+            yield included, self.atom(key)
 
     def initial_choices(self, domain):
         if isinstance(domain, FunctionSpace):

@@ -1,0 +1,5 @@
+# `x' \in S` in an action: both engines agree on the whole stream,
+# including the refusals.
+[[gate]]
+entries = ["primed-membership-*"]
+through = "end"
