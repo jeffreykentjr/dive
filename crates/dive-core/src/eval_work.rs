@@ -19,6 +19,25 @@ fn quota() -> Error {
 }
 
 impl Machine {
+    /// The number of elements of an interval of any size, if it fits a
+    /// `usize`.
+    fn interval_count(&self, h: Handle) -> Option<usize> {
+        let v = self.heap.view(h);
+        if v.kind == Kind::BigRange {
+            return self
+                .heap
+                .big_range_len(h)
+                .and_then(|n| usize::try_from(n).ok());
+        }
+        let hi = v.data.first()?.as_int()?;
+        if hi < v.lo {
+            return Some(0);
+        }
+        hi.checked_sub(v.lo)
+            .and_then(|n| n.checked_add(1))
+            .and_then(|n| usize::try_from(n).ok())
+    }
+
     /// Preflight every allocation made by Heap cursor construction/norm before
     /// calling that unmetered primitive. Large intervals can stream at the top;
     /// nested product components are materialized by Heap and must fit first.
@@ -33,18 +52,10 @@ impl Machine {
             return Err(quota());
         }
         let v = self.heap.view(h);
-        let (kind, lo, len) = (v.kind, v.lo, v.data.len());
+        let (kind, len) = (v.kind, v.data.len());
         match kind {
-            Kind::Interval => {
-                let hi = v.data.first().and_then(|h| h.as_int()).ok_or_else(quota)?;
-                let count = if hi < lo {
-                    0
-                } else {
-                    hi.checked_sub(lo)
-                        .and_then(|n| n.checked_add(1))
-                        .and_then(|n| usize::try_from(n).ok())
-                        .ok_or_else(quota)?
-                };
+            Kind::Interval | Kind::BigRange => {
+                let count = self.interval_count(h).ok_or_else(quota)?;
                 if materialize {
                     self.charge(count.checked_mul(3).ok_or_else(quota)?)?;
                 }
@@ -176,7 +187,10 @@ impl Machine {
     pub(crate) fn work_cardinality(&mut self, h: Handle) -> Result<u64, Error> {
         if self.fuel != u64::MAX
             && h.is_compound()
-            && !matches!(self.heap.view(h).kind, Kind::Interval | Kind::Set)
+            && !matches!(
+                self.heap.view(h).kind,
+                Kind::Interval | Kind::BigRange | Kind::Set
+            )
         {
             self.domain_work(h, true, 0)?;
         }
@@ -208,7 +222,7 @@ impl Machine {
         if self.fuel == u64::MAX && self.heap.kind(domain) == Some(Kind::Subset) {
             let base = self.heap.view(domain).data[0];
             let eligible = match self.heap.kind(base) {
-                Some(Kind::Interval) => true,
+                Some(Kind::Interval | Kind::BigRange) => true,
                 Some(Kind::Set) => {
                     let values = self.heap.view(base).data;
                     values.len() > 24 && values.iter().all(|v| v.as_int().is_some())
@@ -265,6 +279,9 @@ impl Machine {
             }
             Cursor::Subset { elems, .. } => elems.len() + 1,
             Cursor::Range { .. } | Cursor::Array { .. } => 1,
+            Cursor::BigRange { cur, .. } => {
+                usize::try_from(cur.bits().div_ceil(64)).map_or(usize::MAX, |words| words + 1)
+            }
         };
         self.charge(work)?;
         cursor.next(&mut self.heap)

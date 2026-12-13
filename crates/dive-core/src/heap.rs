@@ -1091,6 +1091,38 @@ impl Heap {
         self.symbolic(Kind::Interval, lo, &[hi_h])
     }
 
+    /// `lo..hi` for integer handles of any size: a [`Kind::Interval`] when
+    /// both ends are inline, the empty set when `hi < lo`, and otherwise a
+    /// [`Kind::BigRange`].
+    pub fn interval_of(&mut self, lo: Handle, hi: Handle) -> Handle {
+        if let (Some(l), Some(h)) = (lo.as_int(), hi.as_int()) {
+            return self.interval(l, h);
+        }
+        if self.int_cmp(lo, hi) == Some(Ordering::Greater) {
+            return self.empty_set();
+        }
+        self.symbolic(Kind::BigRange, 0, &[lo, hi])
+    }
+
+    /// The ends of a [`Kind::BigRange`].
+    #[must_use]
+    pub fn big_range(&self, h: Handle) -> Option<(num_bigint::BigInt, num_bigint::BigInt)> {
+        if !h.is_compound() {
+            return None;
+        }
+        let v = self.view(h);
+        if v.kind != Kind::BigRange {
+            return None;
+        }
+        Some((self.big(*v.data.first()?)?, self.big(*v.data.get(1)?)?))
+    }
+
+    /// The number of elements of a [`Kind::BigRange`].
+    #[must_use]
+    pub fn big_range_len(&self, h: Handle) -> Option<num_bigint::BigInt> {
+        self.big_range(h).map(|(lo, hi)| hi - lo + 1)
+    }
+
     // ------------------------------------------------------------------
     // Normalization and materialization
     // ------------------------------------------------------------------
@@ -1109,6 +1141,7 @@ impl Heap {
             | Kind::Lambda
             | Kind::BigInt
             | Kind::Interval
+            | Kind::BigRange
             | Kind::SetEnum => true,
             Kind::Nat | Kind::Int => false,
             Kind::SeqSet => self.view_is_empty_set(v.data[0]),
@@ -1315,6 +1348,11 @@ impl Heap {
                         .map(|_| false)
                 }
             })),
+            // Never empty; sized as an interval is.
+            Kind::BigRange => Ok(self
+                .big_range_len(h)
+                .and_then(|n| i32::try_from(n).ok())
+                .map(|_| false)),
             Kind::Product => {
                 for &axis in view.data {
                     match self.concrete_product_empty(axis, depth + 1, work)? {
@@ -1346,6 +1384,12 @@ impl Heap {
                 cur: lo,
                 hi: data[0].as_int().unwrap_or(lo - 1),
             },
+            Kind::BigRange => {
+                let (cur, hi) = self
+                    .big_range(h)
+                    .ok_or_else(|| Error::internal("a big interval without integer ends"))?;
+                Cursor::BigRange { cur, hi }
+            }
             Kind::Product => {
                 // SetOfTuplesValue.elements first checks source-order emptiness.
                 // Do this at materialization, including compound components,
@@ -1451,6 +1495,12 @@ impl Heap {
             Kind::Interval => {
                 let hi = v.data[0].as_int().unwrap_or(v.lo - 1);
                 Ok(if hi < v.lo { 0 } else { (hi - v.lo + 1) as u64 })
+            }
+            Kind::BigRange => {
+                use num_traits::ToPrimitive as _;
+                self.big_range_len(h)
+                    .and_then(|n| n.to_u64())
+                    .ok_or_else(|| Error::unsupported("a set of more than 2^64 elements"))
             }
             _ => {
                 let m = self.norm(h)?;
@@ -1948,6 +1998,13 @@ pub enum Cursor {
         /// The last element.
         hi: i64,
     },
+    /// An interval with a bound outside the inline range.
+    BigRange {
+        /// The next element.
+        cur: num_bigint::BigInt,
+        /// The last element.
+        hi: num_bigint::BigInt,
+    },
     /// Functions, records or tuples over component sets, the last component
     /// fastest (canonical order).
     Odometer {
@@ -2005,6 +2062,14 @@ impl Cursor {
                 *cur += 1;
                 r.map(Some)
                     .ok_or_else(|| Error::unsupported("integer outside the 61-bit range"))
+            }
+            Self::BigRange { cur, hi } => {
+                if *cur > *hi {
+                    return Ok(None);
+                }
+                let r = heap.int_from_big(cur);
+                *cur += 1;
+                Ok(Some(r))
             }
             Self::Odometer {
                 shape,

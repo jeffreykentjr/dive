@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/1761"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "integers"
+  ],
+  "modules": [
+    {
+      "path": "specifications/IntervalEnds/IntervalEnds.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/IntervalEnds/IntervalEnds.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

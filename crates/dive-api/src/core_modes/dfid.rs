@@ -78,7 +78,9 @@ fn fingerprintable(heap: &dive_core::Heap, value: Handle) -> bool {
         dive_core::node::Kind::Set | dive_core::node::Kind::IntFcn | dive_core::node::Kind::Fcn => {
             node.data.iter().all(|&value| fingerprintable(heap, value))
         }
-        dive_core::node::Kind::BigInt | dive_core::node::Kind::Interval => true,
+        dive_core::node::Kind::BigInt
+        | dive_core::node::Kind::Interval
+        | dive_core::node::Kind::BigRange => true,
         _ => false,
     }
 }

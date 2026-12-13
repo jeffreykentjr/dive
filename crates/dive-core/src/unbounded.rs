@@ -207,6 +207,9 @@ impl Machine {
                 return format!("{}..{high}", view.lo);
             }
         }
+        if let Some((low, high)) = self.heap.big_range(set) {
+            return format!("{low}..{high}");
+        }
         if let Ok(text) = crate::print::pretty(&mut self.heap, set) {
             return text;
         }
@@ -354,6 +357,14 @@ impl Machine {
                     .map_err(|_| Error::unsupported("a sampled integer outside i64"))?;
                 return Ok(self.heap.int_from_i64(value));
             }
+        }
+        if let Some((low, high)) = self.heap.big_range(set) {
+            use num_traits::ToPrimitive as _;
+            let len = (high - &low + 1u32)
+                .to_u64()
+                .ok_or_else(|| Error::unsupported("sampling an interval wider than 2^64"))?;
+            let index = self.uniform(len)?;
+            return Ok(self.heap.int_from_big(&(low + index)));
         }
         let normal = self.work_norm(set)?;
         let elements = self.work_elements(normal)?;

@@ -242,20 +242,126 @@ fn bool_of(h: Handle) -> Result<bool, Error> {
     h.as_bool().ok_or_else(|| eval_err("expected a boolean"))
 }
 
+/// The ends of an interval value, for deciding equality and subset.
+#[derive(PartialEq, Eq)]
+enum RangeEnds {
+    /// No elements.
+    Empty,
+    /// `lo..hi` with `lo <= hi`.
+    Ends(num_bigint::BigInt, num_bigint::BigInt),
+}
+
 fn mk_int(v: i64) -> Result<Handle, Error> {
     Handle::int(v).ok_or_else(|| Error::unsupported("integer outside the M0 core's 61-bit range"))
 }
 
 impl Machine {
-    /// An end of `a..b`. Intervals hold inline integers; an end outside
-    /// that range is refused, as when a constant interval is converted.
-    fn interval_end(&self, h: Handle) -> Result<i64, Error> {
-        if self.heap.kind(h) == Some(Kind::BigInt) {
-            return Err(Error::unsupported(
-                "an interval bound outside the core's 61-bit range",
-            ));
+    /// The ends of an interval of any size, or `None` for a value of
+    /// another kind.
+    fn range_bounds(&self, h: Handle) -> Option<RangeEnds> {
+        if !h.is_compound() {
+            return None;
         }
-        int_of(h)
+        let v = self.heap.view(h);
+        match v.kind {
+            Kind::Interval => {
+                let hi = v.data.first()?.as_int()?;
+                Some(if v.lo <= hi {
+                    RangeEnds::Ends(v.lo.into(), hi.into())
+                } else {
+                    RangeEnds::Empty
+                })
+            }
+            Kind::BigRange => self
+                .heap
+                .big_range(h)
+                .map(|(lo, hi)| RangeEnds::Ends(lo, hi)),
+            _ => None,
+        }
+    }
+
+    /// Whether `h` is an interval decided from its ends: any interval in
+    /// the default profile, and under TLC comparisons only one with an end
+    /// outside the inline range (inline intervals keep TLC's path there).
+    fn by_ends(&self, h: Handle) -> bool {
+        match self.heap.kind(h) {
+            Some(Kind::BigRange) => true,
+            Some(Kind::Interval) => !self.heap.store().semantics().tlc_comparisons,
+            _ => false,
+        }
+    }
+
+    /// `x = y` from the ends, without enumerating either, when both are
+    /// intervals and one is decided from its ends.
+    fn range_eq(&self, x: Handle, y: Handle) -> Option<bool> {
+        if !self.by_ends(x) && !self.by_ends(y) {
+            return None;
+        }
+        Some(self.range_bounds(x)? == self.range_bounds(y)?)
+    }
+
+    /// `a = b`. Two intervals are compared by their ends ([`Self::by_ends`]);
+    /// otherwise both sides are normalized and compared.
+    fn eval_eq(&mut self, code: &Code, a: P, b: P) -> Result<bool, Error> {
+        let x0 = self.eval(code, a)?;
+        let x = if self.by_ends(x0) {
+            x0
+        } else {
+            self.work_norm(x0)?
+        };
+        let y0 = self.eval(code, b)?;
+        if let Some(eq) = self.range_eq(x0, y0) {
+            self.charge(1)?;
+            return Ok(eq);
+        }
+        let x = self.work_norm(x)?;
+        let y = self.work_norm(y0)?;
+        compare::equals(&self.heap, x, y)
+    }
+
+    /// `x \subseteq y` from the ends for an interval `x` decided from its
+    /// ends and an interval, `Nat` or `Int` `y`.
+    fn range_subseteq(&self, x: Handle, y: Handle) -> Option<bool> {
+        let RangeEnds::Ends(lo, hi) = self.range_bounds(x)? else {
+            return Some(true);
+        };
+        if !y.is_compound() {
+            return None;
+        }
+        match self.heap.view(y).kind {
+            Kind::Int => Some(true),
+            Kind::Nat => Some(lo >= num_bigint::BigInt::ZERO),
+            _ => match self.range_bounds(y)? {
+                RangeEnds::Empty => Some(false),
+                RangeEnds::Ends(ylo, yhi) => Some(ylo <= lo && hi <= yhi),
+            },
+        }
+    }
+
+    /// The number of elements of an interval decided from its ends.
+    fn range_cardinality(&mut self, h: Handle) -> Option<Handle> {
+        if !self.by_ends(h) {
+            return None;
+        }
+        let n = match self.range_bounds(h)? {
+            RangeEnds::Empty => num_bigint::BigInt::ZERO,
+            RangeEnds::Ends(lo, hi) => hi - lo + 1u32,
+        };
+        Some(self.heap.int_from_big(&n))
+    }
+
+    /// An end of `a..b`: an integer of any size. A big integer arises only
+    /// in big integer mode; the refusal guards TLC's 32-bit mode.
+    fn interval_end(&self, h: Handle) -> Result<Handle, Error> {
+        if self.heap.kind(h) == Some(Kind::BigInt) {
+            if self.heap.int_mode() == IntMode::Tlc {
+                return Err(Error::unsupported(
+                    "an interval bound outside the core's 61-bit range",
+                ));
+            }
+            return Ok(h);
+        }
+        int_of(h).map(|_| h)
     }
 
     /// A machine over `store` for states of `nvars` variables.
@@ -918,11 +1024,7 @@ impl Machine {
                     None => Err(eval_err("TLC encountered a CASE with no conditions true")),
                 }
             }
-            Node::Eq(a, b) => {
-                let x = self.eval_norm(code, *a)?;
-                let y = self.eval_norm(code, *b)?;
-                Ok(Handle::bool(compare::equals(&self.heap, x, y)?))
-            }
+            Node::Eq(a, b) => Ok(Handle::bool(self.eval_eq(code, *a, *b)?)),
             Node::SameVars { eq, leaves, thunks } => {
                 if self.same_vars_direct(leaves, thunks)? {
                     let same = leaves.iter().all(|&(v, _)| {
@@ -936,11 +1038,7 @@ impl Machine {
                 }
                 self.eval(code, *eq)
             }
-            Node::Neq(a, b) => {
-                let x = self.eval_norm(code, *a)?;
-                let y = self.eval_norm(code, *b)?;
-                Ok(Handle::bool(!compare::equals(&self.heap, x, y)?))
-            }
+            Node::Neq(a, b) => Ok(Handle::bool(!self.eval_eq(code, *a, *b)?)),
             Node::In(a, s) => {
                 let x = self.eval_norm(code, *a)?;
                 let set = self.eval(code, *s)?;
@@ -953,6 +1051,22 @@ impl Machine {
             }
             Node::Subseteq(a, b) => {
                 let x = self.eval(code, *a)?;
+                if self.by_ends(x) {
+                    let y = self.eval(code, *b)?;
+                    if let Some(sub) = self.range_subseteq(x, y) {
+                        self.charge(1)?;
+                        return Ok(Handle::bool(sub));
+                    }
+                    let x = self.work_norm(x)?;
+                    let elems = self.work_elements(x)?;
+                    self.charge(elems.len())?;
+                    for e in elems {
+                        if !self.member(e, y)? {
+                            return Ok(Handle::FALSE);
+                        }
+                    }
+                    return Ok(Handle::TRUE);
+                }
                 let x = self.work_norm(x)?;
                 let y = self.eval(code, *b)?;
                 let elems = self.work_elements(x)?;
@@ -1014,7 +1128,7 @@ impl Machine {
                 let x = self.interval_end(x)?;
                 let y = self.eval(code, *b)?;
                 let y = self.interval_end(y)?;
-                Ok(self.heap.interval(x, y))
+                Ok(self.heap.interval_of(x, y))
             }
             Node::SetEnum(items) => {
                 let mut v = self.take_scratch();
@@ -1827,6 +1941,21 @@ impl Machine {
                         "Attempted to check if the value:\na value that is not an integer\nis in the integer interval",
                     )),
                 }
+            }
+            Kind::BigRange => {
+                let (lo, hi) = (v.data[0], v.data[1]);
+                if self.heap.is_int(x) {
+                    use std::cmp::Ordering::Greater;
+                    return Ok(self.heap.int_cmp(lo, x) != Some(Greater)
+                        && self.heap.int_cmp(x, hi) != Some(Greater));
+                }
+                // As for a nonempty interval.
+                if x.as_model_id().is_some() && compare::mv_type(&self.heap, x).is_none() {
+                    return Ok(false);
+                }
+                Err(general(
+                    "Attempted to check if the value:\na value that is not an integer\nis in the integer interval",
+                ))
             }
             Kind::Nat | Kind::Int if self.heap.is_int(x) => Ok(match x.as_int() {
                 Some(i) => v.kind == Kind::Int || i >= 0,
@@ -3019,9 +3148,12 @@ impl Machine {
             self.eval_component(code, x)?
         };
         let product = self.heap.kind(value) == Some(Kind::Product);
+        // An interval's size is its ends' difference.
+        let range = self.by_ends(value);
         if matches!(f, StdFn::Seq | StdFn::IsFiniteSet)
             || (f == StdFn::Append && index == 1)
             || (product && matches!(f, StdFn::Cardinality | StdFn::IsFiniteSet | StdFn::Seq))
+            || (range && f == StdFn::Cardinality)
         {
             Ok(value)
         } else {
@@ -3104,6 +3236,10 @@ impl Machine {
                     }
                     Some(_) if !self.heap.is_finite(s) => return Err(cardinality_error()),
                     Some(_) => {}
+                }
+                if let Some(n) = self.range_cardinality(s) {
+                    self.charge(1)?;
+                    return Ok(n);
                 }
                 let n = self.work_cardinality(s)?;
                 mk_int(i64::try_from(n).unwrap_or(i64::MAX))

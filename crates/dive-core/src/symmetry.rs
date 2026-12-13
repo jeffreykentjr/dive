@@ -1085,7 +1085,7 @@ fn permute_node(
     let view_bits = v.flags;
     let data = v.data.to_vec();
     match kind {
-        Kind::BigInt | Kind::Interval | Kind::Nat | Kind::Int => Ok(h),
+        Kind::BigInt | Kind::Interval | Kind::BigRange | Kind::Nat | Kind::Int => Ok(h),
         Kind::Set => {
             let mut moved = false;
             let mut elems = Vec::with_capacity(data.len());

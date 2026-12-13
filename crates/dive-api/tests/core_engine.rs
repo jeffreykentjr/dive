@@ -466,18 +466,6 @@ fn std_operators_as_operator_arguments_and_dyadic_reduce() {
 /// TLC reports an error inside such an operator through the override's
 /// Java-method report, which the core does not reproduce: it refuses.
 #[test]
-fn an_interval_end_beyond_61_bits_is_refused_by_name() {
-    // Not the evaluation error "expected an integer": the ends are integers.
-    let core = run("BigRange");
-    assert_eq!(core["verdict"], "unsupported", "{core:#}");
-    assert!(
-        core.to_string()
-            .contains("an interval bound outside the core's 61-bit range"),
-        "{core:#}"
-    );
-}
-
-#[test]
 fn an_error_inside_a_passed_std_operator_is_refused() {
     let core = run("HoStdErr");
     assert_eq!(core["engine"], "core");

@@ -153,6 +153,10 @@ impl Machine {
                             .and_then(|n| n.checked_add(1))
                             .is_some_and(|n| n <= i64::from(i32::MAX))
                 })),
+            Kind::BigRange => Ok(self
+                .heap
+                .big_range_len(h)
+                .is_some_and(|n| n <= num_bigint::BigInt::from(i32::MAX))),
             Kind::Subset | Kind::FcnSet | Kind::Product | Kind::RecSet => {
                 let valid = match kind {
                     Kind::Subset => len == 1,
@@ -195,7 +199,7 @@ impl Machine {
                 .and_then(|v| v.as_int())
                 .ok_or_else(refused)?
                 < lo),
-            Kind::Subset | Kind::SeqSet => Ok(false),
+            Kind::BigRange | Kind::Subset | Kind::SeqSet => Ok(false),
             Kind::FcnSet => {
                 let (domain, range) = (view.data[0], view.data[1]);
                 Ok(
@@ -233,7 +237,9 @@ impl Machine {
         let view = self.heap.view(h);
         let (kind, len) = (view.kind, view.data.len());
         match kind {
-            Kind::Set | Kind::SetEnum | Kind::Interval => bounded(self.work_cardinality(h)?),
+            Kind::Set | Kind::SetEnum | Kind::Interval | Kind::BigRange => {
+                bounded(self.work_cardinality(h)?)
+            }
             Kind::Subset => {
                 let base = view.data[0];
                 let size = self.finite_size(base, depth + 1)?;

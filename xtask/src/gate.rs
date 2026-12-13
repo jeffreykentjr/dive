@@ -74,6 +74,8 @@ const CORPUS_ARGS: &[&str] = &[
     "let-operator-roles",
     "--corpus",
     "liveness-atom-error-timing",
+    "--corpus",
+    "interval-ends",
     "--tier",
     "small",
     "--workers",

@@ -2143,7 +2143,12 @@ impl Compiler<'_> {
         let v = self.m.heap.view(h);
         if matches!(
             v.kind,
-            Kind::Interval | Kind::Subset | Kind::FcnSet | Kind::RecSet | Kind::Product
+            Kind::Interval
+                | Kind::BigRange
+                | Kind::Subset
+                | Kind::FcnSet
+                | Kind::RecSet
+                | Kind::Product
         ) {
             return true;
         }

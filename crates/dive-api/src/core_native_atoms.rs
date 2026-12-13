@@ -4097,7 +4097,10 @@ P == <>(/\ Pick = {}
         let owned_text = "a";
         for (action, text) in [
             ("\\E i \\in 1..10000: x'=i /\\ i=x", None),
-            ("((1..10000) \\subseteq (1..10000)) /\\ x'=x", None),
+            (
+                "((1..10000) \\subseteq ((1..10000) \\cup {0})) /\\ x'=x",
+                None,
+            ),
             ("Len(x)=1 /\\ x'=x", Some(owned_text)),
         ] {
             let init = text.map_or_else(|| "0".into(), |text| format!("\"{text}\""));
@@ -4308,7 +4311,7 @@ P == <>(/\ Pick = {}
 
     #[test]
     fn subseteq_materialization_respects_preallocation_quota() {
-        let source = "---- MODULE Atoms ----\nEXTENDS Naturals\nVARIABLE x\nInit == x=0\nNext == UNCHANGED x\nA == ((1..10000) \\subseteq (1..10000)) /\\ x'=x\nSpec == Init /\\ [][Next]_x\nP == <> (ENABLED A)\n====\n";
+        let source = "---- MODULE Atoms ----\nEXTENDS Naturals\nVARIABLE x\nInit == x=0\nNext == UNCHANGED x\nA == ((1..10000) \\subseteq ((1..10000) \\cup {0})) /\\ x'=x\nSpec == Init /\\ [][Next]_x\nP == <> (ENABLED A)\n====\n";
         for tlc in [false, true] {
             with_wrappers(source, tlc, |_, driver, atoms, control| {
                 atoms.fuel = QUOTA_FUEL;
@@ -4373,7 +4376,11 @@ P == <>(/\ Pick = {}
     #[test]
     fn admitted_bulk_operations_preflight_and_recover_on_small_rows() {
         for tlc in [false, true] {
-            for expression in ["((1..x) \\subseteq (1..x))", "Cardinality(1..x)=x"] {
+            for expression in [
+                // A union is enumerated; two intervals are compared by their ends.
+                "((1..x) \\subseteq ((1..x) \\cup {0}))",
+                "Cardinality((1..x) \\cup {0})=x+1",
+            ] {
                 let source = format!(
                     "---- MODULE Atoms ----\nEXTENDS Naturals, FiniteSets\nVARIABLE x\nInit == x=0\nNext == UNCHANGED x\nA == {expression} /\\ x'=x\nSpec == Init /\\ [][Next]_x\nP == <> (ENABLED A)\n====\n"
                 );

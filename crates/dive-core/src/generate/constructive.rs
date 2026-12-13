@@ -71,14 +71,27 @@ fn gcd(mut a: u64, mut b: u64) -> u64 {
 
 #[derive(Clone, Copy)]
 enum Domain {
-    Stored { set: Handle, len: u64 },
-    Interval { low: i64, len: u64 },
+    Stored {
+        set: Handle,
+        len: u64,
+    },
+    Interval {
+        low: i64,
+        len: u64,
+    },
+    /// An interval with a bound outside the inline range: its low end.
+    BigInterval {
+        low: Handle,
+        len: u64,
+    },
 }
 
 impl Domain {
     fn len(self) -> u64 {
         match self {
-            Self::Stored { len, .. } | Self::Interval { len, .. } => len,
+            Self::Stored { len, .. }
+            | Self::Interval { len, .. }
+            | Self::BigInterval { len, .. } => len,
         }
     }
 
@@ -92,6 +105,13 @@ impl Domain {
                 let value = i64::try_from(i128::from(low) + i128::from(index))
                     .map_err(|_| Error::unsupported("constructive interval value"))?;
                 Ok(machine.heap.int_from_i64(value))
+            }
+            Self::BigInterval { low, len } if index < len => {
+                let low = machine
+                    .heap
+                    .big(low)
+                    .ok_or_else(|| Error::internal("constructive interval end"))?;
+                Ok(machine.heap.int_from_big(&(low + index)))
             }
             _ => Err(Error::internal("constructive domain index")),
         }
@@ -130,6 +150,16 @@ impl Machine {
                 }
                 self.charge(1)?;
                 Ok(Domain::Interval { low, len })
+            }
+            Kind::BigRange => {
+                let low = self.heap.view(value).data[0];
+                let len = self
+                    .heap
+                    .big_range_len(value)
+                    .and_then(|n| u64::try_from(n).ok())
+                    .ok_or_else(|| Error::unsupported("constructive interval cardinality"))?;
+                self.charge(1)?;
+                Ok(Domain::BigInterval { low, len })
             }
             Kind::Set | Kind::SetEnum => {
                 // Preserve real local construction normalization before indexing.
