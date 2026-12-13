@@ -1068,6 +1068,8 @@ class SourceModel(FiniteRelation):
             self.comparable(out)
             return out
         if tag == "ExceptAt":
+            # A LET operator applied in an update runs in its own frame, without @.
+            require("@" in env, "@ outside the frame of its EXCEPT update")
             return env["@"]
         if tag == "Except":
             base = sub(x["base"])

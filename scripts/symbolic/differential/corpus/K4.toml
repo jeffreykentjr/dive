@@ -903,3 +903,29 @@ NEXT Next
 INVARIANT TypeInvariant
 INVARIANT Low
 '''
+
+# @ inside a LET operator applied in an EXCEPT update: the operator's body
+# runs in its own frame, so both engines refuse it by name.
+[[entry]]
+id = "let-operator-at"
+kind = "source"
+revisions = [["AtLet.tla", "AtLet.cfg"]]
+[entry.options]
+order_by_path = true
+[entry.files."AtLet.tla"]
+text = '''
+---- MODULE AtLet ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in [{1, 2} -> 0..3]
+Init == x = [p \in {1, 2} |-> 0]
+Next == x[1] < 3 /\ x' = [x EXCEPT ![1] = LET h(y) == @ + y IN h(1)]
+====
+'''
+[entry.files."AtLet.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''

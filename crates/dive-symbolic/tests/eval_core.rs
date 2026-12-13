@@ -694,7 +694,7 @@ Read == C
             refusal(eval::eval(cx, g, &Env::default(), &Assigned::new()))?,
             "captured local"
         );
-        // `@` outside its update: Python's KeyError.
+        // `@` outside its update.
         let at = cx
             .ir
             .nodes()
@@ -704,7 +704,7 @@ Read == C
         let at = ExprId(u32::try_from(at).map_err(|error| error.to_string())?);
         assert_eq!(
             refusal(eval::eval(cx, at, &Env::default(), &Assigned::new()))?,
-            "@ outside an EXCEPT update"
+            "@ outside the frame of its EXCEPT update"
         );
         let mut env = Env::default();
         let one = atom(cx, &[Key::Int(1)]);

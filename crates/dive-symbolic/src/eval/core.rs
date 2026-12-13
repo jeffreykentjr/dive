@@ -22,7 +22,6 @@
 //! | a primed variable read before it is assigned | `primed state read before assignment: <name>` |
 //! | a state variable the layout does not hold | `state read outside the layout: <name>` |
 //! | a local slot the environment does not bind | `unbound local` |
-//! | `@` outside an `EXCEPT` update | `@ outside an EXCEPT update` |
 //! | a constant an orbit proof leaves unassigned, read by the base evaluator | `unbound constant` |
 //! | `int(x)` of a decimal numeral over 4300 digits (`sys.int_max_str_digits`) | none: the exact value is used, and only a value outside the nominal TLC range is refused |
 //! | `RecursionError` past the interpreter's recursion limit | none below [`EVAL_DEPTH_LIMIT`] levels, then `expression nesting exceeds the depth limit` |
@@ -528,12 +527,13 @@ pub fn set_enum(
 ///
 /// # Errors
 ///
-/// A refusal outside an update.
+/// A refusal outside an update, and inside an operator the update applies,
+/// such as a `LET` operator with parameters: its body runs in its own frame.
 pub fn except_at(cx: &mut Cx<'_>, env: &Env) -> Result<Value, Error> {
     let _ = cx;
     env.at
         .clone()
-        .ok_or_else(|| Error::refusal("@ outside an EXCEPT update"))
+        .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))
 }
 
 /// The value of `value` with the member at `path[depth..]` replaced by the

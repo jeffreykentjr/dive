@@ -66,5 +66,5 @@ through = "end"
 
 # LET operators with parameters, read by both engines to the end.
 [[gate]]
-entries = ["let-operator", "let-operator-violation"]
+entries = ["let-operator", "let-operator-violation", "let-operator-at"]
 through = "end"
