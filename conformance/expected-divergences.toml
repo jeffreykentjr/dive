@@ -730,7 +730,7 @@ fields = [
 ]
 exit_code_pair = { expected = 151, actual = 0 }
 justification = "D-052: NULL = -1 is the integer -1, so x = 0 satisfies x # NULL. TLC reads - as a model value and rejects the next entry (CFG_EXPECTED_SYMBOL 5006, exit 151). Under --compat=tlc dive reports TLC's rejection."
-link = "docs/divergences.md#d-052-negative-cfg-integers"
+link = "docs/divergences.md#d-052-negative-and-wide-cfg-integers"
 
 # D-053: Core reports the later Next error it reaches under a temporal property.
 [[divergence]]
