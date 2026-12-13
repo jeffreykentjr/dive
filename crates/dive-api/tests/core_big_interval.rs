@@ -304,7 +304,7 @@ fn choose_and_filter_stream_a_20_million_interval() {
 
 /// Above dive's enumeration limit of 2^31 - 1 elements, `CHOOSE` and a
 /// filter over an interval, inline or big, refuse by name from its ends,
-/// as `\A` does.
+/// as `\A` does. A `CHOOSE` over its powerset still finds the empty set.
 #[test]
 fn choose_and_filter_past_the_enumeration_limit_refuse() {
     let run = |name: &str, inv: &str| {
@@ -323,11 +323,6 @@ fn choose_and_filter_past_the_enumeration_limit_refuse() {
                 "CHOOSE over an interval larger than dive's enumeration limit",
             ),
             (
-                "ChooseSubset",
-                format!("(CHOOSE s \\in SUBSET (x..(x + {hi})) : s = {{}}) = {{}}"),
-                "CHOOSE over an interval larger than dive's enumeration limit",
-            ),
-            (
                 "Filter",
                 format!("{{y \\in x..(x + {hi}) : y < 3}} = 0..2"),
                 "filtering an interval larger than dive's enumeration limit",
@@ -342,6 +337,13 @@ fn choose_and_filter_past_the_enumeration_limit_refuse() {
                 "{case}{name}: {report:#}"
             );
         }
+        // The powerset of such an interval is searched as on main, the
+        // empty set first.
+        let empty = run(
+            &format!("ChooseEmpty{name}"),
+            &format!("(CHOOSE s \\in SUBSET (x..(x + {hi})) : s = {{}}) = {{}}"),
+        );
+        assert_eq!(empty["verdict"], "success", "{name}: {empty:#}");
         let forall = run(
             &format!("Forall{name}"),
             &format!("\\A y \\in x..(x + {hi}) : y >= x"),

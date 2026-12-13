@@ -2549,20 +2549,28 @@ impl Machine {
                     return Err(Error::unsupported("CHOOSE with several bound variables"));
                 }
                 let d = self.eval(code, binds[0].domain)?;
-                // An interval, or the powerset of one, beyond dive's
-                // enumeration limit refuses from its ends before any work.
-                if self.heap.interval_exceeds(d, MAX_ENUMERATE)
-                    || (self.heap.kind(d) == Some(Kind::Subset)
-                        && self
-                            .heap
-                            .interval_exceeds(self.heap.view(d).data[0], MAX_ENUMERATE))
-                {
+                // An interval beyond dive's enumeration limit refuses from
+                // its ends before any work. The powerset of one is searched
+                // as before, the empty set first, for at most as many
+                // candidates.
+                if self.heap.interval_exceeds(d, MAX_ENUMERATE) {
                     return Err(Error::unsupported(
                         "CHOOSE over an interval larger than dive's enumeration limit of 2147483647 elements",
                     ));
                 }
+                let capped = self.heap.kind(d) == Some(Kind::Subset)
+                    && self
+                        .heap
+                        .interval_exceeds(self.heap.view(d).data[0], MAX_ENUMERATE);
+                let mut tried = 0usize;
                 let mut cur = self.choice_cursor(d)?;
                 loop {
+                    if capped && tried == MAX_ENUMERATE {
+                        return Err(Error::unsupported(
+                            "CHOOSE over the powerset of an interval larger than dive's enumeration limit of 2147483647 elements, with no witness among its first 2147483647 candidates",
+                        ));
+                    }
+                    tried += 1;
                     // Free a rejected candidate, and the predicate's
                     // transients, by arena rollback, as `filter` does.
                     let before = self.heap.mark();
