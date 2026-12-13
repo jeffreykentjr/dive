@@ -42,11 +42,18 @@ fn check(name: &str, tlc: bool) -> serde_json::Value {
 #[test]
 fn split_let_operators_are_checked_in_their_frames() {
     for tlc in [false, true] {
+        // The counts are the TLC golden's.
         let report = check("LetOperatorRoles", tlc);
         assert_eq!(report["verdict"], "success", "{tlc}: {report}");
+        assert_eq!(report["statistics"]["distinct"], 20, "{tlc}: {report}");
+        assert_eq!(report["statistics"]["generated"], 65, "{tlc}: {report}");
+        assert_eq!(report["statistics"]["depth"], 6, "{tlc}: {report}");
         let report = check("LetOperatorRolesBad", tlc);
         assert_eq!(report["verdict"], "invariant-violation", "{tlc}: {report}");
         assert_eq!(report["property"], "Inv", "{tlc}: {report}");
+        assert_eq!(report["statistics"]["distinct"], 6, "{tlc}: {report}");
+        assert_eq!(report["statistics"]["generated"], 13, "{tlc}: {report}");
+        assert_eq!(report["statistics"]["depth"], 3, "{tlc}: {report}");
     }
 }
 
