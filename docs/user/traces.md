@@ -286,6 +286,10 @@ error, so the report's deciding code (for example `TLC_NESTED_EXPRESSION`,
 differ from the trace. The trace keeps the original invariant and cause, and
 validation proves that claim only, not the later class or counts.
 
+When `dive check` cannot verify the later class (`tlc.verified: false`), it
+still publishes the named word, which validates. A word the validator cannot
+check is withheld, with the reason in the report's notes.
+
 An initial receiver error keeps `counterexample` null and puts its one-state
 word at `diagnostic_witness.trace`, still version 2 with the invariant name and
 `GENERAL` cause. Validating it proves that cause, not the fingerprint wrapper

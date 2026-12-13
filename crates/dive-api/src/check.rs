@@ -2405,16 +2405,19 @@ fn trace_doc(
         }
         // A named word preserves its original cause. The independent reader
         // must separately prove the initial2147/2102 diagnostic relationship;
-        // the successor2111 relationship retains its existing checks.
+        // the successor2111 relationship retains its existing checks. A
+        // successor word names its invariant whether or not the deciding class
+        // is verified: the word's claim is the original cause, which
+        // `certify_invariant` checks before the report is published.
         V::EvaluationError {
             site: dive_runtime::ErrorSite::Invariant,
             code,
             reported,
-            verified: true,
+            verified,
             invariant: Some(name),
             cause,
             ..
-        } if (*reported == 2102 && *code == 2147)
+        } if (*verified && *reported == 2102 && *code == 2147)
             || (*reported == 2111
                 && (matches!(*code, 2111 | 2103) || *code == cause.ec().code())) =>
         {
