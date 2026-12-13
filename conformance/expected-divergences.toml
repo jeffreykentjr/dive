@@ -704,6 +704,26 @@ exit_code_pair = { expected = 255, actual = 10 }
 justification = "D-048: TLC refuses the temporal formula (2213 or 2214, exit 255) before it evaluates the ASSUME. Core accepts the formula, so the false ASSUME is the first error (TLC_ASSUMPTION_FALSE/10). Under --compat=tlc Core reports TLC's error."
 link = "docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up"
 
+[[divergence]]
+id = "d048-negated-empty-forall"
+pattern = "specifications/TfpNotEmptyForall/TfpNotEmptyForall.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+exit_code_pair = { expected = 255, actual = 12 }
+justification = "D-048: TLC stops with TLC_LIVE_WRONG_FORMULA_FORMAT/255 on ~(\\A i \\in {} : []TRUE). The property is FALSE, so every behavior violates it; Core stops at the first state with an independently validated one-state bad prefix (2116, exit 12), as TLC does for the constant-FALSE \\E i \\in {} : []TRUE."
+link = "docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up"
+
+[[divergence]]
+id = "d048-negated-empty-forall-tlc"
+pattern = "specifications/TfpNotEmptyForall/TfpNotEmptyForall.cfg"
+profile = "tlc"
+expected_verdict = "liveness-violation"
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+exit_code_pair = { expected = 255, actual = 12 }
+justification = "Nominal compat gap (ADR 0153): under --compat=tlc Core does not reproduce TLC's 2214 refusal of ~(\\A i \\in {} : []TRUE) and checks it as in the default profile, with an independently validated one-state bad prefix."
+link = "docs/tlc-differences.md#compat-gaps"
+
 # D-050: the default profile reads a LET-bound draw once; --compat=tlc refuses the model.
 [[divergence]]
 id = "d050-let-draw-default"

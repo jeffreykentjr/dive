@@ -1430,8 +1430,11 @@ pub fn startup_tautology(model: &Model, opts: &CheckOptions, limits: Limits) -> 
 }
 
 /// Whether TLC's start-up normalization of the violation of `model`'s
-/// temporal properties is `TRUE`: every behavior violates them, as for a
-/// constant-`FALSE` property such as `\E i \in {} : []TRUE`. TLC's tableau
+/// temporal properties is `TRUE`, also once `<>TRUE` folds to `TRUE` and
+/// `[]FALSE` to `FALSE` (TLC still reports a lasso for `[]TRUE` and
+/// `<>FALSE`): every behavior
+/// violates them, as for a constant-`FALSE` property such as
+/// `\E i \in {} : []TRUE` or for `~<>TRUE`. TLC's tableau
 /// checker then has no promise to wait for and stops at its first
 /// expanded state with a finite counterexample (2116, exit 12). Fairness
 /// adds promises, so a fair specification is never in this case.

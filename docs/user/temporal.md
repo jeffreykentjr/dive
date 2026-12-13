@@ -263,8 +263,12 @@ Errors that final checking reports:
   one-state `bad-prefix` counterexample, exit 12 (TLC's safety status, which
   TLC records for this ending) and TLC's counts at that state. The trace
   validator proves that no extension of the prefix satisfies the property.
-  This applies in both profiles to one configured property without fairness;
-  otherwise the run ends in the usual lasso, exit 13.
+  The same holds when folding `<>TRUE` to `TRUE` and `[]FALSE` to `FALSE`
+  reduces the violation to `TRUE`, as for `~<>TRUE`. As in TLC, `[]TRUE`,
+  `<>FALSE`, `[]<>FALSE` and `<>[]FALSE` end in the usual lasso. This applies in both profiles when exactly one configured
+  property has a temporal part and there is no fairness; properties that are
+  only initial predicates, invariants or actions are checked as usual.
+  Otherwise the run ends in the usual lasso, exit 13.
 
 Synthetic nonboolean results and uncertain compound or multiple-property action
 errors refuse. Some residual-tableau constructor errors refuse during replay

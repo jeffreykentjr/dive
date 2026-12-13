@@ -99,6 +99,53 @@ fn a_constant_false_property_stops_at_the_first_source_with_tlcs_counts() {
 }
 
 #[test]
+fn constant_temporal_forms_and_safety_only_claims_take_the_same_stop() {
+    // `[]TRUE = <>TRUE = TRUE` and `[]FALSE = <>FALSE = FALSE` reduce each
+    // violation to `TRUE`; TLC ends them at the first expanded state too.
+    let next = "x' = (x + 1) % 3";
+    let spec = "Init /\\ [][Next]_x";
+    let mut cases: Vec<Files> = [
+        "P == ~<>TRUE",
+        "P == [](\\E i \\in {} : <>TRUE)",
+        "P == [](\\E i \\in {} : []TRUE)",
+    ]
+    .into_iter()
+    .map(|p| {
+        Files::new(
+            &source("x = 0", next, spec, p),
+            "SPECIFICATION Spec\nPROPERTY P\n",
+        )
+    })
+    .collect();
+    // An action property and an invariant property have no temporal part.
+    cases.push(Files::new(
+        &source(
+            "x = 0",
+            next,
+            spec,
+            &format!("{CONST_FALSE}\nA == [][x' > x]_x"),
+        ),
+        "SPECIFICATION Spec\nPROPERTY A P\n",
+    ));
+    cases.push(Files::new(
+        &source(
+            "x = 0",
+            next,
+            spec,
+            &format!("{CONST_FALSE}\nQ == [](x < 5)"),
+        ),
+        "SPECIFICATION Spec\nPROPERTY P Q\n",
+    ));
+    for files in &cases {
+        for tlc in [true, false] {
+            let json = bad_prefix(&check(files, tlc, 1));
+            assert_eq!(json["counterexample"]["length"], 1, "{json}");
+            assert_eq!(counts(&json), [2, 2, 1, 2], "tlc={tlc}: {json}");
+        }
+    }
+}
+
+#[test]
 fn four_workers_give_a_deterministic_validated_bad_prefix() {
     let files = Files::new(
         &source(

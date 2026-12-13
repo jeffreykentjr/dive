@@ -424,7 +424,8 @@ fn check_configured_inner(
     // TLC's finite-prefix ending (#1788): with one claim whose violation
     // normalizes to `TRUE`, its tableau reaches an accepting sink at the first
     // completed source, which ends the run with that prefix.
-    let every_behavior = model.property_claims().len() == 1
+    let temporal_claim = only_temporal_claim(&model).map(|claim| claim.name.clone());
+    let every_behavior = temporal_claim.is_some()
         && dive_liveness::analyze::startup_every_behavior_violates(
             &model,
             options,
@@ -672,7 +673,13 @@ fn check_configured_inner(
             .into_iter()
             .map(|state| state.values.into_iter().map(Some).collect())
             .collect();
-        let property = model.property_claims()[0].name.clone();
+        let Some(property) = temporal_claim else {
+            return internal(
+                "native bad-prefix stop lost its temporal claim",
+                options,
+                ir,
+            );
+        };
         let checks = graph_check.periodic_checks();
         drop(atoms);
         drop(values);
@@ -1220,6 +1227,19 @@ fn state_label_error(state: Option<&dive_liveness::analyze::StateEvaluation>) ->
             StateEvaluationSite::FinalLabels | StateEvaluationSite::PeriodicLabels
         ) && state.cause().class() == dive_eval::ErrorClass::Eval
     })
+}
+
+/// The one configured property that contributes temporal roles, when exactly
+/// one does. Claims that bind only to initial predicates, invariants or
+/// implied actions are checked by the search and do not count.
+fn only_temporal_claim(model: &dive_model::Model) -> Option<&dive_model::Named> {
+    let roles = model.implied_temporal_action_names();
+    let mut temporal = model
+        .property_claims()
+        .iter()
+        .filter(|claim| model.configured_properties.is_empty() || roles.contains(&claim.name));
+    let claim = temporal.next()?;
+    temporal.next().is_none().then_some(claim)
 }
 
 fn report_outcome(
