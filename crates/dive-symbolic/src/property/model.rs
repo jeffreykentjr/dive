@@ -609,9 +609,11 @@ impl Dialect for Property {
             _ => {}
         }
         // A nullary operator denotes one Boolean function on this revision's
-        // fixed state bits. Keep it only after the layout and Init, when no
-        // lexical arguments or pending primed assignments are in scope.
+        // fixed state bits. Keep it only after the layout and Init, outside
+        // `e'`, when no lexical arguments or pending primed assignments are
+        // in scope.
         if !cx.model.reading_init
+            && !cx.model.priming
             && env.locals.is_empty()
             && env.at.is_none()
             && assigned.is_empty()

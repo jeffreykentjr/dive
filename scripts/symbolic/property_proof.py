@@ -177,9 +177,11 @@ class PropertyModel(SourceModel):
             name = self.names[x["var"]]
             require(name not in self.counters, "projected integer is read: " + name)
         # A nullary operator denotes one Boolean function on this revision's
-        # fixed state bits. Retain it only after layout/Init construction, when
-        # there are no lexical arguments or pending primed assignments.
-        if not self.reading_init and not env and not assigned and i in self.closed_state_predicates:
+        # fixed state bits. Retain it only after layout/Init construction,
+        # outside `e'`, when there are no lexical arguments or pending primed
+        # assignments.
+        if (not self.reading_init and not self.priming and not env and not assigned
+                and i in self.closed_state_predicates):
             if i in self.closed_guard_values:
                 return self.closed_guard_values[i]
             value = super().eval(i, env, assigned)
