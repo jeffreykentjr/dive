@@ -1853,8 +1853,6 @@ An exhaustive symbolic search reports the generated and distinct counts and
 the depth at its fixed point, the same numbers TLC reports. When the model has a violation, it reports an
 independently validated counterexample of the shortest depth at which any
 violation exists, and omits explicit prefix counts.
-On refutations, `depth` counts the states in the validated word and can
-differ from TLC's search depth even for the same word.
 
 The symbolic strategies check a whole breadth-first layer, every invariant on
 each of its states and deadlock on each, before expanding it. TLC stops at the
