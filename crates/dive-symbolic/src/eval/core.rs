@@ -107,6 +107,13 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
             var.0
         )));
     };
+    if cx.model.priming {
+        require(!primed, "prime inside a primed expression")?;
+        return assigned
+            .get(&var)
+            .cloned()
+            .ok_or_else(|| Error::refusal(format!("primed state read before assignment: {name}")));
+    }
     if cx.model.reading_init {
         let value = assigned.get(&var).filter(|_| !primed);
         return value.cloned().ok_or_else(|| {
@@ -125,6 +132,22 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
             .cloned()
             .ok_or_else(|| Error::refusal(format!("state read outside the layout: {name}")))
     }
+}
+
+/// `e'` (`Prime`): `e` read in the successor, each state variable as the
+/// conjuncts to the left have assigned it, as TLC reads it.
+///
+/// # Errors
+///
+/// A refusal in `Init` or the layout, of a prime inside a primed
+/// expression, of a variable not yet assigned, and the operand's refusals.
+pub fn prime(cx: &mut Cx<'_>, operand: ExprId, env: &Env, assigned: &Assigned) -> Result<Value, Error> {
+    require(!cx.model.reading_init, "prime in Init or layout")?;
+    require(!cx.model.priming, "prime inside a primed expression")?;
+    cx.model.priming = true;
+    let result = eval::eval(cx, operand, env, assigned);
+    cx.model.priming = false;
+    result
 }
 
 /// A bound variable, operator argument or `LET` value (`Local`).

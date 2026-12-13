@@ -109,7 +109,9 @@ usual Boolean, set and arithmetic operators, including unary minus and `\div`.
 `DIVE_COMPAT=tlc`, a module that extends `Naturals` but not `Integers`
 divides as TLC's `Naturals` module does. A divisor that can be zero is
 refused as `division by zero`, where `dive check` stops with TLC's error. A
-primed variable must be assigned before it is read.
+primed variable must be assigned before it is read. A primed expression such
+as `terminated'` reads every variable in it as primed, so each must be
+assigned by a conjunct to its left.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.

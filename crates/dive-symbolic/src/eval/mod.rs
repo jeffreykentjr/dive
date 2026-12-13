@@ -122,6 +122,7 @@ pub fn base(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Re
             core::if_then_else(cx, *cond, *then, *other, env, assigned)
         }
         Expr::Builtin { op, args } => core::builtin(cx, *op, args, env, assigned),
+        Expr::Prime(operand) => core::prime(cx, *operand, env, assigned),
         other => Err(Error::Refusal(format!("IR expression {}", other.tag()))),
     }
 }

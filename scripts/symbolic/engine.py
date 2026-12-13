@@ -162,6 +162,7 @@ class SourceModel(FiniteRelation):
         require(len(set(self.names)) == len(self.names), "ambiguous state variable names")
         self.state = {}
         self.reading_init = True
+        self.priming = False
         for index, (name, expr) in enumerate(doc["assumptions"], 1):
             # Only ground operators implemented by this interpreter can discharge
             # an assumption. A false or unevaluable premise never yields Holds.
@@ -1021,6 +1022,12 @@ class SourceModel(FiniteRelation):
             return self.b.true if x else self.b.false
         if tag == "Var":
             name = self.names[x["var"]]
+            if self.priming:
+                # Inside `e'`: every state read is of the successor, as far as
+                # the conjuncts to the left have assigned it.
+                require(not x["primed"], "prime inside a primed expression")
+                require(name in assigned, "primed state read before assignment: " + name)
+                return assigned[name]
             if self.reading_init:
                 require(not x["primed"] and name in assigned, "unbound state read in Init or layout: " + name)
                 return assigned[name]
@@ -1193,6 +1200,14 @@ class SourceModel(FiniteRelation):
                     result.enumeration = self.set_enumeration(op, a, b)
                 return result
             raise Unsupported("IR builtin " + op)
+        if tag == "Prime":
+            require(not self.reading_init, "prime in Init or layout")
+            require(not self.priming, "prime inside a primed expression")
+            self.priming = True
+            try:
+                return sub(x)
+            finally:
+                self.priming = False
         raise Unsupported("IR expression " + tag)
 
     def set_enumeration(self, op, a, b):

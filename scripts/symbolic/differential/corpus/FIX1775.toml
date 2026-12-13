@@ -1,0 +1,158 @@
+# Primed expressions (#1775): `e'` reads the successor as far as the
+# conjuncts to its left have assigned it.
+
+# Termination detection on two nodes, after SyncTerminationDetection.
+[[entry]]
+id = "prime-sync"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES active, done
+Node == {1, 2}
+terminated == \A n \in Node : ~active[n]
+TypeInvariant == active \in [Node -> BOOLEAN] /\ done \in BOOLEAN
+Init == active \in [Node -> BOOLEAN] /\ done \in {FALSE, terminated}
+Stop(i) == /\ active[i]
+           /\ active' = [active EXCEPT ![i] = FALSE]
+           /\ done' \in {done, terminated'}
+Wake(i, j) == active[i] /\ active' = [active EXCEPT ![j] = TRUE] /\ UNCHANGED done
+Detect == terminated /\ done' = TRUE /\ UNCHANGED active
+Next == Detect \/ \E i \in Node : Stop(i) \/ \E j \in Node : Wake(i, j)
+Correct == done => terminated
+Never == ~done
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Correct
+CHECK_DEADLOCK FALSE
+'''
+
+# A detection is reached.
+[[entry]]
+id = "prime-sync-violated"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES active, done
+Node == {1, 2}
+terminated == \A n \in Node : ~active[n]
+TypeInvariant == active \in [Node -> BOOLEAN] /\ done \in BOOLEAN
+Init == active \in [Node -> BOOLEAN] /\ done \in {FALSE, terminated}
+Stop(i) == /\ active[i]
+           /\ active' = [active EXCEPT ![i] = FALSE]
+           /\ done' \in {done, terminated'}
+Wake(i, j) == active[i] /\ active' = [active EXCEPT ![j] = TRUE] /\ UNCHANGED done
+Detect == terminated /\ done' = TRUE /\ UNCHANGED active
+Next == Detect \/ \E i \in Node : Stop(i) \/ \E j \in Node : Wake(i, j)
+Correct == done => terminated
+Never == ~done
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Never
+CHECK_DEADLOCK FALSE
+'''
+
+# Each action assigns the primed definition's variables in its own order.
+[[entry]]
+id = "prime-order"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, z
+D == (x + y) % 3
+Dx == x
+TypeInvariant == x \in 0..2 /\ y \in 0..2 /\ z \in 0..2
+Init == x = 0 /\ y = 0 /\ z = 0
+A == x' = (x + 1) % 3 /\ y' = y /\ z' = D'
+B == y' = (y + 1) % 3 /\ x' = x /\ z' = D'
+C == x' = (x + 2) % 3 /\ z' = Dx' /\ y' = y
+Next == A \/ B \/ C
+Lag == z = (x + y) % 3 \/ z = x
+Never == z # 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Lag
+CHECK_DEADLOCK FALSE
+'''
+
+# The same model reaches z = 2.
+[[entry]]
+id = "prime-order-violated"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, z
+D == (x + y) % 3
+Dx == x
+TypeInvariant == x \in 0..2 /\ y \in 0..2 /\ z \in 0..2
+Init == x = 0 /\ y = 0 /\ z = 0
+A == x' = (x + 1) % 3 /\ y' = y /\ z' = D'
+B == y' = (y + 1) % 3 /\ x' = x /\ z' = D'
+C == x' = (x + 2) % 3 /\ z' = Dx' /\ y' = y
+Next == A \/ B \/ C
+Lag == z = (x + y) % 3 \/ z = x
+Never == z # 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Never
+CHECK_DEADLOCK FALSE
+'''
+
+# A primed definition read before its variables are assigned is refused by
+# name; TLC reports an error there.
+[[entry]]
+id = "prime-before-assignment"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, z
+D == (x + y) % 3
+TypeInvariant == x \in 0..2 /\ y \in 0..2 /\ z \in 0..2
+Init == x = 0 /\ y = 0 /\ z = 0
+Next == /\ z' = D'
+        /\ x' = (x + 1) % 3
+        /\ y' = y
+Small == z < 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Small
+'''

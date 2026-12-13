@@ -135,6 +135,9 @@ pub struct Model {
     /// Whether `Init` or the layout is being read: state reads must come
     /// from the branch's assignments.
     pub reading_init: bool,
+    /// Whether `e'` is being read: every state read is of the successor, as
+    /// far as the conjuncts to its left have assigned it.
+    pub priming: bool,
     /// Whether counts are orbit counts.
     pub symmetry: bool,
     /// Whether wide set fields are narrowed to learned members.
@@ -195,6 +198,7 @@ impl Model {
             names,
             state: OrderedMap::new(),
             reading_init: true,
+            priming: false,
             symmetry: false,
             refining: false,
             whole_domains: OrderedMap::new(),
