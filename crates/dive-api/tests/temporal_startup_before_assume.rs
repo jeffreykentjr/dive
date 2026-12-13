@@ -1,12 +1,10 @@
 //! TLC normalizes the temporal properties before it evaluates any ASSUME. A
 //! normalization with no solutions is TLC's start-up tautology error (2253,
-//! exit 77), which Core refuses by name rather than report a false ASSUME
-//! that TLC never reaches. A false ASSUME with no such error still reports
+//! exit 77), which Core reports rather than a false ASSUME that TLC never
+//! reaches. A false ASSUME with no such error still reports
 //! TLC's assumption failure (2104).
 use dive_api::{CheckRequest, ExitConvention};
 use std::path::PathBuf;
-
-const REFUSAL: &str = "a temporal validation failure (core): its report is not implemented on Core";
 
 fn spec(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
@@ -30,7 +28,7 @@ fn check(file: PathBuf, compat_tlc: bool, workers: usize) -> dive_api::CheckRepo
 }
 
 #[test]
-fn a_startup_tautology_refuses_before_a_false_assume() {
+fn a_startup_tautology_is_reported_before_a_false_assume() {
     for name in [
         "TautologyBeforeFalseAssume",
         "StartupRoleSplitBeforeFalseAssume",
@@ -40,13 +38,11 @@ fn a_startup_tautology_refuses_before_a_false_assume() {
                 let report = check(spec(name), compat_tlc, workers);
                 let json = report.to_json();
                 let at = format!("{name} compat={compat_tlc} workers={workers}: {json}");
-                assert_eq!(json["verdict"], "unsupported", "{at}");
-                assert_eq!(json["message"], REFUSAL, "{at}");
-                assert!(json["tlc"].is_null(), "{at}");
+                assert_eq!(json["verdict"], "evaluation-error", "{at}");
+                assert_eq!(json["tlc"]["code"], 2253, "{at}");
+                assert_eq!(json["tlc"]["name"], "TLC_LIVE_FORMULA_TAUTOLOGY", "{at}");
                 assert!(json["counterexample"].is_null(), "{at}");
-                for convention in [ExitConvention::Native, ExitConvention::Tlc] {
-                    assert_eq!(report.exit_code_for(convention), 3, "{at}");
-                }
+                assert_eq!(report.exit_code_for(ExitConvention::Tlc), 77, "{at}");
             }
         }
     }

@@ -331,6 +331,26 @@ pub(crate) fn core_startup_stop(
     failure
 }
 
+/// TLC's start-up tautology (2253) found by Core before any ASSUME: stage
+/// `planning`, no capture, and the binder's output.
+pub(crate) fn core_startup_tautology(
+    started: Instant,
+    checks: Option<Checks>,
+    symmetry_liveness: dive_model::SymmetryLivenessResolution,
+    output: Vec<dive_model::Message>,
+) -> Failure {
+    let error = dive_liveness::analyze::AnalysisError::StartupTautology { output };
+    let mut failure = Failure::before(
+        Error::Analysis(error),
+        Stage::Analysis(dive_liveness::analyze::Stage::Planning),
+    );
+    failure.elapsed = started.elapsed();
+    failure.periodic = checks.map(Box::new);
+    failure.configuration = Some(Box::new(core_file_configuration()));
+    failure.symmetry_liveness = Some(Box::new(symmetry_liveness));
+    failure
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "same native producer and source-validation boundary"

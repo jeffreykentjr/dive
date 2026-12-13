@@ -138,11 +138,14 @@ fn tautology_startup_and_tableau_init_are_not_relabelled_as_certified_rows() -> 
         for tlc in [false, true] {
             let actual = report(corpus, name, tlc)?;
             if name == "UnusedDemandTautology" {
-                // Only the retired reference engine reported TLC's startup
-                // error here (2253, exit 77) (#791, #910); Core refuses.
-                let exit = u8::try_from(actual["exit_code"].as_u64().unwrap_or(255))?;
-                refused::assert_refused(&actual, exit, refused::TEMPORAL_VALIDATION_FAILURE_REPORT);
+                // TLC's start-up error (2253, exit 77), with no row.
+                assert_eq!(
+                    actual["verdict"], "evaluation-error",
+                    "{name}/{tlc}: {actual}"
+                );
+                assert_eq!(actual["tlc"]["code"], 2253, "{name}/{tlc}: {actual}");
                 assert!(actual["error_site"].is_null());
+                assert!(actual["counterexample"].is_null());
                 continue;
             }
             assert_eq!(actual["verdict"], "unsupported", "{name}/{tlc}: {actual}");

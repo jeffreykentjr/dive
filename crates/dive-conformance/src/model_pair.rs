@@ -520,8 +520,20 @@ mod tests {
                     fp: Some(0),
                     ..dive_api::CheckRequest::default()
                 })?;
-                assert_core_refuses(&report);
-                let (value, run) = recorded_temporal_error(&format!("{name}/{compat}"))?;
+                let (recorded, recorded_run) =
+                    recorded_temporal_error(&format!("{name}/{compat}"))?;
+                // Core reports the start-up tautology as the retired reference
+                // engine did; it still refuses the sibling state error.
+                let (value, run) = if name == "UnusedDemandTautology" {
+                    let value = report.to_json_with_exit_convention(dive_api::ExitConvention::Tlc);
+                    for field in ["verdict", "tlc", "exit_code", "message", "execution"] {
+                        assert_eq!(value[field], recorded[field], "{name}/{compat}: {field}");
+                    }
+                    (value, actual_outcome(&report))
+                } else {
+                    assert_core_refuses(&report);
+                    (recorded, recorded_run)
+                };
                 assert_eq!(value["check_kind"], "temporal");
                 assert!(value["tlc"].get("reported").is_some());
                 assert!(

@@ -78,10 +78,10 @@ fn removing_a_sibling_can_create_a_current_startup_refusal() {
     let cfg = "INIT Init\nNEXT Next\nPROPERTY P Q";
     assert_eq!(ordinary(source, cfg)["verdict"], "success");
     let _previous = program(source, cfg, limits()).expect("qualified previous plan");
-    assert_eq!(
-        ordinary(source, &cfg.replace("P Q", "P"))["verdict"],
-        "unsupported"
-    );
+    // Alone, P is TLC's start-up tautology (2253).
+    let alone = ordinary(source, &cfg.replace("P Q", "P"));
+    assert_eq!(alone["verdict"], "evaluation-error", "{alone}");
+    assert_eq!(alone["tlc"]["code"], 2253, "{alone}");
     assert!(program(source, &cfg.replace("P Q", "P"), limits()).is_err());
 }
 #[test]
