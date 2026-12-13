@@ -144,21 +144,24 @@ fn ending(row: &Row) -> String {
         .and_then(Json::as_str)
         .unwrap_or_default()
         .to_owned()
+}
 
-/// A boat that carries one or two people between banks.
+/// A boat that carries one person at a time between banks; the people on
+/// its bank are read through the boat's position.
 const BANKS: &str = r#"---- MODULE Model ----
 EXTENDS Naturals
-VARIABLES boat, load
+VARIABLES boat, who
 Banks == {"E", "W"}
+People == {"a", "b"}
 Other(b) == IF b = "E" THEN "W" ELSE "E"
-TypeOK == boat \in Banks /\ load \in [Banks -> 0..3]
-Init == boat = "E" /\ load = [b \in Banks |-> IF b = "E" THEN 3 ELSE 0]
-Next == \E n \in {1, 2} :
-          /\ n <= load[boat]
-          /\ load' = [b \in Banks |-> IF b = boat THEN load[b] - n ELSE load[b] + n]
+TypeOK == boat \in Banks /\ who \in [Banks -> SUBSET People]
+Init == boat = "E" /\ who = [b \in Banks |-> IF b = "E" THEN People ELSE {}]
+Next == \E p \in People :
+          /\ p \in who[boat]
+          /\ who' = [b \in Banks |-> IF b = boat THEN who[b] \ {p} ELSE who[b] \cup {p}]
           /\ boat' = Other(boat)
-Kept == load[boat] + load[Other(boat)] = 3
-Crossed == load["W"] # 3
+Kept == who[boat] \cup who[Other(boat)] = People
+Crossed == ~(boat = "W" /\ who["W"] = {"b"})
 ====
 "#;
 
@@ -178,7 +181,7 @@ Late == at # 3 \/ "a" \notin who[at]
 #[test]
 fn a_state_dependent_index_agrees_with_core() -> Checked {
     let folder = Folder::new("agree")?;
-    // `Crossed` fails after three crossings and `Late` after two steps;
+    // `Crossed` fails after one crossing and `Late` after two steps;
     // `Kept` and `Held` hold on every path of five steps.
     for (module, invariants) in [
         (BANKS, "TypeOK Kept"),

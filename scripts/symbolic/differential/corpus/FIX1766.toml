@@ -1,8 +1,8 @@
 # Functions applied to an index that depends on the state (#1766), as in
 # APMissionariesAndCannibals' `who_is_on_bank[bank_of_boat]`.
 
-# A boat carries one or two people across; the load on its bank is read
-# through the boat's position.
+# A boat carries one person at a time across; the people on its bank are
+# read through the boat's position.
 [[entry]]
 id = "state-index-banks"
 kind = "source"
@@ -11,16 +11,17 @@ revisions = [["M.tla", "M.cfg"]]
 text = '''
 ---- MODULE M ----
 EXTENDS Naturals
-VARIABLES boat, load
+VARIABLES boat, who
 Banks == {"E", "W"}
+People == {"a", "b"}
 Other(b) == IF b = "E" THEN "W" ELSE "E"
-TypeInvariant == boat \in Banks /\ load \in [Banks -> 0..3]
-Init == boat = "E" /\ load = [b \in Banks |-> IF b = "E" THEN 3 ELSE 0]
-Next == \E n \in {1, 2} :
-          /\ n <= load[boat]
-          /\ load' = [b \in Banks |-> IF b = boat THEN load[b] - n ELSE load[b] + n]
+TypeInvariant == boat \in Banks /\ who \in [Banks -> SUBSET People]
+Init == boat = "E" /\ who = [b \in Banks |-> IF b = "E" THEN People ELSE {}]
+Next == \E p \in People :
+          /\ p \in who[boat]
+          /\ who' = [b \in Banks |-> IF b = boat THEN who[b] \ {p} ELSE who[b] \cup {p}]
           /\ boat' = Other(boat)
-Kept == load[boat] + load[Other(boat)] = 3
+Kept == who[boat] \cup who[Other(boat)] = People
 ====
 '''
 [entry.files."M.cfg"]
@@ -31,7 +32,7 @@ INVARIANT TypeInvariant
 INVARIANT Kept
 '''
 
-# Everyone reaches the far bank after three crossings.
+# `b` reaches the far bank alone after one crossing.
 [[entry]]
 id = "state-index-crossed"
 kind = "source"
@@ -40,16 +41,17 @@ revisions = [["M.tla", "M.cfg"]]
 text = '''
 ---- MODULE M ----
 EXTENDS Naturals
-VARIABLES boat, load
+VARIABLES boat, who
 Banks == {"E", "W"}
+People == {"a", "b"}
 Other(b) == IF b = "E" THEN "W" ELSE "E"
-TypeInvariant == boat \in Banks /\ load \in [Banks -> 0..3]
-Init == boat = "E" /\ load = [b \in Banks |-> IF b = "E" THEN 3 ELSE 0]
-Next == \E n \in {1, 2} :
-          /\ n <= load[boat]
-          /\ load' = [b \in Banks |-> IF b = boat THEN load[b] - n ELSE load[b] + n]
+TypeInvariant == boat \in Banks /\ who \in [Banks -> SUBSET People]
+Init == boat = "E" /\ who = [b \in Banks |-> IF b = "E" THEN People ELSE {}]
+Next == \E p \in People :
+          /\ p \in who[boat]
+          /\ who' = [b \in Banks |-> IF b = boat THEN who[b] \ {p} ELSE who[b] \cup {p}]
           /\ boat' = Other(boat)
-Crossed == load["W"] # 3
+Crossed == ~(boat = "W" /\ who["W"] = {"b"})
 ====
 '''
 [entry.files."M.cfg"]
