@@ -270,7 +270,10 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
     if let Some(spread) = spread {
         let mut items = Vec::with_capacity(spread.len());
         for (n, present) in spread {
-            items.push((ops::integer(&BigInt::from(n), cx.model.doc.profile)?, present));
+            items.push((
+                ops::integer(&BigInt::from(n), cx.model.doc.profile)?,
+                present,
+            ));
         }
         // An interval holds each integer once, whatever its ends are.
         return Ok(Members::new(items, Enumeration::Unique).into());
