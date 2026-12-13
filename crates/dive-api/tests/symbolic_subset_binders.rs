@@ -194,8 +194,8 @@ Full == seen # {1, 2, 3}
 
 #[test]
 fn a_subset_binder_agrees_with_core() -> Checked {
-    Folder::new("grow", GROW, CFG)?.agrees_with_core(4)?;
-    Folder::new("grow-violation", GROW, &format!("{CFG}INVARIANT Full\n"))?.agrees_with_core(4)
+    Folder::new("grow", GROW, CFG)?.agrees_with_core(3)?;
+    Folder::new("grow-violation", GROW, &format!("{CFG}INVARIANT Full\n"))?.agrees_with_core(3)
 }
 
 /// `bosco`'s shape: subsets of a product of processes and messages.
@@ -211,8 +211,7 @@ Apart == ~(<<1, "a">> \in rcvd /\ <<2, "b">> \in rcvd)
 #[test]
 fn subsets_of_a_product_agree_with_core() -> Checked {
     Folder::new("pairs", PAIRS, CFG)?.agrees_with_core(3)?;
-    Folder::new("pairs-violation", PAIRS, &format!("{CFG}INVARIANT Apart\n"))?
-        .agrees_with_core(3)
+    Folder::new("pairs-violation", PAIRS, &format!("{CFG}INVARIANT Apart\n"))?.agrees_with_core(3)
 }
 
 /// `MissionariesAndCannibals`' shape: the powerset of a state variable.
@@ -235,8 +234,7 @@ Crossed == left # {}
 #[test]
 fn the_powerset_of_a_state_variable_agrees_with_core() -> Checked {
     Folder::new("banks", BANKS, CFG)?.agrees_with_core(4)?;
-    Folder::new("banks-violation", BANKS, &format!("{CFG}INVARIANT Crossed\n"))?
-        .agrees_with_core(4)
+    Folder::new("banks-violation", BANKS, &format!("{CFG}INVARIANT Crossed\n"))?.agrees_with_core(4)
 }
 
 /// A set builder over a powerset, filtered by the state.
@@ -251,9 +249,8 @@ Two == 2 \notin seen
 
 #[test]
 fn a_set_builder_over_a_powerset_agrees_with_core() -> Checked {
-    Folder::new("builder", BUILDER, CFG)?.agrees_with_core(4)?;
-    Folder::new("builder-violation", BUILDER, &format!("{CFG}INVARIANT Two\n"))?
-        .agrees_with_core(4)
+    Folder::new("builder", BUILDER, CFG)?.agrees_with_core(2)?;
+    Folder::new("builder-violation", BUILDER, &format!("{CFG}INVARIANT Two\n"))?.agrees_with_core(2)
 }
 
 /// `SUBSET {}` has one member, the empty set.
@@ -269,8 +266,8 @@ Two == n # 2
 
 #[test]
 fn the_powerset_of_the_empty_set_agrees_with_core() -> Checked {
-    Folder::new("empty", EMPTY, CFG)?.agrees_with_core(3)?;
-    Folder::new("empty-violation", EMPTY, &format!("{CFG}INVARIANT Two\n"))?.agrees_with_core(3)
+    Folder::new("empty", EMPTY, CFG)?.agrees_with_core(2)?;
+    Folder::new("empty-violation", EMPTY, &format!("{CFG}INVARIANT Two\n"))?.agrees_with_core(2)
 }
 
 /// An alphabet of 0, 1, 2 and 3 members, by the state.

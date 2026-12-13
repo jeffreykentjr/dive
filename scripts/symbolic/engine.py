@@ -1140,6 +1140,9 @@ class SourceModel(FiniteRelation):
             if tag == "SetFilter":
                 require(x["bound"]["domain"] is not None, "unbounded set filter")
                 domain = self.member_domain(x["bound"]["domain"], env, assigned)
+                # SUBSET S is filtered as its subsets, as a binder walks them.
+                if isinstance(domain, PowerSet):
+                    domain = self.subset_choices(domain.domain)
                 require(isinstance(domain, Members), "filter over a non-atomic set")
                 domains = [domain]
                 enumeration = domain.enumeration

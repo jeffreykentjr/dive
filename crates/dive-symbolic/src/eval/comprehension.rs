@@ -105,7 +105,11 @@ pub fn set_filter(
     let Some(domain) = bound.domain else {
         return Err(Error::refusal("unbounded set filter"));
     };
-    let domain = dialect::member_domain(cx, domain, env, assigned)?;
+    // `SUBSET S` is filtered as its subsets, as a binder walks them.
+    let domain = match dialect::member_domain(cx, domain, env, assigned)? {
+        Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
+        other => other,
+    };
     let Value::Members(members) = &domain else {
         return Err(Error::refusal("filter over a non-atomic set"));
     };
