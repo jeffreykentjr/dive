@@ -114,3 +114,97 @@ NEXT Next
 INVARIANT TypeInvariant
 INVARIANT Small
 '''
+
+# EXCEPT at state-dependent indices: the clauses apply in sequence, so the
+# second reads the first's result where `i = j`.
+[[entry]]
+id = "state-except-clauses"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES i, j, f
+TypeOK == i \in 0..2 /\ j \in 0..2 /\ f \in [0..2 -> 0..2]
+Init == i = 0 /\ j = 1 /\ f = [k \in 0..2 |-> 0]
+Next == /\ i' = (i + 1) % 3
+        /\ j' = (j + i) % 3
+        /\ f' = [f EXCEPT ![i] = 1, ![j] = (@ + 1) % 3]
+Small == \A k \in 0..2 : f[k] \in 0..2
+NoTwo == \A k \in 0..2 : f[k] # 2
+Sequenced == ~(f[0] = 1 /\ f[2] = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT Small
+INVARIANT Sequenced
+CHECK_DEADLOCK FALSE
+'''
+
+# A ring buffer written at a moving cursor through `!.fld[i]` and `![i].fld`;
+# `Low` fails after four steps.
+[[entry]]
+id = "state-except-ring"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES at, buf, cells
+TypeOK == /\ at \in 0..2
+          /\ buf \in [slots : [0..2 -> 0..3], owners : [0..2 -> SUBSET {"w"}]]
+          /\ cells \in [0..2 -> [v : 0..3, busy : BOOLEAN]]
+Init == /\ at = 0
+        /\ buf = [slots |-> [k \in 0..2 |-> 0], owners |-> [k \in 0..2 |-> {}]]
+        /\ cells = [k \in 0..2 |-> [v |-> 0, busy |-> FALSE]]
+Next == /\ at' = (at + 1) % 3
+        /\ buf' = [buf EXCEPT !.slots[at] = (@ + 1) % 4, !.owners[at] = @ \cup {"w"}]
+        /\ cells' = [cells EXCEPT ![at].v = (@ + 1) % 4, ![at].busy = ~@]
+Agree == \A k \in 0..2 : cells[k].v = buf.slots[k] /\ (cells[k].busy = (buf.slots[k] % 2 = 1))
+Low == buf.slots[0] < 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT Agree
+INVARIANT Low
+CHECK_DEADLOCK FALSE
+'''
+
+# An EXCEPT index that can leave the domain is refused by name; TLC leaves
+# `f` unchanged there, where `@` is undefined.
+[[entry]]
+id = "state-except-outside"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES i, j, f
+TypeOK == i \in 0..2 /\ j \in 0..2 /\ f \in [0..2 -> 0..2]
+Init == i = 0 /\ j = 1 /\ f = [k \in 0..2 |-> 0]
+Next == /\ i' = (i + 1) % 3
+        /\ j' = (j + i) % 3
+        /\ f' = [f EXCEPT ![i + 1] = 1]
+Small == \A k \in 0..2 : f[k] \in 0..2
+NoTwo == \A k \in 0..2 : f[k] # 2
+Sequenced == ~(f[0] = 1 /\ f[2] = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+'''

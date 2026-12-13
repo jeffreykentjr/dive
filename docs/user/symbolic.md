@@ -118,7 +118,11 @@ primed variable must be assigned before it is read.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`; an index that can fall
 outside the function's domain is refused with `index outside finite function
-domain`.
+domain`. `EXCEPT` can update a function at such an index, as in `[f EXCEPT ![i] = 1, ![j] =
+@ + 1]` or `[buf EXCEPT !.slots[at] = v]`. The clauses apply in order, so a
+later clause sees an earlier one's result where the indices are equal. An
+update index that can leave the domain is refused with `EXCEPT index outside
+finite function domain`.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.

@@ -6,5 +6,8 @@ entries = [
     "state-index-crossed",
     "state-index-ring",
     "state-index-outside",
+    "state-except-clauses",
+    "state-except-ring",
+    "state-except-outside",
 ]
 through = "end"

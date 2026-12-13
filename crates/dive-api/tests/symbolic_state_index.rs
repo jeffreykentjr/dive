@@ -205,6 +205,7 @@ Next == /\ i' = (i + 1) % 3
         /\ f' = [f EXCEPT ![i] = 1, ![j] = (@ + 1) % 3]
 Small == \A k \in 0..2 : f[k] \in 0..2
 NoTwo == \A k \in 0..2 : f[k] # 2
+Sequenced == ~(f[0] = 1 /\ f[2] = 1)
 ====
 ";
 
@@ -231,10 +232,13 @@ Low == buf.slots[0] < 2
 fn except_at_a_state_dependent_index_agrees_with_core() -> Checked {
     let folder = Folder::new("except")?;
     // `NoTwo` fails where `i = j` (after two steps) and `Low` after four;
-    // `Small` and `Agree` hold on every path of five steps.
+    // `Small` and `Agree` hold on every path of five steps. `Sequenced`
+    // holds only if the second clause reads the first clause's result; read
+    // from the original `f`, it fails after three steps.
     for (module, invariants) in [
         (CLAUSES, "TypeOK Small"),
         (CLAUSES, "TypeOK NoTwo"),
+        (CLAUSES, "TypeOK Sequenced"),
         (RING_BUFFER, "TypeOK Agree"),
         (RING_BUFFER, "TypeOK Low"),
     ] {
