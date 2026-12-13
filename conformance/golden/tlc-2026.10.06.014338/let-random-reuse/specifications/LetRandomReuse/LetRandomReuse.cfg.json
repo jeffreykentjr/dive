@@ -159,11 +159,11 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:2b32e479b7e4c0212deab26fa1c94309d72bdd3b85278998e5ebd51725a08b2f",
+    "corpus_commit": "sha256:d510cc805503a3fba104fc634652afe303409ca0f32ab6958404df2527622784",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
-      "-Xmx256m",
+      "-Xmx3g",
       "-Xss8m",
       "-Duser.home=$DIVE_CACHE_DIR/home",
       "-Djava.io.tmpdir=$TMP",
@@ -192,7 +192,7 @@
     "trace_command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
-      "-Xmx256m",
+      "-Xmx3g",
       "-Xss8m",
       "-Duser.home=$DIVE_CACHE_DIR/home",
       "-Djava.io.tmpdir=$TMP",
@@ -221,10 +221,10 @@
       "json",
       "$TMP/trace.json"
     ],
-    "timeout_seconds": 45,
-    "reason": "Pin repeated LET draw in one action conjunct (#1479)",
+    "timeout_seconds": 300,
+    "reason": "record the model's runtime and result in its manifest (#1767)",
     "generator": "dive-conformance 0.2.0",
-    "generated_at": "2026-12-10T18:26:25Z",
-    "elapsed_ms": 383
+    "generated_at": "2026-12-13T04:03:31Z",
+    "elapsed_ms": 861
   }
 }

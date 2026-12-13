@@ -56,7 +56,7 @@ fn invalid(model: &SpecModel, word: &TraceDoc, check: Check, state: usize) {
     clippy::too_many_lines,
     reason = "one fixture matrix separates primary unknowns from logical replay"
 )]
-fn qualified_invariant_error_words_validate_but_unclassified_streams_stay_unknown() {
+fn qualified_invariant_error_words_validate_and_match_their_goldens() {
     let oracle: Value = serde_json::from_str(include_str!(
         "fixtures/constraint-error-endings/oracle.json"
     ))
@@ -67,7 +67,6 @@ fn qualified_invariant_error_words_validate_but_unclassified_streams_stay_unknow
         "FirstFalseConstraint",
     ] {
         let pinned = &oracle["cases"][name];
-        assert_eq!(pinned["golden_written"], false);
         assert_eq!(pinned["physical_exit"], 255);
         assert_eq!(pinned["counts"]["generated"], 3);
         assert_eq!(pinned["counts"]["distinct"], 2);
@@ -83,10 +82,15 @@ fn qualified_invariant_error_words_validate_but_unclassified_streams_stay_unknow
                 .expect("codes")
                 .contains(&json!(2103))
         );
-        let golden = root().join(format!("conformance/golden/tlc-2026.10.06.014338/constraint-error-endings/specifications/{name}/{name}.cfg.json"));
-        assert!(
-            !golden.exists(),
-            "unclassified stream must not gain a model golden"
+        // The harness decides this stream by its nested cause (#1767).
+        let golden: Value = serde_json::from_str(&std::fs::read_to_string(root().join(format!("conformance/golden/tlc-2026.10.06.014338/constraint-error-endings/specifications/{name}/{name}.cfg.json"))).expect("official golden")).expect("golden JSON");
+        assert_eq!(golden["result"]["verdict"], "evaluation-error", "{name}");
+        assert_eq!(golden["result"]["verdict_code"], 2179, "{name}");
+        assert_eq!(golden["result"]["exit_code"], 255, "{name}");
+        assert_eq!(
+            golden["result"]["error_codes"],
+            json!([2111, 2121, 2103]),
+            "{name}"
         );
         for compat_tlc in [false, true] {
             let model = load(name, compat_tlc);
@@ -107,9 +111,16 @@ fn qualified_invariant_error_words_validate_but_unclassified_streams_stay_unknow
                     fp: Some(0),
                     ..CheckRequest::default()
                 })
-                .expect("native check")
-                .to_json();
-                assert_eq!(report["tlc"]["code"], 2179);
+                .expect("native check");
+                assert_eq!(
+                    i64::from(report.exit_code_for(ExitConvention::Tlc)),
+                    golden["result"]["exit_code"]
+                        .as_i64()
+                        .expect("physical exit"),
+                    "{name}/{compat_tlc}"
+                );
+                let report = report.to_json();
+                assert_eq!(report["tlc"]["code"], golden["result"]["verdict_code"]);
                 assert_eq!(report["tlc"]["reported"], 2111);
                 let native = TraceDoc::from_json(&report["counterexample"]["trace"])
                     .expect("actual original invariant word");

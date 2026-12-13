@@ -187,6 +187,35 @@ violation at `x = 0, 1, 0` (3 generated, 2 distinct, depth 2, exit 12).
 `ActCon` reaches `x = 0` again from both `x = 1` and `x = 2`; only the step
 from 2 leaves its `ACTION_CONSTRAINT`, so TLC reports `x = 0, 2, 0`.
 
+## Invariant errors outside a constraint
+
+`constraint-error-endings` holds four controls where TLC evaluates the
+`INVARIANT` on a state that the model constraint excludes, and the invariant
+fails with `1 \div 0` there.
+
+- `ConstraintInvError`, `ActionConstraintInvError` and `FirstFalseConstraint`:
+  `Next` reaches `x = 2`, outside `CONSTRAINT x < 2` (or `ACTION_CONSTRAINT
+  x' < 2`). TLC reports `TLC_INVARIANT_EVALUATION_FAILED` (2111) with the
+  3-state behavior and the nested-expression stack (3 generated, 2 distinct),
+  and exits 255 (`ERROR`), not 76. Because the state is outside the model,
+  TLC's replay checks it again and returns the cause's code,
+  `TLC_MODULE_DIVISION_BY_ZERO` (2179), which decides the exit
+  (`recurring` in `crates/dive-runtime/src/class.rs`). The cause appears
+  only as a message of class `NONE` (`2179:0`) nested inside the 2111. The
+  harness has one narrow rule for this shape (`tlc/result.rs`,
+  `misreported_evaluation_error`). Errors exactly 2111, 2121, 2103 with a
+  behavior and exit 255, whose only nested message is that 2179 with TLC's
+  exact text, name the deciding code 2179; the reported 2111 stays in
+  `error_codes`. This is the reported/deciding split Core's successor
+  invariant reports use. Any other cause or exit stays unclassified.
+- `InitialConstraintInvError`: `Init` is `x = 2`, outside the constraint.
+  TLC reports the division error as `GENERAL` (1000) followed by the
+  nested-expression stack through `Init` and `Inv` (1 generated, 0 distinct),
+  with no behavior, and exits 75 (`FAILURE_SPEC_EVAL`). The message does not
+  name the invariant, and the same shape is any `Init` evaluation error that
+  the replay rules deliberately leave unclassified, so this model stays
+  ungraded.
+
 ## Action properties into a recorded state
 
 `seen-state-property` holds `SeenInvProp`, whose invariant `Inv` reads

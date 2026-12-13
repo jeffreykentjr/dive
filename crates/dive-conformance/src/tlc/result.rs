@@ -814,6 +814,73 @@ fn stack_location(row: &str) -> bool {
     !rest.is_empty()
 }
 
+/// TLC's exact `TLC_MODULE_DIVISION_BY_ZERO` (2179) text.
+const DIVISION_BY_ZERO_TEXT: &str = "The second argument of \\div is 0.";
+
+/// An invariant evaluation error at a state outside the model constraint
+/// (`docs/conformance-corpora.md`, "Invariant errors outside a constraint").
+/// TLC reports `TLC_INVARIANT_EVALUATION_FAILED` (2111), but its replay
+/// checks the state again and returns the cause's code, which decides the
+/// exit (`dive_runtime::class::recurring`). The rule names the deciding
+/// code 2179, with the reported 2111 kept in `error_codes` and the note,
+/// only for that exact cause text and exit 255; any other cause or exit is
+/// left to the general rules.
+fn misreported_evaluation_error(
+    owned: Option<&OwnedTranscript>,
+    t: &Transcript,
+    exit: i32,
+) -> Option<Decision> {
+    let errors: Vec<&Message> = t
+        .messages()
+        .filter(|m| matches!(m.class, class::ERROR | class::TLCBUG))
+        .collect();
+    let shape: Vec<(i32, i32)> = errors.iter().map(|m| (m.code, m.class)).collect();
+    if exit != 255
+        || !t.messages().any(|m| m.class == class::STATE)
+        || !matches!(
+            shape.as_slice(),
+            [
+                (2111, class::ERROR),
+                (2121, class::ERROR),
+                (2103, class::ERROR)
+            ]
+        )
+    {
+        return None;
+    }
+    // The cause is the one nested message, 2179 of class NONE, directly
+    // inside the 2111 and exactly TLC's text.
+    let parsed = owned?;
+    let wrapper = parsed.unique(2111)?;
+    let mut nested = parsed
+        .frames()
+        .iter()
+        .enumerate()
+        .filter(|(_, frame)| frame.parent.is_some());
+    let (cause, frame) = nested.next()?;
+    if nested.next().is_some() || frame.parent != Some(wrapper) {
+        return None;
+    }
+    let inner = parsed.message(cause)?;
+    let named = parsed
+        .message(wrapper)?
+        .body
+        .trim_end()
+        .strip_prefix("Evaluating invariant ")
+        .and_then(|rest| rest.strip_suffix(" failed."))
+        .is_some_and(|name| !name.is_empty() && !name.contains('\n'));
+    (named && inner.code == 2179 && inner.class == class::NONE && inner.body == DIVISION_BY_ZERO_TEXT)
+        .then(|| {
+            Decision::new(
+                Verdict::EvaluationError,
+                Some(2179),
+                Some(
+                    "reported TLC_INVARIANT_EVALUATION_FAILED (2111) at a state outside the model constraint; TLC's replay checks the state again and its nested cause TLC_MODULE_DIVISION_BY_ZERO (2179) decides exit 255".to_owned(),
+                ),
+            )
+        })
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "the classification rules read best as one ordered sequence"
@@ -907,6 +974,9 @@ fn decide(
                     "GENERAL owns NONE cause {cause}; Init diagnostic replay records 2103 (physical exit 75)"
                 )),
             );
+        }
+        if let Some(decision) = misreported_evaluation_error(owned, t, exit) {
+            return decision;
         }
         // Only a context message (e.g. the nested-expression stack 2103 after
         // a GENERAL 1000) explains the exit code: the real error is not one
@@ -1114,6 +1184,73 @@ mod tests {
         let r = run(&msg(4242, 1, "new"), 255);
         assert_eq!(r.verdict, Verdict::Unclassified);
         assert_eq!(r.verdict_code, Some(4242));
+    }
+
+    /// `constraint-error-endings`: 2111 at a successor outside the
+    /// constraint, exit 255, decided by its cause 2179.
+    #[test]
+    fn invariant_error_outside_a_constraint_is_decided_by_its_cause() {
+        let run = |stdout: &str, exit: i32| {
+            classify_owned(
+                &crate::tlc::messages::parse_owned(stdout),
+                &RunFacts {
+                    exit_code: Some(exit),
+                    ..RunFacts::default()
+                },
+            )
+        };
+        let shape = |cause: &str| {
+            msg(
+                2111,
+                1,
+                &format!(
+                    "Evaluating invariant Inv failed.\n{}",
+                    msg(2179, 0, cause).trim_end()
+                ),
+            ) + &msg(2121, 1, "The behavior up to this point is:")
+                + &msg(2217, 4, "1: <Initial predicate>\nx = 0")
+                + &msg(2217, 4, "2: <Next>\nx = 1")
+                + &msg(2103, 1, "0. Line 7, column 8 to line 7, column 24 in M")
+        };
+        let s = shape("The second argument of \\div is 0.");
+        let r = run(&s, 255);
+        assert_eq!(r.verdict, Verdict::EvaluationError);
+        assert_eq!(r.verdict_code, Some(2179));
+        assert_eq!(
+            r.error_class.as_deref(),
+            Some("TLC_MODULE_DIVISION_BY_ZERO")
+        );
+        assert_eq!(r.error_codes, [2111, 2121, 2103]);
+        assert!(r.note.is_some_and(|n| n.contains("(2111)")));
+        // Another exit, or any other cause, stays unclassified.
+        assert_eq!(run(&s, 75).verdict, Verdict::Unclassified);
+        let other =
+            shape("The second argument of % should be a positive number, but instead it is:\n0");
+        assert_eq!(run(&other, 255).verdict, Verdict::Unclassified);
+        let trailing = shape("The second argument of \\div is 0.\nmore");
+        assert_eq!(run(&trailing, 255).verdict, Verdict::Unclassified);
+        // Without a behavior, or with another error, the rule does not apply.
+        let bare = msg(
+            2111,
+            1,
+            &format!(
+                "Evaluating invariant Inv failed.\n{}",
+                msg(2179, 0, "The second argument of \\div is 0.").trim_end()
+            ),
+        ) + &msg(2121, 1, "The behavior up to this point is:")
+            + &msg(2103, 1, "0. Line");
+        assert_eq!(run(&bare, 255).verdict, Verdict::Unclassified);
+        // The cause as plain text, not a nested 2179, does not decide.
+        let flat = msg(
+            2111,
+            1,
+            "Evaluating invariant Inv failed.\nThe second argument of \\div is 0.",
+        ) + &msg(2121, 1, "The behavior up to this point is:")
+            + &msg(2217, 4, "1: <Initial predicate>\nx = 0")
+            + &msg(2103, 1, "0. Line");
+        assert_eq!(run(&flat, 255).verdict, Verdict::Unclassified);
+        let extra = s.clone() + &msg(2121, 1, "The behavior up to this point is:");
+        assert_eq!(run(&extra, 255).verdict, Verdict::Unclassified);
     }
 
     #[test]
