@@ -85,6 +85,21 @@ struct Model {
     module: String,
     config: String,
     shape: &'static str,
+    /// What each strategy must do, in the default and in the TLC profile.
+    want: [Want; 2],
+}
+
+/// What a model requires of the strategies beyond agreeing with Core.
+#[derive(Clone, Copy, Debug)]
+enum Want {
+    /// Nothing more: a refusal is tallied.
+    Any,
+    /// A verdict, which must be Core's.
+    Answer,
+    /// A refusal with this reason, where Core gives a verdict.
+    Refuse(&'static str),
+    /// A refusal with this reason, where Core stops with an error.
+    Error(&'static str),
 }
 
 /// A model of `seed`.
@@ -211,6 +226,7 @@ fn generate(seed: u64) -> Model {
         ),
         name,
         shape,
+        want: [Want::Any; 2],
     }
 }
 
@@ -238,6 +254,7 @@ fn fixed() -> Vec<Model> {
             config: "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Inv\n".to_owned(),
             name,
             shape,
+            want: [Want::Any; 2],
         });
     };
     for value in WIDE {
@@ -283,8 +300,283 @@ fn fixed() -> Vec<Model> {
                 ),
                 name,
                 shape: "cfg numeral",
+                want: [Want::Any; 2],
             });
         }
+    }
+    models.extend(negation_and_division());
+    models
+}
+
+/// The largest magnitude the symbolic engine holds, `2^4096 - 1`.
+fn engine_bound() -> String {
+    let mut digits = vec![1_u32];
+    for _ in 0..4096 {
+        let mut carry = 0;
+        for digit in &mut digits {
+            let doubled = *digit * 2 + carry;
+            *digit = doubled % 10;
+            carry = doubled / 10;
+        }
+        if carry > 0 {
+            digits.push(carry);
+        }
+    }
+    // 2^4096 ends in 6, so subtracting one borrows nothing.
+    if let Some(last) = digits.first_mut() {
+        *last -= 1;
+    }
+    digits
+        .iter()
+        .rev()
+        .map(|digit| char::from(b'0' + u8::try_from(*digit).unwrap_or(0)))
+        .collect()
+}
+
+/// Unary minus and `\div` at the edges of 32 and 64 bits, of the engine's
+/// range, and of Core's errors, and the Disruptor's `-1` initial values.
+/// Each value is checked against the literal it must equal, with an
+/// invariant that holds and one that fails.
+#[allow(clippy::too_many_lines, reason = "one table of cases")]
+fn negation_and_division() -> Vec<Model> {
+    use Want::{Answer, Any, Error, Refuse};
+    let bound = engine_bound();
+    let tlc_range = "integer outside the nominal TLC range";
+    let engine_range = "integer outside the symbolic engine's range";
+    let zero = "division by zero";
+    let cases: Vec<(&str, String, String, [Want; 2])> = vec![
+        // Past 64 bits: the default profile only.
+        (
+            "Integers",
+            "-((0 - 9223372036854775807) - 1)".into(),
+            "9223372036854775808".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "-(9223372036854775807) - 1".into(),
+            "(0 - 9223372036854775807) - 1".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "-(18446744073709551616)".into(),
+            "0 - 18446744073709551616".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "-(-(18446744073709551616))".into(),
+            "18446744073709551616".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "((0 - 9223372036854775807) - 1) \\div (0 - 1)".into(),
+            "9223372036854775808".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "(0 - 18446744073709551616) \\div 7".into(),
+            "0 - 2635249153387078803".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "18446744073709551616 \\div (0 - 3)".into(),
+            "0 - 6148914691236517206".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "(0 - 18446744073709551617) \\div 18446744073709551616".into(),
+            "0 - 2".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "(0 - 1) \\div 18446744073709551616".into(),
+            "0 - 1".into(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            "(0 - 18446744073709551616) \\div (0 - 18446744073709551616)".into(),
+            "1".into(),
+            [Answer, Any],
+        ),
+        // The engine's bound, negated: inside, and one past it.
+        (
+            "Integers",
+            format!("-({bound})"),
+            format!("0 - {bound}"),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            format!("-(0 - {bound})"),
+            bound.clone(),
+            [Answer, Any],
+        ),
+        (
+            "Integers",
+            format!("-({bound}) - 1"),
+            format!("(0 - {bound}) - 1"),
+            [Refuse(engine_range), Any],
+        ),
+        // Inside 32 bits: both profiles, floor division by either sign.
+        (
+            "Integers",
+            "(0 - 7) \\div 2".into(),
+            "0 - 4".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Integers",
+            "7 \\div (0 - 2)".into(),
+            "0 - 4".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Integers",
+            "(0 - 7) \\div (0 - 2)".into(),
+            "3".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Integers",
+            "(0 - 1) \\div 2".into(),
+            "0 - 1".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Integers",
+            "-(2147483647)".into(),
+            "0 - 2147483647".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Integers",
+            "-(0 - 2147483647)".into(),
+            "2147483647".into(),
+            [Answer, Answer],
+        ),
+        // TLC's 32 bits overflow: Core stops, the engine refuses.
+        (
+            "Integers",
+            "-((0 - 2147483647) - 1)".into(),
+            "2147483647 + 1".into(),
+            [Answer, Error(tlc_range)],
+        ),
+        (
+            "Integers",
+            "((0 - 2147483647) - 1) \\div (0 - 1)".into(),
+            "2147483647 + 1".into(),
+            [Answer, Error(tlc_range)],
+        ),
+        // Naturals.Divide in the TLC profile: a negative quotient that
+        // truncates to 0 stays 0, and -2^31 \div -1 wraps. The default
+        // profile floors, so one of each pair of invariants fails there.
+        (
+            "Naturals",
+            "(0 - 1) \\div 2".into(),
+            "0".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Naturals",
+            "1 \\div (0 - 2)".into(),
+            "0".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Naturals",
+            "(0 - 7) \\div 2".into(),
+            "0 - 4".into(),
+            [Answer, Answer],
+        ),
+        (
+            "Naturals",
+            "((0 - 2147483647) - 1) \\div (0 - 1)".into(),
+            "(0 - 2147483647) - 1".into(),
+            [Answer, Answer],
+        ),
+        // A zero divisor is Core's error; the engine never answers.
+        (
+            "Integers",
+            "7 \\div 0".into(),
+            "0".into(),
+            [Error(zero), Error(zero)],
+        ),
+        (
+            "Naturals",
+            "7 \\div (3 - 3)".into(),
+            "0".into(),
+            [Error(zero), Error(zero)],
+        ),
+    ];
+    let mut models = Vec::new();
+    let mut push = |extends: &str, shape: &'static str, body: String, want: [Want; 2]| {
+        let name = format!("NegDiv{}", models.len());
+        models.push(Model {
+            module: format!("---- MODULE {name} ----\nEXTENDS {extends}\n{body}====\n"),
+            config: "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Inv\n".to_owned(),
+            name,
+            shape,
+            want,
+        });
+    };
+    for (extends, value, equal, want) in cases {
+        for relation in ["=", "/="] {
+            push(
+                extends,
+                "negation and division",
+                format!(
+                    "VARIABLE x\n\
+                     TypeInvariant == x \\in {{{value}}}\n\
+                     Init == x = {value}\n\
+                     Next == x' = x\n\
+                     Inv == x {relation} {equal}\n"
+                ),
+                want,
+            );
+        }
+    }
+    // A divisor that reaches zero in a reachable state.
+    push(
+        "Integers",
+        "reachable zero divisor",
+        "VARIABLE x\n\
+         TypeInvariant == x \\in 0..2\n\
+         Init == x = 2\n\
+         Next == x' = IF x > 0 THEN x - 1 ELSE x\n\
+         Inv == 10 \\div x > 0\n"
+            .to_owned(),
+        [Error(zero), Error(zero)],
+    );
+    // The Disruptor's shapes: `published = -1` and `[r \in Readers |-> -1]`.
+    // Every step stays inside the layout: the engine refuses an update whose
+    // value can leave it, even under a guard that excludes those states.
+    for invariant in [
+        "published = -1 => \\A r \\in Readers : read[r] = -1",
+        "read[\"a\"] # 2",
+    ] {
+        push(
+            "Integers",
+            "disruptor negatives",
+            format!(
+                "VARIABLES published, read\n\
+                 Readers == {{\"a\", \"b\"}}\n\
+                 TypeInvariant == published \\in -1..2 /\\ read \\in [Readers -> -1..2]\n\
+                 Init == published = -1 /\\ read = [r \\in Readers |-> -1]\n\
+                 Next == \\/ published' = (published + 1) % 3 /\\ UNCHANGED read\n\
+                 \x20       \\/ \\E r \\in Readers : read[r] # published\n\
+                 \x20             /\\ read' = [read EXCEPT ![r] = published] /\\ UNCHANGED published\n\
+                 Inv == {invariant}\n"
+            ),
+            [Answer, Answer],
+        );
     }
     models
 }
@@ -472,6 +764,24 @@ struct Tally {
     reasons: std::collections::BTreeMap<String, (usize, String)>,
 }
 
+/// What is wrong with a strategy's `answer` for what the model wants.
+fn unwanted(want: Want, label: &str, answer: &Answer) -> Option<String> {
+    match (want, answer) {
+        (Want::Answer, Answer::NoVerdict { .. }) => {
+            Some(format!("{label} {answer:?} where it must answer"))
+        }
+        (Want::Refuse(wanted) | Want::Error(wanted), Answer::NoVerdict { reason, .. })
+            if reason.contains(wanted) =>
+        {
+            None
+        }
+        (Want::Refuse(wanted) | Want::Error(wanted), _) => {
+            Some(format!("{label} {answer:?} where it must refuse: {wanted}"))
+        }
+        _ => None,
+    }
+}
+
 fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
     let module = folder.join(format!("{}.tla", model.name));
     let config = folder.join(format!("{}.cfg", model.name));
@@ -495,6 +805,17 @@ fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
         if model.shape == "cfg numeral" && rejected != compat_tlc {
             finding(format!("Core {expected:?}"));
         }
+        let want = model.want[usize::from(compat_tlc)];
+        let core_answers = matches!(expected, Answer::Success { .. } | Answer::Violation { .. });
+        match want {
+            Want::Error(_) if core_answers => {
+                finding(format!("Core {expected:?} where it stops with an error"));
+            }
+            Want::Answer | Want::Refuse(_) if !core_answers => {
+                finding(format!("Core {expected:?} where it gives a verdict"));
+            }
+            _ => {}
+        }
         if let Some(trace) = &core_trace {
             if let Some(reason) = replay(&revision, &json(trace), compat_tlc) {
                 finding(format!("Core's counterexample: {reason}"));
@@ -517,17 +838,18 @@ fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
                     tally.replayed += 1;
                 }
             }
-            let cfg_rejected =
-                matches!(&expected, Answer::NoVerdict { kind, .. } if kind == "rejected");
+            if let Some(text) = unwanted(want, label, &answer) {
+                finding(text);
+            }
             match (&answer, &expected) {
                 (Answer::Broken(row), _) => finding(format!("{label} error row: {row}")),
                 // A cfg file Core rejects has no model to check.
-                (Answer::Success { .. } | Answer::Violation { .. }, _) if cfg_rejected => {
+                (Answer::Success { .. } | Answer::Violation { .. }, _) if rejected => {
                     finding(format!("{label} {answer:?}, Core rejected the cfg file"));
                 }
                 (Answer::NoVerdict { reason, kind }, _) => {
                     // The rejection names the reader's error.
-                    if cfg_rejected && !reason.contains("invalid configuration: ") {
+                    if rejected && !reason.contains("invalid configuration: ") {
                         finding(format!(
                             "{label} {kind} without the reader's error: {reason}"
                         ));

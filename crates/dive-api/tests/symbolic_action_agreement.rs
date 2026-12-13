@@ -113,7 +113,7 @@ const CONDITIONS: &[Case] = &[
     case(
         "if-div-zero",
         r"IF 4 \div x = 1 THEN x' = 0 /\ UNCHANGED f ELSE x' = (x + 1) % 4 /\ UNCHANGED f",
-        refused(EVALUATION, "IR standard operator NaturalsDiv"),
+        refused(EVALUATION, "division by zero"),
     ),
     case(
         "if-mod-zero",
