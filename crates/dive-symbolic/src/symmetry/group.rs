@@ -184,7 +184,7 @@ pub fn rename_value(key: &Key, mapping: &OrderedMap<String, String>) -> Result<K
                 .map(|item| rename_value(item, mapping))
                 .collect::<Result<_, Error>>()?,
         ),
-        Key::Str(_) | Key::Int(_) | Key::Bool(_) | Key::Padding(_) => key.clone(),
+        Key::Str(_) | Key::Int(_) | Key::BigInt(_) | Key::Bool(_) | Key::Padding(_) => key.clone(),
         Key::Subset(_) => return Err(Error::refusal("symmetry on set-valued scalars")),
     })
 }
