@@ -245,3 +245,62 @@ NEXT Next
 INVARIANT TypeOK
 INVARIANT AsFunction
 '''
+
+# A Boolean record field (CigaretteSmokers' startSmoking shape): the record
+# is a scalar whose field takes FALSE or TRUE with its condition.
+[[entry]]
+id = "record-functions-boolean-field"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES smokers, turn
+R == {1, 2, 3}
+TypeOK ==
+    /\ smokers \in [R -> [smoking : BOOLEAN]]
+    /\ turn \in R
+Init ==
+    /\ smokers = [r \in R |-> [smoking |-> FALSE]]
+    /\ turn = 1
+Next ==
+    /\ smokers' = [r \in R |-> [smoking |-> {r} \cup {turn} = {turn}]]
+    /\ turn' = IF turn = 3 THEN 1 ELSE turn + 1
+AtMostOne == \A r, q \in R : smokers[r].smoking /\ smokers[q].smoking => r = q
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT AtMostOne
+'''
+
+# The same record shape with a smoker who must never light up.
+[[entry]]
+id = "record-functions-boolean-violated"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES smokers, turn
+R == {1, 2, 3}
+Init ==
+    /\ smokers = [r \in R |-> [smoking |-> FALSE]]
+    /\ turn = 1
+Next ==
+    /\ smokers' = [r \in R |-> [smoking |-> {r} \cup {turn} = {turn}]]
+    /\ turn' = IF turn = 3 THEN 1 ELSE turn + 1
+NeverTwo == ~smokers[2].smoking
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT NeverTwo
+'''

@@ -157,7 +157,7 @@ fn a_record_is_one_scalar_with_its_fields_sorted_by_name() -> Outcome<()> {
 Get == [b |-> 1, a |-> "on"].a
 Equal == [b |-> 1, a |-> 2] = [a |-> 2, b |-> 1]"#,
         |cx| {
-            // A model value; a Boolean is a diagram, which a field refuses.
+            // A model value.
             cx.model.constants = vec![Some(
                 Atom::from_iter(ground(cx, &[Key::Model("p1".to_owned())])).into(),
             )];
@@ -338,6 +338,33 @@ fn selection_skips_padding_and_refuses_other_alternatives() -> Outcome<()> {
     })
 }
 
+/// A Boolean field of a scalar record is the scalar with the alternatives
+/// FALSE and TRUE, as `[smoking |-> {r} \cup dealer = Ingredients]` needs.
+#[test]
+fn a_boolean_field_is_a_scalar_with_both_truth_values() -> Outcome<()> {
+    with_defs(
+        r#"Yes == [a |-> TRUE = TRUE, b |-> 1]
+No == [a |-> 1 = 2]
+Read == [a |-> 1 = 2].a
+Equal == [a |-> 1 = 1] = [a |-> TRUE]"#,
+        |cx| {
+            let yes = record(&[("a", Key::Bool(true)), ("b", int(1))]);
+            let expected: Value = Atom::from_iter(ground(cx, &[yes])).into();
+            assert_eq!(value(cx, "Yes").map_err(text)?, expected);
+            let no = record(&[("a", Key::Bool(false))]);
+            let expected: Value = Atom::from_iter(ground(cx, &[no])).into();
+            assert_eq!(value(cx, "No").map_err(text)?, expected);
+            let falsity: Value = Atom::from_iter(ground(cx, &[Key::Bool(false)])).into();
+            assert_eq!(value(cx, "Read").map_err(text)?, falsity);
+            match value(cx, "Equal").map_err(text)? {
+                Value::Bool(truth) => assert!(cx.manager.is_true(&truth)),
+                other => return Err(format!("Equal: {other:?}")),
+            }
+            Ok(())
+        },
+    )
+}
+
 #[test]
 fn every_refusal_carries_the_python_text() -> Outcome<()> {
     let defs = r#"
@@ -347,7 +374,6 @@ Scalar == (1).a
 Text == "on".a
 Lacks == [a |-> 1].c
 Other == [a |-> 1].b
-Boolean == [a |-> TRUE = TRUE]
 Spaces == [a : 1]
 SpaceAndScalar == [a : [{1} -> {1}], b : 1]
 SpaceAndValue == [a |-> {1}, b |-> [{1} -> {1}]]
@@ -365,7 +391,6 @@ Scalars == [a |-> {1}] \in [a : {1}]
             ("Text", "field selection outside a finite record domain"),
             ("Lacks", "record lacks field c"),
             ("Other", "record lacks field b"),
-            ("Boolean", "record fields must have finite scalar values"),
             ("Spaces", "record fields must have finite scalar values"),
             (
                 "SpaceAndScalar",

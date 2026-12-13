@@ -7,6 +7,8 @@ entries = [
     "record-functions-mixed",
     "record-functions-set",
     "record-functions-scalar",
+    "record-functions-boolean-field",
+    "record-functions-boolean-violated",
 ]
 through = "end"
 

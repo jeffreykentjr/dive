@@ -16,6 +16,7 @@ use dive_ir::{ExprId, Field};
 use crate::bdd::Bdd;
 use crate::error::{Error, require, require_index_permutation};
 use crate::eval;
+use crate::ops;
 use crate::model::{Assigned, Cx, Env};
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
@@ -25,7 +26,8 @@ use crate::value::{Atom, Enumeration, Function, Members, RecordSpace, Value};
 pub const RECORD_LIMIT: u128 = 16_384;
 
 /// `[f |-> e, ...]` (`Record`): a scalar with one alternative per
-/// combination of the fields' alternatives.
+/// combination of the fields' alternatives, a Boolean field contributing
+/// FALSE and TRUE under its condition.
 ///
 /// # Errors
 ///
@@ -38,9 +40,18 @@ pub fn record(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (names, values) = fields_of(cx, fields, env, assigned)?;
+    let (names, mut values) = fields_of(cx, fields, env, assigned)?;
+    let compound = |value: &Value| matches!(value, Value::Members(_) | Value::Function(_));
+    if !values.iter().any(compound) {
+        // Python's `boolean_atom`: a Boolean field of a scalar record is
+        // the scalar with the alternatives FALSE and TRUE.
+        for value in &mut values {
+            if let Value::Bool(flag) = value {
+                *value = ops::boolean_atom(cx, flag)?;
+            }
+        }
+    }
     if !values.iter().all(|value| matches!(value, Value::Atom(_))) {
-        let compound = |value: &Value| matches!(value, Value::Members(_) | Value::Function(_));
         require(
             values.iter().any(compound)
                 && values.iter().all(|value| {

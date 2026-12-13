@@ -1157,6 +1157,10 @@ class SourceModel(FiniteRelation):
             names = [f["name"] for f in fields]
             require(len(names) == len(set(names)), "duplicate record field")
             values = [sub(f["value"]) for f in fields]
+            if tag == "Record" and not any(isinstance(v, (Members, Function)) for v in values):
+                # A Boolean field of a scalar record is the scalar with the
+                # alternatives FALSE and TRUE.
+                values = [self.boolean_atom(v) if isinstance(v, cudd.Function) else v for v in values]
             kind = Atom if tag == "Record" else Members
             if not all(isinstance(v, kind) for v in values):
                 # A record with a function or set field is the function on
