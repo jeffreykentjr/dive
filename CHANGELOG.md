@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic export names the syntax or semantic error behind a refused module, with its file, line and code, as `dive check` does: for `(0 - N) * 2 \div 2`, the precedence conflict between `*` and `\div` (`DIVE-S0012`). It reported only `semantic analysis: []`.
 - Semantic analysis, lowering and the symbolic export's binding run on a stack large enough for the deepest expression the parser accepts, so a long chain of infix `/\` (about 1000 to 2048 levels) no longer overflows the stack of `dive analyze`, `dive check --strategy symbolic` or a library caller's thread. A deeper tree is still refused with `DIVE-S0040`.
 - `dive check` binds a model whose modules instance one another in a deep chain while extending a module that declares a constant, such as `Top -> M1 -> ... -> M30` each with `EXTENDS Base`. Start-up time and memory grew about threefold per level, and 30 levels ran out of memory; they now grow linearly.
 - `dive check` decides membership in a set of functions whose range is a filter of `Nat` or `Int`, such as `c \in [S -> {n \in Nat : n <= 5}]`, in invariants and actions, testing each value against the filter as TLC does. It refused such an invariant with `attempted to enumerate an infinite set`, although the same test in an `ASSUME` was decided.
