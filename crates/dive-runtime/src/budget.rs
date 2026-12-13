@@ -515,8 +515,26 @@ pub struct Budget {
     pub memory: Option<u64>,
     signal: Option<Arc<Inner>>,
     cancel: Option<Arc<AtomicBool>>,
-    /// Test-only: the time limit counts from [`Self::release_held_time`].
-    hold_time: bool,
+    /// Test-only: the time limit counts from [`Self::release_held_time`] at
+    /// this point.
+    hold_time: Option<HoldPoint>,
+}
+
+/// Test-only: where a held time limit starts counting
+/// ([`Budget::hold_time_until`]).
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoldPoint {
+    /// The end of start-up: Core's last start-up check before `Init`, when
+    /// the safety search or the graph capture begins.
+    Search,
+    /// The end of `Init`: the safety search has generated every initial
+    /// state and starts expanding them.
+    Expansion,
+    /// The entry to the native source-row setup during graph capture.
+    SourceRows,
+    /// The first entry to temporal atom evaluation, after capture.
+    TemporalAtoms,
 }
 
 impl Budget {
@@ -538,7 +556,7 @@ impl Budget {
             memory: None,
             signal: None,
             cancel: None,
-            hold_time: false,
+            hold_time: None,
         }
     }
 
@@ -550,7 +568,7 @@ impl Budget {
             memory,
             signal: None,
             cancel: None,
-            hold_time: false,
+            hold_time: None,
         }
     }
 
@@ -575,20 +593,25 @@ impl Budget {
     }
 
     /// Test-only phase anchoring: once armed, the time limit does not count
-    /// until [`Self::release_held_time`], so a phase-specific test cannot
-    /// expire in an earlier phase when its runner is descheduled. Memory is
-    /// unaffected, and a deadline that is never released never expires.
+    /// until the run reaches `point` ([`Self::release_held_time`]), so a
+    /// phase-specific test cannot expire in an earlier phase when its runner
+    /// is descheduled. Memory is unaffected, and a deadline that is never
+    /// released never expires.
     #[doc(hidden)]
     #[must_use]
-    pub const fn hold_time_until_released(mut self) -> Self {
-        self.hold_time = true;
+    pub const fn hold_time_until(mut self, point: HoldPoint) -> Self {
+        self.hold_time = Some(point);
         self
     }
 
-    /// Starts counting a held time limit from now; otherwise does nothing.
+    /// Starts counting a time limit held until `point` from now; otherwise
+    /// (another point, already released, or not held) does nothing. A held
+    /// zero limit is exhausted before this returns, so the next poll at
+    /// `point` stops the run on every machine.
     #[doc(hidden)]
-    pub fn release_held_time(&self) {
-        if let Some(inner) = &self.signal
+    pub fn release_held_time(&self, point: HoldPoint) {
+        if self.hold_time == Some(point)
+            && let Some(inner) = &self.signal
             && inner
                 .time_origin
                 .compare_exchange(
@@ -601,6 +624,9 @@ impl Budget {
                 )
                 .is_ok()
         {
+            if self.time == Some(Duration::ZERO) {
+                inner.check_time(Duration::ZERO);
+            }
             inner.wake.notify_all();
         }
     }
@@ -660,12 +686,16 @@ impl Budget {
             sample_points: AtomicU8::new(0),
             sampler,
             started: Instant::now(),
-            time_origin: AtomicU64::new(if self.hold_time { TIME_HELD } else { 0 }),
+            time_origin: AtomicU64::new(if self.hold_time.is_some() {
+                TIME_HELD
+            } else {
+                0
+            }),
             done: Mutex::new(false),
             wake: Condvar::new(),
         });
         let (time, memory) = (self.time, self.memory);
-        if time == Some(Duration::ZERO) && !self.hold_time {
+        if time == Some(Duration::ZERO) && self.hold_time.is_none() {
             inner.trip(Resource::Time, millis(inner.started.elapsed()));
         }
         if let Some(ceiling) = memory {
@@ -1108,14 +1138,20 @@ mod tests {
     #[test]
     fn a_held_time_limit_counts_only_after_release() {
         let mut watchdog = Budget::new(Some(Duration::ZERO), None)
-            .hold_time_until_released()
+            .hold_time_until(HoldPoint::TemporalAtoms)
             .start()
             .expect("watchdog thread starts")
             .expect("watchdog");
         std::thread::sleep(Duration::from_millis(20));
         assert!(watchdog.budget().poll().expect("measurement").is_none());
         let control = EvaluationControl::new(watchdog.budget(), Phase::Temporal).expect("control");
-        control.release_held_time();
+        // Another point does not release it.
+        control.release_held_time(HoldPoint::Search);
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(watchdog.budget().poll().expect("measurement").is_none());
+        control.release_held_time(HoldPoint::TemporalAtoms);
+        // A held zero limit is exhausted as soon as it is released.
+        assert!(watchdog.budget().poll().expect("measurement").is_some());
         let exhausted = watchdog
             .finish()
             .expect("measurement")
@@ -1399,11 +1435,11 @@ impl EvaluationControl {
         }))
     }
 
-    /// Starts a held test deadline ([`Budget::hold_time_until_released`]);
-    /// does nothing for an ordinary budget.
+    /// Starts a test deadline held until `point` ([`Budget::hold_time_until`]);
+    /// does nothing for an ordinary budget or another point.
     #[doc(hidden)]
-    pub fn release_held_time(&self) {
-        self.budget.release_held_time();
+    pub fn release_held_time(&self, point: HoldPoint) {
+        self.budget.release_held_time(point);
     }
 
     /// Installs this phase's context for evaluator loop checkpoints.

@@ -2474,6 +2474,9 @@ fn run(
         m.heap.reset();
         ex.initial = false;
         ex.warnings.clone_from(&m.warnings);
+        if let Some(control) = control {
+            control.initial_states_done();
+        }
     }
     if machines.len() > 1
         && ex.graph.is_some()

@@ -966,10 +966,16 @@ fn prepare_observed(
 /// The stop of a budget that start-up work (binding, constant folding,
 /// compiling the plan, the ASSUMEs) has already spent: phase
 /// `check-startup`, before `Init` is evaluated, rather than at the search's
-/// first poll (#968). `None` while the budget holds.
+/// first poll (#968). `None` while the budget holds; start-up has then
+/// ended, and a test deadline held until the search starts counting.
 pub(crate) fn startup_stop(options: &CheckOptions) -> Option<Verdict> {
     match options.budget.poll() {
-        Ok(None) => None,
+        Ok(None) => {
+            options
+                .budget
+                .release_held_time(dive_runtime::budget::HoldPoint::Search);
+            None
+        }
         Ok(Some(exhausted)) => Some(Verdict::Stopped(Box::new(
             exhausted.during(dive_runtime::budget::Phase::Startup),
         ))),
@@ -2257,6 +2263,10 @@ pub(crate) fn search_work_control(
     impl dive_core::eval::WorkControl for Control {
         fn proceed(&self) -> bool {
             matches!(self.0.poll(), Ok(None))
+        }
+        fn initial_states_done(&self) {
+            self.0
+                .release_held_time(dive_runtime::budget::HoldPoint::Expansion);
         }
     }
     Arc::new(Control(budget.clone()))

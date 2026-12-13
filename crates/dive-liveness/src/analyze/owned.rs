@@ -91,12 +91,27 @@ impl OwnedTemporal {
     /// ```
     ///
     /// # Errors
-    /// The existing controlled planning, inspection or resource failure.
+    /// The existing controlled planning, inspection or resource failure. A
+    /// stage that gives up because the run budget is exhausted reports the
+    /// budget stop itself, as the rest of the analysis does.
     pub fn source_row_driver(
         self,
         limits: Limits,
         graph_labels: GraphLabelPolicy,
     ) -> Result<Option<SourceRowDriver>, super::AnalysisError> {
+        let budget = self.options.budget.clone();
+        self.bind_source_row_driver(limits, graph_labels)
+            .map_err(|error| budget_stop(error, &budget))
+    }
+
+    fn bind_source_row_driver(
+        self,
+        limits: Limits,
+        graph_labels: GraphLabelPolicy,
+    ) -> Result<Option<SourceRowDriver>, super::AnalysisError> {
+        self.options
+            .budget
+            .release_held_time(dive_runtime::budget::HoldPoint::SourceRows);
         let _budget = crate::budget::enter(&self.options.budget);
         let control = super::evaluator_control(&self.options)?;
         let registration = control
@@ -120,6 +135,25 @@ impl OwnedTemporal {
     #[must_use]
     pub fn symmetry_liveness(&self) -> &SymmetryLivenessResolution {
         self.model.symmetry_liveness()
+    }
+}
+
+/// The budget stop behind a stage's exhausted-budget limit (#1790 found it
+/// reported as a resource limit or an internal error during capture). The
+/// phase is the one this driver's own evaluator control reports.
+fn budget_stop(
+    error: super::AnalysisError,
+    budget: &dive_runtime::budget::Budget,
+) -> super::AnalysisError {
+    if !super::budget_limit(&error) {
+        return error;
+    }
+    match budget.poll() {
+        Ok(Some(exhausted)) => super::AnalysisError::Stopped(Box::new(
+            exhausted.during(dive_runtime::budget::Phase::Temporal),
+        )),
+        Err(error) => super::AnalysisError::BudgetMeasurement(error),
+        Ok(None) => error,
     }
 }
 
@@ -212,4 +246,50 @@ pub fn dispatch_controlled(
             }))
         }
     }))
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "an armed, expired test budget")]
+mod budget_stops {
+    use super::budget_stop;
+    use crate::analyze::AnalysisError;
+    use crate::budget::EXHAUSTED;
+    use dive_runtime::budget::{Budget, Phase, Resource};
+
+    fn stop(error: AnalysisError, budget: &Budget) -> Option<(Resource, Phase)> {
+        match budget_stop(error, budget) {
+            AnalysisError::Stopped(stopped) => Some((stopped.resource, stopped.phase)),
+            _ => None,
+        }
+    }
+
+    /// Every form of a stage's exhausted-budget limit, including the tableau
+    /// form #1790 found reported as an internal error, is the budget stop.
+    #[test]
+    fn an_exhausted_budget_limit_is_the_time_stop() {
+        let watchdog = crate::budget::expired_for_test();
+        let budget = watchdog.budget();
+        for error in [
+            AnalysisError::Limit(EXHAUSTED),
+            AnalysisError::Tableau(crate::formula::FormulaError::Limit(EXHAUSTED)),
+            AnalysisError::Product(crate::product::ProductError::Limit(EXHAUSTED)),
+        ] {
+            assert_eq!(stop(error, budget), Some((Resource::Time, Phase::Temporal)));
+        }
+        // A named capacity limit is not the budget.
+        assert!(matches!(
+            budget_stop(AnalysisError::Limit("atom cells"), budget),
+            AnalysisError::Limit("atom cells")
+        ));
+    }
+
+    /// Without an exhausted budget the limit stays what the stage reported.
+    #[test]
+    fn a_budget_limit_without_exhaustion_is_kept() {
+        let budget = Budget::unlimited();
+        assert!(matches!(
+            budget_stop(AnalysisError::Limit(EXHAUSTED), &budget),
+            AnalysisError::Limit(EXHAUSTED)
+        ));
+    }
 }
