@@ -121,7 +121,8 @@ fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
 /// Whether `node` is a formula over the current state that TLC's successor
 /// walk, and Core's, follows along one path, so that one witness guarded
 /// by its value is exact. Its leaves are `TRUE`, constants, unprimed
-/// variables, `~`, `<=>` and the tests of [`guard_builtin`], joined by
+/// variables, function applications, `~`, `<=>` and the tests of
+/// [`guard_builtin`], joined by
 /// `/\`, by `=>` (TLC walks the conclusion where the premise holds) and by
 /// bounded `\A` (walked as the conjunction of its instances). A
 /// disjunction, `\E`, `IF`, `CASE` or an operator call may branch and is
@@ -131,10 +132,12 @@ fn one_path(ir: &dive_ir::Ir, node: &dive_ir::Node, depth: usize) -> Result<bool
         return Ok(false);
     }
     Ok(match &node.expr {
+        // TLC evaluates a function application as one value: `active[i]`.
         Expr::Bool(_)
         | Expr::Const(_)
         | Expr::Not(_)
         | Expr::Equiv(..)
+        | Expr::FcnApply { .. }
         | Expr::Var { primed: false, .. } => true,
         Expr::Builtin { op, .. } => guard_builtin(*op),
         Expr::Junction {
@@ -573,6 +576,24 @@ fn conjunction(
 /// guards. Arms that overlap under the guard are enumerated one witness each,
 /// which only an action conjunction that still has variables to assign
 /// admits; otherwise their union is one witness.
+/// The arms of a disjunction, with nested disjunctions read as their arms,
+/// as TLC walks them: SANY parses `A \/ B \/ C` as `(A \/ B) \/ C`.
+fn disjuncts(ir: &dive_ir::Ir, items: &[ExprId]) -> Result<Vec<ExprId>, Error> {
+    let mut out = Vec::with_capacity(items.len());
+    let mut stack: Vec<ExprId> = items.iter().rev().copied().collect();
+    while let Some(item) = stack.pop() {
+        match &eval::node(ir, item)?.expr {
+            Expr::Junction {
+                kind: JunctionKind::Or,
+                items,
+                ..
+            } => stack.extend(items.iter().rev().copied()),
+            _ => out.push(item),
+        }
+    }
+    Ok(out)
+}
+
 fn boolean_alternatives(
     cx: &mut Cx<'_>,
     call: &Call<'_>,
@@ -588,7 +609,7 @@ fn boolean_alternatives(
     let mut alternatives = Vec::with_capacity(items.len());
     let mut overlapping = false;
     let mut combined = cx.manager.constant(false);
-    for &item in items {
+    for item in disjuncts(cx.ir, items)? {
         let node = eval::node(cx.ir, item)?;
         let admitted = match &node.expr {
             Expr::Const(_) | Expr::Bool(_) => true,

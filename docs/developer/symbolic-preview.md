@@ -475,10 +475,12 @@ contexts where it cannot establish the count, including a disjunction reached
 through a lazy Boolean parameter or after the final assignment.
 
 Terminal guards support Boolean literals, negation, equivalence (`<=>`),
-equality, inequality, membership, nonmembership and subset tests, and any
-formula over the current state that joins them with `/\`, `=>` and bounded
-`\A`, also as an arm of a state-level disjunction: TLC follows such a guard
-along one path. An implication whose conclusion is a disjunction or `\E` is
+equality, inequality, membership, nonmembership and subset tests, Boolean
+variables and function applications such as `active[i]`, and any formula
+over the current state that joins them with `/\`, `=>` and bounded `\A`,
+also as an arm of a state-level disjunction: TLC follows such a guard along
+one path. A disjunction nested in a disjunction, as in `A \/ B \/ C` (which
+SANY parses as `(A \/ B) \/ C`), is read as its arms. An implication whose conclusion is a disjunction or `\E` is
 refused by name, since TLC walks it as an action. Conditionals in assigned
 values and quantifiers in invariants are supported.
 The checker verifies that assignments fit the proposed layout. A bound never silently removes an

@@ -12,5 +12,8 @@ entries = [
     "guard-overlapping-arms",
     "guard-equiv-invariant-violation",
     "guard-implies-branching-refused",
+    "guard-function-application",
+    "guard-three-arm-disjunction",
+    "guard-implies-boolean-variable",
 ]
 through = "end"
