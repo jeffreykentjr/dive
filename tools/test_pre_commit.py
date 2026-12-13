@@ -182,7 +182,9 @@ class BinaryRatchet(Hook):
     def test_no_binary_is_an_error(self) -> None:
         empty = self.dir / "empty-bin"
         empty.mkdir()
-        result = self.run_hook(PATH=f"{empty}{os.pathsep}{Path(sys.executable).parent}", HOME=str(self.dir))
+        tools = {str(Path(shutil.which(name) or name).parent) for name in ("git", "python3")}
+        self.assertFalse(any((Path(d) / "ai-markers").exists() for d in tools), "ai-markers sits beside git")
+        result = self.run_hook(PATH=os.pathsep.join([str(empty), *sorted(tools)]), HOME=str(self.dir))
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("ai-markers", result.stderr)
 
