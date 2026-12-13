@@ -411,10 +411,7 @@ pub type Conjunct = (VarId, Choice, Vec<Key>);
 /// # Errors
 ///
 /// A stop or a bug.
-pub fn large_product(
-    cx: &mut Cx<'_>,
-    init: ExprId,
-) -> Result<Option<Vec<Conjunct>>, Error> {
+pub fn large_product(cx: &mut Cx<'_>, init: ExprId) -> Result<Option<Vec<Conjunct>>, Error> {
     let mut choices: OrderedMap<VarId, Choice> = OrderedMap::new();
     match product_conjuncts(cx, init, &mut choices) {
         Ok(true) => {}

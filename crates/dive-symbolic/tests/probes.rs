@@ -823,7 +823,11 @@ fn frozen_digests_hold() {
                 checked += 1;
                 let failure = check_frozen(&probe, &path, &folder, width, options, record, &drops);
                 if let Some(failure) = failure {
-                    let initial = if options.is_empty() { "" } else { ", Init as a predicate" };
+                    let initial = if options.is_empty() {
+                        ""
+                    } else {
+                        ", Init as a predicate"
+                    };
                     failures.push(format!(
                         "{slice}.json: {name} at {width} image threads{initial}: {failure}"
                     ));

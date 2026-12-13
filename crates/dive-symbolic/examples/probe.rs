@@ -288,8 +288,7 @@ fn run(arguments: &[String]) -> Result<(), String> {
             path => request = Some(PathBuf::from(path)),
         }
     }
-    let request = request
-        .ok_or(
+    let request = request.ok_or(
         "usage: probe [--image-threads N] [--initial-predicate-above N] \
          [--dump-seq N --dump-dir DIR] REQUEST.json",
     )?;
@@ -325,7 +324,14 @@ fn run(arguments: &[String]) -> Result<(), String> {
     let exit = match kind {
         "path" => path(&mut stream, first, options, &shown, &limits)?,
         "induction" => induction(&mut stream, first, options, &shown, &limits)?,
-        _ => session(&mut stream, &revisions, options, &shown, image_threads, &limits)?,
+        _ => session(
+            &mut stream,
+            &revisions,
+            options,
+            &shown,
+            image_threads,
+            &limits,
+        )?,
     };
     if let Some((_, folder)) = &dump {
         let failed = |error: std::io::Error| format!("{}: {error}", folder.display());
