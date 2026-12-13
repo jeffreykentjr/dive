@@ -145,7 +145,8 @@ fn ending(row: &Row) -> String {
         .to_owned()
 }
 
-/// Termination detection on two nodes, after `SyncTerminationDetection`.
+/// Termination detection on two nodes, after `SyncTerminationDetection`;
+/// its guards are comparisons.
 const SYNC: &str = r"---- MODULE Model ----
 EXTENDS Naturals
 VARIABLES active, done
@@ -153,11 +154,11 @@ Node == {1, 2}
 terminated == \A n \in Node : ~active[n]
 TypeOK == active \in [Node -> BOOLEAN] /\ done \in BOOLEAN
 Init == active \in [Node -> BOOLEAN] /\ done \in {FALSE, terminated}
-Stop(i) == /\ active[i]
+Stop(i) == /\ active[i] = TRUE
            /\ active' = [active EXCEPT ![i] = FALSE]
            /\ done' \in {done, terminated'}
-Wake(i, j) == active[i] /\ active' = [active EXCEPT ![j] = TRUE] /\ UNCHANGED done
-Detect == terminated /\ done' = TRUE /\ UNCHANGED active
+Wake(i, j) == active[i] = TRUE /\ active' = [active EXCEPT ![j] = TRUE] /\ UNCHANGED done
+Detect == active[1] = FALSE /\ active[2] = FALSE /\ done' = TRUE /\ UNCHANGED active
 Next == Detect \/ \E i \in Node : Stop(i) \/ \E j \in Node : Wake(i, j)
 Correct == done => terminated
 Never == ~done
