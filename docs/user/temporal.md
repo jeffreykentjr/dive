@@ -1005,8 +1005,12 @@ When the full state space does not finish within the run's budget or its
 state bound (`--max-states`, or 1,000,000 distinct states), the check is
 refused by name, with the reason the proof failed and the bound.
 
-A violation found on the classes is refused for now: its counterexample's
-cycle closes only up to the `VIEW`, and Core does not report such traces yet.
+A violation found on the classes is reported with a counterexample whose loop
+closes on the `VIEW`: the last state steps to a state with the `VIEW` of the
+state the loop goes back to, which the trace lists after the loop
+(`"closure": "view"`). Core builds it from actual states, one step at a time,
+and the trace validator proves independently that the loop repeats forever
+([trace validation](traces.md#what-validation-checks)).
 
 The certificate covers temporal properties only. An `INVARIANT` is checked
 only on the kept states, as in TLC, so a state the `VIEW` merges into an

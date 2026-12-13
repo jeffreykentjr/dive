@@ -1,0 +1,166 @@
+//! Lassos that close on a `VIEW` (`"closure": "view"`, issue #1695): the
+//! validator proves the loop repeats from the closing successor, and rejects
+//! or refuses words where it does not.
+#![allow(clippy::expect_used, reason = "test fixtures")]
+
+use std::sync::Arc;
+
+use dive_trace::{Check, Ending, State, Trace, TraceDoc, Validation};
+use dive_value::Value;
+
+/// `x` toggles and `h` counts; the VIEW keeps `x`. `Copy` instead moves `h`
+/// into `x`, so the VIEW-closed loop need not repeat.
+const MODULE: &str = "---- MODULE ViewClose ----
+EXTENDS Integers
+VARIABLES x, h
+vars == <<x, h>>
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = h + 1
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+Grow == x' = 1 - x /\\ h' = h + 1
+Copy == x' = (IF h > 1 THEN 5 ELSE 1 - x) /\\ h' = h + 1
+CopySpec == Init /\\ [][Copy]_vars /\\ WF_vars(Copy)
+View == x
+Never == []<>(x = 2)
+Big == []<>(h > 100)
+====
+";
+
+fn model(spec: &str, property: &str) -> (dive_model::Model, Vec<String>) {
+    let dir = std::env::temp_dir().join(format!(
+        "dive-trace-view-close-{spec}-{property}-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join("ViewClose.tla");
+    std::fs::write(&file, MODULE).expect("module");
+    let analysis = dive_sema::analyze_file(&file, &dive_sema::Options::default()).expect("parse");
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let config = dive_config::parse(&format!(
+        "SPECIFICATION {spec}\nVIEW View\nPROPERTY {property}\n"
+    ))
+    .into_config()
+    .expect("config");
+    let model = dive_model::bind(
+        Arc::new(dive_ir::lower(&analysis).expect("IR")),
+        &config,
+        &dive_model::BindOptions::dive(),
+    )
+    .expect("model");
+    let _ = std::fs::remove_dir_all(&dir);
+    (model, config.model_values)
+}
+
+fn states(model: &dive_model::Model, values: &[(i64, i64)]) -> Vec<State> {
+    let names = dive_trace::variables(model);
+    values
+        .iter()
+        .map(|(x, h)| {
+            Arc::from(
+                names
+                    .iter()
+                    .map(|n| Some(Value::from(if n == "x" { *x } else { *h })))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect()
+}
+
+fn word(model: &dive_model::Model, values: &[(i64, i64)], property: &str) -> Trace {
+    let states = states(model, values);
+    Trace {
+        labels: vec![None; states.len()],
+        length: Some(states.len() - 1),
+        states,
+        ending: Ending::Lasso { back_to: 0 },
+        properties: vec![property.into()],
+        concrete_closure: false,
+        view_closure: true,
+        simulation: false,
+        witnesses: Vec::new(),
+        draws: Vec::new(),
+    }
+}
+
+/// Validates `trace` typed and through its serialized document.
+fn both(model: &dive_model::Model, values: &[String], trace: &Trace) -> [Validation; 2] {
+    let doc = trace.to_doc(model).expect("document");
+    let json = doc.to_json();
+    assert_eq!(json["closure"], "view", "{json}");
+    let transport = TraceDoc::parse(&json.to_string()).expect("transport");
+    [
+        dive_trace::validate(model, trace).validation,
+        dive_trace::validate_doc(model, &transport, values).0.validation,
+    ]
+}
+
+#[test]
+fn a_loop_closing_on_the_view_is_valid() {
+    let (model, values) = model("Spec", "Never");
+    let trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Never");
+    for v in both(&model, &values, &trace) {
+        assert_eq!(v, Validation::Valid);
+    }
+}
+
+#[test]
+fn a_closing_state_with_another_view_is_invalid() {
+    let (model, values) = model("Spec", "Never");
+    // (1, 1) steps to (0, 2), but the loop claims to go back to (1, 1).
+    let mut trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Never");
+    trace.ending = Ending::Lasso { back_to: 1 };
+    for v in both(&model, &values, &trace) {
+        assert!(
+            matches!(&v, Validation::Invalid(f) if f.check == Check::Ending),
+            "{v:?}"
+        );
+    }
+}
+
+#[test]
+fn a_closing_state_that_is_not_a_successor_is_invalid() {
+    let (model, values) = model("Spec", "Never");
+    let trace = word(&model, &[(0, 0), (1, 1), (0, 7)], "Never");
+    for v in both(&model, &values, &trace) {
+        assert!(matches!(&v, Validation::Invalid(f) if f.state == 2), "{v:?}");
+    }
+}
+
+#[test]
+fn an_atom_reading_dropped_data_is_refused() {
+    // Whether h > 100 holds again depends on the dropped h.
+    let (model, values) = model("Spec", "Big");
+    let trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Big");
+    for v in both(&model, &values, &trace) {
+        assert!(
+            matches!(&v, Validation::Unsupported(why) if why.contains("reads data the VIEW drops")),
+            "{v:?}"
+        );
+    }
+}
+
+#[test]
+fn a_loop_whose_kept_data_depends_on_dropped_data_is_refused() {
+    // Copy sets x from h: from (0, 2) the loop does not repeat.
+    let (model, values) = model("CopySpec", "Never");
+    let trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Never");
+    for v in both(&model, &values, &trace) {
+        assert!(
+            matches!(&v, Validation::Unsupported(why) if why.contains("the loop closes on the VIEW")),
+            "{v:?}"
+        );
+    }
+}
+
+#[test]
+fn a_view_closure_without_named_properties_is_invalid() {
+    let (model, values) = model("Spec", "Never");
+    let mut trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Never");
+    trace.properties.clear();
+    let v = dive_trace::validate(&model, &trace).validation;
+    assert!(
+        matches!(&v, Validation::Invalid(f) if f.check == Check::Shape),
+        "{v:?}"
+    );
+    let _ = values;
+}

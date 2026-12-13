@@ -102,6 +102,7 @@ pub mod temporal;
 pub mod tlc;
 mod trace;
 mod validate;
+mod view_cycle;
 pub mod value_json;
 
 use dive_model::Model;

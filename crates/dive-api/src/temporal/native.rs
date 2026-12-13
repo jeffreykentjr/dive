@@ -183,15 +183,21 @@ fn validate_word(
     // are unavailable to this independent typed and serialized replay.
     let model =
         bind_controlled(ir, config, options, &control).map_err(validation_binding_failure)?;
+    let (states, closure) = if model.view.is_some() {
+        lift_view(&model, word)?
+    } else {
+        (word.states.clone(), Closure::Word)
+    };
     let trace = Trace {
-        states: word.states.clone(),
-        labels: vec![None; word.states.len()],
+        labels: vec![None; states.len()],
+        states,
         ending: Ending::Lasso {
             back_to: word.back_to,
         },
         length: Some(word.states.len()),
         properties: word.properties.clone(),
-        concrete_closure: false,
+        concrete_closure: closure == Closure::Concrete,
+        view_closure: closure == Closure::View,
         trace_number: None,
         simulation: false,
         witnesses: Vec::new(),
@@ -247,6 +253,7 @@ pub(crate) fn validate_bad_prefix(
         properties: Vec::new(),
         concrete_closure: false,
         trace_number: None,
+        view_closure: false,
         simulation: false,
         witnesses: Vec::new(),
         draws: Vec::new(),
@@ -316,6 +323,115 @@ pub(crate) fn core_bad_prefix_report(
             Err(failure)
         }
     }
+}
+
+/// How a lifted word's loop closes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Closure {
+    /// As the analysis selected it: no `VIEW`.
+    Word,
+    /// On the state the loop goes back to.
+    Concrete,
+    /// On a successor with that state's `VIEW`, the last of the states.
+    View,
+}
+
+/// A `VIEW` quotient's word as a concrete behavior: the analysis's word
+/// lists class representatives, and a step of the quotient goes from a
+/// representative to some state of the next class. Starting from the
+/// initial representative, each step takes the first successor in the model
+/// whose `VIEW` is the next class's; the certified quotient
+/// (`crate::core_view`) guarantees one exists, with the same temporal atoms.
+/// The loop closes on a successor with the loop target's `VIEW`, which is
+/// appended unless it is the target itself.
+fn lift_view(
+    model: &dive_model::Model,
+    word: &NativeWord,
+) -> Result<(Vec<dive_eval::next::StateVals>, Closure), Failure> {
+    let inconsistent = |what: &'static str| {
+        Failure::before(
+            Error::Analysis(dive_liveness::analyze::AnalysisError::Inconsistent(what)),
+            Stage::Validation,
+        )
+    };
+    let Some(view) = &model.view else {
+        return Ok((word.states.clone(), Closure::Word));
+    };
+    let ev = &model.evaluator;
+    let key = |s: &dive_eval::next::StateVals| {
+        ev.eval_scoped(&view.pred.scope, view.pred.expr, &dive_eval::St::state(s.clone()))
+            .map_err(|_| inconsistent("the VIEW of a word state cannot be evaluated"))
+    };
+    let holds = |pred: &dive_model::Pred, st: &dive_eval::St| {
+        matches!(
+            ev.eval_scoped(&pred.scope, pred.expr, st),
+            Ok(dive_value::Value::Bool(true))
+        )
+    };
+    // The first successor of `from` in the model whose VIEW is `want`'s,
+    // or `want` itself when it is one.
+    let next = |from: &dive_eval::next::StateVals,
+                want: &dive_eval::next::StateVals|
+     -> Result<dive_eval::next::StateVals, Failure> {
+        let target = key(want)?;
+        let mut found: Option<dive_eval::next::StateVals> = None;
+        let mut failed = false;
+        let outcome = ev.successors(&model.actions, from, &mut |s| {
+            let state: dive_eval::next::StateVals = s.state.into();
+            if state.iter().any(Option::is_none) {
+                return dive_eval::next::Flow::Continue;
+            }
+            let here = dive_eval::St::state(state.clone());
+            let step = dive_eval::St::action(from.clone(), state.clone());
+            if !model.constraints.iter().all(|c| holds(&c.pred, &here))
+                || !model.action_constraints.iter().all(|c| holds(&c.pred, &step))
+            {
+                return dive_eval::next::Flow::Continue;
+            }
+            let same = match ev
+                .eval_scoped(&view.pred.scope, view.pred.expr, &here)
+                .and_then(|k| ev.equal_values(&k, &target))
+            {
+                Ok(same) => same,
+                Err(_) => {
+                    failed = true;
+                    return dive_eval::next::Flow::Stop;
+                }
+            };
+            if same && found.is_none() {
+                found = Some(state.clone());
+            }
+            if state == *want {
+                found = Some(state);
+                return dive_eval::next::Flow::Stop;
+            }
+            dive_eval::next::Flow::Continue
+        });
+        if failed || outcome.is_err() {
+            return Err(inconsistent("the successors of a word state cannot be generated"));
+        }
+        found.ok_or_else(|| inconsistent("a step of the VIEW word has no concrete successor"))
+    };
+    let mut lifted = Vec::with_capacity(word.states.len() + 1);
+    let Some(first) = word.states.first() else {
+        return Err(inconsistent("an empty word"));
+    };
+    lifted.push(first.clone());
+    for want in &word.states[1..] {
+        let from = lifted.last().cloned().unwrap_or_else(|| first.clone());
+        // A stutter of the word stays put.
+        let stays = word.states[lifted.len() - 1] == *want;
+        lifted.push(if stays { from } else { next(&from, want)? });
+    }
+    let last = lifted.last().cloned().unwrap_or_else(|| first.clone());
+    let target = &lifted[word.back_to.min(lifted.len() - 1)];
+    let stays = word.states[word.states.len() - 1] == word.states[word.back_to];
+    let closing = if stays { last } else { next(&last, &word.states[word.back_to])? };
+    if closing == *target {
+        return Ok((lifted, Closure::Concrete));
+    }
+    lifted.push(closing);
+    Ok((lifted, Closure::View))
 }
 
 fn outcome(

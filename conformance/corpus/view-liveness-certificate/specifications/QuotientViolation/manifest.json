@@ -1,0 +1,31 @@
+{
+  "sources": [
+    "docs/conformance-corpora.md#view-liveness-certificate-controls"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/QuotientViolation/QuotientViolation.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/QuotientViolation/Loop.cfg",
+          "runtime": "unknown",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/QuotientViolation/Stutter.cfg",
+          "runtime": "unknown",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

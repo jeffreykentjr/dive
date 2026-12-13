@@ -64,6 +64,7 @@ fn direct_and_instantiated_fairness_words_match_primary_observations() {
                 properties: vec!["P".into()],
                 concrete_closure: false,
                 trace_number: None,
+                view_closure: false,
                 simulation: false,
                 witnesses: Vec::new(),
                 draws: Vec::new(),

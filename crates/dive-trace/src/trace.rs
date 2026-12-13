@@ -41,6 +41,9 @@ pub struct Trace {
     pub properties: Vec<String>,
     /// The loop closes on concrete state equality ([`TraceDoc::concrete_closure`]).
     pub concrete_closure: bool,
+    /// The loop closes on the `VIEW` ([`TraceDoc::view_closure`]): the last
+    /// state is the closing successor, outside the loop.
+    pub view_closure: bool,
     /// Simulation produced the word ([`TraceDoc::simulation`]).
     pub simulation: bool,
     /// The simulation trace's number ([`TraceDoc::trace_number`]).
@@ -78,10 +81,14 @@ impl Trace {
     /// Logical length, counting a separate partial terminal candidate.
     #[must_use]
     pub fn logical_length(&self) -> usize {
-        self.states.len().saturating_add(usize::from(matches!(
-            self.ending,
-            Ending::PartialNext { .. } | Ending::PartialInit { .. }
-        )))
+        // A VIEW closure's last state is the closing successor, outside the word.
+        self.states
+            .len()
+            .saturating_add(usize::from(matches!(
+                self.ending,
+                Ending::PartialNext { .. } | Ending::PartialInit { .. }
+            )))
+            .saturating_sub(usize::from(self.view_closure))
     }
     /// Reads a [`Source::Dive`] document's values against `model`, checking
     /// that every state assigns exactly the model's variables. A
@@ -136,6 +143,7 @@ impl Trace {
             properties: doc.properties.clone(),
             concrete_closure: doc.concrete_closure,
             trace_number: doc.trace_number,
+            view_closure: doc.view_closure,
             simulation: doc.simulation,
             witnesses,
             draws,
@@ -230,6 +238,7 @@ impl Trace {
             properties: header.properties.clone(),
             concrete_closure: header.concrete_closure,
             trace_number: header.trace_number,
+            view_closure: header.view_closure,
             simulation: header.simulation,
             witnesses,
             draws,
@@ -270,6 +279,7 @@ impl Trace {
             properties: self.properties.clone(),
             concrete_closure: self.concrete_closure,
             trace_number: self.trace_number,
+            view_closure: self.view_closure,
             simulation: self.simulation,
             witnesses,
             draws,

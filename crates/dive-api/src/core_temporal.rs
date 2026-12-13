@@ -171,9 +171,10 @@ pub(crate) fn static_refusal(
 pub(crate) const VIEW_UNCERTIFIED: &str =
     "temporal properties with a VIEW whose classes may differ: ";
 
-/// The refusal of a temporal failure under a certified `VIEW`: its
-/// counterexample's cycle closes only up to the `VIEW` (issue #1695).
-const VIEW_FAILURE: &str = "a temporal violation under a VIEW: its counterexample closes up to the VIEW, which Core does not report yet (core)";
+/// The refusal of a temporal check under a certified `VIEW` that ends
+/// without a completed analysis.
+const VIEW_FAILURE: &str =
+    "a temporal check under a VIEW that ends before its analysis completes (core)";
 
 /// An evaluation error in the temporal analysis under a certified VIEW.
 const VIEW_ERROR: &str =
@@ -984,19 +985,10 @@ fn check_configured_inner(
             );
         }
     };
-    // Under a VIEW only a holding result is reported: a candidate word closes
-    // its cycle up to the VIEW, which independent replay does not accept yet.
-    if model.view.is_some()
-        && !matches!(
-            analysis,
-            Ok((
-                NativeAnalysis::Final(
-                    dive_liveness::analyze::periodic::external::NativeFinal::Holds(_)
-                ),
-                _
-            ))
-        )
-    {
+    // Under a VIEW only a completed analysis is reported: its candidate word
+    // is lifted to a concrete behavior closing on the VIEW and validated
+    // independently (`crate::temporal::native`).
+    if model.view.is_some() && !matches!(analysis, Ok((NativeAnalysis::Final(_), _))) {
         // An analysis the run's budget ended is a stop, never a violation.
         let stop = match options.budget.poll() {
             Ok(None) => None,

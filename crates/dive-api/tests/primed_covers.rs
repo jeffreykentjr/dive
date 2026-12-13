@@ -111,6 +111,7 @@ fn a_deadlock_claim_with_a_real_successor_is_not_validated() {
         properties: vec![],
         concrete_closure: false,
         trace_number: None,
+        view_closure: false,
         simulation: false,
         witnesses: Vec::new(),
         draws: Vec::new(),

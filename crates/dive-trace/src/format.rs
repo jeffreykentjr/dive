@@ -530,6 +530,13 @@ pub struct TraceDoc {
     /// the concrete states, and only then admits a periodic word under `VIEW`
     /// or `SYMMETRY`. Readers that ignore it keep refusing such words.
     pub concrete_closure: bool,
+    /// The word's loop closes on the `VIEW` (`"closure": "view"`): the last
+    /// state is the actual successor of the one before it, has the `VIEW`
+    /// value of the state the lasso loops to, and is not itself part of the
+    /// loop. The validator checks that step concretely, and proves the loop
+    /// repeats forever from that successor by checking each step of the loop
+    /// with the data the `VIEW` drops hidden ([`dive_eval::hidden`]).
+    pub view_closure: bool,
     /// Simulation produced the word (`"search": "simulation"`), so a check
     /// reads `TLCGet("level")` at state `k` (numbered from 0) as `k + 1`, as
     /// TLC's simulator does, and no breadth-first discovery level is proved
@@ -746,6 +753,7 @@ impl TraceDoc {
             properties: Vec::new(),
             concrete_closure: false,
             trace_number: None,
+            view_closure: false,
             simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
@@ -1036,7 +1044,8 @@ impl TraceDoc {
             length,
             source: Source::Dive,
             properties: property_names(j)?,
-            concrete_closure: closure_claim(j)?,
+            concrete_closure: closure_claim(j)? == Some(Closure::Concrete),
+            view_closure: closure_claim(j)? == Some(Closure::View),
             trace_number,
             simulation: search_claim(j)?,
             witnesses,
@@ -1154,6 +1163,7 @@ impl TraceDoc {
             properties: Vec::new(),
             concrete_closure: false,
             trace_number: None,
+            view_closure: false,
             simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
@@ -1224,6 +1234,8 @@ impl TraceDoc {
         }
         if self.concrete_closure {
             j["closure"] = J::from("concrete");
+        } else if self.view_closure {
+            j["closure"] = J::from("view");
         }
         if self.simulation {
             j["search"] = J::from("simulation");
@@ -1279,11 +1291,21 @@ fn property_names(j: &J) -> Result<Vec<String>, String> {
 }
 
 /// A document's `closure` claim: absent, or `"concrete"`.
-fn closure_claim(j: &J) -> Result<bool, String> {
+/// How a periodic word's loop closes, when the document says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Closure {
+    Concrete,
+    View,
+}
+
+fn closure_claim(j: &J) -> Result<Option<Closure>, String> {
     match j.get("closure") {
-        None | Some(J::Null) => Ok(false),
-        Some(J::String(closure)) if closure == "concrete" => Ok(true),
-        Some(other) => Err(format!("`closure` must be \"concrete\", not {other}")),
+        None | Some(J::Null) => Ok(None),
+        Some(J::String(closure)) if closure == "concrete" => Ok(Some(Closure::Concrete)),
+        Some(J::String(closure)) if closure == "view" => Ok(Some(Closure::View)),
+        Some(other) => Err(format!(
+            "`closure` must be \"concrete\" or \"view\", not {other}"
+        )),
     }
 }
 

@@ -31,6 +31,19 @@ registers and caches. It then checks:
 - every configured safety obligation along the way, and the claimed ending;
 - for a lasso, the closing edge, the complete property claims and fairness.
 
+A lasso found on a `VIEW`'s classes closes on the `VIEW`: the last state's
+successor has the `VIEW` of the state the loop goes back to, but may differ
+in the data the `VIEW` drops. Such a word carries `"closure": "view"`, and its
+last state is that successor, outside the loop (`length` counts the states
+before it). The validator checks the step to it like any other, checks its
+`VIEW`, and then proves that the loop repeats forever from it: with the
+dropped data hidden, each loop step must follow from Next and the
+constraints without reading the hidden data, land back in the next state's
+class, and give every temporal atom the validator reads the same truth. A word
+it cannot prove so is `unsupported`, naming the construct that reads the
+dropped data. TLC's own traces under a `VIEW` carry no such successor, and
+their loop step stays unchecked.
+
 Every state must assign every variable; missing values are never guessed.
 Whether a state has a successor (inside a predicate, for a deadlock ending,
 and for `WF` and `SF` on a lasso) is decided by the same `ENABLED` search the

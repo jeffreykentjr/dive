@@ -770,6 +770,10 @@ which nothing reads, and must agree with TLC.
 | `SuccessorDepends` | `x'`, so one class's states step to different classes | misses a violation |
 | `CounterSomeMembers` | `x'`, through a counter that decides when `x` becomes 1 | false violation |
 
+`QuotientViolation` has a certified `VIEW` and real violations: under
+`Loop.cfg` the counterexample's loop closes on the `VIEW`, under `Stutter.cfg`
+it stutters in the first state. Both must agree with TLC.
+
 `EnabledReadsDropped` and `SuccessorDepends` start from `c \in {0, 1}` under
 `Unsound.cfg` and from `c = 0` under `Sound.cfg`.
 

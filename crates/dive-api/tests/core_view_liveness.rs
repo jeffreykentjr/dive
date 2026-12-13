@@ -156,16 +156,22 @@ fn copying_dropped_data_into_kept_data_is_checked_on_the_concrete_graph() {
 }
 
 #[test]
-fn a_violation_on_the_certified_quotient_is_refused_until_its_trace_is_reported() {
-    let s = spec(
-        "violated",
-        MODULE,
-        "SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n",
-    );
-    let d = run(&s, false, 1);
-    let text = d.to_string();
-    assert_ne!(d["verdict"], "success", "{d}");
-    assert!(text.contains("a temporal violation under a VIEW"), "{d}");
+fn a_violation_on_the_certified_quotient_closes_on_the_view() {
+    // x toggles while h counts up: the loop between the two classes closes
+    // on a state with x = 0 and h = 2, which has the VIEW of the first.
+    let s = spec("violated", MODULE, "SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n");
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "liveness-violation", "{}", d["message"]);
+            assert_eq!(d["statistics"]["distinct"], 2, "{d}");
+            let trace = &d["counterexample"]["trace"];
+            assert_eq!(trace["closure"], "view", "{trace}");
+            assert_eq!(trace["length"], 2, "{trace}");
+            assert_eq!(trace["states"].as_array().map(Vec::len), Some(3), "{trace}");
+            assert_eq!(trace["properties"], serde_json::json!(["Never"]), "{trace}");
+        }
+    }
 }
 
 /// Two steps from the class `x = 1` into the class `x = 0` differ on the

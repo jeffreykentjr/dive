@@ -162,6 +162,8 @@ pub fn refutes_prefix(
         model,
         states,
         back_to: states.len() - 1,
+        closing: None,
+        cycle: None,
         cells: 0,
         stutters: None,
         membership: super::membership::Membership::default(),

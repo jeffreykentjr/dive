@@ -2287,6 +2287,7 @@ impl CheckReport {
                         properties: Vec::new(),
                         concrete_closure: false,
                         trace_number: None,
+                        view_closure: false,
                         simulation: false,
                         witnesses: Vec::new(),
                         draws: Vec::new(),
@@ -2663,6 +2664,7 @@ fn trace_doc(
         properties: Vec::new(),
         concrete_closure: false,
         trace_number: None,
+        view_closure: false,
         simulation: false,
         witnesses: Vec::new(),
         draws,
@@ -2949,11 +2951,21 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
     if let Some((_, document, back_to)) = temporal_word(report) {
         doc["property"] = json!(temporal_property_names(&document.properties));
         doc["properties"] = json!(document.properties);
+        // A loop closing on the VIEW lists its closing successor last,
+        // outside the loop ([`dive_trace::TraceDoc::view_closure`]).
+        let (positions, closing) = if document.view_closure {
+            document.states.split_last().map_or((&document.states[..], None), |(c, rest)| (rest, Some(c)))
+        } else {
+            (&document.states[..], None)
+        };
         doc["counterexample"] = json!({
-            "length": document.states.len(), "ending": "lasso", "back_to": back_to + 1,
-            "states": document.states.iter().enumerate().map(|(i,s)| json!({"index":i+1,"label":null,"action":null,"values":s})).collect::<Vec<_>>(),
+            "length": positions.len(), "ending": "lasso", "back_to": back_to + 1,
+            "states": positions.iter().enumerate().map(|(i,s)| json!({"index":i+1,"label":null,"action":null,"values":s})).collect::<Vec<_>>(),
             "trace": document.to_json(), "validation": "valid",
         });
+        if let Some(closing) = closing {
+            doc["counterexample"]["closing"] = json!({"values": closing, "view_of": back_to + 1});
+        }
     }
 }
 
@@ -2996,8 +3008,24 @@ fn temporal_human(report: &crate::temporal::Report) -> String {
             let _ = writeln!(out, "Temporal properties {names} were violated.");
         }
         let _ = writeln!(out, "Independently validated counterexample:");
-        for (i, state) in document.states.iter().enumerate() {
+        let (positions, closing) = if document.view_closure {
+            document
+                .states
+                .split_last()
+                .map_or((&document.states[..], None), |(c, rest)| (rest, Some(c)))
+        } else {
+            (&document.states[..], None)
+        };
+        for (i, state) in positions.iter().enumerate() {
             let _ = writeln!(out, "State {}: {}", i + 1, json!(state));
+        }
+        if let Some(closing) = closing {
+            let _ = writeln!(
+                out,
+                "Then a state with the VIEW of state {}: {}",
+                back_to + 1,
+                json!(closing)
+            );
         }
         let _ = writeln!(out, "Back to state {}.", back_to + 1);
     } else if let crate::temporal::Outcome::NativeBadPrefix(prefix) = report.outcome() {
