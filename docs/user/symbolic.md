@@ -102,6 +102,10 @@ must assign every variable. `Next` may use bounded choices, disjunction,
 `UNCHANGED`, `IF`, `CASE` around actions, `EXCEPT` through known indices and the
 usual Boolean, set and arithmetic operators. A primed variable must be assigned
 before it is read.
+A function may be applied to an index that depends on the state, such as
+`load[boat]` or `who_is_on_bank[bank_of_boat]`; an index that can fall
+outside the function's domain is refused with `index outside finite function
+domain`.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.

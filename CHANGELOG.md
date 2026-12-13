@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies apply a function to an index that depends on the state, such as APMissionariesAndCannibals' `who_is_on_bank[bank_of_boat]` or `load[boat]`, by reading `f[k]` under each value `k` the index can take. They refused it with `symbolic function index or binder element`. An index that can leave the domain is refused with `index outside finite function domain`. See the [symbolic guide](docs/user/symbolic.md).
 - The symbolic export names the syntax or semantic error behind a refused module, with its file, line and code, as `dive check` does: for `(0 - N) * 2 \div 2`, the precedence conflict between `*` and `\div` (`DIVE-S0012`). It reported only `semantic analysis: []`.
 - `dive check` runs an action that is a `LET` operator applied with constant arguments, such as `LET Step(d) == x' = x + d IN Step(1) \/ Step(2)`, which TLC splits into one action per application. Core refused such a model with `a role inside a LET or LAMBDA`. The operator's body reads the bound variables, `LET` values and other `LET` operators around it as TLC does.
 - Semantic analysis, lowering and the symbolic export's binding run on a stack large enough for the deepest expression the parser accepts, so a long chain of infix `/\` (about 1000 to 2048 levels) no longer overflows the stack of `dive analyze`, `dive check --strategy symbolic` or a library caller's thread. A deeper tree is still refused with `DIVE-S0040`.
