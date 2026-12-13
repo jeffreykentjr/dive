@@ -792,10 +792,46 @@ fn integer_membership(
     }))
 }
 
+/// `f \in [S -> Nat]`, `f \in [S -> Int]` and their negations: `S` is
+/// evaluated and each value of `f` decided as [`integer_membership`] does.
+fn integer_function_membership(
+    cx: &mut Cx<'_>,
+    op: BuiltinOp,
+    value: &Value,
+    domain: ExprId,
+    signed: bool,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let domain = eval::eval(cx, domain, env, assigned)?;
+    let Value::Function(function) = value else {
+        return Err(Error::refusal("function-space element kind"));
+    };
+    let truth = cx.manager.constant(true);
+    let keys: Members = function
+        .0
+        .keys()
+        .map(|key| (key.clone(), truth.clone()))
+        .collect();
+    let mut inside = dialect::same(cx, &Value::from(keys), &domain)?;
+    for member in function.0.values() {
+        let Value::Bool(term) = integer_membership(cx, BuiltinOp::In, member, signed)? else {
+            return Err(Error::Bug("integer membership is not a Boolean".to_owned()));
+        };
+        inside = cx.manager.and(&inside, &term)?;
+    }
+    Ok(Value::Bool(if op == BuiltinOp::NotIn {
+        cx.manager.not(&inside)?
+    } else {
+        inside
+    }))
+}
+
 /// `BOOLEAN`, `=`, `/=`, `\in`, `\notin`, `\subseteq`, `\cup`, `\cap`, `\`
 /// and `SUBSET` (`Builtin`). The first operand is evaluated before the
-/// arity of the operator is checked, the second after. Membership in `Nat`
-/// or `Int` is decided without evaluating the set.
+/// arity of the operator is checked, the second after. Membership in `Nat`,
+/// `Int`, `[S -> Nat]` or `[S -> Int]` is decided without evaluating `Nat`
+/// or `Int`.
 ///
 /// # Errors
 ///
@@ -837,6 +873,12 @@ pub fn builtin(
         && let Some(signed) = integer_set(cx, second)?
     {
         return integer_membership(cx, op, &a, signed);
+    }
+    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn)
+        && let Expr::FcnSet { domain, range } = eval::node(cx.ir, second)?.expr
+        && let Some(signed) = integer_set(cx, range)?
+    {
+        return integer_function_membership(cx, op, &a, domain, signed, env, assigned);
     }
     let b = eval::eval(cx, second, env, assigned)?;
     match op {
