@@ -173,15 +173,18 @@ fn values_past_core_inline_range_agree_with_core_and_replay() -> Checked {
     Ok(())
 }
 
+/// Core checks an interval whose ends lie past its inline range (#1761); the
+/// symbolic engine still refuses it by name.
 #[test]
-fn an_interval_end_past_core_inline_range_is_refused_as_core_refuses_it() -> Checked {
+fn a_big_interval_is_checked_by_core_and_refused_symbolically() -> Checked {
     let folder = folder("range")?;
     let module = folder.0.join("Range.tla");
     let config = folder.0.join("Range.cfg");
     std::fs::write(&module, RANGE)?;
     std::fs::write(&config, "INIT Init\nNEXT Next\nINVARIANT TypeOK\n")?;
     let core = core(&module, &config)?;
-    assert_eq!(core["verdict"], "unsupported", "{core}");
+    assert_eq!(core["verdict"], "success", "{core}");
+    assert_eq!(core["statistics"]["distinct"], 2, "{core}");
     let (status, row) = symbolic(&module, &config)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(
