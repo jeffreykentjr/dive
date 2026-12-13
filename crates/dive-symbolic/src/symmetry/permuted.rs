@@ -210,22 +210,25 @@ fn bind_permuted(
         .collect();
     // Every retained network member needs all its images. An actual
     // emission outside the retained domain still forces another pass.
-    let learned: Option<Vec<Coord>> = request.learned.map(|learned| {
-        let mut seen = HashSet::new();
-        let mut images = Vec::new();
-        for coord in learned {
-            for (_, mapping) in &mappings {
-                let image = Coord {
-                    path: coord.path.clone(),
-                    key: rename_value(&coord.key, mapping),
-                };
-                if seen.insert(image.clone()) {
-                    images.push(image);
+    let learned: Option<Vec<Coord>> = match request.learned {
+        None => None,
+        Some(learned) => {
+            let mut seen = HashSet::new();
+            let mut images = Vec::new();
+            for coord in learned {
+                for (_, mapping) in &mappings {
+                    let image = Coord {
+                        path: coord.path.clone(),
+                        key: rename_value(&coord.key, mapping)?,
+                    };
+                    if seen.insert(image.clone()) {
+                        images.push(image);
+                    }
                 }
             }
+            Some(images)
         }
-        images
-    });
+    };
     // Bind the labeled program. Expose quotient counts only after proving
     // that each generator preserves initial states, obligations and edges.
     let mut unlabeled = request.input.clone();
@@ -353,7 +356,10 @@ fn check_closed(
     mapping: &OrderedMap<String, String>,
 ) -> Result<(), Error> {
     let keys: HashSet<_> = dialect::static_set(cx, values)?.into_iter().collect();
-    let renamed: HashSet<_> = keys.iter().map(|key| rename_value(key, mapping)).collect();
+    let renamed = keys
+        .iter()
+        .map(|key| rename_value(key, mapping))
+        .collect::<Result<HashSet<_>, _>>()?;
     require(
         renamed == keys,
         "asymmetric finite index domain or scalar alphabet",
@@ -389,7 +395,9 @@ pub fn bit_permutation(
         if let Some(head) = keys.next() {
             dest.push(head.clone());
         }
-        dest.extend(keys.map(|key| rename_value(key, mapping)));
+        for key in keys {
+            dest.push(rename_value(key, mapping)?);
+        }
         let Some(other) = cx.model.layout.get(&dest).cloned() else {
             return Err(Error::refusal(
                 "finite coordinate domain is not closed under symmetry",
@@ -404,10 +412,10 @@ pub fn bit_permutation(
             new_bits.push(cx.manager.current(*bit)?);
         }
         if let Some(choices) = &leaf.choices {
-            let keys: Vec<_> = choices
+            let keys = choices
                 .iter()
                 .map(|key| rename_value(key, mapping))
-                .collect();
+                .collect::<Result<Vec<_>, _>>()?;
             let closed = other.choices.as_ref().is_some_and(|alternatives| {
                 let left: HashSet<_> = keys.iter().collect();
                 let right: HashSet<_> = alternatives.iter().collect();

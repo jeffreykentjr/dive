@@ -1054,6 +1054,29 @@ class SourceModel(FiniteRelation):
                     fields_key = tuple((n, k) for n, (k, _) in zip(names, choices))
                     result[("record", fields_key)] = guard
             return result
+        if tag in ("Tuple", "Cartesian"):
+            # A tuple is the scalar ("tuple", keys); its set is their product.
+            require_index_permutation(not self.doc["symmetry"], "symmetry on tuple-valued finite domains")
+            values = []
+            for expr in x:
+                value = sub(expr)
+                if tag == "Tuple" and isinstance(value, cudd.Function):
+                    value = self.boolean_atom(value)
+                values.append(value)
+            kind = Atom if tag == "Tuple" else Members
+            require(all(isinstance(v, kind) for v in values),
+                    "tuple components must have finite scalar values" if tag == "Tuple"
+                    else "Cartesian product of a non-set")
+            total = math.prod(len(v) for v in values)
+            require(total <= 16384, "tuple domain exceeds 16384 alternatives")
+            result = kind()
+            if tag == "Cartesian" and all(v.enumeration != Enumeration.UNPROVED for v in values):
+                result.enumeration = Enumeration.UNIQUE
+            for choices in itertools.product(*(v.items() for v in values)):
+                guard = self.conjunction(bit for _, bit in choices)
+                if guard != self.b.false:
+                    result[("tuple", tuple(k for k, _ in choices))] = guard
+            return result
         if tag == "RecordSelect":
             records = sub(x["record"])
             require(isinstance(records, Atom), "field selection on a non-record")
@@ -1091,6 +1114,19 @@ class SourceModel(FiniteRelation):
             )
         if tag == "FcnApply":
             f = sub(x["fcn"])
+            if isinstance(f, Atom):
+                # t[i]: the i-th component of each tuple alternative.
+                index = self.key(sub(x["arg"]))
+                result = Atom()
+                for value, guard in f.items():
+                    if self.padding(value):
+                        continue
+                    require(isinstance(value, tuple) and value[0] == "tuple", "function application")
+                    position = index[1] if isinstance(index, tuple) and index[0] == "int" else 0
+                    require(1 <= position <= len(value[1]), "index outside finite function domain")
+                    chosen = value[1][position - 1]
+                    result[chosen] = result.get(chosen, self.b.false) | guard
+                return result
             require(isinstance(f, Function), "function application")
             key = self.key(sub(x["arg"]))
             require(key in f, "index outside finite function domain")
@@ -1852,12 +1888,17 @@ def finite_group(declaration):
 
 
 def rename_value(value, mapping):
-    # Raw strings denote model values. TLA+ strings, integers and Booleans
-    # have type tags and stay fixed. Record field names are TLA+ strings.
+    # Raw strings denote model values. TLA+ strings, integers, Booleans and
+    # padding have type tags and stay fixed. Record field names are TLA+
+    # strings. A subset would need its canonical order again; only the
+    # property proofs, which drop the symmetry, build one.
     if isinstance(value, str):
         return mapping.get(value, value)
     if value[0] == "record":
         return ("record", tuple((field, rename_value(item, mapping)) for field, item in value[1]))
+    if value[0] == "tuple":
+        return ("tuple", tuple(rename_value(item, mapping) for item in value[1]))
+    require(value[0] in ("string", "int", "boolean", "padding"), "symmetry on set-valued scalars")
     return value
 
 

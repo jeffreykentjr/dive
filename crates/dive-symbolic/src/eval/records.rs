@@ -1,11 +1,12 @@
-//! Records, record sets and field selection.
+//! Records, tuples, their sets and component selection.
 //!
-//! Ported from `scripts/symbolic/engine.py` (the `Record`, `RecordSet` and
-//! `RecordSelect` arms of `eval`). A record is the key
-//! [`Key::Record`]: its fields sorted by name, each with the key of its
-//! value. Refusals carry the Python engine's text and come in its order:
-//! the symmetry check, then duplicate fields, then every field value in
-//! name order, then the kinds, then the size.
+//! Ported from `scripts/symbolic/engine.py` (the `Record`, `RecordSet`,
+//! `RecordSelect`, `Tuple` and `Cartesian` arms of `eval`). A record is the
+//! key [`Key::Record`]: its fields sorted by name, each with the key of its
+//! value. A tuple is the key [`Key::Tuple`] of its components' keys, and
+//! `t[i]` selects a component. Refusals carry the Python engine's text and
+//! come in its order: the symmetry check, then duplicate fields, then every
+//! field or component value in order, then the kinds, then the size.
 
 use dive_ir::{ExprId, Field};
 
@@ -13,6 +14,7 @@ use crate::bdd::Bdd;
 use crate::error::{Error, require, require_index_permutation};
 use crate::eval;
 use crate::model::{Assigned, Cx, Env};
+use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Atom, Enumeration, Members, Value};
@@ -42,7 +44,9 @@ pub fn record(
             _ => return Err(not_scalar()),
         }
     }
-    let items = product(cx, &names, &factors)?;
+    let items = product(cx, &factors, RECORD_SIZE, |keys| {
+        Key::Record(names.iter().cloned().zip(keys).collect())
+    })?;
     Ok(Atom(items).into())
 }
 
@@ -70,7 +74,9 @@ pub fn record_set(
         }
     }
     let factors: Vec<_> = sets.iter().map(|set| &set.items).collect();
-    let items = product(cx, &names, &factors)?;
+    let items = product(cx, &factors, RECORD_SIZE, |keys| {
+        Key::Record(names.iter().cloned().zip(keys).collect())
+    })?;
     let enumeration = if sets
         .iter()
         .all(|set| set.enumeration != Enumeration::Unproved)
@@ -126,6 +132,131 @@ pub fn record_select(
     Ok(Atom(result).into())
 }
 
+/// `<<e, ...>>` (`Tuple`): a scalar with one alternative per combination
+/// of the components' alternatives. A Boolean component is a
+/// Boolean-valued scalar, as in a set.
+///
+/// # Errors
+///
+/// [`Error::NeedsValuePermutation`] under a configured symmetry; a refusal
+/// of a component that is not a scalar and of more than [`RECORD_LIMIT`]
+/// alternatives; a component's refusal; a stop.
+pub fn tuple(
+    cx: &mut Cx<'_>,
+    items: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    require_index_permutation(
+        cx.model.doc.symmetry.is_none(),
+        "symmetry on tuple-valued finite domains",
+    )?;
+    let mut values = Vec::with_capacity(items.len());
+    for &item in items {
+        let mut value = eval::eval(cx, item, env, assigned)?;
+        if let Value::Bool(function) = &value {
+            value = ops::boolean_atom(cx, function)?;
+        }
+        values.push(value);
+    }
+    let mut factors = Vec::with_capacity(values.len());
+    for value in &values {
+        match value {
+            Value::Atom(atom) => factors.push(&atom.0),
+            _ => {
+                return Err(Error::refusal(
+                    "tuple components must have finite scalar values",
+                ));
+            }
+        }
+    }
+    let items = product(cx, &factors, TUPLE_SIZE, Key::Tuple)?;
+    Ok(Atom(items).into())
+}
+
+/// `S \X T \X ...` (`Cartesian`): the set of tuples with one candidate per
+/// combination of the factors' candidates. Its enumeration is unique when
+/// no factor's enumeration is unproved.
+///
+/// # Errors
+///
+/// [`Error::NeedsValuePermutation`] under a configured symmetry; a refusal
+/// of a factor that is not a set and of more than [`RECORD_LIMIT`]
+/// candidates; a factor's refusal; a stop.
+pub fn cartesian(
+    cx: &mut Cx<'_>,
+    items: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    require_index_permutation(
+        cx.model.doc.symmetry.is_none(),
+        "symmetry on tuple-valued finite domains",
+    )?;
+    let mut values = Vec::with_capacity(items.len());
+    for &item in items {
+        values.push(eval::eval(cx, item, env, assigned)?);
+    }
+    let mut sets = Vec::with_capacity(values.len());
+    for value in &values {
+        match value {
+            Value::Members(set) => sets.push(&**set),
+            _ => return Err(Error::refusal("Cartesian product of a non-set")),
+        }
+    }
+    let factors: Vec<_> = sets.iter().map(|set| &set.items).collect();
+    let items = product(cx, &factors, TUPLE_SIZE, Key::Tuple)?;
+    let enumeration = if sets
+        .iter()
+        .all(|set| set.enumeration != Enumeration::Unproved)
+    {
+        Enumeration::Unique
+    } else {
+        Enumeration::Unproved
+    };
+    Ok(Members::new(items, enumeration).into())
+}
+
+/// `t[i]` on a scalar (`FcnApply`): the `i`th component of each tuple
+/// alternative, under the disjunction of the conditions of the tuples that
+/// give it. Padding alternatives are skipped.
+///
+/// # Errors
+///
+/// A refusal of an alternative that is not a tuple (`function
+/// application`), and of an index that is not a position of every tuple.
+pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, Error> {
+    let mut result: OrderedMap<Key, Bdd> = OrderedMap::new();
+    for (key, guard) in tuples.0.iter() {
+        if key.is_padding() {
+            continue;
+        }
+        let Key::Tuple(components) = key else {
+            return Err(Error::refusal("function application"));
+        };
+        let chosen = match index {
+            Key::Int(position) => usize::try_from(*position)
+                .ok()
+                .and_then(|position| position.checked_sub(1))
+                .and_then(|position| components.get(position)),
+            _ => None,
+        };
+        let Some(chosen) = chosen else {
+            return Err(Error::refusal("index outside finite function domain"));
+        };
+        let joined = match result.get(chosen) {
+            Some(before) => cx.manager.or(before, guard)?,
+            None => guard.clone(),
+        };
+        result.insert(chosen.clone(), joined);
+    }
+    Ok(Atom(result).into())
+}
+
+/// The size refusals of records and tuples.
+const RECORD_SIZE: &str = "record domain exceeds 16384 alternatives";
+const TUPLE_SIZE: &str = "tuple domain exceeds 16384 alternatives";
+
 /// The refusal of a field value of the wrong kind.
 fn not_scalar() -> Error {
     Error::refusal("record fields must have finite scalar values")
@@ -160,21 +291,20 @@ fn fields_of(
 
 /// Every combination of one alternative per factor, the last factor
 /// varying fastest (`itertools.product`), under the conjunction of the
-/// chosen conditions; combinations whose condition is false are left out.
+/// chosen conditions and keyed by `make` of the chosen keys; combinations
+/// whose condition is false are left out.
 fn product(
     cx: &mut Cx<'_>,
-    names: &[String],
     factors: &[&OrderedMap<Key, Bdd>],
+    too_many: &str,
+    make: impl Fn(Vec<Key>) -> Key,
 ) -> Result<OrderedMap<Key, Bdd>, Error> {
     // `math.prod(len(v) for v in values)`, which counts false alternatives
     // too; saturation keeps the comparison exact.
     let total = factors.iter().fold(1_u128, |total, factor| {
         total.saturating_mul(u128::try_from(factor.len()).unwrap_or(u128::MAX))
     });
-    require(
-        total <= RECORD_LIMIT,
-        "record domain exceeds 16384 alternatives",
-    )?;
+    require(total <= RECORD_LIMIT, too_many)?;
     let entries: Vec<Vec<(&Key, &Bdd)>> = factors
         .iter()
         .map(|factor| factor.iter().collect())
@@ -192,13 +322,7 @@ fn product(
             .collect();
         let guard = cx.manager.conjunction(chosen.iter().map(|(_, bit)| *bit))?;
         if !cx.manager.is_false(&guard) {
-            let key = Key::Record(
-                names
-                    .iter()
-                    .zip(&chosen)
-                    .map(|(name, (key, _))| (name.clone(), (*key).clone()))
-                    .collect(),
-            );
+            let key = make(chosen.iter().map(|(key, _)| (*key).clone()).collect());
             result.insert(key, guard);
         }
         // The next combination: the last factor advances first.

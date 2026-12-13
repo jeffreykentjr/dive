@@ -13,7 +13,7 @@
 //! |---|---|
 //! | [`core`] | `Bool` `Num` `Str` `Var` `Local` `Const` `Def` `Apply` `FcnSet` `FcnCons` `FcnApply` `SetEnum` `Except` `ExceptAt` `Junction` `Not` `Implies` `If` `Builtin` `Quant` |
 //! | [`numeric`] | `Apply` of a standard operator |
-//! | [`records`] | `Record` `RecordSet` `RecordSelect` |
+//! | [`records`] | `Record` `RecordSet` `RecordSelect` `Tuple` `Cartesian` |
 //! | [`comprehension`] | `Let` `SetFilter` `SetMap` |
 //! | [`pair_exclusion`] | the pair-exclusion shortcut of `Quant` |
 //!
@@ -97,6 +97,8 @@ pub fn base(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Re
         Expr::RecordSelect { record, field } => {
             records::record_select(cx, *record, field, env, assigned)
         }
+        Expr::Tuple(items) => records::tuple(cx, items, env, assigned),
+        Expr::Cartesian(items) => records::cartesian(cx, items, env, assigned),
         Expr::FcnSet { domain, range } => core::fcn_set(cx, *domain, *range, env, assigned),
         Expr::FcnCons { bounds, body } => core::fcn_cons(cx, bounds, *body, env, assigned),
         Expr::Quant { kind, bounds, body } => {
