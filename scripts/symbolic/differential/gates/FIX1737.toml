@@ -1,0 +1,5 @@
+# Nested function sets and filters over Nat: both engines agree on the whole
+# stream.
+[[gate]]
+entries = ["nat-function-sets*"]
+through = "end"
