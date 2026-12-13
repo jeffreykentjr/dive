@@ -73,3 +73,8 @@ through = "end"
 [[gate]]
 entries = ["cfg-functions", "cfg-functions-select"]
 through = "end"
+
+# Configured tuple constants, read by both engines to the end.
+[[gate]]
+entries = ["cfg-tuples", "cfg-tuples-set-component"]
+through = "end"

@@ -10,7 +10,9 @@
 
 use std::path::{Path, PathBuf};
 
-use dive_api::symbolic::{self, CheckRequest, Outcome, ProofKey, Row, Status, Strategy};
+use dive_api::symbolic::{
+    self, CheckRequest, Outcome, Profile, ProofKey, Replay, Revision, Row, Status, Strategy,
+};
 use dive_symbolic::Json;
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
@@ -119,6 +121,12 @@ fn a_violation_under_tuple_constants_replays_at_cores_depth() -> Checked {
     assert_eq!(status, Status::Violation, "{row:?}");
     assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
     assert_eq!(field(&row, "depth")?, &number(&core, "depth")?);
+    let trace = field(&row, "trace")?.clone();
+    let revision = Revision::new(dir.0.join("Ring.tla"), dir.0.join("Ring.cfg"));
+    assert_eq!(
+        symbolic::validate_trace(&revision, &trace, Replay::of(Profile::Default)),
+        Ok(())
+    );
     Ok(())
 }
 
