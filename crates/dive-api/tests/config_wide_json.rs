@@ -15,8 +15,14 @@ fn constant(value: &str) -> Value {
 fn wide_cfg_integers_are_numbers_up_to_two_to_the_53() {
     assert_eq!(constant("2147483648"), json!(2_147_483_648_i64));
     assert_eq!(constant("-2147483649"), json!(-2_147_483_649_i64));
-    assert_eq!(constant("9007199254740992"), json!(9_007_199_254_740_992_i64));
-    assert_eq!(constant("-9007199254740992"), json!(-9_007_199_254_740_992_i64));
+    assert_eq!(
+        constant("9007199254740992"),
+        json!(9_007_199_254_740_992_i64)
+    );
+    assert_eq!(
+        constant("-9007199254740992"),
+        json!(-9_007_199_254_740_992_i64)
+    );
     assert_eq!(constant("9007199254740993"), json!("9007199254740993"));
     assert_eq!(constant("-9007199254740993"), json!("-9007199254740993"));
     assert_eq!(
