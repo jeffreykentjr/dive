@@ -531,13 +531,14 @@ fn walk_arm(
     if false_arm(cx, call, formula)? {
         return Ok(());
     }
+    // TLC walks the selected arm in the IF's or CASE's own position.
     let arm = Call {
         expr: formula,
         env: call.env,
         init: call.init,
         guard,
         assigned: call.assigned,
-        action_conjunct: false,
+        action_conjunct: call.action_conjunct,
     };
     cx.nested(|cx| dialect::branches(cx, &arm, emit))
 }
@@ -738,11 +739,13 @@ fn junction(
             }
             Ok(())
         }
+        // TLC walks a conjunction conjunct by conjunct whatever its level,
+        // so a state-level one keeps the action position.
         JunctionKind::And => conjunction(
             cx,
             call,
             items,
-            level == Level::Action,
+            call.action_conjunct || level == Level::Action,
             call.guard.clone(),
             call.assigned,
             emit,

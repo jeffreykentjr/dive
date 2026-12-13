@@ -1496,8 +1496,11 @@ class SourceModel(FiniteRelation):
                     if index == len(items):
                         yield active, values
                     else:
+                        # TLC walks a conjunction conjunct by conjunct whatever its
+                        # level, so a state-level one keeps the action position.
                         for g, a in self.branches(items[index], env, init, active, values,
-                                                  action_conjunct=self.ir["exprs"][i]["level"] == "Action"):
+                                                  action_conjunct=action_conjunct
+                                                  or self.ir["exprs"][i]["level"] == "Action"):
                             yield from conjunction(index + 1, g, a)
 
                 yield from conjunction(0, guard, assigned)
@@ -1525,12 +1528,14 @@ class SourceModel(FiniteRelation):
                 # TLC reads a condition only where no earlier one holds.
                 holds = self.boolean(self.narrowed(rest, lambda condition=condition: self.eval(condition, env, assigned)))
                 if not self.false_arm(formula, env, assigned):
-                    yield from self.branches(formula, env, init, rest & holds, assigned)
+                    yield from self.branches(formula, env, init, rest & holds, assigned,
+                                             action_conjunct=action_conjunct)
                 rest &= ~holds
             if other is not None:
                 # A FALSE arm takes no step, so it is not walked.
                 if not self.false_arm(other, env, assigned):
-                    yield from self.branches(other, env, init, rest, assigned)
+                    yield from self.branches(other, env, init, rest, assigned,
+                                             action_conjunct=action_conjunct)
             else:
                 if rest != self.b.false:
                     rest &= self.conjunction(~self.encoding(fields, index)
