@@ -34,7 +34,7 @@ fn folder(name: &str) -> std::io::Result<Directory> {
     Ok(Directory(path))
 }
 
-/// `Ok(i)` overlaps where `i = 1` and `f[1]` hold; `Both(i)` wraps it in a
+/// `Ok(i)` overlaps where `i = 1` and `x # 2` hold; `Both(i)` wraps it in a
 /// state-level conjunction, as `CanSend` does.
 fn module(next: &str) -> String {
     format!(
@@ -44,8 +44,8 @@ VARIABLES x, f
 P == {{1, 2}}
 TypeOK == x \\in 0..2 /\\ f \\in [P -> BOOLEAN]
 Init == x = 0 /\\ f = [p \\in P |-> FALSE]
-Ok(i) == i = 1 \\/ f[i]
-Both(i) == x < 2 /\\ (i = 1 \\/ f[i])
+Ok(i) == i = 1 \\/ x # 2
+Both(i) == x < 2 /\\ (i = 1 \\/ x # 2)
 Step(i) == x' = (x + 1) % 3 /\\ f' = [f EXCEPT ![i] = ~@]
 Send(i) == \\E k \\in P : Both(k) /\\ Step(i)
 Next == {next}
@@ -61,7 +61,7 @@ const COUNTED: &[&str] = &[
     // A state-level conjunction around the disjunction.
     "\\E i \\in P : Both(i) /\\ Step(i)",
     // A LET body.
-    "\\E i \\in P : (LET ok == i = 1 \\/ f[i] IN ok) /\\ Step(i)",
+    "\\E i \\in P : (LET ok == i = 1 \\/ x # 2 IN ok) /\\ Step(i)",
     // The arm an IF selects.
     "\\E i \\in P : (IF x < 2 THEN Ok(i) ELSE FALSE) /\\ Step(i)",
     // The spanning-tree path: an IF's ELSE, an action disjunct, an

@@ -235,12 +235,10 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         Expr::Junction { kind, items, .. } => {
             return junction(cx, call, node.level, *kind, items, emit);
         }
-        Expr::Quant {
-            kind: QuantKind::Exists,
-            bounds,
-            body,
-        } if !call.init && node.level == Level::State => {
-            return state_quantifier(cx, call, false, bounds, *body, emit);
+        // Out of line, so that this recursive walk keeps a small frame.
+        Expr::Quant { kind, bounds, body } if !call.init && node.level == Level::State => {
+            let forall = matches!(kind, QuantKind::Forall);
+            return state_quantifier(cx, call, forall, bounds, *body, emit);
         }
         Expr::Quant {
             kind: QuantKind::Exists,
@@ -253,19 +251,6 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         Expr::Case { arms, other } => {
             let arms = arms.iter().map(|arm| (arm.guard, arm.value));
             return selected(cx, call, arms, *other, emit);
-        }
-        Expr::Quant {
-            kind: QuantKind::Forall,
-            bounds,
-            body,
-        } if !call.init
-            && node.level == Level::State
-            && !matches!(
-                &eval::node(ir, *body)?.expr,
-                Expr::Builtin { op, .. } if guard_builtin(*op)
-            ) =>
-        {
-            return state_quantifier(cx, call, true, bounds, *body, emit);
         }
         Expr::Unchanged(operand) => return unchanged(cx, call, *operand, emit),
         Expr::Builtin {
@@ -594,7 +579,14 @@ fn state_quantifier(
     body: ExprId,
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
-    if call.assigned.len() >= cx.model.names.len() {
+    // A `\A` over one test, and either quantifier once every variable is
+    // assigned, is one Boolean.
+    let single = forall
+        && matches!(
+            &eval::node(cx.ir, body)?.expr,
+            Expr::Builtin { op, .. } if guard_builtin(*op)
+        );
+    if single || call.assigned.len() >= cx.model.names.len() {
         return yield_guard(cx, call, emit);
     }
     let binder = Binder {
