@@ -56,8 +56,11 @@ fn split_let_operators_are_checked_in_their_frames() {
 #[test]
 fn a_nested_role_without_its_frames_is_refused_by_name() {
     let source = std::fs::read_to_string(fixture("LetOperatorRoles")).expect("pinned source");
-    let analysis =
-        dive_sema::analyze_source("LetOperatorRoles.tla", &source, &dive_sema::Options::default());
+    let analysis = dive_sema::analyze_source(
+        "LetOperatorRoles.tla",
+        &source,
+        &dive_sema::Options::default(),
+    );
     assert!(analysis.accepted(), "{analysis:?}");
     let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
     let step = ir
@@ -107,7 +110,7 @@ fn a_nested_role_without_its_frames_is_refused_by_name() {
     };
     let store = Arc::new(Store::with_semantics(true, Semantics::default()));
     let error = dive_core::compile(&handoff, store, Opts::default())
-        .err()
-        .expect("a frameless nested role is refused");
+        .map(|_| ())
+        .expect_err("a frameless nested role is refused");
     assert_eq!(error.message(), "a role inside a LET or LAMBDA (M0 core)");
 }
