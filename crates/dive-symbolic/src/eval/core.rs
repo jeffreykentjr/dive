@@ -500,11 +500,7 @@ pub fn fcn_apply(
 /// that is not certain: `f[k]` under the condition of each alternative `k`
 /// in turn, the last one standing for the rest. `None` when `x` is a ground
 /// scalar, which [`ops::key`] reads.
-fn state_index(
-    cx: &mut Cx<'_>,
-    function: &Function,
-    atom: &Atom,
-) -> Result<Option<Value>, Error> {
+fn state_index(cx: &mut Cx<'_>, function: &Function, atom: &Atom) -> Result<Option<Value>, Error> {
     let live: Vec<(&Key, &Bdd)> = atom
         .0
         .iter()
