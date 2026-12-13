@@ -577,10 +577,6 @@ fn conjunction(
     })
 }
 
-/// A state-level disjunction inside an action: the arms are read as Boolean
-/// guards. Arms that overlap under the guard are enumerated one witness each,
-/// which only an action conjunction that still has variables to assign
-/// admits; otherwise their union is one witness.
 /// The arms of a disjunction, with nested disjunctions read as their arms,
 /// as TLC walks them: SANY parses `A \/ B \/ C` as `(A \/ B) \/ C`.
 fn disjuncts(ir: &dive_ir::Ir, items: &[ExprId]) -> Result<Vec<ExprId>, Error> {
@@ -599,6 +595,10 @@ fn disjuncts(ir: &dive_ir::Ir, items: &[ExprId]) -> Result<Vec<ExprId>, Error> {
     Ok(out)
 }
 
+/// A state-level disjunction inside an action: the arms are read as Boolean
+/// guards. Arms that overlap under the guard are enumerated one witness each,
+/// which only an action conjunction that still has variables to assign
+/// admits; otherwise their union is one witness.
 fn boolean_alternatives(
     cx: &mut Cx<'_>,
     call: &Call<'_>,
