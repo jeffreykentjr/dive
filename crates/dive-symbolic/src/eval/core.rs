@@ -172,12 +172,12 @@ pub fn def(cx: &mut Cx<'_>, def: DefId, env: &Env, assigned: &Assigned) -> Resul
     eval::eval(cx, body, &frame, assigned)
 }
 
-/// An application of a user operator (`Apply`).
+/// An application of a user operator (`Apply`), named directly or through
+/// an operator parameter of the current frame.
 ///
 /// # Errors
 ///
-/// A refusal of an operator parameter, constant operator or other dynamic
-/// callee; the refusals of [`call`] and of the body.
+/// The refusals of [`apply_call`] and of the body.
 pub fn apply(
     cx: &mut Cx<'_>,
     callee: &OpRef,
@@ -185,33 +185,92 @@ pub fn apply(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let OpRef::Def(def) = callee else {
-        return Err(Error::refusal(
-            "unsupported operator argument or dynamic callee",
-        ));
-    };
-    let (body, frame) = call(cx, *def, args, env, assigned)?;
+    let (body, frame) = apply_call(cx, callee, args, env, assigned)?;
     eval::eval(cx, body, &frame, assigned)
+}
+
+/// The definition an operator names: a user definition, or the definition
+/// an operator parameter of the current frame is bound to. The flag tells
+/// the second.
+///
+/// # Errors
+///
+/// A refusal of a parameter of an enclosing frame (`captured local`), of an
+/// unbound parameter, and of a standard, built-in, constant or substituted
+/// operator.
+fn callee(callee: &OpRef, env: &Env) -> Result<(DefId, bool), Error> {
+    match callee {
+        OpRef::Def(def) => Ok((*def, false)),
+        OpRef::Param(local) => {
+            require(local.up == 0, "captured local")?;
+            let def = env
+                .operators
+                .as_ref()
+                .and_then(|operators| operators.get(&local.slot))
+                .copied()
+                .ok_or_else(|| Error::refusal("unbound operator parameter"))?;
+            Ok((def, true))
+        }
+        _ => Err(Error::refusal(
+            "unsupported operator argument or dynamic callee",
+        )),
+    }
+}
+
+/// The body and frame of an application (`Apply`): [`call`] on the
+/// definition `callee` names. A `LAMBDA` is called only through the
+/// operator parameter it was passed to.
+///
+/// # Errors
+///
+/// The refusals of `callee` and of [`call`].
+pub fn apply_call(
+    cx: &mut Cx<'_>,
+    op: &OpRef,
+    args: &[Arg],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<(ExprId, Env), Error> {
+    let (def, through) = callee(op, env)?;
+    call_frame(cx, def, args, env, assigned, through)
 }
 
 /// The body of a user operator and the environment of its arguments:
 /// the Python engine's `call`. The arguments are evaluated left to right in
 /// the caller's environment; the frame binds slot `i` to argument `i` and
-/// nothing else.
+/// nothing else. An operator argument is bound by name in the frame's
+/// operators.
 ///
 /// # Errors
 ///
 /// A refusal of a definition the configuration replaces by a value, of an
 /// instantiated, recursive or standard operator or a local one other than a
-/// `LET` operator with parameters, of a wrong number of
-/// arguments, of an operator passed as an argument, and the arguments'
-/// refusals.
+/// `LET` operator with parameters, of a wrong number of arguments, of a
+/// built-in, standard, constant or substituted operator passed as an
+/// argument, and the arguments' refusals.
 pub fn call(
     cx: &mut Cx<'_>,
     def: DefId,
     args: &[Arg],
     env: &Env,
     assigned: &Assigned,
+) -> Result<(ExprId, Env), Error> {
+    call_frame(cx, def, args, env, assigned, false)
+}
+
+/// [`call`], also admitting a `LAMBDA` when `through` says the definition
+/// was reached through an operator parameter. A `LAMBDA` runs in its own
+/// frame; a name it captures from the frame of its use is refused as a
+/// `captured local`. Kept out of line, as `call` was, so that the action
+/// walker's frame stays small on long conjunctions.
+#[inline(never)]
+fn call_frame(
+    cx: &mut Cx<'_>,
+    def: DefId,
+    args: &[Arg],
+    env: &Env,
+    assigned: &Assigned,
+    through: bool,
 ) -> Result<(ExprId, Env), Error> {
     require(
         !cx.model.overrides.contains_key(&def),
@@ -228,10 +287,11 @@ pub fn call(
     // top-level one; a name it captures from the enclosing frame is
     // refused as a `captured local`.
     require(
-        matches!(
+        (matches!(
             definition.scope,
             DefScope::TopLevel | DefScope::Local { .. }
-        ) && definition.source.is_none()
+        ) || (through && matches!(definition.scope, DefScope::Inline { .. })))
+            && definition.source.is_none()
             && !definition.recursive
             && definition.std.is_none(),
         &format!(
@@ -241,14 +301,29 @@ pub fn call(
     )?;
     require(args.len() == definition.params.len(), "operator arity")?;
     let mut frame = Env::default();
+    let mut operators = OrderedMap::new();
     for (index, arg) in args.iter().enumerate() {
-        let Arg::Expr { expr, .. } = arg else {
-            return Err(Error::refusal("operator argument"));
-        };
-        let value = eval::eval(cx, *expr, env, assigned)?;
         let slot = u32::try_from(index)
             .map_err(|_| Error::Bug("an operator with more than 2^32 arguments".to_owned()))?;
-        frame.locals.insert(Slot(slot), value);
+        match arg {
+            Arg::Expr { expr, .. } => {
+                let value = eval::eval(cx, *expr, env, assigned)?;
+                frame.locals.insert(Slot(slot), value);
+            }
+            // A user definition, a `LAMBDA` or a parameter passed on is
+            // bound by name; any other operator argument is refused.
+            Arg::Op {
+                op: op @ (OpRef::Def(_) | OpRef::Param(_)),
+                ..
+            } => {
+                let (bound, _) = callee(op, env)?;
+                operators.insert(Slot(slot), bound);
+            }
+            Arg::Op { .. } => return Err(Error::refusal("operator argument")),
+        }
+    }
+    if !operators.is_empty() {
+        frame.operators = Some(Rc::new(operators));
     }
     Ok((definition.body, frame))
 }

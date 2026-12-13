@@ -194,13 +194,8 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             return recurse(cx, call, body, &frame, false, emit);
         }
         Expr::Apply { callee, args } => {
-            let OpRef::Def(def) = callee else {
-                return Err(Error::refusal(
-                    "unsupported operator argument or dynamic callee",
-                ));
-            };
             let args: &[Arg] = args;
-            let (body, frame) = core::call(cx, *def, args, env, assigned)?;
+            let (body, frame) = core::apply_call(cx, callee, args, env, assigned)?;
             return recurse(cx, call, body, &frame, false, emit);
         }
         Expr::Junction { kind, items, .. } => {

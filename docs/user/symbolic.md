@@ -123,6 +123,12 @@ refused as `division by zero`, where `dive check` stops with TLC's error.
 `x \in Nat`, `x \in Int`, `f \in [S -> Nat]` and `f \in [S -> Int]` are
 decided for integer values without enumerating `Nat` or `Int`. A primed
 variable must be assigned before it is read.
+An operator may be passed to an operator parameter, as in `Twice(P(_), v) ==
+P(P(v))` called with `Inc` or `LAMBDA n : n + 1`, and passed on to another
+operator. Each application calls the definition passed. A `LAMBDA` that
+reads a bound name of the expression it appears in is refused as `captured
+local`, and a built-in or standard operator passed as an argument is refused
+as `operator argument`.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.
