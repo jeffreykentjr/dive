@@ -1,0 +1,5 @@
+# Sets whose members are sets: both engines agree on the whole stream,
+# including the refusal.
+[[gate]]
+entries = ["sets-of-sets-*"]
+through = "end"

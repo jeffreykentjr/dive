@@ -179,7 +179,7 @@ Operator == LET f(y) == y IN f(1) = 1
 Recursive == LET RECURSIVE r(_)
                  r(y) == r(y)
              IN TRUE
-First == LET a == {{1}}
+First == LET a == {[p \in {1} |-> 1]}
              g(y) == y
          IN TRUE
 ";
@@ -335,7 +335,7 @@ fn every_comprehension_refusal_has_its_python_text() -> Outcome<()> {
     let defs = r"
 NonAtomic == {f \in [{1} -> {2}] : TRUE}
 TupleFilter == {<<a, b>> \in {1, 2} : TRUE}
-Compound == {{v} : v \in {1}}
+Compound == {[p \in {1} |-> v] : v \in {1}}
 Boolean == {v = 1 : v \in {1}}
 TwoBinders == {v : v \in {1}, w \in {2}}
 TupleMap == {a : <<a, b>> \in {1}}
@@ -357,6 +357,41 @@ Large == {v : v \in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cup {11}}
             assert_eq!(refusal(value(cx, name))?, reason, "{name}");
         }
         assert_eq!(members(cx, "Large")?.items.len(), 11);
+        Ok(())
+    })
+}
+
+/// A set member that is a set is the scalar of its members in `repr` order,
+/// and a bound element of a set of sets is the set itself.
+#[test]
+fn sets_of_sets_hold_their_members_as_scalars() -> Outcome<()> {
+    let defs = r"
+Mapped == {{1, 2} \ {v} : v \in {1, 2}}
+Listed == {{2, 1}, {}}
+Bound == \A r \in Mapped : r \subseteq {1, 2} /\ r \cup {3} # {3}
+Family == {2} \in Mapped /\ {1, 2} \notin Mapped /\ {} \in Listed
+Index == [r \in Mapped |-> r \cup {0}][{1}] = {0, 1}
+Flat == {1} \in {1, 2}
+";
+    with_defs(defs, |cx| {
+        let subset = |keys: &[i64]| Key::Subset(keys.iter().map(|&k| Key::Int(k)).collect());
+        let mapped = members(cx, "Mapped")?;
+        assert_eq!(
+            listing(cx, &mapped),
+            [(subset(&[2]), true), (subset(&[1]), true)]
+        );
+        let listed = members(cx, "Listed")?;
+        assert_eq!(
+            listing(cx, &listed),
+            [(subset(&[1, 2]), true), (subset(&[]), true)]
+        );
+        for name in ["Bound", "Family", "Index"] {
+            assert!(truth(cx, name)?, "{name}");
+        }
+        assert_eq!(
+            refusal(value(cx, "Flat"))?,
+            "set membership requires a finite family of sets"
+        );
         Ok(())
     })
 }

@@ -323,21 +323,8 @@ impl Dialect for Induction {
         self.inner.bindings(cx, binder, env, assigned, emit)
     }
 
-    fn contains(
-        &self,
-        cx: &mut Cx<'_>,
-        value: &Value,
-        space: &Value,
-    ) -> Result<Option<Bdd>, Error> {
-        self.inner.contains(cx, value, space)
-    }
-
     fn static_set(&self, cx: &mut Cx<'_>, value: &Value) -> Result<Option<Vec<Key>>, Error> {
         self.inner.static_set(cx, value)
-    }
-
-    fn atom(&self, cx: &mut Cx<'_>, key: &Key) -> Result<Option<Value>, Error> {
-        self.inner.atom(cx, key)
     }
 
     fn boolean(&self, cx: &mut Cx<'_>, value: &Value) -> Result<Option<Bdd>, Error> {

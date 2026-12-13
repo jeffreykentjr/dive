@@ -103,6 +103,13 @@ must assign every variable. `Next` may use bounded choices, disjunction,
 usual Boolean, set and arithmetic operators. A primed variable must be assigned
 before it is read.
 
+A constant set may have sets as members, such as `Edges == {{"a", "b"},
+{"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.
+A bound element `r` of such a set is a set (`i \in r`, `r \subseteq S`,
+`r \cup T`, `Cardinality(r)`), and `{m, n} \in Edges` tests a set against the
+family. A member set whose members depend on the state is refused with
+`set-valued element with state-dependent members`.
+
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`
 covering every variable, are accepted. A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded

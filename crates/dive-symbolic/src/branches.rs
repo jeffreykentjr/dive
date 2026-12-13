@@ -612,7 +612,7 @@ pub fn initial_choices(
     )?;
     ops::comparable([members.items.keys()])?;
     for (key, included) in members.items.iter() {
-        let value = dialect::atom(cx, key)?;
+        let value = ops::atom(cx, key)?;
         emit(cx, included.clone(), value)?;
     }
     Ok(())
@@ -644,7 +644,7 @@ fn initial_functions(
     ops::comparable([codomain.items.keys()])?;
     let mut choices = Vec::with_capacity(codomain.items.len());
     for (key, included) in codomain.items.iter() {
-        choices.push((dialect::atom(cx, key)?, included.clone()));
+        choices.push((ops::atom(cx, key)?, included.clone()));
     }
     if choices.is_empty() && !keys.is_empty() {
         return Ok(());
@@ -730,7 +730,7 @@ fn next_choices(cx: &mut Cx<'_>, domain: &Value, emit: &mut EmitChoice<'_>) -> R
     )?;
     ops::comparable([members.items.keys()])?;
     for (key, included) in members.items.iter() {
-        let value = dialect::atom(cx, key)?;
+        let value = ops::atom(cx, key)?;
         emit(cx, included.clone(), value)?;
     }
     Ok(())

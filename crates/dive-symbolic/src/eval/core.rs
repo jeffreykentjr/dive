@@ -74,16 +74,16 @@ pub fn num(cx: &mut Cx<'_>, text: &str) -> Result<Value, Error> {
         )));
     };
     let key = ops::integer(&value)?;
-    dialect::atom(cx, &key)
+    ops::atom(cx, &key)
 }
 
 /// A string literal (`Str`).
 ///
 /// # Errors
 ///
-/// The [`atom`](crate::dialect::Dialect::atom) hook's refusal.
+/// None; the signature of [`ops::atom`].
 pub fn string(cx: &mut Cx<'_>, text: &str) -> Result<Value, Error> {
-    dialect::atom(cx, &Key::Str(text.to_owned()))
+    ops::atom(cx, &Key::Str(text.to_owned()))
 }
 
 /// `TRUE` or `FALSE` (`Bool`).
@@ -483,8 +483,9 @@ pub fn fcn_apply(
         .ok_or_else(|| Error::refusal("index outside finite function domain"))
 }
 
-/// `{a, b}` (`SetEnum`). A Boolean member becomes a Boolean-valued scalar;
-/// the set is a literal, so its enumeration is reducible.
+/// `{a, b}` (`SetEnum`). A Boolean member becomes a Boolean-valued scalar
+/// and a set member the scalar of its [`ops::set_key`]; the set is a
+/// literal, so its enumeration is reducible.
 ///
 /// # Errors
 ///
@@ -502,7 +503,7 @@ pub fn set_enum(
         if let Value::Bool(function) = &member {
             member = ops::boolean_atom(cx, function)?;
         }
-        let Value::Atom(atom) = member else {
+        let Value::Atom(atom) = ops::element(cx, member)? else {
             return Err(Error::refusal("set of nonscalars"));
         };
         for (key, when) in atom.0.iter() {
@@ -836,7 +837,7 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
-            let inside = dialect::contains(cx, &a, &b)?;
+            let inside = ops::contains(cx, &a, &b)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
             } else {

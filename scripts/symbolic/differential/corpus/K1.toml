@@ -55,7 +55,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# A member of a configured set is a scalar.
+# A configured set of sets: each member is the scalar of its members.
 [[entry]]
 id = "literal-nested-set"
 kind = "source"

@@ -1,0 +1,89 @@
+# Sets whose members are sets, as in APSpanTree's `Edges` and
+# APCigaretteSmokers' `Offers`. A member set is the scalar of its members;
+# a bound element is the set itself.
+
+# A configured set of sets and a set built from state variables tested
+# against it: `{at, m} \in Edges`.
+[[entry]]
+id = "sets-of-sets-configured"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+CONSTANTS Nodes, Edges
+VARIABLE at
+NodesVal == {"a", "b", "c"}
+EdgesVal == {{"a", "b"}, {"b", "c"}}
+TypeInvariant == at \in Nodes
+Init == at = "a"
+Next == \E m \in Nodes : {at, m} \in Edges /\ at' = m
+Far == at # "c"
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANTS
+  Nodes <- NodesVal
+  Edges <- EdgesVal
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Far
+'''
+
+# A mapped set of sets, a function on it, and bound elements read as sets.
+[[entry]]
+id = "sets-of-sets-mapped"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, FiniteSets
+CONSTANT Items
+VARIABLE n
+ItemsVal == {1, 2, 3}
+Offers == { Items \ {i} : i \in Items }
+Price == [r \in Offers |-> Cardinality(r \cup {7})]
+TypeInvariant == n \in 0..9
+Init == n \in { Cardinality(r) - 2 : r \in Offers }
+Next == \E r \in Offers :
+          /\ 1 \in r
+          /\ r \subseteq Items
+          /\ n' = (n + Price[r] + IF 2 \in r THEN 1 ELSE 0) % 10
+Small == n # 7
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT Items <- ItemsVal
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Small
+'''
+
+# A member set that depends on the state is refused by name.
+[[entry]]
+id = "sets-of-sets-state-dependent"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x = 0
+Next == x' = (x + 1) % 3
+Wrapped == {{x}} # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Wrapped
+'''

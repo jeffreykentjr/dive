@@ -14,6 +14,7 @@ use crate::dialect::{self, Binder};
 use crate::error::Error;
 use crate::eval;
 use crate::model::{Assigned, Cx, Env};
+use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Enumeration, Members, Value};
@@ -133,7 +134,8 @@ pub fn set_filter(
 
 /// `{e : x \in S}` (`SetMap`). The image collects each alternative of `e`
 /// in the order first produced, under the disjunction of the bindings that
-/// produce it. A mapped set is an explicit enumeration, so it is
+/// produce it; an element that is a set is the scalar of its
+/// [`ops::set_key`]. A mapped set is an explicit enumeration, so it is
 /// [`Enumeration::Reducible`].
 ///
 /// # Errors
@@ -163,7 +165,7 @@ pub fn set_map(
                 return Ok(());
             }
             let value = eval::eval(cx, element, scope, assigned)?;
-            let Value::Atom(atom) = value else {
+            let Value::Atom(atom) = ops::element(cx, value)? else {
                 return Err(Error::refusal("set map of compound values"));
             };
             for (key, when) in atom.0.iter() {
