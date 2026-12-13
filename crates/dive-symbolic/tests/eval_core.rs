@@ -539,7 +539,6 @@ fn binders_are_refused_as_in_python() -> Outcome<()> {
         r"
 Unbounded == \A k : TRUE
 Tuple == \A <<a, b>> \in {1} \X {1} : TRUE
-Powerset == \A s \in SUBSET {1} : TRUE
 Pairs == [p, q \in {1} |-> 1]
 Many == \A a, b, c, d, e \in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10} : TRUE
 Empty == \A a, b, c, d, e, f \in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cap {} : FALSE
@@ -548,12 +547,16 @@ Choose == CHOOSE k \in {1} : TRUE
         &[
             ("Unbounded", "unbounded or tuple binder"),
             ("Tuple", "unbounded or tuple binder"),
-            ("Powerset", "binder over a non-atomic set"),
             ("Pairs", "expected a single bound variable"),
             ("Many", "quantifier exceeds 100000 bindings"),
             ("Choose", "quantifier Choose"),
         ],
     )?;
+    // A quantifier over `SUBSET S` binds each subset of S.
+    with_defs(r"Powerset == \A s \in SUBSET {1} : s \subseteq {1}", |cx| {
+        assert!(truth(cx, "Powerset")?);
+        Ok(())
+    })?;
     // Python's product is exact: an empty domain admits any other.
     with_defs(
         r"Empty == \A a, b, c, d, e, f \in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, z \in {} : FALSE",
