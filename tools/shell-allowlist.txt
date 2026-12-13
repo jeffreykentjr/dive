@@ -46,6 +46,5 @@ scripts/smoke-release-archive.sh  # not yet ported (#1720)
 scripts/symbolic/fetch-recomp-inputs.sh  # not yet ported (#1720)
 scripts/symbolic/package-worker.sh  # not yet ported (#1720)
 scripts/symbolic/run-differential.sh  # waits for #1588
-scripts/symbolic/test-installed.sh  # not yet ported (#1720)
 scripts/test-gate-lock.sh  # not yet ported (#1720)
 scripts/test-rust-consumer.sh  # waits for #1588
