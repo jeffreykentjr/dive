@@ -702,7 +702,35 @@ pub(crate) fn prepare(
     core_opts: dive_core::Opts,
     temporal: bool,
 ) -> Result<Prepared, Box<CheckResult>> {
-    prepare_observed(ir, config, options, profile_tlc, core_opts, temporal, None)
+    prepare_observed(ir, config, options, profile_tlc, core_opts, temporal, None).map_err(|early| {
+        match early {
+            Early::Result(r) => r,
+            Early::StartupTautology { .. } => Box::new(result(
+                unsupported(crate::core_temporal::VALIDATION_FAILURE),
+                options,
+                ir,
+            )),
+        }
+    })
+}
+
+/// Why start-up ended before the search.
+pub(crate) enum Early {
+    /// The run's result: a refusal, a binding error, a false or failing
+    /// ASSUME, or a start-up stop.
+    Result(Box<CheckResult>),
+    /// TLC's start-up tautology (2253): the normalization of the temporal
+    /// properties has no solutions, decided before any ASSUME.
+    StartupTautology {
+        /// The binder's output.
+        output: Vec<dive_model::Message>,
+        /// The bound model's symmetry resolution for the report.
+        symmetry_liveness: dive_model::SymmetryLivenessResolution,
+    },
+}
+
+fn early(r: CheckResult) -> Early {
+    Early::Result(Box::new(r))
 }
 
 #[allow(
@@ -717,11 +745,11 @@ fn prepare_observed(
     core_opts: dive_core::Opts,
     temporal: bool,
     debugger: Option<Arc<dyn dive_core::debug::Observer>>,
-) -> Result<Prepared, Box<CheckResult>> {
+) -> Result<Prepared, Early> {
     // The binder's refusal of random streams under VIEW or SYMMETRY,
     // before binding runs start-up draws.
     if let Some(feature) = dive_model::transformed_randomness(ir, config) {
-        return Err(Box::new(result(unsupported(feature), options, ir)));
+        return Err(early(result(unsupported(feature), options, ir)));
     }
     // The binder's host: constant definitions and `ASSUME`s
     // draw from the startup stream, which `Init` continues
@@ -759,7 +787,7 @@ fn prepare_observed(
     };
     let mut model = match bound {
         Ok(m) => m,
-        Err(f) => return Err(Box::new(binding_failure(ir, options, &f))),
+        Err(f) => return Err(early(binding_failure(ir, options, &f))),
     };
     // On the temporal route the binder still evaluates the start-up
     // definitions the temporal properties and their checking reach
@@ -773,14 +801,14 @@ fn prepare_observed(
     host.set_config(Some(run_config));
     dive_runtime::run::startup_counters(&host);
     if debugger.is_some() && !model.implied_temporals.is_empty() {
-        return Err(Box::new(result(
+        return Err(early(result(
             unsupported("compiled debugger with temporal checking"),
             options,
             ir,
         )));
     }
     if options.seen_disk.is_some() && !model.implied_temporals.is_empty() {
-        return Err(Box::new(result(
+        return Err(early(result(
             unsupported("disk seen-state retention with temporal checking"),
             options,
             ir,
@@ -790,11 +818,11 @@ fn prepare_observed(
     if model.symmetry.is_some() && model.implied_temporals.is_empty() {
         match symmetry(&mut model, config, profile_tlc, options.budget.memory) {
             Ok(s) => sym = s,
-            Err(r) => return Err(Box::new(r.into_result(options, ir))),
+            Err(r) => return Err(early(r.into_result(options, ir))),
         }
     }
     if let Some(feature) = refusal(&model, temporal) {
-        return Err(Box::new(result(unsupported(feature), options, ir)));
+        return Err(early(result(unsupported(feature), options, ir)));
     }
     // TLC refuses a temporal-level `<=>` (2213) and an action outside the
     // `[]<>A` and `<>[]A` forms (2214) while it converts the formulas, before
@@ -811,15 +839,15 @@ fn prepare_observed(
         let mut r = dive_runtime::bare(Verdict::from(&error), options, ir);
         r.binding_model_error = true;
         dive_runtime::messages(&model.output, &mut r);
-        return Err(Box::new(r));
+        return Err(early(r));
     }
     if let Some(feature) = symmetry_refusal(&model, temporal) {
-        return Err(Box::new(result(unsupported(feature), options, ir)));
+        return Err(early(result(unsupported(feature), options, ir)));
     }
     // TLC normalizes the temporal properties before it evaluates any ASSUME,
     // and stops with its tautology error (2253) when the normalization has no
-    // solutions. Core does not build that report; it refuses here, before an
-    // ASSUME could report another error first. Planning is effect-free.
+    // solutions. Core reports it here, before an ASSUME, `Init` or an
+    // invariant could report another error first. Planning is effect-free.
     if temporal
         && dive_liveness::analyze::startup_tautology(
             &model,
@@ -827,11 +855,10 @@ fn prepare_observed(
             crate::temporal::core_file_configuration().limits,
         )
     {
-        return Err(Box::new(result(
-            unsupported(crate::core_temporal::VALIDATION_FAILURE),
-            options,
-            ir,
-        )));
+        return Err(Early::StartupTautology {
+            output: model.output.clone(),
+            symmetry_liveness: model.symmetry_liveness().clone(),
+        });
     }
     // The core compiles its plan, evaluating the pure ASSUMEs the binding
     // left to it (`Model::deferred_assumptions`, issue #846), before the
@@ -890,7 +917,7 @@ fn prepare_observed(
         } else {
             v
         };
-        return Err(Box::new(result(v, options, ir)));
+        return Err(early(result(v, options, ir)));
     }
     // What the binder printed at start-up (constant definitions, then the
     // ASSUMEs) comes first.
@@ -903,12 +930,12 @@ fn prepare_observed(
         })
         .collect();
     startup.extend(model.take_output());
-    let (store, mut plan, compile_time) = compiled?;
+    let (store, mut plan, compile_time) = compiled.map_err(Early::Result)?;
     if let Some(observer) = debugger {
         if let Some(map) = &plan.code.source_map
             && let Err(error) = observer.prepared(map)
         {
-            return Err(Box::new(result(
+            return Err(early(result(
                 unsupported(error.message().to_owned()),
                 options,
                 ir,
@@ -919,7 +946,7 @@ fn prepare_observed(
     if plan.effects.draws
         && let Err(feature) = arm_draws(&store, &host, ir, options)
     {
-        return Err(Box::new(result(unsupported(feature), options, ir)));
+        return Err(early(result(unsupported(feature), options, ir)));
     }
     if plan.effects.registers {
         store.set_registers(Arc::new(crate::core_random::CoreRegisters(
@@ -1524,7 +1551,33 @@ pub(crate) fn check(
         debugger.cloned(),
     ) {
         Ok(p) => p,
-        Err(r) => return (finish(*r), run),
+        Err(early) => {
+            return match early {
+                Early::Result(r) => (finish(*r), run),
+                Early::StartupTautology {
+                    output,
+                    symmetry_liveness,
+                } => {
+                    let checks = route.flatten().map(|(schedule, _, _)| {
+                        dive_liveness::analyze::periodic::Checks {
+                            schedule,
+                            ..Default::default()
+                        }
+                    });
+                    (
+                        CoreOutcome::TemporalFailure(Box::new(
+                            crate::temporal::core_startup_tautology(
+                                started,
+                                checks,
+                                symmetry_liveness,
+                                output,
+                            ),
+                        )),
+                        run,
+                    )
+                }
+            };
+        }
     };
     run.registers = prepared.plan.effects.registers;
     if (options.store_compact_bytes.is_some() || options.independent_frontier)

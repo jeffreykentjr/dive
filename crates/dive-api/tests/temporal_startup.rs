@@ -63,18 +63,35 @@ fn pinned_zero_solution_startup_precedes_assumptions_init_and_invariants() -> Te
         "StartupRoleSplitBeforeFalseAssume",
     ] {
         // TLC reports its start-up tautology (2253, exit 77) before ASSUMEs,
-        // Init and invariants. Core runs the same start-up check first (#918)
-        // but does not build that report: it refuses by name.
+        // Init and invariants, and so does Core (#918). Bounded final checking
+        // is still refused by name.
         let expected = oracle(name)?;
         assert_eq!(expected["result"]["exit_code"], 77);
         for tlc in [false, true] {
-            for mode in [refused::Mode::Ordinary, refused::Mode::FinalShort] {
-                for workers in [1, 4] {
-                    assert_core_refusal(
-                        &request(name, tlc, mode, workers),
-                        refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
-                    )?;
-                }
+            for workers in [1, 4] {
+                let ordinary = request(name, tlc, refused::Mode::Ordinary, workers);
+                let report = dive_api::check_file(&ordinary)?;
+                let actual = report.to_json_with_exit_convention(ExitConvention::Tlc);
+                let at = format!("{name} tlc={tlc} workers={workers}: {actual}");
+                assert_eq!(actual["verdict"], expected["result"]["verdict"], "{at}");
+                assert_eq!(
+                    actual["tlc"]["code"], expected["result"]["verdict_code"],
+                    "{at}"
+                );
+                assert_eq!(
+                    actual["tlc"]["name"], expected["result"]["error_class"],
+                    "{at}"
+                );
+                assert_eq!(actual["tlc"]["verified"], true, "{at}");
+                assert_eq!(actual["exit_code"], expected["result"]["exit_code"], "{at}");
+                assert!(actual["statistics"]["distinct"].is_null(), "{at}");
+                assert!(actual["counterexample"].is_null(), "{at}");
+                // No ASSUME, Init or invariant is evaluated first.
+                assert_eq!(actual["output"], serde_json::json!([]), "{at}");
+                assert_core_refusal(
+                    &request(name, tlc, refused::Mode::FinalShort, workers),
+                    refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
+                )?;
             }
         }
     }
@@ -122,10 +139,9 @@ fn earlier_binding_errors_keep_the_original_code_and_never_become_tautology() ->
 }
 
 #[test]
-fn startup_tautology_after_a_binding_print_is_a_named_refusal() {
-    // The retired reference final route (#791) typed this start-up tautology
-    // and kept its one binding Print; Core refuses the temporal validation
-    // failure report by name, before any search and with no output.
+fn startup_tautology_after_a_binding_print_reports_2253_after_that_print() {
+    // TLC evaluates the constant definition (printing BIND_SEEN), then stops
+    // at its start-up tautology before the ASSUME prints.
     let text = "---- MODULE StartupPrint ----\nEXTENDS Naturals,TLC\nVARIABLE x\nBindingMarker == PrintT(\"BIND_SEEN\")\nASSUME PrintT(\"ASSUME_SEEN\")\nInit == x=0\nNext == x'=1-x\nBad == IF x=0 THEN 1 \\div 0=0 ELSE TRUE\nP == ([]<>Bad)=>TRUE\n====\n";
     for options in [CheckOptions::dive(0), CheckOptions::tlc(0, 0)] {
         let report = core_final::run(
@@ -133,14 +149,16 @@ fn startup_tautology_after_a_binding_print_is_a_named_refusal() {
             "INIT Init\nNEXT Next\nPROPERTY P\nCHECK_DEADLOCK FALSE\n",
             &options,
         );
-        let actual = report.to_json();
-        refused::assert_refused(
-            &actual,
-            report.exit_code(),
-            refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
+        let actual = report.to_json_with_exit_convention(ExitConvention::Tlc);
+        assert_eq!(actual["verdict"], "evaluation-error", "{actual}");
+        assert_eq!(actual["tlc"]["code"], 2253, "{actual}");
+        assert_eq!(actual["exit_code"], 77, "{actual}");
+        assert_eq!(
+            actual["output"],
+            serde_json::json!(["\"BIND_SEEN\""]),
+            "{actual}"
         );
-        assert_eq!(actual["output"], serde_json::json!([]), "{actual}");
-        assert!(actual["statistics"].is_null(), "{actual}");
+        assert!(actual["counterexample"].is_null(), "{actual}");
     }
 }
 
