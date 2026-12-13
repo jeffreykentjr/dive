@@ -856,8 +856,6 @@ class SourceModel(FiniteRelation):
     def bound_value(self, key):
         if isinstance(key, tuple) and key[0] == "boolean":
             return self.b.true if key[1] else self.b.false
-        if isinstance(key, tuple) and key[0] == "subset":
-            return Members(((member, self.b.true) for member in key[1]), enumeration=Enumeration.UNIQUE)
         return self.atom(key)
 
     def let_scope(self, expr, env, assigned):
