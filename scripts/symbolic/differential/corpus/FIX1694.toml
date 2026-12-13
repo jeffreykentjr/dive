@@ -258,7 +258,7 @@ text = '''
 EXTENDS Naturals
 VARIABLES smokers, turn
 R == {1, 2, 3}
-TypeOK ==
+TypeInvariant ==
     /\ smokers \in [R -> [smoking : BOOLEAN]]
     /\ turn \in R
 Init ==
@@ -274,7 +274,7 @@ AtMostOne == \A r, q \in R : smokers[r].smoking /\ smokers[q].smoking => r = q
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 INVARIANT AtMostOne
 '''
 
@@ -289,6 +289,9 @@ text = '''
 EXTENDS Naturals
 VARIABLES smokers, turn
 R == {1, 2, 3}
+TypeInvariant ==
+    /\ smokers \in [R -> [smoking : BOOLEAN]]
+    /\ turn \in R
 Init ==
     /\ smokers = [r \in R |-> [smoking |-> FALSE]]
     /\ turn = 1
@@ -302,5 +305,6 @@ NeverTwo == ~smokers[2].smoking
 text = '''
 INIT Init
 NEXT Next
+INVARIANT TypeInvariant
 INVARIANT NeverTwo
 '''
