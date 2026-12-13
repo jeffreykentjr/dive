@@ -234,7 +234,12 @@ Crossed == left # {}
 #[test]
 fn the_powerset_of_a_state_variable_agrees_with_core() -> Checked {
     Folder::new("banks", BANKS, CFG)?.agrees_with_core(4)?;
-    Folder::new("banks-violation", BANKS, &format!("{CFG}INVARIANT Crossed\n"))?.agrees_with_core(4)
+    Folder::new(
+        "banks-violation",
+        BANKS,
+        &format!("{CFG}INVARIANT Crossed\n"),
+    )?
+    .agrees_with_core(4)
 }
 
 /// A set builder over a powerset, filtered by the state.
@@ -250,7 +255,12 @@ Two == 2 \notin seen
 #[test]
 fn a_set_builder_over_a_powerset_agrees_with_core() -> Checked {
     Folder::new("builder", BUILDER, CFG)?.agrees_with_core(2)?;
-    Folder::new("builder-violation", BUILDER, &format!("{CFG}INVARIANT Two\n"))?.agrees_with_core(2)
+    Folder::new(
+        "builder-violation",
+        BUILDER,
+        &format!("{CFG}INVARIANT Two\n"),
+    )?
+    .agrees_with_core(2)
 }
 
 /// `SUBSET {}` has one member, the empty set.
