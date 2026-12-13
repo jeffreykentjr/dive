@@ -4,6 +4,7 @@
     digest.py write --slice NAME [--probe PATH] [--exporter PATH] [--examples DIR] [--recomp DIR]
     digest.py vectors
     digest.py documents --out DIR [--exporter PATH] [--examples DIR] [--recomp DIR]
+    digest.py refresh [--slice NAME]... [--exporter PATH] [--examples DIR] [--recomp DIR]
 
 `write` freezes what slice NAME made the Rust engine reproduce. For every
 corpus entry that a port gate of gates/NAME.toml names, it runs the Python
@@ -23,6 +24,14 @@ the Rust probe on them when DIVE_PROBE_DOCUMENTS=DIR is set:
     scripts/symbolic/differential/digest.py documents --out target/probe-documents
     cargo build -p dive-symbolic --example probe
     DIVE_PROBE_DOCUMENTS=$PWD/target/probe-documents cargo test -p dive-symbolic --test probes
+
+`refresh` rewrites only the `documents` digests of the frozen records, from
+the documents the exporter writes now, without running an engine; every
+other field stays as frozen. tests/probes.rs asks for it when an entry's
+stream still matches its digests but its document has changed since
+freezing (documents-only drift), which an exporter change causes and which
+is not a behaviour change. A slice whose stream changed is refrozen with
+`write` instead.
 
 Digest
   The stream is cut into groups: maximal runs of consecutive events with the
@@ -341,6 +350,55 @@ def command_documents(args):
     return 0
 
 
+def document_digests(entry, folder, roots, exporter):
+    """The SHA-256 of each revision document the exporter writes for `entry` now."""
+    request = export(entry, folder, roots, exporter)
+    return [hashlib.sha256((folder / item["document"]).read_bytes()).hexdigest() for item in request["revisions"]]
+
+
+def refresh_records(records, digests):
+    """`records` with each `documents` replaced by `digests[entry]`; the number of records that moved."""
+    moved = 0
+    fresh = []
+    for record in records:
+        now = digests[record["entry"]]
+        if len(now) != len(record["documents"]):
+            raise Harness(f"{record['entry']}: {len(now)} documents for {len(record['documents'])} revisions")
+        moved += now != record["documents"]
+        fresh.append({**record, "documents": now})
+    return fresh, moved
+
+
+def command_refresh(args):
+    corpus = compare.load_corpus()
+    paths = sorted(path for path in FIXTURES.glob("*.json") if path.name != "vectors.json")
+    if args.slice:
+        missing = [name for name in args.slice if not (FIXTURES / f"{name}.json").is_file()]
+        if missing:
+            raise Harness(f"no digest file for {', '.join(missing)}")
+        paths = [FIXTURES / f"{name}.json" for name in args.slice]
+    files = [(path, path.read_text()) for path in paths]
+    names = sorted({record["entry"] for _, text in files for record in json.loads(text)["entries"]})
+    missing = [name for name in names if name not in corpus]
+    if missing:
+        raise Harness(f"the digest files name entries the corpus does not have: {', '.join(missing)}")
+    roots = roots_of(args)
+    with tempfile.TemporaryDirectory(prefix="dive-digest-") as work, ThreadPoolExecutor(args.jobs) as pool:
+        jobs = {name: pool.submit(document_digests, corpus[name], Path(work) / name, roots, args.exporter)
+                for name in names}
+        digests = {name: job.result() for name, job in jobs.items()}
+    for path, text in files:
+        header = json.loads(text)
+        records = header.pop("entries")
+        fresh, moved = refresh_records(records, digests)
+        if not moved:
+            print(f"{path.name}: documents current on all {len(records)} entries")
+            continue
+        write_file(path, header, fresh)
+        print(f"{path.name}: documents refreshed on {moved} of {len(records)} entries")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -352,7 +410,10 @@ def main():
     documents = commands.add_parser("documents", help="export the documents tests/probes.rs runs on")
     documents.add_argument("--out", required=True)
     documents.set_defaults(function=command_documents)
-    for sub in (write, documents):
+    refresh = commands.add_parser("refresh", help="rewrite only the documents digests of frozen records")
+    refresh.add_argument("--slice", action="append", help="a slice to refresh (repeatable; default: every slice)")
+    refresh.set_defaults(function=command_refresh)
+    for sub in (write, documents, refresh):
         sub.add_argument("--exporter", default=exporter)
         sub.add_argument("--examples", help="specifications directory of the pinned Examples corpus")
         sub.add_argument("--recomp", help="directory printed by fetch-recomp-inputs.sh")

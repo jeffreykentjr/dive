@@ -16,8 +16,8 @@
 //!   one and at four image threads (`--image-threads`), and names the first
 //!   group whose digest differs. An entry whose stream still matches but
 //!   whose exported document no longer has its recorded digest is reported
-//!   apart, as documents-only drift, with the `digest.py write` command
-//!   that refreezes its slice. It needs the exported documents, which
+//!   apart, as documents-only drift, with the `digest.py refresh` command
+//!   that rewrites only those digests. It needs the exported documents, which
 //!   `digest.py documents` writes without running an engine:
 //!
 //! ```sh
@@ -866,13 +866,14 @@ fn frozen_digests_hold() {
         documents_only.is_empty(),
         "documents-only drift in {} frozen entries: their streams still match the frozen \
          digests, but the exported documents changed since freezing. This is not a \
-         behaviour change. Refreeze each slice, which should move only `documents`:\n{}\n{}",
+         behaviour change. Refresh their documents digests, which runs no engine and \
+         moves nothing else:\n  scripts/symbolic/differential/digest.py refresh {}\n{}",
         documents_only.len(),
         stale
             .iter()
-            .map(|slice| format!("  scripts/symbolic/differential/digest.py write --slice {slice}"))
+            .map(|slice| format!("--slice {slice}"))
             .collect::<Vec<_>>()
-            .join("\n"),
+            .join(" "),
         documents_only.join("\n")
     );
 }
