@@ -15,8 +15,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> std::io::Result<Self> {
-        let path =
-            std::env::temp_dir().join(format!("dive-prime-{name}-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("dive-prime-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         Ok(Self(path))

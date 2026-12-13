@@ -141,7 +141,12 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
 ///
 /// A refusal in `Init` or the layout, of a prime inside a primed
 /// expression, of a variable not yet assigned, and the operand's refusals.
-pub fn prime(cx: &mut Cx<'_>, operand: ExprId, env: &Env, assigned: &Assigned) -> Result<Value, Error> {
+pub fn prime(
+    cx: &mut Cx<'_>,
+    operand: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
     require(!cx.model.reading_init, "prime in Init or layout")?;
     require(!cx.model.priming, "prime inside a primed expression")?;
     cx.model.priming = true;
