@@ -256,6 +256,60 @@ fn a_set_builder_over_a_powerset_agrees_with_core() -> Checked {
         .agrees_with_core(4)
 }
 
+/// `SUBSET {}` has one member, the empty set.
+const EMPTY: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE n
+TypeOK == n \in 0..2
+Init == n = 0
+Next == \E s \in SUBSET {} : s = {} /\ n < 2 /\ n' = n + 1
+Two == n # 2
+====
+";
+
+#[test]
+fn the_powerset_of_the_empty_set_agrees_with_core() -> Checked {
+    Folder::new("empty", EMPTY, CFG)?.agrees_with_core(3)?;
+    Folder::new("empty-violation", EMPTY, &format!("{CFG}INVARIANT Two\n"))?.agrees_with_core(3)
+}
+
+/// An alphabet of 0, 1, 2 and 3 members, by the state.
+const SHIFT: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES k, pick
+TypeOK == k \in 0..3 /\ pick \in SUBSET {1, 2, 3}
+Init == k = 0 /\ pick = {}
+Next == \E s \in SUBSET {i \in 1..3 : i <= k} :
+          /\ pick' = s
+          /\ k' = IF k = 3 THEN 0 ELSE k + 1
+All == pick # {1, 2, 3}
+====
+";
+
+#[test]
+fn an_alphabet_that_changes_size_agrees_with_core() -> Checked {
+    Folder::new("shift", SHIFT, CFG)?.agrees_with_core(5)?;
+    Folder::new("shift-violation", SHIFT, &format!("{CFG}INVARIANT All\n"))?.agrees_with_core(5)
+}
+
+/// `\A` over a powerset whose body is false for one subset, `{x, 3}`, which
+/// is a subset only where `x` is 1 or 2.
+const FORALL: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+TypeOK == x \in 0..3
+Init == x = 0
+Next == x' = IF \A s \in SUBSET {1, 2, 3} : s # {x, 3} THEN x + 1 ELSE 0
+Low == x < 1
+====
+";
+
+#[test]
+fn a_forall_false_for_one_subset_agrees_with_core() -> Checked {
+    Folder::new("forall", FORALL, CFG)?.agrees_with_core(3)?;
+    Folder::new("forall-violation", FORALL, &format!("{CFG}INVARIANT Low\n"))?.agrees_with_core(3)
+}
+
 /// Thirteen members are 8192 subsets: refused rather than walked.
 const WIDE: &str = r"---- MODULE Model ----
 EXTENDS Naturals
