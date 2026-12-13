@@ -160,9 +160,11 @@ How the events follow the reference engine:
   the events, and therefore the graph, are identical at every worker count.
   Expansion stays parallel. Only the event delivery is ordered.
 - **Refused at first**, each with a named reason:
-  - `SYMMETRY` and `VIEW` with temporal properties. The reference keeps a
+  - `SYMMETRY` with temporal properties. The reference keeps a
     representative plus concrete values, and has its own symmetry-liveness
-    rules (`symmetry_liveness`).
+    rules (`symmetry_liveness`). A `VIEW` is admitted
+    (`capture::refusal_with`); after the search `crate::core_view` certifies
+    its quotient (`dive_liveness::view`) or refuses by name.
   - `POSTCONDITION` with temporal properties (the reference refuses it too).
   - Checkpoints, DFID, `--temporal final-short` and host I/O hooks.
 
@@ -940,4 +942,9 @@ budgets capped at 900 s; harness reports kept outside the repository):
 - **Symmetry and VIEW liveness.** A temporal property with `SYMMETRY`
   is refused for now; it will follow the reference's `symmetry_liveness`
   resolution. SYMMETRY under `--compat=tlc` (#574) and VIEW with SYMMETRY
-  (#576) run on the safety route.
+  (#576) run on the safety route. A temporal property with a `VIEW` is
+  checked on the quotient when `dive_liveness::view::certify` proves every
+  class exact: each class's first state is expanded with the data the `VIEW`
+  drops hidden (`dive_eval::hidden`), and every successor, constraint and
+  atom must be decided on known data. Violations under a `VIEW` are refused
+  until their counterexamples close up to the `VIEW` (#1695).

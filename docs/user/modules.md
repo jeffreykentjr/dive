@@ -39,10 +39,7 @@ The result contains the functions from `Servers` to `AllowedLogs` that agree wit
 Dive resolves the module from a normal installation. To use the same specification with TLC, put the release archive’s `share/dive/tla/FramedFunctions.tla` on TLC’s module path. When adapting a model, retain guards that determine which of the generated functions satisfy the action. Pruning a candidate before a partial expression or a `PrintT` call can change observable errors or output. [CCF model and checked examples](../developer/large-models.md#function-valued-actions-in-ccf).
 
 The bundled-library smoke checks ten original Examples without library flags.
-Nine must check successfully and every report must
-name `engine: core`. `EWD998ChanID` resolves its imports but may report an
-explicit unsupported result: dive refuses its VIEW/liveness graph capture by
-name. The library resolved; the refusal is about checking, and it gives no verdict.
+Each must check successfully, and every report must name `engine: core`.
 
 The native evaluator implements supported arithmetic, sets, sequences, records,
 functions and selected standard/CommunityModules operators. Standard-module

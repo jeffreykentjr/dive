@@ -31,18 +31,6 @@ MODELS = (
 )
 
 
-# Core's exact refusal of a VIEW with temporal properties, which it keeps
-# until liveness under a VIEW is proved sound (docs/open-questions.md).
-VIEW_REFUSAL = ("temporal properties: graph capture with VIEW requires quotient edge and "
-                "closing-state evidence (core)")
-
-
-def expected_ewd_refusal(model: str, status: int, report: dict) -> bool:
-    return (model == "ewd998/EWD998ChanID" and status == 3
-            and report.get("verdict") == "unsupported"
-            and report.get("message") == VIEW_REFUSAL
-            and report.get("engine") == "core")
-
 
 def fetch_examples(checkout: Path, repo: str, commit: str) -> None:
     git = ["git", "-C", str(checkout)]
@@ -67,7 +55,6 @@ def smoke(binary: Path, checkout: Path, commit: str, analyze_only: bool,
     if clean.returncode != 0:
         sys.exit("bare-use: Examples checkout has tracked changes")
     checked = 0
-    refused = 0
     for model in MODELS:
         source = checkout / "specifications" / f"{model}.tla"
 
@@ -101,17 +88,13 @@ def smoke(binary: Path, checkout: Path, commit: str, analyze_only: bool,
             checked += 1
             print(f"bare-use: {model}: success on core", flush=True)
             continue
-        if expected_ewd_refusal(model, status, report):
-            refused += 1
-            print(f"bare-use: {model}: named refusal on core: {report['message']}", flush=True)
-            continue
         sys.exit(f"bare-use: {model}: exit {status}, {report.get('verdict')} on "
                  f"{report.get('engine', 'no engine')}: "
                  f"{report.get('message') or report.get('diagnostics')}")
     if analyze_only:
         print(f"bare-use: resolved={len(MODELS)}; checking not tested")
     else:
-        print(f"bare-use: resolved={len(MODELS)}, checked={checked}, refused={refused}; "
+        print(f"bare-use: resolved={len(MODELS)}, checked={checked}; "
               "no module/library flags; no Core parity credit")
     return 0
 

@@ -1105,6 +1105,19 @@ pub fn pool_sequential(model: &Model) -> bool {
 /// so that it refuses exactly what capture refuses.
 #[must_use]
 pub fn refusal(model: &Model, opts: &CheckOptions, parallel: bool) -> Option<String> {
+    refusal_with(model, opts, parallel, false)
+}
+
+/// [`refusal`], admitting a `VIEW` when `certified_view`: the producer then
+/// certifies the quotient itself before any temporal result
+/// (`dive_liveness::view`).
+#[must_use]
+pub fn refusal_with(
+    model: &Model,
+    opts: &CheckOptions,
+    parallel: bool,
+    certified_view: bool,
+) -> Option<String> {
     if opts.candidate_memory_bytes.is_some() || opts.candidate_directory.is_some() {
         return Some("candidate spill with behavior graph capture is not implemented".into());
     }
@@ -1128,7 +1141,7 @@ pub fn refusal(model: &Model, opts: &CheckOptions, parallel: bool) -> Option<Str
     if model.symmetry.is_some() && model.symmetry_liveness().requested() != opts.symmetry_liveness {
         return Some("graph capture symmetry-liveness policy mismatch".into());
     }
-    if model.view.is_some() {
+    if model.view.is_some() && !certified_view {
         return Some(
             "graph capture with VIEW requires quotient edge and closing-state evidence".into(),
         );

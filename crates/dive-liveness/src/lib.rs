@@ -43,3 +43,5 @@ pub mod analyze;
 
 /// TLC's 2213/2214 liveness formula refusals, for `--compat=tlc`.
 pub mod tlc_plan;
+
+pub mod view;

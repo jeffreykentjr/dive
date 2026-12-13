@@ -1548,7 +1548,10 @@ impl Core {
             Expr::Local(lr) => match self.slot(&env, *lr)?.clone() {
                 Sv::Thunk(t) => Ok(OpTarget::Thunk(t)),
                 Sv::Op(op) => self.opval_target(&mut env, st, &op, &[], e),
-                Sv::Unset => Err(EvalError::bug("read of an unbound slot")),
+                Sv::Unset => {
+                    crate::hidden::note_missing();
+                    Err(EvalError::bug("read of an unbound slot"))
+                }
                 sv => Ok(OpTarget::Value(self.force(&mut env, &sv, st, e)?)),
             },
             Expr::Const(c) => match self.consts.get(c.index()).and_then(Option::as_ref) {

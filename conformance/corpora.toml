@@ -194,6 +194,14 @@ path = "conformance/corpus/liveness-quotient-primary"
 license = "MIT"
 layout = "examples-manifest"
 
+# VIEW certificate controls: unsound VIEWs Core must refuse, and sound twins.
+# Separate validation microcorpus; established parity populations are unchanged.
+[[corpus]]
+id = "view-liveness-certificate"
+path = "conformance/corpus/view-liveness-certificate"
+license = "MIT"
+layout = "examples-manifest"
+
 # Raw first-state compound-domain probes; separate from established populations.
 [[corpus]]
 id = "compound-domain-streaming"

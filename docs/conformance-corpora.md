@@ -754,6 +754,25 @@ records source, producer, pins and original observation hashes. Raw outer harnes
 logs and generated golden bytes stay external. This frozen generator does not
 preserve its internal raw Java stdout/stderr; that limitation is explicit.
 
+## VIEW liveness certificate controls
+
+`view-liveness-certificate` holds five modules for issue #1695, each with two
+configurations. Under `Unsound.cfg` the `VIEW` `DropC` drops `c` and merges
+states that behave differently for the property, so TLC's answer on the
+quotient is wrong; Core must refuse it by name. `Sound.cfg` drops only `w`,
+which nothing reads, and must agree with TLC.
+
+| Module | What reads `c` | TLC under `DropC` |
+|---|---|---|
+| `AtomReadsDropped` | the temporal atom `c = 2` | false violation |
+| `EnabledReadsDropped` | `ENABLED` of the strongly fair `Go2` | misses a violation |
+| `GuardReadsDropped` | guards that choose the successor's class | false violation |
+| `SuccessorDepends` | `x'`, so one class's states step to different classes | misses a violation |
+| `CounterSomeMembers` | `x'`, through a counter that decides when `x` becomes 1 | false violation |
+
+`EnabledReadsDropped` and `SuccessorDepends` start from `c \in {0, 1}` under
+`Unsound.cfg` and from `c = 0` under `Sound.cfg`.
+
 ## Compound-domain first-state controls
 
 `compound-domain-streaming` contains four explicit deep-tier controls for issue
