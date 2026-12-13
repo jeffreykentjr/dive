@@ -60,7 +60,7 @@ def canned() -> dict[str, tuple[int, object]]:
         "auto-population": (1, dict(violation, strategy="occupancy", ending={"name": "AllOff"})),
         "auto-receipts": (1, dict(violation, strategy="symbolic", ending={"name": "Empty"})),
         "auto-temporal": (13, {"verdict": "liveness-violation", "counterexample": {"validation": "valid"}}),
-        "auto-limit": (4, {"verdict": "stopped"}),
+        "auto-limit": (5, {"verdict": "stopped"}),
         "auto-duplicate": (2, "error: --strategy given twice"),
         "memory-stop": (4, {"verdict": "stopped", "reason": "memory exhausted"}),
         "auto-time-stop": (4, {"verdict": "stopped", "reason": "time limit"}),
@@ -169,8 +169,9 @@ class Strict(unittest.TestCase):
         self.assertIn("expected 13", self.fails("auto-temporal", 1))
 
     def test_a_stop_exits_with_its_verdicts_status(self) -> None:
-        self.assertIn("exit status 0, expected 4", self.fails("auto-limit", 0))
-        self.assertIn("expected 3", self.fails("auto-limit", 4, {"verdict": "resource-limit"}))
+        self.assertIn("exit status 0, expected 5", self.fails("auto-limit", 0))
+        self.assertIn("exit status 4, expected 5", self.fails("auto-limit", 4))
+        self.assertIn("expected 3", self.fails("auto-limit", 5, {"verdict": "resource-limit"}))
         _, failure = run(dict(canned(), **{"auto-limit": (3, {"verdict": "resource-limit"})}))
         self.assertIsNone(failure)
 

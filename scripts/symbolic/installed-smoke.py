@@ -348,7 +348,7 @@ class Smoke:
         self.check("auto-temporal", self.auto_args("Receipts.tla", "--config", "Temporal.cfg"), 13,
                    equal("verdict", "liveness-violation"), equal("counterexample.validation", "valid"))
         self.check("auto-limit", self.auto_args("Machines.tla", "--config", "Machines.cfg", "--max-states", "1"),
-                   lambda report: {"stopped": 4, "resource-limit": 3}.get(field(report, "verdict"), -1),
+                   lambda report: {"stopped": 5, "resource-limit": 3}.get(field(report, "verdict"), -1),
                    ("verdict is stopped or resource-limit",
                     lambda row: field(row, "verdict") in ("stopped", "resource-limit")))
         self.check("auto-duplicate", self.auto_args("Receipts.tla", "--strategy", "compiled"), 2)
