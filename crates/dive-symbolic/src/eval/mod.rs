@@ -13,6 +13,7 @@
 //! |---|---|
 //! | [`core`] | `Bool` `Num` `Str` `Var` `Local` `Const` `Def` `Apply` `FcnSet` `FcnCons` `FcnApply` `SetEnum` `Except` `ExceptAt` `Junction` `Not` `Implies` `If` `Builtin` `Quant` |
 //! | [`numeric`] | `Apply` of a standard operator |
+//! | [`sequences`] | `Apply` of a `Sequences` operator, through [`numeric`] |
 //! | [`records`] | `Record` `RecordSet` `RecordSelect` `Tuple` `Cartesian` |
 //! | [`comprehension`] | `Let` `SetFilter` `SetMap` |
 //! | [`pair_exclusion`] | the pair-exclusion shortcut of `Quant` |
@@ -30,6 +31,7 @@ pub mod core;
 pub mod numeric;
 pub mod pair_exclusion;
 pub mod records;
+pub mod sequences;
 
 /// The node of `expr`.
 ///

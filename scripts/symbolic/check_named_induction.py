@@ -63,7 +63,7 @@ class InductionModel(PropertyModel):
         if tag == "Apply" and node["callee"].get("Std") in {
                 "IntegersLt", "IntegersLeq", "IntegersGt", "IntegersGeq"}:
             if guard != self.b.false:
-                yield guard & self.boolean(self.eval(index, env, assigned)), assigned
+                yield guard & self.boolean(self.formula(guard, index, env, assigned)), assigned
             return
         yield from super().branches(index, env, init, guard, assigned, action_conjunct=action_conjunct)
 
