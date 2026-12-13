@@ -783,7 +783,7 @@ Read == C
         );
         let mut env = Env::default();
         let one = atom(cx, &[Key::Int(1)]);
-        env.at = Some(one.clone());
+        env.set_at(one.clone(), false);
         assert!(
             eval::eval(cx, at, &env, &Assigned::new())
                 .map_err(text)?

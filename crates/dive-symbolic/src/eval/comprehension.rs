@@ -12,7 +12,7 @@ use dive_ir::{Bound, DefId, DefScope, ExprId};
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder};
 use crate::error::Error;
-use crate::eval;
+use crate::eval::{self, core};
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -55,7 +55,9 @@ pub fn let_scope(
             }
             _ => return Err(Error::refusal("non-value or recursive LET")),
         };
+        let before = cx.model.stale_reads;
         let value = eval::eval(cx, definition.body, &local, assigned)?;
+        local.mark_stale(slot, core::stale(cx, definition.body, before));
         local.locals.insert(slot, value);
     }
     Ok(local)

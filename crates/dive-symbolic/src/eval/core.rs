@@ -37,7 +37,7 @@ use std::rc::Rc;
 
 use dive_ir::{
     Arg, Bound, BuiltinOp, ConstId, DefId, DefScope, ExceptUpdate, Expr, ExprId, JunctionKind,
-    LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
+    Level, LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
 };
 
 use crate::bdd::Bdd;
@@ -107,6 +107,13 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
             var.0
         )));
     };
+    if cx.model.priming {
+        require(!primed, "prime inside a primed expression")?;
+        return assigned
+            .get(&var)
+            .cloned()
+            .ok_or_else(|| Error::refusal(format!("primed state read before assignment: {name}")));
+    }
     if cx.model.reading_init {
         let value = assigned.get(&var).filter(|_| !primed);
         return value.cloned().ok_or_else(|| {
@@ -127,15 +134,57 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
     }
 }
 
+/// `e'` (`Prime`): `e` read in the successor, each state variable as the
+/// conjuncts to the left have assigned it, as TLC reads it.
+///
+/// # Errors
+///
+/// A refusal in `Init` or the layout, of a prime inside a primed
+/// expression, of a variable not yet assigned, and the operand's refusals.
+pub fn prime(
+    cx: &mut Cx<'_>,
+    operand: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    require(!cx.model.reading_init, "prime in Init or layout")?;
+    require(!cx.model.priming, "prime inside a primed expression")?;
+    cx.model.priming = true;
+    let result = eval::eval(cx, operand, env, assigned);
+    cx.model.priming = false;
+    result
+}
+
+/// The refusal of `e'` reading an operator argument, `LET` value or `@`
+/// bound outside it to a value of the current state.
+pub const STALE_PRIME: &str = "prime of an operator argument or LET value bound outside it";
+
+/// Whether a slot bound to `expr` here holds a current-state value that
+/// `e'` must not read: `expr` is read outside `e'`, and it is above
+/// constant level or its evaluation, which began when
+/// [`Model::stale_reads`](crate::model::Model::stale_reads) was `before`,
+/// read a stale binding. A parameter's own level is constant, so the
+/// second test carries the mark through each operator call and `LET`.
+/// Bound variables range over constant members and are never stale.
+#[must_use]
+pub fn stale(cx: &Cx<'_>, expr: ExprId, before: u64) -> bool {
+    !cx.model.priming
+        && (cx.ir.node(expr).level > Level::Constant || cx.model.stale_reads != before)
+}
+
 /// A bound variable, operator argument or `LET` value (`Local`).
 ///
 /// # Errors
 ///
-/// A refusal of a slot of an enclosing frame and of a slot the environment
-/// does not bind.
+/// A refusal of a slot of an enclosing frame, of a slot the environment
+/// does not bind, and inside `e'` of a slot bound outside it to a value of
+/// the current state ([`STALE_PRIME`]).
 pub fn local(cx: &mut Cx<'_>, local: LocalRef, env: &Env) -> Result<Value, Error> {
-    let _ = cx;
     require(local.up == 0, "captured local")?;
+    if env.is_stale(local.slot) {
+        require(!cx.model.priming, STALE_PRIME)?;
+        cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);
+    }
     env.locals
         .get(&local.slot)
         .cloned()
@@ -245,9 +294,13 @@ pub fn call(
         let Arg::Expr { expr, .. } = arg else {
             return Err(Error::refusal("operator argument"));
         };
+        let before = cx.model.stale_reads;
         let value = eval::eval(cx, *expr, env, assigned)?;
         let slot = u32::try_from(index)
             .map_err(|_| Error::Bug("an operator with more than 2^32 arguments".to_owned()))?;
+        if stale(cx, *expr, before) {
+            frame.mark_stale(Slot(slot), true);
+        }
         frame.locals.insert(Slot(slot), value);
     }
     Ok((definition.body, frame))
@@ -536,12 +589,18 @@ pub fn set_enum(
 /// # Errors
 ///
 /// A refusal outside an update, and inside an operator the update applies,
-/// such as a `LET` operator with parameters: its body runs in its own frame.
+/// such as a `LET` operator with parameters: its body runs in its own frame;
+/// and inside `e'` of an `@` bound outside it ([`STALE_PRIME`]).
 pub fn except_at(cx: &mut Cx<'_>, env: &Env) -> Result<Value, Error> {
-    let _ = cx;
-    env.at
-        .clone()
-        .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))
+    let at = env
+        .at()
+        .cloned()
+        .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))?;
+    if env.at_stale() {
+        require(!cx.model.priming, STALE_PRIME)?;
+        cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);
+    }
+    Ok(at)
 }
 
 /// The value of `value` with the member at `path[depth..]` replaced by the
@@ -556,7 +615,7 @@ fn replace(
 ) -> Result<Value, Error> {
     let Some((key, rest)) = path.split_first() else {
         let mut scope = env.clone();
-        scope.at = Some(value);
+        scope.set_at(value, !cx.model.priming);
         return eval::eval(cx, update, &scope, assigned);
     };
     let function = match value {
