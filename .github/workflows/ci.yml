@@ -117,6 +117,10 @@ jobs:
         run: python3 -I scripts/test-check-release-docs.py
       - name: Review-node remote-run tests
         run: python3 -I scripts/aws/test-remote-run.py
+      - name: Symbolic input fetch and worker packaging tests
+        run: |
+          python3 -I scripts/symbolic/test-fetch-recomp-inputs.py
+          python3 -I scripts/symbolic/test-package-worker.py
       - name: Installed symbolic smoke tests
         run: python3 -I scripts/symbolic/test-installed-smoke.py
       - name: Pre-commit hook and ai-markers pin tests
@@ -236,7 +240,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DIVE_CACHE_DIR }}/recomp-verify
-          key: recomp-verify-${{ hashFiles('scripts/symbolic/fetch-recomp-inputs.sh') }}
+          key: recomp-verify-${{ hashFiles('scripts/symbolic/fetch-recomp-inputs.py') }}
       # The fast tier of the symbolic differential suite: every test_*.py and
       # check script against exact Core, TLC goldens and independent trace
       # validation. Installed checks run the Rust CLI. The Python oracle and

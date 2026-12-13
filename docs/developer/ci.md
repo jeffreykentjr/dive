@@ -358,7 +358,7 @@ next one always runs.
 
 The `symbolic` job runs on the same nightly and small-tier dispatch
 conditions. It prepares the Python oracle with
-`scripts/symbolic/package-worker.sh` and caches its CPython and CUDD build.
+`scripts/symbolic/package-worker.py` and caches its CPython and CUDD build.
 `scripts/symbolic/run-differential.sh --tier all --impl both` runs the direct
 Python checks, the row and probe comparisons, and the installed Rust CLI
 from `target/release`; its slow tier includes the declared-orbit and

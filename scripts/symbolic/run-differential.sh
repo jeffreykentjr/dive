@@ -198,7 +198,7 @@ cache=${DIVE_CACHE_DIR:-$HOME/.cache/dive}
 examples=$cache/git/examples/$(pin)/specifications
 [[ -d $examples/KeyValueStore ]] ||
     fail "missing the pinned Examples corpus (dive-conformance corpus fetch --corpus examples)"
-recomp=$("$here/fetch-recomp-inputs.sh")
+recomp=$(python3 -I "$here/fetch-recomp-inputs.py")
 
 # The Rust checker is the worker example once the port has one.
 if [[ -z $rust_checker && -x $target/release/examples/symbolic_worker ]]; then

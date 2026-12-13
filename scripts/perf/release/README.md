@@ -204,7 +204,7 @@ a slower number. `tier` is `long` for rows whose Python run took 20 minutes or
 more.
 
 From a dive checkout on the node (release `dive`, plus for the Python engine the
-worker that `scripts/symbolic/package-worker.sh` puts in `libexec/dive-symbolic`
+worker that `scripts/symbolic/package-worker.py` puts in `libexec/dive-symbolic`
 beside it):
 
 ```sh

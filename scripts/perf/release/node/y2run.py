@@ -212,7 +212,7 @@ def main():
     dive = os.path.abspath(args.dive)
     worker = os.path.join(os.path.dirname(dive), "libexec", "dive-symbolic")
     if args.engine == "python" and not os.path.isfile(os.path.join(worker, "check.py")):
-        sys.exit(f"--engine python needs the Python/CUDD worker in {worker} (scripts/symbolic/package-worker.sh)")
+        sys.exit(f"--engine python needs the Python/CUDD worker in {worker} (scripts/symbolic/package-worker.py)")
     if args.engine == "rust" and os.path.exists(worker):
         sys.exit(f"--engine rust refuses to run while {worker} exists: a run could reach the Python worker")
     cache = os.environ.get("DIVE_CACHE_DIR", os.path.expanduser("~/.cache/dive"))

@@ -781,7 +781,7 @@ def examples_root():
 
 
 def recomp_root():
-    fetched = subprocess.run([HERE.parent / "fetch-recomp-inputs.sh"], capture_output=True, text=True)
+    fetched = subprocess.run([sys.executable, "-I", HERE.parent / "fetch-recomp-inputs.py"], capture_output=True, text=True)
     return Path(fetched.stdout.strip()) if fetched.returncode == 0 else None
 
 
@@ -1278,7 +1278,7 @@ def main():
     run.add_argument("--entry", action="append", default=[])
     run.add_argument("--exporter", default=str(REPO / "target/release/examples/symbolic_input"))
     run.add_argument("--examples", help="specifications directory of the pinned Examples corpus")
-    run.add_argument("--recomp", help="directory printed by fetch-recomp-inputs.sh")
+    run.add_argument("--recomp", help="directory printed by fetch-recomp-inputs.py")
     run.add_argument("--work", help="keep requests, documents and streams here")
     run.add_argument("--dump", help="on a divergence, write both sides' diagrams of that event here")
     run.add_argument("--jobs", type=int, default=4)

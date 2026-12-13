@@ -2,7 +2,7 @@
 #
 # An entry names its files, built in a fresh directory, and the revisions of
 # one session as [module, config] pairs. A file is copied from `examples:`
-# (the pinned Examples specifications), `recomp:` (fetch-recomp-inputs.sh) or
+# (the pinned Examples specifications), `recomp:` (fetch-recomp-inputs.py) or
 # `repo:`, optionally with exact single replacements, or given as text.
 # `kind` is the model the entry ends up exercising; `options` are the checker
 # options of README.md.

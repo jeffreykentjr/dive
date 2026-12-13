@@ -44,8 +44,6 @@ scripts/perf/scale/kvs-large-cell.sh
 scripts/perf/scale/replay-fixtures.sh
 scripts/perf/scale/replay-race.sh
 scripts/smoke-release-archive.sh
-scripts/symbolic/fetch-recomp-inputs.sh
-scripts/symbolic/package-worker.sh
 scripts/symbolic/run-differential.sh
 scripts/test-gate-lock.sh
 scripts/test-rust-consumer.sh

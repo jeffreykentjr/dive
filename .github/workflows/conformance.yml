@@ -231,7 +231,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/symbolic-runtime
-          key: dive-symbolic-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/symbolic/package-worker.sh', 'scripts/symbolic/release-requirements.txt') }}
+          key: dive-symbolic-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/symbolic/package-worker.py', 'scripts/symbolic/release-requirements.txt') }}
       - name: Build the harness and both symbolic checkers
         run: |
           cargo build --release --locked -p dive-conformance -p dive-cli
@@ -246,7 +246,7 @@ jobs:
         env:
           DIVE_SYMBOLIC_RUNTIME_CACHE: ${{ runner.temp }}/symbolic-runtime
         run: |
-          scripts/symbolic/package-worker.sh target/release/examples/symbolic_input \
+          python3 -I scripts/symbolic/package-worker.py target/release/examples/symbolic_input \
             "$RUNNER_TEMP/python-oracle"
       - name: Symbolic differential suite (fast and slow tiers)
         run: |

@@ -337,7 +337,7 @@ replace = [["RM = {r1, r2, r3}", "RM = {r1, r2}"]]
 ```
 
 A file comes from `examples:` (the pinned Examples `specifications`
-directory), `recomp:` (the directory `fetch-recomp-inputs.sh` prints) or
+directory), `recomp:` (the directory `fetch-recomp-inputs.py` prints) or
 `repo:`, with optional exact replacements that must each match once, or is
 given inline as `text`.
 
