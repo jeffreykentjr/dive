@@ -38,8 +38,10 @@ This reports schema 4, `command: "check"`, `check_kind: "safety"`,
 `verdict: "success"` and five distinct states, with no completed temporal
 capture.
 
-For `check`, inspect `verdict` and `exit_code` first. `statistics`, `tlc` and
-`counterexample` are nullable,
+For `check`, inspect `verdict` and `exit_code` first. At a stop,
+`statistics.depth` is the deepest breadth-first level admitted before the
+stop, like the counts beside it, and can exceed the counterexample's length.
+`statistics`, `tlc` and `counterexample` are nullable,
 and a null field or a refusal is not a result. A `stopped` report
 records an incomplete search and the budget that ended it, never a successful
 check. The `stopped` verdict appears

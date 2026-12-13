@@ -647,3 +647,11 @@ id = "temporal-finite-prefix"
 path = "conformance/corpus/temporal-finite-prefix"
 license = "MIT"
 layout = "examples-manifest"
+
+# Depth at a stop is search progress (#1809): an initial-state deadlock found
+# after a sibling admitted a level-2 state, pinned from TLC.
+[[corpus]]
+id = "depth-at-stop"
+path = "conformance/corpus/depth-at-stop"
+license = "MIT"
+layout = "examples-manifest"
