@@ -154,36 +154,119 @@ fn is_covered(relative: &str) -> bool {
     })
 }
 
-/// A `dive-trace` module that covered code calls can change what a sealed
+/// The first-level `dive_trace` names `text` refers to through a path: `m`
+/// for `dive_trace::m::...`, and each leading name of a brace list such as
+/// `dive_trace::{m, n::f}`.
+///
+/// # Errors
+///
+/// A glob import (`dive_trace::*`, also inside a brace list) and a renamed
+/// crate (`dive_trace as t`), whose uses this scan cannot see.
+fn trace_names(text: &str) -> Result<Vec<String>, String> {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let crate_name = "dive_trace";
+    let mut names = Vec::new();
+    let mut from = 0;
+    while let Some(found) = text[from..].find(crate_name) {
+        let at = from + found;
+        from = at + crate_name.len();
+        if text[..at].chars().next_back().is_some_and(ident)
+            || text[from..].chars().next().is_some_and(ident)
+        {
+            continue;
+        }
+        let rest = text[from..].trim_start();
+        if let Some(renamed) = rest.strip_prefix("as")
+            && renamed.starts_with(char::is_whitespace)
+        {
+            return Err(format!("{crate_name} is renamed with `as`"));
+        }
+        let Some(path) = rest.strip_prefix("::") else {
+            continue;
+        };
+        let path = path.trim_start();
+        let items: Vec<&str> = if let Some(list) = path.strip_prefix('{') {
+            let mut depth = 0_usize;
+            let mut items = Vec::new();
+            let mut item_start = 0;
+            let mut close = None;
+            for (i, c) in list.char_indices() {
+                match c {
+                    '{' => depth += 1,
+                    '}' if depth == 0 => {
+                        close = Some(i);
+                        break;
+                    }
+                    '}' => depth -= 1,
+                    ',' if depth == 0 => {
+                        items.push(&list[item_start..i]);
+                        item_start = i + 1;
+                    }
+                    _ => {}
+                }
+            }
+            let close = close.ok_or_else(|| format!("an unclosed {crate_name} brace list"))?;
+            items.push(&list[item_start..close]);
+            items
+        } else {
+            vec![path]
+        };
+        for item in items {
+            let item = item.trim_start();
+            if item.starts_with('*') {
+                return Err(format!("a glob import of {crate_name}"));
+            }
+            let name: String = item.chars().take_while(|&c| ident(c)).collect();
+            if !name.is_empty() && name != "self" && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    Ok(names)
+}
+
+#[test]
+fn trace_names_reads_paths_and_brace_lists() {
+    let read = |text: &str| trace_names(text).expect("readable");
+    assert_eq!(read("dive_trace::value_json::to_json(&v)"), ["value_json"]);
+    assert_eq!(
+        read("use dive_trace::{value_json::{from_json, to_json}, other, self};"),
+        ["value_json", "other"]
+    );
+    assert_eq!(read("use dive_trace :: { a ,\n b::c };"), ["a", "b"]);
+    assert_eq!(
+        read("my_dive_trace::x; dive_tracer::y"),
+        Vec::<String>::new()
+    );
+    assert!(trace_names("use dive_trace::*;").is_err());
+    assert!(trace_names("use dive_trace::{value_json, *};").is_err());
+    assert!(trace_names("extern crate dive_trace as trace;").is_err());
+    assert!(trace_names("use dive_trace::{a, b").is_err());
+}
+
+/// A `dive-trace` item that covered code uses can change what a sealed
 /// artifact reads back, such as the value decoder of a finite-induction
-/// table, so it must be covered too.
+/// table, so the module it comes from must be covered too. A name that is
+/// not a covered module file or directory, a crate-root item included, fails.
 #[test]
 fn the_epoch_covers_the_trace_modules_covered_code_uses() {
     let root = root();
-    let prefix = "dive_trace::";
     let mut uncovered = Vec::new();
     for file in covered_files(&root) {
         let text = std::fs::read_to_string(&file).expect("a UTF-8 source");
-        let mut rest = text.as_str();
-        while let Some(at) = rest.find(prefix) {
-            rest = &rest[at + prefix.len()..];
-            let module: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            if module.is_empty() || module.starts_with(char::is_uppercase) {
-                continue;
-            }
-            let file_path = format!("crates/dive-trace/src/{module}.rs");
-            let dir_path = format!("crates/dive-trace/src/{module}/");
-            if !is_covered(&file_path) && !is_covered(&dir_path) && !uncovered.contains(&module) {
-                uncovered.push(module);
+        let names =
+            trace_names(&text).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+        for name in names {
+            let file_path = format!("crates/dive-trace/src/{name}.rs");
+            let dir_path = format!("crates/dive-trace/src/{name}/");
+            if !is_covered(&file_path) && !is_covered(&dir_path) && !uncovered.contains(&name) {
+                uncovered.push(name);
             }
         }
     }
     assert!(
         uncovered.is_empty(),
-        "covered sources use dive_trace modules the epoch does not cover: {uncovered:?}"
+        "covered sources use dive_trace names the epoch does not cover: {uncovered:?}"
     );
 }
 
