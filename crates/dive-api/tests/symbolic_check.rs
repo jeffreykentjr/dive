@@ -346,9 +346,12 @@ fn an_accepted_command_reaches_the_engine() -> Checked {
             worker(&folder.0, &args),
             (
                 2,
-                "{\"verdict\": \"unsupported\", \"reason\": \"Dive frontend: \
-                 semantic analysis: []\", \"profile\": \"dive\"}\n"
-                    .to_owned(),
+                format!(
+                    "{{\"verdict\": \"unsupported\", \"reason\": \"Dive frontend: \
+                     semantic analysis: {}:1:1: error[DIVE-S0004]: no `---- MODULE` header \
+                     found\", \"profile\": \"dive\"}}\n",
+                    folder.0.join("M.tla").display()
+                ),
                 String::new()
             ),
             "{extra:?}"
@@ -396,7 +399,11 @@ fn an_accepted_command_reaches_the_engine() -> Checked {
     );
     assert_eq!(
         diagnostic,
-        "dive: auto selected Core (semantic analysis: [])\n"
+        format!(
+            "dive: auto selected Core (semantic analysis: {}:1:1: error[DIVE-S0004]: \
+             no `---- MODULE` header found)\n",
+            folder.0.join("M.tla").display()
+        )
     );
     assert_eq!(status, 3);
     let row: serde_json::Value = serde_json::from_str(&rows)?;

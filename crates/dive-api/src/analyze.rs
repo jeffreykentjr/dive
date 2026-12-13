@@ -89,6 +89,24 @@ struct Flat {
     related: Vec<(FileId, dive_syntax::TextRange, String)>,
 }
 
+/// The diagnostics of an analysis SANY rejects, syntax and semantic alike,
+/// on one line: each as `dive analyze` prints it (`file:3:7:
+/// error[DIVE-S0012]: message`), joined by `; `.
+pub(crate) fn rejection_summary(analysis: &Analysis) -> String {
+    let file = analysis
+        .files()
+        .first()
+        .map(|f| f.display.clone())
+        .unwrap_or_default();
+    let text = AnalyzeReport::from_analysis(file, analysis.clone()).render_human();
+    let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with(' ')).collect();
+    if lines.is_empty() {
+        "the specification was rejected with no diagnostic".to_owned()
+    } else {
+        lines.join("; ")
+    }
+}
+
 impl AnalyzeReport {
     /// A report of an analysis made elsewhere (`dive check`).
     pub(crate) fn from_analysis(file: String, analysis: Analysis) -> Self {

@@ -692,8 +692,8 @@ fn bind(
 fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     if !analysis.accepted() {
         return Err(rejected(format!(
-            "semantic analysis: {:?}",
-            analysis.diagnostics()
+            "semantic analysis: {}",
+            crate::analyze::rejection_summary(analysis)
         )));
     }
     Ok(Arc::new(

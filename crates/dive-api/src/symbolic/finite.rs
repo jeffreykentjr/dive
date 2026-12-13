@@ -68,8 +68,8 @@ fn cancelled(cancel: Option<&CancelHook>) -> Result<(), ExportError> {
 fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     if !analysis.accepted() {
         return Err(rejected(format!(
-            "rejected source: {:?}",
-            analysis.diagnostics()
+            "rejected source: {}",
+            crate::analyze::rejection_summary(analysis)
         )));
     }
     Ok(Arc::new(
