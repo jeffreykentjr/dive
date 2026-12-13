@@ -152,6 +152,13 @@ def require_index_permutation(condition, reason):
         raise NeedsValuePermutation(reason)
 
 
+@dataclass
+class StateIndex:
+    """An EXCEPT path step whose index depends on the state: its live
+    alternatives, each with its condition."""
+    live: list
+
+
 class SourceModel(FiniteRelation):
     cluster_record_fields = False
 
@@ -930,6 +937,15 @@ class SourceModel(FiniteRelation):
                             for k in domain) for term, (slot, _) in zip(terms, tests)]
         return ~(matches[0] & matches[1])
 
+    def except_step(self, index):
+        """An EXCEPT path step: a StateIndex of the live alternatives of a scalar
+        that depends on the state, as FcnApply reads one; the key of anything else."""
+        if isinstance(index, Atom):
+            live = [(k, g) for k, g in index.items() if not self.padding(k) and g != self.b.false]
+            if live and not (len(live) == 1 and live[0][1] == self.b.true):
+                return StateIndex(live)
+        return self.key(index)
+
     def bound_value(self, key):
         if isinstance(key, tuple) and key[0] == "boolean":
             return self.b.true if key[1] else self.b.false
@@ -1297,12 +1313,23 @@ class SourceModel(FiniteRelation):
             # clause updates the result of the one before, and its @ is the member
             # that result has at its path.
             for update in x["updates"]:
-                path = [self.key(sub(e)) for e in update["path"]]
+                path = [self.except_step(sub(e)) for e in update["path"]]
 
                 def replace(value, depth, update=update, path=path):
                     if depth == len(path):
                         return self.eval(update["value"], {**env, "@": value}, assigned)
                     k = path[depth]
+                    if isinstance(k, StateIndex):
+                        # The member at each alternative replaced under its
+                        # condition. Every alternative is checked first; TLC
+                        # leaves f unchanged at an index outside its domain,
+                        # where @ is undefined, so that is refused.
+                        require(isinstance(value, Function), "EXCEPT through a nonfunction")
+                        require(all(key in value for key, _ in k.live), "EXCEPT index outside finite function domain")
+                        result = value
+                        for key, when in k.live:
+                            result = self.select(when, Function({**value, key: replace(value[key], depth + 1)}), result)
+                        return result
                     if isinstance(value, Atom):
                         return self.except_field(value, k, lambda field: replace(field, depth + 1))
                     require(isinstance(value, Function), "EXCEPT through a nonfunction")

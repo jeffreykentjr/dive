@@ -192,3 +192,70 @@ fn a_state_dependent_index_agrees_with_core() -> Checked {
     }
     Ok(())
 }
+
+/// Two `EXCEPT` clauses at state-dependent indices that are sometimes
+/// equal: the second clause reads the first one's result through `@`.
+const CLAUSES: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES i, j, f
+TypeOK == i \in 0..2 /\ j \in 0..2 /\ f \in [0..2 -> 0..2]
+Init == i = 0 /\ j = 1 /\ f = [k \in 0..2 |-> 0]
+Next == /\ i' = (i + 1) % 3
+        /\ j' = (j + i) % 3
+        /\ f' = [f EXCEPT ![i] = 1, ![j] = (@ + 1) % 3]
+Small == \A k \in 0..2 : f[k] \in 0..2
+NoTwo == \A k \in 0..2 : f[k] # 2
+====
+";
+
+/// A ring buffer stepped by a state-dependent cursor, through `.fld[i]`
+/// on a record of functions and `![i].fld` on a function of records.
+const RING_BUFFER: &str = r#"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES at, buf, cells
+TypeOK == /\ at \in 0..2
+          /\ buf \in [slots : [0..2 -> 0..3], owners : [0..2 -> SUBSET {"w"}]]
+          /\ cells \in [0..2 -> [v : 0..3, busy : BOOLEAN]]
+Init == /\ at = 0
+        /\ buf = [slots |-> [k \in 0..2 |-> 0], owners |-> [k \in 0..2 |-> {}]]
+        /\ cells = [k \in 0..2 |-> [v |-> 0, busy |-> FALSE]]
+Next == /\ at' = (at + 1) % 3
+        /\ buf' = [buf EXCEPT !.slots[at] = (@ + 1) % 4, !.owners[at] = @ \cup {"w"}]
+        /\ cells' = [cells EXCEPT ![at].v = (@ + 1) % 4, ![at].busy = ~@]
+Agree == \A k \in 0..2 : cells[k].v = buf.slots[k] /\ (cells[k].busy = (buf.slots[k] % 2 = 1))
+Low == buf.slots[0] < 2
+====
+"#;
+
+#[test]
+fn except_at_a_state_dependent_index_agrees_with_core() -> Checked {
+    let folder = Folder::new("except")?;
+    // `NoTwo` fails where `i = j` (after two steps) and `Low` after four;
+    // `Small` and `Agree` hold on every path of five steps.
+    for (module, invariants) in [
+        (CLAUSES, "TypeOK Small"),
+        (CLAUSES, "TypeOK NoTwo"),
+        (RING_BUFFER, "TypeOK Agree"),
+        (RING_BUFFER, "TypeOK Low"),
+    ] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {invariants}\nCHECK_DEADLOCK FALSE\n");
+        folder.agrees_with_core(module, &cfg, 5)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn except_at_an_index_that_can_leave_the_domain_is_refused() -> Checked {
+    let folder = Folder::new("except-outside")?;
+    // TLC leaves `f` unchanged at an index outside its domain, where `@` is
+    // undefined; the symbolic engines refuse instead of matching it.
+    let module = CLAUSES.replace("![i] = 1, ![j] = (@ + 1) % 3", "![i + 1] = 1");
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+    let (status, row) = folder.check(&module, cfg, 5)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert!(
+        text(&row, "reason").contains("EXCEPT index outside finite function domain"),
+        "{row:?}"
+    );
+    Ok(())
+}

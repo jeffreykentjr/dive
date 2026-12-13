@@ -584,20 +584,75 @@ pub fn except_at(cx: &mut Cx<'_>, env: &Env) -> Result<Value, Error> {
         .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))
 }
 
-/// The value of `value` with the member at `path[depth..]` replaced by the
-/// update, `@` standing for the member replaced.
+/// One step of an `EXCEPT` path: a ground index, or an index that depends
+/// on the state, each live alternative with its condition.
+enum Step {
+    Key(Key),
+    Choice(Vec<(Key, Bdd)>),
+}
+
+/// The step `index` takes: [`Step::Choice`] for a scalar with more than one
+/// live alternative, or one that is not certain, as [`state_index`] reads
+/// it; the [`ops::key`] of anything else.
+fn step(cx: &mut Cx<'_>, index: &Value) -> Result<Step, Error> {
+    if let Value::Atom(atom) = index {
+        let live: Vec<(Key, Bdd)> = atom
+            .0
+            .iter()
+            .filter(|(key, when)| !key.is_padding() && !cx.manager.is_false(when))
+            .map(|(key, when)| (key.clone(), when.clone()))
+            .collect();
+        let certain = matches!(live.as_slice(), [(_, when)] if cx.manager.is_true(when));
+        if !live.is_empty() && !certain {
+            return Ok(Step::Choice(live));
+        }
+    }
+    Ok(Step::Key(ops::key(cx, index)?))
+}
+
+/// The value of `value` with the member at `path` replaced by the update,
+/// `@` standing for the member replaced. A state-dependent step replaces
+/// the member at each alternative `k` under its condition, the others kept:
+/// `select(c_k, f with f[k] replaced, ...)` over the alternatives in turn.
 fn replace(
     cx: &mut Cx<'_>,
     value: Value,
-    path: &[Key],
+    path: &[Step],
     update: ExprId,
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let Some((key, rest)) = path.split_first() else {
+    let Some((step, rest)) = path.split_first() else {
         let mut scope = env.clone();
         scope.at = Some(value);
         return eval::eval(cx, update, &scope, assigned);
+    };
+    let key = match step {
+        Step::Key(key) => key,
+        Step::Choice(live) => {
+            let Value::Function(function) = value else {
+                return Err(Error::refusal("EXCEPT through a nonfunction"));
+            };
+            // Every alternative is checked before any is replaced. TLC
+            // leaves `f` unchanged at an index outside its domain, where
+            // `@` is undefined: this is refused, not matched.
+            require(
+                live.iter().all(|(key, _)| function.0.contains_key(key)),
+                "EXCEPT index outside finite function domain",
+            )?;
+            let mut result = Value::Function(function.clone());
+            for (key, when) in live {
+                let member = function.0.get(key).cloned().ok_or_else(|| {
+                    Error::Bug("a checked EXCEPT index left the domain".to_owned())
+                })?;
+                let replaced = replace(cx, member, rest, update, env, assigned)?;
+                let mut copy = (*function).clone();
+                copy.0.insert(key.clone(), replaced);
+                let candidate = Value::from(copy);
+                result = ops::select(cx, when, &candidate, &result)?;
+            }
+            return Ok(result);
+        }
     };
     let function = match value {
         Value::Function(function) => function,
@@ -625,7 +680,7 @@ fn replace_field(
     cx: &mut Cx<'_>,
     records: &Atom,
     key: &Key,
-    rest: &[Key],
+    rest: &[Step],
     update: ExprId,
     env: &Env,
     assigned: &Assigned,
@@ -716,9 +771,9 @@ pub fn except(
     let mut value = eval::eval(cx, base, env, assigned)?;
     for update in updates {
         let mut path = Vec::with_capacity(update.path.len());
-        for &step in &update.path {
-            let index = eval::eval(cx, step, env, assigned)?;
-            path.push(ops::key(cx, &index)?);
+        for &expr in &update.path {
+            let index = eval::eval(cx, expr, env, assigned)?;
+            path.push(step(cx, &index)?);
         }
         value = replace(cx, value, &path, update.value, env, assigned)?;
     }
