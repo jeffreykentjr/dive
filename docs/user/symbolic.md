@@ -101,7 +101,9 @@ finite sets, use bounded `\E` and have several branches; each enabled branch
 must assign every variable. `Next` may use bounded choices, disjunction,
 `UNCHANGED`, `IF`, `CASE` around actions, `EXCEPT` through known indices and the
 usual Boolean, set and arithmetic operators. A primed variable must be assigned
-before it is read.
+before it is read. A guard over the current state may combine tests with `~`,
+`/\`, `=>`, `<=>` and bounded `\A`, also inside a disjunction; an implication
+whose conclusion is a disjunction or `\E` is refused by name.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.

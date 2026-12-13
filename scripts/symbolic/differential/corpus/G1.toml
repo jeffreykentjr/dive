@@ -1,0 +1,444 @@
+# Slice G1: state-level guards TLC follows along one path (=>, <=>, \A over
+# a conjunction, conjunctions inside a disjunction), after the German
+# protocol. An implication that could branch is refused by name.
+
+[[entry]]
+id = "guard-implies"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+dive-symbolic-state-guards-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+/// A directory that grants a node a request when `guard` holds, after the
+/// German protocol's control part.
+fn module(guard: &str) -> String {
+    format!(
+        "---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ cmd = "ReqE" => shared = {}
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-disjunction-conjunction"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+dive-symbolic-state-guards-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+/// A directory that grants a node a request when `guard` holds, after the
+/// German protocol's control part.
+fn module(guard: &str) -> String {
+    format!(
+        "---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ (cmd = "ReqE" \/ (cmd = "ReqS" /\ flag = 0))
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-forall-conjunction"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+dive-symbolic-state-guards-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+/// A directory that grants a node a request when `guard` holds, after the
+/// German protocol's control part.
+fn module(guard: &str) -> String {
+    format!(
+        "---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ \A j \in Node : (j \in shared => owner # j) /\ flag \in 0..1
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-not-conjunction"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+dive-symbolic-state-guards-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+/// A directory that grants a node a request when `guard` holds, after the
+/// German protocol's control part.
+fn module(guard: &str) -> String {
+    format!(
+        "---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ ~(cmd = "ReqS" /\ flag = 1)
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-equiv"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+dive-symbolic-state-guards-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+/// A directory that grants a node a request when `guard` holds, after the
+/// German protocol's control part.
+fn module(guard: &str) -> String {
+    format!(
+        "---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ ((cmd = "ReqE") <=> (shared = {}))
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-overlapping-arms"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+dive-symbolic-state-guards-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+/// A directory that grants a node a request when `guard` holds, after the
+/// German protocol's control part.
+fn module(guard: &str) -> String {
+    format!(
+        "---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ (flag = 0 \/ (flag = 0 /\ cmd = "ReqS"))
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-equiv-invariant-violation"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+dive-symbolic-state-guards-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+/// A directory that grants a node a request when `guard` holds, after the
+/// German protocol's control part.
+fn module(guard: &str) -> String {
+    format!(
+        "---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ cmd = "ReqE" => shared = {}
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT Directory
+'''
+
+[[entry]]
+id = "guard-implies-branching-refused"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+dive-symbolic-state-guards-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    Ok(Directory(path))
+}
+
+/// A directory that grants a node a request when `guard` holds, after the
+/// German protocol's control part.
+fn module(guard: &str) -> String {
+    format!(
+        "---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ cmd = "ReqE" => (shared = {} \/ flag = 1)
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
