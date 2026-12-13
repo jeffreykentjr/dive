@@ -90,6 +90,14 @@ pub(super) fn certify_view(
     }
 }
 
+/// Certify a successor invariant error's named word and deciding class.
+///
+/// A verified class must be reproduced by fresh ordered diagnostic replay, or
+/// the result is refused. An unverified class stays unverified: that replay
+/// does not model every TLC diagnostic wrapper (a tuple error it classifies as
+/// 2103 is TLC's 2147), so it never promotes one. Its word is published only if
+/// ordinary independent validation accepts it; a word it rejects refuses the
+/// result, and a word it cannot check is withheld with the reason in the notes.
 pub(super) fn certify_invariant(
     report: &mut CheckReport,
     ir: &Arc<dive_ir::Ir>,
@@ -103,13 +111,13 @@ pub(super) fn certify_invariant(
         site: dive_runtime::ErrorSite::Invariant,
         reported: 2111,
         code,
-        verified: true,
+        verified,
         ..
     } = &result.verdict
     else {
         return;
     };
-    let deciding = *code;
+    let (deciding, verified) = (*code, *verified);
     let verification =
         (|| {
             let control = EvaluationControl::new(&options.budget, BudgetPhase::Validation)
@@ -139,6 +147,17 @@ pub(super) fn certify_invariant(
                 options.no_deadlock,
             )
             .with_symmetry_liveness(options.symmetry_liveness);
+            if !verified {
+                // The class stays unverified: publish the word only if the
+                // ordinary validator, as `dive validate-trace` runs it, accepts it.
+                return match validate_document(&document, recipe, options, &control)? {
+                    Validation::Valid => Ok(Word::Valid),
+                    Validation::Unsupported(reason) => Ok(Word::Withheld(reason)),
+                    rejected => Err(unsupported(format!(
+                        "independent validation rejects the invariant error word: {rejected:?}"
+                    ))),
+                };
+            }
             let validation = std::thread::scope(|scope| {
                 dive_core::spawn_worker(scope, || {
                     Session::new(recipe, Some(run_config(options)))
@@ -158,7 +177,8 @@ pub(super) fn certify_invariant(
                         && class.reported_code() == 2111
                         && class.deciding_code() == deciding =>
                 {
-                    checkpoint(&control)
+                    checkpoint(&control)?;
+                    Ok(Word::Valid)
                 }
                 Ok((report, _)) => Err(unsupported(format!(
                     "invariant diagnostic identity is unproved: {:?}",
@@ -167,17 +187,70 @@ pub(super) fn certify_invariant(
                 Err(error) => Err(failed(&control, error)),
             }
         })();
-    if let Err(verdict) = verification {
-        let Phase::Checked(result) = &mut report.phase else {
-            return;
-        };
-        result.notes.push(format!(
-            "Observed invariant primary before unproved bounded replay: {:?}",
-            result.verdict
-        ));
-        result.verdict = verdict;
-        result.counterexample = None;
-        result.tlc_prints_stats = false;
+    let Phase::Checked(result) = &mut report.phase else {
+        return;
+    };
+    publish(result, verification);
+}
+
+/// Apply what independent validation established to the published result.
+fn publish(result: &mut CheckResult, verification: Result<Word, Verdict>) {
+    match verification {
+        Ok(Word::Valid) => {}
+        Ok(Word::Withheld(reason)) => {
+            result.notes.push(format!(
+                "Counterexample withheld: independent validation cannot check it: {reason}"
+            ));
+            result.counterexample = None;
+        }
+        Err(verdict) => {
+            result.notes.push(format!(
+                "Observed invariant primary before unproved bounded replay: {:?}",
+                result.verdict
+            ));
+            result.verdict = verdict;
+            result.counterexample = None;
+            result.tlc_prints_stats = false;
+        }
+    }
+}
+
+/// What independent validation established about an invariant error word.
+enum Word {
+    /// The word validates, with its verified class when it claims one.
+    Valid,
+    /// The validator cannot check the word, so it is not published.
+    Withheld(String),
+}
+
+/// Ordinary independent validation of `document`, as `dive validate-trace`
+/// runs it (`Session::try_read`; the controlled reader takes only source error
+/// endpoints). `control` is polled before and after the finite word's replay.
+fn validate_document(
+    document: &TraceDoc,
+    recipe: dive_model::Recipe,
+    options: &CheckOptions,
+    control: &Arc<EvaluationControl>,
+) -> Result<Validation, Verdict> {
+    checkpoint(control)?;
+    let validation = std::thread::scope(|scope| {
+        dive_core::spawn_worker(scope, || {
+            Session::new(recipe, Some(run_config(options))).try_read(document)
+        })
+        .map_err(|error| Verdict::InternalError {
+            message: format!("could not start invariant word validation: {error}"),
+        })?
+        .join()
+        .map_err(|_| Verdict::InternalError {
+            message: "invariant word validation thread panicked".into(),
+        })
+    })?;
+    match validation {
+        Ok((report, _)) => {
+            checkpoint(control)?;
+            Ok(report.validation)
+        }
+        Err(error) => Err(failed(control, error)),
     }
 }
 

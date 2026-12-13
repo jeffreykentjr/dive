@@ -629,3 +629,11 @@ id = "function-state-invariant-errors"
 path = "conformance/corpus/function-state-invariant-errors"
 license = "MIT"
 layout = "examples-manifest"
+
+# A successor invariant error whose TLC diagnostic replay decides
+# TLC_FINGERPRINT_EXCEPTION, pinned from TLC (#1781).
+[[corpus]]
+id = "invariant-replay-errors"
+path = "conformance/corpus/invariant-replay-errors"
+license = "MIT"
+layout = "examples-manifest"
