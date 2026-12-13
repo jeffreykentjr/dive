@@ -492,7 +492,7 @@ impl Driver<'_> {
                     && candidate.state.iter().any(|value| {
                         !value.as_ref().is_some_and(|value| {
                             if history.invariant {
-                                closed_record(value, 0, &mut work)
+                                closed_value(value, 0, &mut work)
                             } else {
                                 matches!(
                                     value,
@@ -506,7 +506,7 @@ impl Driver<'_> {
                     })
             {
                 return Ok(Some(Event::Refused(
-                    "ordered prefix requires bounded complete scalar states or invariant record fields before key demand".into(),
+                    "ordered prefix requires bounded complete scalar states, or for an invariant bounded tuple, record or scalar-domain function fields, before key demand".into(),
                 )));
             }
         }
@@ -868,18 +868,44 @@ fn scalar_tuple(value: &Value, depth: usize, work: &mut usize) -> bool {
     }
 }
 
-fn closed_record(value: &Value, depth: usize, work: &mut usize) -> bool {
+/// A materialized invariant state field the ledger keys exactly: a scalar, or
+/// a tuple, record or function whose domain is scalars of one kind and whose
+/// values are again such fields. Every domain element and value counts against
+/// the state's 64 nodes, nested at most eight deep. Sets, big integers and
+/// mixed-kind domains stay outside this proof.
+fn closed_value(value: &Value, depth: usize, work: &mut usize) -> bool {
     *work += 1;
     if depth > 8 || *work > 64 {
         return false;
     }
     match value {
         Value::Bool(_) | Value::Int(_) | Value::Str(_) | Value::Model(_) => true,
-        Value::Fcn(function) => function.as_record().is_some_and(|fields| {
-            fields
-                .iter()
-                .all(|(_, value)| closed_record(value, depth + 1, work))
-        }),
+        Value::Fcn(function) => {
+            if let Some(values) = function.as_tuple() {
+                values
+                    .iter()
+                    .all(|value| closed_value(value, depth + 1, work))
+            } else if let Some(fields) = function.as_record() {
+                fields
+                    .iter()
+                    .all(|(_, value)| closed_value(value, depth + 1, work))
+            } else {
+                let mut kind = None;
+                function.iter().all(|(key, value)| {
+                    *work += 1;
+                    let this = match key {
+                        Value::Bool(_) => 0u8,
+                        Value::Int(_) => 1,
+                        Value::Str(_) => 2,
+                        Value::Model(_) => 3,
+                        _ => return false,
+                    };
+                    *kind.get_or_insert(this) == this
+                        && *work <= 64
+                        && closed_value(value, depth + 1, work)
+                })
+            }
+        }
         _ => false,
     }
 }
@@ -887,6 +913,52 @@ fn closed_record(value: &Value, depth: usize, work: &mut usize) -> bool {
 #[cfg(test)]
 mod history_controls {
     use super::*;
+    use dive_value::{Ctx, Interner};
+
+    fn closed(value: &Value) -> bool {
+        closed_value(value, 0, &mut 0)
+    }
+
+    #[test]
+    fn invariant_fields_admit_bounded_tuples_records_and_scalar_domain_functions()
+    -> Result<(), dive_value::ValueError> {
+        let ctx = Ctx::dive();
+        let names = Interner::new();
+        let function = Value::fcn(
+            vec![
+                (Value::Int(0), Value::Int(0)),
+                (Value::Int(1), Value::Int(0)),
+            ],
+            ctx,
+        )?;
+        let sequence = Value::tuple(vec![Value::Int(0), Value::Int(0)]);
+        let nested = Value::fcn(
+            vec![
+                (Value::Int(0), function.clone()),
+                (Value::Int(1), function.clone()),
+            ],
+            ctx,
+        )?;
+        let record = Value::record(
+            vec![
+                (names.intern("a"), sequence.clone()),
+                (names.intern("f"), nested.clone()),
+            ],
+            ctx,
+        )?;
+        for value in [&function, &sequence, &nested, &record] {
+            assert!(closed(value), "{value:?}");
+        }
+        // A set, a tuple-valued domain and a field past 64 nodes stay refused.
+        let set = Value::set(vec![Value::Int(0)], ctx)?;
+        let tupled = Value::fcn(vec![(sequence.clone(), Value::Int(0))], ctx)?;
+        let wide = Value::tuple((0..64).map(Value::Int).collect());
+        for value in [&set, &tupled, &wide] {
+            assert!(!closed(value), "{value:?}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn equal_fingerprints_cannot_merge_distinct_keys() -> Result<(), EvalError> {
         let mut history = History::default();

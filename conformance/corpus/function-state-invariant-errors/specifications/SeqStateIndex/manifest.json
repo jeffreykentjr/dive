@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/1769"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "invariant-error"
+  ],
+  "modules": [
+    {
+      "path": "specifications/SeqStateIndex/SeqStateIndex.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SeqStateIndex/SeqStateIndex.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}
