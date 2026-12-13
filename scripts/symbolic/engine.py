@@ -1211,7 +1211,7 @@ class SourceModel(FiniteRelation):
                 alternatives = []
                 overlapping = False
                 combined = self.b.false
-                for item in items:
+                for item in self.disjuncts(items):
                     tag, v = self.node(item)
                     require(tag in ("Const", "Bool") or self.one_path(item),
                             "unsupported action guard: " + tag)
@@ -1323,12 +1323,26 @@ class SourceModel(FiniteRelation):
             )
             yield guard & self.boolean(self.eval(i, env, assigned)), assigned
 
+    def disjuncts(self, items):
+        """The arms of a disjunction, with nested disjunctions read as their arms, as TLC walks them.
+
+        SANY parses A \\/ B \\/ C as (A \\/ B) \\/ C (branches.rs `disjuncts`)."""
+        out, stack = [], list(reversed(items))
+        while stack:
+            item = stack.pop()
+            tag, x = self.node(item)
+            if tag == "Junction" and x["kind"] == "Or":
+                stack.extend(reversed(x["items"]))
+            else:
+                out.append(item)
+        return out
+
     def one_path(self, i, depth=0):
         """Whether TLC's successor walk follows state formula i along one path (branches.rs `one_path`)."""
         if depth > 64 or self.ir["exprs"][i]["level"] not in ("Constant", "State"):
             return False
         tag, x = self.node(i)
-        if tag in ("Bool", "Const", "Not", "Equiv") or (tag == "Var" and not x["primed"]):
+        if tag in ("Bool", "Const", "Not", "Equiv", "FcnApply") or (tag == "Var" and not x["primed"]):
             return True
         if tag == "Builtin":
             return x["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")

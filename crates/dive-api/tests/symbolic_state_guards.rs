@@ -1,7 +1,9 @@
 //! State-level guards that TLC follows along one path, against Core at one
 //! worker: `=>`, a conjunction inside a disjunction, `\A` over a
 //! conjunction, `~` and `<=>`, as in the German protocol's `SendGnt`,
-//! `SendInv` and `RecvInvAck`.
+//! `SendInv` and `RecvInvAck`; a Boolean function application, as in
+//! `SyncTerminationDetection`'s `active[i]`; an infix disjunction of three
+//! arms, as in `EWD840`'s `PassToken`; and a Boolean variable under `=>`.
 //!
 //! TLC walks `A => B` as `B` where `A` holds and `\A` as the conjunction of
 //! its instances, so such a guard yields at most one successor per binding
@@ -40,26 +42,33 @@ fn module(guard: &str) -> String {
     format!(
         "---- MODULE Guards ----
 EXTENDS Naturals
-VARIABLES cmd, owner, shared, flag
+VARIABLES cmd, owner, shared, flag, up, busy
 Node == {{1, 2}}
 TypeOK == /\\ cmd \\in {{\"Empty\", \"ReqS\", \"ReqE\"}}
           /\\ owner \\in 0..2
           /\\ shared \\subseteq Node
           /\\ flag \\in 0..1
-Init == cmd = \"Empty\" /\\ owner = 0 /\\ shared = {{}} /\\ flag = 0
+          /\\ up \\in [Node -> BOOLEAN]
+          /\\ busy \\in BOOLEAN
+Init == /\\ cmd = \"Empty\" /\\ owner = 0 /\\ shared = {{}} /\\ flag = 0
+        /\\ up = [n \\in Node |-> TRUE] /\\ busy = FALSE
 Request == /\\ cmd = \"Empty\"
            /\\ \\E c \\in {{\"ReqS\", \"ReqE\"}} : cmd' = c
-           /\\ UNCHANGED <<owner, shared, flag>>
+           /\\ UNCHANGED <<owner, shared, flag, up, busy>>
 Grant(i) == /\\ cmd # \"Empty\"
             /\\ {guard}
             /\\ shared' = shared \\cup {{i}}
             /\\ owner' = i
             /\\ flag' = IF cmd = \"ReqE\" THEN 1 ELSE 0
+            /\\ up' = [up EXCEPT ![i] = FALSE]
+            /\\ busy' = (cmd = \"ReqE\")
             /\\ cmd' = \"Empty\"
 Release(i) == /\\ i \\in shared
               /\\ shared' = shared \\ {{i}}
               /\\ owner' = 0
               /\\ flag' = 0
+              /\\ up' = [up EXCEPT ![i] = TRUE]
+              /\\ busy' = FALSE
               /\\ UNCHANGED cmd
 Next == Request \\/ \\E i \\in Node : Grant(i) \\/ Release(i)
 Exclusive == (flag = 1) => (shared = {{owner}})
@@ -85,6 +94,12 @@ const GUARDS: &[(&str, &str)] = &[
     ("((cmd = \"ReqE\") <=> (shared = {}))", ""),
     // Overlapping arms: each is its own witness, as in TLC's generated count.
     ("(flag = 0 \\/ (flag = 0 /\\ cmd = \"ReqS\"))", ""),
+    // SyncTerminationDetection's `active[i]`: a Boolean function application.
+    ("up[i]", ""),
+    // EWD840's PassToken: `A \\/ B \\/ C`, parsed as `(A \\/ B) \\/ C`.
+    ("~ up[i] \\/ flag = 0 \\/ cmd = \"ReqS\"", ""),
+    // A Boolean variable as the conclusion of `=>`.
+    ("owner # 0 => busy", ""),
     // `<=>` in an invariant that holds.
     ("cmd = \"ReqE\" => shared = {}", "INVARIANT Exclusive\n"),
     // Deadlock checking off.
