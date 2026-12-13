@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "docs/tlc-differences.md#d-030-finite-symbolic-safety-evidence"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "symbolic"
+  ],
+  "modules": [
+    {
+      "path": "specifications/Order/Order.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/Order/Order.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    }
+  ]
+}

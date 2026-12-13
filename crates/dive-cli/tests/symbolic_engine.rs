@@ -3,9 +3,21 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde_json::{Value, json};
+
 type Checked = Result<(), Box<dyn std::error::Error>>;
 
 struct Directory(PathBuf);
+
+impl Directory {
+    fn new(name: &str) -> std::io::Result<Self> {
+        let folder =
+            std::env::temp_dir().join(format!("dive-cli-symbolic-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder)?;
+        Ok(Self(folder))
+    }
+}
 
 impl Drop for Directory {
     fn drop(&mut self) {
@@ -15,32 +27,31 @@ impl Drop for Directory {
 
 /// The KVS model of the dive-api symbolic tests, with `mutant` applied.
 fn kvs(name: &str, mutant: Option<(&str, &str)>) -> std::io::Result<Directory> {
-    let folder =
-        std::env::temp_dir().join(format!("dive-cli-symbolic-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder)?;
+    let folder = Directory::new(name)?;
     let fixtures =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../dive-api/tests/fixtures/symbolic-kvs");
     let mut store = std::fs::read_to_string(fixtures.join("KeyValueStore.tla"))?;
     if let Some((from, to)) = mutant {
         store = store.replacen(from, to, 1);
     }
-    std::fs::write(folder.join("KeyValueStore.tla"), store)?;
-    std::fs::copy(fixtures.join("MCKVS.tla"), folder.join("MCKVS.tla"))?;
-    std::fs::copy(fixtures.join("MCKVSTiny.cfg"), folder.join("MCKVS.cfg"))?;
-    Ok(Directory(folder))
+    std::fs::write(folder.0.join("KeyValueStore.tla"), store)?;
+    std::fs::copy(fixtures.join("MCKVS.tla"), folder.0.join("MCKVS.tla"))?;
+    std::fs::copy(fixtures.join("MCKVSTiny.cfg"), folder.0.join("MCKVS.cfg"))?;
+    Ok(folder)
 }
 
-/// Runs the installed command with an empty executable search path.
-fn dive(folder: &Path, args: &[&str]) -> std::io::Result<(i32, String, String)> {
+/// The installed command with an empty executable search path.
+fn dive_command(folder: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_dive"));
     command
         .current_dir(folder)
         .env_clear()
-        .env("PATH", "/nonexistent")
-        .arg("check")
-        .args(args);
-    let output = command.output()?;
+        .env("PATH", "/nonexistent");
+    command
+}
+
+fn dive(folder: &Path, args: &[&str]) -> std::io::Result<(i32, String, String)> {
+    let output = dive_command(folder).arg("check").args(args).output()?;
     Ok((
         output.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -195,5 +206,133 @@ fn every_strategy_reports_a_rejected_module_as_core_does() -> Checked {
         assert_eq!(code, 150, "{strategy:?}: {human}");
         assert!(human.contains("error[DIVE-"), "{strategy:?}: {human}");
     }
+    Ok(())
+}
+
+#[test]
+fn d030_order_is_expected_divergence() -> Checked {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    let fixture = root.join("corpus/probes/specifications/Order");
+    let golden: Value = serde_json::from_slice(&std::fs::read(
+        root.join("golden/tlc-2026.10.06.014338/probes/specifications/Order/Order.cfg.json"),
+    )?)?;
+    assert_eq!(golden["oracle"], "tlc-2026.10.06.014338");
+    assert_eq!(golden["workers"], 1);
+    assert_eq!(golden["model"]["id"], "specifications/Order/Order.cfg");
+    let oracle = &golden["result"];
+    assert_eq!(oracle["verdict"], "safety-violation");
+    assert_eq!(oracle["error_class"], "TLC_INVARIANT_VIOLATED_BEHAVIOR");
+    assert_eq!(oracle["exit_code"], 12);
+    assert_eq!(oracle["violated_property"], "Safe");
+    let counts = &oracle["counts"];
+    assert_eq!(counts["distinct_states"], 4);
+    assert_eq!(counts["states_generated"], 4);
+    assert_eq!(counts["depth"], 3);
+    assert_eq!(oracle["trace"]["length"], 3);
+    let tlc_trace = &oracle["trace"]["json"];
+    assert_eq!(
+        tlc_trace["counterexample"]["state"],
+        json!([[1, {"x": "a"}], [2, {"x": "b"}], [3, {"x": "d"}]])
+    );
+
+    let folder = Directory::new("d030-order")?;
+    for name in ["Order.tla", "Order.cfg"] {
+        std::fs::copy(fixture.join(name), folder.0.join(name))?;
+    }
+    let (status, stdout, stderr) = dive(
+        &folder.0,
+        &[
+            "Order.tla",
+            "--workers",
+            "1",
+            "--seed",
+            "0",
+            "--fp",
+            "0",
+            "--output",
+            "json",
+        ],
+    )?;
+    assert_eq!(status, 12, "{stdout}\n{stderr}");
+    let core: Value = serde_json::from_str(&stdout)?;
+    assert_eq!(core["verdict"], "invariant-violation");
+    assert_eq!(core["tlc"]["code"], oracle["verdict_code"]);
+    assert_eq!(core["property"], oracle["violated_property"]);
+    let statistics = &core["statistics"];
+    assert_eq!(statistics["distinct"], counts["distinct_states"]);
+    assert_eq!(statistics["generated"], counts["states_generated"]);
+    assert_eq!(statistics["depth"], counts["depth"]);
+    let core_trace = &core["counterexample"]["trace"];
+    let core_states = core_trace["states"]
+        .as_array()
+        .ok_or("missing Core trace")?;
+    let core_values: Vec<_> = core_states
+        .iter()
+        .map(|state| state["values"]["x"].as_str())
+        .collect();
+    assert_eq!(core_values, [Some("a"), Some("b"), Some("d")]);
+
+    let (status, stdout, stderr) = dive(
+        &folder.0,
+        &[
+            "Order.tla",
+            "--strategy",
+            "symbolic",
+            "--workers",
+            "1",
+            "--output",
+            "json",
+        ],
+    )?;
+    assert_eq!(status, 1, "{stdout}\n{stderr}");
+    let symbolic: Value = serde_json::from_str(&stdout)?;
+    assert_eq!(symbolic["verdict"], "deadlock");
+    assert_eq!(symbolic["depth"], 2);
+    assert_eq!(symbolic["ending"], json!({"kind": "deadlock"}));
+    assert!(symbolic.get("distinct").is_none() && symbolic.get("generated").is_none());
+    let symbolic_trace = &symbolic["trace"];
+    assert_eq!(symbolic_trace["ending"], symbolic["ending"]);
+    assert_eq!(
+        symbolic_trace["states"],
+        json!([{"values": {"x": "a"}}, {"values": {"x": "c"}}])
+    );
+
+    for (name, trace, claim) in [
+        ("tlc.json", tlc_trace, "invariant:Safe"),
+        ("core.json", core_trace, "invariant:Safe"),
+        ("symbolic.json", symbolic_trace, "deadlock"),
+    ] {
+        replay_order_word(&folder.0, name, trace, claim)?;
+    }
+    Ok(())
+}
+
+fn replay_order_word(folder: &Path, name: &str, trace: &Value, claim: &str) -> Checked {
+    std::fs::write(folder.join(name), serde_json::to_vec(trace)?)?;
+    let replay = dive_command(folder)
+        .args([
+            "validate-trace",
+            "Order.tla",
+            "--trace",
+            name,
+            "--claim",
+            claim,
+            "--compat=tlc",
+            "--seed",
+            "0",
+            "--fp",
+            "0",
+            "--output",
+            "json",
+        ])
+        .output()?;
+    assert!(
+        replay.status.success(),
+        "{name}: {}\n{}",
+        String::from_utf8_lossy(&replay.stdout),
+        String::from_utf8_lossy(&replay.stderr)
+    );
+    let report: Value = serde_json::from_slice(&replay.stdout)?;
+    assert_eq!(report["result"], "valid", "{name}: {report}");
     Ok(())
 }

@@ -199,7 +199,7 @@ is not reinterpreted by this feature.
   `RandomSetOfSubsets` drawn in `Init` and `Next` of a check, thirteen models
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
-- `probes` (`conformance/corpus/probes/`, `examples-manifest` layout): the honesty and determinism probes of `docs/internal/survey/competitive.md` (P1–P9, M1–M2), 12 modules and 14 models with goldens from the gating oracle. Run it with `--corpus probes`.
+- `probes` (`conformance/corpus/probes/`, `examples-manifest` layout): the honesty and determinism probes of `docs/internal/survey/competitive.md` (P1–P9, M1–M2) and the D-030 `Order` regression. It contains 13 modules and 15 models with goldens from the gating oracle. Run it with `--corpus probes`.
 
 ## Commands
 
@@ -500,7 +500,7 @@ Goldens are generated, never edited (charter rule 6; ADR 0003).
   - worker-specific goldens (`<model>.workers-N.json`, ADR 0004): `MCDieHardest` at 3, 4 and 8 workers. They are generated with `golden generate --workers N --reason ...`, only for worker-introspecting models, always with a reason, and never replace a single-worker golden;
   - SANY goldens for `tlaplus-tests` (807 of 808 modules; one SANY crash is excluded in `corpora.toml`);
   - SANY goldens for `community-modules` (78 modules);
-  - for the `probes` corpus, 14 model goldens and 12 SANY goldens.
+  - for the `probes` corpus, 15 model goldens and 13 SANY goldens.
 
 ## Oracle behaviour notes
 
