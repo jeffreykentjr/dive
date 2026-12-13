@@ -153,7 +153,7 @@ VARIABLES active, done
 Node == {1, 2}
 terminated == \A n \in Node : ~active[n]
 TypeOK == active \in [Node -> BOOLEAN] /\ done \in BOOLEAN
-Init == active \in [Node -> BOOLEAN] /\ done \in {FALSE, terminated}
+Init == active = [n \in Node |-> TRUE] /\ done = FALSE
 Stop(i) == /\ active[i] = TRUE
            /\ active' = [active EXCEPT ![i] = FALSE]
            /\ done' \in {done, terminated'}
