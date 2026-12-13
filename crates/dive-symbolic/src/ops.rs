@@ -643,9 +643,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
     if let (Value::Atom(atom), Value::FunctionSpace(_) | Value::RecordSpace(_)) = (value, space)
         && let Some(records) = record_functions(cx, atom)
     {
-        return over_records(cx, &records, |cx, record| {
-            contains(cx, record, space)
-        });
+        return over_records(cx, &records, |cx, record| contains(cx, record, space));
     }
     // A function on field names in a set of records with scalar fields:
     // equal to one of its members.
