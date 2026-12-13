@@ -159,3 +159,163 @@ NEXT Next
 INVARIANT TypeInvariant
 INVARIANT Small
 '''
+
+# `v'` over `LET v == x` bound outside the prime is refused by name; TLC reads x'.
+[[entry]]
+id = "prime-stale-let"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ LET v == x IN y' = v'
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `a'` over an operator argument `x` is refused by name.
+[[entry]]
+id = "prime-stale-parameter"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+F(a) == a'
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ y' = F(x)
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `Changed(a) == a' # a` applied to a state variable is refused by name.
+[[entry]]
+id = "prime-stale-changed"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Changed(a) == a' # a
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ y' = IF Changed(x) THEN 1 ELSE 0
+Inv == y = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# A constant argument and a LET value bound inside the prime are read in the successor.
+[[entry]]
+id = "prime-inside"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, z
+TypeInvariant == x \in 0..1 /\ y \in 0..1 /\ z \in 0..1
+G(c) == ((x + c) % 2)'
+Init == x = 0 /\ y = 0 /\ z = 1
+Next == x' = (x + 1) % 2 /\ y' = (LET v == x IN v)' /\ z' = G(1)
+Follow == y = x /\ z # x
+Never == x = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Follow
+CHECK_DEADLOCK FALSE
+'''
+
+# The same model leaves x = 0.
+[[entry]]
+id = "prime-inside-violated"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, z
+TypeInvariant == x \in 0..1 /\ y \in 0..1 /\ z \in 0..1
+G(c) == ((x + c) % 2)'
+Init == x = 0 /\ y = 0 /\ z = 1
+Next == x' = (x + 1) % 2 /\ y' = (LET v == x IN v)' /\ z' = G(1)
+Follow == y = x /\ z # x
+Never == x = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Never
+CHECK_DEADLOCK FALSE
+'''
+
+# The property proof reads `T'` in the successor, not from its cache of `T`; TLC reports an error.
+[[entry]]
+id = "prime-property-before-assignment"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Inv"
+type_invariant = "TypeOK"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x
+T == x > 0
+TypeOK == x \in 0..3
+Init == x = 0
+Next == x' = IF T' THEN 0 ELSE (x + 1) % 4
+Inv == x < 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''

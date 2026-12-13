@@ -37,7 +37,7 @@ use std::rc::Rc;
 
 use dive_ir::{
     Arg, Bound, BuiltinOp, ConstId, DefId, DefScope, ExceptUpdate, Expr, ExprId, JunctionKind,
-    LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
+    Level, LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
 };
 
 use crate::bdd::Bdd;
@@ -155,15 +155,28 @@ pub fn prime(
     result
 }
 
+/// The refusal of `e'` reading an operator argument, `LET` value or `@`
+/// bound outside it to a value of the current state.
+pub const STALE_PRIME: &str = "prime of an operator argument or LET value bound outside it";
+
+/// Whether a slot bound to `expr` here holds a current-state value that
+/// `e'` must not read: `expr` is above constant level and is read outside
+/// `e'`. Bound variables range over constant members and are never stale.
+#[must_use]
+pub fn stale(cx: &Cx<'_>, expr: ExprId) -> bool {
+    !cx.model.priming && cx.ir.node(expr).level > Level::Constant
+}
+
 /// A bound variable, operator argument or `LET` value (`Local`).
 ///
 /// # Errors
 ///
-/// A refusal of a slot of an enclosing frame and of a slot the environment
-/// does not bind.
+/// A refusal of a slot of an enclosing frame, of a slot the environment
+/// does not bind, and inside `e'` of a slot bound outside it to a value of
+/// the current state ([`STALE_PRIME`]).
 pub fn local(cx: &mut Cx<'_>, local: LocalRef, env: &Env) -> Result<Value, Error> {
-    let _ = cx;
     require(local.up == 0, "captured local")?;
+    require(!(cx.model.priming && env.is_stale(local.slot)), STALE_PRIME)?;
     env.locals
         .get(&local.slot)
         .cloned()
@@ -276,6 +289,9 @@ pub fn call(
         let value = eval::eval(cx, *expr, env, assigned)?;
         let slot = u32::try_from(index)
             .map_err(|_| Error::Bug("an operator with more than 2^32 arguments".to_owned()))?;
+        if stale(cx, *expr) {
+            frame.mark_stale(Slot(slot), true);
+        }
         frame.locals.insert(Slot(slot), value);
     }
     Ok((definition.body, frame))
@@ -556,12 +572,15 @@ pub fn set_enum(
 /// # Errors
 ///
 /// A refusal outside an update, and inside an operator the update applies,
-/// such as a `LET` operator with parameters: its body runs in its own frame.
+/// such as a `LET` operator with parameters: its body runs in its own frame;
+/// and inside `e'` of an `@` bound outside it ([`STALE_PRIME`]).
 pub fn except_at(cx: &mut Cx<'_>, env: &Env) -> Result<Value, Error> {
-    let _ = cx;
-    env.at
-        .clone()
-        .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))
+    let at = env
+        .at()
+        .cloned()
+        .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))?;
+    require(!(cx.model.priming && env.at_stale()), STALE_PRIME)?;
+    Ok(at)
 }
 
 /// The value of `value` with the member at `path[depth..]` replaced by the
@@ -576,7 +595,7 @@ fn replace(
 ) -> Result<Value, Error> {
     let Some((key, rest)) = path.split_first() else {
         let mut scope = env.clone();
-        scope.at = Some(value);
+        scope.set_at(value, !cx.model.priming);
         return eval::eval(cx, update, &scope, assigned);
     };
     let Value::Function(function) = value else {

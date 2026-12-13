@@ -15,6 +15,7 @@
 //! field types as they fill the modules that read them; after K7 it changes
 //! only by a PR of its own.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use dive_bdd::ImagePart;
@@ -61,8 +62,67 @@ pub struct Env {
     /// Bound variables, operator arguments and `LET` values of the current
     /// frame, by slot.
     pub locals: OrderedMap<Slot, Value>,
+    /// `@` and the marks of stale bindings, behind one pointer so that an
+    /// environment stays small on the engine stack.
+    extra: Option<Rc<Extra>>,
+}
+
+/// The rarely bound parts of an [`Env`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Extra {
     /// The value `@` stands for inside an `EXCEPT` update.
-    pub at: Option<Value>,
+    at: Option<Value>,
+    /// Whether `at` was bound outside `e'`.
+    at_stale: bool,
+    /// The slots of [`Env::locals`] bound outside `e'` to an operator
+    /// argument or `LET` value above constant level: they hold the current
+    /// state's value, so `e'` refuses to read them.
+    stale: BTreeSet<Slot>,
+}
+
+impl Env {
+    /// The value `@` stands for inside an `EXCEPT` update.
+    #[must_use]
+    pub fn at(&self) -> Option<&Value> {
+        self.extra.as_ref().and_then(|extra| extra.at.as_ref())
+    }
+
+    /// Binds `@` to `value`; `stale` when it is bound outside `e'`.
+    pub fn set_at(&mut self, value: Value, stale: bool) {
+        let extra = Rc::make_mut(self.extra.get_or_insert_with(Rc::default));
+        extra.at = Some(value);
+        extra.at_stale = stale;
+    }
+
+    /// Whether `@` was bound outside `e'`.
+    #[must_use]
+    pub fn at_stale(&self) -> bool {
+        self.extra.as_ref().is_some_and(|extra| extra.at_stale)
+    }
+
+    /// Whether `slot` holds a current-state value that `e'` must not read.
+    #[must_use]
+    pub fn is_stale(&self, slot: Slot) -> bool {
+        self.extra
+            .as_ref()
+            .is_some_and(|extra| extra.stale.contains(&slot))
+    }
+
+    /// Records whether `slot` holds a current-state value that `e'` must not
+    /// read.
+    pub fn mark_stale(&mut self, slot: Slot, stale: bool) {
+        if stale {
+            let extra = Rc::make_mut(self.extra.get_or_insert_with(Rc::default));
+            extra.stale.insert(slot);
+        } else if self.is_stale(slot)
+            && let Some(extra) = self.extra.as_mut()
+        {
+            Rc::make_mut(extra).stale.remove(&slot);
+            if **extra == Extra::default() {
+                self.extra = None;
+            }
+        }
+    }
 }
 
 /// The bits and alphabet of one layout field.

@@ -111,7 +111,10 @@ divides as TLC's `Naturals` module does. A divisor that can be zero is
 refused as `division by zero`, where `dive check` stops with TLC's error. A
 primed variable must be assigned before it is read. A primed expression such
 as `terminated'` reads every variable in it as primed, so each must be
-assigned by a conjunct to its left.
+assigned by a conjunct to its left. A prime over an operator argument or
+`LET` value that was bound outside it to a state-level expression, as in
+`F(a) == a'` applied to `x`, is refused by name; rewrite it as a prime of the
+expression itself, such as `x'`.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.

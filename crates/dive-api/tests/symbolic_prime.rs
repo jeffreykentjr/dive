@@ -6,7 +6,8 @@
 use std::path::PathBuf;
 
 use dive_api::symbolic::{
-    self, CheckRequest, Json, Outcome, PathReceipt, Replay, Revision, Row, Status, Strategy,
+    self, CheckRequest, Json, Mode, Outcome, PathReceipt, ProofKey, Replay, Revision, Row, Status,
+    Strategy,
 };
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
@@ -51,6 +52,33 @@ impl Folder {
         Ok((status, row))
     }
 
+    /// The full symbolic check of the files [`Self::check`] wrote, with the
+    /// type invariant `typed`, or with `property` its property proof.
+    fn whole(
+        &self,
+        typed: &str,
+        property: Option<&str>,
+    ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let mut request = CheckRequest::new(
+            self.file("Model.tla"),
+            self.file("Model.cfg"),
+            Strategy::Symbolic,
+        );
+        request.proof_key = ProofKey::None;
+        request.type_invariant = Some(typed.to_owned());
+        if let Some(property) = property {
+            request.mode = Mode::PropertyProof {
+                property: property.to_owned(),
+            };
+        }
+        let mut rows = Vec::new();
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        let Outcome::Done(status) = outcome else {
+            return Err(format!("no row: {outcome:?}").into());
+        };
+        Ok((status, rows.pop().ok_or("no row")?))
+    }
+
     /// Core's report on the files [`Self::check`] wrote, at one worker.
     fn core(&self) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
         let request = dive_api::CheckRequest {
@@ -74,9 +102,12 @@ impl Folder {
 
     /// Checks `module` both ways: a violation where Core finds one, at
     /// Core's depth and with a word that replays; bounded-safe otherwise.
-    fn agrees_with_core(&self, module: &str, cfg: &str, bound: u32) -> Checked {
+    /// The full symbolic check also matches Core's distinct and generated
+    /// counts where Core succeeds.
+    fn agrees_with_core(&self, module: &str, cfg: &str, typed: &str, bound: u32) -> Checked {
         let (status, row) = self.check(module, cfg, bound)?;
         let core = self.core()?;
+        self.whole_agrees(&core, typed)?;
         match core["verdict"].as_str() {
             Some("invariant-violation") => {
                 assert_eq!(status, Status::Violation, "{row:?}");
@@ -97,6 +128,52 @@ impl Folder {
         }
         Ok(())
     }
+}
+
+impl Folder {
+    /// The full symbolic check against Core's report `core`.
+    fn whole_agrees(&self, core: &serde_json::Value, typed: &str) -> Checked {
+        let (status, row) = self.whole(typed, None)?;
+        match core["verdict"].as_str() {
+            Some("success") => {
+                assert_eq!(status, Status::Success, "{row:?}");
+                for key in ["distinct", "generated", "depth"] {
+                    assert_eq!(row.get(key), Some(&number(core, key)?), "{key}: {core}");
+                }
+            }
+            Some("invariant-violation") => {
+                assert_eq!(status, Status::Violation, "{row:?}");
+                assert_eq!(ending(&row), core["property"].as_str().unwrap_or_default());
+                assert_eq!(row.get("depth"), Some(&number(core, "depth")?), "{core}");
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            }
+            other => return Err(format!("Core answered {other:?}: {core}").into()),
+        }
+        Ok(())
+    }
+
+    /// Checks that Core finds a violation of `module` and that both symbolic
+    /// checks refuse it, the path check with `reason`.
+    fn refuses_where_core_fails(&self, module: &str, cfg: &str, reason: &str) -> Checked {
+        let (status, row) = self.check(module, cfg, 3)?;
+        let core = self.core()?;
+        assert_eq!(core["verdict"], "invariant-violation", "{core}");
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), reason, "{row:?}");
+        let (status, row) = self.whole("TypeOK", None)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        eprintln!("whole: {}", text(&row, "reason"));
+        assert!(text(&row, "reason").contains("rime"), "{row:?}");
+        Ok(())
+    }
+}
+
+/// Core's `statistics` member `key`.
+fn number(report: &serde_json::Value, key: &str) -> Result<Json, String> {
+    report["statistics"][key]
+        .as_u64()
+        .map(Json::from)
+        .ok_or_else(|| format!("no {key} in {report}"))
 }
 
 impl Drop for Folder {
@@ -187,14 +264,126 @@ fn a_primed_expression_agrees_with_core() -> Checked {
     let folder = Folder::new("agree")?;
     // `Never` fails in both models; `Correct` and `Lag` hold on every
     // path of five steps.
-    for (module, invariants) in [
-        (SYNC, "TypeOK Correct"),
-        (SYNC, "TypeOK Never"),
-        (ORDER, "Typed Lag"),
-        (ORDER, "Typed Never"),
+    for (module, typed, invariant) in [
+        (SYNC, "TypeOK", "Correct"),
+        (SYNC, "TypeOK", "Never"),
+        (ORDER, "Typed", "Lag"),
+        (ORDER, "Typed", "Never"),
     ] {
-        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {invariants}\nCHECK_DEADLOCK FALSE\n");
-        folder.agrees_with_core(module, &cfg, 5)?;
+        let cfg =
+            format!("INIT Init\nNEXT Next\nINVARIANT {typed} {invariant}\nCHECK_DEADLOCK FALSE\n");
+        folder.agrees_with_core(module, &cfg, typed, 5)?;
     }
+    Ok(())
+}
+
+/// `e'` over an operator argument or `LET` value bound outside it to a
+/// state-level expression: an eager binding holds the current state's
+/// value, so the engines refuse it rather than read `x` for `x'`.
+const STALE: &str = "prime of an operator argument or LET value bound outside it";
+
+/// `LET v == x IN y' = v'`: `v'` is `x'`, so `y` follows `x` and reaches
+/// `(1, 1)`.
+const LET_VALUE: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ LET v == x IN y' = v'
+Inv == ~(x = 1 /\ y = 1)
+====
+";
+
+/// `F(a) == a'` applied to `x`.
+const PARAMETER: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+F(a) == a'
+TypeOK == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ y' = F(x)
+Inv == ~(x = 1 /\ y = 1)
+====
+";
+
+/// `Changed(a) == a' # a` applied to `x`, which every step changes.
+const CHANGED: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+Changed(a) == a' # a
+TypeOK == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ y' = IF Changed(x) THEN 1 ELSE 0
+Inv == y = 0
+====
+";
+
+/// What `e'` may read: a constant argument, and a `LET` value bound
+/// inside the prime.
+const INSIDE: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y, z
+G(c) == ((x + c) % 2)'
+TypeOK == x \in 0..1 /\ y \in 0..1 /\ z \in 0..1
+Init == x = 0 /\ y = 0 /\ z = 1
+Next == x' = (x + 1) % 2 /\ y' = (LET v == x IN v)' /\ z' = G(1)
+Follow == y = x /\ z # x
+Never == x = 0
+====
+";
+
+/// `T'` read before `x'` is assigned: TLC stops with an error, so the
+/// property proof must not prove `Inv` from a cached `T`.
+const BEFORE: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x
+T == x > 0
+TypeOK == x \in 0..3
+Init == x = 0
+Next == x' = IF T' THEN 0 ELSE (x + 1) % 4
+Inv == x < 4
+====
+";
+
+#[test]
+fn a_prime_over_a_state_level_argument_or_let_value_is_refused() -> Checked {
+    let folder = Folder::new("stale")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK Inv\nCHECK_DEADLOCK FALSE\n";
+    for module in [LET_VALUE, PARAMETER, CHANGED] {
+        folder.refuses_where_core_fails(module, cfg, STALE)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_prime_over_a_constant_argument_or_an_inner_let_agrees_with_core() -> Checked {
+    let folder = Folder::new("inside")?;
+    for invariant in ["Follow", "Never"] {
+        let cfg =
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {invariant}\nCHECK_DEADLOCK FALSE\n");
+        folder.agrees_with_core(INSIDE, &cfg, "TypeOK", 4)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_property_proof_does_not_reuse_a_definition_read_under_a_prime() -> Checked {
+    let folder = Folder::new("before")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    let (status, row) = folder.check(BEFORE, cfg, 3)?;
+    let core = folder.core()?;
+    let verdict = core["verdict"].as_str().unwrap_or_default();
+    assert!(
+        !matches!(verdict, "success" | "invariant-violation" | "deadlock"),
+        "{core}"
+    );
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    let (status, row) = folder.whole("TypeOK", Some("Inv"))?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "primed state read before assignment: x",
+        "{row:?}"
+    );
     Ok(())
 }

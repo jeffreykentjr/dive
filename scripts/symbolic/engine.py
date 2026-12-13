@@ -40,6 +40,22 @@ class ChangedRelation(Exception):
     """Rebind the edited model in a fresh manager using its surviving coordinates."""
 
 
+# The env key of the slots (and "@") bound outside `e'` to a value of the
+# current state; `e'` refuses to read them with STALE_PRIME.
+STALE = "prime-stale"
+STALE_PRIME = "prime of an operator argument or LET value bound outside it"
+
+
+def mark_stale(env, slot, stale):
+    """Record in `env` whether `slot` holds a current-state value `e'` must not read."""
+    marks = env.get(STALE, frozenset())
+    marks = marks | {slot} if stale else marks - {slot}
+    if marks:
+        env[STALE] = marks
+    else:
+        env.pop(STALE, None)
+
+
 def require(condition, message):
     if not condition:
         raise Unsupported(message)
@@ -777,7 +793,17 @@ class SourceModel(FiniteRelation):
         )
         args = [] if tag == "Def" else data["args"]
         require(len(args) == len(d["params"]), "operator arity")
-        return d["body"], {i: self.eval(a["Expr"]["expr"], env, assigned) for i, a in enumerate(args)}
+        frame = {i: self.eval(a["Expr"]["expr"], env, assigned) for i, a in enumerate(args)}
+        for i, a in enumerate(args):
+            if self.stale(a["Expr"]["expr"]):
+                mark_stale(frame, i, True)
+        return d["body"], frame
+
+    def stale(self, expr):
+        """Whether a slot bound to `expr` here holds a current-state value: `expr`
+        is above constant level and is read outside `e'`. Bound variables range
+        over constant members and are never stale."""
+        return not self.priming and self.ir["exprs"][expr]["level"] != "Constant"
 
     def member_domain(self, expr, env, assigned):
         return self.eval(expr, env, assigned)
@@ -860,7 +886,9 @@ class SourceModel(FiniteRelation):
             require(isinstance(scope, dict) and "LetValue" in scope
                     and not definition["params"] and not definition["recursive"],
                     "non-value or recursive LET")
-            local[scope["LetValue"]["slot"]] = self.eval(definition["body"], local, assigned)
+            slot = scope["LetValue"]["slot"]
+            local[slot] = self.eval(definition["body"], local, assigned)
+            mark_stale(local, slot, self.stale(definition["body"]))
         return local
 
     @staticmethod
@@ -1034,6 +1062,7 @@ class SourceModel(FiniteRelation):
             return (assigned if x["primed"] else self.state)[name]
         if tag == "Local":
             require(x["up"] == 0, "captured local")
+            require(not (self.priming and x["slot"] in env.get(STALE, ())), STALE_PRIME)
             return env[x["slot"]]
         if tag == "Const":
             return self.constants[x]
@@ -1117,6 +1146,7 @@ class SourceModel(FiniteRelation):
         if tag == "ExceptAt":
             # A LET operator applied in an update runs in its own frame, without @.
             require("@" in env, "@ outside the frame of its EXCEPT update")
+            require(not (self.priming and "@" in env.get(STALE, ())), STALE_PRIME)
             return env["@"]
         if tag == "Except":
             base = sub(x["base"])
@@ -1128,7 +1158,9 @@ class SourceModel(FiniteRelation):
 
                 def replace(value, depth, path=path, update=update):
                     if depth == len(path):
-                        return self.eval(update["value"], {**env, "@": value}, assigned)
+                        scope = {**env, "@": value}
+                        mark_stale(scope, "@", not self.priming)
+                        return self.eval(update["value"], scope, assigned)
                     require(isinstance(value, Function), "EXCEPT through a nonfunction")
                     k = path[depth]
                     require(k in value, "EXCEPT index outside finite function domain")
