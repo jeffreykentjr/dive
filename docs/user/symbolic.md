@@ -115,6 +115,10 @@ usual Boolean, set and arithmetic operators, including unary minus and `\div`.
 divides as TLC's `Naturals` module does. A divisor that can be zero is
 refused as `division by zero`, where `dive check` stops with TLC's error. A
 primed variable must be assigned before it is read.
+A function may be applied to an index that depends on the state, such as
+`load[boat]` or `who_is_on_bank[bank_of_boat]`; an index that can fall
+outside the function's domain is refused with `index outside finite function
+domain`.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.

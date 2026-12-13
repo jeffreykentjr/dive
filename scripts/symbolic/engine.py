@@ -1261,7 +1261,18 @@ class SourceModel(FiniteRelation):
                     result[chosen] = result.get(chosen, self.b.false) | guard
                 return result
             require(isinstance(f, Function), "function application")
-            key = self.key(sub(x["arg"]))
+            arg = sub(x["arg"])
+            if isinstance(arg, Atom):
+                # An index that depends on the state selects f[k] under the
+                # condition of each alternative k; the last stands for the rest.
+                live = [(k, g) for k, g in arg.items() if not self.padding(k) and g != self.b.false]
+                if live and not (len(live) == 1 and live[0][1] == self.b.true):
+                    require(all(k in f for k, _ in live), "index outside finite function domain")
+                    value = f[live[-1][0]]
+                    for k, g in reversed(live[:-1]):
+                        value = self.select(g, f[k], value)
+                    return value
+            key = self.key(arg)
             require(key in f, "index outside finite function domain")
             return f[key]
         if tag == "SetEnum":
