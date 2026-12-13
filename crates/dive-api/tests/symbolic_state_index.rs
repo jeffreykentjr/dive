@@ -198,7 +198,7 @@ fn a_state_dependent_index_agrees_with_core() -> Checked {
 const CLAUSES: &str = r"---- MODULE Model ----
 EXTENDS Naturals
 VARIABLES i, j, f
-TypeOK == i \in 0..2 /\ j \in 0..2 /\ f \in [0..2 -> 0..2]
+TypeInvariant == i \in 0..2 /\ j \in 0..2 /\ f \in [0..2 -> 0..2]
 Init == i = 0 /\ j = 1 /\ f = [k \in 0..2 |-> 0]
 Next == /\ i' = (i + 1) % 3
         /\ j' = (j + i) % 3
@@ -214,9 +214,9 @@ Sequenced == ~(f[0] = 1 /\ f[2] = 1)
 const RING_BUFFER: &str = r#"---- MODULE Model ----
 EXTENDS Naturals
 VARIABLES at, buf, cells
-TypeOK == /\ at \in 0..2
-          /\ buf \in [slots : [0..2 -> 0..3], owners : [0..2 -> SUBSET {"w"}]]
-          /\ cells \in [0..2 -> [v : 0..3, busy : BOOLEAN]]
+TypeInvariant == /\ at \in 0..2
+                 /\ buf \in [slots : [0..2 -> 0..3], owners : [0..2 -> SUBSET {"w"}]]
+                 /\ cells \in [0..2 -> [v : 0..3, busy : BOOLEAN]]
 Init == /\ at = 0
         /\ buf = [slots |-> [k \in 0..2 |-> 0], owners |-> [k \in 0..2 |-> {}]]
         /\ cells = [k \in 0..2 |-> [v |-> 0, busy |-> FALSE]]
@@ -236,11 +236,11 @@ fn except_at_a_state_dependent_index_agrees_with_core() -> Checked {
     // holds only if the second clause reads the first clause's result; read
     // from the original `f`, it fails after three steps.
     for (module, invariants) in [
-        (CLAUSES, "TypeOK Small"),
-        (CLAUSES, "TypeOK NoTwo"),
-        (CLAUSES, "TypeOK Sequenced"),
-        (RING_BUFFER, "TypeOK Agree"),
-        (RING_BUFFER, "TypeOK Low"),
+        (CLAUSES, "TypeInvariant Small"),
+        (CLAUSES, "TypeInvariant NoTwo"),
+        (CLAUSES, "TypeInvariant Sequenced"),
+        (RING_BUFFER, "TypeInvariant Agree"),
+        (RING_BUFFER, "TypeInvariant Low"),
     ] {
         let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {invariants}\nCHECK_DEADLOCK FALSE\n");
         folder.agrees_with_core(module, &cfg, 5)?;
@@ -254,7 +254,7 @@ fn except_at_an_index_that_can_leave_the_domain_is_refused() -> Checked {
     // TLC leaves `f` unchanged at an index outside its domain, where `@` is
     // undefined; the symbolic engines refuse instead of matching it.
     let module = CLAUSES.replace("![i] = 1, ![j] = (@ + 1) % 3", "![i + 1] = 1");
-    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nCHECK_DEADLOCK FALSE\n";
     let (status, row) = folder.check(&module, cfg, 5)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert!(

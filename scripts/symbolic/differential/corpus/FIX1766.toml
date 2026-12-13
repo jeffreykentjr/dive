@@ -126,7 +126,7 @@ text = '''
 ---- MODULE M ----
 EXTENDS Naturals
 VARIABLES i, j, f
-TypeOK == i \in 0..2 /\ j \in 0..2 /\ f \in [0..2 -> 0..2]
+TypeInvariant == i \in 0..2 /\ j \in 0..2 /\ f \in [0..2 -> 0..2]
 Init == i = 0 /\ j = 1 /\ f = [k \in 0..2 |-> 0]
 Next == /\ i' = (i + 1) % 3
         /\ j' = (j + i) % 3
@@ -140,7 +140,7 @@ Sequenced == ~(f[0] = 1 /\ f[2] = 1)
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 INVARIANT Small
 INVARIANT Sequenced
 CHECK_DEADLOCK FALSE
@@ -157,9 +157,9 @@ text = '''
 ---- MODULE M ----
 EXTENDS Naturals
 VARIABLES at, buf, cells
-TypeOK == /\ at \in 0..2
-          /\ buf \in [slots : [0..2 -> 0..3], owners : [0..2 -> SUBSET {"w"}]]
-          /\ cells \in [0..2 -> [v : 0..3, busy : BOOLEAN]]
+TypeInvariant == /\ at \in 0..2
+                 /\ buf \in [slots : [0..2 -> 0..3], owners : [0..2 -> SUBSET {"w"}]]
+                 /\ cells \in [0..2 -> [v : 0..3, busy : BOOLEAN]]
 Init == /\ at = 0
         /\ buf = [slots |-> [k \in 0..2 |-> 0], owners |-> [k \in 0..2 |-> {}]]
         /\ cells = [k \in 0..2 |-> [v |-> 0, busy |-> FALSE]]
@@ -174,7 +174,7 @@ Low == buf.slots[0] < 2
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 INVARIANT Agree
 INVARIANT Low
 CHECK_DEADLOCK FALSE
@@ -191,7 +191,7 @@ text = '''
 ---- MODULE M ----
 EXTENDS Naturals
 VARIABLES i, j, f
-TypeOK == i \in 0..2 /\ j \in 0..2 /\ f \in [0..2 -> 0..2]
+TypeInvariant == i \in 0..2 /\ j \in 0..2 /\ f \in [0..2 -> 0..2]
 Init == i = 0 /\ j = 1 /\ f = [k \in 0..2 |-> 0]
 Next == /\ i' = (i + 1) % 3
         /\ j' = (j + i) % 3
@@ -205,6 +205,6 @@ Sequenced == ~(f[0] = 1 /\ f[2] = 1)
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
+INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
