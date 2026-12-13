@@ -888,6 +888,27 @@ class SourceModel(FiniteRelation):
                     for i, old in enumerate(more)]
         return ~more[-1]
 
+    def integer_set(self, expr):
+        """False for Nat, True for Int, None for any other set or a configured Nat or Int."""
+        # A configuration that gives Nat or Int a value replaces the set;
+        # the general path refuses it by name.
+        if any(self.ir["defs"][d]["std"] in ("NaturalsNat", "IntegersNat", "IntegersInt") for d in self.overrides):
+            return None
+        kind, set_expr = self.node(expr)
+        if kind == "Apply" and not set_expr["args"] and set_expr["callee"] in (
+                {"Std": "NaturalsNat"}, {"Std": "IntegersNat"}, {"Std": "IntegersInt"}):
+            return set_expr["callee"] == {"Std": "IntegersInt"}
+        return None
+
+    def integer_membership(self, value, signed):
+        """Whether a choice among integers is in Int (signed) or Nat."""
+        message = "integer membership requires finite integer alternatives"
+        require(isinstance(value, Atom), message)
+        # Padding codes are no value of the state, as `r.f` skips them.
+        keys = [(key, bit) for key, bit in value.items() if not self.padding(key)]
+        require(all(isinstance(key, tuple) and key[0] == "int" for key, _ in keys), message)
+        return self.any(bit for key, bit in keys if signed or key[1] >= 0)
+
     def numeric(self, op, args):
         if op == "FiniteSetsCardinality":
             members, = args
@@ -1191,21 +1212,18 @@ class SourceModel(FiniteRelation):
                 return PowerSet(a)
             require(len(x["args"]) == 2, "unsupported builtin " + op)
             kind, set_expr = self.node(x["args"][1])
-            # A configuration that gives Nat or Int a value replaces the set;
-            # the general path refuses it by name.
-            replaced = any(self.ir["defs"][d]["std"] in ("NaturalsNat", "IntegersNat", "IntegersInt")
-                           for d in self.overrides)
-            if op in ("In", "NotIn") and not replaced and kind == "Apply" and not set_expr["args"] and set_expr["callee"] in (
-                    {"Std": "NaturalsNat"}, {"Std": "IntegersNat"}, {"Std": "IntegersInt"}):
+            if op in ("In", "NotIn") and (signed := self.integer_set(x["args"][1])) is not None:
                 # Membership in Nat or Int, decided without evaluating the set.
-                message = "integer membership requires finite integer alternatives"
-                require(isinstance(a, Atom), message)
-                # Padding codes are no value of the state, as `r.f` skips them.
-                keys = [(key, bit) for key, bit in a.items() if not self.padding(key)]
-                require(all(isinstance(key, tuple) and key[0] == "int" for key, _ in keys), message)
-                signed = set_expr["callee"] == {"Std": "IntegersInt"}
-                present = self.any(bit for key, bit in keys if signed or key[1] >= 0)
+                present = self.integer_membership(a, signed)
                 return ~present if op == "NotIn" else present
+            if op in ("In", "NotIn") and kind == "FcnSet" and (signed := self.integer_set(set_expr["range"])) is not None:
+                # [S -> Nat] and [S -> Int]: the domain is evaluated, the
+                # codomain decided per value as above.
+                domain = sub(set_expr["domain"])
+                require(isinstance(a, Function), "function-space element kind")
+                inside = self.same(Members((k, self.b.true) for k in a), domain) & self.conjunction(
+                    self.integer_membership(v, signed) for v in a.values())
+                return ~inside if op == "NotIn" else inside
             b = sub(x["args"][1])
             if op in ("Eq", "Neq"):
                 eq = self.same(a, b)

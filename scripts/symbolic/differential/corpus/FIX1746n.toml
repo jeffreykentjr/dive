@@ -1,0 +1,80 @@
+# Membership in a function set whose codomain is Nat or Int, as in
+# APSpanTree's `dist \in [Nodes -> Nat]`: the domain is evaluated and each
+# value decided, without enumerating Nat or Int. The guard `dist[n] > 0 - 2`
+# is an Integers comparison.
+
+[[entry]]
+id = "nat-function-space-holds"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLE dist
+TypeInvariant == dist \in [{1, 2} -> (0 - 2)..1]
+Init == dist = [n \in {1, 2} |-> 0]
+Next == \E n \in {1, 2} : dist[n] > 0 - 2 /\ dist' = [dist EXCEPT ![n] = dist[n] - 1]
+Typed == dist \in [{1, 2} -> Int] /\ dist \notin [{1} -> Nat]
+Natural == dist \in [{1, 2} -> Nat]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Typed
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "nat-function-space-violated"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLE dist
+TypeInvariant == dist \in [{1, 2} -> (0 - 2)..1]
+Init == dist = [n \in {1, 2} |-> 0]
+Next == \E n \in {1, 2} : dist[n] > 0 - 2 /\ dist' = [dist EXCEPT ![n] = dist[n] - 1]
+Natural == dist \in [{1, 2} -> Nat]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Natural
+CHECK_DEADLOCK FALSE
+'''
+
+# Each Integers comparison as an action guard.
+[[entry]]
+id = "nat-function-space-integer-guards"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in (0 - 4)..2
+Init == x = 0
+Next == \/ x < 2 /\ x' = x + 1
+        \/ x <= 0 - 1 /\ x >= 0 - 2 /\ x' = x - 2
+        \/ x > 1 /\ x' = x - 3
+        \/ x >= 0 - 3 /\ x # 0 - 3 /\ x' = x - 1
+Never == x # 0 - 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Never
+'''
