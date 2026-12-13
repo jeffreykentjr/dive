@@ -94,8 +94,7 @@ Inv ==
 ";
 
 /// Every fact holds, and each of the three initial states (big integers,
-/// drawn from `C..C+2` for `C <- BigC`, as a cfg file holds only 32-bit
-/// integers) is its own successor.
+/// drawn from `C..C+2` for `C <- BigC`) is its own successor.
 #[test]
 fn big_interval_operations_decide_exactly() {
     let report = check(
@@ -114,6 +113,29 @@ fn big_interval_operations_decide_exactly() {
         ),
         "{report:#}"
     );
+}
+
+/// The same facts with `C` read from the cfg file, which holds integers of
+/// any size in the default profile (D-052). Under `--compat=tlc` the cfg
+/// reader rejects the numeral as TLC does: `GENERAL`, exit 255.
+#[test]
+fn a_big_cfg_constant_bounds_an_interval() {
+    let cfg = "CONSTANT C = 9223372036854775808\nINIT Init\nNEXT Next\nINVARIANT Inv\n";
+    let report = check("BigCfgFacts", FACTS, cfg, false);
+    assert_eq!(
+        counts(&report),
+        (
+            Value::from("success"),
+            Value::from(6),
+            Value::from(3),
+            Value::from(1)
+        ),
+        "{report:#}"
+    );
+    let tlc = check("BigCfgFacts", FACTS, cfg, true);
+    assert_eq!(tlc["tlc"]["name"], "GENERAL", "{tlc:#}");
+    assert_eq!(tlc["tlc"]["verified"], true, "{tlc:#}");
+    assert_eq!(tlc["exit"], 255, "{tlc:#}");
 }
 
 /// A false fact about a big interval is a violation, not a refusal.
