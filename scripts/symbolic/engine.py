@@ -753,7 +753,10 @@ class SourceModel(FiniteRelation):
         require(idx not in self.overrides, "operator or layout body replaced by a value")
         d = self.ir["defs"][idx]
         require(
-            d["scope"] == "TopLevel" and d["source"] is None and not d["recursive"] and not d["std"],
+            # A LET operator with parameters runs in its own frame like a top-level
+            # one; a name it captures from the enclosing frame is a captured local.
+            (d["scope"] == "TopLevel" or (isinstance(d["scope"], dict) and "Local" in d["scope"]))
+            and d["source"] is None and not d["recursive"] and not d["std"],
             "local, instantiated, recursive or standard operator: " + d["name"]
         )
         args = [] if tag == "Def" else data["args"]
@@ -835,6 +838,9 @@ class SourceModel(FiniteRelation):
         for idx in expr["defs"]:
             definition = self.ir["defs"][idx]
             scope = definition["scope"]
+            if isinstance(scope, dict) and "Local" in scope and definition["params"] and not definition["recursive"]:
+                # A LET operator with parameters is evaluated where it is applied, by call.
+                continue
             require(isinstance(scope, dict) and "LetValue" in scope
                     and not definition["params"] and not definition["recursive"],
                     "non-value or recursive LET")
@@ -1062,6 +1068,8 @@ class SourceModel(FiniteRelation):
             self.comparable(out)
             return out
         if tag == "ExceptAt":
+            # A LET operator applied in an update runs in its own frame, without @.
+            require("@" in env, "@ outside the frame of its EXCEPT update")
             return env["@"]
         if tag == "Except":
             base = sub(x["base"])

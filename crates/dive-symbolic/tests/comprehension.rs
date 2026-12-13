@@ -172,10 +172,16 @@ Named == LET s == {1, 2} IN {v \in s : v /= 2} = {1}
     })
 }
 
+/// A `LET` operator with parameters is applied in its own frame; one that
+/// reads a name or the `@` of the enclosing frame, and a recursive one, are
+/// refused.
 #[test]
-fn a_let_operator_or_recursive_let_is_refused() -> Outcome<()> {
+fn a_let_operator_is_applied_and_a_recursive_let_is_refused() -> Outcome<()> {
     let defs = r"
 Operator == LET f(y) == y IN f(1) = 1
+Max == LET m(a, b) == IF a = 2 THEN a ELSE b IN m(2, 1) = 2 /\ m(1, 3) = 3
+Captured == \A q \in {1} : LET g(y) == q IN g(2) = 1
+AtInLet == [[p \in {1} |-> 1] EXCEPT ![1] = LET h(y) == @ IN h(2)][1] = 1
 Recursive == LET RECURSIVE r(_)
                  r(y) == r(y)
              IN TRUE
@@ -184,9 +190,13 @@ First == LET a == {[p \in {1} |-> 1]}
          IN TRUE
 ";
     with_defs(defs, |cx| {
+        assert!(truth(cx, "Operator")?, "Operator");
+        assert!(truth(cx, "Max")?, "Max");
+        assert_eq!(refusal(value(cx, "Captured"))?, "captured local");
+        // A LET operator's body runs in its own frame, so it has no `@`.
         assert_eq!(
-            refusal(value(cx, "Operator"))?,
-            "non-value or recursive LET"
+            refusal(value(cx, "AtInLet"))?,
+            "@ outside the frame of its EXCEPT update"
         );
         assert_eq!(
             refusal(value(cx, "Recursive"))?,

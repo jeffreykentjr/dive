@@ -461,8 +461,10 @@ Finite scalar fields can contain integers, strings, untyped model values and rec
 `UNCHANGED` and deterministic assignments to all variables per action
 witness. A primed value must be assigned before it is read. The expression
 subset includes Boolean guards, equality, membership, set union,
-intersection, difference, bounded quantifiers, finite function constructors
-and `EXCEPT` through known indices, its clauses applied in order. Each bounded existential
+intersection, difference, bounded quantifiers, finite function constructors,
+`EXCEPT` through known indices with its clauses applied in order, and `LET`
+values and non-recursive `LET` operators that read no name of the enclosing
+frame. Each bounded existential
 action witness and each action-level disjunction arm must assign a variable.
 An inline state-level disjunction directly inside an action conjunction can
 act as a guard. While successor variables remain unassigned, each true arm
