@@ -3168,10 +3168,17 @@ impl Machine {
         let product = self.heap.kind(value) == Some(Kind::Product);
         // An interval's size is its ends' difference.
         let range = self.by_ends(value);
+        // `Cardinality` sizes these from their operands before any
+        // normalization would materialize them.
+        let composite = matches!(
+            self.heap.kind(value),
+            Some(Kind::FcnSet | Kind::RecSet | Kind::Subset)
+        );
         if matches!(f, StdFn::Seq | StdFn::IsFiniteSet)
             || (f == StdFn::Append && index == 1)
             || (product && matches!(f, StdFn::Cardinality | StdFn::IsFiniteSet | StdFn::Seq))
             || (range && f == StdFn::Cardinality)
+            || (composite && f == StdFn::Cardinality)
         {
             Ok(value)
         } else {
@@ -3236,7 +3243,10 @@ impl Machine {
                 Ok(self.heap.tuple(&vals[(m - 1) as usize..n as usize]))
             }
             StdFn::Cardinality => {
-                let s = arg(0)?;
+                let s = match self.composite_cardinality(arg(0)?)? {
+                    Ok(n) => return Ok(n),
+                    Err(s) => s,
+                };
                 if self.heap.kind(s) == Some(Kind::Set) {
                     compare::require_materialized(&self.heap, &[s])?;
                 }
