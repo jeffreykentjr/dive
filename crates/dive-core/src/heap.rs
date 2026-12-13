@@ -14,6 +14,10 @@ use crate::store::Store;
 /// The largest set the core materializes.
 pub const MAX_MATERIALIZE: usize = 1 << 24;
 
+/// dive's enumeration limit (2^31 - 1), the most elements of an interval
+/// that `CHOOSE` or a filter streams.
+pub const MAX_ENUMERATE: usize = (1 << 31) - 1;
+
 /// The most elements of a constant quantifier domain whose enumeration a
 /// heap keeps ([`Heap::enumerate_constant`]).
 pub const MAX_CONSTANT_DOMAIN: usize = 1 << 16;

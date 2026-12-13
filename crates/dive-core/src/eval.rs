@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::Error;
 use crate::compare;
 use crate::handle::Handle;
-use crate::heap::{Cursor, Heap, MAX_MATERIALIZE};
+use crate::heap::{Cursor, Heap, MAX_ENUMERATE};
 use crate::int::{IntMode, IntOp};
 use crate::memo::{MAX_KEY, Memo};
 use crate::node::{Kind, View};
@@ -2291,9 +2291,9 @@ impl Machine {
         // The cursor enumerates a symbolic domain in canonical order without
         // materializing it.
         let dom = self.eval(code, bind.domain)?;
-        if self.heap.interval_exceeds(dom, MAX_MATERIALIZE) {
+        if self.heap.interval_exceeds(dom, MAX_ENUMERATE) {
             return Err(Error::unsupported(
-                "filtering an interval of more than 2^24 elements",
+                "filtering an interval larger than dive's enumeration limit of 2147483647 elements",
             ));
         }
         let mut cur = self.work_cursor(dom)?;
@@ -2549,23 +2549,20 @@ impl Machine {
                     return Err(Error::unsupported("CHOOSE with several bound variables"));
                 }
                 let d = self.eval(code, binds[0].domain)?;
-                // A huge interval, or the singletons of its powerset, is
-                // searched only as far as the materialization cap: a witness
-                // there is exact, and a longer search refuses by name.
-                let capped = self.heap.interval_exceeds(d, MAX_MATERIALIZE)
+                // An interval, or the powerset of one, beyond dive's
+                // enumeration limit refuses from its ends before any work.
+                if self.heap.interval_exceeds(d, MAX_ENUMERATE)
                     || (self.heap.kind(d) == Some(Kind::Subset)
                         && self
                             .heap
-                            .interval_exceeds(self.heap.view(d).data[0], MAX_MATERIALIZE));
-                let mut tried = 0usize;
+                            .interval_exceeds(self.heap.view(d).data[0], MAX_ENUMERATE))
+                {
+                    return Err(Error::unsupported(
+                        "CHOOSE over an interval larger than dive's enumeration limit of 2147483647 elements",
+                    ));
+                }
                 let mut cur = self.choice_cursor(d)?;
                 loop {
-                    if capped && tried == MAX_MATERIALIZE {
-                        return Err(Error::unsupported(
-                            "CHOOSE over an interval of more than 2^24 elements with no witness among the first 2^24",
-                        ));
-                    }
-                    tried += 1;
                     // Free a rejected candidate, and the predicate's
                     // transients, by arena rollback, as `filter` does.
                     let before = self.heap.mark();

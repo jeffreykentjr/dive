@@ -270,12 +270,43 @@ fn subset_violations_from_interval_ends_validate() {
     }
 }
 
-/// `CHOOSE` and `{y \in S : P}` over an interval of more than `2^24`
-/// elements, inline or big, never run unbounded. A `CHOOSE` witness among
-/// the first `2^24` elements is exact; a longer search, or such a filter,
-/// refuses by name, as `\A` does.
+/// `CHOOSE` and `{y \in S : P}` stream an interval TLC could enumerate,
+/// past the 2^24 materialization cap, in both profiles.
 #[test]
-fn choose_and_filter_over_a_huge_interval_are_bounded() {
+fn choose_and_filter_stream_a_20_million_interval() {
+    for compat_tlc in [false, true] {
+        for (name, inv) in [
+            (
+                "Choose20M",
+                "(CHOOSE y \\in 1..(20000000 + x) : y = 19999999) = 19999999",
+            ),
+            ("Filter20M", "{y \\in 1..(20000000 + x) : y = 1} = {1}"),
+        ] {
+            let report = check(
+                name,
+                &format!("VARIABLE x\nInit == x = 0\nNext == UNCHANGED x\nInv == {inv}\n"),
+                "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+                compat_tlc,
+            );
+            assert_eq!(
+                counts(&report),
+                (
+                    Value::from("success"),
+                    Value::from(2),
+                    Value::from(1),
+                    Value::from(1)
+                ),
+                "{name} {compat_tlc}: {report:#}"
+            );
+        }
+    }
+}
+
+/// Above dive's enumeration limit of 2^31 - 1 elements, `CHOOSE` and a
+/// filter over an interval, inline or big, refuse by name from its ends,
+/// as `\A` does.
+#[test]
+fn choose_and_filter_past_the_enumeration_limit_refuse() {
     let run = |name: &str, inv: &str| {
         check(
             name,
@@ -284,27 +315,22 @@ fn choose_and_filter_over_a_huge_interval_are_bounded() {
             false,
         )
     };
-    for (name, hi) in [("Inline", "2^40"), ("Big", "2^62")] {
-        let found = run(
-            &format!("ChooseFound{name}"),
-            &format!("(CHOOSE y \\in x..(x + {hi}) : y = x + 5) = 5"),
-        );
-        assert_eq!(found["verdict"], "success", "{name}: {found:#}");
+    for (name, hi) in [("Inline", "2^31"), ("Big", "2^62")] {
         for (case, inv, feature) in [
             (
                 "Choose",
-                format!("(CHOOSE y \\in x..(x + {hi}) : y < x) = 0"),
-                "CHOOSE over an interval of more than 2^24 elements",
+                format!("(CHOOSE y \\in x..(x + {hi}) : y = x) = 0"),
+                "CHOOSE over an interval larger than dive's enumeration limit",
             ),
             (
                 "ChooseSubset",
-                format!("(CHOOSE s \\in SUBSET (x..(x + {hi})) : -1 \\in s) = {{}}"),
-                "CHOOSE over an interval of more than 2^24 elements",
+                format!("(CHOOSE s \\in SUBSET (x..(x + {hi})) : s = {{}}) = {{}}"),
+                "CHOOSE over an interval larger than dive's enumeration limit",
             ),
             (
                 "Filter",
                 format!("{{y \\in x..(x + {hi}) : y < 3}} = 0..2"),
-                "filtering an interval of more than 2^24 elements",
+                "filtering an interval larger than dive's enumeration limit",
             ),
         ] {
             let report = run(&format!("{case}{name}"), &inv);
