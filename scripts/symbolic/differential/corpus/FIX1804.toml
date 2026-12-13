@@ -1,0 +1,228 @@
+# Binders over SUBSET S in both engines (#1804): each subset of a finite
+# set of scalars, present where all its members are.
+
+# A set that grows by any proper superset of itself, as bcastFolklore's
+# Receive picks its messages.
+[[entry]]
+id = "subset-grow"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE seen
+TypeOK == seen \in SUBSET {1, 2, 3}
+Init == seen = {}
+Next == \E s \in SUBSET {1, 2, 3} : seen \subseteq s /\ s # seen /\ seen' = s
+Full == seen # {1, 2, 3}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+'''
+
+# The same, violated once every member is seen.
+[[entry]]
+id = "subset-grow-violation"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE seen
+TypeOK == seen \in SUBSET {1, 2, 3}
+Init == seen = {}
+Next == \E s \in SUBSET {1, 2, 3} : seen \subseteq s /\ s # seen /\ seen' = s
+Full == seen # {1, 2, 3}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+INVARIANT Full
+'''
+
+# bosco's shape: subsets of a product of processes and messages.
+[[entry]]
+id = "subset-pairs"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE rcvd
+TypeOK == rcvd \in SUBSET ({1, 2} \X {"a", "b"})
+Init == rcvd = {}
+Next == \E r \in SUBSET ({1, 2} \X {"a", "b"}) : rcvd \subseteq r /\ rcvd' = r
+Apart == ~(<<1, "a">> \in rcvd /\ <<2, "b">> \in rcvd)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+'''
+
+# The same, violated by two of the pairs together.
+[[entry]]
+id = "subset-pairs-violation"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE rcvd
+TypeOK == rcvd \in SUBSET ({1, 2} \X {"a", "b"})
+Init == rcvd = {}
+Next == \E r \in SUBSET ({1, 2} \X {"a", "b"}) : rcvd \subseteq r /\ rcvd' = r
+Apart == ~(<<1, "a">> \in rcvd /\ <<2, "b">> \in rcvd)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+INVARIANT Apart
+'''
+
+# MissionariesAndCannibals' shape: the powerset of a state variable.
+[[entry]]
+id = "subset-banks"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLES left, right
+TypeOK == left \in SUBSET {1, 2, 3} /\ right \in SUBSET {1, 2, 3}
+Init == left = {1, 2, 3} /\ right = {}
+Next == \/ \E S \in SUBSET left :
+             /\ S # {}
+             /\ left' = left \ S
+             /\ right' = right \cup S
+        \/ \E S \in SUBSET right :
+             /\ S # {} /\ 3 \notin S
+             /\ right' = right \ S
+             /\ left' = left \cup S
+Crossed == left # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+'''
+
+# The same, violated once everyone has crossed.
+[[entry]]
+id = "subset-banks-violation"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLES left, right
+TypeOK == left \in SUBSET {1, 2, 3} /\ right \in SUBSET {1, 2, 3}
+Init == left = {1, 2, 3} /\ right = {}
+Next == \/ \E S \in SUBSET left :
+             /\ S # {}
+             /\ left' = left \ S
+             /\ right' = right \cup S
+        \/ \E S \in SUBSET right :
+             /\ S # {} /\ 3 \notin S
+             /\ right' = right \ S
+             /\ left' = left \cup S
+Crossed == left # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+INVARIANT Crossed
+'''
+
+# A set builder over a powerset, filtered by the state.
+[[entry]]
+id = "subset-builder"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE seen
+TypeOK == seen \in SUBSET {1, 2, 3}
+Init == seen = {1}
+Next == \E s \in {t \in SUBSET {1, 2, 3} : seen \subseteq t /\ t # seen} : seen' = s
+Two == 2 \notin seen
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+'''
+
+# The same, violated once 2 is seen.
+[[entry]]
+id = "subset-builder-violation"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE seen
+TypeOK == seen \in SUBSET {1, 2, 3}
+Init == seen = {1}
+Next == \E s \in {t \in SUBSET {1, 2, 3} : seen \subseteq t /\ t # seen} : seen' = s
+Two == 2 \notin seen
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+INVARIANT Two
+'''
+
+# Thirteen members are 8192 subsets: refused.
+[[entry]]
+id = "subset-wide"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeOK == x \in 0..1
+Init == x = 0
+Next == \E s \in SUBSET (0..12) : 0 \in s /\ x' = 1 - x
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+'''

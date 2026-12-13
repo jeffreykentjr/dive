@@ -1028,6 +1028,10 @@ class SourceModel(FiniteRelation):
         for index, bound in enumerate(q["bounds"]):
             require(not bound["tuple"] and bound["domain"] is not None, "unbounded or tuple binder")
             domain = self.member_domain(bound["domain"], env, assigned) if known_domains is None else known_domains[index]
+            # SUBSET S is walked as its subsets, each a set whose members do not
+            # depend on the state.
+            if isinstance(domain, PowerSet):
+                domain = self.subset_choices(domain.domain)
             require(isinstance(domain, Members), "binder over a non-atomic set")
             for slot in bound["vars"]:
                 slots.append(slot)
@@ -1038,6 +1042,18 @@ class SourceModel(FiniteRelation):
             keys = tuple(k for k, _ in values)
             scope = {**env, **{slot: self.bound_value(k) for slot, k in zip(slots, keys)}}
             yield keys[0] if len(keys) == 1 else keys, self.conjunction(g for _, g in values), scope
+
+    def subset_choices(self, members):
+        """The members of SUBSET members as a binder walks them: by size, then in repr order."""
+        require(isinstance(members, Members), "expected a finite powerset alphabet")
+        self.comparable(members)
+        keys = sorted((key for key, guard in members.items() if guard != self.b.false), key=repr)
+        require(len(keys) <= 12, "powerset binder exceeds 4096 subsets")
+        # A subset is present exactly when every one of its members is
+        # present, including the empty subset even if every guard is false.
+        return Members(((("subset", subset), self.conjunction(members[k] for k in subset))
+                        for size in range(len(keys) + 1) for subset in itertools.combinations(keys, size)),
+                       enumeration=Enumeration.UNIQUE)
 
     def indexed_literal_test(self, term):
         """The sole bound slot in an unprimed table entry compared with a literal."""
