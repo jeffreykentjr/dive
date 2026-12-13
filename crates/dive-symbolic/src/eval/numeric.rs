@@ -299,45 +299,9 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
             }
             match kind {
                 Binary::Interval => {
-                    let narrow = match &pair {
-                        Pair::Small(x, y) => y - x < INTERVAL_LIMIT,
-                        Pair::Big(x, y) => y - x < BigInt::from(INTERVAL_LIMIT),
-                    };
-                    require(narrow, "nonconstant or oversized integer interval")?;
-                    // Core holds interval ends inline, in 61 bits, and
-                    // refuses others; nothing independent would check such
-                    // a set. An end outside 64 bits is outside that range.
-                    let ends = match pair {
-                        Pair::Small(x, y)
-                            if CORE_INTERVAL.contains(&x) && CORE_INTERVAL.contains(&y) =>
-                        {
-                            Some((x, y))
-                        }
-                        _ => None,
-                    };
-                    let Some((x, y)) = ends else {
-                        return Err(Error::refusal(
-                            "integer interval bound outside the core's 61-bit range",
-                        ));
-                    };
-                    if cx.manager.is_true(&guard) {
-                        return interval(cx, x, y);
+                    if let Some(whole) = interval_pair(cx, pair, &guard, &mut spread)? {
+                        return Ok(whole);
                     }
-                    // Ends that vary with the state (#1638): each integer
-                    // belongs under the pairs whose interval holds it.
-                    let members = spread.get_or_insert_with(BTreeMap::new);
-                    let mut member = x;
-                    while member <= y {
-                        let before = members
-                            .remove(&member)
-                            .unwrap_or_else(|| cx.manager.constant(false));
-                        members.insert(member, cx.manager.or(&before, &guard)?);
-                        member += 1;
-                    }
-                    require(
-                        members.len() <= INTERVAL_LIMIT_MEMBERS,
-                        "nonconstant or oversized integer interval",
-                    )?;
                 }
                 Binary::Compare(holds) => {
                     if holds(pair.order()) {
@@ -371,6 +335,57 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
         Binary::Compare(_) => Value::Bool(truth),
         Binary::Arithmetic(_) | Binary::Interval => result.into(),
     })
+}
+
+/// One pair of alternatives of `x..y`: the whole interval when the pair's
+/// condition always holds, or `None` after adding its integers to `spread`
+/// under that condition (ends that vary with the state, #1638).
+fn interval_pair(
+    cx: &mut Cx<'_>,
+    pair: Pair,
+    guard: &Bdd,
+    spread: &mut Option<BTreeMap<i128, Bdd>>,
+) -> Result<Option<Value>, Error> {
+    let narrow = match &pair {
+        Pair::Small(x, y) => y - x < INTERVAL_LIMIT,
+        Pair::Big(x, y) => y - x < BigInt::from(INTERVAL_LIMIT),
+    };
+    require(narrow, "nonconstant or oversized integer interval")?;
+    // Core holds interval ends inline, in 61 bits, and refuses others;
+    // nothing independent would check such a set. An end outside 64 bits is
+    // outside that range.
+    let ends = match pair {
+        Pair::Small(x, y)
+            if CORE_INTERVAL.contains(&x) && CORE_INTERVAL.contains(&y) =>
+        {
+            Some((x, y))
+        }
+        _ => None,
+    };
+    let Some((x, y)) = ends else {
+        return Err(Error::refusal(
+            "integer interval bound outside the core's 61-bit range",
+        ));
+    };
+    if cx.manager.is_true(guard) {
+        return interval(cx, x, y).map(Some);
+    }
+    // Ends that vary with the state (#1638): each integer belongs under the
+    // pairs whose interval holds it.
+    let members = spread.get_or_insert_with(BTreeMap::new);
+    let mut member = x;
+    while member <= y {
+        let before = members
+            .remove(&member)
+            .unwrap_or_else(|| cx.manager.constant(false));
+        members.insert(member, cx.manager.or(&before, guard)?);
+        member += 1;
+    }
+    require(
+        members.len() <= INTERVAL_LIMIT_MEMBERS,
+        "nonconstant or oversized integer interval",
+    )?;
+    Ok(None)
 }
 
 /// `x..y` with constant ends: the reducible set of its integers.
