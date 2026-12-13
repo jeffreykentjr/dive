@@ -1863,6 +1863,140 @@ fn analyze_native(
     )
 }
 
+/// Whether `node` of `tableau` accepts every continuation: no literal, all
+/// promises discharged and only itself after it.
+fn accepts_everything(tableau: &Tableau, node: usize) -> bool {
+    let n = &tableau.nodes[node];
+    n.literals.is_empty() && n.successors == [node] && n.fulfilled.iter().all(|&f| f)
+}
+
+/// Whether a run at `node` of `tableau` has completed the violation: its
+/// literals read only the current state, which the product has checked, and
+/// every following node accepts every continuation.
+fn completes_violation(tableau: &Tableau, node: usize) -> bool {
+    let n = &tableau.nodes[node];
+    !n.successors.is_empty()
+        && n.literals.iter().all(|l| l.atom.kind == AtomKind::State)
+        && n.successors
+            .iter()
+            .all(|&next| accepts_everything(tableau, next))
+}
+
+/// The groups of `prepared` whose tableau has a node that accepts every
+/// continuation and an alternative without cycle conditions: a finite path to
+/// that node is a prefix every extension of which violates the property.
+fn bad_prefix_groups(prepared: &PreparedProperty) -> impl Iterator<Item = &PreparedGroup> {
+    prepared.groups.iter().filter(move |group| {
+        prepared.streett.is_empty()
+            && group
+                .alternatives
+                .iter()
+                .any(|a| a.always.is_empty() && a.recurring.is_empty())
+            && (0..group.tableau.nodes.len()).any(|n| completes_violation(&group.tableau, n))
+    })
+}
+
+/// The one configured property that contributes temporal roles, when exactly
+/// one does. Claims that bind only to initial predicates, invariants or
+/// implied actions are checked by the search and do not count.
+#[must_use]
+pub fn only_temporal_claim(model: &Model) -> Option<&dive_model::Named> {
+    let roles = model.implied_temporal_action_names();
+    let mut temporal = model
+        .property_claims()
+        .iter()
+        .filter(|claim| model.configured_properties.is_empty() || roles.contains(&claim.name));
+    let claim = temporal.next()?;
+    temporal.next().is_none().then_some(claim)
+}
+
+/// Whether the only configured property of `plans` can end in a finite bad
+/// prefix (see [`bad_prefix_groups`]), with no behavior fairness.
+fn bad_prefix_possible(model: &Model, plans: &[PreparedProperty]) -> bool {
+    model.property_claims().len() == 1
+        && model.temporals.is_empty()
+        && plans.len() == 1
+        && bad_prefix_groups(&plans[0]).next().is_some()
+}
+
+/// The shortest finite path of the committed boundary `captured` whose product
+/// with the violation's tableau reaches a node that accepts every
+/// continuation, as original states from an initial state. A breadth-first
+/// search over the product in root and row order makes it deterministic.
+/// Atom errors and labels found here are this search's own; the caller only
+/// stops on a word that independent validation refutes.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the same native analysis inputs as analyze_native"
+)]
+fn bad_prefix_native(
+    model: &Model,
+    plans: &[PreparedProperty],
+    captured: &capture::CsrCapture<'_>,
+    read: &mut dyn periodic::external::NativeReader,
+    limits: Limits,
+    policy: AcceptancePolicy,
+    graph_labels: GraphLabelPolicy,
+    control: &dive_runtime::budget::EvaluationControl,
+) -> Result<Option<Vec<StateVals>>, AnalysisError> {
+    if !bad_prefix_possible(model, plans) {
+        return Ok(None);
+    }
+    let (claim, prepared) = (&model.property_claims()[0], &plans[0]);
+    let plan = &prepared.plan;
+    let topology = product::CsrTopology::from_capture(captured);
+    let graph = product::BehaviorView::from(&topology);
+    let mut states = state_source::NativeStates {
+        graph: captured,
+        read,
+        control,
+        variables: model.ir.vars().len(),
+    };
+    let active = if plan.atoms.iter().any(|atom| atom.kind == AtomKind::Action) {
+        crate::tlc_plan::active_actions(&plan.formula, limits.formula)
+            .map_err(AnalysisError::Tableau)?
+    } else {
+        (std::collections::BTreeSet::new(), None)
+    };
+    let mut evaluations = EvaluationErrors::default();
+    let mut reuse = fairness::Cache::new(false, crate::budget::optional_buffer_limit());
+    let labels = labels_with_reuse(
+        model,
+        plan,
+        OriginalEdges::Native(captured),
+        &mut states,
+        graph,
+        &claim.name,
+        graph_labels,
+        &active,
+        &mut evaluations,
+        control,
+        None,
+        &mut reuse,
+    )?;
+    for group in bad_prefix_groups(prepared) {
+        let product = ImplicitProduct::new(graph, &group.tableau, &labels, limits.product, policy)
+            .map_err(AnalysisError::Product)?;
+        let Some(path) = product
+            .shortest_path_to(|node| completes_violation(&group.tableau, node))
+            .map_err(AnalysisError::Product)?
+        else {
+            continue;
+        };
+        let mut word = Vec::new();
+        word.try_reserve_exact(path.len())
+            .map_err(|_| AnalysisError::Limit("word allocation"))?;
+        for vertex in path {
+            if crate::budget::exhausted() {
+                return Err(AnalysisError::Limit(crate::budget::EXHAUSTED));
+            }
+            word.push(states.representative(vertex)?.into_owned());
+        }
+        return Ok(Some(word));
+    }
+    Ok(None)
+}
+
 /// Completed-level deterministic scheduling without weakening final completion.
 pub mod periodic;
 

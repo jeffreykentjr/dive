@@ -14,6 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behaviour (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| Early stop on a safety-only property (D-055) | TLC's tableau checker ends with a finite trace only when its bookkeeping records an accepting tableau node on an already expanded state; it can print a longer trace | Once `dive-trace` refutes the shortest prefix no extension can satisfy, finish expanding the states at its depth, then report it as a `bad-prefix` word, 2116, exit 12 | `--compat=tlc` takes the same stop; the trace length and counts are a documented gap. Changed fields: trace length and counts; past 4096 states also the verdict, error class, property and exit code when a safety error comes between TLC's stop and dive's | changing | default on Core | `TfpSafetyTableau`, `TfpSafetyBounded` (`temporal-finite-prefix`); `crates/dive-api/tests/temporal_finite_prefix.rs` |
 | One `JavaTime` per run (`--java-time`; D-054) | `JavaTime` reads the clock (milliseconds, masked to 31 bits) on every evaluation, so two evaluations in one run can differ and no seed reproduces a run that uses it | One value for the whole run, as `JavaTime == CHOOSE n \in Nat` in `TLC.tla` means: the clock read once at start-up, or `--java-time`; reported as `options.java_time` and recorded in trace documents, so `--seed` with `--java-time` replays the run | the same under `--compat=tlc`, a documented gap | changing | default in both profiles | `crates/dive-api/tests/java_time.rs`, `crates/dive-cli/tests/java_time_replay.rs` |
 | Negative and wide cfg integers (default; D-052) | `N = -1` in a `.cfg` is not an integer: `-` is a model value and `1` starts an entry with no `=`, so TLC rejects the file (5006, exit 151). A numeral beyond 2^31 - 1 fails with `GENERAL` (1000, exit 255) | `-` directly followed by decimal digits is the TLA+ integer, in values and in sets; a `-` followed by a space stays a model value. Decimal numerals of any size are exact integers | `--compat=tlc` keeps TLC's 5006 and `GENERAL` rejections | changing | default (owner, 2026-12-11) | `crates/dive-config/tests/negative.rs`, `crates/dive-config/tests/wide.rs`, `negative_cfg_integers_follow_the_profile` in `crates/dive-cli/tests/cli.rs`; corpus `cfg-wide-integers`; Examples `Disruptor/APDisruptor_MPMC.cfg` and `APDisruptor_SPMC.cfg` (`NULL = -1`) |
 | One value per LET-bound draw (Core; D-050) | A `LET` that `Init` or an action binds around the expression using it is evaluated again at every use, so `LET s == RandomElement({1, 2}) IN x' = s + s` can assign 3 | One value per evaluation of the `LET`, its TLA+ meaning | `--compat=tlc` refuses by name a second use in one conjunct, a use under a quantifier and a use after a conjunct with several successors; a single earlier use runs with TLC's draws; a use in two conjuncts refuses in both profiles | changing | default on Core | `let-random-reuse` corpus; `a_reused_let_draw_is_one_value_by_default_and_refused_under_compat` in `crates/dive-api/tests/core_random.rs`; fixture `RndLetRedraw` |
@@ -1454,6 +1455,56 @@ a bound variable, and a use after a conjunct with several successors
 (`x' \in S`, a disjunction, `\E`, `[A]_v` or action composition). Operator
 arguments follow the same rules, except that a second use in one conjunct
 runs. A binding used once before any of these runs with TLC's draws. See [the user explanation](tlc-differences.md#d-050-one-value-per-let-bound-draw).
+
+## D-055: Early stop on a safety-only property
+
+TLC's tableau checker ends a temporal check with a finite trace (2116, exit
+12) when the property's negation has no fairness obligation and its
+bookkeeping records an accepting tableau node on a state it has already
+expanded. When that happens depends on the order in which it records and
+expands states, and it can come a state or a level later than the first
+refuting prefix. This is TLC bookkeeping, so dive does not reproduce it.
+
+With exactly one configured property, no behavior fairness, and a violation
+tableau that can complete on a finite prefix, Core searches each completed
+level up to 4096 distinct states, then each level at which the count has
+doubled, for a path whose product with the tableau completes the violation.
+It takes the shortest such path once `dive-trace`, on a freshly bound model,
+proves that no extension of it satisfies the property; any other outcome
+leaves the run on its ordinary lasso path. The run continues until every
+state at the depth of the path's last state has been expanded and its
+successors checked, which is where TLC stops, so a deadlock, `Next` error,
+`Assert` or invariant violation that TLC reaches first is reported first, by
+the ordinary path. Core then stops at that completed level, or at the end of
+the search if nothing is left, and reports the path as a `bad-prefix` word:
+2116, exit 12 under the TLC convention, with the counters there. Up to 4096
+distinct states the verdict, property, error class, exit code and finite
+ending match TLC, and the trace can be shorter than the one TLC prints. On
+a model larger than 4096 states the search runs only when the count
+doubles, so the stop can come at a later level than TLC's, with larger
+counts, and a deadlock, `Next` error, `Assert` or invariant violation found
+in between is reported in place of the property: the verdict, error class,
+property and exit code then differ from TLC's:
+
+| Model | TLC | Core (both profiles) |
+|---|---|---|
+| `temporal-finite-prefix/specifications/TfpSafetyTableau/TfpSafetyTableau.cfg` | finite trace x = 0, 1, 2, 0; 4 generated, 3 distinct, depth 3; exit 12 | `bad-prefix` x = 0, 1, 2; the same counts; exit 12 |
+
+`TfpSafetyBounded` agrees with TLC: the trace x = 0, 1, 2 after 4 distinct
+states. `TfpDeadSame`, `TfpErrSame`, `TfpAssertSame` and `TfpInvSameLvl`
+put a deadlock, a `Next` error, an `Assert` and an invariant violation at the
+prefix's level, and agree with TLC in the default profile (under
+`--compat=tlc` the two later `Next` errors refuse by name, as for
+[D-053](#d-053-a-later-next-error-under-a-temporal-property)). A safety
+error that comes after TLC's stop within that level is also reported in
+place of the property, with its own error class and property; which of
+several errors in one level comes first is search order (no corpus model
+shows it). `--compat=tlc` takes the same stop, since TLC also ends this
+class with a finite trace; the trace-length difference is a documented gap
+there. A property whose violation is `TRUE` outright, such as
+`\E i \in {} : []TRUE`, stops at the first expanded state in both profiles,
+as TLC does. See
+[the user explanation](tlc-differences.md#d-055-early-stop-on-a-safety-only-property).
 
 ## D-053: A later Next error under a temporal property
 

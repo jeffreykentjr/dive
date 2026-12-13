@@ -639,8 +639,9 @@ license = "MIT"
 layout = "examples-manifest"
 
 # TLC's finite-prefix temporal endings: a constant-FALSE property that TLC
-# reports as 2116 with safety exit 12 (#1788), and the empty bounded-forall
-# start-up tautology 2253 (#1789), pinned from TLC.
+# reports as 2116 with safety exit 12 (#1788), safety-only properties that
+# Core stops on early (#1795, D-055), and the empty
+# bounded-forall start-up tautology 2253 (#1789), pinned from TLC.
 [[corpus]]
 id = "temporal-finite-prefix"
 path = "conformance/corpus/temporal-finite-prefix"

@@ -214,7 +214,7 @@ fn validate_word(
 
 /// Validates a finite prefix as a bad prefix of `property` on a fresh model:
 /// its steps, and that no extension of it can satisfy the property.
-pub(super) fn validate_bad_prefix(
+pub(crate) fn validate_bad_prefix(
     ir: &Arc<Ir>,
     config: &ModelConfig,
     options: &CheckOptions,
@@ -280,9 +280,14 @@ pub(crate) fn core_bad_prefix_report(
     counters: dive_runtime::Stats,
     checks: Option<Checks>,
     started: Instant,
+    validated: Option<(TraceDoc, ValidationReport)>,
 ) -> Result<Report, Failure> {
     let symmetry_liveness = safety.symmetry_liveness.clone();
-    match validate_bad_prefix(ir, config, options, &property, &states) {
+    let validated = match validated {
+        Some(validated) => Ok(validated),
+        None => validate_bad_prefix(ir, config, options, &property, &states),
+    };
+    match validated {
         Ok((document, validation)) => Ok(Report {
             symmetry_liveness,
             outcome: Outcome::NativeBadPrefix(Box::new(ValidatedBadPrefix {

@@ -724,6 +724,27 @@ exit_code_pair = { expected = 255, actual = 12 }
 justification = "Nominal compat gap (ADR 0153): under --compat=tlc Core does not reproduce TLC's 2214 refusal of ~(\\A i \\in {} : []TRUE) and checks it as in the default profile, with an independently validated one-state bad prefix."
 link = "docs/tlc-differences.md#compat-gaps"
 
+# D-055: a safety-only property stops once a refuted bad prefix is found and
+# the states at its depth are expanded. Same verdict, property, error class
+# and exit as TLC.
+[[divergence]]
+id = "d055-safety-tableau"
+pattern = "specifications/TfpSafetyTableau/TfpSafetyTableau.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+fields = ["trace.length"]
+justification = "D-055: Core and TLC end with the same counts (3 distinct, 4 generated, depth 3) and exit 12; Core reports the validated 3-state bad prefix x = 0, 1, 2, where TLC prints the 4-state finite trace x = 0, 1, 2, 0 that its tableau bookkeeping records."
+link = "docs/divergences.md#d-055-early-stop-on-a-safety-only-property"
+
+[[divergence]]
+id = "d055-safety-tableau-tlc"
+pattern = "specifications/TfpSafetyTableau/TfpSafetyTableau.cfg"
+profile = "tlc"
+expected_verdict = "liveness-violation"
+fields = ["trace.length"]
+justification = "Nominal compat gap (ADR 0153): under --compat=tlc Core takes the same D-055 stop. Core and TLC end with the same counts (3 distinct, 4 generated, depth 3) and exit 12; Core reports the validated 3-state bad prefix x = 0, 1, 2, where TLC prints the 4-state finite trace x = 0, 1, 2, 0 that its tableau bookkeeping records."
+link = "docs/tlc-differences.md#compat-gaps"
+
 # D-050: the default profile reads a LET-bound draw once; --compat=tlc refuses the model.
 [[divergence]]
 id = "d050-let-draw-default"
