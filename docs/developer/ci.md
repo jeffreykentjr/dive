@@ -5,7 +5,10 @@ every push to `main`. Their names are the required checks applied by `cargo
 xtask protect-main`:
 
 - **No AI authorship markers**: `scripts/check-ai-markers.sh` over the pushed
-  or PR commits.
+  or PR commits, then the shell ratchet: the pinned `tools/bin/ai-markers`
+  checked against `tools/bin/ai-markers.sha256`, and `tools/bin/ai-markers shell
+  --base origin/<base>`, which fails on tracked shell outside
+  `tools/shell-allowlist.txt` and on growth of that list or its baseline.
 - **Workspace gate**: one job and one compile. It runs rustfmt, clippy, the
   nextest `ci` profile, doctests, rustdoc with `-D warnings`, the layering
   check, an isolated `dive-trace` build and the independent public-API Rust

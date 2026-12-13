@@ -27,7 +27,11 @@ MAX_FILES = 30_000
 
 # Paths (exact) allowed to exceed MAX_FILE_BYTES. Keep this list short and
 # justify every entry in the commit that adds it.
-SIZE_ALLOWLIST: frozenset[str] = frozenset()
+SIZE_ALLOWLIST: frozenset[str] = frozenset({
+    # The pinned ai-markers release (static musl, 1.3 MB) that CI's shell ratchet
+    # and authorship hook run; tools/bin/ai-markers.sha256 pins its bytes.
+    "tools/bin/ai-markers",
+})
 SIZE_EXEMPT_PREFIXES = ("conformance/golden/",)
 
 SNAPSHOT_GLOBS = ("*/source/crates/*", "*.gz", "*.stdout", "*.stderr")

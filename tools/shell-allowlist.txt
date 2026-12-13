@@ -1,52 +1,51 @@
 # Tracked shell scripts not yet ported. This list only shrinks: port a script
 # (tests pinning its behaviour first), then delete its line. No new shell.
-.githooks/pre-commit
-crates/dive-config/acceptance/regenerate.sh
-crates/dive-ir/acceptance/dump_actions.sh
-crates/dive-ir/acceptance/dump_var_order.sh
-crates/dive-model/acceptance/dump_models.sh
-scripts/aws/bench-node.sh
-scripts/aws/gate-node.sh
-scripts/aws/remote-gate.sh
-scripts/aws/review-node.sh
-scripts/aws/ssm.sh
-scripts/check-ai-markers.sh
-scripts/conformance-gate.sh
-scripts/final-temporal-study.sh
-scripts/gate-lock.sh
-scripts/package-release.sh
-scripts/perf/release/node/chain-shard.sh
-scripts/perf/release/node/chain-small.sh
-scripts/perf/release/node/d2-chain.sh
-scripts/perf/release/node/d4-trim.sh
-scripts/perf/release/node/d4x.sh
-scripts/perf/release/node/d7-mac.sh
-scripts/perf/release/node/node-prep.sh
-scripts/perf/release/node/sim-chain.sh
-scripts/perf/release/node/spot-prep.sh
-scripts/perf/release/node/y2-chain.sh
-scripts/perf/release/ops/mac-up
-scripts/perf/release/ops/n
-scripts/perf/release/ops/pull
-scripts/perf/release/ops/push
-scripts/perf/release/ops/vol
-scripts/perf/release/ops/w
-scripts/perf/release/ops/watch
-scripts/perf/release/sail/s7-build.sh
-scripts/perf/release/sail/s7-chain-0.2.sh
-scripts/perf/release/sail/s7-chain.sh
-scripts/perf/release/sail/s7-chain2.sh
-scripts/perf/release/sail/s7-env.sh
-scripts/perf/release/sail/s7-node-ud.sh
-scripts/perf/release/sail/sail-build.sh
-scripts/perf/release/sail/sail-node-ud.sh
-scripts/perf/scale/kvs-large-cell.sh
-scripts/perf/scale/replay-fixtures.sh
-scripts/perf/scale/replay-race.sh
-scripts/smoke-release-archive.sh
-scripts/symbolic/fetch-recomp-inputs.sh
-scripts/symbolic/package-worker.sh
-scripts/symbolic/run-differential.sh
-scripts/symbolic/test-installed.sh
-scripts/test-gate-lock.sh
-scripts/test-rust-consumer.sh
+crates/dive-config/acceptance/regenerate.sh  # not yet ported (#1720)
+crates/dive-ir/acceptance/dump_actions.sh  # not yet ported (#1720)
+crates/dive-ir/acceptance/dump_var_order.sh  # not yet ported (#1720)
+crates/dive-model/acceptance/dump_models.sh  # not yet ported (#1720)
+scripts/aws/bench-node.sh  # waits for #1588
+scripts/aws/gate-node.sh  # waits for #1588
+scripts/aws/remote-gate.sh  # waits for #1588
+scripts/aws/review-node.sh  # waits for #1588
+scripts/aws/ssm.sh  # waits for #1588
+scripts/check-ai-markers.sh  # not yet ported (#1720)
+scripts/conformance-gate.sh  # waits for #1588
+scripts/final-temporal-study.sh  # not yet ported (#1720)
+scripts/gate-lock.sh  # not yet ported (#1720)
+scripts/package-release.sh  # not yet ported (#1720)
+scripts/perf/release/node/chain-shard.sh  # not yet ported (#1720)
+scripts/perf/release/node/chain-small.sh  # not yet ported (#1720)
+scripts/perf/release/node/d2-chain.sh  # not yet ported (#1720)
+scripts/perf/release/node/d4-trim.sh  # not yet ported (#1720)
+scripts/perf/release/node/d4x.sh  # not yet ported (#1720)
+scripts/perf/release/node/d7-mac.sh  # not yet ported (#1720)
+scripts/perf/release/node/node-prep.sh  # not yet ported (#1720)
+scripts/perf/release/node/sim-chain.sh  # not yet ported (#1720)
+scripts/perf/release/node/spot-prep.sh  # not yet ported (#1720)
+scripts/perf/release/node/y2-chain.sh  # not yet ported (#1720)
+scripts/perf/release/ops/mac-up  # not yet ported (#1720)
+scripts/perf/release/ops/n  # not yet ported (#1720)
+scripts/perf/release/ops/pull  # not yet ported (#1720)
+scripts/perf/release/ops/push  # not yet ported (#1720)
+scripts/perf/release/ops/vol  # not yet ported (#1720)
+scripts/perf/release/ops/w  # not yet ported (#1720)
+scripts/perf/release/ops/watch  # not yet ported (#1720)
+scripts/perf/release/sail/s7-build.sh  # not yet ported (#1720)
+scripts/perf/release/sail/s7-chain-0.2.sh  # not yet ported (#1720)
+scripts/perf/release/sail/s7-chain.sh  # not yet ported (#1720)
+scripts/perf/release/sail/s7-chain2.sh  # not yet ported (#1720)
+scripts/perf/release/sail/s7-env.sh  # not yet ported (#1720)
+scripts/perf/release/sail/s7-node-ud.sh  # not yet ported (#1720)
+scripts/perf/release/sail/sail-build.sh  # not yet ported (#1720)
+scripts/perf/release/sail/sail-node-ud.sh  # not yet ported (#1720)
+scripts/perf/scale/kvs-large-cell.sh  # not yet ported (#1720)
+scripts/perf/scale/replay-fixtures.sh  # not yet ported (#1720)
+scripts/perf/scale/replay-race.sh  # not yet ported (#1720)
+scripts/smoke-release-archive.sh  # not yet ported (#1720)
+scripts/symbolic/fetch-recomp-inputs.sh  # not yet ported (#1720)
+scripts/symbolic/package-worker.sh  # not yet ported (#1720)
+scripts/symbolic/run-differential.sh  # waits for #1588
+scripts/symbolic/test-installed.sh  # not yet ported (#1720)
+scripts/test-gate-lock.sh  # not yet ported (#1720)
+scripts/test-rust-consumer.sh  # waits for #1588
