@@ -317,6 +317,62 @@ fn a_forall_false_for_one_subset_agrees_with_core() -> Checked {
     Folder::new("forall-violation", FORALL, &format!("{CFG}INVARIANT Low\n"))?.agrees_with_core(3)
 }
 
+/// A primed variable chosen from a filter of a powerset.
+const PRIMED: &str = r"---- MODULE Model ----
+VARIABLE a
+TypeOK == a \in SUBSET {1, 2}
+Init == a = {}
+Next == a' \in {s \in SUBSET {1, 2} : 1 \in s}
+Both == a # {1, 2}
+====
+";
+
+#[test]
+fn a_primed_choice_from_a_powerset_filter_agrees_with_core() -> Checked {
+    Folder::new("primed", PRIMED, CFG)?.agrees_with_core(3)?;
+    Folder::new("primed-violation", PRIMED, &format!("{CFG}INVARIANT Both\n"))?.agrees_with_core(3)
+}
+
+/// The same over a powerset and a filter that read the state.
+const PRIMED_STATE: &str = r"---- MODULE Model ----
+VARIABLES a, b
+TypeOK == a \in SUBSET {1} /\ b \in SUBSET {1}
+Init == a = {} /\ b = {}
+Next == a' \in {s1 \in SUBSET (a \cup {1}) : s1 # b} /\ b' = a
+Back == ~(a = {} /\ b = {1})
+====
+";
+
+#[test]
+fn a_primed_choice_from_a_state_powerset_filter_agrees_with_core() -> Checked {
+    Folder::new("primed-state", PRIMED_STATE, CFG)?.agrees_with_core(4)?;
+    Folder::new(
+        "primed-state-violation",
+        PRIMED_STATE,
+        &format!("{CFG}INVARIANT Back\n"),
+    )?
+    .agrees_with_core(4)
+}
+
+/// An alphabet that gains a member each step, filtered by the state.
+const GAIN: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES a, n
+TypeOK == a \in SUBSET {1, 2, 3} /\ n \in 1..3
+Init == a = {} /\ n = 1
+Next == /\ n < 3
+        /\ n' = n + 1
+        /\ a' \in {s \in SUBSET (a \cup {n}) : s # a}
+Pair == a # {1, 2}
+====
+";
+
+#[test]
+fn a_primed_choice_from_a_growing_alphabet_agrees_with_core() -> Checked {
+    Folder::new("gain", GAIN, CFG)?.agrees_with_core(2)?;
+    Folder::new("gain-violation", GAIN, &format!("{CFG}INVARIANT Pair\n"))?.agrees_with_core(2)
+}
+
 /// Thirteen members are 8192 subsets: refused rather than walked.
 const WIDE: &str = r"---- MODULE Model ----
 EXTENDS Naturals
