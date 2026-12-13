@@ -60,6 +60,29 @@ impl std::error::Error for LowerError {}
 /// The analysis was not accepted (SANY would reject the specification), or
 /// an internal inconsistency was found.
 pub fn lower(analysis: &Analysis) -> Result<Ir, LowerError> {
+    // A thread that cannot be created leaves lowering on the caller's
+    // stack, as before.
+    std::thread::scope(|scope| {
+        match std::thread::Builder::new()
+            .name("dive-ir".to_owned())
+            .stack_size(LOWER_STACK)
+            .spawn_scoped(scope, || lower_on_stack(analysis))
+        {
+            Ok(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(_) => lower_on_stack(analysis),
+        }
+    })
+}
+
+/// The stack lowering runs on. It recurses once or more per level of the
+/// semantic tree, whose height the parser caps at 2048 (`DIVE-S0040`); an
+/// unoptimized build needs more than a default thread's stack for that
+/// (#1748). The stack is reserved, not committed.
+const LOWER_STACK: usize = 256 << 20;
+
+fn lower_on_stack(analysis: &Analysis) -> Result<Ir, LowerError> {
     if !analysis.accepted() {
         return Err(LowerError {
             message: "the specification was rejected by semantic analysis".to_owned(),
