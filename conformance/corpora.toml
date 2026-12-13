@@ -621,3 +621,11 @@ id = "interval-ends"
 path = "conformance/corpus/interval-ends"
 license = "MIT"
 layout = "examples-manifest"
+
+# Invariant evaluation errors over function-, sequence- and record-valued
+# states, and a set-valued state that stays refused, pinned from TLC (#1769).
+[[corpus]]
+id = "function-state-invariant-errors"
+path = "conformance/corpus/function-state-invariant-errors"
+license = "MIT"
+layout = "examples-manifest"

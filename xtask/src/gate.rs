@@ -80,6 +80,8 @@ const CORPUS_ARGS: &[&str] = &[
     "let-random-reuse",
     "--corpus",
     "temporal-init-error-order",
+    "--corpus",
+    "function-state-invariant-errors",
     "--tier",
     "small",
     "--workers",
