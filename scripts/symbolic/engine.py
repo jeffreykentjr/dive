@@ -1342,8 +1342,13 @@ class SourceModel(FiniteRelation):
         if depth > 64 or self.ir["exprs"][i]["level"] not in ("Constant", "State"):
             return False
         tag, x = self.node(i)
-        if tag in ("Bool", "Const", "Not", "Equiv", "FcnApply") or (tag == "Var" and not x["primed"]):
+        if tag in ("Bool", "Const", "Not", "Equiv") or (tag == "Var" and not x["primed"]):
             return True
+        if tag == "FcnApply":
+            # TLC evaluates a state variable's function as one value, but
+            # walks the body of a function constructor as an action.
+            ftag, f = self.node(x["fcn"])
+            return ftag == "Var" and not f["primed"]
         if tag == "Builtin":
             return x["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")
         if tag == "Junction":

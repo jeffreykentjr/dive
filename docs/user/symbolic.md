@@ -102,7 +102,8 @@ must assign every variable. `Next` may use bounded choices, disjunction,
 `UNCHANGED`, `IF`, `CASE` around actions, `EXCEPT` through known indices and the
 usual Boolean, set and arithmetic operators. A primed variable must be assigned
 before it is read. A guard over the current state may combine tests,
-Boolean variables and function applications such as `active[i]` with `~`,
+Boolean variables and applications of a state variable's function such as
+`active[i]` with `~`,
 `/\`, `=>`, `<=>` and bounded `\A`, also inside a disjunction of any number
 of arms; an implication
 whose conclusion is a disjunction or `\E` is refused by name.
