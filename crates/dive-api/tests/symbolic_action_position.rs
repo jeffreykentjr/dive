@@ -170,3 +170,16 @@ fn an_overlap_after_every_assignment_is_refused() -> Checked {
     );
     Ok(())
 }
+
+/// A disjunction named by a LET definition is not walked; it stays refused by name.
+#[test]
+fn a_let_named_disjunction_is_refused() -> Checked {
+    let dir = folder("let-named")?;
+    write(&dir.0, "\\E i \\in P : (LET ok == i = 1 \\/ x # 2 IN ok) /\\ Step(i)")?;
+    let core = core(&dir.0)?;
+    assert_eq!(core["verdict"], "success", "{core}");
+    let (status, row) = symbolic(&dir.0)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(field(&row, "reason")?, &Json::from("unsupported action guard: Local"));
+    Ok(())
+}
