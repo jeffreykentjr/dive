@@ -93,6 +93,15 @@ pub fn ending_of(result: &OracleResult) -> Option<Ending> {
             .map(|b| b.saturating_sub(1)),
         TraceEnding::Finite | TraceEnding::Stuttering => None,
     };
+    // TLC's finite-prefix ending: 2116 with a finite trace (#1788).
+    if trace.ending == TraceEnding::Finite
+        && result.error_class.as_deref() == Some("TLC_TEMPORAL_PROPERTY_VIOLATED")
+    {
+        return result
+            .violated_property
+            .as_deref()
+            .map(|name| Ending::BadPrefix(name.to_owned()));
+    }
     let ending = Ending::from_tlc(
         result.error_class.as_deref()?,
         result.violated_property.as_deref(),
@@ -176,6 +185,18 @@ fn reported_liveness_property(
 ) -> Result<Option<String>, TraceCheck> {
     if result.verdict != crate::tlc::result::Verdict::LivenessViolation {
         return Ok(None);
+    }
+    // A bad prefix names its one property in its ending.
+    if let Some(Ending::BadPrefix(name)) = &doc.ending
+        && doc.properties.is_empty()
+    {
+        if result.violated_property.as_deref() != Some(name.as_str()) {
+            return Err(TraceCheck::refuted(format!(
+                "reported liveness names {:?} differ from the bad prefix's {name:?}",
+                result.violated_property
+            )));
+        }
+        return Ok(Some(name.clone()));
     }
     if doc.properties.is_empty() {
         return Err(TraceCheck::refuted(

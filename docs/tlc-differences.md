@@ -39,6 +39,8 @@ reproduce TLC:
   ([D-053](#d-053-a-later-next-error-under-a-temporal-property)).
 - Temporal checking uses dive's own schedule and validated counterexamples;
   TLC's `-lncheck off` and `-lncheck final` behavior is not reproduced.
+- A property such as `~(\A i \in {} : []TRUE)` is checked, where TLC stops at
+  start-up with error 2214 and exit 255.
 - PlusCal rejects a call followed by a goto to an unknown label, which TLC's
   translator accepts (`CallGoto`).
 - Multi-worker results equal the one-worker result; TLC's multi-worker queue
@@ -562,8 +564,12 @@ TLC reports `Temporal property P was violated` (2116), prints one finite
 initial state, and exits **12**, normally the safety status, with 2 generated,
 1 distinct and depth 1, because `LiveCheck.printErrorTrace` stores invariant
 code 2110 after printing 2116. A script that classifies by exit status alone
-mislabels this violation. dive refuses this finite case by name; cyclic
-temporal violations exit 13. TLC's raw output for it is in
+mislabels this violation. dive reports it as TLC does: it stops at the same
+state with the same counts and exits 12, with a one-state `bad-prefix`
+counterexample that the trace validator proves no extension can satisfy.
+With several configured properties that each have a temporal part, dive still
+reports a lasso, exit 13, as for cyclic temporal violations; properties that
+are only initial predicates, invariants or actions do not count. TLC's raw output for it is in
 `crates/dive-conformance/tests/fixtures/temporal-prefix/`.
 
 **Coverage.** `--source-coverage` and `--coverage 0` (TLC `-coverage 0`)

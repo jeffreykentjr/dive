@@ -23,6 +23,11 @@ use crate::core_native_values::NativeValues;
 pub(crate) const SOURCE_ROW_STOP: &str =
     "native source-row execution stopped at a retained temporal error";
 
+/// The capture stop at the first completed source of a run whose violation
+/// normalizes to `TRUE` (TLC's finite-prefix ending, #1788).
+pub(crate) const BAD_PREFIX_STOP: &str =
+    "native capture stopped at a finite prefix every extension of which violates the property";
+
 pub(crate) struct SourceRowSetup {
     pub(crate) ir: Arc<dive_ir::Ir>,
     pub(crate) config: dive_config::ModelConfig,
@@ -487,6 +492,10 @@ pub(crate) struct NativeSink<'model, 'callback> {
     source_setup: Option<SourceRowSetup>,
     source_rows: Option<dive_liveness::analyze::owned::SourceRowDriver>,
     source_error: Option<Verdict>,
+    /// Stop at the first completed source row: every behavior violates.
+    every_behavior: bool,
+    /// The source whose completed row took that stop.
+    bad_prefix: Option<u64>,
 }
 
 impl<'model, 'callback> NativeSink<'model, 'callback> {
@@ -569,7 +578,20 @@ impl<'model, 'callback> NativeSink<'model, 'callback> {
             source_setup: None,
             source_rows: None,
             source_error: None,
+            every_behavior: false,
+            bad_prefix: None,
         })
+    }
+
+    /// Stops capture at the first completed source row, where TLC's tableau
+    /// for a violation that normalizes to `TRUE` reaches its accepting sink.
+    pub(crate) fn stop_at_first_source(&mut self) {
+        self.every_behavior = true;
+    }
+
+    /// The source at which [`Self::stop_at_first_source`] stopped capture.
+    pub(crate) fn take_bad_prefix(&mut self) -> Option<u64> {
+        self.bad_prefix.take()
     }
 
     pub(crate) fn take_error(&mut self) -> Option<Verdict> {
@@ -814,6 +836,16 @@ impl GraphSink for NativeSink<'_, '_> {
         reason = "one source event: admission, binding, values and the row decision in order"
     )]
     fn source_row(&mut self, _heap: &mut Heap, row: SourceRow<'_>) -> Result<(), Stopped> {
+        if self.every_behavior {
+            // A generator failure ends the search with its own error first.
+            self.every_behavior = false;
+            if row.next_error.is_none() {
+                self.bad_prefix = Some(row.source);
+                return Err(self.stop(Verdict::Unsupported {
+                    feature: BAD_PREFIX_STOP.into(),
+                }));
+            }
+        }
         if self.source_setup.is_none() && self.source_rows.is_none() {
             return Ok(());
         }

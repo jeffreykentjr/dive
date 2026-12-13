@@ -45,6 +45,9 @@ pub(super) fn read(
     if let Some(fields) = finite_error(value, physical_exit)? {
         return Ok(fields);
     }
+    if let Some(fields) = bad_prefix(value, physical_exit)? {
+        return Ok(fields);
+    }
     let verdict = value["verdict"]
         .as_str()
         .ok_or("missing temporal verdict")?;
@@ -199,6 +202,80 @@ fn lasso(value: &Value) -> Result<Trace, String> {
     })
 }
 
+/// Strict transport of TLC's finite-prefix ending: 2116 with exit 12, a
+/// `bad-prefix` document and the counters at the stop. Validity remains fresh
+/// `SpecModel` replay, which proves the prefix refutes every extension.
+pub(super) fn bad_prefix(
+    value: &Value,
+    physical_exit: Option<i32>,
+) -> Result<Option<Fields>, String> {
+    let shown = &value["counterexample"];
+    if shown["ending"] != "bad-prefix" {
+        return Ok(None);
+    }
+    let document = dive_api::trace::TraceDoc::from_json(&shown["trace"])?;
+    let Some(dive_api::trace::Ending::BadPrefix(name)) = &document.ending else {
+        return Err("a bad-prefix report requires a bad-prefix document".into());
+    };
+    let states = shown["states"]
+        .as_array()
+        .ok_or("missing displayed states")?;
+    if !crate::dive::supported_report_version(value)
+        || value["check_kind"] != "temporal"
+        || value["verdict"] != "liveness-violation"
+        || physical_exit != Some(12)
+        || value["exit_code"] != 12
+        || value["tlc"]["code"] != 2116
+        || value["tlc"]["name"] != "TLC_TEMPORAL_PROPERTY_VIOLATED"
+        || value["tlc"]["exit_status"] != 12
+        || value["tlc"]["verified"] != true
+        || value["execution"]["capture_completed"] != false
+        || value["execution"]["stage"] != "capture"
+        || value["execution"]["exhausted"] != false
+        || value["property"].as_str() != Some(name.as_str())
+        || value["properties"] != serde_json::json!([name])
+        || !document.properties.is_empty()
+        || document.states.is_empty()
+        || document.length.is_some_and(|n| n != document.states.len())
+        || shown["validation"] != "valid"
+        || !shown["back_to"].is_null()
+        || shown["length"].as_u64() != u64::try_from(document.states.len()).ok()
+        || states.len() != document.states.len()
+        || states
+            .iter()
+            .zip(&document.states)
+            .enumerate()
+            .any(|(i, (display, actual))| {
+                display["index"].as_u64() != u64::try_from(i).ok().and_then(|n| n.checked_add(1))
+                    || display["values"] != Value::Object(actual.clone())
+            })
+    {
+        return Err("contradictory finite-prefix temporal report".into());
+    }
+    let number = |key: &str| {
+        value["statistics"][key]
+            .as_u64()
+            .ok_or_else(|| format!("missing finite-prefix temporal statistic {key}"))
+    };
+    let counts = Counts {
+        distinct_states: Some(number("distinct")?),
+        states_generated: Some(number("generated")?),
+        states_left_on_queue: Some(number("left_on_queue")?),
+        depth: Some(number("depth")?),
+    };
+    Ok(Some(Fields {
+        counts: Some(counts),
+        trace: Some(Trace {
+            length: u64::try_from(document.states.len()).map_err(|_| "trace length overflow")?,
+            ending: TraceEnding::Finite,
+            json: Some(shown["trace"].clone()),
+            steps: None,
+            omitted: None,
+            json_unavailable: None,
+        }),
+    }))
+}
+
 /// Strict finite endpoint transport. Validity remains fresh `SpecModel` replay.
 fn finite_error(value: &Value, physical_exit: Option<i32>) -> Result<Option<Fields>, String> {
     let source_row = value["error_site"] == "temporal-source-row";
@@ -313,6 +390,46 @@ mod tests {
                     "ending":{"kind":"error","ec":"TLC_MODULE_DIVISION_BY_ZERO","endpoint":{"stage":"temporal-state-row","source":{"module":"M","start":10,"end":20,"instance":null}}}}}
         })
     }
+    #[test]
+    fn finite_prefix_requires_its_exact_class_status_and_document() -> Result<(), String> {
+        let document = dive_api::trace::TraceDoc::behavior(vec![json!({"x":0})])?
+            .with_ending(dive_api::trace::Ending::BadPrefix("P".into()));
+        let original = json!({
+            "schema_version":4,"check_kind":"temporal","verdict":"liveness-violation","exit_code":12,
+            "tlc":{"code":2116,"name":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_status":12,"verified":true},
+            "execution":{"stage":"capture","capture_completed":false,"exhausted":false},
+            "options":{"profile":"tlc","lncheck":"final","lasso":"short","exit_codes":"tlc","workers":{"requested":1}},
+            "statistics":{"distinct":2,"generated":2,"left_on_queue":1,"depth":2},
+            "property":"P","properties":["P"],
+            "counterexample":{"ending":"bad-prefix","back_to":null,"validation":"valid","length":1,
+                "states":[{"index":1,"values":{"x":0}}],"trace":document.to_json()}
+        });
+        let fields = read(&original, true, Some(12), false)?;
+        assert_eq!(fields.counts.ok_or("counts")?.states_left_on_queue, Some(1));
+        assert_eq!(fields.trace.ok_or("trace")?.ending, TraceEnding::Finite);
+        assert!(read(&original, true, Some(13), false).is_err());
+        for (pointer, value) in [
+            ("/exit_code", json!(13)),
+            ("/tlc/exit_status", json!(13)),
+            ("/execution/capture_completed", json!(true)),
+            ("/execution/exhausted", json!(true)),
+            ("/property", json!("Q")),
+            ("/counterexample/back_to", json!(1)),
+            ("/counterexample/states/0/values/x", json!(1)),
+        ] {
+            let mut bad = original.clone();
+            *bad.pointer_mut(pointer).ok_or("fixture field")? = value;
+            assert!(read(&bad, true, Some(12), false).is_err(), "{pointer}");
+        }
+        let mut lasso = original;
+        lasso["counterexample"]["trace"] =
+            dive_api::trace::TraceDoc::behavior(vec![json!({"x":0})])?
+                .with_ending(dive_api::trace::Ending::Lasso { back_to: 0 })
+                .to_json();
+        assert!(read(&lasso, true, Some(12), false).is_err());
+        Ok(())
+    }
+
     #[test]
     fn periodic_display_keeps_exact_property_order() -> Result<(), String> {
         let document = dive_api::trace::TraceDoc::behavior(vec![json!({"x":0})])?

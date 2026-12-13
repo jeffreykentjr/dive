@@ -724,8 +724,9 @@ pub(crate) enum Early {
     StartupTautology {
         /// The binder's output.
         output: Vec<dive_model::Message>,
-        /// The bound model's symmetry resolution for the report.
-        symmetry_liveness: dive_model::SymmetryLivenessResolution,
+        /// The bound model's symmetry resolution for the report, absent
+        /// when the binder found the tautology.
+        symmetry_liveness: Option<dive_model::SymmetryLivenessResolution>,
     },
 }
 
@@ -787,6 +788,17 @@ fn prepare_observed(
     };
     let mut model = match bound {
         Ok(m) => m,
+        // An empty bounded `\A` property is the same start-up tautology,
+        // found while the binder splits it (#1789).
+        Err(f)
+            if temporal
+                && f.error.code() == Some(dive_model::Ec::TlcLiveFormulaTautology.code()) =>
+        {
+            return Err(Early::StartupTautology {
+                output: f.output,
+                symmetry_liveness: None,
+            });
+        }
         Err(f) => return Err(early(binding_failure(ir, options, &f))),
     };
     // On the temporal route the binder still evaluates the start-up
@@ -857,7 +869,7 @@ fn prepare_observed(
     {
         return Err(Early::StartupTautology {
             output: model.output.clone(),
-            symmetry_liveness: model.symmetry_liveness().clone(),
+            symmetry_liveness: Some(model.symmetry_liveness().clone()),
         });
     }
     // The core compiles its plan, evaluating the pure ASSUMEs the binding

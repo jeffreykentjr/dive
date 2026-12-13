@@ -255,6 +255,20 @@ Errors that final checking reports:
   negation, simplification and DNF rules, dive reports TLC's zero-solution
   startup error (2253, exit 77) after binding and before `ASSUME`, Init or
   exploration, with no counts. `<>TRUE` and `<>[]TRUE` are checked normally.
+  An empty bounded `\A` property, such as `\A i \in 1..0 : []<>(x = i)`, is
+  the same startup error, reported as `evaluation-error`.
+- When they reduce to literal `TRUE`, as for the constant-FALSE property
+  `\E i \in {} : []TRUE`, every behavior violates the property. dive stops at
+  the first expanded state, as TLC does, and reports it violated (2116) with a
+  one-state `bad-prefix` counterexample, exit 12 (TLC's safety status, which
+  TLC records for this ending) and TLC's counts at that state. The trace
+  validator proves that no extension of the prefix satisfies the property.
+  The same holds when folding `<>TRUE` to `TRUE` and `[]FALSE` to `FALSE`
+  reduces the violation to `TRUE`, as for `~<>TRUE`. As in TLC, `[]TRUE`,
+  `<>FALSE`, `[]<>FALSE` and `<>[]FALSE` end in the usual lasso. This applies in both profiles when exactly one configured
+  property has a temporal part and there is no fairness; properties that are
+  only initial predicates, invariants or actions are checked as usual.
+  Otherwise the run ends in the usual lasso, exit 13.
 
 Synthetic nonboolean results and uncertain compound or multiple-property action
 errors refuse. Some residual-tableau constructor errors refuse during replay

@@ -575,8 +575,9 @@ silent repair/default is adopted.
 Eligible ordinary TLC-profile requests now reuse the existing pure bounded final
 analyzer, actual configured-role dispatch and fresh independent word validation.
 The selected schedule is reported as final, with deterministic short witnesses;
-periodic scheduling, finite-prefix stopping and general temporal error timing are
-not implemented by this route. Actual completed counters remain observable in
+periodic scheduling, finite-prefix stopping (except for one property that every
+behavior violates) and general temporal error timing are not implemented by this
+route. Actual completed counters remain observable in
 schema 2; safety-only roles keep the complete ordinary schema-1 result and startup
 host. Ordinary default-profile requests use D-014's deterministic completed-level
 schedule instead. Excluded options retain their
@@ -1384,11 +1385,16 @@ with direct word truth). Each violation carries an independently validated
 counterexample. Six default-profile entries in
 `conformance/expected-divergences.toml` (`d048-*`) cover nine models: the six above,
 `ActionThenEquivalence`, and the two `FalseAssume` models, where dive accepts
-the formula and so reports the false ASSUME (2104, exit 10).
+the formula and so reports the false ASSUME (2104, exit 10). TLC also stops
+with 2214 on `~(\A i \in {} : []TRUE)` (`TfpNotEmptyForall` in the
+`temporal-finite-prefix` corpus, entry `d048-negated-empty-forall`). That
+property is `FALSE`, so dive stops at the first state with a validated
+one-state bad prefix (2116, exit 12), as TLC does for `\E i \in {} : []TRUE`.
 
 Under `--compat=tlc`, Core reports TLC's error class, code, message and exit
 255 before any ASSUME and before the SYMMETRY refusal, at every worker count;
-all 28 corpus models agree at 1 and 4 workers. Conversion stops at the first
+all 28 corpus models agree at 1 and 4 workers. `TfpNotEmptyForall` is a
+registered compat gap: dive checks it as in the default profile. Conversion stops at the first
 temporal-level `<=>`, so a later formula dive cannot plan does not hide it.
 Under a bounded `\E` the 2213 location is the outermost enclosing `\E`, as
 TLC names it. Temporal `CASE` and action-guarded temporal `IF` are refused by
