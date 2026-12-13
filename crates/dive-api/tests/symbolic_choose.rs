@@ -267,6 +267,33 @@ fn a_choice_from_a_state_functions_range_agrees_with_core() -> Checked {
     Folder::new("range-violation", RANGE, &format!("{cfg}INVARIANT Low\n"))?.agrees_with_core(6)
 }
 
+/// The same model with deadlock checking on: Core's deadlock, at its depth,
+/// with a word that replays, after a choice in every step to it.
+#[test]
+fn a_deadlock_after_choices_from_a_range_replays_at_cores_depth() -> Checked {
+    let folder = Folder::new("range-deadlock", RANGE, CFG)?;
+    let core = folder.core()?;
+    assert_eq!(core["verdict"], "deadlock", "{core}");
+    let (status, row) = folder.whole(false)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "deadlock", "{row:?}");
+    assert_eq!(row.get("depth"), Some(&number(&core, "depth")?), "{core}");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    let (status, row) = folder.path(6)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    let length = core["counterexample"]["trace"]["states"]
+        .as_array()
+        .ok_or("no Core word")?
+        .len();
+    let depth = row
+        .get("path_depth")
+        .and_then(Json::as_int)
+        .and_then(|depth| i64::try_from(depth).ok());
+    assert_eq!(depth, Some(i64::try_from(length)? - 1), "{core}");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()
+}
+
 /// A guard in a sibling disjunct does not guard the choice: at `x = 3` Core
 /// evaluates the second disjunct and stops with an error.
 const SIBLING: &str = r"---- MODULE Model ----
