@@ -278,7 +278,9 @@ Errors that final checking reports:
   error found by then is reported as usual. Otherwise dive reports the
   shortest such prefix the same way (`bad-prefix`, 2116, exit 12) once the
   trace validator refutes it, with the counts at the stop, which can differ
-  from TLC's
+  from TLC's. On a model larger than 4096 states the stop can come at a later
+  level than TLC's, so a safety error found in between is reported in place
+  of the property, with its own verdict
   ([D-055](../divergences.md#d-055-early-stop-on-a-safety-only-property)).
   This applies in both profiles.
 

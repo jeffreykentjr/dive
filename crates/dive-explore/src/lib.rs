@@ -155,7 +155,10 @@ pub struct Stats {
     pub generated: u64,
     /// Distinct states found.
     pub distinct: u64,
-    /// The number of BFS levels reached (initial states are level 1).
+    /// The number of BFS levels reached (initial states are level 1). At a
+    /// stop it is the deepest level admitted before the stop, which depends on
+    /// expansion order like the other counts; it is not the counterexample's
+    /// length.
     pub depth: u64,
     /// States left on the queue when the run ended.
     pub left_on_queue: u64,

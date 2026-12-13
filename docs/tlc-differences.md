@@ -49,6 +49,12 @@ reproduce TLC:
 - `JavaTime` is one value for the whole run, as in the default profile;
   TLC reads the clock at every evaluation
   ([D-054](#d-054-one-javatime-per-run)).
+- Initial states with string values can be explored in a different order
+  from TLC's, so the counts and depth at a stop can differ: with
+  `Init == x \in {"b", "a"}` and `Next == x = "b" /\ x' = "c"`, TLC finds the
+  deadlock at `"a"` after 2 distinct and 2 generated states at depth 1, and
+  `--compat=tlc` after 3, 3 and depth 2 (the default profile agrees
+  with TLC here).
 - PlusCal rejects a call followed by a goto to an unknown label, which TLC's
   translator accepts (`CallGoto`).
 - Multi-worker results equal the one-worker result; TLC's multi-worker queue
@@ -692,11 +698,13 @@ InvZeta == y # "zeta"
 
 With `INVARIANT InvAlpha InvZeta`, the pinned TLC reports `InvZeta` after 2 states generated, because `"zeta"` appears in the text before `"alpha"`. Exploring in the canonical order reports `InvAlpha`, also after 2 states.
 
-**What dive does.** In the default profile, dive explores sets in the canonical order, as it does for `CHOOSE`, so the whole default profile is independent of the module text. Complete searches give the same states, totals and depth as TLC. Only *which* of several violations at the same depth is reported first, and the counts at that stop, can differ. `--compat=tlc` reproduces TLC's order.
+**What dive does.** In the default profile, dive explores sets in the canonical order, as it does for `CHOOSE`, so the whole default profile is independent of the module text. Complete searches give the same states, totals and depth as TLC. Only *which* of several violations at the same depth is reported first, and the counts and the depth at that stop, can differ: at a stop, depth is the deepest level admitted before the stop, so it depends on order like the counts. `--compat=tlc` reproduces TLC's order.
 
 **Measured.** These Examples models report the same violated property, depth
 and counterexample length as TLC in the default profile, and only the counts at
-the stop differ. Under `--compat=tlc` they agree with TLC exactly.
+the stop differ. Under `--compat=tlc` they agree with TLC. The order of
+string-valued initial states under `--compat=tlc` can still differ from
+TLC's, a [compat gap](#compat-gaps).
 
 | Model | TLC (distinct / generated / queued) | dive default profile |
 |---|---|---|
@@ -1868,6 +1876,15 @@ report `Safe` violated by `a`, `b`, `d` at depth 3. `--strategy symbolic`
 reports a deadlock at depth 2 on `a`, `c`, which is also a real execution of
 the model and validates independently. Both answers are correct: the model is
 unsafe.
+
+At a stop, TLC and Core report as depth the deepest level admitted before the
+stop, which can exceed the counterexample's length. The symbolic search
+checks the whole layer, deadlock included, before taking its image, so no
+deeper layer exists when it stops, and its depth is the violation's layer.
+With `Init == x \in {0, 10}` and `Next == x = 0 /\ x' = 1`, TLC and Core
+expand `x = 0` first, admit `x = 1`, then find `x = 10` deadlocked: depth 2,
+a one-state trace. `--strategy symbolic` reports depth 1 for the same trace
+(`DeepLast` in the `depth-at-stop` corpus).
 
 A violation row's `depth` is the number of states in its counterexample. TLC's
 depth counts only states that satisfy `CONSTRAINT`, so when the violating

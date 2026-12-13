@@ -158,7 +158,8 @@ A failing invariant or a deadlock gives a shortest counterexample, validated
 by replay, with `verdict: "invariant-violation"` or `"deadlock"`, the `depth`
 (the number of states in the counterexample) and the `ending`. The search checks every state of a breadth-first layer
 before expanding it, so it reports the shortest depth at which any violation
-exists. That can be a different genuine violation from the one Core finds
+exists; Core's depth at a stop is the deepest level admitted before it, which
+can be larger. That can be a different genuine violation from the one Core finds
 first: another state, another invariant, or a deadlock instead of an
 invariant, possibly at a smaller depth. See
 [symbolic evidence and TLC](../tlc-differences.md#d-030-finite-symbolic-safety-evidence). A violation row has no explicit-search

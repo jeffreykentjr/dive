@@ -760,7 +760,8 @@ prints `DIVE-R0001` on stderr and exits 4. Free host resources and retry, or pas
 
 `--max-states N|none` bounds discovered state identities, using the same
 `VIEW`, symmetry and fingerprint or exact identity as the distinct count.
-`--max-depth N|none` bounds BFS depth; initial states have depth one. Both are
+`--max-depth N|none` bounds BFS depth; initial states have depth one, and at a
+stop the reported depth is the deepest level admitted before it. Both are
 unset by default, as in TLC, and zero is a valid budget. TLC's simulation
 `-depth` option does not bound an exhaustive search.
 

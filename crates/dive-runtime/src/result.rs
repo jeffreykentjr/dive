@@ -362,7 +362,10 @@ pub struct Stats {
     pub distinct: u64,
     /// States left on the queue.
     pub left_on_queue: u64,
-    /// The depth of the search, as TLC reports it.
+    /// The depth of the search, as TLC reports it: the deepest breadth-first
+    /// level admitted (initial states are level 1). At a stop it is the
+    /// deepest level admitted before the stop, not the counterexample's
+    /// length.
     pub depth: u64,
     /// Initial states generated.
     pub initial_generated: u64,

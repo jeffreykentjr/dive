@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "source_run_id": "20261213T201540708-dive-small",
+  "source_run_id": "20261213T211020493-dive-small",
   "implementation": "dive",
   "profile": "tlc",
   "engine": "core",
   "golden_oracle": "tlc-2026.10.06.014338",
   "tier": "small",
   "workers": [1],
-  "corpora": ["comparison-receiver-primary","compound-domain-emptiness","compound-domain-streaming","configured-temporal-operators","constraint-error-endings","construction-set-history","core-instance-scopes","empty-subset-base-primary","examples","fcnset-lazy-range","function-state-invariant-errors","interval-ends","invariant-replay-errors","let-operator-roles","let-random-reuse","liveness-atom-action-error-order","liveness-atom-error-timing","liveness-quotient-primary","naturals-division","nested-powerset-primary","probes","reference-instance-naturals","selectseq-concat-type-capability","startup-stored-read-primary","temporal-demand-primary-probes","temporal-finite-prefix","temporal-init-error-order","validation-smoke"],
+  "corpora": ["comparison-receiver-primary","compound-domain-emptiness","compound-domain-streaming","configured-temporal-operators","constraint-error-endings","construction-set-history","core-instance-scopes","depth-at-stop","empty-subset-base-primary","examples","fcnset-lazy-range","function-state-invariant-errors","interval-ends","invariant-replay-errors","let-operator-roles","let-random-reuse","liveness-atom-action-error-order","liveness-atom-error-timing","liveness-quotient-primary","naturals-division","nested-powerset-primary","probes","reference-instance-naturals","selectseq-concat-type-capability","startup-stored-read-primary","temporal-demand-primary-probes","temporal-finite-prefix","temporal-init-error-order","validation-smoke"],
   "filters": [],
   "models": {},
   "modules": {
@@ -53,6 +53,7 @@
     "construction-set-history:specifications/UnionEmptyAlias/UnionEmptyAlias.tla": "agree",
     "core-instance-scopes:specifications/ScopeHolding/ScopeHolding.tla": "agree",
     "core-instance-scopes:specifications/ScopeViolation/ScopeViolation.tla": "agree",
+    "depth-at-stop:specifications/DeepLast/DeepLast.tla": "agree",
     "empty-subset-base-primary:specifications/BaseSizeBeforeConversion/BaseSizeBeforeConversion.tla": "agree",
     "empty-subset-base-primary:specifications/BaseSizeOverflow/BaseSizeOverflow.tla": "agree",
     "empty-subset-base-primary:specifications/DirectEmptyBase/DirectEmptyBase.tla": "agree",
