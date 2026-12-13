@@ -14,7 +14,10 @@
 //!   the digest here cannot drift from `digest.py`'s.
 //! - `frozen_digests_hold` runs the `probe` example on every frozen entry at
 //!   one and at four image threads (`--image-threads`), and names the first
-//!   group whose digest differs. It needs the exported documents, which
+//!   group whose digest differs. An entry whose stream still matches but
+//!   whose exported document no longer has its recorded digest is reported
+//!   apart, as documents-only drift, with the `digest.py write` command
+//!   that refreezes its slice. It needs the exported documents, which
 //!   `digest.py documents` writes without running an engine:
 //!
 //! ```sh
@@ -758,8 +761,13 @@ fn check_frozen(
     let Ok(stream) = String::from_utf8(output.stdout) else {
         return Some("the stream is not UTF-8".to_owned());
     };
-    let difference = first_difference(record, drops, &stream)?;
-    let changed: Vec<String> = record["documents"]
+    first_difference(record, drops, &stream)
+}
+
+/// The revisions of a frozen entry whose exported document in `folder` no
+/// longer has the digest recorded when the slice was frozen.
+fn document_drift(record: &Value, folder: &Path) -> Vec<String> {
+    record["documents"]
         .as_array()
         .expect("documents")
         .iter()
@@ -775,12 +783,7 @@ fn check_frozen(
             (frozen.as_str() != Some(now.as_str()))
                 .then(|| format!("revision {number}'s document changed since freezing"))
         })
-        .collect();
-    Some(if changed.is_empty() {
-        difference
-    } else {
-        format!("{difference} ({})", changed.join("; "))
-    })
+        .collect()
 }
 
 #[test]
@@ -801,6 +804,8 @@ fn frozen_digests_hold() {
         probe.display()
     );
     let mut failures = Vec::new();
+    let mut documents_only = Vec::new();
+    let mut stale: Vec<String> = Vec::new();
     let mut checked = 0;
     for (slice, file) in digest_files() {
         let drops = drops(&file["drop"]);
@@ -812,6 +817,8 @@ fn frozen_digests_hold() {
                 "{} has no documents for {name}; rerun digest.py documents",
                 documents.display()
             );
+            let drift = document_drift(record, &folder);
+            let failed = failures.len();
             let path = folder.join(format!("digest-request-{slice}.json"));
             std::fs::write(&path, request(record, &folder)).expect("the request is written");
             let predicate: &[&str] = &["--initial-predicate-above", "0"];
@@ -828,9 +835,20 @@ fn frozen_digests_hold() {
                     } else {
                         ", Init as a predicate"
                     };
+                    let documents = if drift.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", drift.join("; "))
+                    };
                     failures.push(format!(
-                        "{slice}.json: {name} at {width} image threads{initial}: {failure}"
+                        "{slice}.json: {name} at {width} image threads{initial}: {failure}{documents}"
                     ));
+                }
+            }
+            if failures.len() == failed && !drift.is_empty() {
+                documents_only.push(format!("{slice}.json: {name}: {}", drift.join("; ")));
+                if !stale.contains(&slice) {
+                    stale.push(slice.clone());
                 }
             }
         }
@@ -841,5 +859,20 @@ fn frozen_digests_hold() {
         "{} of {checked} frozen entries drifted:\n{}",
         failures.len(),
         failures.join("\n")
+    );
+    // The streams still match: only the exported input moved, so this is
+    // not a behaviour change, but the frozen record is stale.
+    assert!(
+        documents_only.is_empty(),
+        "documents-only drift in {} frozen entries: their streams still match the frozen \
+         digests, but the exported documents changed since freezing. This is not a \
+         behaviour change. Refreeze each slice, which should move only `documents`:\n{}\n{}",
+        documents_only.len(),
+        stale
+            .iter()
+            .map(|slice| format!("  scripts/symbolic/differential/digest.py write --slice {slice}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        documents_only.join("\n")
     );
 }
