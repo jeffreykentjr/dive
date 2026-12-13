@@ -139,7 +139,7 @@ pub(crate) fn role(
 ) -> Result<Role, String> {
     let substs = role_substs(model, &name, scope)?;
     let def = scope.def();
-    let slots = frame_slots(model, scope, def, 0)?;
+    let slots = split_slots(model, scope, def, 0)?;
     // A `LET` operator or `LAMBDA` that splitting inlined runs in its own
     // frame inside the frames of its lexical parents; their split slots come
     // along, outermost first.
@@ -150,7 +150,7 @@ pub(crate) fn role(
         model.ir.def(inner).scope
     {
         up += 1;
-        outer.push((parent, frame_slots(model, scope, parent, up)?));
+        outer.push((parent, split_slots(model, scope, parent, up)?));
         inner = parent;
     }
     outer.reverse();
@@ -166,7 +166,7 @@ pub(crate) fn role(
 
 /// The slots splitting bound in the frame of `def`, `up` frames out of
 /// `scope`.
-fn frame_slots(
+fn split_slots(
     model: &dive_model::Model,
     scope: &dive_eval::Scope,
     def: dive_ir::DefId,
