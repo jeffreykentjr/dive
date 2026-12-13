@@ -633,7 +633,69 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# A sum outside the nominal TLC range.
+# Integers past TLC's 32 bits, exact in the default profile: sums,
+# differences, products, floor modulo of a wide negative dividend and a
+# wide interval. The TLC profile refuses the first ASSUME.
+[[entry]]
+id = "numeric-wide"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+order_by_path = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, FiniteSets
+CONSTANTS Procs, Limit, p1, p2
+VARIABLE x
+ASSUME 2147483647 + 1 > 2147483647
+ASSUME (0 - 2147483647) - 2 < 0 - 2147483647
+ASSUME 65536 * 65536 > 65536
+ASSUME (0 - 2147483647 * 2147483647) - 2147483647 * 2147483647 < 0
+ASSUME (0 - 2147483647 * 2147483647) % 7 = 6
+ASSUME Cardinality((2147483647 * 4)..(2147483647 * 4 + 2)) = 3
+TypeInvariant == x \in {0, 1}
+Init == x = 0
+Next == x' = IF x = 0 THEN 1 ELSE 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANTS Procs = {p1, p2} Limit = 2 p1 = p1 p2 = p2
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# An interval end past Core's 61-bit inline range, refused as Core refuses
+# it; the TLC profile refuses the product first.
+[[entry]]
+id = "numeric-interval-wide"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+order_by_path = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+CONSTANTS Procs, Limit, p1, p2
+VARIABLE x
+ASSUME (2147483647 * 2147483647)..(2147483647 * 2147483647 + 1) # {}
+TypeInvariant == x \in {0, 1}
+Init == x = 0
+Next == x' = IF x = 0 THEN 1 ELSE 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANTS Procs = {p1, p2} Limit = 2 p1 = p1 p2 = p2
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A sum outside 64 bits, the range of every profile.
 [[entry]]
 id = "numeric-overflow"
 kind = "source"
@@ -646,7 +708,7 @@ text = '''
 EXTENDS Naturals
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
-ASSUME 2147483647 + 1 > 0
+ASSUME 2147483647 * 2147483647 + 2147483647 * 2147483647 + 2147483647 * 2147483647 > 0
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = IF x = 0 THEN 1 ELSE 0
@@ -660,7 +722,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# A difference outside the nominal TLC range.
+# A difference outside 64 bits.
 [[entry]]
 id = "numeric-underflow"
 kind = "source"
@@ -673,7 +735,7 @@ text = '''
 EXTENDS Naturals
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
-ASSUME (0 - 2147483647) - 2 < 0
+ASSUME (0 - 2147483647 * 2147483647) - 2147483647 * 2147483647 - 2147483647 * 2147483647 < 0
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = IF x = 0 THEN 1 ELSE 0
@@ -687,7 +749,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# A product outside the nominal TLC range.
+# A product outside 64 bits.
 [[entry]]
 id = "numeric-product"
 kind = "source"
@@ -700,7 +762,7 @@ text = '''
 EXTENDS Naturals
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
-ASSUME 65536 * 65536 > 0
+ASSUME 2147483647 * 2147483647 * 4 > 0
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = IF x = 0 THEN 1 ELSE 0

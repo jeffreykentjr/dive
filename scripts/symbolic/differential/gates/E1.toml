@@ -30,6 +30,7 @@ entries = [
     "numeric-*-operand",
     "numeric-modulus*",
     "numeric-interval-size",
+    "numeric-interval-wide",
     "numeric-overflow",
     "numeric-underflow",
     "numeric-product",
@@ -37,4 +38,10 @@ entries = [
     "numeric-cardinality-bound-*",
     "numeric-cardinality-function",
 ]
+through = "end"
+
+# Arithmetic past 32 bits in the default profile: the whole stream agrees.
+# Under --compat=tlc the bind refuses these literals before the partitions.
+[[gate]]
+entries = ["numeric-wide"]
 through = "end"

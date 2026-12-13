@@ -65,8 +65,10 @@ def read_integer(value):
         # Canonical digits only: no leading zero, and not -0.
         require(isinstance(digits, str) and digits.isascii() and digits.isdigit()
                 and (digits == "0" or not digits.startswith("0")) and text != "-0", "malformed exact integer")
-        # int() refuses more than 4300 digits; no profile admits such a value.
-        require(len(digits) <= 4300, "integer outside the nominal TLC range")
+        # int() refuses more than 4300 digits. No profile admits such a value,
+        # so it stands for one just outside every profile's range.
+        if len(digits) > 4300:
+            return -(2**64) if text.startswith("-") else 2**64
         return int(text)
     return None
 
@@ -851,9 +853,12 @@ class SourceModel(FiniteRelation):
     def padding(key):
         return isinstance(key, tuple) and key[0] == "padding"
 
-    @staticmethod
-    def integer(value):
-        require(-(2**31) <= value < 2**31, "integer outside the nominal TLC range")
+    def integer(self, value):
+        """The key of an integer in the profile's range: 32 bits under TLC, 64 bits otherwise."""
+        if self.doc["profile"] == "tlc":
+            require(-(2**31) <= value < 2**31, "integer outside the nominal TLC range")
+        else:
+            require(-(2**63) <= value < 2**63, "integer outside the symbolic engine's range")
         return ("int", value)
 
     def cardinality_bound(self, members, bound):
@@ -909,6 +914,10 @@ class SourceModel(FiniteRelation):
                     require(y > 0, "modulus must be a positive integer")
                 if op == "NaturalsDotDot":
                     require(y - x < 16384, "nonconstant or oversized integer interval")
+                    # Core holds interval ends inline, in 61 bits, and refuses
+                    # others; nothing independent would check such a set.
+                    require(-(2**60) <= x < 2**60 and -(2**60) <= y < 2**60,
+                            "integer interval bound outside the core's 61-bit range")
                     if guard == self.b.true:
                         return Members(((self.integer(n), self.b.true) for n in range(x, y + 1)),
                                        enumeration=Enumeration.REDUCIBLE)

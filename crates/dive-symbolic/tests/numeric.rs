@@ -15,7 +15,7 @@ use dive_ir::{Arg, ExprId, Ir, Level, OpRef, Pass, StdOp};
 use dive_symbolic::bdd::{Bdd, Bit, Manager};
 use dive_symbolic::dialect::Base;
 use dive_symbolic::eval::{self, numeric};
-use dive_symbolic::input::{InputFormat, SymbolicInput};
+use dive_symbolic::input::{InputFormat, Profile, SymbolicInput};
 use dive_symbolic::model::{Assigned, Cx, Env, Model};
 use dive_symbolic::probe::Silent;
 use dive_symbolic::pyrepr::Key;
@@ -55,8 +55,18 @@ fn body(ir: &Ir, name: &str) -> Outcome<ExprId> {
 }
 
 /// Runs `test` over a module extending `extends` with `defs`, with a
-/// manager of two state bits.
+/// manager of two state bits, in the TLC profile.
 fn with_defs<T>(
+    extends: &str,
+    defs: &str,
+    test: impl FnOnce(&mut Cx<'_>) -> Outcome<T>,
+) -> Outcome<T> {
+    with_defs_in(Profile::Tlc, extends, defs, test)
+}
+
+/// [`with_defs`] in `profile`.
+fn with_defs_in<T>(
+    profile: Profile,
     extends: &str,
     defs: &str,
     test: impl FnOnce(&mut Cx<'_>) -> Outcome<T>,
@@ -73,7 +83,7 @@ fn with_defs<T>(
         invariants: Vec::new(),
         next: body(&ir, "Next")?,
         overrides: BTreeMap::new(),
-        profile: dive_symbolic::input::Profile::Tlc,
+        profile,
         specification: None,
         step_properties: None,
         symmetry: None,
@@ -689,4 +699,91 @@ fn malformed_applications_are_refused_by_name() -> Outcome<()> {
         }
         Ok(())
     })
+}
+
+/// The default profile holds the 64-bit integers: what overflows TLC's 32
+/// bits is exact, `%` is floor modulo of a negative dividend, and a result
+/// beyond 64 bits is refused by name.
+#[test]
+fn the_default_profile_holds_64_bit_integers() -> Outcome<()> {
+    let holds = [
+        "2147483647 + 1 = 2147483648",
+        "(0 - 2147483647) - 2 = 0 - 2147483649",
+        "65536 * 65536 = 4294967296",
+        "(0 - 9223372036854775807) - 1 < 0",
+        "9223372036854775807 - 1 = 9223372036854775806",
+        "(0 - 7) % 3 = 2",
+        "(0 - 1099511627776) % 7 = 5",
+        "Cardinality(4294967296..4294967298) = 3",
+        "4294967297 \\in 4294967296..4294967298",
+        "Cardinality(1152921504606846974..1152921504606846975) = 2",
+    ];
+    let refused = [
+        (
+            "9223372036854775807 + 1 > 0",
+            "integer outside the symbolic engine's range",
+        ),
+        (
+            "((0 - 9223372036854775807) - 1) - 1 < 0",
+            "integer outside the symbolic engine's range",
+        ),
+        (
+            "3037000500 * 3037000500 > 0",
+            "integer outside the symbolic engine's range",
+        ),
+        (
+            "9223372036854775808 > 0",
+            "integer outside the symbolic engine's range",
+        ),
+        ("7 % 0 = 0", "modulus must be a positive integer"),
+        ("7 % (0 - 2) = 0", "modulus must be a positive integer"),
+        (
+            "1152921504606846976..1152921504606846977 = {}",
+            "integer interval bound outside the core's 61-bit range",
+        ),
+        (
+            "(0 - 1152921504606846977)..(0 - 1152921504606846976) = {}",
+            "integer interval bound outside the core's 61-bit range",
+        ),
+    ];
+    let mut defs: Vec<String> = holds
+        .iter()
+        .enumerate()
+        .map(|(index, expr)| format!("T{index} == {expr}"))
+        .collect();
+    defs.extend(
+        refused
+            .iter()
+            .enumerate()
+            .map(|(index, (expr, _))| format!("R{index} == {expr}")),
+    );
+    with_defs_in(
+        Profile::Default,
+        "Integers, FiniteSets",
+        &defs.join("\n"),
+        |cx| {
+            for (index, expr) in holds.iter().enumerate() {
+                assert!(truth(cx, &format!("T{index}"))?, "{expr}");
+            }
+            for (index, (expr, reason)) in refused.iter().enumerate() {
+                assert_eq!(refusal(value(cx, &format!("R{index}")))?, *reason, "{expr}");
+            }
+            Ok(())
+        },
+    )?;
+    // The same values are outside TLC's integers, refused in its profile.
+    with_defs(
+        "Integers",
+        "R0 == 2147483647 + 1 > 0\nR1 == 9223372036854775807 > 0",
+        |cx| {
+            for name in ["R0", "R1"] {
+                assert_eq!(
+                    refusal(value(cx, name))?,
+                    "integer outside the nominal TLC range",
+                    "{name}"
+                );
+            }
+            Ok(())
+        },
+    )
 }

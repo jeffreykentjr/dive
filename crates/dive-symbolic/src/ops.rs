@@ -27,6 +27,7 @@ use num_traits::ToPrimitive;
 use crate::bdd::Bdd;
 use crate::dialect;
 use crate::error::{Error, require};
+use crate::input::Profile;
 use crate::model::Cx;
 use crate::ordered::OrderedMap;
 use crate::pyjson;
@@ -39,14 +40,14 @@ use crate::value::{Atom, Enumeration, Function, Members, Value};
 ///
 /// # Errors
 ///
-/// A refusal of a value outside Booleans, integers in the nominal TLC
+/// A refusal of a value outside Booleans, integers in the profile's
 /// range, strings, untyped model values and finite sets of those.
 pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Error> {
     use serde_json::Value as J;
     // A JSON integer or `{"int": "<digits>"}`; a number written as a float
     // is not a value.
     if let Some(number) = pyjson::read_integer(value)? {
-        let key = integer(&number)?;
+        let key = integer(&number, cx.model.doc.profile)?;
         return atom(cx, &key);
     }
     match value {
@@ -90,27 +91,48 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
     }
 }
 
-/// The key of an integer in the nominal TLC range.
+/// The key of an integer in the range of `profile`: TLC's 32-bit integers,
+/// or the 64-bit integers the symbolic engine holds in the default profile.
 ///
 /// ```
+/// use dive_symbolic::input::Profile;
 /// use dive_symbolic::ops;
 /// use dive_symbolic::pyrepr::Key;
 /// use num_bigint::BigInt;
 ///
-/// assert_eq!(ops::integer(&BigInt::from(-7))?, Key::Int(-7));
-/// assert!(ops::integer(&BigInt::from(1_u64 << 31)).is_err());
+/// assert_eq!(ops::integer(&BigInt::from(-7), Profile::Tlc)?, Key::Int(-7));
+/// assert!(ops::integer(&BigInt::from(1_u64 << 31), Profile::Tlc).is_err());
+/// assert_eq!(
+///     ops::integer(&BigInt::from(1_u64 << 31), Profile::Default)?,
+///     Key::Int(1 << 31)
+/// );
+/// assert!(ops::integer(&BigInt::from(1_u64 << 63), Profile::Default).is_err());
 /// # Ok::<(), dive_symbolic::Error>(())
 /// ```
 ///
 /// # Errors
 ///
-/// A refusal of an integer outside `-2^31 .. 2^31 - 1`.
-pub fn integer(value: &BigInt) -> Result<Key, Error> {
-    match value.to_i32() {
-        Some(small) => Ok(Key::Int(i64::from(small))),
-        None => Err(Error::refusal("integer outside the nominal TLC range")),
+/// A refusal of an integer outside `-2^31 .. 2^31 - 1` in the TLC profile,
+/// "integer outside the nominal TLC range", and outside `-2^63 .. 2^63 - 1`
+/// in the default one, "integer outside the symbolic engine's range".
+pub fn integer(value: &BigInt, profile: Profile) -> Result<Key, Error> {
+    match profile {
+        Profile::Tlc => match value.to_i32() {
+            Some(small) => Ok(Key::Int(i64::from(small))),
+            None => Err(Error::refusal(OUTSIDE_TLC)),
+        },
+        Profile::Default => match value.to_i64() {
+            Some(wide) => Ok(Key::Int(wide)),
+            None => Err(Error::refusal(OUTSIDE_ENGINE)),
+        },
     }
 }
+
+/// The refusal of an integer outside TLC's 32-bit range in the TLC profile.
+pub const OUTSIDE_TLC: &str = "integer outside the nominal TLC range";
+
+/// The refusal of an integer outside the 64-bit range in the default profile.
+pub const OUTSIDE_ENGINE: &str = "integer outside the symbolic engine's range";
 
 /// The value that is exactly `key`.
 ///

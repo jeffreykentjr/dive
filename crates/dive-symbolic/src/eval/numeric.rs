@@ -48,6 +48,9 @@ pub const INTERVAL_LIMIT: i128 = 16_384;
 
 /// The most integers an interval with state-dependent ends may hold.
 const INTERVAL_LIMIT_MEMBERS: usize = 16_384;
+/// The interval ends Core holds inline, `-2^60 .. 2^60 - 1`; it refuses
+/// others by name, so the symbolic engine does too.
+pub const CORE_INTERVAL: std::ops::RangeInclusive<i128> = -(1 << 60)..=(1 << 60) - 1;
 
 /// The expression of an operand.
 fn operand(arg: &Arg) -> Result<ExprId, Error> {
@@ -174,8 +177,8 @@ fn binary(op: StdOp) -> Option<Binary> {
 /// operator outside the fragment, of operands that are not integers, of a
 /// modulus that is not positive, of an interval with 16384 or more members
 /// beyond its first or, with varying ends, more than 16384 integers in all,
-/// and of a result outside the
-/// nominal TLC range.
+/// of an interval end outside Core's [`CORE_INTERVAL`], and of a result
+/// outside the profile's range ([`ops::integer`]).
 pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Error> {
     if op == StdOp::FiniteSetsCardinality {
         let [members] = args else {
@@ -221,6 +224,13 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
                         y - x < INTERVAL_LIMIT,
                         "nonconstant or oversized integer interval",
                     )?;
+                    // Core holds interval ends inline, in 61 bits, and
+                    // refuses others; nothing independent would check such
+                    // a set.
+                    require(
+                        CORE_INTERVAL.contains(&x) && CORE_INTERVAL.contains(&y),
+                        "integer interval bound outside the core's 61-bit range",
+                    )?;
                     if cx.manager.is_true(&guard) {
                         return interval(cx, x, y);
                     }
@@ -246,7 +256,7 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
                     }
                 }
                 Binary::Arithmetic(apply) => {
-                    let key = ops::integer(&BigInt::from(apply(x, y)))?;
+                    let key = ops::integer(&BigInt::from(apply(x, y)), cx.model.doc.profile)?;
                     let before = match result.0.get(&key) {
                         Some(before) => before.clone(),
                         None => cx.manager.constant(false),
@@ -260,7 +270,10 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
     if let Some(spread) = spread {
         let mut items = Vec::with_capacity(spread.len());
         for (n, present) in spread {
-            items.push((ops::integer(&BigInt::from(n))?, present));
+            items.push((
+                ops::integer(&BigInt::from(n), cx.model.doc.profile)?,
+                present,
+            ));
         }
         // An interval holds each integer once, whatever its ends are.
         return Ok(Members::new(items, Enumeration::Unique).into());
@@ -277,7 +290,10 @@ fn interval(cx: &mut Cx<'_>, x: i128, y: i128) -> Result<Value, Error> {
     let mut items = Vec::new();
     let mut n = x;
     while n <= y {
-        items.push((ops::integer(&BigInt::from(n))?, truth.clone()));
+        items.push((
+            ops::integer(&BigInt::from(n), cx.model.doc.profile)?,
+            truth.clone(),
+        ));
         n += 1;
     }
     Ok(Members::new(items, Enumeration::Reducible).into())
@@ -308,7 +324,10 @@ fn cardinality(cx: &mut Cx<'_>, members: &Value) -> Result<Value, Error> {
     let mut atom = Atom::default();
     for (n, possible) in counts.into_iter().enumerate() {
         if !cx.manager.is_false(&possible) {
-            atom.0.insert(ops::integer(&BigInt::from(n))?, possible);
+            atom.0.insert(
+                ops::integer(&BigInt::from(n), cx.model.doc.profile)?,
+                possible,
+            );
         }
     }
     Ok(atom.into())
