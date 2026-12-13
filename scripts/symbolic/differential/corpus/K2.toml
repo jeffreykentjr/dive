@@ -501,7 +501,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# A binder over a powerset.
+# A binder over a powerset, in ASSUME.
 [[entry]]
 id = "assume-binder-domain"
 kind = "source"
