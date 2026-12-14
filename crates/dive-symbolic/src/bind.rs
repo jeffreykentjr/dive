@@ -39,7 +39,7 @@ use crate::error::{Coord, Error, require, require_index_permutation};
 use crate::eval;
 use crate::input::{InputFormat, SymbolicInput, Symmetry};
 use crate::limits::Limits;
-use crate::model::{Assigned, Bits, Bound, Cx, Env, Model};
+use crate::model::{Assigned, Bits, Bound, Cx, Deferred, Env, Model};
 use crate::ops;
 use crate::partition;
 use crate::probe::{self, Probe};
@@ -188,6 +188,11 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     }
     cx.model.reading_init = false;
 
+    // TLC reads the constraints of every state it reaches, before its
+    // invariants: their partial operators are recorded with the
+    // invariants', ahead of them, and checked against the same states.
+    let defers = cx.dialect.defers_partials();
+    cx.model.deferring = defers.then_some(Deferred::Invariants);
     let mut terms = Vec::with_capacity(doc.constraints.len());
     for &constraint in &doc.constraints {
         let value = eval::eval(cx, constraint, &env, &unassigned)?;
@@ -206,7 +211,7 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     probe::bind::properties(cx)?;
 
     cx.probe.stage("witness");
-    cx.model.reading_next = true;
+    cx.model.deferring = defers.then_some(Deferred::Actions);
     let mut updates: Vec<(Bdd, Bits)> = Vec::new();
     let mut expanded = 0_usize;
     let next = branches::Call {
@@ -236,6 +241,7 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
         }
         Ok(())
     })?;
+    cx.model.deferring = None;
     cx.probe.stage("effects");
     if cx.model.symmetry {
         symmetry::index::check_equivariance(cx, &updates)?;

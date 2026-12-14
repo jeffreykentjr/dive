@@ -19,6 +19,7 @@
 //! | [`pair_exclusion`] | the pair-exclusion shortcut of `Quant` |
 //! | [`domain`] | `Builtin` `Domain`, through [`core`] |
 //! | [`structural`] | sequences of a structural layout, through [`sequences`] and [`core`] |
+//! | [`choose`] | `Quant` of kind `Choose`, through [`core`] |
 //!
 //! Any other tag is refused as `IR expression <tag>`, as in Python.
 
@@ -28,6 +29,7 @@ use crate::error::Error;
 use crate::model::{Assigned, Cx, Env};
 use crate::value::Value;
 
+pub mod choose;
 pub mod comprehension;
 pub mod core;
 pub mod domain;

@@ -54,8 +54,7 @@ const INITS: &[&str] = &[
 
 /// Init shapes that bind several variables together: nested `\E`, one
 /// conjunction choosing both variables, overlapping and disjoint
-/// disjunctions, guard conjuncts and `IF`. `CHOOSE` is refused by name
-/// everywhere in the symbolic evaluator, also in `Init`.
+/// disjunctions, guard conjuncts and `IF`.
 const SHAPES: &[&str] = &[
     "\\E a \\in 0..1 : \\E b \\in 0..1 :
         /\\ n = a + b
@@ -278,14 +277,19 @@ fn guard_disjunctions_and_sets_of_functions_in_init_are_refused() -> Checked {
     )
 }
 
-/// `CHOOSE` in `Init` keeps the evaluator's refusal.
+/// `CHOOSE` in `Init` takes Core's witness, and a choice between members
+/// whose order is not ported keeps a named refusal.
 #[test]
-fn choose_in_init_is_refused() -> Checked {
+fn choose_in_init_agrees_with_core() -> Checked {
     let dir = folder("choose")?;
-    refused(
+    agrees(
         &dir.0,
         "n = (CHOOSE m \\in 0..3 : m > 1) /\\ c \\in [Node -> 0..1]",
-        "quantifier Choose",
+    )?;
+    refused(
+        &dir.0,
+        "n = (IF (CHOOSE t \\in {<<1>>, <<2>>} : TRUE) = <<1>> THEN 0 ELSE 1) /\\ c \\in [Node -> 0..1]",
+        "CHOOSE over members of more than one scalar kind",
     )
 }
 

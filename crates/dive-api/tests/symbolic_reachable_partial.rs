@@ -1,0 +1,498 @@
+//! Partial operators checked against the states the symbolic path reaches
+//! (#1815).
+//!
+//! `CHOOSE` without a witness, `%` by zero and the other partial operators
+//! of #1659 stop Core with an evaluation error only in a state it reaches.
+//! The symbolic path records the current states in which a constraint, an
+//! invariant or an action reaches one, projected onto the current state,
+//! and refuses by name when an exact layer, the last one too, or a
+//! k-induction frontier meets them. A failure TLC never reaches does not refuse the model. A refusal
+//! says only that a reached state hits the operator; Core's evaluation
+//! error is never reported as a verdict. The whole-model route is unchanged.
+//! The Python engine (`scripts/symbolic/bounded_path.py`) reads them the
+//! same way.
+
+use std::path::PathBuf;
+
+use dive_api::symbolic::{
+    self, CheckRequest, Json, Outcome, PathReceipt, ProofKey, Replay, Revision, Row, Status,
+    Strategy,
+};
+
+type Checked = Result<(), Box<dyn std::error::Error>>;
+
+const NO_WITNESS: &str = "CHOOSE with no element satisfying its predicate";
+
+const MODULUS: &str = "modulus must be a positive integer";
+
+struct Folder(PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Folder {
+    /// A folder holding `Model.tla` and `Model.cfg`.
+    fn new(name: &str, module: &str, cfg: &str) -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!(
+            "dive-reachable-partial-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path)?;
+        let folder = Self(path);
+        std::fs::write(folder.file("Model.tla"), module)?;
+        std::fs::write(folder.file("Model.cfg"), cfg)?;
+        Ok(folder)
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    fn run(&self, mut request: CheckRequest) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let mut rows = Vec::new();
+        request.trace = Some(self.file("word.json"));
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        let Outcome::Done(status) = outcome else {
+            return Err(format!("no row: {outcome:?}").into());
+        };
+        Ok((status, rows.pop().ok_or("no row")?))
+    }
+
+    /// The whole-model symbolic check.
+    fn whole(&self) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let mut request = CheckRequest::new(
+            self.file("Model.tla"),
+            self.file("Model.cfg"),
+            Strategy::Symbolic,
+        );
+        request.proof_key = ProofKey::None;
+        self.run(request)
+    }
+
+    /// Symbolic paths of up to `bound` steps, then a k-induction step of
+    /// `induction` when given.
+    fn path(
+        &self,
+        bound: u32,
+        induction: Option<u32>,
+    ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let _ = std::fs::remove_file(self.file("word.json"));
+        let request = CheckRequest::new(
+            self.file("Model.tla"),
+            self.file("Model.cfg"),
+            Strategy::symbolic_path(vec![bound], induction, PathReceipt::default()),
+        );
+        self.run(request)
+    }
+
+    /// Core's report at one worker.
+    fn core(&self) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+        let request = dive_api::CheckRequest {
+            file: self.file("Model.tla"),
+            config: Some(self.file("Model.cfg")),
+            workers: Some(1),
+            ..dive_api::CheckRequest::default()
+        };
+        Ok(dive_api::check_file(&request)?.to_json())
+    }
+
+    /// Replays the word the last path check wrote, independently of it.
+    fn replay(&self) -> Checked {
+        let text = std::fs::read_to_string(self.file("word.json"))?;
+        let word = json(&serde_json::from_str(&text)?);
+        let revision = Revision::new(self.file("Model.tla"), self.file("Model.cfg"));
+        symbolic::validate_trace(&revision, &word, Replay::Default)?;
+        Ok(())
+    }
+
+    /// Core reaches no evaluation error, and the path of `bound` steps
+    /// gives its answer: bounded safety where it succeeds, its depth and a
+    /// replayed word where it finds a violation.
+    fn agrees_with_core(&self, bound: u32) -> Checked {
+        let core = self.core()?;
+        let (status, row) = self.path(bound, None)?;
+        match core["verdict"].as_str() {
+            Some("success") => {
+                assert_eq!(status, Status::Success, "{row:?}");
+                assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+            }
+            Some("invariant-violation") => {
+                assert_eq!(status, Status::Violation, "{row:?}");
+                let length = core["counterexample"]["trace"]["states"]
+                    .as_array()
+                    .ok_or("no Core word")?
+                    .len();
+                let depth = row
+                    .get("path_depth")
+                    .and_then(Json::as_int)
+                    .and_then(|depth| i64::try_from(depth).ok());
+                assert_eq!(depth, Some(i64::try_from(length)? - 1), "{core}");
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                self.replay()?;
+            }
+            other => return Err(format!("Core answered {other:?}: {core}").into()),
+        }
+        Ok(())
+    }
+
+    /// Core stops without a verdict, and the path of `bound` steps refuses
+    /// `reason`.
+    fn refuses(&self, bound: u32, reason: &str) -> Checked {
+        let core = self.core()?;
+        assert!(
+            !matches!(
+                core["verdict"].as_str(),
+                Some("success" | "invariant-violation" | "deadlock")
+            ),
+            "{core}"
+        );
+        self.path_refuses(bound, None, reason)
+    }
+
+    /// The path of `bound` steps, and `induction` steps when given,
+    /// refuses `reason`.
+    fn path_refuses(&self, bound: u32, induction: Option<u32>, reason: &str) -> Checked {
+        let (status, row) = self.path(bound, induction)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), reason, "{row:?}");
+        Ok(())
+    }
+}
+
+/// `value` as the engine's JSON.
+fn json(value: &serde_json::Value) -> Json {
+    match value {
+        serde_json::Value::Null => Json::Null,
+        serde_json::Value::Bool(flag) => Json::Bool(*flag),
+        serde_json::Value::Number(number) => number
+            .as_i64()
+            .map_or_else(|| Json::Float(number.as_f64().unwrap_or(0.0)), Json::from),
+        serde_json::Value::String(text) => Json::Str(text.clone()),
+        serde_json::Value::Array(items) => Json::Array(items.iter().map(json).collect()),
+        serde_json::Value::Object(members) => Json::object(
+            members
+                .iter()
+                .map(|(key, value)| (key.clone(), json(value))),
+        ),
+    }
+}
+
+fn text(row: &Row, key: &str) -> String {
+    row.get(key)
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+const CFG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\n";
+
+/// The shape of `CigaretteSmokers`: the choice has no witness where every
+/// flag is off, which no reached state is. One flag is on at a time.
+fn smokers(extra: &str) -> String {
+    format!(
+        r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+{extra}
+Next == Start \/ Stop{}
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+",
+        if extra.is_empty() { "" } else { " \\/ Clear" }
+    )
+}
+
+#[test]
+fn a_choice_without_a_witness_only_in_unreached_states_agrees_with_core() -> Checked {
+    let folder = Folder::new("smokers", &smokers(""), CFG)?;
+    folder.agrees_with_core(5)?;
+    // The whole-model route still refuses every legal state without a
+    // witness.
+    let (status, row) = folder.whole()?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), NO_WITNESS, "{row:?}");
+    Folder::new(
+        "smokers-violation",
+        &smokers(""),
+        &format!("{CFG}INVARIANT NotThree\n"),
+    )?
+    .agrees_with_core(5)
+}
+
+/// `Clear` turns every flag off after a step, so the state without a
+/// witness is reached at depth 2.
+const CLEAR: &str = r"Clear == busy /\ busy' = FALSE /\ on' = [i \in 1..3 |-> FALSE]";
+
+#[test]
+fn a_reached_state_without_a_witness_is_refused() -> Checked {
+    let folder = Folder::new("smokers-reached", &smokers(CLEAR), CFG)?;
+    folder.refuses(5, NO_WITNESS)?;
+    // Reached only in the last layer: Core evaluates the choice there.
+    folder.path_refuses(2, None, NO_WITNESS)?;
+    // Paths of one step reach no such state.
+    let (status, row) = folder.path(1, None)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+    Ok(())
+}
+
+/// The choice reads `x'`, whose alternatives come from `x' \in {0, 1}`:
+/// at `y = 1` the alternative `x' = 1` has no witness, the other one does.
+/// `y = 1` is reached after one step.
+const PRIMED: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in {0, 1} /\ y \in {0, 1, 2}
+Init == x = 0 /\ y = 2
+Next == /\ x' \in {0, 1}
+        /\ y' = CHOOSE v \in {1, y} : v > x'
+====
+";
+
+#[test]
+fn a_choice_failing_for_one_alternative_of_a_reached_state_is_refused() -> Checked {
+    Folder::new("primed", PRIMED, CFG)?.refuses(3, NO_WITNESS)
+}
+
+/// `Safe` divides by zero at `x = 2`. With `CYCLE` the path stays at
+/// `x \in {0, 1}`; with `CLIMB` it reaches `x = 2`, where `Small` fails
+/// too.
+fn modulus(next: &str) -> String {
+    format!(
+        r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == {next}
+Small == x < 2
+Safe == 6 % (2 - x) # 5
+====
+"
+    )
+}
+
+const CYCLE: &str = r"x' = 1 - x";
+
+const CLIMB: &str = r"x < 3 /\ x' = x + 1";
+
+#[test]
+fn an_invariant_partial_operator_in_unreached_states_agrees_with_core() -> Checked {
+    let cfg = format!("{CFG}INVARIANT Safe\n");
+    Folder::new("cycle", &modulus(CYCLE), &cfg)?.agrees_with_core(4)
+}
+
+#[test]
+fn an_invariant_violation_beside_a_reached_partial_operator_is_refused() -> Checked {
+    for (name, cfg) in [
+        (
+            "small-first",
+            format!("{CFG}INVARIANT Small\nINVARIANT Safe\n"),
+        ),
+        (
+            "safe-first",
+            format!("{CFG}INVARIANT Safe\nINVARIANT Small\n"),
+        ),
+    ] {
+        let folder = Folder::new(name, &modulus(CLIMB), &cfg)?;
+        let core = folder.core()?;
+        assert_ne!(core["verdict"], "success", "{core}");
+        folder.path_refuses(4, None, MODULUS)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn k_induction_over_an_unreached_partial_state_refuses_or_proves() -> Checked {
+    // The candidate `TypeInvariant` holds where every flag is off, so the
+    // induction chain starts there and reaches the choice without a
+    // witness.
+    let folder = Folder::new("smokers-induction", &smokers(""), CFG)?;
+    folder.path_refuses(2, Some(1), NO_WITNESS)?;
+    // `OneOn` leaves that state out of the candidate, which is then
+    // inductive.
+    let strengthened = Folder::new(
+        "smokers-strengthened",
+        &smokers(""),
+        &format!("{CFG}INVARIANT OneOn\n"),
+    )?;
+    let (status, row) = strengthened.path(2, Some(1))?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "inductive-safety", "{row:?}");
+    // The same with an invariant partial operator in an unreached legal
+    // state.
+    Folder::new(
+        "cycle-induction",
+        &modulus(CYCLE),
+        &format!("{CFG}INVARIANT Safe\n"),
+    )?
+    .path_refuses(2, Some(1), MODULUS)
+}
+
+/// `Inv` divides by zero at `x = 2`; the implication keeps the other
+/// values from reading it.
+fn deadlock_module(init: &str, next: &str) -> String {
+    format!(
+        r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..5 /\ y \in 0..1
+Init == {init}
+Next == {next}
+Inv == x = 2 => 6 % (2 - x) # 7
+====
+"
+    )
+}
+
+/// A layer with a deadlocked state and a state whose successor reaches the
+/// failing invariant: Core reports whichever its search order meets first,
+/// which is not ported, so the path refuses.
+#[test]
+fn a_deadlock_beside_a_successors_failing_invariant_is_refused() -> Checked {
+    let cfg = format!("{CFG}INVARIANT Inv\n");
+    for (name, init, next) in [
+        (
+            "deadlock-first-layer",
+            r"x \in {0, 1} /\ y = 0",
+            r"x = 0 /\ x' = 2 /\ y' = y",
+        ),
+        (
+            "deadlock-second-layer",
+            r"x = 0 /\ y = 0",
+            r"\/ x = 0 /\ x' \in {1, 5} /\ y' = y
+        \/ x = 1 /\ x' = 2 /\ y' = y",
+        ),
+    ] {
+        let folder = Folder::new(name, &deadlock_module(init, next), &cfg)?;
+        let core = folder.core()?;
+        assert!(
+            matches!(
+                core["verdict"].as_str(),
+                Some("evaluation-error" | "deadlock")
+            ),
+            "{name}: {core}"
+        );
+        for bound in [0, 1, 2, 3] {
+            if name == "deadlock-second-layer" && bound == 0 {
+                continue;
+            }
+            folder.path_refuses(bound, None, MODULUS)?;
+        }
+    }
+    Ok(())
+}
+
+/// The failing invariant lies two layers past the deadlock: Core and the
+/// path both report the deadlock, with a word that replays.
+#[test]
+fn a_deadlock_before_a_failing_invariant_agrees_with_core() -> Checked {
+    let module = deadlock_module(
+        r"x = 0 /\ y \in {0, 1}",
+        r"y = 0 /\ x < 2 /\ x' = x + 1 /\ y' = y",
+    );
+    let folder = Folder::new(
+        "deadlock-control",
+        &module,
+        &format!("{CFG}INVARIANT Inv\n"),
+    )?;
+    let core = folder.core()?;
+    assert_eq!(core["verdict"], "deadlock", "{core}");
+    let (status, row) = folder.path(3, None)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "deadlock", "{row:?}");
+    let length = core["counterexample"]["trace"]["states"]
+        .as_array()
+        .ok_or("no Core word")?
+        .len();
+    let depth = row
+        .get("path_depth")
+        .and_then(Json::as_int)
+        .and_then(|depth| i64::try_from(depth).ok());
+    assert_eq!(depth, Some(i64::try_from(length)? - 1), "{core}");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()
+}
+
+const CONSTRAINED: &str = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTRAINT Con\n";
+
+/// `Con` divides by `x` where `y = 1`. With `next` = `x' = 1 - x` the two
+/// flip together, so no reached state pairs `y = 1` with `x = 0`; with
+/// `x' = x` one is reached after one step. The layout is inferred.
+fn constrained_modulus(next: &str) -> String {
+    format!(
+        r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+Init == x = 0 /\ y = 0
+Next == {next} /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+"
+    )
+}
+
+/// `Con` takes `Head` of the empty sequence where `y = 1` and `s = <<>>`,
+/// which no reached state is.
+const CONSTRAINED_SEQUENCE: &str = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES s, y
+Init == s = <<>> /\ y = 0
+Next == \/ y = 0 /\ s' = Append(s, 1) /\ y' = 1
+        \/ y = 1 /\ s' = Tail(s) /\ y' = 0
+Con == y = 1 => Head(s) = 1
+Inv == y < 2
+====
+";
+
+#[test]
+fn a_constraint_partial_operator_in_unreached_states_agrees_with_core() -> Checked {
+    Folder::new(
+        "constraint-modulus",
+        &constrained_modulus("x' = 1 - x"),
+        CONSTRAINED,
+    )?
+    .agrees_with_core(4)?;
+    Folder::new("constraint-sequence", CONSTRAINED_SEQUENCE, CONSTRAINED)?.agrees_with_core(4)
+}
+
+#[test]
+fn a_reached_constraint_partial_operator_is_refused() -> Checked {
+    let folder = Folder::new(
+        "constraint-reached",
+        &constrained_modulus("x' = x"),
+        CONSTRAINED,
+    )?;
+    folder.refuses(4, MODULUS)?;
+    // Reached in the last layer: Core reads its constraint there.
+    folder.path_refuses(1, None, MODULUS)?;
+    let (status, row) = folder.path(0, None)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+    Ok(())
+}
+
+#[test]
+fn k_induction_reads_a_constraint_in_every_legal_state() -> Checked {
+    // The legal state x = 0, y = 1 divides by zero in its constraint, so
+    // the induction step refuses before the constraint can bound a chain.
+    Folder::new(
+        "constraint-induction",
+        &constrained_modulus("x' = 1 - x"),
+        CONSTRAINED,
+    )?
+    .path_refuses(2, Some(1), MODULUS)
+}

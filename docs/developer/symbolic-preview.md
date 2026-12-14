@@ -461,7 +461,8 @@ Finite scalar fields can contain integers, strings, untyped model values and rec
 `UNCHANGED` and deterministic assignments to all variables per action
 witness. A primed value must be assigned before it is read. The expression
 subset includes Boolean guards, equality, membership, set union,
-intersection, difference, bounded quantifiers, finite function constructors,
+intersection, difference, bounded quantifiers, `CHOOSE` over one kind of
+scalar, finite function constructors,
 `EXCEPT` through known indices with its clauses applied in order, and `LET`
 values and non-recursive `LET` operators that read no name of the enclosing
 frame. Each bounded existential

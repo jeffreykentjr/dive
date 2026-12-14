@@ -104,9 +104,9 @@ const OVERRIDES: &[(&str, &str, Home)] = &[
     ("InductionModel", "eval", direct("eval")),
     ("InductionModel", "branches", hook("branches")),
     // bounded_path.py
+    ("PathModel", "defers_partials", direct("defers_partials")),
     ("PathModel", "layout_escape", hook("layout_escape")),
     ("PathModel", "layout_types", hook("layout_types")),
-    ("PathModel", "partial", direct("partial")),
     (
         "PathModel",
         "structural_sequences",

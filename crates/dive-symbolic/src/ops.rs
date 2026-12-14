@@ -24,12 +24,12 @@ use std::collections::HashMap;
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 
-use crate::bdd::Bdd;
+use crate::bdd::{Bdd, Bit};
 use crate::dialect;
 use crate::error::{Error, require};
 use crate::eval::structural;
 use crate::input::Profile;
-use crate::model::Cx;
+use crate::model::{Cx, Deferred};
 use crate::ordered::OrderedMap;
 use crate::pyjson;
 use crate::pyrepr::{self, Key};
@@ -169,9 +169,7 @@ pub fn atom(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
 /// Refuses `reason` for a partial operator whose bad alternative holds
 /// under `guard`, when TLC can reach it: where `guard` meets the
 /// evaluation context ([`Cx::context`]). Outside the context TLC never
-/// evaluates the operator there, and the caller drops the alternative. A
-/// dialect may instead record those states and refuse only when a search
-/// reaches one ([`Dialect::partial`](crate::dialect::Dialect::partial)).
+/// evaluates the operator there, and the caller drops the alternative.
 ///
 /// # Errors
 ///
@@ -181,14 +179,55 @@ pub fn partial(cx: &mut Cx<'_>, guard: &Bdd, reason: &str) -> Result<(), Error> 
         Some(context) => cx.manager.and(guard, &context)?,
         None => guard.clone(),
     };
-    if cx.manager.is_false(&live) {
+    reached(cx, &live, reason)
+}
+
+/// Refuses `reason` where a partial operator fails, in the states `bad`,
+/// unless the formula being read is recorded for a check against the
+/// states the search reaches
+/// ([`Model::deferring`](crate::model::Model::deferring)). Then `bad`, projected
+/// onto the current state, joins the recorded states of `reason`: a state
+/// is bad when any alternative TLC evaluates there fails, whatever the
+/// choices and next-state values that alternative has taken.
+///
+/// # Errors
+///
+/// The refusal `reason`; a stop.
+pub fn reached(cx: &mut Cx<'_>, bad: &Bdd, reason: &str) -> Result<(), Error> {
+    if cx.manager.is_false(bad) {
         return Ok(());
     }
-    let dialect = cx.dialect;
-    if dialect.partial(cx, &live, reason)? {
-        return Ok(());
+    let Some(deferred) = cx.model.deferring else {
+        return Err(Error::refusal(reason));
+    };
+    let width = cx.model.width;
+    let others: Vec<_> = cx
+        .manager
+        .support(bad)?
+        .into_iter()
+        .filter(|&var| {
+            let (bit, next) = Bit::of(var);
+            next || bit.0 >= width
+        })
+        .collect();
+    let mut projected = if others.is_empty() {
+        bad.clone()
+    } else {
+        cx.manager.exist(bad, &others)?
+    };
+    let table = match deferred {
+        Deferred::Invariants => &cx.model.invariant_partials,
+        Deferred::Actions => &cx.model.action_partials,
+    };
+    if let Some(earlier) = table.get(&reason.to_owned()).cloned() {
+        projected = cx.manager.or(&earlier, &projected)?;
     }
-    Err(Error::refusal(reason))
+    let table = match deferred {
+        Deferred::Invariants => &mut cx.model.invariant_partials,
+        Deferred::Actions => &mut cx.model.action_partials,
+    };
+    table.insert(reason.to_owned(), projected);
+    Ok(())
 }
 
 /// Runs `body` with the evaluation context narrowed by `condition`, then

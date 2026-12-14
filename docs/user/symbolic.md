@@ -399,6 +399,19 @@ the invariants and, when deadlock is checked, are not deadlocked. When both
 the base and the step hold, the verdict is `inductive-safety` with
 `model_proved: true`; otherwise `induction-inconclusive`.
 
+A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a `CHOOSE` with no
+witness or `%` by zero, refuses the path query only where a state it checks
+meets the operator's failing states: a state of an exact layer, the last one
+included, or of the induction chain, which starts from every legal state
+that satisfies the invariants. A choice of the one lit flag, which fails
+only where no flag is lit, is answered when no execution reaches such a
+state. When a layer has a deadlock and a successor of the layer reaches a
+failing invariant, `dive check` reports whichever its search meets first, so
+the path query refuses. The refusal names the operator and states only that
+a checked state reaches it; `dive check` reports the evaluation error. The
+other symbolic strategies still refuse such an operator wherever it can fail
+in a legal state.
+
 `--write-path-receipt FILE` records the query and its answer.
 `--verify-path-receipt FILE` repeats the query on the current files and fails
 unless the answer is the same. This strategy refuses symmetry, an explicit
@@ -572,7 +585,18 @@ feature:
   `x \in [S -> T]` in Init is accepted for a constant `S` and a set `T` of
   integers, strings or model values, one initial state per function; other
   codomains are refused (`Init choice over a function set with a non-atomic
-  codomain`), as are `\E f \in [S -> T]`, `BOOLEAN` and `CHOOSE`;
+  codomain`), as are `\E f \in [S -> T]` and `BOOLEAN`;
+- a `CHOOSE x \in S : P` whose members are not all integers, all Booleans,
+  all strings or all model values, a choice between strings or model values
+  under `DIVE_COMPAT=tlc`, where TLC's order is its intern order, and one
+  that can find no witness in a state where `dive check` would evaluate it
+  and stop with an error (`symbolic-path` checks only the states it reaches;
+  see [bounded paths](#bounded-paths-and-k-induction)). The conjuncts to the left of an assignment
+  `x' = e`, the enclosing `IF` and `CASE` arms and `\E` bindings count;
+  a sibling disjunct does not. A `LET` value is read where the `LET`
+  stands, so only the conditions before the `LET` count for it, not those
+  around the places it is used. Otherwise the choice is the least member, in
+  `dive check`'s value order, that satisfies `P`;
 - a configuration the selected strategy does not admit, such as constraints
   for `compiled` or symmetry for `symbolic-path`;
 - the TLC profile with `--strategy finite-induction`;

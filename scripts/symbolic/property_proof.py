@@ -238,8 +238,11 @@ class PropertyModel(SourceModel):
             require(name not in self.counters, "projected integer is read: " + name)
         # A nullary operator denotes one Boolean function on this revision's
         # fixed state bits. Retain it only after layout/Init construction, when
-        # there are no lexical arguments or pending primed assignments.
-        if not self.reading_init and not env and not assigned and i in self.closed_state_predicates:
+        # there are no lexical arguments or pending primed assignments, and
+        # outside an assignment's right side, where a CHOOSE in it is checked
+        # against the assignment's path condition only.
+        if (not self.reading_init and self.choose_guard is None and not env and not assigned
+                and i in self.closed_state_predicates):
             if i in self.closed_guard_values:
                 return self.closed_guard_values[i]
             # The retained value is read under every context and in action

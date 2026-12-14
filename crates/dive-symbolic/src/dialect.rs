@@ -113,6 +113,15 @@ pub trait Dialect {
         true
     }
 
+    /// Whether a partial operator that fails while the constraints, the
+    /// invariants or `Next` are read is recorded on its states, for a check against every state
+    /// the search reaches, instead of refused at once
+    /// ([`crate::ops::reached`]). Only the symbolic path, which checks each
+    /// exact layer and each induction frontier, says yes.
+    fn defers_partials(&self) -> bool {
+        false
+    }
+
     /// Whether `left` equals `right`.
     ///
     /// # Errors
@@ -150,18 +159,6 @@ pub trait Dialect {
     /// A refusal of the request.
     fn complete_layout(&self, cx: &mut Cx<'_>, found: &mut Types) -> Result<bool, Error> {
         let _ = (cx, found);
-        Ok(false)
-    }
-
-    /// Accounts for a partial operator whose bad alternative holds on
-    /// `live`, the states where it is evaluated (`partial`). `true` when
-    /// handled; otherwise it is refused by `reason`.
-    ///
-    /// # Errors
-    ///
-    /// A stop.
-    fn partial(&self, cx: &mut Cx<'_>, live: &Bdd, reason: &str) -> Result<bool, Error> {
-        let _ = (cx, live, reason);
         Ok(false)
     }
 

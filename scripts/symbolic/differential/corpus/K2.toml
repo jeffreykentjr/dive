@@ -159,7 +159,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# CHOOSE is refused before its domain is read.
+# CHOOSE over model values in an ASSUME takes the first by name.
 [[entry]]
 id = "assume-choose"
 kind = "source"
@@ -669,7 +669,7 @@ text = '''
 ---- MODULE M ----
 CONSTANTS Procs, Limit, p1, p2
 VARIABLE x
-ASSUME (CHOOSE p \in Procs : TRUE) = {{1}}
+ASSUME (CHOOSE p : TRUE) = {{1}}
 TypeInvariant == x \in {0, 1}
 Init == x = 0
 Next == x' = IF x = 0 THEN 1 ELSE 0
