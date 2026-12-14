@@ -2194,7 +2194,7 @@ impl Session {
         match (op, vals) {
             (BuiltinOp::Eq | BuiltinOp::Neq, [a, b]) => match self.equal(a, b)? {
                 Some(eq) => Ok(Abs::Known(Value::Bool(eq == (op == BuiltinOp::Eq)))),
-                None => Ok(builtin_term(op, vals, e)?),
+                None => builtin_term(op, vals, e),
             },
             (BuiltinOp::In | BuiltinOp::NotIn, [Abs::Known(x), Abs::Known(set)]) => {
                 let m = self.core.member(x, set)?;
@@ -2210,7 +2210,7 @@ impl Session {
                 // enumerated first, which can be far larger than any answer
                 // it could give for a value with hidden parts.
                 if s.stored_elements().is_none() && !s.has_cached_elements() {
-                    return Ok(builtin_term(op, vals, e)?);
+                    return builtin_term(op, vals, e);
                 }
                 let mut any = false;
                 for y in s.elements(self.core.ctx).map_err(EvalError::from)?.iter() {
@@ -2220,7 +2220,7 @@ impl Session {
                             break;
                         }
                         Some(false) => {}
-                        None => return Ok(builtin_term(op, vals, e)?),
+                        None => return builtin_term(op, vals, e),
                     }
                 }
                 Ok(Abs::Known(Value::Bool(any == (op == BuiltinOp::In))))
@@ -2233,13 +2233,13 @@ impl Session {
                     )
                     .map_err(EvalError::from)?,
                 )),
-                None => Ok(builtin_term(op, vals, e)?),
+                None => builtin_term(op, vals, e),
             },
             _ if vals.iter().all(Abs::is_known) => Err(Fail::Unsupported {
                 expr: e,
                 what: "a built-in operator over values computed from hidden data",
             }),
-            _ => Ok(builtin_term(op, vals, e)?),
+            _ => builtin_term(op, vals, e),
         }
     }
 

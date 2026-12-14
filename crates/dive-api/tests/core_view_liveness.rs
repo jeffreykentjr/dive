@@ -757,10 +757,12 @@ NextS == x = 0 /\\ x' = 1 /\\ h' \\in {\"a\", \"b\"}
 StrPlus == IF h = \"b\" THEN h + 1 = 0 ELSE TRUE
 NextK == x = 0 /\\ x' = 1 /\\ (h' = 1 \\/ h' = \"a\")
 MixEq == h # 2
+F == [i \\in {1} |-> 0]
+ApplyOut == F[h] = 0
 ====
 ";
 
-const HIDDEN_ERROR_CASES: [(&str, &str); 6] = [
+const HIDDEN_ERROR_CASES: [(&str, &str); 7] = [
     (
         "err-len",
         "INIT Init\nNEXT Next\nINVARIANT ErrLen\nCHECK_DEADLOCK FALSE\n",
@@ -775,6 +777,11 @@ const HIDDEN_ERROR_CASES: [(&str, &str); 6] = [
     (
         "str-plus",
         "INIT InitS\nNEXT NextS\nINVARIANT StrPlus\nCHECK_DEADLOCK FALSE\n",
+    ),
+    // `F[h]` with `h` outside `F`'s domain in the merged state.
+    (
+        "apply",
+        "INIT Init\nNEXT Next\nINVARIANT ApplyOut\nCHECK_DEADLOCK FALSE\n",
     ),
     // `h` is 1 in the kept state and a string in the merged one.
     (
