@@ -238,6 +238,7 @@ fn single_member_field_sets_agree_with_core() -> Checked {
 /// `x = 1`: the sides differ only where one has the spare code and the other
 /// FALSE, so the guard holds at `x = 0` and blocks the step at `x = 1`.
 const SPARE: &str = r"---- MODULE Model ----
+EXTENDS Naturals
 VARIABLES b, x
 TypeOK == b \in BOOLEAN /\ x \in {0, 1}
 Init == b \in {TRUE} /\ x \in {0}

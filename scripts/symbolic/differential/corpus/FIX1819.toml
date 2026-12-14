@@ -188,6 +188,7 @@ path_bound = [1]
 [entry.files."M.tla"]
 text = '''
 ---- MODULE M ----
+EXTENDS Naturals
 VARIABLES b, x
 TypeOK == b \in BOOLEAN /\ x \in {0, 1}
 Init == b \in {TRUE} /\ x \in {0}
@@ -216,6 +217,7 @@ path_bound = [1]
 [entry.files."M.tla"]
 text = '''
 ---- MODULE M ----
+EXTENDS Naturals
 VARIABLES b, x
 TypeOK == b \in BOOLEAN /\ x \in {0, 1}
 Init == b \in {TRUE} /\ x \in {0}
@@ -246,6 +248,7 @@ k_induction = 1
 [entry.files."M.tla"]
 text = '''
 ---- MODULE M ----
+EXTENDS Naturals
 VARIABLES b, x
 TypeOK == b \in BOOLEAN /\ x \in {0, 1}
 Init == b \in {TRUE} /\ x \in {0}
