@@ -67,7 +67,10 @@ pub(super) fn lift(
             .last()
             .cloned()
             .ok_or(AnalysisError::Inconsistent("VIEW word layout"))?;
-        let next = lifter.step(&from, rep, after)?;
+        // The last step closes the loop: on the loop's first state itself
+        // when an actual step there matches, so the lasso stays concrete.
+        let prefer = (i + 1 == reps.len()).then(|| states[back_to].clone());
+        let next = lifter.step(&from, rep, after, prefer.as_ref())?;
         if i + 1 < reps.len() {
             states.push(next);
         } else if next != states[back_to] {
@@ -85,22 +88,31 @@ struct Lifter<'a> {
 }
 
 impl Lifter<'_> {
-    /// A step of `from` matching the original step `rep` to `after`: the
-    /// original itself when `from` is `rep`, otherwise the first candidate,
-    /// in generation order with the stutter last, with `after`'s `VIEW` and
-    /// action atoms.
+    /// A step of `from` matching the original step `rep` to `after`:
+    /// `prefer` when it is such a step, then the original itself when `from`
+    /// is `rep`, otherwise the first candidate, in generation order with the
+    /// stutter last, with `after`'s `VIEW` and action atoms.
     fn step(
         &mut self,
         from: &StateVals,
         rep: &StateVals,
         after: &StateVals,
+        prefer: Option<&StateVals>,
     ) -> Result<StateVals, AnalysisError> {
-        if from == rep {
+        if from == rep && prefer.is_none_or(|p| p == after) {
             return Ok(after.clone());
         }
         let want_view = self.view(after)?;
         let want_atoms = self.action_atoms(rep, after)?;
-        for candidate in self.candidates(from)? {
+        // `prefer` first, then the original, then the rest in order.
+        let mut candidates = self.candidates(from)?;
+        for first in [Some(after).filter(|_| from == rep), prefer].into_iter().flatten() {
+            if let Some(at) = candidates.iter().position(|c| c == first) {
+                let state = candidates.remove(at);
+                candidates.insert(0, state);
+            }
+        }
+        for candidate in candidates {
             if crate::budget::exhausted() {
                 return Err(AnalysisError::Limit(crate::budget::EXHAUSTED));
             }
@@ -116,6 +128,9 @@ impl Lifter<'_> {
             if self.action_atoms(from, &candidate)? == want_atoms {
                 return Ok(candidate);
             }
+        }
+        if from == rep {
+            return Ok(after.clone());
         }
         Err(AnalysisError::Inconsistent(
             "a step of the VIEW word has no matching actual step",

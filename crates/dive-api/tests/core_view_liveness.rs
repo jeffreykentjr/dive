@@ -599,6 +599,37 @@ Never == []<>(x = 2)
                 dive_api::trace::Validation::Valid,
                 "{tag}: {d}"
             );
+
+/// From the class `x = 0`, `Stay` changes only the dropped `y`, so the
+/// quotient word loops on that class through a step into itself. The lasso
+/// closes on its own first state, by a stutter with `Stay`'s atoms, and stays
+/// concrete rather than closing on the VIEW.
+const TWIN_STUTTER: &str = "---- MODULE ViewLive ----
+VARIABLES x, y
+vars == <<x, y>>
+Init == x = 0 /\\ y = 0
+Stay == x' = x /\\ y' = 1
+Go == x = 0 /\\ x' = 1 /\\ y' = 0
+Next == Stay \\/ Go
+Spec == Init /\\ [][Next]_vars
+P == []<><<Go>>_vars
+View == x
+====
+";
+
+#[test]
+fn a_loop_through_a_step_into_its_own_class_closes_on_its_first_state() {
+    let s = spec(
+        "twin-stutter",
+        TWIN_STUTTER,
+        "SPECIFICATION Spec\nPROPERTY P\nVIEW View\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "liveness-violation", "{d}");
+            assert_eq!(d["property"], "P", "{d}");
+            assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
         }
     }
 }

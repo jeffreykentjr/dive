@@ -1602,7 +1602,7 @@ type OriginalWord = (Vec<StateVals>, Vec<usize>, Vec<capture::Edge>);
 
 /// The accepting word of `target`'s product with every property false on it.
 /// Under a `VIEW` the word lists class representatives; it is first lifted to
-/// actual states that take its labelled steps, with the state its loop closes
+/// actual states that take its labeled steps, with the state its loop closes
 /// on when that is not the loop's first state ([`view_lift`]).
 fn attributed_word<S: StateSource + ?Sized>(
     model: &Model,

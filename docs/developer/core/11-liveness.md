@@ -950,6 +950,6 @@ budgets capped at 900 s; harness reports kept outside the repository):
   representatives is lifted to actual states before attribution
   (`dive_liveness::analyze::view_lift`): each step takes a successor in the
   original step's class that agrees with it on every action atom, since
-  edges are labelled per original step (D-059). The loop closes on a
+  edges are labeled per original step (D-059). The loop closes on a
   successor with the loop target's `VIEW`; `dive-trace`
   proves the loop repeats from it on its own (`view_cycle`, ADR 0174).
