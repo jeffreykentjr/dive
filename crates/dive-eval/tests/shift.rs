@@ -521,7 +521,8 @@ fn function_set_membership_does_not_enumerate_the_domain() {
         let cfg = "INIT Init\nNEXT Next\nINVARIANT L3 L4\n";
         let m = model("MixSet", MIX, cfg);
         let b = &m.b;
-        let session = b.ev.shift_session([0_i64, 1, 5].into_iter().map(Value::from).collect());
+        let session =
+            b.ev.shift_session([0_i64, 1, 5].into_iter().map(Value::from).collect());
         let sr = shifted(&session, b, &init(b)[0], "f");
         let started = std::time::Instant::now();
         assert_eq!(

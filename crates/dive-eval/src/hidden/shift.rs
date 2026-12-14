@@ -456,7 +456,9 @@ impl Session {
                 // nothing; a lazily built `D` is left undecided.
                 if !matches!(
                     d.kind(),
-                    dive_value::SetKind::Enum | dive_value::SetKind::Raw | dive_value::SetKind::Interval
+                    dive_value::SetKind::Enum
+                        | dive_value::SetKind::Raw
+                        | dive_value::SetKind::Interval
                 ) {
                     return Ok(None);
                 }
