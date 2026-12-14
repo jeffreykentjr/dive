@@ -232,13 +232,27 @@ fn every_kind_of_ending_is_covered() {
 
 #[test]
 fn what_the_core_refuses_is_a_named_refusal_on_the_default_engine() {
-    let core = run("Viewed", 1, false, false);
+    let core = run("Registers", 1, false, false);
     assert_eq!(core["verdict"], "unsupported", "{core:#}");
-    let default = run("Viewed", 1, false, false);
+    assert_eq!(
+        core["message"],
+        "TLCSet or TLCGet with temporal properties (core)",
+        "{core:#}"
+    );
+    let default = run("Registers", 1, false, false);
     assert_eq!(default["engine"], "core", "{default:#}");
     assert_eq!(default["verdict"], "unsupported", "{default:#}");
     assert_eq!(default["message"], core["message"], "{default:#}");
     assert!(default.get("engine_fallback").is_none(), "{default:#}");
+}
+
+#[test]
+fn a_violation_under_a_certified_view_is_reported() {
+    let report = run("Viewed", 1, false, false);
+    assert_eq!(report["engine"], "core", "{report:#}");
+    assert_eq!(report["verdict"], "liveness-violation", "{report:#}");
+    assert_eq!(report["property"], "P", "{report:#}");
+    assert_eq!(report["statistics"]["distinct"], 3, "{report:#}");
 }
 
 #[test]
