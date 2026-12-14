@@ -64,16 +64,25 @@ fn a_preview_occupancy_support_reads_and_verifies_as_python_did() {
 
 #[test]
 fn capabilities_list_what_the_python_installation_listed() {
-    // package-worker.sh marks each capability with an empty file under
-    // capabilities/; capabilities() replaces that directory.
+    // package-worker.py marks each capability in its CAPABILITIES tuple with an
+    // empty file under capabilities/; capabilities() replaces that directory.
     let script = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/symbolic/package-worker.sh"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/symbolic/package-worker.py"),
     )
     .expect("the packaging script");
-    let marked: Vec<&str> = script
+    let (_, block) = script
+        .split_once("CAPABILITIES = (\n")
+        .expect("the CAPABILITIES tuple");
+    let (block, _) = block.split_once("\n)").expect("the end of CAPABILITIES");
+    let marked: Vec<&str> = block
         .lines()
-        .filter_map(|line| line.trim().strip_prefix("touch worker/capabilities/"))
+        .map(|line| line.trim().trim_end_matches(',').trim_matches('"'))
+        .filter(|name| !name.is_empty())
         .collect();
+    assert!(
+        !marked.is_empty(),
+        "CAPABILITIES lists at least one capability"
+    );
     assert_eq!(symbolic::capabilities(), marked.as_slice());
 }
 

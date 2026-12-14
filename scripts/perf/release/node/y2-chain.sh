@@ -7,7 +7,7 @@
 #       [--only ID,...] [--threads 1,4,8] [--dive BIN] [--wait FILE] OUT-DIR
 #
 #   --engine python  the Python/CUDD worker: dive check --strategy symbolic with
-#                    libexec/dive-symbolic beside dive (scripts/symbolic/package-worker.sh)
+#                    libexec/dive-symbolic beside dive (scripts/symbolic/package-worker.py)
 #   --engine rust    the in-process Rust engine: the same commands with
 #                    DIVE_SYMBOLIC_ENGINE=rust, and no libexec/dive-symbolic beside dive
 #   --tier short     rows whose recorded Python run took under 20 minutes (default);

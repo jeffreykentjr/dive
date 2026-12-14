@@ -416,7 +416,7 @@ def main():
     for sub in (write, documents, refresh):
         sub.add_argument("--exporter", default=exporter)
         sub.add_argument("--examples", help="specifications directory of the pinned Examples corpus")
-        sub.add_argument("--recomp", help="directory printed by fetch-recomp-inputs.sh")
+        sub.add_argument("--recomp", help="directory printed by fetch-recomp-inputs.py")
         sub.add_argument("--jobs", type=int, default=4)
     commands.add_parser("vectors", help="write the digest vectors").set_defaults(function=command_vectors)
     args = parser.parse_args()

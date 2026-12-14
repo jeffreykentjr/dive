@@ -83,7 +83,7 @@ if [ -n "$REVIEW" ]; then
   GH_TOKEN=$T cargo run -q -p dive-conformance --release -- oracle fetch >/dev/null
   GH_TOKEN=$T cargo run -q -p dive-conformance --release -- corpus fetch --corpus examples >/dev/null
   rm -rf "$CARGO_TARGET_DIR"
-  scripts/symbolic/fetch-recomp-inputs.sh >/dev/null
+  python3 -I scripts/symbolic/fetch-recomp-inputs.py >/dev/null
   curl -LsSf https://astral.sh/uv/install.sh | sh -s -- --no-modify-path >/dev/null
   ~/.local/bin/uv python install -q 3.11
   ~/.local/bin/uv venv -q --python 3.11 ~/symbolic-python
