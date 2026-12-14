@@ -79,7 +79,10 @@ fn capabilities_list_what_the_python_installation_listed() {
         .map(|line| line.trim().trim_end_matches(',').trim_matches('"'))
         .filter(|name| !name.is_empty())
         .collect();
-    assert!(!marked.is_empty(), "CAPABILITIES lists at least one capability");
+    assert!(
+        !marked.is_empty(),
+        "CAPABILITIES lists at least one capability"
+    );
     assert_eq!(symbolic::capabilities(), marked.as_slice());
 }
 
