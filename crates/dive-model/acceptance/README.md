@@ -18,11 +18,11 @@ holding either TLC's error (code, class and message) or:
 - `util.UniqueString`'s whole table, in token order (read by reflection);
 - what TLC printed meanwhile.
 
-`dump_models.sh` runs one JVM per model, from the model's directory, with the harness
-classpath, and stops a model after `DUMP_TIMEOUT` seconds (TLC evaluates constant
+`scripts/tlc-dump.py models` runs one JVM per model, from the model's directory, with the harness
+classpath, and stops a model after `--timeout` seconds (default `DUMP_TIMEOUT`, else 120) (TLC evaluates constant
 definitions at start-up, and a few test models define sets too big to evaluate). With
 `dumptrace`, TLC is set up as `-dumpTrace json <file>` sets it up. The pinned JRE is
-Temurin 17 and has no compiler, so the script needs a JDK 17 or later `javac`; it
+Temurin 17 and has no compiler, so it needs a JDK 17 or later `javac`; it
 compiles with `javac --release 17`, because the pinned JRE cannot load class files
 built for a newer release (a JDK 21 `javac` without `--release 17` fails with
 `UnsupportedClassVersionError`).
@@ -31,7 +31,7 @@ built for a newer release (a JDK 21 `javac` without `--release 17` fails with
 python3 -I ../../dive-ir/acceptance/models.py goldens <repository> <examples-checkout> > examples.tsv
 python3 -I test_models.py <tlaplus-checkout> > tests.tsv
 python3 -I repo_models.py <repository> > repo.tsv
-./dump_models.sh <tla2tools.jar> <javac> <pinned java> <libraries> [dumptrace] < X.tsv > X.jsonl
+../../../scripts/tlc-dump.py models <tla2tools.jar> <javac> <pinned java> <libraries> [dumptrace] < X.tsv > X.jsonl
 cargo run --release -p dive-model --example model_oracle -- --tsv X.tsv --dump X.jsonl \
   --after "$CM_TLA_DIR" --after "$APALACHE_DIR" --after "$TLAPS_LIBRARY_DIR" [--dump-trace]
 ```

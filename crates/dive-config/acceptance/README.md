@@ -10,7 +10,7 @@ line. The oracle is TLC's own reader, `tlc2.tool.impl.ModelConfig`, in the pinne
 | File | What it holds |
 |---|---|
 | `CfgDump.java` | Calls `ModelConfig.parse()` on each file and prints what it built, or the error it threw, as one canonical JSON line. It does not reimplement anything. |
-| `regenerate.sh` | Compiles `CfgDump` against the jar and regenerates the four `.jsonl` files below. |
+| `scripts/tlc-dump.py cfg` | Compiles `CfgDump` against the jar and regenerates the four `.jsonl` files below. |
 | `make_specs.py` | Writes the mutant specs in `tests/fixtures/specs/` (a module and a cfg each). |
 | `make_parse_cases.py` | Writes the parse-only cases in `tests/fixtures/modelconfig/`. |
 | `../tests/corpus/examples.jsonl` | TLC's reading of every cfg in tlaplus/Examples at `6a7b26a`, with the cfg text. |
@@ -26,14 +26,14 @@ It needs no Java. It also checks:
 
 ## Regenerating
 
-The pinned JRE is Temurin 17 and has no compiler, so `regenerate.sh` needs a JDK 17 or
+The pinned JRE is Temurin 17 and has no compiler, so `scripts/tlc-dump.py` needs a JDK 17 or
 later `javac`; it compiles with `javac --release 17`, because the pinned JRE cannot
 load class files built for a newer release (a JDK 21 `javac` without `--release 17`
 fails with `UnsupportedClassVersionError`). Use, for example, a Temurin 17 JDK
 checked against Adoptium's published SHA-256. Check the jar's SHA-256 first.
 
 ```sh
-crates/dive-config/acceptance/regenerate.sh \
+scripts/tlc-dump.py cfg \
   "$DIVE_CACHE_DIR/sha256/7beec0f0…/tla2tools.jar" <jdk>/bin/javac <pinned-jre>/bin/java \
   <examples checkout at 6a7b26a> <tlaplus checkout at 94d0c50>
 ```

@@ -1,4 +1,4 @@
-"""Lists models for dump_actions.sh, one per line: id TAB directory TAB module TAB cfg.
+"""Lists models for scripts/tlc-dump.py, one per line: id TAB directory TAB module TAB cfg.
 
     python3 -I models.py goldens <repository> <examples-checkout>   # the small-tier goldens
     python3 -I models.py repo <repository>                          # the repository's own models

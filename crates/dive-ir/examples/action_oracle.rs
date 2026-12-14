@@ -2,7 +2,7 @@
 //!
 //! `cargo run --release -p dive-ir --example action_oracle -- --corpus DIR --dump FILE [--after DIR]...`
 //!
-//! `FILE` is `acceptance/dump_actions.sh` output: one line per model, with
+//! `FILE` is `scripts/tlc-dump.py actions` output: one line per model, with
 //! the model's cfg path relative to `DIR` as its id. Prints one line per
 //! model (`match N`, `substituted-spec N`, `MISMATCH ...`) and a summary on
 //! stderr. Exits non-zero on any mismatch.

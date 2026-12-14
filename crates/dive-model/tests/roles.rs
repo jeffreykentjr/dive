@@ -1,6 +1,6 @@
 //! Every role of the repository's models against TLC's own binding.
 //!
-//! `tests/fixtures/models/<oracle>/repo.jsonl` is `acceptance/dump_models.sh`
+//! `tests/fixtures/models/<oracle>/repo.jsonl` is `scripts/tlc-dump.py models`
 //! output for the models `acceptance/repo_models.py` lists: this crate's
 //! fixtures, the action-split fixtures, the TLC probes and the harness
 //! fixtures. `ModelDump.java` built TLC's `FastTool` for each and recorded

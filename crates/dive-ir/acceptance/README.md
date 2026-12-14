@@ -122,7 +122,7 @@ against TLC's own list.
 
 It reimplements nothing. TLC's coverage report (`-coverage`) cannot replace it: the report
 merges actions that share a location, so it loses their count and parameters.
-`dump_actions.sh` runs one JVM per model, in the model's directory, with the harness
+`scripts/tlc-dump.py actions` runs one JVM per model, in the model's directory, with the harness
 classpath. The pinned JRE is Temurin 17 and has no compiler, so it needs a JDK 17 or
 later `javac`; it compiles with `javac --release 17`, because the pinned JRE cannot
 load class files built for a newer release (a JDK 21 `javac` without `--release 17`
@@ -131,9 +131,9 @@ fails with `UnsupportedClassVersionError`).
 ```sh
 python3 -I acceptance/models.py goldens <repository> <examples-checkout> > examples.tsv
 python3 -I acceptance/models.py repo <repository> > repo.tsv
-acceptance/dump_actions.sh <tla2tools.jar> <javac> <pinned java> <libraries> < examples.tsv \
+../../scripts/tlc-dump.py actions <tla2tools.jar> <javac> <pinned java> <libraries> < examples.tsv \
   > tests/fixtures/actions/tlc-2026.10.06.014338/examples.jsonl
-acceptance/dump_actions.sh ... < repo.tsv > tests/fixtures/actions/tlc-2026.10.06.014338/repo.jsonl
+../../scripts/tlc-dump.py actions ... < repo.tsv > tests/fixtures/actions/tlc-2026.10.06.014338/repo.jsonl
 ```
 
 The dumps are generated, never edited.
@@ -211,18 +211,18 @@ prints `SpecProcessor.getVariablesNodes()`, checking that each variable's
 `UniqueString.getVarLoc()` is its index. Without one, it runs SANY as `SpecProcessor`
 does and prints the root module's `getVariableDecls()`. It also prints the number of
 keys in the root context (`keys`), read by reflection, for diagnosis.
-`dump_var_order.sh` runs one JVM per module, in the module's directory, from a TSV of
-`id`, directory, module and optional cfg. Like `dump_actions.sh`, it compiles with
+`scripts/tlc-dump.py var-order` runs one JVM per module, in the module's directory, from a TSV of
+`id`, directory, module and optional cfg. Like the `actions` mode, it compiles with
 `javac --release 17` (JDK 17 or later) so that the pinned JRE 17 can load the classes.
 
 ```sh
 python3 -I acceptance/var_order_specs.py tests/fixtures/var-order/specs
 # one line per spec: <name> TAB <dir> TAB <name>.tla TAB <name>.cfg
-acceptance/dump_var_order.sh <tla2tools.jar> <javac> <pinned java> "" < specs.tsv \
+../../scripts/tlc-dump.py var-order <tla2tools.jar> <javac> <pinned java> "" < specs.tsv \
   > tests/fixtures/var-order/tlc-2026.10.06.014338/specs.jsonl
 # one line per .tla file, the id relative to the repository (or the corpus), no cfg
-acceptance/dump_var_order.sh ... "$LIBS" < repo.tsv > tests/fixtures/var-order/tlc-2026.10.06.014338/repo.jsonl
-acceptance/dump_var_order.sh ... "$LIBS" < examples.tsv > tests/fixtures/var-order/tlc-2026.10.06.014338/examples.jsonl
+../../scripts/tlc-dump.py var-order ... "$LIBS" < repo.tsv > tests/fixtures/var-order/tlc-2026.10.06.014338/repo.jsonl
+../../scripts/tlc-dump.py var-order ... "$LIBS" < examples.tsv > tests/fixtures/var-order/tlc-2026.10.06.014338/examples.jsonl
 ```
 
 `$LIBS` is the rest of the harness classpath (the CommunityModules jars, the Apalache and
