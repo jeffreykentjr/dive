@@ -122,6 +122,24 @@ class PowerSet:
     domain: Members
 
 
+@dataclass(eq=False)
+class Sequence:
+    """A sequence read from a structural layout: its length, an integer Atom,
+    and the value at positions 1, 2, ..., which holds where the length reaches
+    it. Every position up to the longest length has a value."""
+    length: Atom
+    slots: list
+
+
+@dataclass
+class SeqSpace:
+    """The layout of a sequence field of an inferred layout: lengths up to
+    capacity, each position over element. A position past the length holds
+    the first element alternative, so each sequence has one encoding."""
+    capacity: int
+    element: Members
+
+
 @dataclass
 class RecordSpace:
     """`[f : S, ...]` with a field set of functions, sets or such records.
@@ -154,6 +172,10 @@ def require_index_permutation(condition, reason):
 
 class SourceModel(FiniteRelation):
     cluster_record_fields = False
+    # An inferred layout keeps a field of sequences as its length and
+    # positions (SeqSpace) under a dialect that sets this, rather than as
+    # whole tuple alternatives.
+    structural_sequences = False
 
     def __init__(self, doc, type_invariant, manager=None, order_by_path=False, single_partition=False,
                  learned=None, table_order="inner", state_bit_limit=512):
@@ -173,6 +195,7 @@ class SourceModel(FiniteRelation):
         self.state = {}
         self.record_paths = set()
         self.reading_init = True
+        self.reading_next = False
         for index, (name, expr) in enumerate(doc["assumptions"], 1):
             # Only ground operators implemented by this interpreter can discharge
             # an assumption. A false or unevaluable premise never yields Holds.
@@ -221,6 +244,8 @@ class SourceModel(FiniteRelation):
         self.constraint = self.conjunction(self.boolean(self.eval(expr, {}, {})) for expr in doc["constraints"])
         self.properties = [(name, self.boolean(self.eval(expr, {}, {}))) for name, expr in doc["invariants"]]
         updates = []
+        # A partial operator met from here on is an action's.
+        self.reading_next = True
         for index, (guard, assigns) in enumerate(self.branches(doc["next"], {}, False, self.b.true, {})):
             if self.refining and index and index % 64 == 0:
                 gc.collect()
@@ -416,8 +441,52 @@ class SourceModel(FiniteRelation):
             return PowerSet(self.ground_bound(value.domain))
         raise Unsupported("state-dependent layout bound of an unsupported kind")
 
+    def sequence_space(self, domain):
+        # Every alternative a sequence and the elements of one kind: lengths
+        # up to the longest, each position over the elements in first-seen
+        # order. None otherwise, and for no alternatives.
+        if not domain:
+            return None
+        capacity, element = 0, Members()
+        for key in domain:
+            if not (isinstance(key, tuple) and key[0] == "tuple"):
+                return None
+            capacity = max(capacity, len(key[1]))
+            for item in key[1]:
+                element.setdefault(item, next(iter(domain.values())))
+        try:
+            self.comparable(element)
+        except Unsupported:
+            return None
+        return SeqSpace(capacity, element)
+
+    def as_space(self, value):
+        if isinstance(value, SeqSpace):
+            return value.capacity, value.element
+        if isinstance(value, Members) and not value:
+            return 0, Members()
+        if isinstance(value, Members):
+            space = self.sequence_space(value)
+            return (space.capacity, space.element) if space is not None else None
+        return None
+
     def join_layout(self, left, right):
+        # One join for every model, as Rust has one `property::infer::join_layout`
+        # that the declared layout uses too.
+        if isinstance(left, SeqSpace) or isinstance(right, SeqSpace):
+            a, b = self.as_space(left), self.as_space(right)
+            require(a is not None and b is not None, "inconsistent shapes in inferred layout")
+            element = self.join_layout(a[1], b[1])
+            try:
+                self.comparable(element)
+            except Unsupported:
+                raise Unsupported("inconsistent shapes in inferred layout") from None
+            return SeqSpace(max(a[0], b[0]), element)
         require(type(left) is type(right), "inconsistent shapes in inferred layout")
+        if isinstance(left, RecordSpace):
+            require([k for k, _ in left.fields] == [k for k, _ in right.fields],
+                    "changing record fields in inferred layout")
+            return RecordSpace([(k, self.join_layout(a, b)) for (k, a), (_, b) in zip(left.fields, right.fields)])
         if isinstance(left, FunctionSpace):
             require(left.domain == right.domain, "changing function domain in inferred layout")
             return FunctionSpace(left.domain, self.join_layout(left.codomain, right.codomain))
@@ -467,7 +536,18 @@ class SourceModel(FiniteRelation):
                     leaves.append(((*path, k), None))
                 domains[tuple(keys)] += len(keys)
                 return
-            choices = tuple(self.static_set(bound))
+            if isinstance(bound, SeqSpace):
+                require(not permuted, "value-permutation symmetry with a structural sequence layout")
+                scalar(tuple(("int", n) for n in range(bound.capacity + 1)), (*path, ("int", 0)), inner_domain)
+                if bound.capacity:
+                    element = tuple(self.static_set(bound.element))
+                    for position in range(1, bound.capacity + 1):
+                        scalar(element, (*path, ("int", position)), inner_domain)
+                return
+            scalar(tuple(self.static_set(bound)), path, inner_domain)
+
+        def scalar(choices, path, inner_domain):
+            nonlocal planned_bits
             require(choices, "empty scalar domain")
             require_index_permutation(not set(choices) & permuted, "permuted atoms in a scalar field")
             planned_bits += max(1, (len(choices) - 1).bit_length())
@@ -585,6 +665,12 @@ class SourceModel(FiniteRelation):
                 return Function((k, build(field, (*path, k))) for k, field in bound.fields)
             if isinstance(bound, PowerSet):
                 return Members((k, self.layout[(*path, k)][0][0]) for k in self.static_set(bound.domain))
+            if isinstance(bound, SeqSpace):
+                return Sequence(scalar((*path, ("int", 0))),
+                                [scalar((*path, ("int", n))) for n in range(1, bound.capacity + 1)])
+            return scalar(path)
+
+        def scalar(path):
             fields, choices = self.layout[path]
             return Atom((k, self.encoding(fields, i)) for i, k in enumerate(choices))
 
@@ -674,6 +760,7 @@ class SourceModel(FiniteRelation):
     def key(self, atom):
         if isinstance(atom, Members):
             return self.set_key(atom)
+        atom = self.whole_sequence(atom)
         require(isinstance(atom, Atom), "expected a ground model value")
         keys = [k for k, v in atom.items() if v != self.b.false]
         require(len(keys) == 1 and atom[keys[0]] == self.b.true, "symbolic function index or binder element")
@@ -733,6 +820,10 @@ class SourceModel(FiniteRelation):
         if (isinstance(a, Atom) and isinstance(b, cudd.Function)
                 and a and a.keys() <= {("boolean", False), ("boolean", True)}):
             b = self.boolean_atom(b)
+        if isinstance(a, Sequence) or isinstance(b, Sequence):
+            a, b = self.as_sequence(a), self.as_sequence(b)
+            require(a is not None and b is not None, "mixed-type equality")
+            return self.same_sequence(a, b)
         # A record with scalar fields is a scalar alternative; one whose
         # fields are functions or sets is the function on its field names.
         # The two forms are equal when the record is that function.
@@ -825,6 +916,7 @@ class SourceModel(FiniteRelation):
             return domain & self.conjunction(self.contains(value[k], field) for k, field in space.fields)
         if isinstance(space, PowerSet):
             return self.subset(value, space.domain)
+        value = self.whole_sequence(value)
         if isinstance(value, cudd.Function):
             value = self.boolean_atom(value)
         if isinstance(value, Members) and isinstance(space, Members):
@@ -836,6 +928,10 @@ class SourceModel(FiniteRelation):
         return self.any(bit & space.get(k, self.b.false) for k, bit in value.items())
 
     def select(self, cond, a, b):
+        if isinstance(a, Sequence) or isinstance(b, Sequence):
+            a, b = self.as_sequence(a), self.as_sequence(b)
+            require(a is not None and b is not None, "mixed-type IF")
+            return self.select_sequence(cond, a, b)
         require(type(a) is type(b), "mixed-type IF")
         if isinstance(a, (Atom, Members, Function)):
             require(not isinstance(a, Function) or a.keys() == b.keys(), "varying function domain")
@@ -1135,6 +1231,8 @@ class SourceModel(FiniteRelation):
 
     def sequence(self, op, name, args):
         # Len, Head, Tail, Append, \o and SubSeq on every live alternative.
+        if any(isinstance(arg, Sequence) for arg in args):
+            return self.on_positions(op, name, args)
         out = Atom()
 
         def join(key, guard):
@@ -1188,12 +1286,173 @@ class SourceModel(FiniteRelation):
             raise Unsupported("standard operator arity: " + name)
         return out
 
+    # Sequences read from a structural layout (SeqSpace): a length and the
+    # value at each position, which counts where the length reaches it. Len,
+    # Head, Tail, Append, s[i], EXCEPT, equality and IF work on the
+    # positions; the other operators on the tuple alternatives. Ported in
+    # step with crates/dive-symbolic/src/eval/structural.rs.
+    SEQUENCE_SIZE = "sequence operator exceeds 16384 alternatives"
+
+    def on_positions(self, op, name, args):
+        if op == "SequencesLen" and len(args) == 1 and isinstance(args[0], Sequence):
+            return args[0].length
+        if op == "SequencesHead" and len(args) == 1 and isinstance(args[0], Sequence):
+            return self.sequence_head(args[0], name)
+        if op == "SequencesTail" and len(args) == 1 and isinstance(args[0], Sequence):
+            return self.sequence_tail(args[0], name)
+        if op == "SequencesAppend" and len(args) == 2 and isinstance(args[0], Sequence):
+            return self.sequence_append(args[0], args[1])
+        return self.sequence(op, name, [self.whole_sequence(arg) for arg in args])
+
+    def sequence_lengths(self, sequence):
+        return [(key[1], guard) for key, guard in sequence.length.items()
+                if not self.padding(key) and guard != self.b.false]
+
+    def as_sequence(self, value):
+        if isinstance(value, Sequence):
+            return value
+        if not isinstance(value, Atom):
+            return None
+        length, slots = Atom(), []
+        for key, guard in value.items():
+            if self.padding(key) or guard == self.b.false:
+                continue
+            if not (isinstance(key, tuple) and key[0] == "tuple"):
+                return None
+            size = ("int", len(key[1]))
+            length[size] = length.get(size, self.b.false) | guard
+            for index, item in enumerate(key[1]):
+                if len(slots) <= index:
+                    slots.append(Atom())
+                slots[index][item] = slots[index].get(item, self.b.false) | guard
+        return Sequence(length, slots)
+
+    def sequence_scalar(self, value):
+        if isinstance(value, cudd.Function):
+            value = self.boolean_atom(value)
+        require(isinstance(value, Atom), "structural sequence element that is not a scalar")
+        return value
+
+    def sequence_atom(self, sequence):
+        out = Atom()
+        for length, guard in self.sequence_lengths(sequence):
+            partial = [((), guard)]
+            for index in range(length):
+                position = self.sequence_scalar(sequence.slots[index])
+                longer = []
+                for items, condition in partial:
+                    for key, holds in position.items():
+                        if self.padding(key):
+                            continue
+                        both = condition & holds
+                        if both == self.b.false:
+                            continue
+                        require(len(longer) < 16384, self.SEQUENCE_SIZE)
+                        longer.append(((*items, key), both))
+                partial = longer
+            for items, condition in partial:
+                key = ("tuple", items)
+                out[key] = out.get(key, self.b.false) | condition
+                require(len(out) <= 16384, self.SEQUENCE_SIZE)
+        return out
+
+    def whole_sequence(self, value):
+        return self.sequence_atom(value) if isinstance(value, Sequence) else value
+
+    def same_sequence(self, a, b):
+        equal = self.b.false
+        for length, guard in self.sequence_lengths(a):
+            other = b.length.get(("int", length))
+            if other is None:
+                continue
+            both = guard & other
+            for index in range(length):
+                if both == self.b.false:
+                    break
+                both &= self.same(a.slots[index], b.slots[index])
+            equal |= both
+        return equal
+
+    def select_sequence(self, cond, a, b):
+        slots = []
+        for index in range(max(len(a.slots), len(b.slots))):
+            if index < len(a.slots) and index < len(b.slots):
+                slots.append(self.select(cond, a.slots[index], b.slots[index]))
+            else:
+                slots.append(a.slots[index] if index < len(a.slots) else b.slots[index])
+        return Sequence(self.select(cond, a.length, b.length), slots)
+
+    def sequence_head(self, sequence, name):
+        self.partial(sequence.length.get(("int", 0), self.b.false), name + " of the empty sequence")
+        return sequence.slots[0] if sequence.slots else Atom()
+
+    def sequence_tail(self, sequence, name):
+        self.partial(sequence.length.get(("int", 0), self.b.false), name + " of the empty sequence")
+        length = Atom()
+        for size, guard in self.sequence_lengths(sequence):
+            if size > 0:
+                key = ("int", size - 1)
+                length[key] = length.get(key, self.b.false) | guard
+        return Sequence(length, sequence.slots[1:])
+
+    def sequence_append(self, sequence, element):
+        element = self.sequence_scalar(element)
+        length, at = Atom(), {}
+        for size, guard in self.sequence_lengths(sequence):
+            key = ("int", size + 1)
+            length[key] = length.get(key, self.b.false) | guard
+            at[size] = guard
+        longest = max(at) + 1 if at else 0
+        slots = []
+        for index in range(max(len(sequence.slots), longest)):
+            old = sequence.slots[index] if index < len(sequence.slots) else None
+            if old is None:
+                slots.append(element)
+            elif index in at:
+                slots.append(self.select(at[index], element, old))
+            else:
+                slots.append(old)
+        return Sequence(length, slots)
+
+    def sequence_position(self, sequence, key):
+        position = key[1] if isinstance(key, tuple) and key[0] == "int" and key[1] >= 1 else None
+        outside = self.b.false
+        for length, guard in self.sequence_lengths(sequence):
+            if position is None or position > length:
+                outside |= guard
+        self.partial(outside, "index outside finite function domain")
+        return -1 if position is None else position - 1
+
+    def sequence_apply(self, sequence, key):
+        position = self.sequence_position(sequence, key)
+        return sequence.slots[position] if 0 <= position < len(sequence.slots) else Atom()
+
+    def canonical_sequences(self):
+        """The states whose structural sequences hold their one encoding."""
+        domain = self.b.true
+
+        def pinned(value):
+            nonlocal domain
+            if isinstance(value, Function):
+                for member in value.values():
+                    pinned(member)
+            elif isinstance(value, Sequence):
+                for index, slot in enumerate(value.slots):
+                    first = next(iter(slot.values()))
+                    short = self.any(guard for key, guard in value.length.items()
+                                     if not self.padding(key) and key[1] <= index)
+                    domain &= ~short | first
+
+        for value in self.state.values():
+            pinned(value)
+        return domain
+
     def select_seq(self, args, env, assigned):
         # SelectSeq(s, Test): Test must be a top-level operator of one
         # argument whose value for each element does not depend on the state.
         require(len(args) == 2 and "Expr" in args[0] and "Op" in args[1] and "Def" in args[1]["Op"]["op"],
                 "SelectSeq test that is not a defined operator")
-        s = self.eval(args[0]["Expr"]["expr"], env, assigned)
+        s = self.whole_sequence(self.eval(args[0]["Expr"]["expr"], env, assigned))
         idx = args[1]["Op"]["op"]["Def"]
         require(idx not in self.overrides, "operator or layout body replaced by a value")
         d = self.ir["defs"][idx]
@@ -1332,7 +1591,7 @@ class SourceModel(FiniteRelation):
             fields = sorted(x, key=lambda field: field["name"])
             names = [f["name"] for f in fields]
             require(len(names) == len(set(names)), "duplicate record field")
-            values = [sub(f["value"]) for f in fields]
+            values = [self.whole_sequence(sub(f["value"])) for f in fields]
             if tag == "Record" and not any(isinstance(v, (Members, Function)) for v in values):
                 # A Boolean field of a scalar record is the scalar with the
                 # alternatives FALSE and TRUE.
@@ -1367,7 +1626,7 @@ class SourceModel(FiniteRelation):
                 value = sub(expr)
                 if tag == "Tuple" and isinstance(value, cudd.Function):
                     value = self.boolean_atom(value)
-                values.append(value)
+                values.append(self.whole_sequence(value))
             kind = Atom if tag == "Tuple" else Members
             require(all(isinstance(v, kind) for v in values),
                     "tuple components must have finite scalar values" if tag == "Tuple"
@@ -1427,6 +1686,8 @@ class SourceModel(FiniteRelation):
             )
         if tag == "FcnApply":
             f = sub(x["fcn"])
+            if isinstance(f, Sequence):
+                return self.sequence_apply(f, self.key(sub(x["arg"])))
             if isinstance(f, Atom):
                 # t[i]: the i-th component of each tuple alternative.
                 index = self.key(sub(x["arg"]))
@@ -1454,7 +1715,7 @@ class SourceModel(FiniteRelation):
         if tag == "SetEnum":
             out = Members(enumeration=Enumeration.REDUCIBLE)
             for expr in x:
-                atom = sub(expr)
+                atom = self.whole_sequence(sub(expr))
                 if isinstance(atom, cudd.Function):
                     atom = self.boolean_atom(atom)
                 atom = self.element(atom)
@@ -1479,6 +1740,13 @@ class SourceModel(FiniteRelation):
                     if depth == len(path):
                         return self.eval(update["value"], {**env, "@": value}, assigned)
                     k = path[depth]
+                    if isinstance(value, Sequence):
+                        position = self.sequence_position(value, k)
+                        if not 0 <= position < len(value.slots):
+                            return value
+                        slots = list(value.slots)
+                        slots[position] = self.sequence_scalar(replace(value.slots[position], depth + 1))
+                        return Sequence(value.length, slots)
                     if isinstance(value, Atom):
                         return self.except_field(value, k, lambda field: replace(field, depth + 1))
                     require(isinstance(value, Function), "EXCEPT through a nonfunction")
@@ -1953,18 +2221,69 @@ class SourceModel(FiniteRelation):
                 for k in schema:
                     fields, _ = self.layout[(*path, k)]
                     out[fields[0].var] = value.get(k, self.b.false)
+            elif isinstance(schema, Sequence):
+                sequence = self.as_sequence(value)
+                require(sequence is not None, "scalar assignment outside finite layout")
+                sequence_field(schema, sequence, path)
             else:
-                fields, alphabet = self.layout[path]
-                if isinstance(value, cudd.Function):
-                    # A Boolean expression assigned to a field over FALSE and TRUE.
-                    value = self.boolean_atom(value)
-                require(isinstance(value, Atom), "scalar assignment outside finite layout")
-                outside = {k: v for k, v in value.items() if k not in alphabet}
-                self.layout_escape(path, outside, guard, "scalar assignment outside finite layout")
-                for bit, var in enumerate(fields):
-                    out[var.var] = self.any(
-                        value.get(k, self.b.false) for j, k in enumerate(alphabet) if j & (1 << bit)
-                    )
+                scalar_field(value, path)
+
+        def scalar_field(value, path):
+            fields, alphabet = self.layout[path]
+            if isinstance(value, cudd.Function):
+                # A Boolean expression assigned to a field over FALSE and TRUE.
+                value = self.boolean_atom(value)
+            require(isinstance(value, Atom), "scalar assignment outside finite layout")
+            outside = {k: v for k, v in value.items() if k not in alphabet}
+            self.layout_escape(path, outside, guard, "scalar assignment outside finite layout")
+            for bit, var in enumerate(fields):
+                out[var.var] = self.any(
+                    value.get(k, self.b.false) for j, k in enumerate(alphabet) if j & (1 << bit)
+                )
+
+        def sequence_field(schema, sequence, path):
+            # The length, and each position up to it; a position past the
+            # length holds the first alternative, so a sequence has one
+            # encoding. A longer sequence escapes as its tuple alternatives,
+            # an element outside the layout as its one-element sequence.
+            capacity = len(schema.slots)
+            within, beyond = Atom(), Atom()
+            for key, condition in sequence.length.items():
+                fits = self.padding(key) or key[1] <= capacity
+                (within if fits else beyond)[key] = condition
+            # A length past the layout escapes as l copies of each element at
+            # a position, where the length is l and the position holds it:
+            # growing by them gives the length and every element, without
+            # enumerating the sequences.
+            outside = {}
+            for key, condition in beyond.items():
+                if condition == self.b.false:
+                    continue
+                for position in range(key[1]):
+                    for element, holds in self.sequence_scalar(sequence.slots[position]).items():
+                        both = condition & holds
+                        if self.padding(element) or both == self.b.false:
+                            continue
+                        escape = ("tuple", (element,) * key[1])
+                        outside[escape] = outside.get(escape, self.b.false) | both
+            self.layout_escape(path, outside, guard, "scalar assignment outside finite layout")
+            scalar_field(within, (*path, ("int", 0)))
+            for position in range(capacity):
+                reach = self.any(c for k, c in within.items() if not self.padding(k) and k[1] > position)
+                short = self.any(c for k, c in within.items() if not self.padding(k) and k[1] <= position)
+                field = (*path, ("int", position + 1))
+                _, alphabet = self.layout[field]
+                value, escaped = Atom(), {}
+                if position < len(sequence.slots):
+                    for key, condition in self.sequence_scalar(sequence.slots[position]).items():
+                        holds = condition & reach
+                        if key in alphabet:
+                            value[key] = holds
+                        elif holds != self.b.false:
+                            escaped[("tuple", (key,))] = holds
+                self.layout_escape(path, escaped, guard, "scalar assignment outside finite layout")
+                value[alphabet[0]] = value.get(alphabet[0], self.b.false) | short
+                scalar_field(value, field)
 
         for name, value in assigned.items():
             visit(self.state[name], value, (name,))
@@ -2006,9 +2325,16 @@ class SourceModel(FiniteRelation):
                 return {"fcn": [[scalar(k), read(v, (*path, k))] for k, v in schema.items()]}
             if isinstance(schema, Members):
                 return {"set": [scalar(k) for k in schema if point[self.layout[(*path, k)][0][0].var]]}
+            if isinstance(schema, Sequence):
+                length = code_key((*path, ("int", 0)))
+                require(not self.padding(length) and length[1] <= len(schema.slots),
+                        "invalid encoded scalar in witness")
+                return {"seq": [scalar(code_key((*path, ("int", n)))) for n in range(1, length[1] + 1)]}
+            return scalar(code_key(path))
+
+        def code_key(path):
             fields, alphabet = self.layout[path]
-            key = alphabet[sum(1 << i for i, bit in enumerate(fields) if point[bit.var])]
-            return scalar(key)
+            return alphabet[sum(1 << i for i, bit in enumerate(fields) if point[bit.var])]
 
         return {name: read(self.state[name], (name,)) for name in self.names}
 

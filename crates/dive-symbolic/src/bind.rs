@@ -206,6 +206,7 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     probe::bind::properties(cx)?;
 
     cx.probe.stage("witness");
+    cx.model.reading_next = true;
     let mut updates: Vec<(Bdd, Bits)> = Vec::new();
     let mut expanded = 0_usize;
     let next = branches::Call {

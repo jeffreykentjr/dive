@@ -483,6 +483,11 @@ pub fn fcn_apply(
             let key = ops::key(cx, &argument)?;
             return super::records::component(cx, &tuples, &key);
         }
+        Value::Sequence(sequence) => {
+            let argument = eval::eval(cx, arg, env, assigned)?;
+            let key = ops::key(cx, &argument)?;
+            return super::structural::apply(cx, &sequence, &key);
+        }
         _ => return Err(Error::refusal("function application")),
     };
     let argument = eval::eval(cx, arg, env, assigned)?;
@@ -513,6 +518,7 @@ pub fn set_enum(
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     for &item in items {
         let mut member = eval::eval(cx, item, env, assigned)?;
+        member = super::structural::whole(cx, &member)?;
         if let Value::Bool(function) = &member {
             member = ops::boolean_atom(cx, function)?;
         }
@@ -559,6 +565,16 @@ fn replace(
         scope.at = Some(value);
         return eval::eval(cx, update, &scope, assigned);
     };
+    if let Value::Sequence(sequence) = &value {
+        let position = super::structural::position(cx, sequence, key)?;
+        let Some(member) = sequence.slots.get(position) else {
+            return Ok(value);
+        };
+        let replaced = replace(cx, member.clone(), rest, update, env, assigned)?;
+        let mut copy = (**sequence).clone();
+        copy.slots[position] = Value::Atom(super::structural::scalar(cx, &replaced)?);
+        return Ok(copy.into());
+    }
     let function = match value {
         Value::Function(function) => function,
         Value::Atom(records) => {

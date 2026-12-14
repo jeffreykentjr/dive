@@ -173,6 +173,13 @@ pub struct InferredPathDialect {
     escapes: RefCell<infer::Escapes>,
     /// The encoded states, once an escape needs them.
     domain: RefCell<Option<Bdd>>,
+    /// By reason, the states on which a partial operator of `Init`, a
+    /// constraint or an invariant evaluates its bad alternative; a layer that
+    /// reaches one is refused by that reason before its invariants are checked.
+    partials: RefCell<OrderedMap<String, Bdd>>,
+    /// The same for the actions of `Next`: an admitted source that would take
+    /// the step is refused, and the state's own violations still count.
+    action_partials: RefCell<OrderedMap<String, Bdd>>,
 }
 
 impl Dialect for InferredPathDialect {
@@ -182,6 +189,25 @@ impl Dialect for InferredPathDialect {
 
     fn initial_predicate(&self) -> bool {
         true
+    }
+
+    fn structural_sequences(&self) -> bool {
+        true
+    }
+
+    fn partial(&self, cx: &mut Cx<'_>, live: &Bdd, reason: &str) -> Result<bool, Error> {
+        let partials = if cx.model.reading_next {
+            &self.action_partials
+        } else {
+            &self.partials
+        };
+        let before = partials.borrow().get(&reason.to_owned()).cloned();
+        let joined = match before {
+            Some(before) => cx.manager.or(&before, live)?,
+            None => live.clone(),
+        };
+        partials.borrow_mut().insert(reason.to_owned(), joined);
+        Ok(true)
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -493,12 +519,44 @@ fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, Error> {
     let admitted = cx.manager.and(layer, &constraint)?;
     let invalid = cx.manager.and(&admitted, &cx.model.invalid_sources)?;
     require(cx.manager.is_false(&invalid), OUTSIDE_LAYOUT)?;
+    undefined(cx, &admitted, Partials::Actions)?;
     let next = schedule::forward(cx, &admitted)?;
     match stage {
         Stage::Layer => probe::path::layer(cx, &next)?,
         Stage::Induction => probe::path::induction(cx, &next)?,
     }
     Ok(next)
+}
+
+/// Which partial operators [`undefined`] checks.
+#[derive(Clone, Copy)]
+enum Partials {
+    /// Those of `Init`, the constraints and the invariants.
+    States,
+    /// Those of the actions of `Next`.
+    Actions,
+}
+
+/// Refuses the first partial operator of `which`, in the order first
+/// recorded, whose bad alternative some state of `states` evaluates
+/// ([`InferredPathDialect`]).
+///
+/// # Errors
+///
+/// That operator's refusal, or a stop.
+fn undefined(cx: &mut Cx<'_>, states: &Bdd, which: Partials) -> Result<(), Error> {
+    let Some(dialect) = cx.dialect.as_any().downcast_ref::<InferredPathDialect>() else {
+        return Ok(());
+    };
+    let partials = match which {
+        Partials::States => dialect.partials.borrow().clone(),
+        Partials::Actions => dialect.action_partials.borrow().clone(),
+    };
+    for (reason, live) in partials.iter() {
+        let reached = cx.manager.and(states, live)?;
+        require(cx.manager.is_false(&reached), reason)?;
+    }
+    Ok(())
 }
 
 /// The probe stage an image belongs to.
@@ -545,7 +603,9 @@ fn induction_step(cx: &mut Cx<'_>, length: u32, deadlocked: Option<&Bdd>) -> Res
             }
         }
     }
+    terms.push(crate::eval::structural::canonical(cx)?);
     let legal = cx.manager.conjunction(&terms)?;
+    undefined(cx, &legal, Partials::States)?;
     let mut frontier = cx.manager.and(&legal, &safe)?;
     for depth in 1..=length {
         cx.limits.check()?;
@@ -626,6 +686,7 @@ fn layers(
             .last()
             .cloned()
             .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
+        undefined(cx, &layer, Partials::States)?;
         for (name, safe) in &properties {
             let unsafe_states = cx.manager.not(safe)?;
             let bad = cx.manager.and(&layer, &unsafe_states)?;

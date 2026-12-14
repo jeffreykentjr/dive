@@ -152,6 +152,11 @@ class Stream:
             return {"function_space": [self.value(value.domain), self.value(value.codomain)]}
         if isinstance(value, engine.PowerSet):
             return {"powerset": self.value(value.domain)}
+        if isinstance(value, engine.Sequence):
+            return {"sequence": [{"atom": [[repr(k), self.bdd(v)] for k, v in value.length.items()]},
+                                 [self.value(slot) for slot in value.slots]]}
+        if isinstance(value, engine.SeqSpace):
+            return {"seq_space": [value.capacity, self.value(value.element)]}
         if isinstance(value, engine.RecordSpace):
             return {"record_space": [[repr(k), self.value(v)] for k, v in value.fields]}
         if isinstance(value, property_proof.IntegerUpdate):
@@ -269,14 +274,18 @@ class Stream:
     def begin_bind(self, kind, inferred=None):
         if kind in ("property", "path"):
             self.ctx["trial"] = 0 if inferred is None else self.ctx["trial"] + 1
+        stopped = "layer"
         if kind == "path" and inferred is not None:
-            # The last path trial stopped at a source outside its layout;
-            # the next one binds over the layout grown by its escapes.
+            # The last path trial stopped at a source outside its layout, in
+            # its layers or in its induction step; the next one binds over the
+            # layout grown by its escapes.
+            if self.pending is not None:
+                stopped = self.pending["at"]
             self.pending = None
             escaped = getattr(self.path_model, "escapes", {})
             self.escapes = [[name, sorted(map(repr, keys))] for name, keys in escaped.items()]
         if not self.announce(kind) and kind in ("property", "path") and inferred is not None:
-            at = "layer" if kind == "path" else self.stage
+            at = stopped if kind == "path" else self.stage
             self.emit("retry", cause="layout-growth", at=at, escapes=self.escapes)
         self.stage = "constants"
 
@@ -835,12 +844,14 @@ def install():
         S.stage = "layer"
         S.emit("layer", 0, frontier=S.bdd(model.initial))
         try:
-            return solve(model, bounds, induction)
+            answer = solve(model, bounds, induction)
         except BaseException as error:
+            # A trial that stops stays at the stage it stopped in, so that the
+            # growth retry and a refusal ending the trial loop name it.
             S.failed(error)
             raise
-        finally:
-            S.stage = "result"
+        S.stage = "result"
+        return answer
 
     def probed_induction_step(model, length):
         S.path_mode, S.path_depth = "induction", 0

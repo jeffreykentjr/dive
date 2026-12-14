@@ -18,6 +18,7 @@ use num_bigint::BigInt;
 use dive_bdd::Var;
 use dive_ir::VarId;
 
+use crate::allocate::sequence_path;
 use crate::bdd::{Bdd, Bit};
 use crate::dialect;
 use crate::error::{Error, require};
@@ -169,26 +170,50 @@ fn read(
             }
             Ok(Json::object([("set", Json::Array(items))]))
         }
-        _ => {
-            let field = leaf(model, path)?;
-            let mut code = 0_usize;
-            for (position, &bit) in field.bits.iter().enumerate() {
-                if bit_value(point, bit)? {
-                    let weight = u32::try_from(position)
-                        .ok()
-                        .and_then(|shift| 1_usize.checked_shl(shift))
-                        .ok_or_else(|| bug("a scalar field wider than its alphabet"))?;
-                    code += weight;
-                }
+        Value::Sequence(layout) => {
+            let length = match code_key(model, point, &sequence_path(path, 0)?)? {
+                Key::Int(length) => usize::try_from(*length).ok(),
+                _ => None,
+            };
+            let length = length
+                .filter(|&length| length <= layout.slots.len())
+                .ok_or_else(|| Error::refusal(INVALID_SCALAR))?;
+            let mut items = Vec::with_capacity(length);
+            for position in 1..=length {
+                items.push(scalar(code_key(
+                    model,
+                    point,
+                    &sequence_path(path, position)?,
+                )?)?);
             }
-            let key = field
-                .choices
-                .as_ref()
-                .and_then(|choices| choices.get(code))
-                .ok_or_else(|| bug("a scalar code outside its alphabet"))?;
-            scalar(key)
+            Ok(Json::object([("seq", Json::Array(items))]))
+        }
+        _ => scalar(code_key(model, point, path)?),
+    }
+}
+
+/// The alternative the bits of the scalar field at `path` encode.
+fn code_key<'m>(
+    model: &'m crate::model::Model,
+    point: &Point,
+    path: &Path,
+) -> Result<&'m Key, Error> {
+    let field = leaf(model, path)?;
+    let mut code = 0_usize;
+    for (position, &bit) in field.bits.iter().enumerate() {
+        if bit_value(point, bit)? {
+            let weight = u32::try_from(position)
+                .ok()
+                .and_then(|shift| 1_usize.checked_shl(shift))
+                .ok_or_else(|| bug("a scalar field wider than its alphabet"))?;
+            code += weight;
         }
     }
+    field
+        .choices
+        .as_ref()
+        .and_then(|choices| choices.get(code))
+        .ok_or_else(|| bug("a scalar code outside its alphabet"))
 }
 
 /// Python's `scalar(key)`: the trace form of a scalar alternative.

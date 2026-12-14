@@ -17,6 +17,7 @@
 //! | [`records`] | `Record` `RecordSet` `RecordSelect` `Tuple` `Cartesian` |
 //! | [`comprehension`] | `Let` `SetFilter` `SetMap` |
 //! | [`pair_exclusion`] | the pair-exclusion shortcut of `Quant` |
+//! | [`structural`] | sequences of a structural layout, through [`sequences`] and [`core`] |
 //!
 //! Any other tag is refused as `IR expression <tag>`, as in Python.
 
@@ -32,6 +33,7 @@ pub mod numeric;
 pub mod pair_exclusion;
 pub mod records;
 pub mod sequences;
+pub mod structural;
 
 /// The node of `expr`.
 ///

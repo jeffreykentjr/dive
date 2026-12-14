@@ -304,6 +304,42 @@ Function == <<1>> = [i \in {1} |-> 1]
     )
 }
 
+/// Each `EXCEPT` clause applies to the result of the ones before it, and
+/// `!.f` replaces a record field.
+#[test]
+fn except_clauses_apply_in_turn() -> Outcome<()> {
+    let defs = r"
+Zero == [p \in {1, 2} |-> 0]
+T1 == [Zero EXCEPT ![1] = 1, ![2] = 2] = [p \in {1, 2} |-> p]
+T2 == [Zero EXCEPT ![1] = @ + 1, ![1] = @ + 1][1] = 2
+T3 == [[a |-> 1, b |-> 2] EXCEPT !.a = @ + 1, !.b = 0] = [a |-> 2, b |-> 0]
+T4 == [[p \in {1} |-> [a |-> 1]] EXCEPT ![1].a = 5][1].a = 5
+T5 == \A r \in [a : {1, 2}, b : {3}] : [r EXCEPT !.a = 3 - @].a = 3 - r.a
+T6 == [[a |-> 1, b |-> 2] EXCEPT !.a = 1] = [a |-> 1, b |-> 2]
+F1 == [Zero EXCEPT ![1] = 1, ![1] = 0] = [Zero EXCEPT ![1] = 1]
+";
+    with_defs(defs, |cx| {
+        for index in 1..=6 {
+            assert!(truth(cx, &format!("T{index}"))?, "T{index}");
+        }
+        assert!(!truth(cx, "F1")?, "F1");
+        Ok(())
+    })?;
+    refusals(
+        r"
+Zero == [p \in {1, 2} |-> 0]
+Missing == [[a |-> 1] EXCEPT !.b = 2]
+Scalar == [1 EXCEPT ![1] = 2]
+Later == [Zero EXCEPT ![1] = 1, ![3] = 2]
+",
+        &[
+            ("Missing", "EXCEPT index outside finite function domain"),
+            ("Scalar", "EXCEPT through a nonfunction"),
+            ("Later", "EXCEPT index outside finite function domain"),
+        ],
+    )
+}
+
 /// `!.f` replaces a record field, for each record alternative.
 #[test]
 fn except_replaces_record_fields() -> Outcome<()> {

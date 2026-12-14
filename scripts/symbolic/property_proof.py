@@ -9,7 +9,8 @@ from pathlib import Path
 import time
 
 from dd import cudd
-from engine import Atom, Enumeration, Function, FunctionSpace, Members, PowerSet, SourceModel, Unsupported, exact_integer, require
+from engine import (Atom, Enumeration, Function, FunctionSpace, Members, PowerSet, RecordSpace, SeqSpace,
+                    Sequence, SourceModel, Unsupported, exact_integer, require)
 import induction
 import obligation_receipt
 from worker_process import profiled, run_helper
@@ -77,7 +78,21 @@ class PropertyModel(SourceModel):
             require(all(present in (self.b.true, self.b.false) for present in value.values()),
                     "nonground value in inferred Init layout")
             domain = Members((k, present) for k, present in value.items() if present == self.b.true)
-            return PowerSet(domain) if isinstance(value, Members) else domain
+            if isinstance(value, Members):
+                return PowerSet(domain)
+            if self.structural_sequences:
+                return self.sequence_space(domain) or domain
+            return domain
+        if isinstance(value, Function) and value and all(isinstance(k, tuple) and k[0] == "string" for k in value):
+            # A record: the layout of each field, laid out field by field
+            # when the fields do not share one shape.
+            fields = [(k, self.value_layout(member)) for k, member in value.items()]
+            if not all(self.same_shape(fields[0][1], bound) for _, bound in fields[1:]):
+                return RecordSpace(fields)
+            codomain = None
+            for _, bound in fields:
+                codomain = bound if codomain is None else self.join_layout(codomain, bound)
+            return FunctionSpace(Members((k, self.b.true) for k in value), codomain)
         if isinstance(value, Function):
             codomain = None
             for member in value.values():
@@ -85,6 +100,17 @@ class PropertyModel(SourceModel):
                 codomain = bound if codomain is None else self.join_layout(codomain, bound)
             return FunctionSpace(Members((k, self.b.true) for k in value), codomain or Members())
         raise ValueError("unsupported value in inferred Init layout")
+
+    def same_shape(self, left, right):
+        """Whether join_layout joins the two layouts."""
+        if type(left) is not type(right):
+            return False
+        if isinstance(left, FunctionSpace):
+            return left.domain == right.domain and self.same_shape(left.codomain, right.codomain)
+        if isinstance(left, RecordSpace):
+            return ([k for k, _ in left.fields] == [k for k, _ in right.fields]
+                    and all(self.same_shape(a, b) for (_, a), (_, b) in zip(left.fields, right.fields)))
+        return True
 
     def layout_escape(self, path, outside, guard, reason):
         if not self.infer_layout or guard is None:
@@ -100,19 +126,53 @@ class PropertyModel(SourceModel):
                 ~self.encoding(fields, index)
                 for fields, choices in self.layout.values() if choices
                 for index, key in enumerate(choices) if self.padding(key)
-            )
+            ) & self.canonical_sequences()
         active = guard & self.layout_domain
         for key, predicate in outside.items():
             bad = active & predicate
             if bad != self.b.false:
-                self.escapes.setdefault(path[0], set()).add(key)
+                self.escapes.setdefault(path[0], set()).add(self.escape_key(path, key))
                 self.invalid_sources |= bad
+
+    def escape_key(self, path, key):
+        """`key`, tagged with the record fields `path` passes through.
+
+        A record field has its own layout, so its escapes grow only that
+        field: under a record the key is the tuple of those fields and the key.
+        Function indices are passed over, since every index shares the
+        codomain's layout.
+        """
+        bound, prefix = self.types.get(path[0]), []
+        for step in path[1:]:
+            if isinstance(bound, RecordSpace):
+                bound = dict(bound.fields).get(step)
+                prefix.append(step)
+            elif isinstance(bound, FunctionSpace):
+                # Every index of a function shares its codomain's layout, so
+                # the index is no tag; the walk goes on to record fields below.
+                bound = bound.codomain
+            else:
+                break
+        return ("tuple", (*prefix, key)) if prefix else key
 
     def grow_layout(self):
         def grow(bound, keys):
+            if isinstance(bound, RecordSpace):
+                require(all(isinstance(k, tuple) and k[0] == "tuple" and len(k[1]) > 1 for k in keys),
+                        "record escape without its field")
+                fields = []
+                for field, inner in bound.fields:
+                    mine = [k[1][1] if len(k[1]) == 2 else ("tuple", k[1][1:]) for k in keys if k[1][0] == field]
+                    fields.append((field, grow(inner, sorted(mine, key=repr)) if mine else inner))
+                return RecordSpace(fields)
             if isinstance(bound, FunctionSpace):
                 return FunctionSpace(bound.domain, grow(bound.codomain, keys))
             domain = Members((key, self.b.true) for key in keys)
+            if isinstance(bound, SeqSpace):
+                learned = self.join_layout(bound, domain)
+                require(len(learned.element) <= 256, "inferred layout exceeds 256 alternatives at one field")
+                require(learned.capacity <= 16, "inferred sequence layout exceeds 16 elements")
+                return learned
             extra = PowerSet(domain) if isinstance(bound, PowerSet) else domain
             learned = self.join_layout(bound, extra)
             domain = learned.domain if isinstance(learned, PowerSet) else learned

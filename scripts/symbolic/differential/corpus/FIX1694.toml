@@ -131,6 +131,50 @@ INVARIANT TypeInvariant
 INVARIANT NoRace
 '''
 
+# The same counterexample on a bounded path whose layout is inferred from
+# Init, field by field.
+[[entry]]
+id = "record-functions-inferred"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE rb
+Idx == 0..1
+Readers == {"r1", "r2"}
+Shape == rb \in [slots : [Idx -> 0..2], readers : [Idx -> SUBSET Readers]]
+Init == rb = [slots |-> [i \in Idx |-> 0], readers |-> [i \in Idx |-> {}]]
+Write(i) ==
+    /\ rb.readers[i] = {}
+    /\ rb' = [rb EXCEPT !.slots[i] = (@ + 1) % 3]
+BeginRead(i, r) ==
+    /\ r \notin rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \cup {r}]
+EndRead(i, r) ==
+    /\ r \in rb.readers[i]
+    /\ rb' = [rb EXCEPT !.readers[i] = @ \ {r}, !.slots[i] = @]
+Next ==
+    \E i \in Idx :
+        \/ Write(i)
+        \/ \E r \in Readers : BeginRead(i, r) \/ EndRead(i, r)
+AsFunction ==
+    rb = [f \in {"readers", "slots"} |-> IF f = "slots" THEN rb.slots ELSE rb.readers]
+NoRace == \A i \in Idx : rb.slots[i] < 2 \/ rb.readers[i] = {}
+Mixed == rb # [slots |-> 0, readers |-> 0]
+Collected == {rb} # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT NoRace
+'''
+
 # A record of functions compared with a record of scalars is refused.
 [[entry]]
 id = "record-functions-mixed"

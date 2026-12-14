@@ -233,6 +233,26 @@ pub fn value(manager: &mut Manager, probe: &mut dyn Probe, value: &Value) -> Res
         Value::PowerSet(set) => {
             Json::object([("powerset", self::value(manager, probe, &set.domain)?)])
         }
+        Value::Sequence(sequence) => {
+            let mut slots = Vec::with_capacity(sequence.slots.len());
+            for slot in &sequence.slots {
+                slots.push(self::value(manager, probe, slot)?);
+            }
+            Json::object([(
+                "sequence",
+                Json::Array(vec![
+                    Json::object([("atom", keyed(manager, probe, &sequence.len.0)?)]),
+                    Json::Array(slots),
+                ]),
+            )])
+        }
+        Value::SeqSpace(space) => Json::object([(
+            "seq_space",
+            Json::Array(vec![
+                Json::from(space.capacity as u64),
+                self::value(manager, probe, &space.element)?,
+            ]),
+        )]),
         Value::RecordSpace(space) => {
             let mut fields = Vec::with_capacity(space.0.len());
             for (key, field) in &space.0 {

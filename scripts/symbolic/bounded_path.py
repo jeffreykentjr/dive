@@ -36,10 +36,23 @@ class PathModel(SourceModel):
         self.inferred = inferred
         self.escapes = {}
         self.layout_domain = None
+        # By reason, the states on which a partial operator of Init, a
+        # constraint or an invariant evaluates its bad alternative; a layer
+        # that reaches one is refused by that reason before its invariants
+        # are checked. action_partials holds those of Next's actions, refused
+        # only on an admitted source that would take the step.
+        self.partials = {}
+        self.action_partials = {}
         super().__init__(doc, type_invariant, manager)
 
     value_layout = PropertyModel.value_layout
+    same_shape = PropertyModel.same_shape
+    escape_key = PropertyModel.escape_key
     grow_layout = PropertyModel.grow_layout
+
+    @property
+    def structural_sequences(self):
+        return self.infer_layout
 
     def layout_types(self, name):
         if not self.infer_layout:
@@ -55,6 +68,15 @@ class PathModel(SourceModel):
             # Every refusal of the reader, as the Rust engine reads them.
             return PropertyModel.initial_layout(self)
 
+    def partial(self, guard, reason):
+        if not self.infer_layout:
+            super().partial(guard, reason)
+            return
+        live = guard if self.context is None else guard & self.context
+        if live != self.b.false:
+            partials = self.action_partials if self.reading_next else self.partials
+            partials[reason] = partials.get(reason, self.b.false) | live
+
     def layout_escape(self, path, outside, guard, reason):
         if guard is None:
             super().layout_escape(path, outside, guard, reason)
@@ -64,9 +86,17 @@ class PathModel(SourceModel):
             PropertyModel.record_escapes(self, path, outside, guard)
 
 
+def undefined(model, states, actions=False):
+    # The first partial operator, of Next's actions or of the rest, in the
+    # order first recorded, whose bad alternative some state of states evaluates.
+    for reason, live in getattr(model, "action_partials" if actions else "partials", {}).items():
+        require(states & live == model.b.false, reason)
+
+
 def image(model, layer):
     admitted = layer & model.constraint
     require(admitted & model.invalid_sources == model.b.false, OUTSIDE_LAYOUT)
+    undefined(model, admitted, actions=True)
     return model.any(model.image(admitted, guard, parts) for guard, parts in model.actions)
 
 
@@ -86,6 +116,8 @@ def induction_step(model, length):
     legal = model.conjunction(~model.encoding(bits, index)
                               for bits, choices in model.layout.values() if choices
                               for index, key in enumerate(choices) if model.padding(key))
+    legal &= model.canonical_sequences()
+    undefined(model, legal)
     frontier = legal & safe
     for depth in range(1, length + 1):
         frontier = image(model, frontier)
@@ -111,6 +143,7 @@ def solve(model, bounds, induction):
             # and revisits. Only admitted source states can take another step.
             layers.append(image(model, layers[-1]))
         layer = layers[-1]
+        undefined(model, layer)
         for name, safe in model.properties:
             bad = layer & ~safe
             if bad != model.b.false:
