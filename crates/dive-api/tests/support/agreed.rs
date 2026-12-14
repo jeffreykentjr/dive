@@ -79,13 +79,16 @@ fn replace_default_memory(text: &str) -> String {
 }
 
 /// The records were agreed under report schema 3. Schema 4 differs only by
-/// removed always-zero storage metrics, so a current report's version is
-/// rendered as the agreed one; the report-schema tests pin the version itself.
+/// removed always-zero storage metrics, and schema 5 by the `canceled`
+/// spelling, so a current report's version and spelling are rendered as the
+/// agreed ones; the report-schema tests pin the version itself.
 fn replace_report_version(text: &str) -> String {
     text.replace(
-        "\"schema_version\": Number(4)",
+        "\"schema_version\": Number(5)",
         "\"schema_version\": Number(3)",
     )
+    .replace("String(\"canceled\")", "String(\"cancelled\")")
+    .replace("\"canceled\": Number(", "\"cancelled\": Number(")
 }
 
 /// The records were agreed before reports named the run's `JavaTime`
