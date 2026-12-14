@@ -1451,7 +1451,7 @@ fn active_options(imp: &dyn Implementation) -> Vec<String> {
 /// model under the run's profile. Such a pinned result is compared, and is a
 /// disagreement unless that exact pair excuses it.
 fn unproved_class_refusal(
-    result: &OracleResult,
+    result: &crate::tlc::result::OracleResult,
     imp: &dyn Implementation,
     registry: &crate::divergence::Registry,
     m: &ModelEntry,
