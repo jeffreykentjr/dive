@@ -153,6 +153,9 @@ fn unread(e: &dive_eval::EvalError) -> Uncertified {
     }
 }
 
+/// Hidden parts of a state: a variable index and a path in its value.
+type Mask = Vec<(usize, Vec<Value>)>;
+
 /// A class's representative and mask.
 #[derive(Clone)]
 struct Class {
@@ -251,57 +254,26 @@ impl Certifier<'_> {
     }
 
     /// The scalar parts of `rep` the VIEW does not read: whole variables and
-    /// subtrees first, then their parts.
+    /// subtrees first, then their parts. A subtree whose hidden leaves all
+    /// reach the VIEW's value is not searched further, and a function's
+    /// arguments are tried in halves, so a VIEW that reads a large function
+    /// whole costs a few evaluations, not one per leaf.
     fn mask(&self, rep: &[Value]) -> Result<Vec<(usize, Vec<Value>)>, dive_eval::EvalError> {
-        let mut paths = Vec::new();
-        for (var, value) in rep.iter().enumerate() {
-            self.hide_subtree(rep, &mut paths, var, &mut Vec::new(), value)?;
-        }
-        Ok(paths)
+        self.search(rep).map(|(paths, _)| paths)
     }
 
-    fn hide_subtree(
-        &self,
-        rep: &[Value],
-        paths: &mut Vec<(usize, Vec<Value>)>,
-        var: usize,
-        at: &mut Vec<Value>,
-        value: &Value,
-    ) -> Result<(), dive_eval::EvalError> {
-        let mut leaves = Vec::new();
-        scalar_paths(value, at, &mut leaves);
-        if leaves.is_empty() {
-            return Ok(());
+    /// [`Self::mask`], with the number of `VIEW` evaluations it took.
+    fn search(&self, rep: &[Value]) -> Result<(Mask, usize), dive_eval::EvalError> {
+        let mut search = MaskSearch {
+            certifier: self,
+            rep,
+            paths: Vec::new(),
+            tries: 0,
+        };
+        for (var, value) in rep.iter().enumerate() {
+            search.subtree(var, &mut Vec::new(), value)?;
         }
-        let before = paths.len();
-        paths.extend(leaves.into_iter().map(|p| (var, p)));
-        let m = self.session.mask(rep, paths)?;
-        match self
-            .session
-            .eval(&self.view.scope, self.view.expr, &m, None)
-        {
-            Ok(Abs::Known(_)) => return Ok(()),
-            // A spent budget or a stopped run ends the search rather than
-            // reading as a part the VIEW keeps.
-            Err(Fail::Eval(e))
-                if matches!(
-                    e.class(),
-                    dive_eval::ErrorClass::Interrupted | dive_eval::ErrorClass::ResourceLimit
-                ) =>
-            {
-                return Err(e);
-            }
-            _ => {}
-        }
-        paths.truncate(before);
-        if let Value::Fcn(f) = value {
-            for (k, v) in f.iter() {
-                at.push(k);
-                self.hide_subtree(rep, paths, var, at, v)?;
-                at.pop();
-            }
-        }
-        Ok(())
+        Ok((search.paths, search.tries))
     }
 
     /// Steps 2 to 4 for class `v`.
@@ -623,6 +595,127 @@ impl Certifier<'_> {
     }
 }
 
+/// The hidden parts of a representative found so far, and the number of
+/// `VIEW` evaluations.
+struct MaskSearch<'a, 'c> {
+    certifier: &'a Certifier<'c>,
+    rep: &'a [Value],
+    paths: Mask,
+    tries: usize,
+}
+
+/// What hiding a group of leaves does to the `VIEW`.
+enum Hidden {
+    /// The `VIEW` stays known: the leaves stay hidden.
+    Kept,
+    /// Every hidden leaf reaches the `VIEW`'s value: none of them is hidden.
+    Read,
+    /// Some of the leaves may still be hidden alone.
+    Mixed,
+}
+
+impl MaskSearch<'_, '_> {
+    /// Hides the leaves at `group` of `var` if the `VIEW` stays known.
+    fn try_hide(
+        &mut self,
+        var: usize,
+        group: Vec<Vec<Value>>,
+    ) -> Result<Hidden, dive_eval::EvalError> {
+        if group.is_empty() {
+            return Ok(Hidden::Kept);
+        }
+        let session = &self.certifier.session;
+        let view = self.certifier.view;
+        let before = self.paths.len();
+        self.paths.extend(group.into_iter().map(|p| (var, p)));
+        self.tries += 1;
+        let m = session.mask(self.rep, &self.paths)?;
+        let outcome = match session.eval(&view.scope, view.expr, &m, None) {
+            Ok(Abs::Known(_)) => return Ok(Hidden::Kept),
+            // A spent budget or a stopped run ends the search rather than
+            // reading as a part the VIEW keeps.
+            Err(Fail::Eval(e))
+                if matches!(
+                    e.class(),
+                    dive_eval::ErrorClass::Interrupted | dive_eval::ErrorClass::ResourceLimit
+                ) =>
+            {
+                return Err(e);
+            }
+            Ok(value) if self.reaches_all(&value, before) => Hidden::Read,
+            _ => Hidden::Mixed,
+        };
+        self.paths.truncate(before);
+        Ok(outcome)
+    }
+
+    /// Whether every leaf hidden from `self.paths[from..]` is copied into
+    /// `value` as it is, each counted once. Such a leaf stays in the value
+    /// when it alone is hidden, since every decision read known data; a leaf
+    /// that only feeds an operator does not count.
+    fn reaches_all(&self, value: &Abs, from: usize) -> bool {
+        #[allow(
+            clippy::mutable_key_type,
+            reason = "a value's hash cache is its only interior mutability and never changes its hash"
+        )]
+        let reached: std::collections::HashSet<(usize, Vec<Value>)> =
+            value.copied_leaves().into_iter().collect();
+        self.paths[from..].iter().all(|leaf| reached.contains(leaf))
+    }
+
+    /// Hides `value`, at `at` in `var`, whole or in parts.
+    fn subtree(
+        &mut self,
+        var: usize,
+        at: &mut Vec<Value>,
+        value: &Value,
+    ) -> Result<(), dive_eval::EvalError> {
+        let mut leaves = Vec::new();
+        scalar_paths(value, at, &mut leaves);
+        if !matches!(self.try_hide(var, leaves)?, Hidden::Mixed) {
+            return Ok(());
+        }
+        if let Value::Fcn(f) = value {
+            let children: Vec<(Value, Value)> = f.iter().map(|(k, v)| (k, v.clone())).collect();
+            self.children(var, at, &children)?;
+        }
+        Ok(())
+    }
+
+    /// Hides the arguments `children` of the function at `at`: together if
+    /// the `VIEW` allows it, otherwise each half, down to one argument.
+    fn children(
+        &mut self,
+        var: usize,
+        at: &mut Vec<Value>,
+        children: &[(Value, Value)],
+    ) -> Result<(), dive_eval::EvalError> {
+        match children {
+            [] => Ok(()),
+            [(k, v)] => {
+                at.push(k.clone());
+                let done = self.subtree(var, at, v);
+                at.pop();
+                done
+            }
+            _ => {
+                let mut leaves = Vec::new();
+                for (k, v) in children {
+                    at.push(k.clone());
+                    scalar_paths(v, at, &mut leaves);
+                    at.pop();
+                }
+                if !matches!(self.try_hide(var, leaves)?, Hidden::Mixed) {
+                    return Ok(());
+                }
+                let (left, right) = children.split_at(children.len() / 2);
+                self.children(var, at, left)?;
+                self.children(var, at, right)
+            }
+        }
+    }
+}
+
 /// The paths of the scalar parts of `value` under `at`.
 fn scalar_paths(value: &Value, at: &mut Vec<Value>, out: &mut Vec<Vec<Value>>) {
     match value {
@@ -649,5 +742,102 @@ fn truth(a: &Abs, expr: dive_ir::ExprId) -> Result<bool, Fail> {
             expr,
             what: "a predicate",
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "test fixtures")]
+
+    use std::cell::RefCell;
+    use std::sync::Arc;
+
+    use dive_value::Value;
+
+    use super::Certifier;
+
+    const N: i64 = 256;
+
+    /// The parts of the representative `x = 0, h = 0, f = [i \in 1..N |-> 0]`
+    /// hidden under `view`, by variable name, and the VIEW evaluations taken.
+    fn hidden(view: &str) -> (Vec<(String, usize)>, usize) {
+        let source = format!(
+            "---- MODULE ViewMask ----
+EXTENDS Integers
+VARIABLES x, h, f
+vars == <<x, h, f>>
+Init == x = 0 /\\ h = 0 /\\ f = [i \\in 1..{N} |-> 0]
+Next == x' = 1 - x /\\ h' = (h + 1) % 3 /\\ f' = f
+View == {view}
+====
+"
+        );
+        let analysis =
+            dive_sema::analyze_source("ViewMask.tla", &source, &dive_sema::Options::default());
+        let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+        let config = dive_config::parse("INIT Init\nNEXT Next\nVIEW View\n")
+            .into_config()
+            .expect("config");
+        let model =
+            dive_model::bind(ir, &config, &dive_model::BindOptions::default()).expect("model");
+        let ctx = model.evaluator.options().ctx;
+        let names: Vec<String> = model
+            .ir
+            .vars()
+            .iter()
+            .map(|d| model.ir.decl(*d).name.clone())
+            .collect();
+        let f = Value::fcn(
+            (1..=N).map(|i| (Value::from(i), Value::from(0))).collect(),
+            ctx,
+        )
+        .expect("function");
+        let rep: Vec<Value> = names
+            .iter()
+            .map(|n| if n == "f" { f.clone() } else { Value::from(0) })
+            .collect();
+        let mut never = || false;
+        let view = model.view.as_ref().expect("VIEW");
+        let certifier = Certifier {
+            model: &model,
+            session: model.evaluator.hidden_session(),
+            view: &view.pred,
+            atoms: Vec::new(),
+            stop: RefCell::new(&mut never),
+        };
+        let (paths, tries) = certifier.search(&rep).expect("mask");
+        let mut by_var: Vec<(String, usize)> = Vec::new();
+        for (var, _) in paths {
+            match by_var.iter_mut().find(|(n, _)| *n == names[var]) {
+                Some((_, count)) => *count += 1,
+                None => by_var.push((names[var].clone(), 1)),
+            }
+        }
+        (by_var, tries)
+    }
+
+    #[test]
+    fn a_view_that_reads_a_function_whole_takes_a_few_evaluations() {
+        let (paths, tries) = hidden("<<x, f>>");
+        assert_eq!(paths, vec![("h".to_owned(), 1)]);
+        assert!(tries <= 4, "{tries} VIEW evaluations");
+    }
+
+    #[test]
+    fn a_view_that_reads_one_argument_hides_the_others_in_halves() {
+        let n = usize::try_from(N).expect("small");
+        for view in [
+            "<<x, f[1]>>",
+            "<<x, f[1], f[1]>>",
+            "[p |-> x, q |-> f[1], r |-> f[1]]",
+        ] {
+            let (paths, tries) = hidden(view);
+            assert_eq!(
+                paths,
+                vec![("h".to_owned(), 1), ("f".to_owned(), n - 1)],
+                "{view}"
+            );
+            assert!(tries <= 3 + 2 * 9, "{view}: {tries} VIEW evaluations");
+        }
     }
 }
