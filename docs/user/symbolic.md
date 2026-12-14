@@ -559,6 +559,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
+| `deadlock` | On property-proof rows: `proved` when every state of the proved set inside `CONSTRAINT` enables an action, `unchecked` when one does not, `disabled` under `CHECK_DEADLOCK FALSE` |
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
