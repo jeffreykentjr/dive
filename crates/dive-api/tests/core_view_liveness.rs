@@ -552,7 +552,11 @@ Never == []<>(x = 2)
 ====
 "
         );
-        let s = spec(tag, &module, "SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n");
+        let s = spec(
+            tag,
+            &module,
+            "SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n",
+        );
         for compat_tlc in [false, true] {
             let d = run(&s, compat_tlc, 1);
             assert_eq!(d["verdict"], "liveness-violation", "{tag}: {d}");
