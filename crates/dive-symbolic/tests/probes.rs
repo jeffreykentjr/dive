@@ -543,8 +543,9 @@ fn digest_files_are_well_formed() {
                 let masked = drops(&record["drop"]);
                 assert!(!masked.is_empty(), "{slice}.json: {name}: an empty drop");
                 assert!(
-                    masked.iter().all(|drop| !drop.names.is_empty()
-                        && !drop.pattern.contains(['*', '?'])),
+                    masked
+                        .iter()
+                        .all(|drop| !drop.names.is_empty() && !drop.pattern.contains(['*', '?'])),
                     "{slice}.json: {name}: a record's drop names exact keys inside a field"
                 );
             }
