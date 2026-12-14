@@ -222,7 +222,7 @@ fn the_sound_twin_of_each_control_is_checked_on_its_quotient() {
     }
 }
 
-/// `DistributedReplicatedLog` (tlaplus/Examples, FiniteMonotonic) for two
+/// `DistributedReplicatedLog` (tlaplus/Examples, `FiniteMonotonic`) for two
 /// servers, under the `VIEW` that drops the logs' longest common prefix: the
 /// concrete graph is infinite, the quotient finite (issue #1848).
 const LOGS: &str = "---- MODULE ViewLive ----
