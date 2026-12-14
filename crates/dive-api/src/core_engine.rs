@@ -1136,15 +1136,39 @@ pub(crate) fn edit_input_refusal(
         .then_some("source or configuration may invoke randomness")
 }
 
-/// What replaces a safety success under a `VIEW` when a `PROPERTY` has an
-/// action part `[][A]_v` and no other temporal part (D-058). The search
-/// checks `A` only on steps from the states it keeps, so the success holds
-/// only when the `VIEW` is certified for the action atoms
-/// ([`crate::core_view::certify_safety`]). Otherwise it is refused as an
-/// uncertified `VIEW`, and `crate::check` checks the concrete graph. A
-/// violation the search finds is a real step and stands. With temporal
-/// properties, the liveness route certifies the quotient instead.
-pub(crate) fn uncertified_view_action(
+/// The checks a `VIEW` quotient must be certified for before a safety
+/// success counts (D-058): each invariant (`INVARIANT` and the `[]P` parts
+/// of `PROPERTY`s) as a state atom, and each action property `[][A]_v` as
+/// an action atom. The search checks them only on the states it keeps and
+/// the steps out of them.
+pub(crate) fn view_safety_atoms(model: &dive_model::Model) -> Vec<dive_liveness::plan::PredicateAtom> {
+    let atom = |pred: &dive_model::Pred, kind| dive_liveness::plan::PredicateAtom {
+        pred: pred.clone(),
+        kind,
+        test: dive_liveness::plan::AtomTest::Predicate,
+    };
+    model
+        .invariants
+        .iter()
+        .map(|n| atom(&n.pred, dive_liveness::formula::AtomKind::State))
+        .chain(
+            model
+                .implied_actions
+                .iter()
+                .map(|n| atom(&n.pred, dive_liveness::formula::AtomKind::Action)),
+        )
+        .collect()
+}
+
+/// What replaces a safety success under a `VIEW` (D-058). The search checks
+/// invariants and action properties only on the states it keeps and the
+/// steps out of them, so the success holds only when the `VIEW` is
+/// certified for them ([`crate::core_view::certify_safety`]). Otherwise it
+/// is refused as an uncertified `VIEW`, and `crate::check` checks the
+/// concrete graph. A violation the search finds is a real state or step and
+/// stands. With temporal properties, the liveness route certifies the
+/// quotient for these checks with its own atoms.
+pub(crate) fn uncertified_view_safety(
     model: &dive_model::Model,
     verdict: &Verdict,
     options: &CheckOptions,
@@ -1152,24 +1176,7 @@ pub(crate) fn uncertified_view_action(
     if *verdict != Verdict::Success || model.view.is_none() || !model.implied_temporals.is_empty() {
         return None;
     }
-    view_safety_refusal(model, &view_action_atoms(model), options)
-}
-
-/// The implied actions `[][A]_v` as action atoms, for the `VIEW`
-/// certificate, which decides them on every generated step as the search
-/// checks them.
-pub(crate) fn view_action_atoms(
-    model: &dive_model::Model,
-) -> Vec<dive_liveness::plan::PredicateAtom> {
-    model
-        .implied_actions
-        .iter()
-        .map(|action| dive_liveness::plan::PredicateAtom {
-            pred: action.pred.clone(),
-            kind: dive_liveness::formula::AtomKind::Action,
-            test: dive_liveness::plan::AtomTest::Predicate,
-        })
-        .collect()
+    view_safety_refusal(model, &view_safety_atoms(model), options)
 }
 
 /// The verdict that replaces a safety success under a `VIEW` whose classes
@@ -1993,7 +2000,7 @@ pub(crate) fn check(
     let disk_print_replay =
         disk_usage.is_some() && out.replayed.is_some() && !observed_output.is_empty();
     let mut r = safety_result(&search, &model, &store, &plan, start, out);
-    if let Some(refused) = uncertified_view_action(&model, &r.verdict, options) {
+    if let Some(refused) = uncertified_view_safety(&model, &r.verdict, options) {
         r.verdict = refused;
     }
     if let Some(coordinator) = coordinator {

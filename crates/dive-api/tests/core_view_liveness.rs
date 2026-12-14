@@ -460,6 +460,88 @@ fn an_action_property_of_dropped_data_falls_back_to_the_concrete_graph() {
     }
 }
 
+/// `InvariantReadsDropped` and `BoxReadsDropped`: an invariant and a `[]P`
+/// property that read `c`, which `DropC` drops. The search under the VIEW
+/// never keeps the state with `c = 2`, so its success is not proved, and the
+/// check runs on the concrete graph, where that state violates them.
+#[test]
+fn an_invariant_of_dropped_data_is_checked_on_the_concrete_graph() {
+    for (name, property) in [("InvariantReadsDropped", "Inv"), ("BoxReadsDropped", "Prop")] {
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let d = control(name, "Unsound", compat_tlc, workers);
+                let at = format!("{name}/{compat_tlc}/W{workers}: {d}");
+                assert_eq!(d["verdict"], "invariant-violation", "{at}");
+                assert_eq!(d["property"], property, "{at}");
+                assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}");
+                let reason = d["view_liveness"]["uncertified"]
+                    .as_str()
+                    .unwrap_or_default();
+                assert!(reason.contains("reads data the VIEW drops"), "{at}");
+                let dir = control_dir(name);
+                assert_validated(
+                    &dir.join(format!("{name}.tla")),
+                    &dir.join("Unsound.cfg"),
+                    compat_tlc,
+                    &d,
+                );
+            }
+        }
+    }
+}
+
+/// An invariant that reads only data the VIEW keeps is certified on the
+/// quotient, with TLC's counts, although the concrete graph (`h` grows) is
+/// unbounded.
+#[test]
+fn an_invariant_of_kept_data_holds_on_the_certified_quotient() {
+    let s = spec(
+        "invariant-kept-data",
+        &MODULE.replace("====", "Bit == x \\in {0, 1}\n===="),
+        "SPECIFICATION Spec\nVIEW View\nINVARIANT Bit\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "success", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 2, "{d}");
+            assert!(d["view_liveness"].is_null(), "{d}");
+        }
+    }
+}
+
+/// With a temporal property as well, the liveness route certifies the
+/// quotient for the invariant too: one that reads dropped data sends the
+/// whole check to the concrete graph.
+#[test]
+fn an_invariant_of_dropped_data_beside_a_temporal_property_uses_the_concrete_graph() {
+    let s = spec(
+        "invariant-temporal",
+        "---- MODULE ViewLive ----
+EXTENDS Naturals
+VARIABLES x, c
+vars == <<x, c>>
+Init == x = 0 /\\ c = 0
+Next == x' = 1 - x /\\ c' = (c + 1) % 3
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+Toggles == []<>(x = 1)
+Inv == c # 2
+View == x
+====
+",
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Toggles\nINVARIANT Inv\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "invariant-violation", "{d}");
+            assert_eq!(d["property"], "Inv", "{d}");
+            assert_eq!(d["view_liveness"]["effective"], "concrete", "{d}");
+            assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
+        }
+    }
+}
+
 /// Each step to `x = 1` leaves the model, through an `ACTION_CONSTRAINT`
 /// or a `CONSTRAINT`. Core checks an action property on every generated
 /// step, so the step from `h = 1` violates `Prop`; it reads `h`, which the

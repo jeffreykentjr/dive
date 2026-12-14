@@ -929,14 +929,14 @@ fn check_configured_inner(
             record_metrics(run, &graph, &values, &atoms);
             return refused(VIEW_FAILURE, options, ir);
         }
-        // The search checks the action properties on every generated step,
-        // also on one that leaves the model, so the quotient is certified
-        // for them there too.
-        let action_atoms = crate::core_engine::view_action_atoms(&model);
+        // The invariants and action properties are checked on every
+        // generated state and step, also on one that leaves the model, so
+        // the quotient is certified for them there too (D-058).
+        let safety_atoms = crate::core_engine::view_safety_atoms(&model);
         if let Err(stop) = crate::core_view::certify(
             &model,
             graph_check.native_predicates(),
-            &action_atoms,
+            &safety_atoms,
             &graph,
             &mut values,
             options,
