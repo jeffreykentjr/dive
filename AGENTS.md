@@ -25,7 +25,7 @@ owner. The charter's appendix records later corrections.
   evidence.
 - **Goldens are generated, never edited.** `conformance/golden/` comes only from
   the harness against a pinned oracle, with a recorded `--reason`.
-- **Surprising TLC behaviour:** add the smallest spec that shows it to the
+- **Surprising TLC behavior:** add the smallest spec that shows it to the
   corpus with the oracle's result, and document it before implementing.
 - **Ports follow TLC's semantics, not its structure.** Record provenance for
   ported algorithms in `docs/provenance.md`.
@@ -34,7 +34,7 @@ owner. The charter's appendix records later corrections.
   - `--compat=tlc` (also `DIVE_COMPAT=tlc` and the config key) selects the
     existing inexpensive TLC-compatible switches on Core. Exact fidelity is not
     a release goal; unsupported cases refuse by name or retain canonical
-    behaviour with a documented gap in `docs/tlc-differences.md`. Spec I/O still
+    behavior with a documented gap in `docs/tlc-differences.md`. Spec I/O still
     needs explicit grants in either profile (D-017).
   - Where TLC is wrong or limiting, build a named dive option that does better.
     Result-preserving improvements are on by default once the harness shows they
@@ -79,7 +79,7 @@ rules exist.
   - any Reference-engine feature.
 
 **Do the better thing.** In the default profile, use canonical TLA+ semantics
-where TLC's behaviour is an implementation artifact. Register the divergence.
+where TLC's behavior is an implementation artifact. Register the divergence.
 Do not reproduce TLC internals: normalization history, demand order, receiver
 identity or error-site certificates. Prefer correct, faster results over
 suboptimal TLC bookkeeping; register the precise difference without asking the
@@ -151,7 +151,7 @@ its sha256), and by `.claude/settings.json`. Never bypass
 hooks with `--no-verify`.
 
 No new shell scripts: port shell to Python or Rust with tests that pin its
-behaviour; `tools/bin/ai-markers shell` (in the pre-commit hook, and in CI's
+behavior; `tools/bin/ai-markers shell` (in the pre-commit hook, and in CI's
 `No AI authorship markers` job against the base branch) fails on shell
 outside `tools/shell-allowlist.txt`, which only shrinks, as does
 `tools/shell-allowlist.baseline`.
@@ -217,7 +217,7 @@ workspace feature unification cannot hide a violation. `dive-model`
 - **Errors.** No panics on user input. User-facing errors carry a source span and
   a stable error code. Internal invariant violations are reported as bugs.
 - **Dependencies.** Add crates to `[workspace.dependencies]` and reference them
-  with `workspace = true`; `deny.toml` holds the licence and source policy. Every
+  with `workspace = true`; `deny.toml` holds the license and source policy. Every
   new dependency must earn its place.
 
 ## Gates
