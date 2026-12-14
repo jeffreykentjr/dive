@@ -246,7 +246,7 @@ Next == /\ b = (x = 0)
         /\ x' = 1 - x
         /\ b' = b
 One == x # 1
-Back == x # 0 \/ b
+Back == x # 0 \/ b = TRUE
 ====
 ";
 
