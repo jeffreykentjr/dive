@@ -383,6 +383,10 @@ impl Registry {
     ///   generated-count pair (the pair must be the sole authority for it).
     /// - an error-class pair with equal or empty names, or a field glob
     ///   covering `error_class` alongside it.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one validation rule per registry field, in order"
+    )]
     pub fn parse(text: &str) -> Result<Self> {
         let reg: Self = toml::from_str(text)
             .map_err(|e| Error::Config(format!("expected-divergences.toml: {e}")))?;

@@ -1364,7 +1364,7 @@ fn run_model(
                     None
                 };
                 if result.native_unverified_class.is_some()
-                    && !excused.is_some_and(|d| d.error_class_pair.is_some())
+                    && excused.is_none_or(|d| d.error_class_pair.is_none())
                 {
                     // A pinned class pair that did not match (D-060).
                     let note =

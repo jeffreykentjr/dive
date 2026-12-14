@@ -2120,7 +2120,8 @@ mod tests {
                 "{r:?}"
             );
         }
-        // Any other unproved report keeps the reader's refusal.
+        // No other unproved report is admitted with its class: each stays
+        // refused, or is unclassified where the reader rejects it outright.
         for (pointer, value) in [
             ("/tlc/reported", serde_json::json!(1000)),
             ("/tlc/code", serde_json::json!(2147)),
@@ -2146,6 +2147,17 @@ mod tests {
                         dive_api::ExitConvention::Tlc,
                     ),
                     CheckMapping::Refused(_)
+                ) || matches!(
+                    check_result_with_source(
+                        &outcome(75, &changed.to_string()),
+                        true,
+                        None,
+                        None,
+                        None,
+                        dive_api::ExitConvention::Tlc,
+                    ),
+                    CheckMapping::Result(r) if r.verdict == Verdict::Unclassified
+                        && r.native_unverified_class.is_none()
                 ),
                 "{pointer}"
             );
