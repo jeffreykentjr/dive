@@ -259,16 +259,17 @@ impl Search<'_> {
         Ok(outcome)
     }
 
-    /// Whether every leaf hidden from `self.paths[from..]` reaches `value`.
-    /// A leaf the value repeats counts once, so a leaf it never reads keeps
-    /// the group from counting as read.
+    /// Whether every leaf hidden from `self.paths[from..]` is copied into
+    /// `value` as it is. Such a leaf stays in the value when it alone is
+    /// hidden, since every decision read known data. A leaf the value repeats
+    /// counts once, and a leaf that only feeds an operator does not count.
     fn reaches_all(&self, value: &Abs, from: usize) -> bool {
         #[allow(
             clippy::mutable_key_type,
             reason = "a value's hash cache is its only interior mutability and never changes its hash"
         )]
         let reached: std::collections::HashSet<(usize, Vec<Value>)> =
-            value.leaves().into_iter().collect();
+            value.copied_leaves().into_iter().collect();
         self.paths[from..].iter().all(|leaf| reached.contains(leaf))
     }
 

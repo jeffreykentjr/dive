@@ -129,18 +129,6 @@ enum TermOp {
 static NEXT_TERM: AtomicU64 = AtomicU64::new(0);
 
 impl Term {
-    fn collect_leaves(&self, out: &mut Vec<(usize, Vec<Value>)>) {
-        match &*self.0 {
-            Node::Leaf { var, path, .. } => out.push((*var, path.clone())),
-            Node::Op { args, .. } => {
-                for arg in args {
-                    arg.collect_leaves(out);
-                }
-            }
-            Node::Fresh(_) => {}
-        }
-    }
-
     fn fresh() -> Self {
         Self(Arc::new(Node::Fresh(
             NEXT_TERM.fetch_add(1, Ordering::Relaxed),
@@ -322,23 +310,29 @@ impl Abs {
         }
     }
 
-    /// The masked parts this value is computed from, each a variable index
+    /// The masked parts this value holds as they are, each a variable index
     /// and a path, with repeats: the leaves of a state that
-    /// [`Session::mask`] hid and that reach this value.
+    /// [`Session::mask`] hid and that this value, or one of its parts, is.
+    /// A leaf that only feeds an operator is not listed: the operator's
+    /// result may not depend on it.
     #[must_use]
-    pub fn leaves(&self) -> Vec<(usize, Vec<Value>)> {
+    pub fn copied_leaves(&self) -> Vec<(usize, Vec<Value>)> {
         let mut out = Vec::new();
-        self.collect_leaves(&mut out);
+        self.collect_copied(&mut out);
         out
     }
 
-    fn collect_leaves(&self, out: &mut Vec<(usize, Vec<Value>)>) {
+    fn collect_copied(&self, out: &mut Vec<(usize, Vec<Value>)>) {
         match self {
             Self::Known(_) => {}
-            Self::Hidden(term) => term.collect_leaves(out),
+            Self::Hidden(term) => {
+                if let Node::Leaf { var, path, .. } = &*term.0 {
+                    out.push((*var, path.clone()));
+                }
+            }
             Self::Fcn(p) => {
                 for (_, v) in &p.entries {
-                    v.collect_leaves(out);
+                    v.collect_copied(out);
                 }
             }
         }
