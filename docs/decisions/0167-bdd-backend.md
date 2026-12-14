@@ -107,7 +107,7 @@ run below reproduced the engine's verdict, distinct and generated counts,
 depth, reached-set node count and the node counts of each layer's frontier,
 reached set and source.
 
-`scripts/perf/scale/replay-race.sh` produced the table: one process at a time,
+`scripts/perf/scale/replay-race.py` produced the table: one process at a time,
 pinned, under a 24 GiB cap, best of three for runs under a minute and one run
 above. The host is a Ryzen AI Max+ 395 workstation that other jobs were using,
 so the figures are directional; the script reruns the race on a quiet host.

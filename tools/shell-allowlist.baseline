@@ -7,8 +7,5 @@ scripts/aws/remote-gate.sh
 scripts/aws/review-node.sh
 scripts/conformance-gate.sh
 scripts/perf/release/sail/s7-node-ud.sh
-scripts/perf/scale/kvs-large-cell.sh
-scripts/perf/scale/replay-fixtures.sh
-scripts/perf/scale/replay-race.sh
 scripts/symbolic/run-differential.sh
 scripts/test-rust-consumer.sh
