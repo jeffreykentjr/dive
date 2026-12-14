@@ -176,6 +176,17 @@ class SourceModel(FiniteRelation):
     # positions (SeqSpace) under a dialect that sets this, rather than as
     # whole tuple alternatives.
     structural_sequences = False
+    # While the right side of an assignment is read, its path condition: the
+    # states in which Core evaluates it. None elsewhere, where every state counts.
+    choose_guard = None
+    # Whether a partial operator that fails while the invariants or Next are
+    # read is recorded on its states, for a check against every state the
+    # search reaches, instead of refused at once (reached). Only the symbolic
+    # path says yes.
+    defers_partials = False
+    # Which formula is being read for such a dialect: "invariants",
+    # "actions" or None.
+    deferring = None
 
     def __init__(self, doc, type_invariant, manager=None, order_by_path=False, single_partition=False,
                  learned=None, table_order="inner", state_bit_limit=512):
@@ -195,7 +206,6 @@ class SourceModel(FiniteRelation):
         self.state = {}
         self.record_paths = set()
         self.reading_init = True
-        self.reading_next = False
         for index, (name, expr) in enumerate(doc["assumptions"], 1):
             # Only ground operators implemented by this interpreter can discharge
             # an assumption. A false or unevaluable premise never yields Holds.
@@ -242,10 +252,14 @@ class SourceModel(FiniteRelation):
             raise Grow(self.initial_missing)
         self.reading_init = False
         self.constraint = self.conjunction(self.boolean(self.eval(expr, {}, {})) for expr in doc["constraints"])
+        # The current states in which an invariant or an action reaches a
+        # partial operator's failing alternative, by refusal.
+        self.invariant_partials = {}
+        self.action_partials = {}
+        self.deferring = "invariants" if self.defers_partials else None
         self.properties = [(name, self.boolean(self.eval(expr, {}, {}))) for name, expr in doc["invariants"]]
+        self.deferring = "actions" if self.defers_partials else None
         updates = []
-        # A partial operator met from here on is an action's.
-        self.reading_next = True
         for index, (guard, assigns) in enumerate(self.branches(doc["next"], {}, False, self.b.true, {})):
             if self.refining and index and index % 64 == 0:
                 gc.collect()
@@ -253,6 +267,7 @@ class SourceModel(FiniteRelation):
             change = {n: v for n, v in self.encode(assigns, guard).items() if v != self.b.var(n)}
             if guard != self.b.false:
                 updates.append((guard, change))
+        self.deferring = None
         if self.symmetry:
             self.check_equivariance(updates)
         # Disjoint witnesses with identical effect can share an image while
@@ -997,6 +1012,66 @@ class SourceModel(FiniteRelation):
                 return local["slot"], self.names[var["var"]]
         return None
 
+    def choose(self, q, bindings, env, assigned):
+        """CHOOSE x \\in S : P: the least member in Core's value order for which P holds.
+
+        In each state Core takes the first member of S, in its value order, that
+        satisfies P. Over the layout that is candidate k under m_k & P_k and no
+        earlier candidate's m_j & P_j. The order is ported for one kind of member
+        at a time; a state with no witness is refused unless Core never evaluates
+        the choice there (choose_guard).
+        """
+        candidates = []
+        for k, member, scope in bindings:
+            # A spare code of a layout field is no value. It is a member only in
+            # states outside the layout's valid codes, which no search reaches;
+            # one that is a member in a valid state is refused.
+            if self.padding(k):
+                require(member & self.legal_codes() == self.b.false, "CHOOSE over a spare layout code")
+                continue
+            holds = self.boolean(self.eval(q["body"], scope, assigned))
+            if member != self.b.false:
+                candidates.append((k, member & holds))
+        kinds = {self.choose_kind(k) for k, _ in candidates}
+        require(not candidates or (len(kinds) == 1 and None not in kinds),
+                "CHOOSE over members of more than one scalar kind")
+        require(self.doc["profile"] != "tlc" or not kinds & {"string", "model"} or len(candidates) <= 1,
+                "CHOOSE over names in TLC's intern order")
+        candidates.sort(key=lambda item: self.choose_order(item[0]))
+        result = Atom()
+        taken = self.b.false
+        for k, satisfied in candidates:
+            chosen = satisfied & ~taken
+            if chosen != self.b.false:
+                result[k] = chosen
+            taken |= satisfied
+        none = ~taken
+        if self.choose_guard is not None:
+            none &= self.choose_guard
+        if none != self.b.false:
+            none &= self.legal_codes()
+        # Under the evaluation context too: a LET value is read where the LET stands.
+        self.partial(none, "CHOOSE with no element satisfying its predicate")
+        return result
+
+    def legal_codes(self):
+        """The states in which no field takes one of its padding codes: the only states a search can reach."""
+        return self.conjunction(~self.encoding(fields, index)
+                                for fields, choices in self.layout.values() if choices
+                                for index, key in enumerate(choices) if self.padding(key))
+
+    @staticmethod
+    def choose_kind(key):
+        if isinstance(key, str):
+            return "model"
+        return {"int": "integer", "boolean": "boolean", "string": "string"}.get(key[0])
+
+    @staticmethod
+    def choose_order(key):
+        if isinstance(key, str):
+            return key.encode()
+        return key[1].encode() if key[0] == "string" else key[1]
+
     def pair_exclusion(self, q, env, assigned):
         """Forbid two independently indexed literal matches without forming all pairs."""
         if q["kind"] != "Forall" or len(q["bounds"]) != 1:
@@ -1511,7 +1586,21 @@ class SourceModel(FiniteRelation):
 
     def partial(self, guard, reason):
         live = guard if self.context is None else guard & self.context
-        require(live == self.b.false, reason)
+        self.reached(live, reason)
+
+    def reached(self, bad, reason):
+        """Refuse reason where a partial operator fails, in the states bad,
+        unless the formula being read is recorded (deferring). Then bad,
+        projected onto the current state, joins the states of reason: a
+        state is bad when any alternative TLC evaluates there fails."""
+        if bad == self.b.false:
+            return
+        require(self.deferring is not None, reason)
+        others = set(bad.support) - set(self.variables)
+        if others:
+            bad = self.b.exist(others, bad)
+        table = self.invariant_partials if self.deferring == "invariants" else self.action_partials
+        table[reason] = table[reason] | bad if reason in table else bad
 
     def narrowed(self, condition, thunk):
         saved = self.context
@@ -1699,13 +1788,18 @@ class SourceModel(FiniteRelation):
                 exclusion = self.pair_exclusion(x, env, assigned)
                 if exclusion is not None:
                     return exclusion
-            bindings = self.bindings(x, env, assigned, multiple=(tag == "Quant"))
+            if tag == "Quant" and x["kind"] == "Choose":
+                require(all(not b["tuple"] and b["domain"] is not None for b in x["bounds"]),
+                        "unbounded or tuple CHOOSE")
+            bindings = self.bindings(x, env, assigned, multiple=(tag == "Quant" and x["kind"] != "Choose"))
             if tag == "FcnCons":
                 out = Function()
                 for k, guard, scope in bindings:
                     require(guard == self.b.true, "symbolic function domain")
                     out[k] = self.eval(x["body"], scope, assigned)
                 return out
+            if x["kind"] == "Choose":
+                return self.choose(x, bindings, env, assigned)
             require(x["kind"] in ("Forall", "Exists"), "quantifier " + x["kind"])
             terms = ((g, self.boolean(self.narrowed(g, lambda scope=scope: self.eval(x["body"], scope, assigned))))
                      for _, g, scope in bindings)
@@ -2043,7 +2137,15 @@ class SourceModel(FiniteRelation):
         ):
             name = self.names[self.node(x["args"][0])[1]["var"]]
             require(name not in assigned, "duplicate assignment " + name)
-            yield guard, {**assigned, name: self.narrowed(guard, lambda: self.eval(x["args"][1], env, assigned))}
+            # The path condition of this assignment: the conjuncts to its left,
+            # the enclosing IF and CASE arms and \E bindings, never a sibling
+            # disjunct.
+            outer, self.choose_guard = self.choose_guard, guard
+            try:
+                value = self.narrowed(guard, lambda: self.eval(x["args"][1], env, assigned))
+            finally:
+                self.choose_guard = outer
+            yield guard, {**assigned, name: value}
         else:
             require(
                 tag in ("Bool", "Not", "Equiv", "Const")

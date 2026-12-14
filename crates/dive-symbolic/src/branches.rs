@@ -388,8 +388,13 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                     !assigned.contains_key(&var),
                     &format!("duplicate assignment {}", name(cx, var)?),
                 )?;
-                let value = evaluated(cx, call, *right)?;
-                return emit(cx, guard.clone(), &extended(assigned, var, value));
+                // The path condition of this assignment: the conjuncts to
+                // its left, the enclosing IF and CASE arms and `\E`
+                // bindings, never a sibling disjunct.
+                let outer = cx.model.choose_guard.replace(guard.clone());
+                let value = evaluated(cx, call, *right);
+                cx.model.choose_guard = outer;
+                return emit(cx, guard.clone(), &extended(assigned, var, value?));
             }
         }
         _ => {}
@@ -555,7 +560,7 @@ fn selected(
 
 /// The states in which no field takes one of its padding codes: the only
 /// states a search can reach.
-fn legal_codes(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
+pub(crate) fn legal_codes(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
     let mut terms = Vec::new();
     let leaves: Vec<_> = cx
         .model

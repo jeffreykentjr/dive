@@ -414,7 +414,8 @@ pub fn fcn_cons(
 ///
 /// # Errors
 ///
-/// A refusal of `CHOOSE`, and the binder's and the body's refusals.
+/// [`choose`](super::choose::choose)'s refusals for `CHOOSE`, and the
+/// binder's and the body's refusals.
 pub fn quant(
     cx: &mut Cx<'_>,
     kind: QuantKind,
@@ -428,7 +429,7 @@ pub fn quant(
     let forall = match kind {
         QuantKind::Forall => true,
         QuantKind::Exists => false,
-        QuantKind::Choose => return Err(Error::refusal("quantifier Choose")),
+        QuantKind::Choose => return super::choose::choose(cx, bounds, body, env, assigned),
     };
     let binder = Binder {
         bounds,

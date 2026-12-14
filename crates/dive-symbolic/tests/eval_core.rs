@@ -499,7 +499,7 @@ fn arguments_are_evaluated_left_to_right_before_the_body() -> Outcome<()> {
 Three(a, b, c) == {c, "body"}
 Call == Three("a", "b", "c")
 Refused == Three("a", {[p \in {1} |-> "b"]}, "c")
-Choose == Three((CHOOSE k \in {"a"} : TRUE), {[p \in {1} |-> "b"]}, "c")
+Choose == Three((CHOOSE k : TRUE), {[p \in {1} |-> "b"]}, "c")
 "#;
     assert_eq!(order(defs, "Call")?, (seen(&["a", "b", "c", "body"]), None));
     // The first argument to refuse decides; the ones after it are not read.
@@ -507,10 +507,10 @@ Choose == Three((CHOOSE k \in {"a"} : TRUE), {[p \in {1} |-> "b"]}, "c")
         order(defs, "Refused")?,
         (seen(&["a", "1", "b"]), Some("set of nonscalars".to_owned()))
     );
-    // CHOOSE is refused before its domain is read.
+    // An unbounded CHOOSE is refused before any argument after it is read.
     assert_eq!(
         order(defs, "Choose")?,
-        (Vec::new(), Some("quantifier Choose".to_owned()))
+        (Vec::new(), Some("unbounded or tuple CHOOSE".to_owned()))
     );
     Ok(())
 }
@@ -694,7 +694,7 @@ Powerset == \A s \in SUBSET {1} : TRUE
 Pairs == [p, q \in {1} |-> 1]
 Many == \A a, b, c, d, e \in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10} : TRUE
 Empty == \A a, b, c, d, e, f \in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cap {} : FALSE
-Choose == CHOOSE k \in {1} : TRUE
+Choose == CHOOSE <<a, b>> \in {1} \X {1} : TRUE
 ",
         &[
             ("Unbounded", "unbounded or tuple binder"),
@@ -702,7 +702,7 @@ Choose == CHOOSE k \in {1} : TRUE
             ("Powerset", "binder over a non-atomic set"),
             ("Pairs", "expected a single bound variable"),
             ("Many", "quantifier exceeds 100000 bindings"),
-            ("Choose", "quantifier Choose"),
+            ("Choose", "unbounded or tuple CHOOSE"),
         ],
     )?;
     // Python's product is exact: an empty domain admits any other.
