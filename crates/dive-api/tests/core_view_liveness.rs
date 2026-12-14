@@ -599,6 +599,9 @@ Never == []<>(x = 2)
                 dive_api::trace::Validation::Valid,
                 "{tag}: {d}"
             );
+        }
+    }
+}
 
 /// From the class `x = 0`, `Stay` changes only the dropped `y`, so the
 /// quotient word loops on that class through a step into itself. The lasso
