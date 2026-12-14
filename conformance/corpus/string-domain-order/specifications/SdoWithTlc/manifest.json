@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/1783"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "strings"
+  ],
+  "modules": [
+    {
+      "path": "specifications/SdoWithTlc/SdoWithTlc.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SdoWithTlc/SdoWithTlc.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

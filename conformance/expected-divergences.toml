@@ -87,6 +87,16 @@ generated_count_pair = { expected = 3126, actual = 3042 }
 justification = "Canonical exploration order (D-010) reaches Immutability at depth 15 after 1581 distinct / 3042 generated states versus TLC's 1617 / 3126; changing only ExplorationOrder to Tlc reproduces TLC in both translation label variants and every actual word validates independently"
 link = "docs/divergences.md#registry"
 
+[[divergence]]
+id = "d010-string-domain-order"
+pattern = "specifications/SdoNoTlc/SdoNoTlc.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+fields = []
+generated_count_pair = { expected = 2, actual = 3 }
+justification = "Canonical exploration order (D-010) enumerates DOMAIN f as p, q, r, so it flips p before reaching the same Inv error at f.q = 1, depth 2, after 3 generated states; the pinned TLC enumerates its intern order q, p, r and stops after 2. --compat=tlc reproduces TLC's order and agrees"
+link = "docs/divergences.md#registry"
+
 # Probes (conformance/corpus/probes; docs/internal/survey/competitive.md) whose default
 # profile answer differs from TLC's by owner-approved design.
 

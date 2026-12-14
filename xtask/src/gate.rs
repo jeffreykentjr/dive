@@ -94,6 +94,8 @@ const CORPUS_ARGS: &[&str] = &[
     "init-operator-arguments",
     "--corpus",
     "init-error-order",
+    "--corpus",
+    "string-domain-order",
     "--tier",
     "small",
     "--workers",
