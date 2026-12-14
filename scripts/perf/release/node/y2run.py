@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the Y2 scale ladder (y2-manifest.json) on one engine and check every count.
 
-Run from a dive checkout; node/y2-chain.sh is the usual entry point.
+Run from a dive checkout; `node/chains.py y2` is the usual entry point.
 
   y2run.py --engine python|rust --out DIR [--tier short|all] [--only ID,...] [--threads 1,4,8]
            [--dive BIN] [--manifest FILE]
