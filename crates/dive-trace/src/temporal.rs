@@ -680,6 +680,9 @@ impl Word<'_> {
 
     // Independent LNAction semantics: a subscript stutter determines the
     // value before the body is evaluated, including the actual closing edge.
+    // On a loop closed on the VIEW, an action whose masked value alone
+    // decides the result (false under `<<A>>_v`, true under `[A]_v`) is
+    // taken before the subscript, which may read data the VIEW drops.
     fn temporal_action(
         &mut self,
         action: ExprId,
@@ -705,6 +708,21 @@ impl Word<'_> {
         for i in 0..self.states.len() {
             if i % 256 == 0 {
                 self.model.evaluator.poll_host_control()?;
+            }
+            if saved.is_none()
+                && let Some(cycle) = self.cycle
+                && cycle.decides(i, scope, action, boxed)
+            {
+                if self.action_at(i, action, scope)? != boxed {
+                    return Err(TemporalError::Invalid(format!(
+                        "temporal action at position {i} differs between the loop and its VIEW closure"
+                    )));
+                }
+                // The subscript is not checked against the closure here, so
+                // this pass's stutters are not reused by later atoms.
+                recording = None;
+                out.push(boxed);
+                continue;
             }
             let read = |at: &State| ev.eval_scoped(scope, sub, &St::state(at.clone()));
             let same = if let Some((_, column)) = saved {
