@@ -746,6 +746,29 @@ pub fn implies(
     Ok(Value::Bool(cx.manager.or(&premise, &conclusion)?))
 }
 
+/// `a <=> b` (`Equiv`). Both operands are evaluated, left first, as TLC
+/// does.
+///
+/// # Errors
+///
+/// The operands' refusals.
+// Out of line, so that `eval::base`, which nests on deep expressions, keeps
+// its frame.
+#[inline(never)]
+pub fn equiv(
+    cx: &mut Cx<'_>,
+    left: ExprId,
+    right: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let left = eval::eval(cx, left, env, assigned)?;
+    let left = dialect::boolean(cx, &left)?;
+    let right = eval::eval(cx, right, env, assigned)?;
+    let right = dialect::boolean(cx, &right)?;
+    Ok(Value::Bool(cx.manager.equiv(&left, &right)?))
+}
+
 /// `IF c THEN a ELSE b` (`If`). A constant condition evaluates one branch;
 /// any other evaluates both and selects between them.
 ///

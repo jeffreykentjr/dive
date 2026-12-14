@@ -143,7 +143,8 @@ fn admit_expr(cx: &Cx<'_>, expr: ExprId) -> Result<(), Error> {
         | Expr::Junction { .. }
         | Expr::If { .. }
         | Expr::Not(_)
-        | Expr::Implies { .. } => Ok(()),
+        | Expr::Implies { .. }
+        | Expr::Equiv { .. } => Ok(()),
         other => Err(Error::refusal(format!(
             "unproved definedness for {}",
             other.tag()
