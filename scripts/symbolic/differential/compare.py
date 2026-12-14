@@ -35,6 +35,12 @@ LOCATED = ("refusal", "retry", "grow", "unported")
 ENVELOPE = ("stage", "index", "entry", "kind", "revision", "attempt", "trial")
 
 
+def release_dir():
+    """Cargo's release directory: `$CARGO_TARGET_DIR/release` when it is set, as cargo builds there."""
+    target = os.environ.get("CARGO_TARGET_DIR")
+    return (Path(target).resolve() if target else REPO / "target") / "release"
+
+
 class Harness(Exception):
     """The comparison could not be made."""
 
@@ -1276,7 +1282,7 @@ def main():
     run.add_argument("--base", help="port mode: the commit whose gates may not be lowered "
                                     "(default: where this branch left origin/main)")
     run.add_argument("--entry", action="append", default=[])
-    run.add_argument("--exporter", default=str(REPO / "target/release/examples/symbolic_input"))
+    run.add_argument("--exporter", default=str(release_dir() / "examples/symbolic_input"))
     run.add_argument("--examples", help="specifications directory of the pinned Examples corpus")
     run.add_argument("--recomp", help="directory printed by fetch-recomp-inputs.py")
     run.add_argument("--work", help="keep requests, documents and streams here")
@@ -1292,7 +1298,7 @@ def main():
     diff.set_defaults(function=command_diff)
     selftest = commands.add_parser("selftest", help="two hash seeds over the corpus, then the planted mutations")
     selftest.add_argument("--entry", action="append", default=[])
-    selftest.add_argument("--exporter", default=str(REPO / "target/release/examples/symbolic_input"))
+    selftest.add_argument("--exporter", default=str(release_dir() / "examples/symbolic_input"))
     selftest.add_argument("--examples")
     selftest.add_argument("--recomp")
     selftest.add_argument("--jobs", type=int, default=4)

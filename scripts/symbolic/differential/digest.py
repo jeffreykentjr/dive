@@ -5,13 +5,16 @@
     digest.py vectors
     digest.py documents --out DIR [--exporter PATH] [--examples DIR] [--recomp DIR]
     digest.py refresh [--slice NAME]... [--exporter PATH] [--examples DIR] [--recomp DIR]
+    digest.py check
 
 `write` freezes what slice NAME made the Rust engine reproduce. For every
 corpus entry that a port gate of gates/NAME.toml names, it runs the Python
 probe and the Rust probe, cuts the oracle's stream at that slice's own gate
 position, checks that the Rust stream has the same digests up to there and
-writes crates/dive-symbolic/tests/fixtures/probes/NAME.json. A slice runs it
-when it merges; the file is generated, never edited.
+writes crates/dive-symbolic/tests/fixtures/probes/NAME.json. An entry is
+frozen once, by the slice whose gate takes it furthest; a slice none of whose
+entries goes furthest there has no file. A slice runs it when it merges; the
+file is generated, never edited.
 
 `vectors` writes fixtures/probes/vectors.json: synthetic streams and their
 digests, which tests/probes.rs recomputes so the two implementations of the
@@ -24,6 +27,11 @@ the Rust probe on them when DIVE_PROBE_DOCUMENTS=DIR is set:
     scripts/symbolic/differential/digest.py documents --out target/probe-documents
     cargo build -p dive-symbolic --example probe
     DIVE_PROBE_DOCUMENTS=$PWD/target/probe-documents cargo test -p dive-symbolic --test probes
+
+`check` runs no engine. It fails when a record names an entry its slice's
+gates no longer name, was frozen at a gate text the gates no longer have,
+or lacks a document digest, and when an entry some gate names has no record
+at all, so a gate added without `write` cannot pass unnoticed.
 
 `refresh` rewrites only the `documents` digests of the frozen records, from
 the documents the exporter writes now, without running an engine; every
@@ -229,25 +237,34 @@ def stream(command, folder, side):
     return compare.read_stream(folder / f"{side}.jsonl")
 
 
-def freeze(entry, gates, ranks, drop, args, roots, work):
-    """The record of one entry: the oracle's groups through the slice's own gate, which the port reproduces."""
+def furthest_here(position, entry, every, oracle, ranks):
+    """Whether no port gate of `every` takes the entry past `position` events of the oracle's stream."""
+    return position >= compare.port_requirement(entry, every, oracle, ranks)[0]
+
+
+def freeze(entry, gates, every, ranks, drop, args, roots, work):
+    """The record of one entry: the oracle's groups through the slice's own gate, which the port reproduces.
+
+    None when another slice's gate (`every` holds all port gates) takes the entry further: that slice's
+    record covers this one's events, so the entry is frozen once, where it goes furthest.
+    """
     folder = Path(work) / entry["id"]
     request = export(entry, folder, roots, args.exporter)
     python = f"{shlex.quote(sys.executable)} {shlex.quote(str(HERE / 'probe.py'))}"
     oracle, port = stream(python, folder, "python"), stream(shlex.quote(args.probe), folder, "rust")
     compare.well_formed("oracle", oracle)
     position, gate = compare.port_requirement(entry, gates, oracle, ranks)
+    if not furthest_here(position, entry, every, oracle, ranks):
+        return None
     try:
         frozen = frozen_groups(oracle, port, position, drop)
     except Harness as error:
         raise Harness(f"{entry['id']}: {compare.gate_text(gate)}: {error}; "
                       f"run compare.py run --entry {entry['id']}") from error
     events = position
-    documents = {}
-    for event in oracle:
-        if event["stage"] == "input":
-            documents.setdefault(event["revision"], event["sha256"])
-    documents = [documents.get(number) for number in range(len(request["revisions"]))]
+    # Every revision's document, read by the oracle or not, as `refresh` and tests/probes.rs digest them.
+    documents = [hashlib.sha256((folder / item["document"]).read_bytes()).hexdigest()
+                 for item in request["revisions"]]
     rows = [scrub(event, drop, False)["row"] for event in oracle[:events] if event["stage"] == "result"]
     record = dict(entry=entry["id"], kind=entry["kind"], options=request["options"],
                   revisions=[dict(module=item["module"], config=item["config"]) for item in request["revisions"]],
@@ -276,16 +293,74 @@ def command_write(args):
     own = [gate for gate in gates if gate["slice"] == args.slice and gate.get("mode", "port") == "port"]
     if not own:
         raise Harness(f"gates/{args.slice}.toml has no port gate")
+    every = [gate for gate in gates if gate.get("mode", "port") == "port"]
     chosen = [entry for entry in corpus.values() if any(compare.gates_of(entry, own, "port"))]
     drop = drop_list()
     roots = roots_of(args)
     with tempfile.TemporaryDirectory(prefix="dive-digest-") as work, ThreadPoolExecutor(args.jobs) as pool:
-        jobs = [pool.submit(freeze, entry, own, ranks, drop, args, roots, work) for entry in chosen]
-        records = [job.result() for job in jobs]
+        jobs = [pool.submit(freeze, entry, own, every, ranks, drop, args, roots, work) for entry in chosen]
+        records = [record for record in (job.result() for job in jobs) if record is not None]
+    path = FIXTURES / f"{args.slice}.json"
+    if not records:
+        # Every entry the slice names goes further in another slice, whose record covers it.
+        path.unlink(missing_ok=True)
+        print(f"{path.name}: no entry goes furthest in {args.slice}; no file")
+        return 0
     header = dict(format=FORMAT, slice=args.slice,
                   generator=f"scripts/symbolic/differential/digest.py write --slice {args.slice}", drop=drop)
-    size = write_file(FIXTURES / f"{args.slice}.json", header, records)
-    print(f"{args.slice}.json: {len(records)} entries, {size} bytes")
+    size = write_file(path, header, records)
+    print(f"{path.name}: {len(records)} entries, {size} bytes")
+    return 0
+
+
+def frozen_files():
+    """(slice, records) of every digest file."""
+    return [(path.stem, json.loads(path.read_text())["entries"])
+            for path in sorted(FIXTURES.glob("*.json")) if path.name != "vectors.json"]
+
+
+def stale_records(corpus, gates, files):
+    """What `check` reports: the frozen records that no longer describe the corpus and gates, by entry.
+
+    A record must name an entry its slice's port gates name, at the gate text one of them has, with a
+    document digest for every revision. Every entry some port gate names needs a record in a slice
+    that names it.
+    """
+    port = [gate for gate in gates if gate.get("mode", "port") == "port"]
+    named = {entry["id"]: sorted({gate["slice"] for gate in compare.gates_of(entry, port, "port")})
+             for entry in corpus.values()}
+    problems, recorded = [], set()
+    for slice_, records in files:
+        own = [gate for gate in port if gate["slice"] == slice_]
+        for record in records:
+            name = record["entry"]
+            recorded.add(name)
+            if name not in corpus:
+                problems.append(f"{slice_}.json: {name} is not a corpus entry")
+                continue
+            texts = {compare.gate_text(gate) for gate in compare.gates_of(corpus[name], own, "port")}
+            if not texts:
+                problems.append(f"{slice_}.json: {name} is not named by gates/{slice_}.toml")
+            elif record["gate"] not in texts:
+                problems.append(f"{slice_}.json: {name} was frozen at {record['gate']}, "
+                                f"but gates/{slice_}.toml now says {' or '.join(sorted(texts))}")
+            if len(record["documents"]) != len(corpus[name]["revisions"]) or None in record["documents"]:
+                problems.append(f"{slice_}.json: {name} lacks a document digest for some revision")
+    for name, slices in sorted(named.items()):
+        if slices and name not in recorded:
+            problems.append(f"{name} has no frozen record; gates of {', '.join(slices)} name it")
+    return problems
+
+
+def command_check(args):
+    problems = stale_records(compare.load_corpus(), compare.load_gates()[1], frozen_files())
+    for problem in problems:
+        print(problem)
+    if problems:
+        print(f"digest: {len(problems)} stale frozen records; refreeze with digest.py write --slice NAME "
+              "for the slices named", file=sys.stderr)
+        return 1
+    print("digest: every frozen record matches the corpus and gates")
     return 0
 
 
@@ -402,10 +477,10 @@ def command_refresh(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    exporter = str(REPO / "target/release/examples/symbolic_input")
+    exporter = str(compare.release_dir() / "examples/symbolic_input")
     write = commands.add_parser("write", help="freeze the digests of one slice's entries")
     write.add_argument("--slice", required=True)
-    write.add_argument("--probe", default=str(REPO / "target/release/examples/probe"))
+    write.add_argument("--probe", default=str(compare.release_dir() / "examples/probe"))
     write.set_defaults(function=command_write)
     documents = commands.add_parser("documents", help="export the documents tests/probes.rs runs on")
     documents.add_argument("--out", required=True)
@@ -419,6 +494,8 @@ def main():
         sub.add_argument("--recomp", help="directory printed by fetch-recomp-inputs.py")
         sub.add_argument("--jobs", type=int, default=4)
     commands.add_parser("vectors", help="write the digest vectors").set_defaults(function=command_vectors)
+    commands.add_parser("check", help="find frozen records the corpus and gates have outgrown, running no engine"
+                        ).set_defaults(function=command_check)
     args = parser.parse_args()
     try:
         return args.function(args)
