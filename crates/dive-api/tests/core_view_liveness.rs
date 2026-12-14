@@ -530,3 +530,47 @@ Toggles == []<>(x = 1)
     assert_eq!(d["verdict"], "success", "{d}");
     assert!(took < Duration::from_secs(60), "took {took:?}: {d}");
 }
+
+/// The VIEW repeats `f[1]` and never reads `f[2]`, which the loop changes: the
+/// lasso closes on the VIEW, and the proof must still hide `f[2]`.
+#[test]
+fn a_view_that_repeats_a_part_still_drops_the_parts_it_never_reads() {
+    for (tag, domain, view) in [
+        ("vrdup", "1..2", "<<x, f[1], f[1]>>"),
+        ("vrhalf", "1..4", "[p |-> x, q |-> f[1], r |-> f[1]]"),
+    ] {
+        let module = format!(
+            "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, f
+vars == <<x, f>>
+Init == x = 0 /\\ f = [i \\in {domain} |-> 0]
+Next == x' = 1 - x /\\ f' = [f EXCEPT ![2] = (@ + 1) % 3]
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+View == {view}
+Never == []<>(x = 2)
+====
+"
+        );
+        let s = spec(tag, &module, "SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n");
+        for compat_tlc in [false, true] {
+            let d = run(&s, compat_tlc, 1);
+            assert_eq!(d["verdict"], "liveness-violation", "{tag}: {d}");
+            assert_eq!(d["property"], "Never", "{tag}: {d}");
+            let trace = &d["counterexample"]["trace"];
+            let opts = dive_api::trace::TraceOptions {
+                compat_tlc,
+                ..dive_api::trace::TraceOptions::default()
+            };
+            let model =
+                dive_api::trace::SpecModel::load(&s.file, &s.file.with_extension("cfg"), &opts)
+                    .expect("binds");
+            let doc = dive_api::trace::TraceDoc::from_json(trace).expect("reads");
+            assert_eq!(
+                model.validate(&doc).validation,
+                dive_api::trace::Validation::Valid,
+                "{tag}: {d}"
+            );
+        }
+    }
+}

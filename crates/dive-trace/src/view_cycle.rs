@@ -226,8 +226,8 @@ struct Search<'a> {
 enum Hidden {
     /// The `VIEW` stays known: the leaves stay hidden.
     Kept,
-    /// The `VIEW`'s value has at least as many hidden parts as leaves were
-    /// hidden, so each is taken to reach it, and none is hidden.
+    /// Every hidden leaf reaches the `VIEW`'s value: none of them can be
+    /// hidden.
     Read,
     /// Some of the leaves may still be hidden alone.
     Mixed,
@@ -243,7 +243,6 @@ impl Search<'_> {
         if group.is_empty() {
             return Ok(Hidden::Kept);
         }
-        let count = group.len();
         let before = self.paths.len();
         self.paths.extend(group.into_iter().map(|p| (var, p)));
         self.tries += 1;
@@ -253,11 +252,24 @@ impl Search<'_> {
             .eval(&self.view.scope, self.view.expr, &m, None)
         {
             Ok(Abs::Known(_)) => return Ok(Hidden::Kept),
-            Ok(value) if value.hidden_paths().len() >= count => Hidden::Read,
+            Ok(value) if self.reaches_all(&value, before) => Hidden::Read,
             _ => Hidden::Mixed,
         };
         self.paths.truncate(before);
         Ok(outcome)
+    }
+
+    /// Whether every leaf hidden from `self.paths[from..]` reaches `value`.
+    /// A leaf the value repeats counts once, so a leaf it never reads keeps
+    /// the group from counting as read.
+    fn reaches_all(&self, value: &Abs, from: usize) -> bool {
+        #[allow(
+            clippy::mutable_key_type,
+            reason = "a value's hash cache is its only interior mutability and never changes its hash"
+        )]
+        let reached: std::collections::HashSet<(usize, Vec<Value>)> =
+            value.leaves().into_iter().collect();
+        self.paths[from..].iter().all(|leaf| reached.contains(leaf))
     }
 
     /// Hides `value`, at `at` in `var`, whole or in parts.
@@ -517,9 +529,10 @@ Never == []<>(x = 2)
 ====
 "
         );
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "dive-trace-view-mask-{}-{}",
-            view.len(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).expect("temp dir");
@@ -581,5 +594,21 @@ Never == []<>(x = 2)
         assert_eq!(paths, vec![("h".to_owned(), 1), ("f".to_owned(), n - 1)]);
         // About two per halving of f's arguments.
         assert!(tries <= 3 + 2 * 9, "{tries} VIEW evaluations");
+    }
+
+    #[test]
+    fn a_view_that_repeats_one_argument_still_hides_the_others() {
+        // The VIEW's value has two hidden positions for f[1] alone: that is
+        // one leaf read, not two, so f's other arguments are still hidden.
+        for view in ["<<x, f[1], f[1]>>", "[p |-> x, q |-> f[1], r |-> f[1]]"] {
+            let (paths, tries) = hidden(view);
+            let n = usize::try_from(N).expect("small");
+            assert_eq!(
+                paths,
+                vec![("h".to_owned(), 1), ("f".to_owned(), n - 1)],
+                "{view}"
+            );
+            assert!(tries <= 3 + 2 * 9, "{view}: {tries} VIEW evaluations");
+        }
     }
 }

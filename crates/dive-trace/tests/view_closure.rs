@@ -31,9 +31,12 @@ Small == <>[](h < 2)
 /// fresh binding of the same source, which binds predicates only, as the
 /// harness's independent validation does.
 fn model(spec: &str, property: &str) -> (dive_model::Model, Vec<String>, Session) {
+    // One directory per call: tests run on threads of one process.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "dive-trace-view-close-{spec}-{property}-{}",
-        std::process::id()
+        "dive-trace-view-close-{spec}-{property}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let file = dir.join("ViewClose.tla");
