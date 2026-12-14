@@ -55,9 +55,9 @@ feature named) instead of a usage error:
 Without temporal properties, `--lncheck final --lasso short` changes nothing
 and the check runs, and `dfid` accepts `--workers 1`.
 `--compat=tlc` and `dive tlc` check temporal properties once at exhaustion
-without these flags. `--symmetry-liveness tlc` is listed because it is the
-`--compat=tlc` default; it runs unless the model has both `SYMMETRY` and
-temporal properties, and that combination refuses by name. There is no
+without these flags. `--symmetry-liveness tlc` is listed because it
+runs unless the model has both `SYMMETRY` and temporal properties, and that
+combination refuses by name; both profiles default to `unreduced`. There is no
 language server: `dive lsp` refuses by name.
 
 Help marks tuning options as experimental: `--lncheck cold-fair|periodic-all`,

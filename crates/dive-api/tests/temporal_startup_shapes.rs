@@ -273,14 +273,18 @@ fn compat_names_the_outermost_bounded_exists_around_an_equivalence() {
 }
 
 #[test]
-fn compat_reports_the_startup_error_before_the_symmetry_refusal() {
+fn compat_reports_the_startup_error_before_checking_symmetry_unreduced() {
     let report = later("symmetry-iff", "SYMMETRY Sym\nPROPERTY P");
     assert_startup_error(&report, 2213, "TLC_LIVE_CANNOT_HANDLE_FORMULA", EQUIVALENCE);
     assert_eq!(report["message"], location(10, 6, 16), "{report}");
     let report = later("symmetry-moves", "SYMMETRY Sym\nPROPERTY Moves");
     assert_startup_error(&report, 2214, "TLC_LIVE_WRONG_FORMULA_FORMAT", ACTION);
-    // A property TLC accepts still meets the SYMMETRY refusal.
+    // A property TLC accepts is checked unreduced, the TLC profile's
+    // default (D-005); only an explicit `--symmetry-liveness=tlc` refuses.
     let report = later("symmetry-accepted", "SYMMETRY Sym\nPROPERTY AE0");
-    assert_eq!(report["verdict"], "unsupported", "{report}");
-    assert_eq!(report["message"], "SYMMETRY Sym", "{report}");
+    assert_eq!(report["verdict"], "success", "{report}");
+    assert_eq!(
+        report["symmetry_liveness"]["effective"], "unreduced",
+        "{report}"
+    );
 }

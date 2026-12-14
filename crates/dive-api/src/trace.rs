@@ -77,7 +77,7 @@ pub struct TraceOptions {
     /// default profile.
     pub compat_tlc: bool,
     /// Explicit independent symmetry/liveness binding policy; omitted selects
-    /// the semantic profile default. No trace annotation supplies this policy.
+    /// `Unreduced`, both profiles' default. No trace annotation supplies this policy.
     pub symmetry_liveness: Option<dive_model::SymmetryLiveness>,
     /// TLC's `-deadlock` flag: the model does not check for deadlock.
     pub no_deadlock: bool,
@@ -324,9 +324,11 @@ impl SpecModel {
         if let Some(inputs) = &opts.inputs {
             bind_opts.eval.host_access = inputs.grants;
         }
-        if let Some(policy) = opts.symmetry_liveness {
-            bind_opts.symmetry_liveness = policy;
-        }
+        // Both profiles check symmetry with liveness unreduced unless asked
+        // otherwise (D-005), as `dive check` does.
+        bind_opts.symmetry_liveness = opts
+            .symmetry_liveness
+            .unwrap_or(dive_model::SymmetryLiveness::Unreduced);
         let model_values = cfg.model_values.clone();
         let recipe =
             dive_model::Recipe::new(ir.clone(), cfg.clone(), bind_opts.eval, opts.no_deadlock)

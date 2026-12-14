@@ -400,8 +400,8 @@ impl Registry {
                 return bad("generated_count_pair must declare different counts");
             }
             if let Some(pair) = d.unreduced_symmetry_counts {
-                if d.profile.as_deref() != Some("dive") || d.option.is_some() {
-                    return bad("unreduced_symmetry_counts requires the default dive profile");
+                if !matches!(d.profile.as_deref(), Some("dive" | "tlc")) || d.option.is_some() {
+                    return bad("unreduced_symmetry_counts requires the dive or tlc profile");
                 }
                 if pair.expected == pair.actual || d.generated_count_pair.is_some() {
                     return bad(
@@ -1413,6 +1413,40 @@ link = "docs/divergences.md#symmetry-with-liveness"
                     &diffs
                 )
                 .is_none()
+        );
+    }
+    #[test]
+    fn a_tlc_profile_entry_excuses_only_the_tlc_profile_default_unreduced_run() {
+        let (_, expected, mut actual, diffs) = facts();
+        let tlc_entry = ENTRY
+            .replace(r#"profile = "dive""#, r#"profile = "tlc""#)
+            .replace(
+                "docs/divergences.md#symmetry-with-liveness",
+                "docs/tlc-differences.md#compat-gaps",
+            );
+        let registry = Registry::parse(&tlc_entry).expect("compat gap entry");
+        assert!(
+            registry
+                .excuse_observed(Some(&Profile::Tlc), &[], PATH, &expected, &actual, &diffs)
+                .is_some()
+        );
+        assert!(
+            registry
+                .excuse_observed(Some(&Profile::Dive), &[], PATH, &expected, &actual, &diffs)
+                .is_none()
+        );
+        actual.native_unreduced_symmetry = false;
+        assert!(
+            registry
+                .excuse_observed(Some(&Profile::Tlc), &[], PATH, &expected, &actual, &diffs)
+                .is_none()
+        );
+        assert!(
+            Registry::parse(&ENTRY.replace(
+                r#"profile = "dive""#,
+                r#"profile = "tlc+overrides=symmetry""#
+            ))
+            .is_err()
         );
     }
     #[test]

@@ -928,7 +928,7 @@ cargo test -p dive-liveness --test solutions
 
 ## Symmetry with temporal properties
 
-`--symmetry-liveness=unreduced` is the default profile's setting
+`--symmetry-liveness=unreduced` is the setting of both profiles
 ([symmetry with liveness](../tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space)).
 When the configuration has a temporal property and `SYMMETRY`, the whole check,
 including initial and safety checks, uses full state identities and reports
@@ -940,16 +940,19 @@ does not trigger this, nor does fairness alone.
 dive check conformance/corpus/probes/specifications/P4SymLive/P4SymLive.tla --workers 1 --seed 0 --fp 0 --output json
 ```
 
-`--symmetry-liveness=refuse` refuses the combination. `--compat=tlc` selects
-`--symmetry-liveness=tlc`, TLC's reduced liveness checking, which dive does not
-implement, so it refuses instead of silently checking unreduced. For TLC value
-semantics with unreduced checking, ask for both:
+`--symmetry-liveness=refuse` refuses the combination. `--compat=tlc` checks
+unreduced as well, where TLC checks the symmetry-reduced graph
+([compat gaps](../tlc-differences.md#compat-gaps)); its counts are those of TLC
+run without `SYMMETRY`:
 
 ```sh
-dive check conformance/corpus/probes/specifications/P4SymLive/P4SymLive.tla --compat=tlc --symmetry-liveness=unreduced --workers 1 --seed 0 --fp 0 --output json
+dive check conformance/corpus/probes/specifications/P4SymLive/P4SymLive.tla --compat=tlc --workers 1 --seed 0 --fp 0 --output json
 ```
 
-That reports `tlc+overrides`. The flag wins over the profile in any argument
+An explicit `--symmetry-liveness=tlc` asks for TLC's reduced liveness
+checking, which dive does not implement, so it refuses by name.
+
+The flag wins over the profile in any argument
 order, `dive tlc` accepts it, and there is no `.cfg` keyword for it. A
 malformed symmetry declaration is still reported when safety reduction
 applies. `options.symmetry_liveness` and `options.symmetry_liveness_source`
@@ -960,7 +963,7 @@ applies. `options.symmetry_liveness` and `options.symmetry_liveness_source`
 Validate a saved counterexample with the same policy:
 
 ```text
-dive validate-trace conformance/corpus/probes/specifications/P4SymLive/P4SymLive.tla --trace YOUR_NATIVE_TRACE.json --compat=tlc --symmetry-liveness=unreduced
+dive validate-trace conformance/corpus/probes/specifications/P4SymLive/P4SymLive.tla --trace YOUR_NATIVE_TRACE.json --compat=tlc
 ```
 
 Native `dive-trace` stays version 1, with no quotient closing annotation.

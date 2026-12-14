@@ -178,9 +178,19 @@ fn actual(file: &std::path::Path) -> Result<Value, Box<dyn std::error::Error>> {
         ),
         "{core}"
     );
-    let recorded: Value = serde_json::from_str(include_str!(
-        "fixtures/retired-reference/initial-diagnostic-witness.json"
-    ))?;
+    let recorded: Value = serde_json::from_str(
+        // Recorded before the TLC profile's symmetry-liveness default became
+        // `unreduced` (D-005); the current producer reports that default.
+        &include_str!("fixtures/retired-reference/initial-diagnostic-witness.json")
+            .replace(
+                r#""symmetry_liveness":"tlc","symmetry_liveness_source":"profile-default""#,
+                r#""symmetry_liveness":"unreduced","symmetry_liveness_source":"profile-default""#,
+            )
+            .replace(
+                r#""requested":"tlc","scope":null}"#,
+                r#""requested":"unreduced","scope":null}"#,
+            ),
+    )?;
     let stem = file.file_stem().ok_or("stem")?.to_string_lossy();
     Ok(recorded
         .get(format!("{stem}-true"))
