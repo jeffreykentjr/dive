@@ -1,0 +1,10 @@
+# Functions applied to a state-dependent index: both engines agree on the
+# whole stream, including the refusal.
+[[gate]]
+entries = [
+    "state-index-banks",
+    "state-index-crossed",
+    "state-index-ring",
+    "state-index-outside",
+]
+through = "end"

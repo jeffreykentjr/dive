@@ -103,12 +103,12 @@ const CONDITIONS: &[Case] = &[
     case(
         "if-index-outside-domain",
         r"IF f[x] = 0 THEN x' = (x + 1) % 4 /\ UNCHANGED f ELSE x' = 0 /\ UNCHANGED f",
-        refused(EVALUATION, "symbolic function index or binder element"),
+        refused(EVALUATION, "index outside finite function domain"),
     ),
     case(
         "case-index-outside-domain",
         r"CASE f[x] = 0 -> x' = (x + 1) % 4 /\ UNCHANGED f [] OTHER -> x' = 0 /\ UNCHANGED f",
-        refused(EVALUATION, "symbolic function index or binder element"),
+        refused(EVALUATION, "index outside finite function domain"),
     ),
     case(
         "if-div-zero",

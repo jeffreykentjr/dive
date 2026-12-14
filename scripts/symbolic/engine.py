@@ -1876,7 +1876,28 @@ class SourceModel(FiniteRelation):
                     result[chosen] = result.get(chosen, self.b.false) | guard
                 return result
             require(isinstance(f, Function), "function application")
-            key = self.key(sub(x["arg"]))
+            arg = sub(x["arg"])
+            if isinstance(arg, Atom):
+                # An index that depends on the state selects f[k] under the
+                # condition of each alternative k; the last stands for the rest.
+                # An alternative outside the domain is a partial operator: it
+                # is recorded or refused where TLC applies f there (partial),
+                # and left out of the selection.
+                live = [(k, g) for k, g in arg.items() if not self.padding(k) and g != self.b.false]
+                if live and not (len(live) == 1 and live[0][1] == self.b.true):
+                    for k, g in live:
+                        if k not in f:
+                            self.partial(g, "index outside finite function domain")
+                    inside = [(k, g) for k, g in live if k in f]
+                    if not inside:
+                        # Every alternative was recorded: any value will do, and a
+                        # member of f has the kind its reader expects.
+                        return next(iter(f.values()), Atom())
+                    value = f[inside[-1][0]]
+                    for k, g in reversed(inside[:-1]):
+                        value = self.select(g, f[k], value)
+                    return value
+            key = self.key(arg)
             if key not in f:
                 # TLC never applies the function here: any value will do.
                 self.partial(self.b.true, "index outside finite function domain")

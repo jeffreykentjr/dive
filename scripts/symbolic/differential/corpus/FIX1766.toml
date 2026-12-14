@@ -1,0 +1,116 @@
+# Functions applied to an index that depends on the state (#1766), as in
+# APMissionariesAndCannibals' `who_is_on_bank[bank_of_boat]`.
+
+# A boat carries one person at a time across; the people on its bank are
+# read through the boat's position.
+[[entry]]
+id = "state-index-banks"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES boat, who
+Banks == {"E", "W"}
+People == {"a", "b"}
+Other(b) == IF b = "E" THEN "W" ELSE "E"
+TypeInvariant == boat \in Banks /\ who \in [Banks -> SUBSET People]
+Init == boat = "E" /\ who = [b \in Banks |-> IF b = "E" THEN People ELSE {}]
+Next == \E p \in People :
+          /\ p \in who[boat]
+          /\ who' = [b \in Banks |-> IF b = boat THEN who[b] \ {p} ELSE who[b] \cup {p}]
+          /\ boat' = Other(boat)
+Kept == who[boat] \cup who[Other(boat)] = People
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Kept
+'''
+
+# `b` reaches the far bank alone after one crossing.
+[[entry]]
+id = "state-index-crossed"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES boat, who
+Banks == {"E", "W"}
+People == {"a", "b"}
+Other(b) == IF b = "E" THEN "W" ELSE "E"
+TypeInvariant == boat \in Banks /\ who \in [Banks -> SUBSET People]
+Init == boat = "E" /\ who = [b \in Banks |-> IF b = "E" THEN People ELSE {}]
+Next == \E p \in People :
+          /\ p \in who[boat]
+          /\ who' = [b \in Banks |-> IF b = boat THEN who[b] \ {p} ELSE who[b] \cup {p}]
+          /\ boat' = Other(boat)
+Crossed == ~(boat = "W" /\ who["W"] = {"b"})
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Crossed
+'''
+
+# A set moves round a ring and is read at the moving position: the index
+# selects a set-valued member.
+[[entry]]
+id = "state-index-ring"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES at, who
+TypeInvariant == at \in 1..3 /\ who \in [1..3 -> SUBSET {"a"}]
+Init == at = 1 /\ who = [i \in 1..3 |-> IF i = 1 THEN {"a"} ELSE {}]
+Next == /\ at' = (at % 3) + 1
+        /\ who' = [i \in 1..3 |-> IF i = (at % 3) + 1 THEN who[at] ELSE {}]
+Held == who[at] = {"a"}
+Late == at # 3 \/ "a" \notin who[at]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Held
+INVARIANT Late
+'''
+
+# An index that can leave the domain is refused by name; Core reports an
+# evaluation error once `x` reaches 2.
+[[entry]]
+id = "state-index-outside"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, f
+TypeInvariant == x \in 0..3 /\ f \in [0..1 -> 0..1]
+Init == x = 0 /\ f = [i \in 0..1 |-> 0]
+Next == x' = (x + 1) % 4 /\ UNCHANGED f
+Small == f[x] = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Small
+'''

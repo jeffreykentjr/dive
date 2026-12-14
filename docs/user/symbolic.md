@@ -157,6 +157,11 @@ A `\A` or `\E` guard over a finite set, such as
 variable is still unassigned: `\E` gives one successor per element that
 holds, and `\A` reads each element's body in turn, so the generated counts
 match TLC's.
+A function may be applied to an index that depends on the state, such as
+`load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
+function's domain is a partial operator: it is refused with `index outside
+finite function domain` only where TLC would apply the function there, so
+`IF x < 2 THEN f[x] = 0 ELSE TRUE` over `f \in [0..1 -> 0..1]` is read.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.
