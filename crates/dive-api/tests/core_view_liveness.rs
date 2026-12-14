@@ -460,6 +460,65 @@ fn an_action_property_of_dropped_data_falls_back_to_the_concrete_graph() {
     }
 }
 
+/// Each step to `x = 1` leaves the model, through an `ACTION_CONSTRAINT`
+/// or a `CONSTRAINT`. Core checks an action property on every generated
+/// step, so the step from `h = 1` violates `Prop`; it reads `h`, which the
+/// VIEW drops, so the certificate must decide `Prop` on steps that leave the
+/// model too, and the run falls back to the concrete graph.
+const OUT_OF_MODEL: &str = "---- MODULE ViewLive ----
+EXTENDS Naturals
+VARIABLES x, h
+vars == <<x, h>>
+Init == x = 0 /\\ h \\in {0, 1}
+Next == x < 3 /\\ x' = x + 1 /\\ h' = h
+Spec == Init /\\ [][Next]_vars
+Prop == [][x' # x => h = 0]_vars
+View == x
+AC == x' < 1
+SC == x < 1
+====
+";
+
+#[test]
+fn an_action_property_on_a_step_leaving_the_model_is_certified_or_checked_concretely() {
+    for (tag, constraint) in [("out-action", "ACTION_CONSTRAINT AC"), ("out-state", "CONSTRAINT SC")] {
+        let s = spec(
+            tag,
+            OUT_OF_MODEL,
+            &format!("SPECIFICATION Spec\n{constraint}\nVIEW View\nPROPERTY Prop\n"),
+        );
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let d = run(&s, compat_tlc, workers);
+                assert_eq!(d["verdict"], "action-property-violation", "{constraint}: {d}");
+                assert_eq!(d["property"], "Prop", "{d}");
+                assert_eq!(d["view_liveness"]["effective"], "concrete", "{d}");
+                assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
+            }
+        }
+    }
+}
+
+/// The same steps leaving the model, with a property of the kept data only:
+/// decided on every step, it is certified, and its success stands with the
+/// search's counts.
+#[test]
+fn an_action_property_of_kept_data_on_a_step_leaving_the_model_is_certified() {
+    let s = spec(
+        "out-kept",
+        &OUT_OF_MODEL.replace("====", "Up == [][x' # x => x' = x + 1]_vars\n===="),
+        "SPECIFICATION Spec\nACTION_CONSTRAINT AC\nVIEW View\nPROPERTY Up\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "success", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 1, "{d}");
+            assert!(d["view_liveness"].is_null(), "{d}");
+        }
+    }
+}
+
 /// Runs `s` in the default profile with a time limit; the result and how
 /// long the run took.
 fn timed(s: &Spec, limit: Option<Duration>) -> (Value, Duration) {

@@ -124,15 +124,36 @@ pub fn certify<'a>(
     graph: &mut dyn Quotient,
     stop: &mut dyn FnMut() -> bool,
 ) -> Result<(), Uncertified> {
+    certify_steps(model, atoms, std::iter::empty(), graph, stop)
+}
+
+/// [`certify`] for `atoms`, and for `steps`: atoms checked on every
+/// generated step, as the safety search checks invariants and implied
+/// actions, so also on a step to a successor outside the model (one that
+/// fails a `CONSTRAINT` or `ACTION_CONSTRAINT`). Such a step is not an
+/// edge of `graph`; `steps` must be decided on it from the class
+/// representative's masked state alone.
+///
+/// # Errors
+/// [`Uncertified`].
+pub fn certify_steps<'a>(
+    model: &Model,
+    atoms: impl IntoIterator<Item = &'a PredicateAtom>,
+    steps: impl IntoIterator<Item = &'a PredicateAtom>,
+    graph: &mut dyn Quotient,
+    stop: &mut dyn FnMut() -> bool,
+) -> Result<(), Uncertified> {
     let Some(view) = &model.view else {
         return Ok(());
     };
-    let atoms: Vec<&PredicateAtom> = atoms.into_iter().collect();
+    let outside: Vec<&PredicateAtom> = steps.into_iter().collect();
+    let atoms: Vec<&PredicateAtom> = atoms.into_iter().chain(outside.iter().copied()).collect();
     let c = Certifier {
         model,
         session: model.evaluator.hidden_session(),
         view: &view.pred,
         atoms,
+        outside,
         stop: RefCell::new(stop),
     };
     let mut classes: Vec<Option<Class>> = vec![None; graph.vertices()];
@@ -168,6 +189,8 @@ struct Certifier<'m> {
     session: Session,
     view: &'m dive_model::Pred,
     atoms: Vec<&'m PredicateAtom>,
+    /// The atoms also decided on steps that leave the model.
+    outside: Vec<&'m PredicateAtom>,
     /// The run budget's stop, polled inside every loop.
     stop: RefCell<&'m mut dyn FnMut() -> bool>,
 }
@@ -301,6 +324,9 @@ impl Certifier<'_> {
             for t in next {
                 if self.in_model(&m, &t).map_err(|f| self.failed(v, &f))? {
                     masked.push((i, t));
+                } else {
+                    self.outside_atoms(&m, &t)
+                        .map_err(|f| self.failed(v, &f))?;
                 }
             }
         }
@@ -457,12 +483,36 @@ impl Certifier<'_> {
         }
     }
 
+    /// Decides [`Self::outside`] on the step `(m, t)` to a successor
+    /// outside the model: its action atoms on the step and its state atoms
+    /// on `t`. In the model, `t`'s class decides the state atoms.
+    fn outside_atoms(&self, m: &Masked, t: &Masked) -> Result<(), Fail> {
+        for atom in &self.outside {
+            match atom.kind {
+                AtomKind::State => {
+                    self.state_atom(atom, t)?;
+                }
+                AtomKind::Action => {
+                    self.step_atom(atom, m, t)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The action atoms on the step `(m, t)`.
     fn step_atoms(&self, m: &Masked, t: &Masked) -> Result<Vec<bool>, Fail> {
-        let mut out = Vec::new();
-        for atom in self.atoms.iter().filter(|a| a.kind == AtomKind::Action) {
-            let scope = &atom.pred.scope;
-            let holds = match atom.test {
+        self.atoms
+            .iter()
+            .filter(|a| a.kind == AtomKind::Action)
+            .map(|atom| self.step_atom(atom, m, t))
+            .collect()
+    }
+
+    /// The action atom `atom` on the step `(m, t)`.
+    fn step_atom(&self, atom: &PredicateAtom, m: &Masked, t: &Masked) -> Result<bool, Fail> {
+        let scope = &atom.pred.scope;
+        Ok(match atom.test {
                 AtomTest::Nonstuttering { sub } => {
                     let a = self.session.eval(scope, sub, m, None)?;
                     let b = self.session.eval(scope, sub, t, None)?;
@@ -484,10 +534,7 @@ impl Certifier<'_> {
                     &self.session.eval(scope, atom.pred.expr, m, Some(t))?,
                     atom.pred.expr,
                 )?,
-            };
-            out.push(holds);
-        }
-        Ok(out)
+        })
     }
 
     /// Step 5.

@@ -94,13 +94,16 @@ pub(crate) fn certify<'a>(
         csr,
         control,
     };
-    certify_quotient(model, atoms, &mut quotient, options, control)
+    certify_quotient(model, atoms, &[], &mut quotient, options, control)
 }
 
-/// Certifies `quotient` for `atoms` under the run's budget and control.
+/// Certifies `quotient` for `atoms`, and for `steps` on every generated
+/// step ([`dive_liveness::view::certify_steps`]), under the run's budget
+/// and control.
 fn certify_quotient<'a>(
     model: &dive_model::Model,
     atoms: impl IntoIterator<Item = &'a dive_liveness::plan::PredicateAtom>,
+    steps: &'a [dive_liveness::plan::PredicateAtom],
     quotient: &mut dyn Quotient,
     options: &CheckOptions,
     control: &std::sync::Arc<EvaluationControl>,
@@ -123,7 +126,9 @@ fn certify_quotient<'a>(
     // The run's control reaches the hidden evaluations, so a time limit or
     // cancellation stops them too.
     let certified = match control.enter(&model.evaluator) {
-        Ok(_scope) => dive_liveness::view::certify(model, atoms, quotient, &mut stop),
+        Ok(_scope) => {
+            dive_liveness::view::certify_steps(model, atoms, steps, quotient, &mut stop)
+        },
         Err(error) => {
             return Err(Err(Verdict::InternalError {
                 message: format!("could not control the VIEW certificate: {error}"),
@@ -183,7 +188,9 @@ pub(crate) fn certify_safety(
             Failure::Stopped(verdict) => Err(verdict),
         })?
     };
-    certify_quotient(model, atoms, &mut quotient, options, &control)
+    // Core checks safety atoms on every generated step, also on a step
+    // that leaves the model (`dive_explore`'s `accept`).
+    certify_quotient(model, &[], atoms, &mut quotient, options, &control)
 }
 
 /// Why an explicit quotient could not be built.
