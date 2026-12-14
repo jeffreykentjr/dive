@@ -1,6 +1,6 @@
 # 0172: Deciding semantics TLA+ leaves unspecified
 
-- **Status:** proposed
+- **Status:** accepted (owner, 2026-12-14)
 - **Date:** 2026-12-12
 
 ## Context
@@ -71,9 +71,14 @@ fact. Nothing else counts.
 3. One chooser that dive declares (Level 4). It is the only fact dive adds.
 
 Facts that hold only in one backend's encoding, such as ZF's `bool = {0,1}`,
-are not TLA+ facts. One question about Level 0 is open: whether Foundation is
-part of TLA+'s theory. It would make `{1} = 1` FALSE. Until the owner rules,
-that comparison keeps today's error.
+are not TLA+ facts.
+
+TLA+'s sets are ZF sets (Specifying Systems §16.1), and ZF includes the axiom
+of foundation: no set is a member of itself, directly or through a chain of
+memberships. dive uses it. So a value never equals a set that contains it,
+however deeply: `{1} = 1`, `{{TRUE}} = TRUE` and `[a |-> {1}] = [a |-> 1]`
+are all FALSE. The rule follows set membership only; TLA+ does not say whether
+a function is a set, so it does not look inside function values.
 
 **Level 1. Determined by TLA+: answer, even where TLC errors.**
 - *Principle:* a result that holds in every model of Level 0 is a fact about
@@ -121,11 +126,16 @@ that comparison keeps today's error.
   - It is extensional: the result depends only on the set and the predicate,
     never on text order, element order or construction history.
   - It is deterministic and named in the report.
-  - It is defined over the model in which kinds are disjoint. That model is
-    consistent, so the chooser is a legal model of the CHOOSE axioms. dive
+  - It treats Booleans, numbers, strings, sets and functions as different
+    values (the "disjoint-kinds model"). That reading is consistent, so the
+    chooser is a legal model of the CHOOSE axioms. For example, TLA+ only says
+    `ToString(TRUE)` and `ToString(1)` are some fixed strings; under dive's
+    chooser they differ, so `ToString(TRUE) = ToString(1)` is FALSE. dive
     registers this choice as a divergence and states it in plain words: a
     verdict that depends on which value a CHOOSE picks holds for that chooser,
-    just as it holds for the cfg constants.
+    just as it holds for the cfg constants. dive does not refuse such verdicts;
+    `--choice-audit` (rule 7 below) lets a user recheck one under a second
+    chooser.
 - *What counts:* a validated counterexample refutes `Spec => Prop`. A pass holds
   for this model.
 - *Not covered:* `RandomElement` keeps its approved seeded behaviour (D-002,
@@ -208,14 +218,20 @@ fallback. The object logic stays two-valued.
    counts as FALSE only when the set's kind shape matches the probe's.
    Otherwise the kernel scans. There is one test per operator that a U pair
    errors and never answers.
-3. **State identity.** Fingerprints, deduplication, stutter detection
-   (`UNCHANGED`, `[A]_v`, `<<A>>_v`, `ENABLED <<A>>_v`), WF/SF, lasso closure
-   and distinct counts must not depend on a silly identity. TLC has the same gap.
+3. **State identity.** To count states, spot repeats and close loops, dive
+   decides when two states are the same. Fingerprints, deduplication, stutter
+   detection (`UNCHANGED`, `[A]_v`, `<<A>>_v`, `ENABLED <<A>>_v`), WF/SF,
+   lasso closure and distinct counts must not depend on a silly identity. If a
+   variable holds `{TRUE}` in one state and `{1}` in another, TLA+ does not say
+   whether those are one state or two; TLC silently counts two.
    - *The audit:* dive keeps the shapes (kind, size, key set) seen at each
      variable position. When two reachable values at one position could be
      equal under some identification, the run ends with
      `unsupported: state identity depends on an unspecified value`, naming the
      variable and the kinds.
+   - *Rollout:* the audit ships opt-in first. It becomes the default once a
+     full-tier run shows it fires only on specs that really mix kinds in one
+     variable; any spec it stops that does not is a bug in the audit.
    - *Validation:* `dive-trace` validates steps and loop closure with the same
      kernel.
 4. **Kleene incompleteness is not a diagnosis.** Level 5 needs a consistent
@@ -251,9 +267,10 @@ fallback. The object logic stays two-valued.
 - Where a level answers and TLC errors (Levels 1 and 3), the standing ADR 0153
   rule applies. dive registers the precise difference in `docs/divergences.md`
   and `docs/tlc-differences.md`, in the same PR.
-- Where this procedure turns a current success into an error, the owner rules
-  first, through one entry in `docs/open-questions.md`. This covers the
-  D-028-pinned cases and an overlapping CASE.
+- The owner has ruled on the cases where this procedure turns a current
+  success into an error (the D-028-pinned cases and an overlapping CASE); see
+  "Owner rulings" below. A new case of that kind goes to the owner first,
+  through `docs/open-questions.md`.
 - Statements about what TLC does come from the goldens, not from reading TLC.
 - Soundness is unchanged. dive reports TRUE, FALSE, success or a violation only
   through Levels 1 to 4. Otherwise it reports `unspecified-value` or a named
@@ -268,12 +285,11 @@ fallback. The object logic stays two-valued.
   `TRUE \in {1,TRUE}`, `"" = <<>>`). It stops answering where TLA+ does not
   (`<<1,TRUE>> = <<1,3>>`, `Cardinality({TRUE,1})`). Those cases now agree with
   TLC's error class.
-- Some specs that TLC passes may now stop on the state-identity audit. The audit
-  must be measured on the full tier before it becomes the default.
+- Once the state-identity audit is the default, some specs that TLC passes may
+  stop on it. It is measured on the full tier first (rule 3).
 - The kernel's case table becomes the contract that Core, the validator and the
   symbolic engine are tested against.
-- To revisit: the Foundation ruling; the character kind; whether the chooser
-  stays declared over the disjoint model or becomes congruence-checked.
+- To revisit: the character kind (its own ADR).
 
 ## Worked cases
 
@@ -285,7 +301,7 @@ and it must be generated before any D-entry text is written.
 |---|---|---|---|
 | `1 = "a"` | `unspecified-value` (Level 5) | error | error |
 | `TRUE = 1` | `unspecified-value` (Level 5) | error | error |
-| `{1} = 1` | error kept, pending the Foundation ruling | error | error |
+| `{1} = 1` | FALSE (Level 0, foundation) | error | error |
 | `[a\|->1,b\|->1] = <<1>>` | FALSE (Level 1, domain sizes differ) | FALSE | error (per D-009 text) |
 | `[a\|->1] = [x \in {"a"}\|->1]` | TRUE (Level 1) | TRUE | TRUE |
 | `<<1>> \in [a : {1}]`, `[a\|->1] = <<1>>` | `unspecified-value` (whether 1 = "a") | FALSE | error |
@@ -310,10 +326,10 @@ and it must be generated before any D-entry text is written.
 | `CHOOSE x \in {} : P` | error (Level 6) | error | error |
 | `ToString(TRUE) = ToString(1)` | FALSE, relative to the declared chooser (registered) | FALSE | FALSE |
 | `"a" \in Nat` | `unspecified-value` | not checked | error |
-| `[a\|->{1}] = [a\|->1]` | error kept, pending the Foundation ruling | FALSE | not checked |
+| `[a\|->{1}] = [a\|->1]` | FALSE (Level 0, foundation) | FALSE | not checked |
 | `SUBSET {1,"a"}`: built, `{1} \in` it, `Cardinality` | built: error; membership via lazy path: TRUE; Cardinality: error | not checked | error |
-| CASE with overlapping true arms giving different values | error by default (owner to confirm); first arm under compat | first true arm in text order (`eval.rs` `Node::Case`) | first true arm |
-| A variable holding `{TRUE}` in one state and `{1}` in another | `unsupported: state identity depends on an unspecified value` | 2 distinct states | 2 distinct states |
+| CASE with overlapping true arms giving different values | error by default (Level 6); first arm under compat | first true arm in text order (`eval.rs` `Node::Case`) | first true arm |
+| A variable holding `{TRUE}` in one state and `{1}` in another | `unsupported: state identity depends on an unspecified value` once the audit is the default (opt-in until measured) | 2 distinct states | 2 distinct states |
 | SYMMETRY with a CHOOSE over symmetric values that has several results | unreduced run, with the reason printed | reduced run, trusted | reduced run, trusted |
 
 ### Changes in dive
@@ -342,7 +358,7 @@ and it must be generated before any D-entry text is written.
    candidates with differing results, then restart unreduced. Add the static
    check for individually named symmetry model values.
 8. Opt-in `--choice-audit`.
-9. Tests that flip, after an owner ruling: in
+9. Tests that flip (owner ruling 1): in
    `crates/dive-api/tests/core_literal_history.rs`, `LiteralNormalizationError`
    and `TupleLaterFieldError` go from default `success` to `unspecified-value`.
    `UncoveredRecordProducer` needs checking. The compat side is already
@@ -365,20 +381,25 @@ and it must be generated before any D-entry text is written.
     - Register the declared chooser model and the string unification.
     - The governance wording and this ADR go in their own docs PR.
 
-### Owner decisions
+### Owner rulings (2026-12-14)
 
-1. Whether to reverse the D-028-pinned successes (`Cardinality({TRUE,1})` and
-   its relatives) into `unspecified-value`. D-009's approved wording supports
-   this; D-028's approved sentence endorses today's outcome.
-2. Whether an overlapping CASE whose arms give different values becomes an error
-   by default, with TLC's first arm kept under `--compat=tlc`.
-3. Whether Foundation is part of TLA+'s theory. This does not block anything:
-   `{1} = 1` and `[a |-> {1}] = [a |-> 1]` stay errors until you rule.
-4. Whether the chooser stays declared over the disjoint-kinds model (a
-   registered divergence, so `ToString(TRUE) # ToString(1)` is a verdict
-   relative to it) or a stricter congruence check refuses such cases.
-5. Whether the state-identity audit is the default from the start, or only after
-   its false-alarm rate on the full tier has been measured.
+The owner ruled that TLA+ is canonical, with the theory under it (ZF set
+theory, Hilbert's choice) deciding what TLA+ itself leaves open, and accepted
+the procedure as proposed:
+
+1. The D-028-pinned successes (`Cardinality({TRUE,1})` and its relatives)
+   become `unspecified-value`. Their answer depends on whether `TRUE = 1`,
+   which TLA+ leaves open (Level 5).
+2. An overlapping CASE whose true arms give different values is an error by
+   default, like a CHOOSE with no witness (Level 6). `--compat=tlc` keeps
+   TLC's first arm.
+3. Foundation is part of the theory (Level 0): `{1} = 1` and
+   `[a |-> {1}] = [a |-> 1]` are FALSE.
+4. The chooser stays declared over the disjoint-kinds model, registered as a
+   divergence. There is no stricter refusal mode; `--choice-audit` is the
+   opt-in check.
+5. The state-identity audit ships opt-in and becomes the default after a
+   full-tier measurement (rule 3).
 
 ## Sources
 
