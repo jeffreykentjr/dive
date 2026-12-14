@@ -730,6 +730,31 @@ mod tests {
         Ok(())
     }
 
+    /// A document nested 100,000 levels, far past the bound, is refused by
+    /// name on a 2 MiB thread: arrays, objects, a mix of both and arrays
+    /// left open.
+    #[test]
+    fn a_very_deep_document_is_refused_on_a_small_stack() -> Checked {
+        const DEEP: usize = 100_000;
+        let refusals = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(|| {
+                [
+                    format!("{}{}", "[".repeat(DEEP), "]".repeat(DEEP)),
+                    format!("{}1{}", r#"{"a": "#.repeat(DEEP), "}".repeat(DEEP)),
+                    format!("{}1{}", r#"[{"a": "#.repeat(DEEP), "}]".repeat(DEEP)),
+                    "[".repeat(DEEP),
+                ]
+                .iter()
+                .map(|text| parse_json(text.as_bytes()).err().map(|e| e.to_string()))
+                .collect::<Vec<_>>()
+            })?
+            .join()
+            .map_err(|_| "the reader panicked")?;
+        assert_eq!(refusals, vec![Some(TOO_DEEP.to_owned()); 4]);
+        Ok(())
+    }
+
     #[test]
     fn outputs_and_inputs_need_separate_paths() -> Checked {
         let folder = scratch("paths")?;
