@@ -106,7 +106,8 @@ impl Lifter<'_> {
         let want_atoms = self.action_atoms(rep, after)?;
         // `prefer` first, then the original, then the rest in order.
         let mut candidates = self.candidates(from)?;
-        for first in [Some(after).filter(|_| from == rep), prefer].into_iter().flatten() {
+        let original = (from == rep).then_some(after);
+        for first in [original, prefer].into_iter().flatten() {
             if let Some(at) = candidates.iter().position(|c| c == first) {
                 let state = candidates.remove(at);
                 candidates.insert(0, state);
