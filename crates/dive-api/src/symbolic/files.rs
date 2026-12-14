@@ -88,7 +88,11 @@ const BOM: char = '\u{feff}';
 pub(super) fn parse_json(bytes: &[u8]) -> Result<serde_json::Value, Error> {
     let text = std::str::from_utf8(bytes)
         .map_err(|error| Error::refusal(format!("JSON document is not UTF-8: {error}")))?;
-    let at = if text.starts_with(BOM) { BOM.len_utf8() } else { 0 };
+    let at = if text.starts_with(BOM) {
+        BOM.len_utf8()
+    } else {
+        0
+    };
     let mut reader = JsonReader { text, at };
     let value = reader.document()?;
     reader.space();

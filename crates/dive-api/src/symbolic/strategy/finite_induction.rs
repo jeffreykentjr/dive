@@ -903,10 +903,9 @@ mod tests {
     fn a_certificate_reads_as_json_loads_reads_bytes() -> Checked {
         let folder = Folder::new("bytes", BOUNDED, &format!("{BASE}INVARIANT Nonnegative\n"))?;
         one(&written(&folder))?;
-        let compact = serde_json::from_slice::<Value>(&std::fs::read(
-            folder.path("certificate.json"),
-        )?)?
-        .to_string();
+        let compact =
+            serde_json::from_slice::<Value>(&std::fs::read(folder.path("certificate.json"))?)?
+                .to_string();
         // Every integer token 0 written as `-0`.
         let mut negated = String::new();
         let mut previous = ' ';
