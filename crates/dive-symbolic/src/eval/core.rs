@@ -44,7 +44,7 @@ use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
-use crate::model::{Assigned, Cx, Env};
+use crate::model::{Assigned, Cx, Env, Forced, Lazy};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
@@ -127,19 +127,82 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
     }
 }
 
-/// A bound variable, operator argument or `LET` value (`Local`).
+/// A bound variable, operator argument or `LET` value (`Local`). A lazy
+/// `LET` value ([`crate::model::Lazy`]) is read here, under this use's
+/// context and assignments.
 ///
 /// # Errors
 ///
 /// A refusal of a slot of an enclosing frame and of a slot the environment
-/// does not bind.
-pub fn local(cx: &mut Cx<'_>, local: LocalRef, env: &Env) -> Result<Value, Error> {
-    let _ = cx;
+/// does not bind, and a lazy value's refusals.
+#[inline(never)]
+pub fn local(
+    cx: &mut Cx<'_>,
+    local: LocalRef,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
     require(local.up == 0, "captured local")?;
-    env.locals
-        .get(&local.slot)
-        .cloned()
-        .ok_or_else(|| Error::refusal("unbound local"))
+    if let Some(value) = env.locals.get(&local.slot) {
+        return Ok(value.clone());
+    }
+    let Some(lazy) = env.lazy(local.slot) else {
+        return Err(Error::refusal("unbound local"));
+    };
+    force(cx, &lazy, assigned)
+}
+
+/// A lazy `LET` value read under the current context, or its earlier
+/// reading under the same context with the partial operator states that
+/// reading recorded joined again.
+///
+/// # Errors
+///
+/// The definition's refusals, and a stop.
+fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Error> {
+    let same = |forced: &Forced, cx: &Cx<'_>| {
+        forced.context == cx.context
+            && forced.choose_guard == cx.model.choose_guard
+            && forced.deferring == cx.model.deferring
+            && forced.action_formula == cx.action_formula
+            && forced.reading_init == cx.model.reading_init
+            && forced.assigned == *assigned
+    };
+    let earlier = lazy
+        .memo
+        .borrow()
+        .iter()
+        .find(|forced| same(forced, cx))
+        .cloned();
+    if let Some(forced) = earlier {
+        for (deferred, reason, bad) in &forced.recorded {
+            cx.model.partials_met += 1;
+            ops::record(cx, *deferred, reason, bad)?;
+        }
+        return Ok(forced.value);
+    }
+    cx.model.partial_logs.push(OrderedMap::new());
+    let value = eval::eval(cx, lazy.body, &lazy.env, assigned);
+    let recorded = cx
+        .model
+        .partial_logs
+        .pop()
+        .unwrap_or_default()
+        .iter()
+        .map(|((deferred, reason), bad)| (*deferred, reason.clone(), bad.clone()))
+        .collect();
+    let value = value?;
+    lazy.memo.borrow_mut().push(Forced {
+        context: cx.context.clone(),
+        choose_guard: cx.model.choose_guard.clone(),
+        deferring: cx.model.deferring,
+        action_formula: cx.action_formula,
+        reading_init: cx.model.reading_init,
+        assigned: assigned.clone(),
+        value: value.clone(),
+        recorded,
+    });
+    Ok(value)
 }
 
 /// A declared constant (`Const`).

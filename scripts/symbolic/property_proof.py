@@ -201,6 +201,14 @@ class PropertyModel(SourceModel):
                 found[name] = Members([(self.integer(0), self.b.true)])
         return found
 
+    def cache_mark(self):
+        return len(getattr(self, "closed_guard_values", ()))
+
+    def cache_rewind(self, mark):
+        values = getattr(self, "closed_guard_values", {})
+        for i in list(values)[mark:]:
+            del values[i]
+
     def eval(self, i, env, assigned):
         tag, x = self.node(i)
         if tag == "Builtin" and x["op"] in ("In", "NotIn"):

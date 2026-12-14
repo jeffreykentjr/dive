@@ -121,7 +121,11 @@ of `=>`, the disjuncts to its left and the binding. Where its error is
 possible there in a state the check reaches, it is refused by name:
 `Head(s) = 1 /\ s # <<>>` is refused when an empty `s` is reached, and
 `s # <<>> /\ Head(s) = 1` is not. A failure only in unreached states does
-not refuse the model; see [reached states](#partial-operators-in-reached-states). A disjunction in an action, including
+not refuse the model; see [reached states](#partial-operators-in-reached-states). A `LET`
+value whose definition can fail is read where it is used, as TLC reads it,
+so each use's guard counts: in `LET r == CHOOSE x \in S : P(x) IN \/ A
+\/ (B /\ s' = r)`, a missing witness refuses only where `B` holds in a
+reached state. A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
 TLC explores each when it computes successors. A tuple
 compared with a function or record that equals it in TLA+, such as

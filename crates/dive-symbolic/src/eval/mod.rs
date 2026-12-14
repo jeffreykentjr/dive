@@ -96,7 +96,7 @@ pub fn base(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Re
         Expr::Str(text) => core::string(cx, text),
         Expr::Bool(flag) => core::boolean(cx, *flag),
         Expr::Var { var, primed } => core::var(cx, *var, *primed, assigned),
-        Expr::Local(local) => core::local(cx, *local, env),
+        Expr::Local(local) => core::local(cx, *local, env, assigned),
         Expr::Const(constant) => core::constant(cx, *constant),
         Expr::Def(def) => core::def(cx, *def, env, assigned),
         Expr::Apply { callee, args } => core::apply(cx, callee, args, env, assigned),

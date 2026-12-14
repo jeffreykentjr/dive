@@ -170,8 +170,28 @@ def require_index_permutation(condition, reason):
         raise NeedsValuePermutation(reason)
 
 
+class Lazy:
+    """A LET value definition read at each use, under that use's context, as
+    TLC reads it: its body, the scope where the LET stands, and the readings
+    so far, one per use context, so that a chain of definitions that each use
+    the one before is read once per context, not once per path."""
+
+    def __init__(self, body, scope):
+        self.body = body
+        self.scope = scope
+        self.memo = []
+
+
 class SourceModel(FiniteRelation):
     cluster_record_fields = False
+    # How many times a partial operator's failing alternative was met, refused
+    # or recorded (reached): let_scope reads a LET value whose eager reading
+    # moves it where it is used instead.
+    partials_met = 0
+    # One log per Lazy reading in progress, innermost last: the partial
+    # operator states recorded inside it, joined by (table, reason), which a
+    # repeat of the reading replays.
+    partial_logs = ()
     # An inferred layout keeps a field of sequences as its length and
     # positions (SeqSpace) under a dialect that sets this, rather than as
     # whole tuple alternatives.
@@ -1065,7 +1085,7 @@ class SourceModel(FiniteRelation):
             none &= self.choose_guard
         if none != self.b.false:
             none &= self.legal_codes()
-        # Under the evaluation context too: a LET value is read where the LET stands.
+        # Under the evaluation context too: a LET value that can fail is read at each use.
         self.partial(none, "CHOOSE with no element satisfying its predicate")
         return result
 
@@ -1122,6 +1142,12 @@ class SourceModel(FiniteRelation):
         return self.atom(key)
 
     def let_scope(self, expr, env, assigned):
+        """env extended by the LET's value definitions, in order. TLC reads a
+        LET value where it is used: a definition whose eager reading meets a
+        partial operator's failing alternative (partials_met moves) drops its
+        value or refusal and what it recorded, and is kept as a lazy entry,
+        ("lazy", slot) -> (body, scope), read at each use under that use's
+        context."""
         local = dict(env)
         for idx in expr["defs"]:
             definition = self.ir["defs"][idx]
@@ -1132,7 +1158,31 @@ class SourceModel(FiniteRelation):
             require(isinstance(scope, dict) and "LetValue" in scope
                     and not definition["params"] and not definition["recursive"],
                     "non-value or recursive LET")
-            local[scope["LetValue"]["slot"]] = self.eval(definition["body"], local, assigned)
+            slot = scope["LetValue"]["slot"]
+            # What the eager reading can change and a lazy one must not keep:
+            # the recorded partial operator states, the logs of the readings
+            # in progress, and the dialect's caches of values read with them.
+            met = self.partials_met
+            recorded = {name: dict(getattr(self, name)) for name in ("invariant_partials", "action_partials")
+                        if hasattr(self, name)}
+            logs = [dict(log) for log in self.partial_logs]
+            cached = self.cache_mark()
+            try:
+                value = self.eval(definition["body"], local, assigned)
+            except Unsupported as error:
+                if isinstance(error, NeedsValuePermutation) or self.partials_met == met:
+                    raise
+                value = None
+            if self.partials_met != met:
+                for name, table in recorded.items():
+                    setattr(self, name, table)
+                for log, saved in zip(self.partial_logs, logs):
+                    log.clear()
+                    log.update(saved)
+                self.cache_rewind(cached)
+                local[("lazy", slot)] = Lazy(definition["body"], dict(local))
+                continue
+            local[slot] = value
         return local
 
     @staticmethod
@@ -1641,12 +1691,50 @@ class SourceModel(FiniteRelation):
         state is bad when any alternative TLC evaluates there fails."""
         if bad == self.b.false:
             return
+        self.partials_met += 1
         require(self.deferring is not None, reason)
         others = set(bad.support) - set(self.variables)
         if others:
             bad = self.b.exist(others, bad)
-        table = self.invariant_partials if self.deferring == "invariants" else self.action_partials
+        self.record(self.deferring, reason, bad)
+
+    def record(self, deferring, reason, bad):
+        """Join bad to the recorded states of reason in deferring's table, and
+        to every Lazy reading in progress (partial_logs)."""
+        for log in self.partial_logs:
+            key = (deferring, reason)
+            log[key] = log[key] | bad if key in log else bad
+        table = self.invariant_partials if deferring == "invariants" else self.action_partials
         table[reason] = table[reason] | bad if reason in table else bad
+
+    def cache_mark(self):
+        """A mark of the values this dialect caches while expressions are read."""
+        return 0
+
+    def cache_rewind(self, mark):
+        """Forget the values cached since mark: a LET value read eagerly and then
+        made lazy drops what its reading recorded, so a value cached with those
+        records must be read again."""
+
+    def force(self, lazy, assigned):
+        """A lazy LET value read under the current context, or its earlier
+        reading under the same context with the partial operator states that
+        reading recorded joined again."""
+        key = (self.context, self.choose_guard, self.deferring, self.action_formula, self.reading_init)
+        for forced_key, forced_assigned, value, recorded in lazy.memo:
+            if forced_key == key and forced_assigned == assigned:
+                for deferring, reason, bad in recorded:
+                    self.partials_met += 1
+                    self.record(deferring, reason, bad)
+                return value
+        self.partial_logs = (*self.partial_logs, {})
+        try:
+            value = self.eval(lazy.body, lazy.scope, assigned)
+        finally:
+            recorded = [(deferring, reason, bad) for (deferring, reason), bad in self.partial_logs[-1].items()]
+            self.partial_logs = self.partial_logs[:-1]
+        lazy.memo.append((key, dict(assigned), value, recorded))
+        return value
 
     def narrowed(self, condition, thunk):
         saved = self.context
@@ -1743,6 +1831,9 @@ class SourceModel(FiniteRelation):
             return self.state[name]
         if tag == "Local":
             require(x["up"] == 0, "captured local")
+            if x["slot"] not in env and ("lazy", x["slot"]) in env:
+                # A lazy LET value, read under this use's context.
+                return self.force(env[("lazy", x["slot"])], assigned)
             return env[x["slot"]]
         if tag == "Const":
             return self.constants[x]
@@ -2077,6 +2168,11 @@ class SourceModel(FiniteRelation):
             body, args = self.in_action(guard, lambda: self.call(tag, x, env, assigned))
             # An operator body stands where its use does, as TLC walks it.
             yield from self.branches(body, args, init, guard, assigned, action_conjunct=action_conjunct)
+        elif tag == "Local" and x["up"] == 0 and x["slot"] not in env and ("lazy", x["slot"]) in env:
+            # A lazy LET value stands where its use does, as an operator body
+            # does: TLC walks its definition there.
+            lazy = env[("lazy", x["slot"])]
+            yield from self.branches(lazy.body, lazy.scope, init, guard, assigned, action_conjunct=action_conjunct)
         elif tag == "Junction":
             items = x["items"]
             if not init and x["kind"] == "Or" and self.ir["exprs"][i]["level"] in ("State", "Constant"):

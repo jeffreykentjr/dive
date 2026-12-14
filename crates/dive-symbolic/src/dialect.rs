@@ -184,6 +184,20 @@ pub trait Dialect {
         Ok(false)
     }
 
+    /// A mark of the values this dialect caches while expressions are read
+    /// ([`Dialect::cache_rewind`]).
+    fn cache_mark(&self) -> usize {
+        0
+    }
+
+    /// Forgets the values cached since `mark`: a `LET` value read eagerly
+    /// and then made lazy drops what its reading recorded, so a value
+    /// cached with those records must be read again
+    /// ([`crate::eval::comprehension::let_scope`]).
+    fn cache_rewind(&self, mark: usize) {
+        let _ = mark;
+    }
+
     /// The value of an expression.
     ///
     /// # Errors

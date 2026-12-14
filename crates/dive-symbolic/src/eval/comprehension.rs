@@ -5,6 +5,7 @@
 //! engine's text and come in its order. A binding whose guard is false is
 //! skipped: its predicate or element is never evaluated.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use dive_ir::{Bound, DefId, DefScope, ExprId};
@@ -13,7 +14,7 @@ use crate::bdd::Bdd;
 use crate::dialect::{self, Binder};
 use crate::error::Error;
 use crate::eval;
-use crate::model::{Assigned, Cx, Env};
+use crate::model::{Assigned, Cx, Env, Lazy};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
@@ -23,10 +24,17 @@ use crate::value::{Enumeration, Members, Value};
 /// evaluated in order in the environment the ones before it extended. The
 /// witness walk uses it too.
 ///
+/// TLC reads a `LET` value where it is used. A definition is read here once,
+/// eagerly; when that reading meets a partial operator's failing
+/// alternative ([`Model::partials_met`](crate::model::Model::partials_met)),
+/// its value or refusal is dropped with what it recorded, and the
+/// definition is kept as a [`Lazy`] read at each use, under that use's
+/// context.
+///
 /// # Errors
 ///
 /// A refusal of a definition with parameters or declared `RECURSIVE`, and
-/// the definitions' refusals.
+/// the definitions' refusals that meet no partial operator.
 pub fn let_scope(
     cx: &mut Cx<'_>,
     defs: &[DefId],
@@ -55,8 +63,30 @@ pub fn let_scope(
             }
             _ => return Err(Error::refusal("non-value or recursive LET")),
         };
-        let value = eval::eval(cx, definition.body, &local, assigned)?;
-        local.locals.insert(slot, value);
+        // What the eager reading can change and a lazy one must not keep:
+        // the recorded partial operator states, the logs of the readings in
+        // progress, and the dialect's caches of values read with them.
+        let met = cx.model.partials_met;
+        let recorded = (
+            cx.model.invariant_partials.clone(),
+            cx.model.action_partials.clone(),
+        );
+        let logs = cx.model.partial_logs.clone();
+        let cached = cx.dialect.cache_mark();
+        let value = eval::eval(cx, definition.body, &local, assigned);
+        if cx.model.partials_met != met && matches!(value, Ok(_) | Err(Error::Refusal(_))) {
+            (cx.model.invariant_partials, cx.model.action_partials) = recorded;
+            cx.model.partial_logs = logs;
+            cx.dialect.cache_rewind(cached);
+            let lazy = Lazy {
+                body: definition.body,
+                env: local.clone(),
+                memo: RefCell::default(),
+            };
+            local.bind_lazy(slot, lazy);
+            continue;
+        }
+        local.locals.insert(slot, value?);
     }
     Ok(local)
 }

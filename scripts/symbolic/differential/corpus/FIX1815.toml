@@ -318,7 +318,8 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# The LET stands before the disjuncts that guard its use: refused (#1833).
+# The LET stands before the disjuncts that guard its use: read at the guarded
+# use, as Core reads it (#1833).
 [[entry]]
 id = "reachable-partial-let-two-uses"
 kind = "path"

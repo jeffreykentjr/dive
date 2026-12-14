@@ -46,7 +46,7 @@
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use dive_ir::{BuiltinOp, DefScope, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind, StdOp};
@@ -103,7 +103,7 @@ pub struct Property {
     /// The definitions a closed state predicate is the body of.
     closed_state_predicates: BTreeSet<ExprId>,
     /// The closed state predicates evaluated so far.
-    closed_guard_values: RefCell<HashMap<ExprId, Bdd>>,
+    closed_guard_values: RefCell<OrderedMap<ExprId, Bdd>>,
     /// The projected counters and their recipes.
     counters: RefCell<Counters>,
     /// The points decoded by the witness in progress.
@@ -144,7 +144,7 @@ impl Property {
                 .any(|def| def.name == DEFAULT_LAYOUT && matches!(def.scope, DefScope::TopLevel));
         Self {
             closed_state_predicates,
-            closed_guard_values: RefCell::new(HashMap::new()),
+            closed_guard_values: RefCell::new(OrderedMap::new()),
             counters: RefCell::new(Counters::default()),
             trace_points: RefCell::new(Vec::new()),
             infer_layout,
@@ -481,6 +481,20 @@ fn extended(assigned: &Assigned, var: dive_ir::VarId, value: Value) -> Assigned 
 }
 
 impl Dialect for Property {
+    fn cache_mark(&self) -> usize {
+        self.closed_guard_values.borrow().len()
+    }
+
+    fn cache_rewind(&self, mark: usize) {
+        let mut values = self.closed_guard_values.borrow_mut();
+        while values.len() > mark {
+            let Some(last) = values.get_index(values.len() - 1).map(|(expr, _)| *expr) else {
+                break;
+            };
+            values.remove(&last);
+        }
+    }
+
     fn defers_partials(&self) -> bool {
         true
     }
@@ -619,7 +633,7 @@ impl Dialect for Property {
         // checked against the assignment's path condition only.
         if !cx.model.reading_init
             && cx.model.choose_guard.is_none()
-            && env.locals.is_empty()
+            && env.no_locals()
             && env.at.is_none()
             && assigned.is_empty()
             && self.closed_state_predicates.contains(&expr)

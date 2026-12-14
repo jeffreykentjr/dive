@@ -137,6 +137,8 @@ const OVERRIDES: &[(&str, &str, Home)] = &[
         hook("layout_expression"),
     ),
     ("PropertyModel", "complete_layout", hook("complete_layout")),
+    ("PropertyModel", "cache_mark", direct("cache_mark")),
+    ("PropertyModel", "cache_rewind", direct("cache_rewind")),
     ("PropertyModel", "eval", direct("eval")),
     ("PropertyModel", "static_set", hook("static_set")),
     ("PropertyModel", "member_domain", hook("member_domain")),

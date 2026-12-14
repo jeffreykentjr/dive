@@ -214,6 +214,14 @@ impl Dialect for Induction {
         self.inner.cluster_record_fields()
     }
 
+    fn cache_mark(&self) -> usize {
+        self.inner.cache_mark()
+    }
+
+    fn cache_rewind(&self, mark: usize) {
+        self.inner.cache_rewind(mark);
+    }
+
     fn admits_unbound_constants(&self) -> bool {
         self.inner.admits_unbound_constants()
     }
