@@ -234,7 +234,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo xtask check-layering
 cargo build -p dive-trace --locked --target-dir target/standalone-trace
 cargo build -p dive-symbolic --locked --target-dir target/standalone-symbolic
-scripts/test-rust-consumer.sh                 # independent public API tests, empty PATH
+scripts/test-rust-consumer.py                 # independent public API tests, empty PATH
 cargo deny --locked check                       # only when Cargo.lock or deny.toml changed
 ```
 
@@ -248,7 +248,7 @@ independently validated counterexamples (`docs/developer/core/08-correctness.md`
 It then runs the bare-use smoke (R3) on Core.
 
 **Full gate.** `cargo xtask gate --full` runs the fast gate with the whole
-nextest suite, then `scripts/conformance-gate.sh` over `conformance/gates/cm1.txt`
+nextest suite, then `scripts/conformance-gate.py` over `conformance/gates/cm1.txt`
 and the validation-smoke corpus at 1, 4 and 8 workers, then the small corpus
 tier in both profiles through the harness, failing on any regression against
 `conformance/baselines/` (`--skip-corpus` leaves that out; see
