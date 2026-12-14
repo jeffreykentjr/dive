@@ -1806,7 +1806,10 @@ class SourceModel(FiniteRelation):
                     result[key] = active & self.boolean(
                         self.narrowed(active, lambda scope=scope: self.eval(x["pred"], scope, assigned)))
                 else:
-                    elem = self.element(self.narrowed(active, lambda scope=scope: self.eval(x["expr"], scope, assigned)))
+                    # A structural sequence is its tuple alternatives, so equal
+                    # sequences from different bindings are one member.
+                    elem = self.element(self.whole_sequence(
+                        self.narrowed(active, lambda scope=scope: self.eval(x["expr"], scope, assigned))))
                     require(isinstance(elem, Atom), "set map of compound values")
                     for k, g in elem.items():
                         result[k] = result.get(k, self.b.false) | (active & g)

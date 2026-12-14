@@ -1,0 +1,5 @@
+# Set maps of sequences (#1851). Every entry is first held to the end; the
+# ladder names the positions answered paths reach.
+[[gate]]
+entries = ["set-map-*"]
+through = "end"

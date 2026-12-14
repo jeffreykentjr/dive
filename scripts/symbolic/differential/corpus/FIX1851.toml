@@ -1,0 +1,351 @@
+# Set maps whose elements are sequences (#1851): each element is its tuple
+# alternatives, so equal sequences from different bindings are one member
+# and different lengths are different members.
+
+# The issue's model. Core: success, 15 distinct, 15 generated, depth 4.
+[[entry]]
+id = "set-map-sequence-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+Init == q = <<>>
+Next == Len(q) < 3 /\ q' \in {Append(q, v) : v \in 1..2}
+Kept == Len(SelectSeq(q, IsOdd)) <= Len(q)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Kept
+CHECK_DEADLOCK FALSE
+'''
+
+# The same under a declared TypeInvariant: the exhaustive search.
+[[entry]]
+id = "set-map-sequence-search"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+TypeInvariant == q \in {<<>>, <<1>>, <<2>>, <<1, 1>>, <<1, 2>>, <<2, 1>>, <<2, 2>>,
+    <<1, 1, 1>>, <<1, 1, 2>>, <<1, 2, 1>>, <<1, 2, 2>>,
+    <<2, 1, 1>>, <<2, 1, 2>>, <<2, 2, 1>>, <<2, 2, 2>>}
+Init == q = <<>>
+Next == Len(q) < 3 /\ q' \in {Append(q, v) : v \in 1..2}
+Kept == Len(SelectSeq(q, IsOdd)) <= Len(q)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Kept
+CHECK_DEADLOCK FALSE
+'''
+
+# The same with set-domain refinement.
+[[entry]]
+id = "set-map-sequence-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+TypeInvariant == q \in {<<>>, <<1>>, <<2>>, <<1, 1>>, <<1, 2>>, <<2, 1>>, <<2, 2>>,
+    <<1, 1, 1>>, <<1, 1, 2>>, <<1, 2, 1>>, <<1, 2, 2>>,
+    <<2, 1, 1>>, <<2, 1, 2>>, <<2, 2, 1>>, <<2, 2, 2>>}
+Init == q = <<>>
+Next == Len(q) < 3 /\ q' \in {Append(q, v) : v \in 1..2}
+Kept == Len(SelectSeq(q, IsOdd)) <= Len(q)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Kept
+CHECK_DEADLOCK FALSE
+'''
+
+# The same proved inductive.
+[[entry]]
+id = "set-map-sequence-inductive"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+prove_inductive = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+TypeInvariant == q \in {<<>>, <<1>>, <<2>>, <<1, 1>>, <<1, 2>>, <<2, 1>>, <<2, 2>>,
+    <<1, 1, 1>>, <<1, 1, 2>>, <<1, 2, 1>>, <<1, 2, 2>>,
+    <<2, 1, 1>>, <<2, 1, 2>>, <<2, 2, 1>>, <<2, 2, 2>>}
+Init == q = <<>>
+Next == Len(q) < 3 /\ q' \in {Append(q, v) : v \in 1..2}
+Kept == Len(SelectSeq(q, IsOdd)) <= Len(q)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Kept
+CHECK_DEADLOCK FALSE
+'''
+
+# Two bindings give one member in some states. Core: success, 3 distinct.
+[[entry]]
+id = "set-map-duplicates"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences, FiniteSets
+VARIABLE q
+Init == q = <<>>
+Next == Len(q) < 2 /\ q' = Append(q, Len(q) + 1)
+\* v = 1 and v = 2 give the same sequence unless Len(q) = 2.
+S == {IF v = 1 \/ Len(q) # 2 THEN q ELSE Tail(q) : v \in {1, 2}}
+Counted == Cardinality(S) = IF Len(q) = 2 THEN 2 ELSE 1
+Listed == S = IF Len(q) = 2 THEN {<<1, 2>>, <<2>>}
+              ELSE IF Len(q) = 1 THEN {<<1>>} ELSE {<<>>}
+Short == <<1, 2>> \notin S
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Counted
+INVARIANT Listed
+CHECK_DEADLOCK FALSE
+'''
+
+# <<1, 2>> joins the mapped set at depth 2: a violation.
+[[entry]]
+id = "set-map-duplicates-violation"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences, FiniteSets
+VARIABLE q
+Init == q = <<>>
+Next == Len(q) < 2 /\ q' = Append(q, Len(q) + 1)
+\* v = 1 and v = 2 give the same sequence unless Len(q) = 2.
+S == {IF v = 1 \/ Len(q) # 2 THEN q ELSE Tail(q) : v \in {1, 2}}
+Counted == Cardinality(S) = IF Len(q) = 2 THEN 2 ELSE 1
+Listed == S = IF Len(q) = 2 THEN {<<1, 2>>, <<2>>}
+              ELSE IF Len(q) = 1 THEN {<<1>>} ELSE {<<>>}
+Short == <<1, 2>> \notin S
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Short
+CHECK_DEADLOCK FALSE
+'''
+
+# Sequences of different lengths, <<>> among them. Core: success.
+[[entry]]
+id = "set-map-lengths"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences, FiniteSets
+VARIABLE q
+Init == q = <<>>
+Next == Len(q) < 2 /\ q' = Append(q, 1)
+\* The empty sequence and longer ones are different members.
+Kept == {Tail(Append(q, v)) : v \in {1}}
+Grown == {IF v = 1 THEN q ELSE Append(q, 1) : v \in {1, 2}}
+Lengths == /\ (<<>> \in Kept) = (q = <<>>)
+           /\ Cardinality(Grown) = 2
+           /\ q \in Grown
+           /\ (<<>> \in Grown) = (q = <<>>)
+           /\ <<1, 1, 1>> \notin Grown
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Lengths
+CHECK_DEADLOCK FALSE
+'''
+
+# 16383 alternatives, one under the limit: answered.
+[[entry]]
+id = "set-map-limit-below"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences, FiniteSets
+VARIABLE q
+Init == q = <<>>
+Next == q = <<>> /\ \E v \in 0..16381 : q' = <<v>>
+\* In each legal state Append(q, 0) has 16383 alternatives: <<0>>, and
+\* <<v, 0>> for each of the 16382 values a position holds.
+Sized == {Append(q, 0) : v \in {1}} # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Sized
+CHECK_DEADLOCK FALSE
+'''
+
+# 16384 alternatives, the limit: answered.
+[[entry]]
+id = "set-map-limit-at"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences, FiniteSets
+VARIABLE q
+Init == q = <<>>
+Next == q = <<>> /\ \E v \in 0..16382 : q' = <<v>>
+\* In each legal state Append(q, 0) has 16384 alternatives: <<0>>, and
+\* <<v, 0>> for each of the 16383 values a position holds.
+Sized == {Append(q, 0) : v \in {1}} # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Sized
+CHECK_DEADLOCK FALSE
+'''
+
+# 16385 alternatives: refused by name.
+[[entry]]
+id = "set-map-limit-over"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences, FiniteSets
+VARIABLE q
+Init == q = <<>>
+Next == q = <<>> /\ \E v \in 0..16383 : q' = <<v>>
+\* In each legal state Append(q, 0) has 16385 alternatives: <<0>>, and
+\* <<v, 0>> for each of the 16384 values a position holds.
+Sized == {Append(q, 0) : v \in {1}} # {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Sized
+CHECK_DEADLOCK FALSE
+'''
+
+# A function-valued element is still refused.
+[[entry]]
+id = "set-map-function-element"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+Init == q = <<>>
+Next == Len(q) < 3 /\ q' = Append(q, 1)
+Mapped == {[i \in {1} |-> Len(q) + v] : v \in 1..2} # {}
+Kept == Len(SelectSeq(q, IsOdd)) <= Len(q)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Kept
+INVARIANT Mapped
+CHECK_DEADLOCK FALSE
+'''
+
+# A Boolean element is still refused.
+[[entry]]
+id = "set-map-boolean-element"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+Init == q = <<>>
+Next == Len(q) < 3 /\ q' = Append(q, 1)
+Mapped == {Len(q) = v : v \in 1..2} # {}
+Kept == Len(SelectSeq(q, IsOdd)) <= Len(q)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Kept
+INVARIANT Mapped
+CHECK_DEADLOCK FALSE
+'''
