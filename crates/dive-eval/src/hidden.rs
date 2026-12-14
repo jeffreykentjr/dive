@@ -182,11 +182,13 @@ fn std_term(op: StdOp, args: &[Abs], e: ExprId) -> R<Abs> {
     if !total_std(op) && !total_division(op, args.get(1).and_then(Abs::known)) {
         return Err(partial(e));
     }
-    Ok(if !op.impure() && op.support() == dive_ir::StdSupport::Core {
-        Term::op(TermOp::Std(op), args.to_vec())
-    } else {
-        Abs::Hidden(Term::fresh())
-    })
+    Ok(
+        if !op.impure() && op.support() == dive_ir::StdSupport::Core {
+            Term::op(TermOp::Std(op), args.to_vec())
+        } else {
+            Abs::Hidden(Term::fresh())
+        },
+    )
 }
 
 /// Whether a standard-module operator is defined for every operand of the
@@ -3236,7 +3238,9 @@ impl Session {
                 Expr::Subst { bindings, .. } => {
                     for b in bindings {
                         match &b.value {
-                            Arg::Op { op: OpRef::Def(d), .. } => def(*d, &mut stack),
+                            Arg::Op {
+                                op: OpRef::Def(d), ..
+                            } => def(*d, &mut stack),
                             Arg::Op { .. } => fails = true,
                             Arg::Expr { .. } => {}
                         }
@@ -3268,11 +3272,19 @@ impl Session {
                     }
                     for a in args {
                         match a {
-                            Arg::Op { op: OpRef::Def(d), .. } => def(*d, &mut stack),
-                            Arg::Op { op: OpRef::Std(s), .. } => {
+                            Arg::Op {
+                                op: OpRef::Def(d), ..
+                            } => def(*d, &mut stack),
+                            Arg::Op {
+                                op: OpRef::Std(s), ..
+                            } => {
                                 fails |= !total_std(*s);
                             }
-                            Arg::Op { op: OpRef::Builtin(_), .. } | Arg::Expr { .. } => {}
+                            Arg::Op {
+                                op: OpRef::Builtin(_),
+                                ..
+                            }
+                            | Arg::Expr { .. } => {}
                             Arg::Op { .. } => fails = true,
                         }
                     }
