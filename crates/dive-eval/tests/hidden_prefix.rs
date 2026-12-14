@@ -2,10 +2,11 @@
 //! (`dive_eval::hidden::Prefix`, issue #1848).
 //!
 //! The model's initial states are the sequences `P \o r_i` for three
-//! prefixes `P` and the same rests `r_i`. Each rule that decides is checked
-//! against the concrete value in every one of them; each form left
-//! undecided has concrete values that differ between two of them, the
-//! counterexample to deciding it.
+//! prefixes `P` and the same rests `r_i`; a second group, `logs2`, has the
+//! same rests over its own prefix `Q`, equal to `P` in one state only.
+//! Each rule that decides is checked against the concrete value in every
+//! one of them; each form left undecided has concrete values that differ
+//! between two of them, the counterexample to deciding it.
 
 #![allow(clippy::panic, clippy::expect_used, reason = "test code")]
 
@@ -44,12 +45,15 @@ fn model(name: &str, cfg: &str) -> Model {
 
 const LOGS: &str = "---- MODULE Logs ----
 EXTENDS Integers, Sequences, SequencesExt
-VARIABLE logs
-Ps == {<<>>, <<9>>, <<9, 8>>}
+VARIABLES logs, logs2
+Ps == <<<<>>, <<9>>, <<9, 8>>>>
+Qs == <<<<7, 7>>, <<9>>, <<7>>>>
 R == <<<<5, 1>>, <<5, 2, 3>>>>
-Init == \\E p \\in Ps : logs = [s \\in {1, 2} |-> p \\o R[s]]
-Copy == logs' = [logs EXCEPT ![1] = @ \\o SubSeq(logs[2], Len(@) + 1, Len(@) + 1)]
-Grow == logs' = [logs EXCEPT ![2] = Append(@, 4)]
+Init == \\E i \\in 1..3 :
+          /\\ logs = [s \\in {1, 2} |-> Ps[i] \\o R[s]]
+          /\\ logs2 = [s \\in {1, 2} |-> Qs[i] \\o R[s]]
+Copy == logs' = [logs EXCEPT ![1] = @ \\o SubSeq(logs[2], Len(@) + 1, Len(@) + 1)] /\\ UNCHANGED logs2
+Grow == logs' = [logs EXCEPT ![2] = Append(@, 4)] /\\ UNCHANGED logs2
 Next == Copy \\/ Grow
 Lt == Len(logs[1]) < Len(logs[2])
 Geq == Len(logs[2]) >= Len(logs[1]) + 1
@@ -63,6 +67,7 @@ AppendNeq == Append(logs[1], 3) # logs[2]
 AppendEq == logs[1] \\o <<2>> = Append(logs[1], 2)
 Neq == logs[1] # logs[2]
 Prefix == IsPrefix(logs[1], logs[1] \\o <<4>>)
+PrefixSelf == IsPrefix(logs[1], logs[1])
 NotPrefix == ~IsPrefix(logs[1], logs[2])
 Strict == IsStrictPrefix(logs[1], Append(logs[1], 4)) /\\ ~IsStrictPrefix(logs[1], logs[1])
 Lcp == LongestCommonPrefix({logs[s] : s \\in {1, 2}}) \\o <<1>> = logs[1]
@@ -77,6 +82,10 @@ EqPlain == logs[1] = <<5, 1>>
 HeadP == Head(logs[1]) = 5
 FrontConcat == Len(<<7>> \\o logs[1]) = 3
 PlainPrefix == IsPrefix(<<9>>, logs[1])
+LcpMixed == Len(LongestCommonPrefix({logs[1], <<>>})) - Len(logs[1]) = -2
+GroupsLen == Len(logs[1]) - Len(logs2[1]) = 0
+GroupsEq == logs[1] = logs2[1]
+GroupsPrefix == IsPrefix(logs[1], logs2[1])
 ====
 ";
 
@@ -93,6 +102,7 @@ const DECIDED: &[&str] = &[
     "AppendEq",
     "Neq",
     "Prefix",
+    "PrefixSelf",
     "NotPrefix",
     "Strict",
     "Lcp",
@@ -110,6 +120,10 @@ const UNDECIDED: &[&str] = &[
     "HeadP",
     "FrontConcat",
     "PlainPrefix",
+    "LcpMixed",
+    "GroupsLen",
+    "GroupsEq",
+    "GroupsPrefix",
 ];
 
 fn cfg(names: &[&str]) -> String {
@@ -134,22 +148,26 @@ fn init(b: &Bound) -> Vec<Vec<Value>> {
     out
 }
 
-fn logs(b: &Bound) -> usize {
+fn var(b: &Bound, name: &str) -> usize {
     b.ev.ir()
         .vars()
         .iter()
-        .position(|d| b.ev.ir().decl(*d).name == "logs")
+        .position(|d| b.ev.ir().decl(*d).name == name)
         .expect("variable")
+}
+
+fn logs(b: &Bound) -> usize {
+    var(b, "logs")
 }
 
 fn seq(items: &[i64]) -> Value {
     Value::tuple(items.iter().map(|&i| Value::Int(i)).collect())
 }
 
-/// The prefix group of `state`: both logs, hiding all but their rests
-/// `<<5, 1>>` and `<<5, 2, 3>>`.
-fn group(b: &Bound, state: &[Value]) -> Prefix {
-    let v = logs(b);
+/// The prefix group of variable `name` in `state`: both of its logs,
+/// hiding all but their rests `<<5, 1>>` and `<<5, 2, 3>>`.
+fn group(b: &Bound, name: &str, state: &[Value]) -> Prefix {
+    let v = var(b, name);
     let first = dive_eval::hidden::sequence_items(
         state[v]
             .as_fcn()
@@ -166,7 +184,11 @@ fn group(b: &Bound, state: &[Value]) -> Prefix {
 
 fn masked(b: &Bound, session: &Session, state: &[Value]) -> Masked {
     session
-        .mask_with(state, &[], &[group(b, state)])
+        .mask_with(
+            state,
+            &[],
+            &[group(b, "logs", state), group(b, "logs2", state)],
+        )
         .expect("mask")
 }
 
