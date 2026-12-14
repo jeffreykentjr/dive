@@ -126,7 +126,7 @@ fn certify_quotient<'a>(
     // The run's control reaches the hidden evaluations, so a time limit or
     // cancellation stops them too.
     let certified = match control.enter(&model.evaluator) {
-        Ok(_scope) => dive_liveness::view::certify_steps(model, atoms, steps, quotient, &mut stop),,
+        Ok(_scope) => dive_liveness::view::certify_steps(model, atoms, steps, quotient, &mut stop),
         Err(error) => {
             return Err(Err(Verdict::InternalError {
                 message: format!("could not control the VIEW certificate: {error}"),

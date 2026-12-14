@@ -1020,7 +1020,8 @@ An action property `[][A]_v` alone, with no other temporal property, is
 checked during the search on the steps out of the kept states. A violation
 found there is reported with TLC's counts. A success holds only once Core
 has proved, in the same way, that `A` reads no data the `VIEW` drops on any
-step; otherwise the property is checked on the full state space as above.
+step, including a step to a state outside the model (one a `CONSTRAINT` or
+`ACTION_CONSTRAINT` excludes), which the search also checks; otherwise the property is checked on the full state space as above.
 With `--checkpoint` or `--recover`, such an unproved success is refused by
 name instead.
 

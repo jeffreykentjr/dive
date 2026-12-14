@@ -1506,7 +1506,10 @@ keeps. A success there stands only when the certificate holds for the
 action atoms (`core_engine::uncertified_view_action`). The safety route
 captures no graph, so `core_view::certify_safety` rebuilds the quotient by
 a breadth-first search with the bound model's evaluator; the certificate
-holds for any choice of representatives. Otherwise the success is refused
+holds for any choice of representatives. The action atoms are decided on
+every generated step, including one to a successor outside the model, as
+the search checks them there too (`dive_liveness::view::certify_steps`).
+Otherwise the success is refused
 the same way and checked on the concrete graph. A violation the search
 finds is a real step and stands with TLC's counts. Checkpointed and
 recovered runs refuse instead of falling back.

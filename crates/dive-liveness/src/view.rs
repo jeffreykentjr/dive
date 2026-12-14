@@ -512,27 +512,27 @@ impl Certifier<'_> {
     fn step_atom(&self, atom: &PredicateAtom, m: &Masked, t: &Masked) -> Result<bool, Fail> {
         let scope = &atom.pred.scope;
         Ok(match atom.test {
-                AtomTest::Nonstuttering { sub } => {
-                    let a = self.session.eval(scope, sub, m, None)?;
-                    let b = self.session.eval(scope, sub, t, None)?;
-                    match self.session.equal(&a, &b)? {
-                        Some(true) => false,
-                        Some(false) => truth(
-                            &self.session.eval(scope, atom.pred.expr, m, Some(t))?,
-                            atom.pred.expr,
-                        )?,
-                        None => {
-                            return Err(Fail::Undecided {
-                                expr: sub,
-                                what: "a step's subscript",
-                            });
-                        }
+            AtomTest::Nonstuttering { sub } => {
+                let a = self.session.eval(scope, sub, m, None)?;
+                let b = self.session.eval(scope, sub, t, None)?;
+                match self.session.equal(&a, &b)? {
+                    Some(true) => false,
+                    Some(false) => truth(
+                        &self.session.eval(scope, atom.pred.expr, m, Some(t))?,
+                        atom.pred.expr,
+                    )?,
+                    None => {
+                        return Err(Fail::Undecided {
+                            expr: sub,
+                            what: "a step's subscript",
+                        });
                     }
                 }
-                _ => truth(
-                    &self.session.eval(scope, atom.pred.expr, m, Some(t))?,
-                    atom.pred.expr,
-                )?,
+            }
+            _ => truth(
+                &self.session.eval(scope, atom.pred.expr, m, Some(t))?,
+                atom.pred.expr,
+            )?,
         })
     }
 
