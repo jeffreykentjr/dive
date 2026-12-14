@@ -758,7 +758,7 @@ StrPlus == (IF h = \"b\" THEN h + 1 = 0 ELSE TRUE) \\/ x >= 0
 NextK == x = 0 /\\ x' = 1 /\\ (h' = 1 \\/ h' = \"a\")
 MixEq == h # 2 \\/ x >= 0
 F == [i \\in {1} |-> 0]
-ApplyOut == F[h] = 0
+ApplyOut == F[h] = F[h]
 ====
 ";
 
@@ -779,7 +779,8 @@ const HIDDEN_ERROR_CASES: [(&str, &str); 7] = [
         "str-plus",
         "INIT InitS\nNEXT NextS\nINVARIANT StrPlus\nCHECK_DEADLOCK FALSE\n",
     ),
-    // `F[h]` with `h` outside `F`'s domain in the merged state.
+    // `F[h]` with `h` outside `F`'s domain in the merged state: the two
+    // applications are the same term, but one that can fail.
     (
         "apply",
         "INIT Init\nNEXT Next\nINVARIANT ApplyOut\nCHECK_DEADLOCK FALSE\n",

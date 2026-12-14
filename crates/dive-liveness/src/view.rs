@@ -913,6 +913,7 @@ View == {view}
             view: &view.pred,
             atoms: Vec::new(),
             outside: Vec::new(),
+            initial: Vec::new(),
             stop: RefCell::new(&mut never),
         };
         let (paths, tries) = certifier.search(&rep).expect("mask");
