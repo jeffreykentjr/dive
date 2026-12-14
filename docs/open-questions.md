@@ -258,3 +258,18 @@ refusal. In the default profile:
 
 `--compat=tlc` checks only certified VIEWs and refuses the other cases, a
 documented compat gap.
+
+## Semantics TLA+ leaves unspecified, answered by the owner, 2026-12-14
+
+The owner asked for a general procedure, grounded in principles above TLA+
+and TLC, for cases such as `Cardinality({TRUE, 1})` or `<<1, TRUE>> = <<1, 3>>`.
+
+**Decision:** ADR 0172, accepted. TLA+ is canonical, and the theory under it
+(ZF set theory with foundation, Hilbert's choice) decides what TLA+ leaves
+open. dive answers what TLA+ determines, what the cfg fixes, and what holds
+under every reading of the silly parts; it uses one declared chooser for
+CHOOSE; otherwise it reports a named `unspecified-value` error. The rulings:
+the D-028-pinned successes become errors; an overlapping CASE with different
+values is an error by default (first arm under `--compat=tlc`); `{1} = 1` is
+FALSE; the chooser stays declared, with `--choice-audit` as the opt-in check;
+the state-identity audit is opt-in until a full-tier run measures it.
