@@ -1023,9 +1023,11 @@ counts. A success holds only once Core has proved, in the same way, that
 they read no data the `VIEW` drops, also on a step to a state outside the
 model (one a `CONSTRAINT` or `ACTION_CONSTRAINT` excludes), which the search
 checks too; otherwise the check runs on the full state space as above, in
-both profiles. With a temporal property as well, the one proof covers them
-all. With `--checkpoint` or `--recover`, an unproved success is refused by
-name instead.
+both profiles. The same holds for a `PROPERTY`'s initial predicate, which
+the search checks only on the initial states it keeps, and for deadlock: a
+merged state may have no successor where the kept one has. With a temporal
+property as well, the one proof covers them all. With `--checkpoint` or
+`--recover`, an unproved success is refused by name instead.
 
 The certificate's evaluations follow `--time-limit` and cancellation. One
 evaluation over dropped data that runs past a fixed work budget (a recursion

@@ -1546,7 +1546,12 @@ holds for any choice of representatives. The action atoms are decided on
 every generated step, including one to a successor outside the model, as
 the search checks them there too (`dive_liveness::view::certify_steps`).
 With temporal properties as well, the liveness route's certificate covers
-the action atoms in the same way.
+the action atoms in the same way, and the invariant atoms on every
+generated state. A `PROPERTY`'s initial predicates are decided on each
+initial class (`core_engine::view_initial_atoms`). With deadlock checking
+on, the safety route certifies even without atoms: the masked successors,
+matched one for one, show that every state of a class has a successor
+exactly when its representative has.
 Otherwise the success is refused
 the same way and checked on the concrete graph. A violation the search
 finds is a real step and stands with TLC's counts. Checkpointed and
