@@ -64,7 +64,7 @@ class FiniteProof(PermutedModel):
         # unexpanded choice or incomparable equality is an explicit compiler refusal.
         require(tag in {"Var", "Local", "Const", "Def", "Apply", "Str", "Bool", "Num", "SetEnum",
                         "FcnCons", "FcnSet", "FcnApply", "Except", "At", "Quant", "Builtin",
-                        "Record", "RecordSet", "Junction", "If", "Not", "Implies"},
+                        "Record", "RecordSet", "Junction", "If", "Not", "Implies", "Equiv"},
                 "unproved definedness for " + tag)
         if tag == "Apply":
             require("Def" in x["callee"] or x["callee"].get("Std") == "FiniteSetsCardinality",
