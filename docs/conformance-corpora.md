@@ -756,7 +756,7 @@ preserve its internal raw Java stdout/stderr; that limitation is explicit.
 
 ## VIEW liveness certificate controls
 
-`view-liveness-certificate` holds six modules for issue #1695, each with two
+`view-liveness-certificate` holds eight modules for issue #1695, each with two
 configurations. Under `Unsound.cfg` the `VIEW` `DropC` drops `c` and merges
 states that behave differently for the property, so TLC's answer on the
 quotient is wrong; Core must refuse it by name. `Sound.cfg` drops only `w`,
@@ -766,6 +766,8 @@ which nothing reads, and must agree with TLC.
 |---|---|---|
 | `ActionReadsDropped` | the action property `[][c' # 0]_vars` | misses a violation |
 | `AtomReadsDropped` | the temporal atom `c = 2` | false violation |
+| `BoxReadsDropped` | the property `[](c # 2)` | misses a violation |
+| `InvariantReadsDropped` | the invariant `c # 2` | misses a violation |
 | `EnabledReadsDropped` | `ENABLED` of the strongly fair `Go2` | misses a violation |
 | `GuardReadsDropped` | guards that choose the successor's class | false violation |
 | `SuccessorDepends` | `x'`, so one class's states step to different classes | misses a violation |

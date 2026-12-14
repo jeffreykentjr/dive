@@ -1886,7 +1886,9 @@ With `VIEW DropC`, both initial states have the same `VIEW` value. TLC keeps the
 
 An action property `[][A]_v` is a temporal property too. TLC checks `A` only on the steps out of the states it keeps, so `PROPERTY Prop` with `Prop == [][c' # 0]_vars` holds under `VIEW DropC` when `c` cycles through 0, 1 and 2: the step out of `c = 2` is never taken. When there is no other temporal property, dive proves the `VIEW` for `A` in the same way: a success stands with TLC's counts when `A` reads only data the `VIEW` keeps, and is otherwise checked on the full state space. A violation found on the kept states is a real step and is reported with TLC's counts.
 
-**Reproduce.** The `Unsound.cfg` models of `view-liveness-certificate`: `ActionReadsDropped`, `AtomReadsDropped`, `CounterSomeMembers`, `EnabledReadsDropped`, `GuardReadsDropped` and `SuccessorDepends`.
+Invariants and `[]P` properties are treated the same way. With `INVARIANT Inv`, `Inv == c # 2` and `VIEW DropC`, TLC never keeps the state with `c = 2` and reports success; dive cannot prove the `VIEW` for `Inv`, checks the full state space, and reports the violation with its full-state-space counts.
+
+**Reproduce.** The `Unsound.cfg` models of `view-liveness-certificate`: `ActionReadsDropped`, `AtomReadsDropped`, `BoxReadsDropped`, `InvariantReadsDropped`, `CounterSomeMembers`, `EnabledReadsDropped`, `GuardReadsDropped` and `SuccessorDepends`.
 
 ---
 
