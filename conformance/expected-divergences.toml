@@ -998,7 +998,7 @@ profile = "dive"
 expected_verdict = "liveness-violation"
 exit_code_pair = { expected = 0, actual = 13 }
 fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
-justification = "D-059: SF(A) forces the A step into x = 0 forever after, so Bad is false on every fair behavior; TLC labels the step into x = 0 by the non-A Jump(0) it generates first and reports success. Counts are TLC's. No trace validation is excused."
+justification = "D-059: Bad is false on every behavior, and the fair ones take the A step into x = 0 infinitely often; TLC labels the step into x = 0 by the non-A Jump(0) it generates first, finds no fair cycle and reports success. Counts are TLC's. No trace validation is excused."
 link = "docs/divergences.md#d-059-liveness-under-a-view-whose-steps-into-one-class-differ"
 
 [[divergence]]
@@ -1008,5 +1008,5 @@ profile = "tlc"
 expected_verdict = "liveness-violation"
 exit_code_pair = { expected = 0, actual = 13 }
 fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
-justification = "Nominal compat gap (ADR 0153), D-059: SF(A) forces the A step into x = 0 forever after, so Bad is false on every fair behavior; TLC labels the step into x = 0 by the non-A Jump(0) it generates first and reports success. Counts are TLC's. No trace validation is excused."
+justification = "Nominal compat gap (ADR 0153), D-059: Bad is false on every behavior, and the fair ones take the A step into x = 0 infinitely often; TLC labels the step into x = 0 by the non-A Jump(0) it generates first, finds no fair cycle and reports success. Counts are TLC's. No trace validation is excused."
 link = "docs/tlc-differences.md#d-059-liveness-under-a-view-whose-steps-into-one-class-differ"
