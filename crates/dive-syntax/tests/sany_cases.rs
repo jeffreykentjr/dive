@@ -1,6 +1,6 @@
-//! Minimal specs for SANY behaviours, in `tests/sany-cases/`.
+//! Minimal specs for SANY behaviors, in `tests/sany-cases/`.
 //!
-//! Each `.tla` file is a one-module spec that pins one behaviour: a
+//! Each `.tla` file is a one-module spec that pins one behavior: a
 //! precedence range, an associativity rule, a junction-list alignment rule
 //! (including SANY's tab and UTF-16 column counting), a `belchDEF` effect,
 //! a lexer form, or a proof-structure rule. `verdicts.txt` holds the pinned

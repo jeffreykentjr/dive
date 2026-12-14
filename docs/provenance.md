@@ -42,13 +42,13 @@ receiver/history rows retain their separate roles.
 Every algorithm ported or adapted from another implementation is recorded here. Each entry gives:
 - the `dive` component;
 - the source project, file and class or method, and the version or commit;
-- the source's licence;
+- the source's license;
 - the nature of the port: semantics matched, or algorithm adapted.
 
 The canonical tlaplus tools are MIT-licensed. Translated code carries attribution. The PlusCal stage port retains the upstream
 [MIT notice](../crates/dive-pluscal/src/translate/pcal/LICENSE).
 
-| dive component | Source | Licence | Nature |
+| dive component | Source | License | Nature |
 |---|---|---|---|
 | Core sequence-range and powerset-query consumers (`dive-core::eval`, `eval_product`) | tlaplus `Sequences.Seq` / `member` / `isFinite` / `isEmpty`, `SubsetValue.member` / `isFinite` and `SetEnumValue.Enumerator` / `normalize`, pinned `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT semantics | Adapt source algorithms for lazy sequence membership, bounded Product cardinality/finiteness and SUBSET query enumeration. Preserve empty-range and unknown-operand soundness controls. Core literal and mapped sets use canonical construction (ADR 0153, D-028), including nested collections; nominal compat documents checked-comparison refusals instead of reproducing constructor history. |
 | Product receiver preservation (`dive-core` component evaluation, builders and admission) | tlaplus `Tool.evalAppl` record/tuple/function/EXCEPT construction, `Sequences.Append`, `TLC.MakeFcn` and `SetOfTuplesValue.member`, pinned `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT semantics | Adapt symbolic Product components without forcing unused or enormous domains. Keep actual operand/type errors and bounded operation-specific demands; unknown consumers refuse. Canonical finite-set construction replaces the former history-sensitive folding/reuse and constructor-authority requirements (ADR 0153, D-028). |
@@ -72,12 +72,12 @@ The canonical tlaplus tools are MIT-licensed. Translated code carries attributio
 | `dive-syntax` parser (`crates/dive-syntax/src/parser/`) | tlaplus `tla+.jj` productions `CompilationUnit` to `OpenStart`, including `belchDEF`, `matchFcnConst`, `isMinusOpStart`, `isFieldNameToken`, `isLabel`, `labelDoesNotChangeParse`, `checkIndentation`, `caseSep`, `beginsProof`, `correctLevel`, and `tla2sany/parser/JunctionListContext.java`; commit `94d0c50` | MIT | Semantics matched; structure is idiomatic Rust, one function per production |
 | `dive-syntax` operator stack (`crates/dive-syntax/src/parser/expr.rs`) | tlaplus `tla2sany/parser/OperatorStack.java` (`reduceStack`, `finalReduce`, `reduceRecord`, `preInEmptyTop`) and `Operator.java` (`prec`, `succ`); commit `94d0c50` | MIT | Algorithm adapted: the case analysis is kept in the same order so the two can be compared |
 | `dive-syntax` operator table (`crates/dive-syntax/src/ops.rs`) | tlaplus `tla2sany/parser/Operators.java` (`CanonicalOperators`, `OperatorSynonyms`, `getMixfix`); commit `94d0c50` | MIT | Table ported verbatim |
-| `dive-syntax` corpus test reader (`crates/dive-syntax/tests/corpus.rs`) | tlaplus `test/util/SyntaxCorpusFileParser.java` and `test/tla2sany/parser/TlaPlusSyntaxCorpusTests.java` (expected-failure list); commit `94d0c50` | MIT | Format and expectations matched; the corpus itself is vendored with its licence |
+| `dive-syntax` corpus test reader (`crates/dive-syntax/tests/corpus.rs`) | tlaplus `test/util/SyntaxCorpusFileParser.java` and `test/tla2sany/parser/TlaPlusSyntaxCorpusTests.java` (expected-failure list); commit `94d0c50` | MIT | Format and expectations matched; the corpus itself is vendored with its license |
 | `dive-syntax` node naming | tree-sitter-tlaplus `grammar.js` at `add40814` | MIT | Reference only, for node-kind vocabulary |
 | `dive-config` reader (`crates/dive-config/src/parser.rs`) | tlaplus `tlc2/tool/impl/ModelConfig.java` (`ALL_KEYWORDS`, `parse`, `parseValue`, `getNextToken`); `tla2sany/parser/SimpleCharStream.java` (`FillBuff`, `UpdateLineColumn`: the line TLC reports at end of file); `tlc2/output/EC.java` and `MP.java` (`CFG_*` codes, `ERROR_CONFIG_PARSE`); `tlc2/value/impl/ModelValue.java` (creation order, typed model values); commit `94d0c50` | MIT | Semantics matched: same token stream (the `dive-syntax` lexer in SANY's `SPEC` state), same error order, codes and lines. Verified against `ModelConfig` itself on 886 corpus cfg files |
 | `dive-syntax` `tokens::tokenize_spec` | tlaplus `tlc2/tool/impl/ModelConfig.java` (`new TLAplusParserTokenManager(scs, 2)`: the cfg reader starts in the `SPEC` state); commit `94d0c50` | MIT | Semantics matched |
 | `dive-config` oracle dumper (`crates/dive-config/acceptance/CfgDump.java`) | Calls the pinned jar's `ModelConfig` | MIT (calls only) | Test tooling, not a port |
-| `dive-conformance` `tlc/codes.rs` (`EC_CODES`, `exit_statuses_for`, `EXIT_STATUSES`) | tlaplus/tlaplus `tlc2/output/EC.java` (constants, `EC.ExitStatus`, `errorConstantToExitStatus`) at `5a47802` (v1.7.4) and `94d0c50` | MIT | Data transcribed (codes, names, exit mapping); used to classify oracle output, not ported behaviour |
+| `dive-conformance` `tlc/codes.rs` (`EC_CODES`, `exit_statuses_for`, `EXIT_STATUSES`) | tlaplus/tlaplus `tlc2/output/EC.java` (constants, `EC.ExitStatus`, `errorConstantToExitStatus`) at `5a47802` (v1.7.4) and `94d0c50` | MIT | Data transcribed (codes, names, exit mapping); used to classify oracle output, not ported behavior |
 | `dive-conformance` `tlc/messages.rs` | tlaplus/tlaplus `tlc2/output/MP.java` (`-tool` message delimiters and classes) | MIT | Format matched (parser written from the format) |
 | `dive-sema` module resolution (`crates/dive-sema/src/loader.rs`) | tlaplus `tla2sany/modanalyzer/SpecObj.java` (`loadSpec`, `findNextUnresolvedExtention`, `findNextUnresolvedInstantiation`, `instanceResolvesToInternalModule`, `nonCircularityTest`, `resolveNamesBetween*`, `calculateDependencies`), `ParseUnit.java` (`determineModuleRelationships`, `calculateContextWithinParseUnit`, `handleExtensions`, `getInstances`, `verifyEquivalenceOfFileAndModuleNames`), `ModuleContext.java`; `util/SimpleFilenameToStream.java` and `util/FileUtil.createNamedInputStream` (search order); `util/MonolithSpecExtractor.module`; commit `94d0c50` | MIT | Semantics matched, including the stale `extentionFound`/`instantiationFound` flags |
 | `dive-sema` PlusCal check (`crates/dive-sema/src/pcal_check.rs`) | tlaplus `pcal/Validator.validate`, `pcal/ParseAlgorithm.uncomment`, `pcal/trans.findTokenPair` and `removeTabs`; commit `94d0c50` | MIT | Semantics matched for the two rejecting outcomes only |
@@ -91,7 +91,7 @@ The canonical tlaplus tools are MIT-licensed. Translated code carries attributio
 | `dive-ir` origins (`crates/dive-ir/src/origin.rs`) | tlaplus `tla2sany/parser/SimpleCharStream.java` `UpdateLineColumn`, `tla2sany/st/Location.java` `toString`, `tla2sany/parser/SyntaxTreeNode.java` (location source); commit `94d0c50` | MIT | Semantics matched: same lines, columns and location string |
 | `dive-ir` action tree (`crates/dive-ir/src/actions.rs`) | tlaplus `tlc2/tool/impl/Tool.java` (constructor action numbering, `getActions`, `getActionsAppl`), `tlc2/tool/Action.java` (`getLocation`, `isNamed`, the parameter list), `tlc2/tool/impl/SpecProcessor.java` (`processConfigSpec`/`processConfigNext`: the next-state `Action`), `tlc2/tool/impl/Specs.addSubsts`; commit `94d0c50` | MIT | Semantics matched rule by rule, including the exception paths; verified against `Tool.getActions()` of the pinned jar |
 | `dive-ir` action oracle (`crates/dive-ir/acceptance/ActionDump.java`) | Calls the pinned jar's `FastTool`, `Tool.getActions`, `getInitStateSpec`, `getNextStateSpec`, `ModelConfig.getOverrides` | MIT (calls only) | Test tooling, not a port |
-| `dive-sema` declaration order (`crates/dive-sema/src/hashtable.rs`, `generate::decls_in`, `Model::variable_decls`, `Model::constant_decls`) and `dive-ir` `Ir::tlc_var_order` | tlaplus `tla2sany/semantic/ModuleNode.java` (`getVariableDecls`, `getConstantDecls`: the reversed copy and the cache), `Context.java` (`getVariableDecls`, `getConstantDecls`, `content`, `addSymbolToContext`, `duplicate`, `mergeExtendContext`), `SymbolTable.java` (`ModuleName.hashCode`), `util/UniqueString.java` (`hashCode`, `setLoc`, `getVarLoc`), `tlc2/tool/impl/SpecProcessor.java` `processSpec` (varLoc assignment), `tlc2/tool/TLCStateMut.java` (`fingerPrint`, `toString`); commit `94d0c50`. The JDK 17 `java.util.Hashtable` layout and iteration order (default constructor, `addEntry`, `rehash`, `Enumerator`) and `String.hashCode` | MIT (tlaplus); OpenJDK GPL-2.0 with Classpath Exception (behaviour only) | Semantics matched: the `Hashtable` behaviour is reimplemented from its specified algorithm, no JDK code is copied. Verified against the pinned jar's `getVariablesNodes` / `getVariableDecls` on 29 generated specifications, 234 repository fixtures and all 424 Examples modules (`crates/dive-ir/acceptance/README.md`) |
+| `dive-sema` declaration order (`crates/dive-sema/src/hashtable.rs`, `generate::decls_in`, `Model::variable_decls`, `Model::constant_decls`) and `dive-ir` `Ir::tlc_var_order` | tlaplus `tla2sany/semantic/ModuleNode.java` (`getVariableDecls`, `getConstantDecls`: the reversed copy and the cache), `Context.java` (`getVariableDecls`, `getConstantDecls`, `content`, `addSymbolToContext`, `duplicate`, `mergeExtendContext`), `SymbolTable.java` (`ModuleName.hashCode`), `util/UniqueString.java` (`hashCode`, `setLoc`, `getVarLoc`), `tlc2/tool/impl/SpecProcessor.java` `processSpec` (varLoc assignment), `tlc2/tool/TLCStateMut.java` (`fingerPrint`, `toString`); commit `94d0c50`. The JDK 17 `java.util.Hashtable` layout and iteration order (default constructor, `addEntry`, `rehash`, `Enumerator`) and `String.hashCode` | MIT (tlaplus); OpenJDK GPL-2.0 with Classpath Exception (behavior only) | Semantics matched: the `Hashtable` behavior is reimplemented from its specified algorithm, no JDK code is copied. Verified against the pinned jar's `getVariablesNodes` / `getVariableDecls` on 29 generated specifications, 234 repository fixtures and all 424 Examples modules (`crates/dive-ir/acceptance/README.md`) |
 | `dive-ir` variable-order oracle (`crates/dive-ir/acceptance/VarOrderDump.java`) | Calls the pinned jar's `FastTool`, `SpecProcessor.getVariablesNodes`, `UniqueString.getVarLoc`, `SANY.frontEndMain`, `ModuleNode.getVariableDecls` | MIT (calls only) | Test tooling, not a port |
 | `dive-ir` effects (`crates/dive-ir/src/effects.rs`) | tlaplus `tlc2/module/TLCGetSet.java` (`TLCGetEval`: which keys read live checker state); commit `94d0c50` | MIT | Key list transcribed |
 
@@ -107,7 +107,7 @@ The canonical tlaplus tools are MIT-licensed. Translated code carries attributio
 | `dive-value` value fingerprints (`fp64.rs` `TlcFingerprint`) | each `tlc2/value/impl/*Value.fingerPrint(long)`, `UniqueString.fingerPrint`, `TLCStateMut.fingerPrint`; commit `94d0c50` | MIT | Semantics matched bit for bit (verified on the low 32 bits via `TLCFP`) |
 | `dive-value` printing (`print.rs`) | each `tlc2/value/impl/*Value.toString(StringBuffer, int, boolean)` (expansion rules, `TLCGlobals.enumBound`), `StringValue.PrintVersion`, `FcnRcdValue.isName`/`isRcd`/`isTuple`, `TLCStateMut.toString`, `tlc2/module/TLC.java` `Print`/`PrintT`; commit `94d0c50`. Original-Product diagnostics additionally follow `Value.toString`, `SetOfTuplesValue.toString` / `size` and `SetEnumValue.toString` at `94d0c5070852b37b801bb8998c436383ab7ee37b`, called by CommunityModules `SequencesExt.longestCommonPrefix` at `78b98ae9939d2fe7a6615e9a4b21dd6c23ef8ff3`. | MIT | Established renderers retained. A separate fallible argument renderer preserves TLC's selective swallowing for Product expansion selection and propagates fallback normalization errors. A bounded read-only proof on explicit storage, 32-bit intervals and nested Products permits empty conversion before unused-axis normalization. Only the empty-Product `LongestCommonPrefix` diagnostic uses this boundary; existing infallible callers and strict printing retain their behavior. Reverse, forward, nested, unknown, infinite and ordinary controls were pinned before the correction; initial-error observations remain context-only and native source classification unverified. |
 | `dive-value` pretty-printer (`pprint.rs`) | `tlc2/pprint/PrettyPrint.java` (`mypp`), `Parse.java`, `Format.java`, `Node.java`; `tlc2/value/Values.ppr` (width 80); commit `94d0c50` | MIT | Algorithm ported, quirks kept |
-| `dive-value` JSON (`json.rs`) | `tlc2/module/Json.java` (`getNode`, `getObjectNode`, `getArrayNode`, `isValidSequence`); Gson `JsonWriter` string escaping (no HTML-safe mode) | MIT (TLC), Apache-2.0 (Gson, format only) | Semantics matched; Gson's escaping table written from its documented behaviour |
+| `dive-value` JSON (`json.rs`) | `tlc2/module/Json.java` (`getNode`, `getObjectNode`, `getArrayNode`, `isValidSequence`); Gson `JsonWriter` string escaping (no HTML-safe mode) | MIT (TLC), Apache-2.0 (Gson, format only) | Semantics matched; Gson's escaping table written from its documented behavior |
 | `dive-value` codec (`codec.rs`) | tlaplus `tlc2/value/impl/*Value.write(IValueOutputStream)` (a value is stored by representation, as `IntervalValue.write` keeps `low..high`); commit `94d0c50` | MIT | Design reference only; dive's byte format is its own |
 | `dive-store` TLC minimum fingerprint gap (`collision.rs`, used by `seen::DiskSeen::tlc_min_gap`) | tlaplus `tlc2/tool/fp/MultiFPSet.java` (`getFPSet`, `checkFPs`), `DiskFPSet.checkFPs`, `FPSetConfiguration.getFpBits` (default 1); commit `94d0c50` | MIT | Semantics matched: the sub-set rule reproduces TLC's printed figures from TLC's own fingerprints of two models (`crates/dive-store/tests/fixtures/tlc-fingerprints`) |
 | `dive-store` TLC state fingerprint (`state.rs` `StateFingerprinter::tlc`) | tlaplus `tlc2/tool/TLCStateMut.java` `fingerPrint` (one FP64 stream over the values in `varLoc` order, without `VIEW` or symmetry); commit `94d0c50` | MIT | Semantics matched bit for bit: every state fingerprint of TLC's `-fp 0 -dump dot` output on 29 specifications (116 states), from the specification text through `dive-sema`, `dive-ir` and `dive-value` (`crates/dive-store/tests/tlc_state_fingerprints.rs`) |
@@ -121,7 +121,7 @@ The canonical tlaplus tools are MIT-licensed. Translated code carries attributio
 | `dive-model` binding (`crates/dive-model/src/bind.rs`, `spec.rs`, `tables.rs`) | tlaplus `tlc2/tool/impl/SpecProcessor.java` (`processSpec` from `initializeConstants`, `processConstantDefns` (both loops and the inner-module recursion), `processConfig`, `processConfigInvariants`, `processConfigInitAndNext`, `processConfigSpec` with `SubscriptCollector`, `processConfigProps`, `processModelConstraints`, `processActionConstraints`, `makeConstantTable`, `initializeModConstants`, `processConstants`), `tlc2/tool/impl/Spec.java` (`getViewSpec`, `getAliasSpec`, `getPostConditionSpecs`), `SymbolNodeValueLookupProvider.lookup` (tool objects of nodes and bodies), `tla2sany/semantic/ModuleNode.processConstantDefns`, `isParameterFree`, `getOpDefs`, `Context.getOpDefs`, `tlc2/tool/impl/ModelConfig.java` (the `Hashtable`s of constants and overrides), `tlc2/output/MP.java` (templates of the codes used), `tlc2/output/EC.java`; commit `94d0c50` | MIT | Semantics matched step by step, in TLC's order, including the errors and their texts; verified against TLC's own binding of 721 models (`crates/dive-model/acceptance/README.md`) |
 | `dive-model` level bound (`crates/dive-model/src/level.rs`) | tlaplus `SymbolNodeValueLookupProvider.getLevelBound`, `getLevelBoundAppl`, `tlc2/tool/BuiltInOPs.isTemporal`/`isAction`, the `minLevel` of `@Evaluation`/`@TLAPlusOperator` annotations (`TLCGetSet`, `TLCExt`, `_JsonTrace`, `_TLCTrace`, CommunityModules `IOUtils`); commit `94d0c50` | MIT | Semantics matched, including the name-based `getVarLoc` test |
 | `dive-model` action expansion (`crates/dive-model/src/actions.rs`) | tlaplus `tlc2/tool/impl/Tool.java` `getActions`, `getActionsAppl` (the value-dependent parts: argument evaluation in `TLCState.Empty`, `contexts`, both `catch` blocks), `tlc2/tool/Action.java` `getLocation`; commit `94d0c50` | MIT | Semantics matched; every label of the 141 Examples models and 486 test models agrees with TLC's |
-| `dive-model` name feed (`crates/dive-model/src/intern.rs`, `tlc_names.rs`; `dive-ir` `intern.rs`) | Measured on the pinned jar: `util.UniqueString`'s table read with `acceptance/ModelDump.java`; tlaplus `tlc2/tool/impl/ModelConfig.parseValue` (values interned before SANY runs), `tla2sany/semantic/StringNode` (contents interned at semantic analysis); commit `94d0c50` | MIT (behaviour and two name lists) | The pre-parse and syntax-node name lists are data read from the jar; the order is reproduced, not copied code |
+| `dive-model` name feed (`crates/dive-model/src/intern.rs`, `tlc_names.rs`; `dive-ir` `intern.rs`) | Measured on the pinned jar: `util.UniqueString`'s table read with `acceptance/ModelDump.java`; tlaplus `tlc2/tool/impl/ModelConfig.parseValue` (values interned before SANY runs), `tla2sany/semantic/StringNode` (contents interned at semantic analysis); commit `94d0c50` | MIT (behavior and two name lists) | The pre-parse and syntax-node name lists are data read from the jar; the order is reproduced, not copied code |
 | `dive-model` oracle (`crates/dive-model/acceptance/ModelDump.java`) | Calls the pinned jar's `FastTool`, `ParameterizedSpecObj.PostCondition`, `SpecProcessor` getters, `Spec` getters, `UniqueString`'s `InternTable` (by reflection) | MIT (calls only) | Test tooling, not a port |
 | `dive-model` fixtures (`crates/dive-model/tests/fixtures/`) | Transcripts and bindings of the pinned `tla2tools.jar` (`tlc-2026.10.06.014338`), captured with `dive-conformance dev capture` and `scripts/tlc-dump.py models` | MIT (TLC output) | Test data |
 | `dive-eval` scopes (`crates/dive-eval/src/scope.rs`) | tlaplus `tlc2/tool/Action.java` (`pred`, `con`), `SymbolNodeValueLookupProvider.getOpContext`, `getVal`, `tlc2/tool/Specs.addSubsts`; commit `94d0c50` | MIT | Semantics matched |
@@ -267,7 +267,7 @@ final-only SCC and witness selection, the periodic controller, lifecycle, hook,
 snapshot, optional role, terminal and stopped-queue services were removed
 (ADR 0082). Their rows are kept as history. The following pieces remain:
 
-| Component | Matched upstream | Licence | Notes |
+| Component | Matched upstream | License | Notes |
 | --- | --- | --- | --- |
 | `dive-liveness/src/plan.rs` `lower` | `tlc2/tool/liveness/Liveness.java` `astToLive` at `94d0c50` | MIT | One shared pure planner retains conversion errors, constant guard selection, scoped state/action fallback and WF/SF semantics. Numeric temporal operand `<>1` is checked against the pinned oracle: 2215 (`TLC_EXPECTED_VALUE`), exit 255. No tableau numbering or scheduler order. |
 | `dive-liveness/src/tlc_plan.rs` `classify` | `tlc2/tool/liveness/Liveness.java` `processLiveness`, `classifyExpr`; `LNConj`/`LNDisj` `pushNeg`, `simplify`, `toDNF`, `flattenSingleJunctions` | MIT | Only the verdict: TLC errors 2214 (action outside the EA/AE forms) and 2213 (DNF size beyond a Java `int`). No tags, bins or grouping order. |
@@ -345,7 +345,7 @@ the clean pinned capture and prior false-positive trace in
 
 | Rust surface | Pinned Java behavior | License | Scope/evidence |
 |---|---|---|---|
-| `dive-check/src/dfid.rs`: initialization/expansion | `DFIDModelChecker.modelCheckImpl`, `doInit`, `doNext`; `AbstractChecker.createConfig`; tlaplus `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT | Eager per-action vectors, constraints/newness/property ordering, counts and inner-DFS draining after a first failure; clean primary controls and separately labelled seeded reference |
+| `dive-check/src/dfid.rs`: initialization/expansion | `DFIDModelChecker.modelCheckImpl`, `doInit`, `doNext`; `AbstractChecker.createConfig`; tlaplus `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT | Eager per-action vectors, constraints/newness/property ordering, counts and inner-DFS draining after a first failure; clean primary controls and separately labeled seeded reference |
 | `dive-check/src/dfid.rs`: iteration/status/selection | `DFIDWorker.run`, `getInit`, `getNext`; `FPIntSet.incLevel`, `isCompleted`, `isLeaf`, `MemFPIntSet.setStatus`, `setLeveled`; same pin | MIT | Birth iteration, permanent done and alternating completed bits; Java nextDouble selection and swap removal; no BFS scheduler reuse |
 | DFID concrete witness/collision guard/replay default | Dive design under ADR 0010 and 0021 | n/a | Independent certification corrects D-019 stale root witness; exact canonical guard refuses fingerprint collisions; recorded per-iteration seeds can replay native runs |
 
@@ -370,12 +370,12 @@ focused final/short evidence. Recursive `FdRecursivePerm*` remains unsupported.
 The captured-filter environment guard is original effect-proof admission logic.
 It conservatively rejects operator slots whose runtime Rust bindings are not
 proved by IR call-site analysis, and checks closed effects of all retained
-thunks/functions. The existing shared-side-effect traversal behaviour is
+thunks/functions. The existing shared-side-effect traversal behavior is
 preserved. `rust-operator-capture-before.*` and its fixed no-output regression
 retain the motivating native purity gap; neither is TLC conformance evidence.
 
 The filter-only proof treats missing captured-expression metadata as unknown
-while preserving the original shared-side-effect helper's missing-node behaviour.
+while preserving the original shared-side-effect helper's missing-node behavior.
 The companion unchecked-`ExprId` repro and both-profile no-panic refusal control
 provide evidence; this does not validate every Rust caller-created IR identifier.
 
@@ -388,7 +388,7 @@ constructor gap is tracked separately as #129 and is not silently certified.
 
 ## Native PlusCal source parsing
 
-| dive component | Source | Licence | Nature |
+| dive component | Source | License | Nature |
 |---|---|---|---|
 | `dive-pluscal` source parser (`parser.rs`, `lexer.rs`, `ast.rs`) | tlaplus `pcal/ParseAlgorithm.java` (`GetVarDecls`, `GetPVarDecl`, `GetProcedure`, `GetProcess`, `GetStmtSeq`, `GetCStmtSeq`, `GetIf`, `GetWhile`, `GetEither`, `InnerGetWith`, `GetAssign`, calls/labels/separators); `Tokenize.java` (`IsDelimiter`, `parenDepth`, quantifier/record-field rules), `PcalBuiltInSymbols.java`, `PcalCharReader.java`, `AST.java`; commit `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT | Grammar semantics adapted to a source-preserving arena AST. Macro expansion/labels/control-flow normalization and translation remain pending; expression scanner counts nesting and does not validate TLA syntax. Pinned primary/secondary evidence and limitations in ADR 0022 and docs/pluscal-parser.md |
 
@@ -441,9 +441,9 @@ separate projected fields, not interchangeable attribution evidence.
 
 ## Native sequential PlusCal normalization and generation
 
-| dive component | Source | Licence | Nature |
+| dive component | Source | License | Nature |
 |---|---|---|---|
-| `dive-pluscal` sequential action normalization (`translate/lower.rs`) | `pcal/PcalTranslate.java`: `Explode`, `ExplodeStmtSeq`, `CopyAndExplodeLastStmt`, conditional/either/with expansion, while/next-label placement; `pcal/PcalTLAGen.java`: program-counter omission decision; `pcal/PcalSymTab.java`: variable/label admission context; tlaplus `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT | Bounded explicit-label sequential semantics adapted to native action trees. Processes/procedures/macros, branch-internal labelled expansion and name disambiguation remain refused. Automatic label insertion is extended separately below. |
+| `dive-pluscal` sequential action normalization (`translate/lower.rs`) | `pcal/PcalTranslate.java`: `Explode`, `ExplodeStmtSeq`, `CopyAndExplodeLastStmt`, conditional/either/with expansion, while/next-label placement; `pcal/PcalTLAGen.java`: program-counter omission decision; `pcal/PcalSymTab.java`: variable/label admission context; tlaplus `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT | Bounded explicit-label sequential semantics adapted to native action trees. Processes/procedures/macros, branch-internal labeled expansion and name disambiguation remain refused. Automatic label insertion is extended separately below. |
 | `dive-pluscal` TLA body generation (`translate/emit.rs`) | `pcal/PcalTLAGen.java`: `GenInit`, `GenLabeledStmt`, `GenStmtSeq`, assignment/if/either/with generation, `SortSass`, `NeedsParentheses`; `pcal/TLAExpr.java`: lexical variable substitution and record/field distinction; `pcal/ParseAlgorithm.GetAssert`: assertion keyword position; same revision | MIT | Sequential priming, simultaneous pre-group reads, variable ordering, branch identities, assertions and spec/termination bodies match admitted pinned cases. Multiline expression layout and binder substitution remain refused. Native byte associations do not claim the upstream map/checksum format. |
 
 The complete clean translator/SANY matrix and generated-model validation controls
@@ -461,9 +461,9 @@ No algorithm is borrowed from competitor implementations.
 
 ## Sequential labels and default initialization
 
-| dive component | Source | Licence | Nature |
+| dive component | Source | License | Nature |
 |---|---|---|---|
-| `dive-pluscal` automatic labels (`translate/labels.rs`) | `pcal/ParseAlgorithm.java`: `AddLabelsToStmtSeq`, `InnerAddLabels`, `NeedsLabel`, `InnerGetWith` statement locations; `pcal/trans.java` label/labelRoot/reportLabels options; `PcalParams.java` default flags; revision `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT | Bounded sequential assignment-set/next-label recurrence, typed-label skipping and original positions; branches needing labelled expansion remain refused. Native source AST is unchanged. |
+| `dive-pluscal` automatic labels (`translate/labels.rs`) | `pcal/ParseAlgorithm.java`: `AddLabelsToStmtSeq`, `InnerAddLabels`, `NeedsLabel`, `InnerGetWith` statement locations; `pcal/trans.java` label/labelRoot/reportLabels options; `PcalParams.java` default flags; revision `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT | Bounded sequential assignment-set/next-label recurrence, typed-label skipping and original positions; branches needing labeled expansion remain refused. Native source AST is unchanged. |
 | Default initialization and sequential label modifiers (`translate/emit.rs`, `lower.rs`) | `ParseAlgorithm.GetVarDecl`, `GetLabel`, `PcalParams.DefaultVarInit`, `PcalTLAGen.GenVariables`, `GenInit`, `GenSpec`, `trans.java` defaultInitValue configuration generation; same revision | MIT | Generated constant/model-value binding and modifier-induced program-counter retention match clean controls. Native API returns required configuration as data; no file writes or speculative process fairness. |
 
 Full owned controls and raw primary/secondary transcripts are in
@@ -531,7 +531,7 @@ symmetry witnesses across memory/disk, stores, profiles and worker widths.
 
 ## Single-process storage and scheduling
 
-| dive component | Source | Licence | Nature |
+| dive component | Source | License | Nature |
 |---|---|---|---|
 | Single-process PlusCal storage/actions (`dive-pluscal/translate/process.rs`, `emit.rs`, `labels.rs`) | `pcal/ParseAlgorithm.getAlgorithm` process LabelFlag check, `checkBody`; `pcal/PcalSymTab` unconditional reserved pc symbol; `pcal/PcalTLAGen.GenProcess`, `GenVarsAndDefs`, `GenProcSet`, `GenInit`, `GenLabeledStmt`, `GenNext`, `GenSpec`, `GenTermination`, `AddSubscriptsToExpr`, `GenAssign` at `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT | Bounded single unfair constant-ID/finite-membership process, indexed pc, scalar/indexed locals and assignment/expression substitutions. Primary translation/SANY and normalized secondary AST stages kept separate; no Java runtime delegation. |
 | `dive-check` concrete pool graph capture and `dive-liveness::phase_graph` | Existing deterministic safety pool; `tlc2/tool/Worker.java` `doNextCheckLiveness`; `tlc2/tool/liveness/LiveCheck.java` null-tableau `LiveChecker.addNextState`, `DiskGraph`/`GraphNode` transition insertion and bin persistence; pin `94d0c50` | MIT semantics / own bounded retention and scoped admission | Accepted original concrete rows are retained before representative substitution. One logical source order matches twelve completed actual Java graph projections at widths 1/3/4/8; synthetic written/unwritten collisions tested separately. Completed capture precedes bin evaluation; no integrated stopping/SCC/lasso proof. |
@@ -754,7 +754,7 @@ draw (ADR 0016, amendment 3). `TLCTrace.printTrace` and
 `Tool.getState(TLCState,TLCState)` initial-object reuse is captured as a remaining
 strict trace-printing refusal, not ported or certified. Clean raw primary and
 current native producer identities are separated in
-`conformance/probes/configured-random-stream/`. Licence: MIT reference semantics.
+`conformance/probes/configured-random-stream/`. License: MIT reference semantics.
 
 | Pure native `Append` temporal operator actual admission | `tlc2.module.Sequences.Append`, pinned `94d0c50`; actual arity and processLiveness projections under `conformance/probes/native-sequence-operators` | MIT | Existing native evaluator unchanged; bounded operand/context proof retains original calls and independent word/witness replay; Tail/SubSeq remain refused |
 
@@ -1040,7 +1040,7 @@ added. Source commit `94d0c5070852b37b801bb8998c436383ab7ee37b`, MIT.
 
 The complete declared242 study separates clean primary generation/original
 post-generation AST/CRC from direct exploded xast. Only one unfair finite process
-and one disjoint labelled procedure are lifted; fairness/scoped/multiple/option
+and one disjoint labeled procedure are lifted; fairness/scoped/multiple/option
 boundaries remain explicit. See ADR0079 and the executable user guide. Java is
 development-only. Artifact and strict saved-frame replay credit remain separate.
 
@@ -1279,19 +1279,19 @@ post-generation shared-transfer Writer remains independent.
 `fixtures/original-ast-ownership` contains 32 genuine `pcal.trans -writeAST` /
 `-debug -writeAST` artifacts captured before fixing or generation, eight supported
 debug-header/body controls, three SANY-valid debug headers with unfinished native
-labelled-transfer ownership, and four invalid source families. Successful WriteAST
+labeled-transfer ownership, and four invalid source families. Successful WriteAST
 controls produce AST.tla and exit 255 through the pinned null translation path;
 these records do not establish a universal exit rule or native file-write parity.
 All eleven separately captured debug translations pass pinned SANY. No post-generation
 AstDump export is relabelled as an original-stage measurement. The modern original
 serializer does not certify a translated module or model, and does not expose an
-early-stage header CRC. At that increment, generated debug procedure/labelled-transfer/
+early-stage header CRC. At that increment, generated debug procedure/labeled-transfer/
 renaming ownership, historical fields, backends, filesystem writes and full P stayed
 pending; the following debug-transfer continuation updates the current scope.
 
 The debug-transfer continuation ports the observable alias rules of
 `PcalTranslate.CopyAndExplodeLastStmt`, its WithGoto wrapper, `ExplodeLabelIf`,
-`ExplodeLabelEither`, `ExplodeLabeledStmt` and `ExplodeWhile`. Labelled entry vectors
+`ExplodeLabelEither`, `ExplodeLabeledStmt` and `ExplodeWhile`. Labeled entry vectors
 are shallow copies; nonempty nested compound vectors remain shared, while empty
 inputs produce fresh vectors that are not assigned back to LabelIf/Clause fields.
 Converted source If/Either coordinates become explicit before generated compound
@@ -1299,7 +1299,7 @@ nodes inherit their source LabelIf/LabelEither locations. Header growth uses the
 existing shared budget and real UpdatePC constructor; original artifacts remain
 before these mutations. The existing plain transfer Writer is unchanged.
 
-The three retained labelled controls now consume exact primary header/body pairs.
+The three retained labeled controls now consume exact primary header/body pairs.
 The measured While CRC `5df9de` equals its original CRC, rather than proving a
 mutation. Separately named `owners_sequences_translation_debug` invokes genuine
 pcal.trans -debug with explicit EXTENDS Sequences, then actual SANY. It binds header
@@ -1308,7 +1308,7 @@ spaces before frame RHS `\o`; the common frame writer now follows
 `MakeNewStackTopExprPretty` (operator column2 minus first-token column1). This is a
 shared layout prerequisite, not fixture-specific formatting or a generation redesign.
 
-Only flat, disjoint, explicitly labelled sequential procedural headers are lifted;
+Only flat, disjoint, explicitly labeled sequential procedural headers are lifted;
 reached structural tests preserve named compound/process, macro/DEFINE,
 automatic/fairness-label, renaming, simultaneous-ordering, unresolved-call,
 argument-count and return-owner boundaries. SANY reaches semantic processing and
@@ -2291,7 +2291,7 @@ The harness owner/registry state machine is an original Rust design (ADR 0112),
 not a TLC algorithm port. Integration follows the safe `waitid`,
 `kill_process_group` and `Pid::from_child` APIs after reading cached `rustix`
 1.1.5 primary sources in `src/process/{wait,kill}.rs` and `src/pid.rs` (used under
-its MIT licence option). Rust 1.99.0 standard-library `Child::try_wait` and Unix
+its MIT license option). Rust 1.99.0 standard-library `Child::try_wait` and Unix
 status-cache source were also read; observing completion by `try_wait` reaps
 the child and is unsuitable before a later numeric group signal. No upstream
 implementation or unsafe wrapper is copied into the workspace.

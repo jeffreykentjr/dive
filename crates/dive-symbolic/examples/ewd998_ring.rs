@@ -170,8 +170,8 @@ const BLACK: usize = 1;
 const Q: usize = 2;
 
 /// The fields of the ring and their binary layout. A field is a position
-/// in `bounds` and `bits`: the token's position, colour and count, then
-/// every node's colour, activity, counter and pending messages.
+/// in `bounds` and `bits`: the token's position, color and count, then
+/// every node's color, activity, counter and pending messages.
 struct Keys {
     n: usize,
     bounds: Vec<(i64, i64)>,

@@ -1094,7 +1094,7 @@ fn labels_with_reuse<'a>(
             let mut evaluated = std::collections::BTreeMap::new();
             // Under a VIEW, originals into one class are different concrete
             // steps and may differ on an action atom, so each edge is
-            // labelled by its own original (the certificate decided every
+            // labeled by its own original (the certificate decided every
             // one). Elsewhere a destination is one state, and its first
             // original stands for every edge into it.
             let per_edge = model.view.is_some();

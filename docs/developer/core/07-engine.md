@@ -308,7 +308,7 @@ order of counting, constraint, seen and invariant checks. It uses an
 open-addressing seen set of 64-bit state keys and probes each successor with
 the incremental hash before any interning, so only new states are interned.
 `dive check --engine=core` (or `DIVE_ENGINE=core`) reaches it through
-`crates/dive-api/src/core_engine.rs`. It honours `--time-limit`.
+`crates/dive-api/src/core_engine.rs`. It honors `--time-limit`.
 
 **Done (M1, `core/engine-traces`).**
 - Every enqueued state is logged in a `dive_store::PredecessorLog` as

@@ -5,7 +5,7 @@
 
 ## Context
 
-What forces are at play? What evidence (measurements, oracle behaviour, source references) informs this?
+What forces are at play? What evidence (measurements, oracle behavior, source references) informs this?
 
 ## Decision
 

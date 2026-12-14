@@ -247,7 +247,7 @@ fn the_bad_invariant_ends_with_a_validated_trace() -> Checked {
     assert_eq!(field(row, "trace_validated")?, &Json::from(true));
     let trace = field(row, "trace")?.clone();
     let revision = Revision::new(folder.0.join("MCKVS.tla"), folder.0.join("bad.cfg"));
-    // A KVS word is a behaviour in both profiles.
+    // A KVS word is a behavior in both profiles.
     for replay in [Replay::Tlc, Replay::Default] {
         assert_eq!(symbolic::validate_trace(&revision, &trace, replay), Ok(()));
     }
@@ -273,7 +273,7 @@ fn the_bad_invariant_ends_with_a_validated_trace() -> Checked {
         format!("{}\n", dive_symbolic::pyjson::dumps(&trace)?)
     );
 
-    // Without its second state the trace is not a behaviour of the model.
+    // Without its second state the trace is not a behavior of the model.
     let mut skipped: serde_json::Value = serde_json::from_str(&written)?;
     if let Some(states) = skipped["states"].as_array_mut() {
         states.remove(1);

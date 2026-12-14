@@ -4,7 +4,7 @@
 //! When one TLC oracle runs against another's goldens, many differences are
 //! not dive's concern at all: they are upstream bug fixes or features that one
 //! build has and the other lacks. `docs/internal/survey/oracle-history.md` catalogues
-//! them. This registry makes the catalogue machine-readable. A cross-oracle
+//! them. This registry makes the catalog machine-readable. A cross-oracle
 //! difference that a registered change fully explains is reported as
 //! [`Outcome::KnownUpstreamChange`](crate::compare::Outcome::KnownUpstreamChange),
 //! never as `agree`, and is not a finding. Any difference that no entry

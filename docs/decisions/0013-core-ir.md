@@ -22,7 +22,7 @@ Lowering is therefore a port of how TLC walks SANY's graph, and this ADR fixes w
 
 TLC paths below are relative to `tlatools/org.lamport.tlatools/src/` at tlaplus `94d0c50`. Probes are in `crates/dive-api/tests/fixtures/checker/tlc-probes/`.
 
-### TLC behaviour the IR must be able to express
+### TLC behavior the IR must be able to express
 
 1. **Call-by-need.**
    - Arguments of user-defined operators are passed as cached `LazyValue`s (`SymbolNodeValueLookupProvider.java:124-146`).
@@ -42,7 +42,7 @@ TLC paths below are relative to `tlatools/org.lamport.tlatools/src/` at tlaplus 
    - Anything else is one action.
    - Actions are numbered after the initial predicates (`Tool.java:225-241`).
    - Each action's printed label is `<Name(params) line L, col C to line L2, col C2 of module M>` (`Action.java`; `tla2sany/st/Location.java:344-360`).
-   - Probe `EvalErrorMidLevel` shows a split action labelled with its operator's name (`A`).
+   - Probe `EvalErrorMidLevel` shows a split action labeled with its operator's name (`A`).
 4. **Initial predicates.**
    - With `INIT`/`NEXT`, `Init` is one predicate and is not split (`SpecProcessor.java:954-998`).
    - With `SPECIFICATION`, the formula is walked through conjunctions, `SubstIn`, `LET` and operator applications. Level-≤1 conjuncts become initial predicates. `[][A]_v` supplies the next-state action `A`, unnamed (`SpecProcessor.java:1044-1390`).
@@ -240,7 +240,7 @@ The analyses decide:
   - The IR derives `serde` serialization behind a version constant `IR_SCHEMA`. The on-disk format and the cache itself are WP-A4; the corpus tests already check that a JSON round trip gives an equal `Ir`.
   - The on-disk cache is keyed by SHA-256 over: dive's version, `IR_SCHEMA`, the bytes of every loaded module, the search path and the lowering options.
   - A cache hit must give an `Ir` equal to a fresh lowering; a test asserts this for the corpus.
-  - Caching is an optimisation. The ADR 0006 start-up target (≤ 10 ms for a trivial spec) is met without it.
+  - Caching is an optimization. The ADR 0006 start-up target (≤ 10 ms for a trivial spec) is met without it.
 
 ### 8. Binding the configuration: a new crate, `dive-model`
 
@@ -283,11 +283,11 @@ The IR is value-free and configuration-free. Constants, overrides and roles are 
 - Constant folding beyond TLC's own precomputation.
 - Inlining of user operators beyond §3 and §4.
 
-Each of these can change evaluation order, error behaviour or side effects, so each needs its own ADR and a semantics-preservation argument.
+Each of these can change evaluation order, error behavior or side effects, so each needs its own ADR and a semantics-preservation argument.
 
 ## Consequences
 
-- The evaluator, the trace validator and the compiler see one resolved form with explicit laziness, so call-by-need and TLC's error behaviour are implemented once, at known points.
+- The evaluator, the trace validator and the compiler see one resolved form with explicit laziness, so call-by-need and TLC's error behavior are implemented once, at known points.
 - Because `INSTANCE` is kept as substitution frames, refinement-heavy specs (for example Examples `allocator`, `Paxos`) do not grow with the number of instances. The evaluator pays for substitution lookups instead, which `inline_pure_substitutions` reduces.
 - The action tree reproduces TLC's action list. Generated-state counts and counterexample labels can therefore match: they depend on how `Next` is split.
 - The Verus exporter can be built later from `ActionShape` without changing the IR. It refuses what it cannot express.

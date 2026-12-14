@@ -70,7 +70,7 @@ Both current syntaxes (C and P) are supported for everything below.
   `-reportLabels`, `-nof`, `-wf`, `-sf`, `-wfNext`, `-termination`,
   `-noDoneDisjunct`, `-lineWidth N` and the supported `-version V` shapes below.
   A supported `PlusCal options (...)` declaration in the file is also
-  honoured: the first declaration the reference recognizes decides, and source
+  honored: the first declaration the reference recognizes decides, and source
   fairness and label options override the requested ones. Reports keep both the
   requested and effective settings, with the declaration's byte span. Unknown,
   malformed or conflicting declarations return no artifact.
@@ -360,7 +360,7 @@ writes separate. These are stage controls, not a fresh corpus campaign.
 for procedure/main/process vectors, source-finite recursion, nested/multiline macro
 substitution, expression line gaps, and P/C compound/grouped-label locations.
 Eleven retained procedure-free debug translations match algorithm CRCs, generated lines and
-body CRCs, including the three labelled If/Either/While controls. If/Either shared
+body CRCs, including the three labeled If/Either/While controls. If/Either shared
 unlabelled vectors mutate; the measured While header is a no-mutation positive.
 A separately named procedural control adds explicit EXTENDS Sequences and retains
 its actual body `5cd8f98a`; the old header CRC capture is historical. Its current

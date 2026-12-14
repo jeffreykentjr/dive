@@ -26,7 +26,7 @@ local walk of each clone at the commit given.
 |---|---|
 | URL | https://github.com/tlaplus/Examples |
 | HEAD | `6a7b26a31c1a6aeec789b455e9bbfa3b3ad2728f` (2026-10-03, "Bump CCF submodule to 8575ce8fc") |
-| Licence | MIT (`LICENSE.md`: "All these TLA+ examples are licensed under the MIT License"). GitHub reports `NOASSERTION` because of the file format. Individual specs may carry their own headers. |
+| License | MIT (`LICENSE.md`: "All these TLA+ examples are licensed under the MIT License"). GitHub reports `NOASSERTION` because of the file format. Individual specs may carry their own headers. |
 | Activity | pushed 2026-10-03, 1586 stars |
 
 ### Manifest schema (`manifest-schema.json`, verbatim)
@@ -193,7 +193,7 @@ purposes.
 |---|---|
 | URL | https://github.com/tlaplus/CommunityModules |
 | HEAD | `78b98ae9939d2fe7a6615e9a4b21dd6c23ef8ff3` (2026-10-04, "Make the AntiFunction override total on non-injective functions (#135)") |
-| Licence | MIT (`LICENSE`, "Copyright (c) 2019 TLA+"). Bundled third-party jars in `lib/` (gson, jgrapht, jungrapht, slf4j, commons-lang3, commons-math3) have their own licences. |
+| License | MIT (`LICENSE`, "Copyright (c) 2019 TLA+"). Bundled third-party jars in `lib/` (gson, jgrapht, jungrapht, slf4j, commons-lang3, commons-math3) have their own licenses. |
 | Releases | One immutable release per master build, tagged by timestamp. Latest `202610040242` → `78b98ae`, published 2026-10-04, with GitHub digests: `CommunityModules-deps.jar` `sha256:dddb19c3d7596913d92c43073b60d1408ac8f6d86716af4d19dd6861a95bfb7d`, `CommunityModules.jar` `sha256:b7fcd727fc5135a628e56d5015651c74ba70681bbaf88df1cd59e9afa64215ad`. |
 | Content | 39 `.tla` in `modules/` (BagsExt, Bitwise, Combinatorics, CSV, DifferentialEquations, DyadicRationals, FiniteSetsExt, Folds, Functions, Graphs, GraphViz, HTML, IOUtils, Json, Quorum, Relation, SequencesExt, ShiViz, Statistics, SVG, UndirectedGraphs, VectorClocks, plus `*Theorems`/`*_proofs`) |
 | Java overrides | `modules/tlc2/overrides/`: 19 `.java`, **66 `@TLAPlusOperator` methods**. The heaviest are SequencesExt 18, IOUtils 8, Json 7, Bitwise 5, Functions 4, CSV 4 and SVG 4. They are registered by `TLCOverrides.get()` (`TLCOverrides.java`), which TLC discovers as the first `tlc2.overrides.TLCOverrides` on the classpath (`tlc2/tool/impl/SpecProcessor.java:2188-2195` in tlaplus). |
@@ -215,7 +215,7 @@ console message (`TLCOverrides.java`).
 |---|---|
 | URL | https://github.com/tlaplus/ValidationTestSuite |
 | HEAD | `fe99cff1ca48535bdbfc99fd95bd2706f056c12f` (2026-09-10) |
-| Licence | **Apache-2.0** (`LICENSE.md`; SPDX headers "Copyright (c) 2022-2026 NVIDIA CORPORATION & AFFILIATES"). This is not MIT, so attribution and NOTICE rules apply if we vendor generated specs. |
+| License | **Apache-2.0** (`LICENSE.md`; SPDX headers "Copyright (c) 2022-2026 NVIDIA CORPORATION & AFFILIATES"). This is not MIT, so attribution and NOTICE rules apply if we vendor generated specs. |
 | What | NVIDIA's ISO 26262 tool-qualification generator for TLC (README). Python (`testgen/`) builds specs from **pairwise combinations of 100+ TLA+ features** (`testgen/*.json` operator tables, `testgen/feature.py`). It runs TLC (workers 1, 2, auto) and Apalache, and cross-checks them. A separate generator covers `SYMMETRY`×config interactions (`symmetry.md`, `testgen/SymmetrySpec.tla`). Anomalous conditions are tested in `testgen/AnomalousSpec.tla`. |
 | Format | The repository holds the generator, not the specs. Specs and results appear in release artifacts: `reports.zip` of about 370 MB per release, for example `sha-fe99cff1…` (2026-09-10) and `sha-19944506…` (2026-05-21). CI regenerates every 14 days against the nightly jar (`.github/workflows/main.yml:6-7,51-65`). The TLC jars are stored in Git LFS (`tools/1.7.2/`, `tools/2026.04.27.203507/`, `.gitattributes`). |
 | TLC invocation | `java -XX:+UseParallelGC -cp <jar> tlc2.TLC -fp <random 0..130> -lncheck final -messagesAsErrors <codes> -metadir <tmp> … -config <cfg> <spec>` (`testgen/runner.py:185-202`). The full exit-code table is at `runner.py:25-50`. |
@@ -224,7 +224,7 @@ console message (`TLCOverrides.java`).
 
 ## Other corpora worth pinning
 
-| Corpus | Pin (2026-10-08) | Licence | Why |
+| Corpus | Pin (2026-10-08) | License | Why |
 |---|---|---|---|
 | tlaplus/tlaplus `test-model/`, `test/tla2sany/**` | `94d0c5070852b37b801bb8998c436383ab7ee37b` | MIT | TLC regression specs and SANY syntax/semantic/error corpora (`oracles.md`) |
 | tlaplus/tlapm `library/` | `d8b9747a1dce9b4816bcc1ff130ccf7a3af2ce37` (2026-10-06) | BSD-2-Clause | `TLAPS.tla`, `*Theorems.tla`: needed to parse about 71 Examples modules |
@@ -265,4 +265,4 @@ console message (`TLCOverrides.java`).
   assumption as exit 10 with message 2104.
 - ValidationTestSuite is Apache-2.0. Before vendoring any generated spec into
   `conformance/`, record its provenance and keep it under a directory with its
-  own licence notice.
+  own license notice.

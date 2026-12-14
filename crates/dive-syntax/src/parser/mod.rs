@@ -8,7 +8,7 @@
 //! * `belchDEF`: before each definition, SANY inserts a fictitious
 //!   `DEFBREAK` token into the token stream at the start of the next
 //!   definition's left-hand side, found by scanning ahead to the next `==`.
-//!   Definitions are only recognised where such a token sits (see
+//!   Definitions are only recognized where such a token sits (see
 //!   [`Parser::belch_def`]).
 //! * `JavaCC` lookahead: each choice uses the same token tests as the grammar.
 //! * The operator stack (`OperatorStack.java`), which resolves precedence

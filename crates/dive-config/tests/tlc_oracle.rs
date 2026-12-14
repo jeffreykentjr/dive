@@ -191,7 +191,7 @@ fn render(p: &ConfigParse) -> String {
     }
 }
 
-/// TLC's lexical-error column is not modelled; drop it before comparing.
+/// TLC's lexical-error column is not modeled; drop it before comparing.
 fn without_column(tlc: &str) -> String {
     match tlc.find(",\"column\":") {
         Some(i) => {

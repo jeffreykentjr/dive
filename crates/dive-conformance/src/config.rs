@@ -84,7 +84,7 @@ pub struct ModuleLibrary {
     pub commit: String,
     /// Directory inside the checkout that holds the `.tla` files.
     pub subdir: String,
-    /// SPDX licence of the library.
+    /// SPDX license of the library.
     pub license: String,
 }
 
@@ -145,7 +145,7 @@ pub struct Corpus {
     /// (under `conformance/`). Mutually exclusive with `repo` and `commit`.
     #[serde(default)]
     pub path: Option<String>,
-    /// SPDX licence.
+    /// SPDX license.
     pub license: String,
     /// Layout.
     pub layout: Layout,

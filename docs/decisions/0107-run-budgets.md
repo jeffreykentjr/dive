@@ -98,7 +98,7 @@ than TLC, and 30-minute runaway jobs in any regular loop.
    - each claimed block in the parallel engine. An event found before the
      budget ran out is still published when every block that starts at or
      before it was expanded;
-   - each state labelled, each tableau expansion and each product inspection
+   - each state labeled, each tableau expansion and each product inspection
      in temporal analysis.
 
    Each read is one relaxed atomic load. The acceptance bar is at most 1%
@@ -115,7 +115,7 @@ than TLC, and 30-minute runaway jobs in any regular loop.
    `--tlc-budgets`, a model with a golden gets a harness budget of
    `max(60 s, 10 × the golden's TLC time)`, hard-capped by `--budget-cap` (default
    900 s). The harness passes the budget as
-   `--time-limit` in both profiles (an explicit host budget, labelled
+   `--time-limit` in both profiles (an explicit host budget, labeled
    `tlc+overrides` under compat) and `--xmx` as `--max-memory`, and kills the
    process only 30 s later. A run over either budget is a timeout finding (a
    performance issue), never agreement. Long TLC reference times do not bypass

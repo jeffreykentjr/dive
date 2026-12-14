@@ -3,7 +3,7 @@
 //! `run --tlc-timings <report.json>` reads a harness report of pinned TLC at
 //! one worker on this host, caps each timed model's run at
 //! [`time_limit`] (twice TLC's time, at least [`FLOOR`]), and after the run
-//! summarises dive/TLC wall-clock ratios: per model, the geometric mean over
+//! summarizes dive/TLC wall-clock ratios: per model, the geometric mean over
 //! the agreeing models, and the models above 1x and 2x. A run that stops at
 //! such a budget is already more than 2x slower, so it is listed with its
 //! lower bound instead of being run to completion. Models without a cached

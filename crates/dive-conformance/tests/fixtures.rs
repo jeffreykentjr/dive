@@ -486,7 +486,7 @@ fn golden_round_trip_and_determinism() -> TestResult {
     // Only provenance differs, so the payloads are identical.
     assert_ne!(first, second);
     assert_eq!(payload(&first)?, payload(&second)?);
-    // Round trip: parse and re-serialise is byte-identical.
+    // Round trip: parse and re-serialize is byte-identical.
     let parsed: ModelGolden = serde_json::from_str(&first)?;
     assert_eq!(to_pretty(&parsed)?, first);
     assert_eq!(parsed.result, tlc(NEW, "Liveness")?);

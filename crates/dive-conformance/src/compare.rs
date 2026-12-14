@@ -344,16 +344,16 @@ pub struct WorkerInvariance {
     /// Whether the named violated property varied (reported, not counted as
     /// a disagreement).
     pub property_varies: bool,
-    /// Points left out of the judgements because they are not oracle facts
+    /// Points left out of the judgments because they are not oracle facts
     /// (timeout, resource limit, unclassified, oracle error).
     pub excluded: usize,
 }
 
-/// Summarises worker invariance over `points`.
+/// Summarizes worker invariance over `points`.
 #[must_use]
 pub fn worker_invariance(points: Vec<WorkerPoint>) -> WorkerInvariance {
     // Timeouts, resource limits and unclassified runs are not oracle facts;
-    // they are left out of the variance judgements (they are still listed).
+    // they are left out of the variance judgments (they are still listed).
     let facts: Vec<&WorkerPoint> = points
         .iter()
         .filter(|p| p.verdict.is_oracle_fact())

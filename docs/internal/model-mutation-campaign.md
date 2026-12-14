@@ -1,7 +1,7 @@
 # Model-mutation campaigns
 
 `scripts/model-mutation-campaign.py` compares `dive check` with TLC on seeded
-behavioural mutants of pinned Examples models. The
+behavioral mutants of pinned Examples models. The
 [frontend campaign](frontend-campaign.md) mutates syntax and semantics and
 compares parsing; this one keeps every mutant well formed and compares model
 checking, so it reaches the failing and erroring paths that the committed

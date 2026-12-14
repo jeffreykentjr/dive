@@ -861,7 +861,7 @@ fn frozen_digests_hold() {
         failures.join("\n")
     );
     // The streams still match: only the exported input moved, so this is
-    // not a behaviour change, but the frozen record is stale.
+    // not a behavior change, but the frozen record is stale.
     assert!(
         documents_only.is_empty(),
         "documents-only drift in {} frozen entries: their streams still match the frozen \

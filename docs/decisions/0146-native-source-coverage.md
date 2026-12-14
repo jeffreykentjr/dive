@@ -15,7 +15,7 @@ also lack the source map needed to expand their work into native source rows.
 ## Decision
 
 Add explicit `--source-coverage` and a default-false public checking request flag.
-The TLC-equivalent setting is off. In either semantic profile this is labelled
+The TLC-equivalent setting is off. In either semantic profile this is labeled
 `native-source-work`, never TLC cost parity. Ordinary file checking statically
 selects one Reference worker; Auto reports that selection before work and
 explicit Core refuses. Genuine temporal obligations and explicit temporal,
@@ -41,7 +41,7 @@ optional fields; trace formats do not change.
 
 IR origins do not encode a dynamic caller tree. A nested static `I!Double`
 definition reached through two outer instances therefore aggregates their work
-in its one source row, labelled `context: static-ir-origin`. The source counters
+in its one source row, labeled `context: static-ir-origin`. The source counters
 do not invent outer names or claim logical action-context separation.
 
 The disabled evaluator has no counter allocation, callback or atomic operation.

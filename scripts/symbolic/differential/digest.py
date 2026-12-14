@@ -38,7 +38,7 @@ the documents the exporter writes now, without running an engine; every
 other field stays as frozen. tests/probes.rs asks for it when an entry's
 stream still matches its digests but its document has changed since
 freezing (documents-only drift), which an exporter change causes and which
-is not a behaviour change. A slice whose stream changed is refrozen with
+is not a behavior change. A slice whose stream changed is refrozen with
 `write` instead.
 
 Digest
@@ -53,7 +53,7 @@ Digest
   `reason` and `class` on both sides, as compare.py does.
 
   The canonical event is the event without `seq`, `note` and the `drop`
-  fields of the file (`stage.field.key`, key a glob), serialised as
+  fields of the file (`stage.field.key`, key a glob), serialized as
   json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=True). The
   drop list is volatile.toml's [probe] list plus the fields that describe the
   exported document rather than the engine (`input.sha256`, `input.bytes` and
@@ -212,7 +212,7 @@ def roots_of(args):
 
 
 def export(entry, folder, roots, exporter):
-    """Materialise an entry in `folder` and export its revisions; the request as probe.py reads it."""
+    """Materialize an entry in `folder` and export its revisions; the request as probe.py reads it."""
     folder.mkdir(parents=True, exist_ok=True)
     compare.materialize(entry, folder, roots)
     revisions = []

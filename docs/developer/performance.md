@@ -64,7 +64,7 @@ triage: it may be posted as triage, and it never counts for the gate.
   measure the disk, not either checker.
 - **One checker at a time** (`--jobs 1`). With several jobs a model's
   neighbours differ between the TLC and Core passes, and a TLC JVM's GC and
-  JIT threads compete for cores, which favours Core. The large class may be
+  JIT threads compete for cores, which favors Core. The large class may be
   sharded across nodes of the reference type by a fixed rule: `--shard K/N`
   sorts the models by their golden TLC time, longest first, and gives each to
   the shard with the least total golden time so far (longest processing
@@ -1037,7 +1037,7 @@ The delivery retains the measured owned runtime and tests exactly. Main's later
 PR #399 changes only benchmark fake-child test headroom and corresponding expected
 values; its production prefix is unchanged and its fast gate qualified separately.
 The whole later delivery tree is therefore not claimed identical to measured
-`239db53f`. The full gate remains labelled with its actual measured pin.
+`239db53f`. The full gate remains labeled with its actual measured pin.
 
 These are instruction counts for four reduced safety models at one worker,
 including CLI startup. They establish no quiet wall-clock gain, full-model or
@@ -1213,7 +1213,7 @@ one Core worker, exact storage, seed/fingerprint zero and no state/depth limit.
 
 ## Edited temporal properties
 
-The temporal example captures an exact labelled graph, then binds and analyzes
+The temporal example captures an exact labeled graph, then binds and analyzes
 edits. The benchmark compares the entire typed result exported by the example,
 including ordinary counters, number of scheduled prefix analyses and every
 field of a reported lasso and its typed edge labels and ordinals. These runs use one pinned Linux CPU on an AMD

@@ -3,7 +3,7 @@
 
 Never rebuilds anything and never archives a build tree. The archive
 `OUTPUT_DIR/dive-TAG-TARGET.tar.gz` holds one top-level directory with the
-stripped binaries, the README, the licences of dive and of every bundled
+stripped binaries, the README, the licenses of dive and of every bundled
 library, and `share/dive/tla/FramedFunctions.tla`. Next to it goes
 `dive-TAG-TARGET.tar.gz.sha256`, in the `sha256sum` format that
 `sha256sum --check` and `shasum -a 256 -c` read.

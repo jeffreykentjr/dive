@@ -2,7 +2,7 @@
 //!
 //! Unlike the source AST in `crate::ast`, this tree is rewritten in place by
 //! the translation stages: macro expansion, label insertion, statement
-//! grouping, renaming and explosion into labelled steps.
+//! grouping, renaming and explosion into labeled steps.
 
 use super::expr::Expr;
 
@@ -181,7 +181,7 @@ pub(crate) struct Macro {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Body {
-    /// A uniprocess algorithm: its statements, then its labelled steps.
+    /// A uniprocess algorithm: its statements, then its labeled steps.
     Uni {
         stmts: Vec<Stmt>,
         body: Vec<LabeledStmt>,

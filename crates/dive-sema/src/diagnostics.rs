@@ -183,7 +183,7 @@ codes! {
     /// A `USE`/`HIDE`/`BY` item that is not a name or expression SANY can
     /// interpret.
     BadUseItem = "DIVE-E0308", Error, Some(4003);
-    /// A labelled `ASSUME`/`PROVE` used as an expression.
+    /// A labeled `ASSUME`/`PROVE` used as an expression.
     LabeledAssumeProveAsExpression = "DIVE-E0309", Error, Some(4004);
 
     /// A label repeats a parameter.

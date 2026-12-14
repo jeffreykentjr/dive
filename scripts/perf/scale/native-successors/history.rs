@@ -1,6 +1,6 @@
 //! Bind a two-dimensional table constructed from its old sets and guarded unions.
 //! A fully checked false guard contributes the empty set. A true guard can add
-//! one inline integer only when its original payload is exactly the recognised
+//! one inline integer only when its original payload is exactly the recognized
 //! singleton projection. Other cases use the original source expression.
 use crate::compare;
 use crate::heap::Heap;

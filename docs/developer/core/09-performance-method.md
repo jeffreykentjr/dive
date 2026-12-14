@@ -51,7 +51,7 @@ the gate report. Use it when local gates are slow. It is not a benchmark host.
 - The node terminates itself after `DIVE_GATE_HOURS` (default 24) hours.
   Extend the cap with `scripts/aws/remote-run.py <id> --raw shutdown -h +<minutes>`.
 
-**Local Apple Silicon.** Used for development measurements, labelled as
+**Local Apple Silicon.** Used for development measurements, labeled as
 indicative. Before each run, record `uptime` and the top CPU consumers. Discard
 runs started under load average 2 or higher.
 

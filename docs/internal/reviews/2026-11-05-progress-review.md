@@ -151,7 +151,7 @@ from 8 in the week before the correction to 33 in the week after.
 Proof-vocabulary commit subjects ("certify", "prove", "authority", "replay")
 rose from about 7% to 35%.
 
-The correction changed the wording, not the behaviour.
+The correction changed the wording, not the behavior.
 
 ### 7. Long-tail capabilities before any release
 

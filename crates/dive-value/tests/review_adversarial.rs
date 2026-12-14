@@ -1,6 +1,6 @@
-//! Adversarial review of `dive-value` (PR #21). Each test states the TLC behaviour it
+//! Adversarial review of `dive-value` (PR #21). Each test states the TLC behavior it
 //! relies on and where that was measured. Tests named `*_issue_*` failed on the
-//! reviewed commit (9913d3e) and pin the fixes; the rest document behaviour that was
+//! reviewed commit (9913d3e) and pin the fixes; the rest document behavior that was
 //! verified to be correct.
 //!
 //! TLC probes: `tests/fixtures/specs/Rv*` with transcripts under

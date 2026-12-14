@@ -2,7 +2,7 @@
 //!
 //! These are the `.tla` files the pinned `tla2tools.jar` ships under
 //! `tla2sany/StandardModules/` (tlaplus `94d0c50`), byte for byte. They are
-//! MIT-licensed; the upstream licence ships with this crate as
+//! MIT-licensed; the upstream license ships with this crate as
 //! `stdlib/LICENSE`. They live in this crate because semantic analysis
 //! resolves `EXTENDS Naturals` and the like itself, and depends only on
 //! `dive-syntax`.

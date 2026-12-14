@@ -293,7 +293,7 @@ pub fn validate_counterexample(
 /// Validates the counterexample of a simulation the harness requested, as
 /// [`validate_counterexample`] does. The document must claim the simulation
 /// search: the harness ran one, and only that claim reads `TLCGet("level")`
-/// as the position in the behaviour, as TLC's simulator does.
+/// as the position in the behavior, as TLC's simulator does.
 ///
 /// ```no_run
 /// # fn sampled(spec: &dive_api::trace::SpecModel,

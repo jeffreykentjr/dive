@@ -12,7 +12,7 @@
 //!   with `profile = "tlc"` and documented in `docs/tlc-differences.md`; it
 //!   is the only profile whose agreement counts for the strict tier, and a
 //!   registered gap never counts as agreement.
-//! - [`Profile::TlcWithOverrides`] is TLC behaviour with explicitly listed
+//! - [`Profile::TlcWithOverrides`] is TLC behavior with explicitly listed
 //!   per-feature overrides. It is never strict-tier agreement.
 //!
 //! An entry applies only under the profile it names: `dive` entries (and
@@ -44,7 +44,7 @@ pub enum Profile {
     /// `--compat=tlc`: nominal TLC switches, with every difference still a finding.
     #[serde(rename = "tlc")]
     Tlc,
-    /// TLC behaviour with explicit per-feature overrides.
+    /// TLC behavior with explicit per-feature overrides.
     #[serde(rename = "tlc+overrides")]
     TlcWithOverrides(Vec<String>),
 }

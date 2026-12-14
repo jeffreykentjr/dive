@@ -1,5 +1,5 @@
 //! dive-sema against SANY's recorded verdicts:
-//! - `tests/sany-cases/`: minimal specs of SANY behaviours (see its README);
+//! - `tests/sany-cases/`: minimal specs of SANY behaviors (see its README);
 //! - `tests/error-corpus/`: SANY's own semantic error corpus
 //!   (tlaplus `test/tla2sany/semantic/error_corpus` at `94d0c50`, MIT). For
 //!   every `E<code>_..._Test.tla` dive must reject and cross-reference

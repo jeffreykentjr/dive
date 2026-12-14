@@ -7,11 +7,11 @@
 
 The conformance harness places each native command in a separate Unix process
 group. Its old completion path called `Child::try_wait`, reaping the leader,
-before signalling that numeric group ID. Its signal handler also copied numeric
-IDs out of the registry before signalling. Neither operation retained ownership
+before signaling that numeric group ID. Its signal handler also copied numeric
+IDs out of the registry before signaling. Neither operation retained ownership
 through the later signal, and cancellation could race with a new spawn. These
 are source-level races (#430), not evidence that an unrelated process was
-actually signalled in a recorded campaign.
+actually signaled in a recorded campaign.
 
 The harness README has targeted macOS and Linux since bootstrap commit
 `ab50c2fd9` (2026-10-08). The old generic Unix implementation was not a promise
@@ -30,7 +30,7 @@ Add `rustix = "=1.1.5"` with its `process` feature to workspace dependencies and
 reference it from the harness under `cfg(unix)`. This is a new direct external
 dependency, using the existing locked version. No workspace-internal dependency
 edge or unsafe-code exception changes. `std` support supplies the safe
-`Pid::from_child` conversion. The existing licence policy applies.
+`Pid::from_child` conversion. The existing license policy applies.
 
 On Linux and macOS, a private owning registry retains each native leader until
 its group has no observed live members AND `waitid` observes terminal leader

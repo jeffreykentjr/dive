@@ -88,7 +88,7 @@ pub enum JavaSource {
 /// The Java runtime used to run the oracles.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Java {
-    /// Path to the `java` executable (not serialised; machine-specific).
+    /// Path to the `java` executable (not serialized; machine-specific).
     #[serde(skip)]
     pub path: PathBuf,
     /// Where it came from.
@@ -220,7 +220,7 @@ pub struct ClasspathEntry {
     pub id: String,
     /// SHA-256 for jars, commit for module libraries.
     pub pin: String,
-    /// Path (not serialised).
+    /// Path (not serialized).
     #[serde(skip)]
     pub path: PathBuf,
 }

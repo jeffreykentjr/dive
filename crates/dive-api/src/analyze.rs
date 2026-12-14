@@ -25,7 +25,7 @@ pub struct AnalyzeOptions {
     pub after_standard: Vec<PathBuf>,
 }
 
-/// The outcome of analysing a specification.
+/// The outcome of analyzing a specification.
 #[derive(Debug, Clone)]
 pub struct AnalyzeReport {
     file: String,

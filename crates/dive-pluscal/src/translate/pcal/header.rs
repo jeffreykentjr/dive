@@ -1,5 +1,5 @@
 //! Observable shared original-tree mutations of `PcalTranslate.Explode`.
-//! Labelled entry vectors are shallow copies; nested compound fields remain
+//! Labeled entry vectors are shallow copies; nested compound fields remain
 //! shared. Empty `CopyAndExplodeLastStmt` inputs produce fresh vectors.
 
 use super::ast::{Algorithm, Body, Kind, LabeledStmt, Loc, Stmt};
@@ -60,7 +60,7 @@ pub(super) fn classified_locations(algorithm: &mut Algorithm) {
     }
 }
 
-/// The measured procedural positive has copied labelled entry vectors. Keep
+/// The measured procedural positive has copied labeled entry vectors. Keep
 /// unported procedural compound/process/ordering ownership explicit, and bind
 /// every flat call to an actual declared parameter vector before serialization.
 fn flat_procedures(algorithm: &Algorithm) -> Result<bool, Fail> {
@@ -185,7 +185,7 @@ impl Walker<'_> {
     }
     /// A fresh result for an empty input is not assigned back to the original
     /// LabelIf/Clause field. It is only visible if a shared parent replaces the
-    /// labelled node by its generated If/Either.
+    /// labeled node by its generated If/Either.
     fn with_goto(&mut self, stmts: &mut Vec<Stmt>, next: &str) -> Result<Option<Vec<Stmt>>, Fail> {
         let empty = stmts.is_empty();
         let needs = self.sequence(stmts, next, true)?;

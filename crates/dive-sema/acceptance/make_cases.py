@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Writes the minimal SANY-behaviour cases of `tests/sany-cases/`.
+"""Writes the minimal SANY-behavior cases of `tests/sany-cases/`.
 
 Usage: make_cases.py OUT
 
 Each case is a module `NAME.tla` whose body is given below. Their SANY
 verdicts (run_sany.py, then verdicts.py) are recorded in
 `tests/sany-cases/verdicts.txt`, which the `sany_cases` test checks dive
-against. Cases that show a SANY behaviour worth knowing are described in
+against. Cases that show a SANY behavior worth knowing are described in
 `tests/sany-cases/README.md`.
 """
 import os

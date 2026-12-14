@@ -48,7 +48,7 @@ fn semantic_dependencies_cannot_hide_temporal_enabled_or_impure_work() {
             "Hidden == {dependency}\nRECURSIVE R(_)\nR(n) == IF n = 0 THEN Hidden ELSE R(n-1)"
         );
         assert!(!admits(&body, "R"), "{dependency}");
-        // Even unused LET definitions are analysed: no hidden dynamic work
+        // Even unused LET definitions are analyzed: no hidden dynamic work
         // is admitted merely because the current small input skips it.
         let body = format!(
             "RECURSIVE R(_)\nR(n) == LET Hidden == {dependency} IN IF n = 0 THEN TRUE ELSE R(n-1)"

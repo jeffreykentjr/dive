@@ -12,7 +12,7 @@ appendix item 8 (Stateright idle since 2025-07) is confirmed.
 
 ## Summary
 
-| Project | URL | Licence | Latest activity | Role for `dive` |
+| Project | URL | License | Latest activity | Role for `dive` |
 |---|---|---|---|---|
 | verus-tla | https://github.com/anvil-verifier/verus-tla | MIT | HEAD `e7eda3f24b60` 2026-10-06; 38 commits; created 2026-05-28; 26 stars | Target shape for the future Verus exporter |
 | Stateright | https://github.com/stateright/stateright | MIT | `ab8c8be9341` 2025-07-27 ("version 0.31.0"); crates.io 0.31.0, 2025-07-27; idle | Embeddable-API reference (and anti-pattern for liveness) |
@@ -32,7 +32,7 @@ on `vstd` from Verus `main` by git, with no pinned revision. CI rebuilds Verus
 
 **Core definitions** (`src/defs.rs`, `src/action.rs`, `src/state_machine.rs`):
 
-- `Execution<T> { nat_to_state: spec_fn(nat) -> T }`, an infinite behaviour
+- `Execution<T> { nat_to_state: spec_fn(nat) -> T }`, an infinite behavior
   (`defs.rs:8`), with `suffix`.
 - `StatePred<T> = spec_fn(T) -> bool` and `ActionPred<T> = spec_fn(T, T) -> bool`
   (`defs.rs:28-30`).
@@ -135,7 +135,7 @@ The ValidationTestSuite's `explanation.yaml` records 84 concrete TLC-vs-Apalache
 divergences, for example CHOOSE over an empty filter (`corpora.md`).
 
 **Relevance to `dive`:** use it as a typing reference for the optional type
-layer the Verus exporter needs, as a catalogue of semantic corner cases (where
+layer the Verus exporter needs, as a catalog of semantic corner cases (where
 it differs from TLC, TLC wins per the charter), and for ITF as a candidate
 interchange format for `--output json` counterexamples and `dive validate-trace`.
 It is not an oracle.

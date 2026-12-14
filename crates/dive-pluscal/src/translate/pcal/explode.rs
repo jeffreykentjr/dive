@@ -1,6 +1,6 @@
-//! Explosion into flat labelled steps (`pcal.PcalTranslate`).
+//! Explosion into flat labeled steps (`pcal.PcalTranslate`).
 //!
-//! `while`, labelled `if`/`either` and inner labels become separate steps;
+//! `while`, labeled `if`/`either` and inner labels become separate steps;
 //! control flow becomes `pc` tests and assignments, and procedure calls and
 //! returns become pushes and pops of the `stack` frame records.
 
@@ -223,7 +223,7 @@ impl<'a> Exploder<'a> {
     }
 
     /// `CopyAndExplodeLastStmt`: explodes the last statement of `stmts`;
-    /// returns the statements, the labelled steps split off, and whether a
+    /// returns the statements, the labeled steps split off, and whether a
     /// `pc := next` must still be appended.
     #[allow(
         clippy::too_many_lines,

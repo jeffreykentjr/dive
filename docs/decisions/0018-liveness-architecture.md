@@ -25,7 +25,7 @@ No layering change. `dive-liveness` already may depend on `dive-check`, `dive-st
 - **`dive-check`** gains a search observer trait, `LiveHooks`, which it calls and does not implement. It covers per-state and per-successor evaluation in phase 1, id assignment after phase 2, a per-level sequential "liveness phase", and the events it may raise (§3). It knows nothing about formulas.
 - **`dive-liveness`** contains:
   - the formula pipeline (`formula`, §2);
-  - the behaviour graph (`graph`);
+  - the behavior graph (`graph`);
   - the observer implementation;
   - the SCC and lasso searches (`search`, `tlc_search`);
   - lasso property evaluation (`attribution`);
@@ -106,9 +106,9 @@ decomposition in §2 and the acceptance in §5;
 TLC's arbitrary tableau numbering and SCC/lasso choices are outside observable
 parity (ADR 0086). No count default is raised by the decomposition itself.
 
-### 3. The behaviour graph, built by the deterministic search
+### 3. The behavior graph, built by the deterministic search
 
-The graph is stored **once**, as the state graph labelled with atom bits. The searches (§5, §6) can reconstruct every product edge from the topology and atom bits. When several fairness alternatives search the same product, they may retain a bounded copy of its ordered rows. The copy is optional, local to that product, and preserves the original edge labels. See [storage limits and comparison](../developer/core/11-liveness.md) and the [matched experiment](../../conformance/reports/perf/2026-11-21-fairness-product-search.json).
+The graph is stored **once**, as the state graph labeled with atom bits. The searches (§5, §6) can reconstruct every product edge from the topology and atom bits. When several fairness alternatives search the same product, they may retain a bounded copy of its ordered rows. The copy is optional, local to that product, and preserves the original edge labels. See [storage limits and comparison](../developer/core/11-liveness.md) and the [matched experiment](../../conformance/reports/perf/2026-11-21-fairness-product-search.json).
 
 **What is evaluated, and where in ADR 0015's phases:**
 
@@ -302,8 +302,8 @@ The trace format (ADR 0016 amendment 1, §6) already has `lasso` (`back_to`) and
 
 The validator checks, with the core evaluator only (no enumerator, no search):
 
-1. **The behaviour.** ADR 0016 checks 1–5 over every step. This includes the loop step `(s_{n-1}, s_k)`, or `(s_{n-1}, closing)` with `VIEW(closing) = VIEW(s_k)`. For a stuttering ending, the step `(s_{n-1}, s_{n-1})` is a stutter and needs no check. Every state, the last included, must be inside the model. Generated transitions must satisfy the action constraints. Implicit full-state stuttering steps are always permitted and bypass the action constraints, as TLC adds them after successor filtering (`Worker.doNextCheckLiveness`, lines 171–172). Probe `LvStutterActionConstraint` requires `x' # x` but TLC still reports the one-state stuttering violation at `x = FALSE` (exit 13, 3 generated / 2 distinct / depth 2). The validator must preserve that distinction on the prefix and closing edge.
-2. **Fairness.** Every temporal conjunct of the behaviour specification (`Model::temporals`) must be **true** on the ultimately periodic behaviour.
+1. **The behavior.** ADR 0016 checks 1–5 over every step. This includes the loop step `(s_{n-1}, s_k)`, or `(s_{n-1}, closing)` with `VIEW(closing) = VIEW(s_k)`. For a stuttering ending, the step `(s_{n-1}, s_{n-1})` is a stutter and needs no check. Every state, the last included, must be inside the model. Generated transitions must satisfy the action constraints. Implicit full-state stuttering steps are always permitted and bypass the action constraints, as TLC adds them after successor filtering (`Worker.doNextCheckLiveness`, lines 171–172). Probe `LvStutterActionConstraint` requires `x' # x` but TLC still reports the one-state stuttering violation at `x = FALSE` (exit 13, 3 generated / 2 distinct / depth 2). The validator must preserve that distinction on the prefix and closing edge.
+2. **Fairness.** Every temporal conjunct of the behavior specification (`Model::temporals`) must be **true** on the ultimately periodic behavior.
 3. **The properties.** Every claimed property must be **false** on it. Every unclaimed temporal property must be true: the format promises a complete set, in every profile.
 
 **Evaluation on a lasso.** Steps 2 and 3 use a direct temporal evaluator over the lasso's positions `0 … n-1`, with `succ(n-1) = k`, or `n-1` for stuttering.
@@ -319,7 +319,7 @@ This evaluator shares nothing with the tableau, the DNF or the SCC search. It is
 
   This is ADR 0016 amendment 1's deferred option (b). It also turns deadlock validation from "refused" into "checked". Until it exists, a lasso whose validity depends on a false `ENABLED` is refused by name, `dive_trace::ENABLED_UNSUPPORTED`, and the harness reports `agree-pending-trace-validation`, never `agree`.
 
-**Planned, unimplemented `--symmetry-liveness=tlc` validation.** TLC's quotient lasso need not be a behaviour of the spec (probe `SymLiveSymProp`). The validator checks the steps and the closing permutation, then evaluates fairness and properties on the quotient word. It reports `ValidModuloSymmetry` or `InvalidUnderSymmetry`. dive reports either as TLC would, with a note that the counterexample is TLC's quotient artefact and may not be a real behaviour. That is the honest form of TLC's warning.
+**Planned, unimplemented `--symmetry-liveness=tlc` validation.** TLC's quotient lasso need not be a behavior of the spec (probe `SymLiveSymProp`). The validator checks the steps and the closing permutation, then evaluates fairness and properties on the quotient word. It reports `ValidModuloSymmetry` or `InvalidUnderSymmetry`. dive reports either as TLC would, with a note that the counterexample is TLC's quotient artifact and may not be a real behavior. That is the honest form of TLC's warning.
 
 **Harness.** As ADR 0016 §3: the harness validates dive's lasso itself, and runs every golden lasso (the two goldens and the probes' `trace.json`) through the validator as positive controls. It also mutates lassos (drop a cycle state, move `back_to`, claim stuttering for a lasso, claim an unviolated property) as negative controls.
 

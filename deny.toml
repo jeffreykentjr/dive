@@ -8,7 +8,7 @@ ignore = []
 
 [licenses]
 version = 2
-# dive is MIT (ADR 0007) and unpublished; skip licence checks on workspace crates.
+# dive is MIT (ADR 0007) and unpublished; skip license checks on workspace crates.
 private = { ignore = true }
 allow = [
   "Apache-2.0",

@@ -98,7 +98,7 @@ debug = false
 
 [profile.release]
 debug = "line-tables-only"
-# Whole-program optimisation (ADR 0102). Keep `panic = "unwind"`: the worker
+# Whole-program optimization (ADR 0102). Keep `panic = "unwind"`: the worker
 # pool and engine recover worker panics with `catch_unwind`.
 lto = "fat"
 codegen-units = 1

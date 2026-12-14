@@ -2,8 +2,8 @@
 
 Each question is open until it is answered here or recorded in an ADR.
 
-1. ~~**License.**~~ **Answered 2026-10-08: MIT** (ADR 0007). Original question: Which licence should dive use: MIT (the older org repos), `Apache-2.0 OR MIT` (barnacle), or something else? It must be decided before any public release (ADR 0007).
-2. ~~**Integer semantics opt-in.**~~ **Answered 2026-10-08:** big integers are the intended default, and TLC 32-bit behaviour is built and proven under `--int=tlc` / `--compat=tlc` (ADR 0010). Original question: Should arbitrary-precision integers be an early named divergence, or deferred until after M5? TLC raises an overflow error at 32 bits; see `docs/divergences.md`.
+1. ~~**License.**~~ **Answered 2026-10-08: MIT** (ADR 0007). Original question: Which license should dive use: MIT (the older org repos), `Apache-2.0 OR MIT` (barnacle), or something else? It must be decided before any public release (ADR 0007).
+2. ~~**Integer semantics opt-in.**~~ **Answered 2026-10-08:** big integers are the intended default, and TLC 32-bit behavior is built and proven under `--int=tlc` / `--compat=tlc` (ADR 0010). Original question: Should arbitrary-precision integers be an early named divergence, or deferred until after M5? TLC raises an overflow error at 32 bits; see `docs/divergences.md`.
 3. ~~**Liveness plus symmetry.**~~ **Answered 2026-10-08:** dive refuses by default, and TLC's warn-and-proceed is built and proven under `--symmetry-liveness=tlc` / `--compat=tlc` (ADR 0010). Original question: Should `dive` refuse liveness checking under symmetry by default, as a divergence from TLC, which only warns? The charter defaults to matching TLC, so this needs an explicit owner call.
 4. ~~**Oracle cadence.**~~ **Answered 2026-10-08: a single snapshot for now, with no cadence** (ADR 0002). Original question: How often should the re-hosted TLC 1.8.x snapshot be refreshed? Proposed: quarterly, or when the Examples corpus pin moves, with a recorded golden diff.
 5. ~~**Parallel workers by default.**~~ **Answered 2026-10-08: yes.** Result-preserving enhancements may default to on (ADR 0010).
@@ -48,7 +48,7 @@ Each question is open until it is answered here or recorded in an ADR.
 15. ~~**Symmetry with liveness.**~~ **Answered 2026-10-09:** `--symmetry-liveness=unreduced` replaces refusal as the intended default. Disable symmetry reduction for the entire liveness run and report it. Keep `refuse` and TLC's quotient behavior as explicit modes; `--compat=tlc` selects the latter. The unreduced/refuse modes now implement this policy for supported temporal runs; TLC quotient checking remains a named refusal. D-005.
 16. ~~**Non-bijective symmetry functions.**~~ **Answered 2026-10-09:** reject them by default with a diagnostic naming the function; preserve TLC's permissive behavior under `--compat=tlc`. D-015.
 17. ~~**Symmetry audit.**~~ **Answered 2026-10-09:** implement `--check-symmetry` as an opt-in audit of the model's declared symmetry. D-016.
-18. ~~**Periodic liveness scheduling.**~~ **Answered 2026-10-09:** use deterministic level-boundary checks by default; preserve TLC's wall-clock schedule under `--compat=tlc`. Goldens continue to use final checking. A level-boundary run is not labelled precisely TLC-equivalent merely because TLC could stop at that boundary. D-014.
+18. ~~**Periodic liveness scheduling.**~~ **Answered 2026-10-09:** use deterministic level-boundary checks by default; preserve TLC's wall-clock schedule under `--compat=tlc`. Goldens continue to use final checking. A level-boundary run is not labeled precisely TLC-equivalent merely because TLC could stop at that boundary. D-014.
 
 ## Owner direction of 2026-11-05 (ADR 0153)
 
@@ -82,7 +82,7 @@ retain a named refusal.
 - **`ENABLED` cutoff (02-semantic-contract §6 Q8).** *Recommended and default:*
   drop the TLC artifact in the default profile if it is one, as with B2 and B4.
 - **Remaining 02-semantic-contract §6 questions (Q1–Q6).** *Default:* the
-  canonical or better behaviour in the default profile, and whatever is cheap in
+  canonical or better behavior in the default profile, and whatever is cheap in
   compat.
 
 - **Recursive Boolean action predicates and generated counts (#813), resolved by the owner, 2026-11-06.** Keep the faster default and register the precise predicate-witness count divergence (D-029), with its nominal compat gap. The minimal control generates TLC 3 versus Core 2 states, both 1 distinct at depth 1; original VoteProof generates 318,877 versus 27,727, both 6,962 distinct at depth 14. Those two count controls retain every other observable and independent word-validation obligation. Pure Boolean short-circuiting also avoids unnecessary alternatives; the pinned OrError result is registered separately, without a general error waiver. Plans with compiled effects or unknown calls refuse, and recursive calls/arguments are bounded with budget polling. Lexical-capture, prime, escape, operator and other soundness guards remain. The standing correct/faster ruling covers bookkeeping variants without repeated owner questions, with precise registrations rather than a blanket count waiver.

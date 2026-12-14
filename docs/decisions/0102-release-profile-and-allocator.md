@@ -7,7 +7,7 @@
 
 ADR 0006 targets at least a 2x geometric-mean speed-up over TLC; dive is far
 from it. The release profile set only `debug = "line-tables-only"`: no
-link-time optimisation, 16 codegen units and the system allocator. The checker
+link-time optimization, 16 codegen units and the system allocator. The checker
 allocates heavily (values, states, frontier records), and its hot paths cross
 crate boundaries (`dive-eval`, `dive-value`, `dive-store`, `dive-check`) that
 only LTO can inline across.
@@ -64,7 +64,7 @@ unchanged, so the fast gate's compile time is unaffected.
   largest single reduction measured: about 10% of instructions on its own, and
   most of the wall-time gain.
 
-This is result-preserving: no observable checker behaviour depends on the
+This is result-preserving: no observable checker behavior depends on the
 allocator or on inlining, so there is no `--compat=tlc` setting and no
 divergence entry.
 

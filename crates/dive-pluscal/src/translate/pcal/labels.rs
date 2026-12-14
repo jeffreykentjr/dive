@@ -23,7 +23,7 @@ struct Ctx<'a> {
     current_procedure: Option<String>,
 }
 
-/// Expands macros and inserts labels, then groups statements into labelled
+/// Expands macros and inserts labels, then groups statements into labeled
 /// steps, in `getAlgorithm` order.
 pub(crate) fn normalize(
     alg: &mut Algorithm,
@@ -394,7 +394,7 @@ impl Ctx<'_> {
         Ok(had_or_added || next_needs_label)
     }
 
-    /// `MakeLabeledStmtSeq`: groups statements into labelled steps and checks
+    /// `MakeLabeledStmtSeq`: groups statements into labeled steps and checks
     /// where calls, returns, gotos and labels may appear.
     fn make_labeled(&mut self, stmts: Vec<Stmt>) -> Result<Vec<LabeledStmt>, Fail> {
         let mut result = make_inner(stmts)?;
@@ -573,7 +573,7 @@ fn make_inner(stmts: Vec<Stmt>) -> Result<Vec<LabeledStmt>, Fail> {
     Ok(result)
 }
 
-/// Splits the unlabelled prefix of `seq` from its labelled remainder.
+/// Splits the unlabelled prefix of `seq` from its labeled remainder.
 fn split(seq: &mut Vec<Stmt>) -> Result<Vec<LabeledStmt>, Fail> {
     let at = seq
         .iter()

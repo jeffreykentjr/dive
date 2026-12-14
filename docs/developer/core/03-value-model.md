@@ -163,7 +163,7 @@ Values that can escape into states are deep-closed when they are interned:
 They are materialized to the extensional form that TLC's own fingerprinting
 forces when such a value is stored in a state. TLC normalizes and enumerates
 these values to fingerprint a state, so materializing them at that point does
-not add observable behaviour. The evidence is in `02-semantic-contract.md`.
+not add observable behavior. The evidence is in `02-semantic-contract.md`.
 
 ## 4. Compound representations
 
@@ -741,7 +741,7 @@ arena nodes directly.
    as it is. The compiler interns constants with `intern_const`.
 4. **Deep close on intern.** `intern` walks a value children first, interning
    each child, and materializes finite symbolic sets (TLC fingerprints a state
-   by normalizing it, so this adds no observable behaviour). A lazy value
+   by normalizing it, so this adds no observable behavior). A lazy value
    is closed by the evaluator first: for each `Lambda` or `SetPred`
    it evaluates the materialization, then rebuilds the parents with
    `rebuild`. `intern` given a lazy value is an internal error.

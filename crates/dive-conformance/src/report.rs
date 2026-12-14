@@ -417,7 +417,7 @@ pub fn summarise(
     Ok(summary)
 }
 
-/// The serialised string form of a unit-like enum value (`parse-error`),
+/// The serialized string form of a unit-like enum value (`parse-error`),
 /// or empty.
 fn text<T: Serialize>(x: Option<T>) -> String {
     x.and_then(|v| serde_json::to_value(v).ok())

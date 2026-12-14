@@ -340,7 +340,7 @@ impl Parser<'_> {
         Ok(n)
     }
 
-    /// `AssumeProve()`, possibly labelled.
+    /// `AssumeProve()`, possibly labeled.
     pub(super) fn assume_prove(&mut self) -> PResult<Raw> {
         self.enter()?;
         let r = self.assume_prove_inner();

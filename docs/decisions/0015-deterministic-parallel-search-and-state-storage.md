@@ -98,7 +98,7 @@ After the enumeration:
 **Equality with TLC.**
 - With TLC's value order (`--compat=tlc`), 𝒪 is exactly TLC's single-worker execution order, so every reported field equals TLC's `-workers 1` output.
 - The only exception is a fingerprint collision, which neither tool can rule out in fingerprint mode (§5). Under exact storage, dive explores what TLC would have explored without collisions.
-- This depends on dive's intern order being TLC's. Names must be interned in the order TLC meets them, in the modules the spec loads (probe `StringOrderPreinterned`). TLC parses no standard module that the spec does not load; an earlier version of this paragraph said it did, but that observation was an artefact of the harness passing `-dumpTrace json` (issue #35). That is the `dive-value`/`dive-sema` interner's contract for `--choose-order=tlc`, and the string-order probes test it.
+- This depends on dive's intern order being TLC's. Names must be interned in the order TLC meets them, in the modules the spec loads (probe `StringOrderPreinterned`). TLC parses no standard module that the spec does not load; an earlier version of this paragraph said it did, but that observation was an artifact of the harness passing `-dumpTrace json` (issue #35). That is the `dive-value`/`dive-sema` interner's contract for `--choose-order=tlc`, and the string-order probes test it.
 - This is the definition of "same counterexample" (charter rule 2, ADR 0004): the same states, labels and length as TLC's single-worker trace, modulo how TLC reconstructs concrete states (§4).
 
 ### 2. Level-synchronous search with a deterministic merge
@@ -182,7 +182,7 @@ Each level `L` runs in three phases separated by barriers, on `std::thread::scop
 
 **Initial states** are generated sequentially, in `Init` order, with positions equal to their generation index.
 - The same definitions apply. Successors here are initial states; there is no predecessor.
-- At an initial-state violation the conformance adapter reports **no counts**, matching TLC. dive's own JSON may report its counts, labelled as dive's.
+- At an initial-state violation the conformance adapter reports **no counts**, matching TLC. dive's own JSON may report its counts, labeled as dive's.
 
 **Checked against the probes.** Every probe in the fixture set reproduces from these formulas. Four examples:
 
@@ -211,7 +211,7 @@ Randomness replays exactly, because generation is seeded per state (ADR 0014 §7
 **Compared with TLC.**
 - TLC instead takes the *first* successor whose fingerprint matches (`Tool.java:3785-3800`).
 - With neither `VIEW` nor `SYMMETRY`, the two coincide, barring collisions.
-- With `VIEW` or `SYMMETRY`, dive prints the concrete states it actually explored, which are a valid behaviour. TLC may print a different member of the same class. The harness compares length and validity, not content (ADR 0004), so this is result-preserving.
+- With `VIEW` or `SYMMETRY`, dive prints the concrete states it actually explored, which are a valid behavior. TLC may print a different member of the same class. The harness compares length and validity, not content (ADR 0004), so this is result-preserving.
 - In exact mode, the stored state itself can be used instead of a replay.
 
 **Validation.** Every counterexample is validated by `dive-trace` before it is reported (ADR 0016). A counterexample that fails validation is an internal error, reported as a bug, never as a verdict.
@@ -400,7 +400,7 @@ Each would need its own ADR, an isolated module, a safety argument, Miri tests a
 - **The default profile's** at-violation results can differ from TLC's when canonical and TLC orders disagree. That is pending open question 9, and always flagged.
 - **Revisit:**
   - when symmetry is implemented (representative selection and its probes);
-  - when liveness needs the behaviour graph (its edges come from phase 1);
+  - when liveness needs the behavior graph (its edges come from phase 1);
   - after the first benchmark round (block sizing, shard count, the encoded-frontier trade-off).
 
 ### Store measurements (D1)

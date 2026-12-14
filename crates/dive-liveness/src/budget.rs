@@ -1,7 +1,7 @@
 //! The run budget during temporal analysis.
 //!
 //! Graph capture polls the budget through the shared safety engine. After
-//! capture, the analysis thread polls it between units of labelling,
+//! capture, the analysis thread polls it between units of labeling,
 //! tableau expansion and product construction. Those stages report an
 //! exhausted budget as their own named limit; [`crate::analyze`] then turns
 //! any failure into [`crate::analyze::AnalysisError::Stopped`] when the budget

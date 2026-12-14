@@ -397,7 +397,7 @@ pub struct ThmDefData {
     pub body: Option<NodeId>,
     /// The module.
     pub module: Option<NodeId>,
-    /// Parameters (from a parameterised instance).
+    /// Parameters (from a parameterized instance).
     pub params: Vec<NodeId>,
     /// The module it was instantiated from, if any.
     pub instantiated_from: Option<NodeId>,
@@ -467,7 +467,7 @@ pub struct LabelData {
     pub goal: Option<NodeId>,
     /// Which clause of that `ASSUME`/`PROVE`.
     pub goal_clause: i32,
-    /// The labelled expression or `ASSUME`/`PROVE`.
+    /// The labeled expression or `ASSUME`/`PROVE`.
     pub body: Option<NodeId>,
     /// Labels an `ASSUME`/`PROVE`.
     pub is_assume_prove: bool,
@@ -503,7 +503,7 @@ pub struct SubstInData {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssumeProveData {
     /// The assumptions: expressions, `NEW` declarations, nested
-    /// `ASSUME`/`PROVE`s, or labelled ones.
+    /// `ASSUME`/`PROVE`s, or labeled ones.
     pub assumes: Vec<Option<NodeId>>,
     /// The goal.
     pub prove: Option<NodeId>,

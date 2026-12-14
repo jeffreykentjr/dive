@@ -1,6 +1,6 @@
 //! Terminal error, limit and refusal cleanup restore the caller host and
 //! release the evaluator's simulation lease, on Core. The overlap and reentry
-//! controls synchronised on caller-injected deferred-set callbacks that only
+//! controls synchronized on caller-injected deferred-set callbacks that only
 //! the retired reference simulator evaluated; `dive-sim`'s `lease` test keeps
 //! the lease refusal itself (#791, #910).
 #![allow(clippy::expect_used, reason = "bounded test setup and assertions")]

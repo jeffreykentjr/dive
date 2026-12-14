@@ -1,4 +1,4 @@
-"""Compare actor-labelled TLC graphs of the original and payload-projected poison queue."""
+"""Compare actor-labeled TLC graphs of the original and payload-projected poison queue."""
 
 import argparse
 from collections import defaultdict

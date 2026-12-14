@@ -12,7 +12,7 @@
 //! it, and decides acceptance from the exit code *and* SANY's error markers:
 //! a module is accepted only if SANY exits 0 and prints no error marker. An
 //! exit of 0 with error markers is a rejection with
-//! `exit_code_reflects_errors = false`, which is the documented behaviour
+//! `exit_code_reflects_errors = false`, which is the documented behavior
 //! above, not a guess. v1.7.4 prints a `Semantic errors:` header even when
 //! the list under it holds only warnings; that is not a rejection.
 
@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SanyVerdict {
-    /// Parsed, analysed and level-checked without error.
+    /// Parsed, analyzed and level-checked without error.
     Accept,
     /// Rejected at the syntax level (including missing modules).
     ParseError,
@@ -194,7 +194,7 @@ pub fn module_stem(module: &str) -> &str {
 ///
 /// # Errors
 /// Returns why when the result does not determine the verdict (an
-/// unclassified or timed-out run, or a parse error without a recognised
+/// unclassified or timed-out run, or a parse error without a recognized
 /// attribution). The harness reports that as `oracle-error`, never a guess.
 pub fn parse_phase(result: &SanyResult, module: &str) -> std::result::Result<ParseVerdict, String> {
     let stem = module_stem(module);

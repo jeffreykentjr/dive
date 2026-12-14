@@ -570,12 +570,12 @@ semantically correct thing. `--compat=tlc` reproduces TLC. This applies
 ADR 0010: the improvement is result-changing, and the owner has approved it as
 the default.
 
-| Rule | TLC behaviour | Default-profile behaviour | Divergence |
+| Rule | TLC behavior | Default-profile behavior | Divergence |
 |---|---|---|---|
 | B2 | Reuses a cached lazy value when only hidden `INSTANCE` variables changed | Reuse only when all inputs are unchanged | to register as D-027 with the implementing PR |
 | B4 | One `LET` binding kept across hidden-choice candidates | Per-candidate evaluation where the value depends on primed variables | same entry as B2, or its own, decided when implemented |
 
-The current reference engine reproduces both behaviours in both profiles. The
+The current reference engine reproduces both behaviors in both profiles. The
 affected controls in `conformance/corpus/lazy-enabled-cache/` and
 `lazy-query-lifetimes/` therefore change their default-profile result. The
 implementing PR adds:
@@ -583,11 +583,11 @@ implementing PR adds:
 - the D-entry, in `docs/divergences.md` and `docs/tlc-differences.md`;
 - tests in both profiles.
 
-Further candidates are added to this table with evidence. A behaviour is a
+Further candidates are added to this table with evidence. A behavior is a
 candidate only if it differs from the TLA+ semantics, not merely from another
 implementation choice.
 
-## 4. Behaviours the new core MAY drop
+## 4. Behaviors the new core MAY drop
 
 **X1. Message text and Java signatures.** No compared field holds message
 text. ADR 0086 excludes Java method projections.
@@ -650,16 +650,16 @@ consumer's cached values (`crates/dive-eval/src/host.rs:224-233`;
 - TLC's multi-worker variance;
 - timing.
 
-## 5. Registered divergences the new core must honour
+## 5. Registered divergences the new core must honor
 
 The default profile must keep each of these (`docs/divergences.md`,
 `docs/tlc-differences.md`, `conformance/expected-divergences.toml`). Under tlc,
 each one's TLC counterpart applies.
 
-| ID | Behaviour | Core obligation |
+| ID | Behavior | Core obligation |
 |---|---|---|
 | D-001 | Deterministic parallel search | G1, G5 |
-| D-002 | Replayable randomness, seed reported | G3, F4; `RndTraceAssume` lost-trace behaviour kept |
+| D-002 | Replayable randomness, seed reported | G3, F4; `RndTraceAssume` lost-trace behavior kept |
 | D-003 | Reproducible simulation | one stream per trace number (`dive-explore` simulation) |
 | D-004 | Big integers by default | `Ctx` integer mode; `--int=tlc` reproduces 2178 |
 | D-005 | Unreduced symmetry with liveness | no reduction in temporal runs |

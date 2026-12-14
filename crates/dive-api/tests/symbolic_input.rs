@@ -35,7 +35,7 @@ fn expected(name: &str) -> PathBuf {
 /// One stored file: its name and its bytes.
 type Stored = (String, String);
 
-/// Serialises `value`, checks that it reads back to the same value and
+/// Serializes `value`, checks that it reads back to the same value and
 /// writes the same bytes again, and returns the JSON with the IR cut out.
 fn document<T>(name: &str, value: &T, ir: Option<&Ir>) -> Result<Stored>
 where

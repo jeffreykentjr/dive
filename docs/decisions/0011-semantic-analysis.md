@@ -42,7 +42,7 @@ Several things had to be decided.
 1. **Embed the standard modules in `dive-sema`** (`crates/dive-sema/stdlib/`,
    `include_str!`). They are the 20 `.tla` files of the pinned jar's
    `tla2sany/StandardModules/`, byte for byte, including the `_TLC*` trace modules,
-   under tlaplus's MIT licence (`stdlib/LICENSE`, `stdlib/README.md`).
+   under tlaplus's MIT license (`stdlib/LICENSE`, `stdlib/README.md`).
    - **Rejected: a new data crate.** A `dive-stdlib-tla` crate would add a layering edge
      and an ADR for 60 KB of text that only the analyzer reads.
    - **Rejected: reading them from `dive-stdlib`.** It is the wrong layer.
@@ -68,7 +68,7 @@ Several things had to be decided.
    - `SpecObj`/`ParseUnit` module resolution (in `src/loader.rs`);
    - the rejecting part of the PlusCal translation check (in `src/pcal_check.rs`).
 
-   Where SANY aborts (it throws `AbortException`), the port stops analysing. Where SANY
+   Where SANY aborts (it throws `AbortException`), the port stops analyzing. Where SANY
    crashes after it has already reported an error, the port reports an error. Either way
    the verdict is the same.
 
@@ -96,7 +96,7 @@ Several things had to be decided.
 
 - **Evidence.** Agreement with the pinned SANY on every corpus module, error-corpus
   specification and mutant checked is recorded in `crates/dive-sema/acceptance/README.md`.
-  Each SANY behaviour that surprised us has a minimal spec with SANY's verdict in
+  Each SANY behavior that surprised us has a minimal spec with SANY's verdict in
   `crates/dive-sema/tests/sany-cases/`.
 - **Re-pinning SANY.** Moving the pin means:
   - re-copying `stdlib/` from the new jar (and checking the diff);

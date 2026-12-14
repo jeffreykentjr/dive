@@ -274,7 +274,7 @@ TLC's equivalent outcome is a JVM `StackOverflowError`, which the harness classi
 - Revisit:
   - after the first benchmark round, for whether to build the closure backend;
   - when liveness needs `ENABLED` beyond safety checking;
-  - if the error-class table shows TLC behaviour that the phase-code model cannot express.
+  - if the error-class table shows TLC behavior that the phase-code model cannot express.
 
 ## Amendments
 
@@ -287,7 +287,7 @@ TLC's equivalent outcome is a JVM `StackOverflowError`, which the harness classi
 5. **Java overrides wrap errors (§7).** A value override (`MethodValue`) passes an `EvalException` through, but wraps any other exception, including TLC's own `Assert.fail` errors raised in the override, in `TLC_MODULE_VALUE_JAVA_METHOD_OVERRIDE` with the Java method's signature (`MethodValue.eval`). A non-integer argument of an override declared `(IntValue, IntValue)` fails in the method handle's spreader with `Cannot cast tlc2.value.impl.StringValue to tlc2.value.impl.IntValue`. dive reproduces both (fixtures `ErPlusNonInt`, `ErCardIncomparable`, `ErrCardSubset`).
 6. **Which overrides apply depends on the loaded modules.** In a specification that loads `Integers`, `Integers`' overrides replace `Naturals`' for the operators they share; in one that loads only `Naturals`, `Naturals`' apply: `"a" >= 1` reports `>` (`Naturals.GEQ`'s message), `-2147483648 \div -1` wraps, and a negative quotient that truncates to 0 is not rounded down (`-1 \div 2 = 0`, `Int::div_naturals`) (fixtures `ErGeqNaturals`, `ErPlusNonIntNaturals`, `RvNatDiv`). These fixtures were first captured with `-dumpTrace json`, which itself loads `Integers` and hid the difference (issue #35); they are now captured without it. Selecting the overrides is the binding stage's job (WP-A1/B1); the evaluator runs whichever `StdOp` the IR names.
 7. **Literal errors happen at start-up.** A numeral too big for `--int=tlc` (`TLC_INTEGER_TOO_BIG`) and a decimal (`TLC_CANT_HANDLE_REAL_NUMBERS`) stop TLC while it processes the specification, before any assumption (fixtures `OvLit`, `ErDecimal`). `Evaluator::startup_error` reports them for the binding stage.
-8. **Two pending owner questions are options.** Exploration order (open question 9) is `Options::exploration`, and comparisons (open question 12, D-009) are `Options::comparisons`. Both default to TLC's behaviour in both profiles until the owner answers; each answer is a one-line change to `Options::dive`.
+8. **Two pending owner questions are options.** Exploration order (open question 9) is `Options::exploration`, and comparisons (open question 12, D-009) are `Options::comparisons`. Both default to TLC's behavior in both profiles until the owner answers; each answer is a one-line change to `Options::dive`.
 
 **2026-10-08, WP-C2 (the successor generator).** `dive_eval::next` ports `getInitStates`, `getNextStates`, `processUnchanged`, `getActions` and `enabled` rule by rule (§3). Building it and checking it against the TLC probes, 18 new rule fixtures (`crates/dive-eval/tests/fixtures/next/`) and the small-tier Examples goldens settled these points. Where they differ from the sections above, this amendment holds.
 

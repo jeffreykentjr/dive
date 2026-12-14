@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a seeded model-mutation campaign through the pinned conformance harness.
 
-Behavioural mutants of pinned Examples models are model-checked by TLC (the
+Behavioral mutants of pinned Examples models are model-checked by TLC (the
 oracle) and by dive, and the harness compares their observable results. No
 mutant needs a hand-written expectation: TLC's result is the expectation, and
 an equivalent mutant is still a valid comparison. Only disposable copies are

@@ -83,7 +83,7 @@ def run_dir(java, cp, directory, names):
             verdict, kind = classify(seg)
             last = k == len(segs) - 1
             if last and code not in (0, None) and verdict == "accept":
-                # The run stopped on this file without a recognised marker.
+                # The run stopped on this file without a recognized marker.
                 verdict, kind = "reject", "exit-%s" % code
             if last and code is None:
                 verdict, kind = "timeout", None

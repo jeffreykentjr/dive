@@ -23,7 +23,7 @@ When `store_compact_bytes` is omitted, Core uses a 256 MiB trigger for pure
 fingerprint safety BFS in both profiles. It is not used with exact membership,
 frontier, candidate, predecessor or disk storage budgets, runtime effects,
 temporal properties, sampling, checkpoints, the debugger or distributed
-workers. An explicit value, including recovery, keeps the ADR 0149 behaviour
+workers. An explicit value, including recovery, keeps the ADR 0149 behavior
 and its named refusals.
 
 Under the default, a reclamation refusal or allocation failure skips
@@ -43,5 +43,5 @@ collection and PaxosCommit +0.5% Ir for five, while PaxosCommit's peak RSS falls
 from 319 MB to 217 MB. Searches whose Store grows past 256 MiB release expanded values with no live
 root. Smaller searches pay nothing beyond one startup image capture. The
 trigger is not a memory cap; ADR 0149's list of unbounded owners still applies.
-Exact membership and spill combinations keep resident behaviour unless they
+Exact membership and spill combinations keep resident behavior unless they
 request reclamation explicitly.

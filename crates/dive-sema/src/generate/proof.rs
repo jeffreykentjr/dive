@@ -3,7 +3,7 @@
 //! `generateProof`, `generateLeafProof`, `generateUseOrHide`, and
 //! `UseOrHideNode.factCheck`.
 //!
-//! Step names follow SANY's parser, which canonicalises step numbers
+//! Step names follow SANY's parser, which canonicalizes step numbers
 //! (`correctedStepNum`): `<*>` and `<+>` become the current proof level and
 //! leading zeros are dropped from step starts. The proof-level bookkeeping
 //! (`proofLevelStack`) is replayed here because the names depend on it.

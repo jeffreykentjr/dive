@@ -1,4 +1,4 @@
-//! Recheck temporal property edits on a complete, exact, labelled Core graph.
+//! Recheck temporal property edits on a complete, exact, labeled Core graph.
 //!
 //! The caller gets a named miss for source-row evaluation and for any
 //! terminal completed-level analysis before exhaustion. A prior prefix cannot be
@@ -122,7 +122,7 @@ impl Program {
         Ok(check)
     }
 
-    /// Explore all reachable states and actual labelled edges, including
+    /// Explore all reachable states and actual labeled edges, including
     /// implicit stutters, then evaluate the original temporal properties.
     ///
     /// # Errors
@@ -334,7 +334,7 @@ impl Artifact {
         &self.safety
     }
 
-    /// Evaluate the current named properties on the stored labelled edges.
+    /// Evaluate the current named properties on the stored labeled edges.
     /// The ordinary analyzer runs its SCC and attribution passes and rebinds
     /// any emitted word for independent validation.
     ///

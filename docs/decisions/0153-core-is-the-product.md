@@ -43,7 +43,7 @@ evidence.
      independent validator `dive-trace` still needs them.
    - The shadow comparison against Reference is replaced by the goldens when
      Reference is removed.
-2. **The default profile does the better thing** wherever TLC's behaviour is an
+2. **The default profile does the better thing** wherever TLC's behavior is an
    artifact of its implementation. The first application is sets:
    - Sets are canonical in the default profile. Core keeps no TLC normalization
      history, receivers or construction "authority".
@@ -67,7 +67,7 @@ evidence.
    - This relaxes the CHARTER appendix item 10 requirement that compat "must pass
      full conformance against the pinned TLC".
    - Where compat cannot reproduce TLC cheaply, it refuses by name or keeps
-     canonical behaviour with the gap documented.
+     canonical behavior with the gap documented.
 4. **Release at first real value, and measure it by gates.** The first user to
    get value runs `dive check` on an existing spec, often PlusCal and often with
    liveness, instead of TLC. They get the same answer, faster and with no JVM and
@@ -114,4 +114,4 @@ TLC set-construction rule in `02-semantic-contract.md` C2 for the default profil
   release that still routes through Reference must justify the cost of keeping
   it.
 - **Revisit:** if a real user specification depends on TLC's set-construction
-  error, add a targeted compat behaviour then, not before.
+  error, add a targeted compat behavior then, not before.

@@ -4,7 +4,7 @@
 Usage: mutate.py OUT_DIR SEED N_PER_FILE FILE...
 
 Each mutant is written to OUT_DIR/NNNNN/<original basename> so the module
-name still matches the file name. Mutations operate on a rough tokenisation
+name still matches the file name. Mutations operate on a rough tokenization
 (they need not be exact; any text is a valid test input):
 
   delete      remove one token
