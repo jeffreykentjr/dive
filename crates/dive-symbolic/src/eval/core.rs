@@ -463,12 +463,15 @@ pub fn quant(
 }
 
 /// `f[x]` (`FcnApply`). The function is evaluated and checked before the
-/// argument.
+/// argument. An argument whose value depends on the state, such as
+/// `who_is_on_bank[bank_of_boat]`, selects `f[k]` under the condition of
+/// each alternative `k`; padding alternatives are skipped, as in `r.f`.
 ///
 /// # Errors
 ///
 /// A refusal of a value that is not a function, of an argument that is not
-/// a ground scalar, and of an argument outside the domain.
+/// a scalar, of an alternative outside the domain, and the refusals of
+/// [`ops::select`].
 pub fn fcn_apply(
     cx: &mut Cx<'_>,
     fcn: ExprId,
@@ -492,6 +495,11 @@ pub fn fcn_apply(
         _ => return Err(Error::refusal("function application")),
     };
     let argument = eval::eval(cx, arg, env, assigned)?;
+    if let Value::Atom(atom) = &argument
+        && let Some(value) = state_index(cx, &function, atom)?
+    {
+        return Ok(value);
+    }
     let key = ops::key(cx, &argument)?;
     if let Some(member) = function.0.get(&key) {
         return Ok(member.clone());
@@ -500,6 +508,48 @@ pub fn fcn_apply(
     ops::partial(cx, &truth, "index outside finite function domain")?;
     // TLC never applies the function here: any value will do.
     Ok(Atom(OrderedMap::new()).into())
+}
+
+/// `f[x]` for a scalar `x` with more than one live alternative, or one
+/// that is not certain: `f[k]` under the condition of each alternative `k`
+/// in turn, the last one standing for the rest. An alternative outside the
+/// domain is a partial operator, recorded or refused where TLC applies `f`
+/// there ([`ops::partial`]), and left out. `None` when `x` is a ground
+/// scalar, which [`ops::key`] reads.
+fn state_index(cx: &mut Cx<'_>, function: &Function, atom: &Atom) -> Result<Option<Value>, Error> {
+    let live: Vec<(&Key, &Bdd)> = atom
+        .0
+        .iter()
+        .filter(|(key, when)| !key.is_padding() && !cx.manager.is_false(when))
+        .collect();
+    if let [(_, when)] = live.as_slice()
+        && cx.manager.is_true(when)
+    {
+        return Ok(None);
+    }
+    // Python checks every alternative before it selects.
+    let mut members = Vec::with_capacity(live.len());
+    for &(key, when) in &live {
+        match function.0.get(key) {
+            Some(member) => members.push((when, member.clone())),
+            None => ops::partial(cx, when, "index outside finite function domain")?,
+        }
+    }
+    let Some((_, mut value)) = members.pop() else {
+        if live.is_empty() {
+            return Ok(None);
+        }
+        // Every alternative was recorded: any value will do, and a member
+        // of `f` has the kind its reader expects.
+        return Ok(Some(match function.0.values().next() {
+            Some(member) => member.clone(),
+            None => Atom(OrderedMap::new()).into(),
+        }));
+    };
+    for (when, chosen) in members.iter().rev() {
+        value = ops::select(cx, when, chosen, &value)?;
+    }
+    Ok(Some(value))
 }
 
 /// `{a, b}` (`SetEnum`). A Boolean member becomes a Boolean-valued scalar

@@ -1,0 +1,210 @@
+# State-dependent function reads outside the domain (#1773): read where TLC
+# applies the function, refused only where a checked state reaches it.
+
+# The read is guarded by IF; every x in 0..3 is reached.
+[[entry]]
+id = "outside-index-guarded-if"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, f
+TypeInvariant == x \in 0..3 /\ f \in [0..1 -> 0..1]
+Init == x = 0 /\ f = [i \in 0..1 |-> 0]
+Next == x' = (x + 1) % 4 /\ UNCHANGED f
+Read == IF x < 2 THEN f[x] = 0 ELSE TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Read
+'''
+
+# Guarded by the disjunct to its left.
+[[entry]]
+id = "outside-index-guarded-or"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, f
+TypeInvariant == x \in 0..3 /\ f \in [0..1 -> 0..1]
+Init == x = 0 /\ f = [i \in 0..1 |-> 0]
+Next == x' = (x + 1) % 4 /\ UNCHANGED f
+Read == x >= 2 \/ f[x] = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Read
+'''
+
+# Guarded by the premise of =>.
+[[entry]]
+id = "outside-index-guarded-implies"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, f
+TypeInvariant == x \in 0..3 /\ f \in [0..1 -> 0..1]
+Init == x = 0 /\ f = [i \in 0..1 |-> 0]
+Next == x' = (x + 1) % 4 /\ UNCHANGED f
+Read == x < 2 => f[x] = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Read
+'''
+
+# x in {2, 3} is legal and never reached.
+[[entry]]
+id = "outside-index-unreached"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, f
+TypeInvariant == x \in 0..3 /\ f \in [0..1 -> 0..1]
+Init == x = 0 /\ f = [i \in 0..1 |-> 0]
+Next == x' = (IF x = 0 THEN 1 ELSE 0) /\ UNCHANGED f
+Read == f[x] = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Read
+'''
+
+# Under x >= 2 every alternative is outside the domain.
+[[entry]]
+id = "outside-index-unreached-all-outside"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, f
+TypeInvariant == x \in 0..3 /\ f \in [0..1 -> 0..1]
+Init == x = 0 /\ f = [i \in 0..1 |-> 0]
+Next == x' = (IF x = 0 THEN 1 ELSE 0) /\ UNCHANGED f
+Read == x >= 2 => f[x] = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Read
+'''
+
+# The same over a set-valued function.
+[[entry]]
+id = "outside-index-unreached-sets"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, f
+TypeInvariant == x \in 0..3 /\ f \in [0..1 -> SUBSET {1}]
+Init == x = 0 /\ f = [i \in 0..1 |-> {}]
+Next == x' = (IF x = 0 THEN 1 ELSE 0) /\ UNCHANGED f
+Read == x >= 2 => f[x] = {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Read
+'''
+
+# An unguarded read at a reached x = 2: refused.
+[[entry]]
+id = "outside-index-reached"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, f
+TypeInvariant == x \in 0..3 /\ f \in [0..1 -> 0..1]
+Init == x = 0 /\ f = [i \in 0..1 |-> 0]
+Next == x' = (x + 1) % 4 /\ UNCHANGED f
+Read == f[x] = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Read
+'''
+
+# A guard that lets x = 2 through: refused.
+[[entry]]
+id = "outside-index-reached-guard"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, f
+TypeInvariant == x \in 0..3 /\ f \in [0..1 -> 0..1]
+Init == x = 0 /\ f = [i \in 0..1 |-> 0]
+Next == x' = (x + 1) % 4 /\ UNCHANGED f
+Read == x < 3 => f[x] = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Read
+'''
