@@ -4,9 +4,9 @@
 every push to `main`. Their names are the required checks applied by `cargo
 xtask protect-main`:
 
-- **No AI authorship markers**: `scripts/check-ai-markers.sh` over the pushed
-  or PR commits, then the shell ratchet: the pinned `tools/bin/ai-markers`
-  checked against `tools/bin/ai-markers.sha256`, and `tools/bin/ai-markers shell
+- **No AI authorship markers**: checks the pinned `tools/bin/ai-markers`
+  against `tools/bin/ai-markers.sha256`, runs it over the pushed or PR commits,
+  then runs the shell ratchet, `tools/bin/ai-markers shell
   --base origin/<base>`, which fails on tracked shell outside
   `tools/shell-allowlist.txt` and on growth of that list or its baseline.
 - **Workspace gate**: one job and one compile. It runs rustfmt, clippy, the
@@ -148,15 +148,6 @@ use focused checks with seconds-to-minutes feedback, and incremental PRs integra
 through required fast CI. Do not launch broad qualification for every candidate. It needs `cargo-nextest`, and
 `cargo-deny` when the dependency policy inputs change. On a shared machine,
 set `CARGO_BUILD_JOBS` and `NEXTEST_TEST_THREADS`.
-
-To serialise gate and corpus runs across the worktrees of one clone, wrap them in
-`scripts/gate-lock.sh <command...>`. `gate --fast` runs take a fast lane and
-everything else a heavy lane; each lane is first in, first out. The queue head
-reclaims a lock whose holder pid is gone or was reused (the lock records the
-pid's start time), and a lock directory with no holder record once it is older
-than `DIVE_GATE_LOCK_GRACE` seconds (default 60). Setting `DIVE_GATE_LOCK_MAX_AGE`
-also reclaims a lock held longer than that many seconds by a live holder, with a
-message on stderr. `scripts/test-gate-lock.sh` tests these cases.
 
 Both local gate modes and CI compile `dive-trace` alone with
 `cargo build -p dive-trace --locked --target-dir target/standalone-trace`.
