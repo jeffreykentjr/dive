@@ -40,7 +40,7 @@ for **222** inputs/markers:
 
 Clean primary `getAlgorithm` accepts 201 selected inputs, rejects 16 and times
 out on one. Three matching source ASTs require missing-label normalization that
-this entry rejects: two curated partially labelled loops and upstream LabelTest1.
+this entry rejects: two curated partially labeled loops and upstream LabelTest1.
 Their normalization-pending statuses remain in the report. No source result
 certifies normalized/translated output or the complete F-034 family.
 

@@ -11,7 +11,7 @@
 //! An evaluation error there is the error TLC reports, with the behavior up to
 //! the expanded state.
 //!
-//! [`eventually_state_predicate`] recognises exactly that shape; any other
+//! [`eventually_state_predicate`] recognizes exactly that shape; any other
 //! model keeps its named refusal. The validator replays the claim on a fresh
 //! private runtime: `~Q` holds on every state of the word, so the last state
 //! has the node; `Next` generates the successors of every state without an

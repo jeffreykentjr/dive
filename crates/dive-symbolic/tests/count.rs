@@ -574,7 +574,7 @@ fn replay_tiny_roles_give_7_and_19() -> Result<(), Error> {
         assert_eq!(m.conjunction(exported)?, fixed, "{order:?}");
     }
 
-    // Without symmetry every labelled state counts.
+    // Without symmetry every labeled state counts.
     let labelled = count::orbit_counts(
         &mut m,
         &bits(9),

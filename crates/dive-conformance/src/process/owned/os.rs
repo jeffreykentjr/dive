@@ -140,7 +140,7 @@ impl Observer {
         if self.reaped {
             return Ok(());
         }
-        // `waitid` must still recognise the exact direct child before a signal.
+        // `waitid` must still recognize the exact direct child before a signal.
         if !self.exited()? {
             kill_process(Pid::from_child(&self.child), Signal::KILL)
                 .map_err(|e| command(format!("killing ps observer: {e}")))?;

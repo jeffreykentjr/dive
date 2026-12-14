@@ -1,4 +1,4 @@
-//! Behaviour a back end must have: exact wide counts, the CUDD-written
+//! Behavior a back end must have: exact wide counts, the CUDD-written
 //! predicate fixture, node budgets, cancellation, collection and deep orders.
 
 #![allow(

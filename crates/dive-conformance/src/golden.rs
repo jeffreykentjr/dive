@@ -9,7 +9,7 @@
 //! conformance/golden/<oracle-id>/<corpus-id>/sany/<module-path>.json SANY module
 //! ```
 //!
-//! Path components are sanitised to `[A-Za-z0-9._-]`. Existing goldens are
+//! Path components are sanitized to `[A-Za-z0-9._-]`. Existing goldens are
 //! never overwritten without a `--reason`.
 
 use crate::corpus::{ModelEntry, ModelMode};
@@ -196,17 +196,17 @@ pub fn sany_golden_path(root: &Path, oracle: &str, corpus: &str, module: &str) -
         .join(format!("{}.json", sanitise(module)))
 }
 
-/// Serialises a golden as pretty JSON with a trailing newline.
+/// Serializes a golden as pretty JSON with a trailing newline.
 ///
 /// # Errors
-/// Fails only if serialisation fails.
+/// Fails only if serialization fails.
 pub fn to_pretty<T: Serialize>(value: &T) -> Result<String> {
     serde_json::to_string_pretty(value)
         .map(|s| s + "\n")
         .map_err(|e| Error::Golden(format!("cannot serialise golden: {e}")))
 }
 
-/// The payload of a serialised golden: everything except `provenance`, as
+/// The payload of a serialized golden: everything except `provenance`, as
 /// canonical JSON.
 ///
 /// # Errors

@@ -5,7 +5,7 @@ shadow comparison against the reference engine was retired with that engine
 (#791). The current findings and source-bound qualification are in
 `m1-status.md`.
 
-A rewrite of the core is safe only if every behaviour is checked mechanically
+A rewrite of the core is safe only if every behavior is checked mechanically
 against independent references. This repository already has those references.
 This document says how the new core uses them.
 
@@ -15,7 +15,7 @@ This document says how the new core uses them.
 |---|---|---|
 | Pinned TLC goldens | Observable contract (ADR 0086) | `conformance/golden/`, compared by `crates/dive-conformance/src/compare.rs` |
 | Conformance baselines | No regression per tier | `conformance/baselines/` (small and full tiers, both profiles) |
-| Independent validator | Every counterexample is a real behaviour | `dive-trace`, running on the reference evaluator |
+| Independent validator | Every counterexample is a real behavior | `dive-trace`, running on the reference evaluator |
 | Fixture suites | Fine-grained TLC semantics (laziness, order, errors) | `crates/dive-eval/tests/fixtures/`, the `crates/dive-check/tests/` probes and errors |
 
 ## 2. Engine selection

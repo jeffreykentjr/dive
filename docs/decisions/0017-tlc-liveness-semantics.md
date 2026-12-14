@@ -5,7 +5,7 @@
 
 ## Context
 
-The charter puts "temporal properties and liveness with fairness" in scope. Today `dive-model` binds `PROPERTY` temporals (`Model::implied_temporals`) and the behaviour specification's fairness (`Model::temporals`), and `dive check` refuses any model with an implied temporal.
+The charter puts "temporal properties and liveness with fairness" in scope. Today `dive-model` binds `PROPERTY` temporals (`Model::implied_temporals`) and the behavior specification's fairness (`Model::temporals`), and `dive check` refuses any model with an implied temporal.
 
 The refusal costs 53 small-tier Examples models: 51 whose TLC golden is a success or a safety violation, and 2 liveness violations, `FiniteMonotonic/MCDistributedReplicatedLog` (a 6-state lasso back to state 2) and `SpecifyingSystems/RealTime/MCRealTimeHourClock` (3 states, then stuttering). `SDP_Attack_Spec` is also refused for `Bitwise!Xor`.
 
@@ -13,7 +13,7 @@ TLC's liveness checker has had more correctness fixes than any other part of it 
 - `4260e4712`: temporal negations were not normalized, giving spurious counterexamples (`[]~~[]P`);
 - `35d40c91a`: an evaluation error in liveness on an initial state let TLC report success;
 - `01cac36a8`: a bogus safety counterexample, because the possible-error model was ignored;
-- `b04167104`: a behaviour-graph safety counterexample printed as a lasso;
+- `b04167104`: a behavior-graph safety counterexample printed as a lasso;
 - `c61bad9a0`: the done state of a fingerprint was overwritten;
 - `773e75e48` and `1b8546882`: bogus violations of `[](FALSE ~> P)` and `<>TRUE`;
 - tlaplus#1445 (fix not in the pin): a multi-worker race in value normalization that can produce bogus liveness counterexamples.
@@ -31,7 +31,7 @@ This ADR records what the pinned TLC does, from its source and from probes. It i
   - **AC** `tlc2/tool/AbstractChecker.java`.
 - Probes are in `crates/dive-liveness/tests/fixtures/tlc-probes/`, captured with `dive-conformance dev capture` exactly as goldens are (`-workers 1 -fp 0 -seed 0 -lncheck final`). Their README tabulates every result.
 
-## TLC's behaviour
+## TLC's behavior
 
 ### 1. Which parts of a property are liveness
 
@@ -121,7 +121,7 @@ A tableau exists only when some conjunct is not a top-level `<>[]` or `[]<>`:
 - A node is *accepting* when its particle is empty and its only successor is itself.
 - A node *fulfils* the promise `<>r` when the promise is not in its particle, or `r` is.
 
-### 3. The behaviour graph, built during the search
+### 3. The behavior graph, built during the search
 
 **Initial states** (MC:1176-1190). Each new in-model initial state is added after the fingerprint put and the enqueue, and before its invariants are checked.
 - Without a tableau, it is added as an initial node.
@@ -185,7 +185,7 @@ So TLC reports **the first accepting SCC to close in its Tarjan order**. That or
 - the first initial state with the fingerprint;
 - then, from the previous state, the first successor (actions in order, successors in generation order) with the next fingerprint.
 
-Consecutive equal fingerprints are collapsed, and each step is labelled with the action that produced it.
+Consecutive equal fingerprints are collapsed, and each step is labeled with the action that produced it.
 
 **Endings:**
 - **Stuttering.** When the cycle is the root alone (including an SCC with no conditions to discharge), TLC prints `N: Stuttering` (EC 2218).
@@ -245,7 +245,7 @@ At a liveness violation found by the final check, the counts are those of the co
 | Action mixed into a temporal formula in an unsupported shape | `TLC_LIVE_WRONG_FORMULA_FORMAT` 2214 | 255 |
 | Non-Boolean state or action predicate | 2250 / 2252 | 255 |
 | Evaluation error in a liveness predicate on an initial state | wrapped in `GENERAL` (1000) | 255 |
-| Evaluation error in a liveness predicate during the search | the error's class, nested-expression trace (2103), then the behaviour up to `s` | 255 |
+| Evaluation error in a liveness predicate during the search | the error's class, nested-expression trace (2103), then the behavior up to `s` | 255 |
 | Out of memory during the liveness check | `SYSTEM_OUT_OF_MEMORY_LIVENESS` | 1 (`System.exit`) |
 
 Probes:
@@ -258,7 +258,7 @@ Probes:
 
 - **Constraints cut the graph.** Successors outside `CONSTRAINT` or `ACTION_CONSTRAINT` are not edges.
   - A state whose successors are all outside the model has only its stuttering self-loop. That loop is a counterexample only if fairness allows stuttering there.
-  - Probe `LvConstraint`: `x' = x + 1` under `WF_x(Next)`, `CONSTRAINT x < 3`, `PROPERTY <>(x = 5)`. **TLC reports success.** No state in the model has `x = 5`, but no infinite behaviour of the model violates the property either: the only loop at `x = 2` is stuttering, and fairness forbids it because `Next` is enabled there (`ENABLED` ignores constraints). Behaviours that leave the model are not considered. (Here the answer happens to be right for the unconstrained spec.)
+  - Probe `LvConstraint`: `x' = x + 1` under `WF_x(Next)`, `CONSTRAINT x < 3`, `PROPERTY <>(x = 5)`. **TLC reports success.** No state in the model has `x = 5`, but no infinite behavior of the model violates the property either: the only loop at `x = 2` is stuttering, and fairness forbids it because `Next` is enabled there (`ENABLED` ignores constraints). Behaviors that leave the model are not considered. (Here the answer happens to be right for the unconstrained spec.)
   - Probe `LvActionConstraint`: the constrained graph's only loop is a counterexample, and TLC reports it, although the unconstrained spec satisfies the property.
 
   Liveness under constraints is therefore checked on the constrained graph, with `ENABLED` from the unconstrained spec. dive reproduces this exactly.
@@ -282,7 +282,7 @@ Probes:
 | `SymLiveMissedNone` | the same length, different states (a, b, c or a, c, b) |
 | `MCDistributedReplicatedLog` (golden) | 5 different counterexamples of 4, 5 or 6 states, naming either `InSync` or `AllExtending and InSync` |
 
-So even the **set of violated properties** TLC prints is an artefact of the polynomial. The golden's `InSync` is what `-fp 0` happens to give. The harness always passes `-fp 0`. TLC's default, without `-fp`, is a random polynomial per run (TLC.java:230), so a user's TLC run does not reproduce its own liveness counterexample.
+So even the **set of violated properties** TLC prints is an artifact of the polynomial. The golden's `InSync` is what `-fp 0` happens to give. The harness always passes `-fp 0`. TLC's default, without `-fp`, is a random polynomial per run (TLC.java:230), so a user's TLC run does not reproduce its own liveness counterexample.
 
 **At more than one worker it is not deterministic.** With `-workers 4`, 3 of the 21 models changed against the 1-worker runs:
 - `LvDisjunct`: 5 or 6 states, varying between runs;
@@ -295,7 +295,7 @@ The other 18 were stable in these few runs. ADR 0004 already treats multi-worker
 
 ### 1. What dive reproduces
 
-Under `--compat=tlc`, `dive-liveness` reproduces every behaviour in this ADR that is visible in TLC's output or exit code:
+Under `--compat=tlc`, `dive-liveness` reproduces every behavior in this ADR that is visible in TLC's output or exit code:
 - the property split (§1);
 - the formula translation, classification and grouping into OoS, including the number of branches printed, the tautology rule and the errors (§2, §8);
 - graph construction semantics: stuttering loops, constraints, `ENABLED` ignoring constraints, `VIEW` classes, and the symmetry quotient under `--symmetry-liveness=tlc` (§3, §9);
@@ -316,7 +316,7 @@ ADR 0004 holds dive to the single-worker golden on every field. For liveness res
 | Distinct, generated, queue, depth (`-lncheck final`) | yes | the complete search's counts, which are independent of the liveness checker |
 | Counts at a finite-prefix violation, or at an evaluation error | yes | events of the search in 𝒪 (ADR 0015 §1; ADR 0018 §3) |
 | Counterexample validity | always | dive's validator, extended to lassos and fairness (ADR 0018 §8) |
-| Counterexample length, ending kind and back-to index | **only under `--lasso=tlc`** | §4 shows TLC's choice is deterministic, but it is an artefact of its hash-bucket edge order and fingerprint polynomial. It is not shortest, nor first in exploration order |
+| Counterexample length, ending kind and back-to index | **only under `--lasso=tlc`** | §4 shows TLC's choice is deterministic, but it is an artifact of its hash-bucket edge order and fingerprint polynomial. It is not shortest, nor first in exploration order |
 
 The last row, and the property set, are the substantive decision. Charter rule 2 says "where TLC's own choice of counterexample is nondeterministic, conformance checks validity and length". TLC's liveness choice is deterministic at one worker with `-fp 0`, so in principle the length is comparable. But it is a function of the fingerprint polynomial (§10): change `-fp` and the length, the loop and the named properties change, for the same spec. The only way to match it is to reproduce TLC's exact edge order, which means its fingerprints and `SetOfStates` hashing, and its Tarjan and post-fix walks. dive therefore builds that as a mode, and does not make it the meaning of "correct".
 - **`--lasso=tlc`** (part of `--compat=tlc`): dive reproduces TLC's choice. Edge order comes from TLC's fingerprints and `SetOfStates` iteration order, and the SCC search, prefix and cycle are ported step for step (ADR 0018 §6). The harness then compares length, ending kind and the back-to index with the golden, as it does today (`compare.rs` already compares `trace.length` and `trace.ending`).

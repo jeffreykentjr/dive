@@ -33,7 +33,7 @@ a symmetry of the spec (D-016, planned).
 
 **Liveness.** The default is `--symmetry-liveness=unreduced`: disable
 reduction for the whole liveness run and say so (D-005). `refuse` and TLC's
-quotient-graph behaviour (`tlc`, selected by `--compat=tlc`) are explicit modes.
+quotient-graph behavior (`tlc`, selected by `--compat=tlc`) are explicit modes.
 The unreduced and refusal branches implement this accepted policy for supported
 temporal runs. TLC quotient liveness remains refused by name until its separate
 transition-label and witness semantics are implemented. Safety-only roles retain

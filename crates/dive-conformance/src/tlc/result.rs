@@ -105,7 +105,7 @@ impl Verdict {
         )
     }
 
-    /// The kebab-case name, as serialised.
+    /// The kebab-case name, as serialized.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -166,7 +166,7 @@ pub enum TraceEnding {
         /// Target of the back edge, if TLC printed its index.
         back_to: Option<u64>,
     },
-    /// The behaviour ends by stuttering forever.
+    /// The behavior ends by stuttering forever.
     Stuttering,
 }
 

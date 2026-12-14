@@ -32,7 +32,7 @@ This page is the narrative companion to the terse registry in [`docs/divergences
   - what TLC does, measured on the pinned oracle, with numbers;
   - why we think it is wrong or suboptimal;
   - dive's default;
-  - the switch that restores TLC's behaviour;
+  - the switch that restores TLC's behavior;
   - the status and the evidence.
 - When an entry's status changes (planned → implemented → default), update it in the same PR as the code.
 - Write for users who know TLA+ and TLC but not dive's internals. Link to ADRs for the design detail rather than repeating it.
@@ -744,7 +744,7 @@ format version 1 only, and the flag is gone. The 36 original and 108 altered
 shape failures of version 1 described above remain.
 
 **Historical checksum-era scope (superseded by issue #241):** D-008 bounded native PlusCal procedure-checksum continuation: one explicitly
-labelled sequential procedure can now use Full editing. The pinned original
+labeled sequential procedure can now use Full editing. The pinned original
 header AST retains top-level calls but shared If/With/Either branch vectors are
 mutated by Explode; these six new shapes remain named checksum refusals. Two
 retained local_update controls are primary missing-label errors while raw native
@@ -825,7 +825,7 @@ remain qualified; see [the runnable guide](../pluscal-translation.md).
 
 
 **Historical checksum-era scope (superseded by issue #241):** D-008 disjoint sequential procedure checksum continuation (ADR 0069): main can
-call globally disjoint, explicitly labelled procedures through the bounded Full
+call globally disjoint, explicitly labeled procedures through the bounded Full
 editor. With declarations `Put(z,a)` then `Get(q,b)`, main calls `Put(1,2)` then
 `Get(3,4)`, the pinned stored header keeps `Put.proceduresCalled` empty and stores
 `<<"Put", "Get">>` on `Get`. The measured algorithm CRC is `99cb7254`. Reversing
@@ -1018,7 +1018,7 @@ original header gives each process its own called-procedure vector. Calling a
 procedure from a process does not append the call to the last procedure header,
 as sequential main does. Parameter/local/frame fields remain unindexed in this
 header; generated runtime state is separately indexed by process ID. The bounded
-native Full scope has one unfair finite process and one disjoint labelled
+native Full scope has one unfair finite process and one disjoint labeled
 procedure; broader fairness/scoped/multiple-owner contexts refuse explicitly.
 
 A clean minimal C/P `procedure First(a=0) ... process Worker=1 ...

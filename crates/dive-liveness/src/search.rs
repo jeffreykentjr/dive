@@ -1,4 +1,4 @@
-//! Accepting cycles on an already constructed, labelled product graph.
+//! Accepting cycles on an already constructed, labeled product graph.
 //!
 //! This is the graph-search part of the temporal check. It neither constructs a
 //! temporal tableau nor evaluates specification predicates, and cannot by
@@ -23,7 +23,7 @@ pub(crate) struct Acceptance {
     /// The finite prefix is unrestricted. Rows correspond to graph vertices;
     /// entries correspond to their outgoing edges, duplicates included.
     pub recurrent: Vec<Vec<bool>>,
-    /// Required node visits: one vertex-labelled row per AE-state condition
+    /// Required node visits: one vertex-labeled row per AE-state condition
     /// or tableau promise. All rows must be discharged on the cycle.
     pub states: Vec<Vec<bool>>,
     /// Required edge visits: one adjacency-shaped table per AE-action

@@ -60,7 +60,7 @@ An isolated safe probe pinned to libc 0.2.190 measured three warmed 10,000-call
 native medians of 459–500 ns and cold samples of 1,125–1,958 ns, versus 20-call
 `ps` medians of 1.135–1.192 ms. The diagnostic ran on a shared macOS host and
 makes no quiet-machine or integrated-check performance claim. Dependency/source
-and licence checks passed; raw observations remain outside the repository.
+and license checks passed; raw observations remain outside the repository.
 Focused failure/precedence controls, the full checker gate, and trivial-check
 wall-time diagnostics passed. Normal-input instructions remained within 1% on
 every ADR 0104 cell and on a genuine parallel path. The

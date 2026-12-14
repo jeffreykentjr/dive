@@ -938,7 +938,7 @@ impl Gen<'_> {
                 self.generate_assume_prove(b, module).map(|n| (n, true))
             }
             Some(b) if b.kind() == K::LABEL && label_wraps_assume_prove(b) => {
-                // A labelled ASSUME/PROVE inside a label: SANY's grammar only
+                // A labeled ASSUME/PROVE inside a label: SANY's grammar only
                 // produces this through AssumeProve(), which handles it.
                 self.generate_expression_or_lap(b, module, true)
                     .map(|n| (n, true))

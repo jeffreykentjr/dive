@@ -138,7 +138,7 @@ a function is a set, so it does not look inside function values.
     chooser.
 - *What counts:* a validated counterexample refutes `Spec => Prop`. A pass holds
   for this model.
-- *Not covered:* `RandomElement` keeps its approved seeded behaviour (D-002,
+- *Not covered:* `RandomElement` keeps its approved seeded behavior (D-002,
   D-044). It is a declared TLC extension, not the chooser.
 - *Source:* §6.6, §16.1.2; Lamport and Paulson 1999 §2.1.
 
@@ -170,7 +170,7 @@ truth claim.**
   - CASE with no true arm and no OTHER;
   - CASE whose true arms give different values.
 - *Tiebreaks:* results independent of order, text and construction route; fail
-  loudly; the same behaviour in all engines; TLC's behaviour where nothing else
+  loudly; the same behavior in all engines; TLC's behavior where nothing else
   decides, so `--compat=tlc` stays cheap.
 - *Source:* §14.2.2 (TLC treats a CHOOSE with no witness as an error "because
   this case almost always arises because of a mistake"); Shore, "Fail Fast";

@@ -22,8 +22,8 @@ against native peers requires comparable runs on the same inputs.
 MongoDB's snapshot-isolation model reached 8,454,961 distinct states after
 symmetry reduction at depth 35. Its separate WiredTiger conformance workload
 counted 490,360 states before symmetry and 132,981 after it. Generating the
-labelled state graph took 71 s, selecting 87,143 test paths took 29 min 10 s,
-and executing the tests took 13 min 49 s. This motivates a labelled graph
+labeled state graph took 71 s, selecting 87,143 test paths took 29 min 10 s,
+and executing the tests took 13 min 49 s. This motivates a labeled graph
 interface and end-to-end measurement. OmniLink adds search over event
 timeboxes and substep orderings, a different contract from replaying a concrete
 state sequence. [MongoDB tables 1–2](https://www.vldb.org/pvldb/vol18/p5045-schultz.pdf) ·
@@ -43,7 +43,7 @@ of workload size within a workflow. [Specula evaluation](https://arxiv.org/html/
 | Shared explicit checks | Use the existing Examples pin for `lamport_mutex/MCLamportMutex.cfg`, `KeyValueStore/MCKVSSafetyMedium.cfg`, `dag-consensus/TLCSailfish2.cfg` and `byzpaxos/BPConProof.cfg`. Add Manyan's `bench/counters.tla` and `bench/liveness.tla` with their embedded configurations. Stage them through the pinned author's runner or reproduce its split exactly. [Examples pin](https://github.com/tlaplus/Examples/tree/6a7b26a31c1a6aeec789b455e9bbfa3b3ad2728f/specifications) · [Manyan inputs](https://github.com/soasme/manyan/tree/a39816a873a2c2aabc00dbcef50908e996f3d44b/bench) |
 | External explicit controls | Run `model/EmergencyCall_Model_auto.tla` with `model/config/f3.cfg` and `tla/spec/PaxosLeaseChecked.tla` with `PaxosLeaseQuarantineEqualsProposer.cfg`. These have published final counts and local reproductions. [EmergencyCall source](https://github.com/FormalCellular/EmergencyCall/tree/093684f1bb02d733cae95d50f1690f1cb792296a/model) · [PaxosLease source and logs](https://github.com/mtrencseni/paxoslease-revisited/tree/5ca959624c5a2560ab1ad86dc71e8b161621d9bc) |
 | Scale and symbolic crossover | Use `MCKVSSafetySmall.cfg` and Medium as count controls and `MCKVSSafetyLarge.cfg` for completion. Check the different structure of `transaction_commit/TCommit.cfg` on the Examples pin and retain its validated negative control in the existing evidence. Add Flint's `lean/formal/LeanP1ReaderScopeHolds.cfg` as a small control. Reserve `LeanP1AllHolds.cfg`, Flint's larger configurations, and PaxosLease Retry and RenewRetry for separate scale runs. Match the original result artifact before treating a config as a reproduction. [Existing scale measurements](../../developer/large-models.md) · [Flint source](https://github.com/ddalton/flint/tree/17585a15a516bd361e4997ea08d35c55a08763db/lean/formal) |
-| CI and graph consumption | Reuse the existing etcd and historical CCF holdout revisions for model checks and pin a trace producer plus positive and negative traces. Use `Storage.tla` with `Storage.cfg` and the MongoDB snapshot-isolation case with `models/MCMultiShardTxn_snapshot.cfg` for labelled graph and refinement work. Confirm the published constants and obligations before using the paper's counts. [etcd pin](../../../conformance/holdout/holdout-etcd-raft.json) · [CCF pin](../../../conformance/holdout/holdout-ccf.json) · [MongoDB artifact](https://github.com/mongodb-labs/vldb25-dist-txns/tree/74526c1201109405172eb845413154f547a815ee) |
+| CI and graph consumption | Reuse the existing etcd and historical CCF holdout revisions for model checks and pin a trace producer plus positive and negative traces. Use `Storage.tla` with `Storage.cfg` and the MongoDB snapshot-isolation case with `models/MCMultiShardTxn_snapshot.cfg` for labeled graph and refinement work. Confirm the published constants and obligations before using the paper's counts. [etcd pin](../../../conformance/holdout/holdout-etcd-raft.json) · [CCF pin](../../../conformance/holdout/holdout-ccf.json) · [MongoDB artifact](https://github.com/mongodb-labs/vldb25-dist-txns/tree/74526c1201109405172eb845413154f547a815ee) |
 | Proof handoff and holdout | Use I3DP's `TCommit_IndProofs.tla` and `MongoLoglessDynamicRaft_IndProofs.tla`, then hold out TLAPS-Bench's SlateDB WAL tasks. Evaluate PdLedger as a large workload after reproducing its obligation inventory and result from the authors' materials. [I3DP inputs](https://github.com/SoftWiser-group/I3DP/tree/7ce4948fda3d558bc690c68ef01e2b620fa975fe/benchmarks) · [TLAPS-Bench inputs](https://github.com/specular-org/TLAPS-Bench/tree/e32e52be6146fecc9fffd21d9360e17faff66e75) · [VeriServe](https://github.com/hao-ai-lab/veriserve) |
 
 Fetch pinned source through the corpus cache as each lane is enabled. Record
@@ -73,7 +73,7 @@ Current CCF documents a Lean workflow.
 3. Keep every fixed-panel outcome visible. Report a named refusal, resource
    stop, violation, completed search, or disagreement. An unfinished run
    reports the last sampled prefix and its timestamp. Compare ratios only for
-   matching complete work or explicitly labelled same-window prefixes. Gate
+   matching complete work or explicitly labeled same-window prefixes. Gate
    on the configured observables and independently replay reported witnesses.
 4. Record wall time to verdict or replayed witness, peak process RSS and
    spill bytes. For explicit work, record both generated occurrences and

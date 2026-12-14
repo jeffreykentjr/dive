@@ -36,7 +36,7 @@
 //! `FiniteSets` and `RealTime`, as on SANY's classpath (ADR 0011).
 //!
 //! **Profiles (ADR 0010).** The profile is recorded in every report.
-//! `dive parse` and `dive analyze` have no profile-dependent behaviour yet;
+//! `dive parse` and `dive analyze` have no profile-dependent behavior yet;
 //! the harness still runs `dive` with `DIVE_COMPAT=tlc` under the pure `tlc`
 //! profile, and with `DIVE_COMPAT` removed otherwise, so the profile reaches
 //! `dive` once it matters.
@@ -72,7 +72,7 @@ mod temporal_bounds;
 /// The `dive analyze` / `dive parse` JSON schema version the harness reads.
 pub const DIVE_JSON_SCHEMA: u64 = 4;
 
-/// Exit code `dive` uses for a recognised but unimplemented request.
+/// Exit code `dive` uses for a recognized but unimplemented request.
 const DIVE_EXIT_UNSUPPORTED: i32 = 3;
 /// `dive check`'s exit status for a run its budget stopped (ADR 0107).
 const DIVE_EXIT_STOPPED: i32 = 5;

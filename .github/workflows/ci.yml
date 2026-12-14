@@ -201,7 +201,7 @@ jobs:
       DIVE_CACHE_DIR: ${{ github.workspace }}/../dive-cache
       # This job checks results, not speed. The release profile's fat LTO
       # with one codegen unit spends most of the job linking four binaries;
-      # these overrides keep optimisation and drop that cost. Release
+      # these overrides keep optimization and drop that cost. Release
       # artifacts keep the real profile (release.yml).
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"

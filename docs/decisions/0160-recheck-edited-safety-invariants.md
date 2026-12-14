@@ -35,7 +35,7 @@ The first implementation admits scalar integer/Boolean rows and has a caller-set
 row cap. The artifact has no serialized representation or cross-build identity.
 Its storage and capture overhead pay back when repeated transition generation,
 queueing and identity checks cost more than evaluating the edited predicates.
-Checking temporal properties needs the complete labelled edge relation.
+Checking temporal properties needs the complete labeled edge relation.
 
 ## Temporal property edits
 

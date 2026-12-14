@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the minimal SANY-behaviour specs: make_cases.py OUT_DIR
+"""Write the minimal SANY-behavior specs: make_cases.py OUT_DIR
 
 Each case is a module whose name equals its file name.
 """

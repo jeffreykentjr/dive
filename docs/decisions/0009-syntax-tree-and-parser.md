@@ -19,7 +19,7 @@ Its acceptance depends on machinery beyond the grammar text:
 - **`belchDEF`.** Before each definition, SANY scans ahead to the next `==`. It then
   inserts a fictitious `DEFBREAK` token at the start of that definition's left-hand side,
   found by walking backwards over parentheses and operator tokens. Definitions are
-  recognised only where such a token sits. The scan stops at `THEOREM`, `LEMMA`,
+  recognized only where such a token sits. The scan stops at `THEOREM`, `LEMMA`,
   `PROPOSITION`, `COROLLARY`, `AXIOM`, `ASSUMPTION` and `====`.
 - **`OperatorStack.java`.** It resolves precedence with *ranges*. It rejects
   overlapping ranges, and it applies prefix `-` through its "mixfix" form `-.`. This is
@@ -122,7 +122,7 @@ Evidence for the decision is from the pinned oracle, 2026-10-08.
   | tlaplus `test/**` and `test-model/**` (including `error_corpus`) | 808 | 804 | 4 | 0 |
   | tlaplus syntax corpus | 355 | 326 | 29 | 0 |
   | tree-sitter-tlaplus corpus (`add40814`) | 389 | 362 | 27 | 0 |
-  | Minimal SANY-behaviour cases | 176 | 111 | 65 | 0 |
+  | Minimal SANY-behavior cases | 176 | 111 | 65 | 0 |
   | Mutants of corpus, Examples and test modules (token edits, operator swaps, re-indentation, tabs, CRLF and CR line endings) | 11,416 | 5,806 | 5,610 | 0 |
 
   One further mutant crashed SANY inside its PlusCal translation validation, not its

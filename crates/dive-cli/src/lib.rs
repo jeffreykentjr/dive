@@ -61,7 +61,7 @@ fn command_list() -> String {
 const EXIT_REJECTED: u8 = 1;
 /// Exit code for a malformed command line or unreadable input.
 const EXIT_USAGE: u8 = 2;
-/// Exit code for a request that `dive` recognises but does not implement.
+/// Exit code for a request that `dive` recognizes but does not implement.
 const EXIT_UNSUPPORTED: u8 = 3;
 
 /// Validates an `--engine` value. Core is the only engine: the earlier

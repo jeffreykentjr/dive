@@ -366,7 +366,7 @@ impl Baseline {
     }
 
     /// Joins the parts of one baseline split across files (`run --baseline`
-    /// given more than once). Each part is labelled, usually with its path.
+    /// given more than once). Each part is labeled, usually with its path.
     /// The merged source run id lists the parts' distinct ids, joined by `+`.
     ///
     /// ```

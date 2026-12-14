@@ -20,7 +20,7 @@ and `dive-sim` were not.
 The stream target is the source of simulation's largest refusals (#491):
 
 - any `Set` or `Fcn` value in an initial state refuses, because matching TLC's
-  draws would require modelling the lazy-cache side effects of
+  draws would require modeling the lazy-cache side effects of
   `Simulator.deepNormalize` (`crates/dive-sim/src/lib.rs`);
 - a `SPECIFICATION` with fairness conjuncts refuses even when only invariants
   are checked.

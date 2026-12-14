@@ -168,7 +168,7 @@ pub fn explain(code: &str) -> Option<&'static Explanation> {
         })
 }
 
-/// A versioned informational report. `known` establishes catalogue coverage
+/// A versioned informational report. `known` establishes catalog coverage
 /// only; this operation does not parse, execute or prove a model.
 #[must_use]
 pub fn explanation_json(code: &str) -> Value {

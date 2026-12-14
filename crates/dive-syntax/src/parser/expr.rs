@@ -5,7 +5,7 @@
 //! Operators are pushed on a stack and reduced by comparing precedence
 //! *ranges*. Where neither operator's range lies wholly above the other's,
 //! SANY reports a precedence conflict, and so does this port. Prefix `-`
-//! is pushed as the infix operator `-` and recognised as prefix during
+//! is pushed as the infix operator `-` and recognized as prefix during
 //! reduction, as in SANY.
 
 use super::{

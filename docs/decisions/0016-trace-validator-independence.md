@@ -52,7 +52,7 @@ The validator parses values with its own reader (`dive-value`'s JSON form). It n
    - The values parse under the run's `Ctx`.
 2. **Initial state.** `s_0` satisfies the conjunction of the model's initial predicates, evaluated as a predicate on `s_0`.
 3. **Steps.** Each `(s_k, s_{k+1})` satisfies the next-state action TLC explores, as above, evaluated as an action-level predicate with `s_k` unprimed and `s_{k+1}` primed.
-   - If the step carries a label, the labelled split action alone must also hold.
+   - If the step carries a label, the labeled split action alone must also hold.
    - A label that names the wrong action is a failure.
 4. **Model membership.**
    - Every state except the last satisfies every `CONSTRAINT`.

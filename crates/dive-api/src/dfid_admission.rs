@@ -16,7 +16,7 @@ pub struct Options {
     /// Maximum iterative level, matching TLC's `-dfid N`.
     pub max_level: u32,
     /// Explicit worker seeds, one per iteration. This replay override is
-    /// labelled mixed in TLC mode because TLC does not seed workers from CLI.
+    /// labeled mixed in TLC mode because TLC does not seed workers from CLI.
     pub worker_seeds: Option<Vec<i64>>,
     /// Maximum retained distinct states and candidate states per action.
     pub max_states: usize,

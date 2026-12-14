@@ -36,9 +36,9 @@ follows the same procedure.
    The other library crates are published because `dive-api` needs them; they
    are usable, but their APIs follow `dive-api`'s needs and may change in any
    minor release while the version is 0.x.
-4. **Package contents.** Packages ship `src/`, the README, the licence and the
+4. **Package contents.** Packages ship `src/`, the README, the license and the
    data compiled into the crate (`dive-sema`'s embedded modules and their
-   licence notices, `dive-cli`'s build script). Tests, examples and benchmarks
+   license notices, `dive-cli`'s build script). Tests, examples and benchmarks
    read workspace fixtures and are not shipped. Internal dev-dependencies are
    plain paths, which Cargo drops when packaging, so dev-dependency cycles
    (for example `dive-eval` testing through `dive-model`) do not block

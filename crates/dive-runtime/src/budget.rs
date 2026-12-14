@@ -273,7 +273,7 @@ pub enum Phase {
     Dfid,
     /// Behavior-graph capture for temporal checking.
     Capture,
-    /// Temporal analysis after capture: planning, labelling, product, search.
+    /// Temporal analysis after capture: planning, labeling, product, search.
     Temporal,
     /// Rebuilding a counterexample using the search's predecessor log.
     Trace,

@@ -98,7 +98,7 @@ pub struct ManifestModel {
     pub workers: Option<serde_json::Value>,
 }
 
-/// The normalised mode of a model.
+/// The normalized mode of a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "kind")]
 pub enum ModelMode {
@@ -292,7 +292,7 @@ pub fn module_closure_reads_tlc_config(module: &Path) -> bool {
 }
 
 /// Whether a module reads TLC's configuration (`TLCGet("config")`), which
-/// includes the worker count, so its behaviour may legitimately depend on
+/// includes the worker count, so its behavior may legitimately depend on
 /// `-workers` (Examples `MCDieHardest` asserts `TLCGet("config").worker = 1`).
 #[must_use]
 pub fn reads_tlc_config(module_text: &str) -> bool {

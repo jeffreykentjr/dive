@@ -183,7 +183,7 @@ The mode is a parameter (`Ctx::int_mode`), not a global.
 **Alternatives considered:**
 
 - `dashu`/`ibig` are faster at large multiplications, but that does not matter here.
-- `rug` and `malachite` are LGPL, which the licence allowlist excludes.
+- `rug` and `malachite` are LGPL, which the license allowlist excludes.
 
 ### 3. Order of names, and so of all values
 

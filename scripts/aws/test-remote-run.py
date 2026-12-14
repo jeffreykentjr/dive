@@ -8,7 +8,7 @@ codes and the shell text sent to the node.
 
 They run against the Python port by default. Set ``REMOTE_RUN_SH`` to the old
 shell script (``git show <rev>:scripts/aws/remote-run.sh > /tmp/remote-run.sh``)
-to run the shared behaviour against it; tests of new behaviour skip there.
+to run the shared behavior against it; tests of new behavior skip there.
 The shell target also needs bash, jq, base64 and gzip.
 """
 

@@ -20,7 +20,7 @@ The charter calls for pinning `tla2tools.jar` by release version and SHA-256, an
 - **Primary oracle `tlc-2026.10.06.014338`:**
   - It is the 1.8.0 jar built from upstream commit `94d0c50`, downloaded unmodified.
   - It was verified against GitHub's asset digest `sha256:7beec0f0…` and the manifest's `X-Git-Revision`.
-  - It is re-hosted as release `oracle-tlc-2026.10.06.014338` on `Chelis-Lang/dive`, together with the MIT licence and a NOTICE.
+  - It is re-hosted as release `oracle-tlc-2026.10.06.014338` on `Chelis-Lang/dive`, together with the MIT license and a NOTICE.
 - **Secondary oracle `tlc-1.7.4`:** fetched from upstream, verified against our own recorded SHA-256.
 - **Classpath:** the CommunityModules release jars `202610040242` are pinned the same way. Examples specs depend on them.
 - **Java runtime:**
@@ -36,7 +36,7 @@ The charter calls for pinning `tla2tools.jar` by release version and SHA-256, an
 ## Addendum (survey, 2026-10-08)
 
 - **v1.7.4 is a 2020 maintenance branch.** It diverged from master at v1.7.0 and is 1663 commits behind. It has no Unicode syntax, no `TLCExt` or `Json` modules, and no `-dumpTrace`, `-generate` or `-noGenerateSpecTE` flags. It is a secondary comparison oracle only. The harness keeps per-oracle flags and records the features each oracle lacks.
-- **The rolling builds change semantics.** Many recent changes are fixes to TLC answers that were wrong, for example `35d40c91a`, `4260e4712`, `d17f1d35e` and `bdf9e1415`; see `docs/internal/survey/oracle-history.md`. (An earlier version of this addendum cited `94d0c50` as changing `Len` to UTF-16 units. That commit only adds disabled tests documenting a long-standing behaviour.) Pins therefore record the jar's `X-Git-Revision` as well as its SHA-256.
+- **The rolling builds change semantics.** Many recent changes are fixes to TLC answers that were wrong, for example `35d40c91a`, `4260e4712`, `d17f1d35e` and `bdf9e1415`; see `docs/internal/survey/oracle-history.md`. (An earlier version of this addendum cited `94d0c50` as changing `Len` to UTF-16 units. That commit only adds disabled tests documenting a long-standing behavior.) Pins therefore record the jar's `X-Git-Revision` as well as its SHA-256.
 - **TLC's `-fp` is random per run unless pinned.** The harness pins it.
 - **SANY exits 0 on semantic errors** unless it is passed `-error-codes`, which v1.7.4 rejects. The harness reads SANY output as well as the exit code.
 
@@ -52,12 +52,12 @@ The owner asked to work against the 1.8.x line. Research on its release history 
 - **Each CalVer tag is a build that passed upstream's unit and regression suite.** Old jars are not archived anywhere; they can only be rebuilt from source.
 
 Decision:
-1. **One gating oracle:** `tlc-2026.10.06.014338`. It is trusted **only at `-workers 1`**: the pin has an upstream multi-worker race in value normalisation (tlaplus#1445, fix pending on branch `mku-gh1445`), which can produce bogus states and liveness counterexamples. Goldens are already single-worker (ADR 0004).
+1. **One gating oracle:** `tlc-2026.10.06.014338`. It is trusted **only at `-workers 1`**: the pin has an upstream multi-worker race in value normalization (tlaplus#1445, fix pending on branch `mku-gh1445`), which can produce bogus states and liveness counterexamples. Goldens are already single-worker (ADR 0004).
 2. **v1.7.4 becomes reference-only** (`role = "reference"`, follow-up issue). It never gates and runs only when selected explicitly. Its differences from the pin are mostly 1.7.4 bugs fixed upstream.
 3. **No older 1.8.x drift oracle for now.** From now on, each outgoing pin is kept as a byte-exact reference oracle when the pin moves.
 4. **The register `docs/internal/survey/oracle-history.md`** catalogues semantics-affecting upstream changes:
    - Wrong-answer fixes get minimal conformance specs, reusing upstream's `test-model/` specs where they exist.
-   - Questionable behaviours, such as UTF-16 `Len` and the #1445 race, go through ADR 0010 as possible divergences.
+   - Questionable behaviors, such as UTF-16 `Len` and the #1445 race, go through ADR 0010 as possible divergences.
    - A harness-readable `conformance/oracle-changes.toml` (follow-up issue) lets differences between two TLC builds be reported as known upstream changes rather than dive bugs.
 5. **One bundle:** the oracle, the CommunityModules jars and the module libraries (TLAPS library, Apalache modules) are pinned and moved together.
 6. **Moving the pin** (no cadence; owner decision):

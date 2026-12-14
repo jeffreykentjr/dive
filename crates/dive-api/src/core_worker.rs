@@ -174,7 +174,7 @@ fn preparation_refusal(verdict: dive_runtime::Verdict) -> ApiError {
 
 /// A worker whose own start-up (assumptions, constants, admission) ended in
 /// something other than a refusal cannot serve units: name the verdict and its
-/// message the way `dive check` would, rather than labelling it unsupported.
+/// message the way `dive check` would, rather than labeling it unsupported.
 fn stopped_before_serving(stage: &str, verdict: &dive_runtime::Verdict) -> ApiError {
     use dive_runtime::Verdict as V;
     let detail = match verdict {

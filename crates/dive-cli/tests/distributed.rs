@@ -1062,7 +1062,7 @@ fn unsupported_models_and_options_refuse_by_name_on_both_roles() -> TestResult {
         }
     }
     // A worker whose own start-up ends in a model verdict names the verdict
-    // and its message, not a Debug dump labelled unsupported.
+    // and its message, not a Debug dump labeled unsupported.
     for (file, kind, needle) in [
         (
             model("AssFalse", "ASSUME FALSE", "")?,

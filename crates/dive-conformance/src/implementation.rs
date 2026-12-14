@@ -582,7 +582,7 @@ impl Implementation for TlcImplementation {
 pub struct ExternalAdapter {
     /// Tool name.
     pub name: String,
-    /// Where the tool comes from (repository, commit, licence).
+    /// Where the tool comes from (repository, commit, license).
     #[serde(default)]
     pub source: Option<String>,
     /// Command template for model checking.

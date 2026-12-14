@@ -6,7 +6,7 @@ well-instrumented first look, not as the record.
 For current comparators and workload selection, see
 [Verification workloads](verification-workloads.md).
 
-Every statement is labelled:
+Every statement is labeled:
 - **measured**: we ran it, and the raw data is under `docs/internal/survey/data/`;
 - **observed**: we read it in the source, docs or history;
 - **claimed**: the project says so and we have not verified it.
@@ -43,7 +43,7 @@ dive is built regardless. The question here is what each competitor has, and whe
 
 ## Subjects and provenance
 
-| Tool | Repo @ commit (date) | Licence | Lang | Own code (lines) | Status |
+| Tool | Repo @ commit (date) | License | Lang | Own code (lines) | Status |
 |---|---|---|---|---|---|
 | tla2 | `joweeba/tla2` @ `5e828d3` (2026-04-29) | Apache-2.0, © Dropbox | Rust | ~585k on the check path; 372 crates under `crates/`, ~345 of them vendored crates.io forks | Squashed publish mirror (5 commits). Upstream `andrewdyates/tla2` and its git deps `andrewdyates/{z4,tMIR,LLVM2}` all return 404 |
 | tla-rs (`tla-checker`) | `fabracht/tla-rs` @ `627fa61` (2026-10-07) | MIT OR Apache-2.0 per `Cargo.toml`; GitHub reports none | Rust | 36.9k `src/` + 7.1k tests | Active, 188 commits since 2026-01 |
@@ -66,7 +66,7 @@ Everything ran inside Docker on an Apple M3 host (8 cores, 24 GB). The Docker De
   - All hashes were verified against `conformance/oracles.toml`.
   - The jar sat in a directory next to the same CommunityModules jars that were also passed on `-cp`. TLC's manifest `Class-Path` pulls jars from its own directory, so the dive harness should keep the jar isolated and pass `-cp` explicitly.
 - **Corpus.** tlaplus/Examples at `6a7b26a`.
-- **Selection.** We used Examples' own `check_small_models.py` rule: every model with `mode == "exhaustive search"` and manifest `runtime <= 00:00:30`, which gives 140 models. The manifest's `workers` field is honoured (`MCDieHardest` needs 1).
+- **Selection.** We used Examples' own `check_small_models.py` rule: every model with `mode == "exhaustive search"` and manifest `runtime <= 00:00:30`, which gives 140 models. The manifest's `workers` field is honored (`MCDieHardest` needs 1).
 - **Runner.** The runner is a throwaway Python script and is not committed. Each model runs once per tool, in a fresh container with `--network none`, the corpus and binaries mounted read-only, cwd set to the spec directory, and a module library directory holding the CommunityModules `.tla` files plus the TLAPS library. Exact per-tool invocations follow. They are written so they can be turned into `dive-conformance` external adapters (`adapter:<file.toml>`) directly: the command template, the library-path mechanism, and how to derive a verdict and distinct-state count from the output.
 
 | Tool | Invocation (cwd = spec dir) | Library path | Verdict source |
@@ -100,7 +100,7 @@ Everything ran inside Docker on an Apple M3 host (8 cores, 24 GB). The Docker De
 | tla-rs | 44 (34 / 10 / 0) | **2** | 0 | 0 | 90 | 1 | 3 |
 
 Notes on the table:
-- **TLC's one disagreement** is `ewd998/EWD998ChanTrace`, which reads a trace file through a path relative to the Examples root. The runner uses the spec directory as cwd, so every tool fails it. It is a harness artefact; the dive harness must run with cwd at the corpus root.
+- **TLC's one disagreement** is `ewd998/EWD998ChanTrace`, which reads a trace file through a path relative to the Examples root. The runner uses the spec directory as cwd, so every tool fails it. It is a harness artifact; the dive harness must run with cwd at the corpus root.
 - **"cdot guards".** `MCCRDT` and `MCReplicatedLog` `ASSUME TLCGet("-Dtlc2.tool.impl.Tool.cdot") = "true"`. Tools without the experimental `\cdot` flag fail the guard as designed. This counts as an honest refusal.
 - **Under-exploration by tlaplusplus** (claimed success; TLC count in parentheses):
 
@@ -117,7 +117,7 @@ Notes on the table:
 - **Over-exploration by tlaplusplus:** `MCVoting` 599 vs 77, `MCParReach` 7,655 vs 393, and 4 more.
 - **tla-rs wrong counts** both come from SYMMETRY:
   - `MCFlashWithMutex`: 8,096 vs 2,024. It printed a warning that the symmetry set did not match a constant, then ran unreduced.
-  - `MCGermanCMPWithMutex`: 1,539 vs 1,107. Its canonicalisation is not a canonical form.
+  - `MCGermanCMPWithMutex`: 1,539 vs 1,107. Its canonicalization is not a canonical form.
 
   The verdicts are still sound for safety, but the counts are not TLC's.
 - **tla2's false alarms:**
@@ -126,7 +126,7 @@ Notes on the table:
 - **tla2's refusals are mislabelled.** Its human output says "Error: Liveness failure: … unsupported form: <>~A5" (exit 1). JSON correctly says `error_type: runtime_error`, `SYS_LIVENESS_RUNTIME_FAILURE`. Anyone parsing the text or the exit code sees a liveness violation.
 - **tla-mc's exit codes conflate failure kinds.** It exits 12 for deadlock, liveness and evaluation errors as well as invariant violations. On `YoYoAllGraphs` an evaluation error ("cannot enumerate the infinite set Seq({1})") exits 12, the same code as a violation.
 - **tlago crashes** are all one bug: `interface conversion: interface is nil, not tlago.sanyCanonicalLevelNode` on every Paxos-family and proof-heavy spec. TLC-style exit 255.
-- **tla-rs refusals** are mostly front-end gaps: parse errors on proof syntax in `FiniteSetTheorems` and `NaturalsInduction`, cfg substitutions of parameterised operators, `INSTANCE` substitution of modules, and `LOCAL`. On `CoffeeCan1000Beans` it fails "ASSUME constraint evaluated to FALSE". This is its default `Nat = 0..100` truncation (observed in `src/stdlib.rs`) surfacing as an error rather than a wrong answer.
+- **tla-rs refusals** are mostly front-end gaps: parse errors on proof syntax in `FiniteSetTheorems` and `NaturalsInduction`, cfg substitutions of parameterized operators, `INSTANCE` substitution of modules, and `LOCAL`. On `CoffeeCan1000Beans` it fails "ASSUME constraint evaluated to FALSE". This is its default `Nat = 0..100` truncation (observed in `src/stdlib.rs`) surfacing as an error rather than a wrong answer.
 
 Raw per-model data: `docs/internal/survey/data/conformance-small-models.csv`.
 
@@ -164,7 +164,7 @@ Raw data: `docs/internal/survey/data/probes.csv` and `docs/internal/survey/data/
 ## Better than TLC without silent changes (ADR 0010 framing)
 
 dive has two profiles. Under `--compat=tlc`, results are identical to TLC, proven over the full corpus. The default profile is strictly better where the owner has approved it, it reports every active option, and it flags results that would differ under `--compat=tlc`. The table records two things for each competitor, in each area where TLC has a known limitation:
-- whether it offers better-than-TLC behaviour;
+- whether it offers better-than-TLC behavior;
 - whether it does so *without silently changing results*, which means it offers a TLC-identical mode and says when it deviates.
 
 | TLC limitation | tla-mc | tla-rs | tlaplusplus | tlago | tla2 |
@@ -175,7 +175,7 @@ dive has two profiles. Under `--compat=tlc`, results are identical to TLC, prove
 | **Human-only output** | None. Text only | `--json` (hand-built, no schema version, lossy value encoding); MCP server | None | `-tool` message framing, `-dumpTrace json` | `--output json` v1.3 with `soundness` and `completeness` blocks. But the JSON counterexample was empty on a violation (measured) |
 | **Fingerprint-only exhaustiveness** (probabilistic) | No exact mode, no collision bound | Exact (full states), always | Exact fingerprint set by default, but **Bloom auto-switch on by default** (observed) | FP64 plus TLC's bound | `--store-states` exact option; bound in human output only |
 
-**Conclusion for dive:** no competitor offers both a proven TLC-identical mode and a better mode, with the difference reported. Each one that improves on TLC changes the answer silently and offers no way back to TLC's behaviour. tlago is TLC-identical but offers nothing better. That combination is dive's positioning; see ADR 0006.
+**Conclusion for dive:** no competitor offers both a proven TLC-identical mode and a better mode, with the difference reported. Each one that improves on TLC changes the answer silently and offers no way back to TLC's behavior. tlago is TLC-identical but offers nothing better. That combination is dive's positioning; see ADR 0006.
 
 ## Performance (measured)
 
@@ -356,7 +356,7 @@ To reproduce, build the binaries as in "Method", copy them into one directory, t
   - tla2 17 ms;
   - tlago 83 ms;
   - TLC 335 ms (JVM plus SANY, 102 MB RSS);
-  - tlaplusplus 1,016 ms (fixed initialisation).
+  - tlaplusplus 1,016 ms (fixed initialization).
 - **Memory.** On the largest safety spec, `CoffeeCan1000Beans` at 8 workers, peak RSS was:
 
   | Tool | Peak RSS |
@@ -383,7 +383,7 @@ To reproduce, build the binaries as in "Method", copy them into one directory, t
 
 | | tla-mc | tla-rs | tlaplusplus | tlago | tla2 |
 |---|---|---|---|---|---|
-| **Library API** | `lib.rs` exposes every module as `pub`, and the lib sets mimalloc as the global allocator (it leaks into embedders). `check::Checker::run() -> Outcome` exists but is not designed for embedding. Usable from `cargo test` only by shelling out, as its own tests do | `tla_checker::checker::check(&Spec, &Env, &CheckerConfig) -> CheckResult`, after `parser::parse`, `modules::merge_extended_declarations` and `config::apply_config`. Usable from `cargo test` (its `tests/oracle.rs` does). Behaviour depends on thread-local and global switches (`set_symbolic_integers`, enum caps, RNG) | `lib.rs` is re-exports, shaped for the CLI. No stable API | Go. `tlago.ModelCheck` is a toy bounded checker; the real checker sits behind process-global `tlc.Globals`, so it is not re-entrant | `tla_check::check_module(&Module, &Config) -> CheckResult` plus parallel, adaptive and portfolio variants and a trace-validation API. Usable from `cargo test`. Uses `panic = "unwind"` and `catch_unwind` in production |
+| **Library API** | `lib.rs` exposes every module as `pub`, and the lib sets mimalloc as the global allocator (it leaks into embedders). `check::Checker::run() -> Outcome` exists but is not designed for embedding. Usable from `cargo test` only by shelling out, as its own tests do | `tla_checker::checker::check(&Spec, &Env, &CheckerConfig) -> CheckResult`, after `parser::parse`, `modules::merge_extended_declarations` and `config::apply_config`. Usable from `cargo test` (its `tests/oracle.rs` does). Behavior depends on thread-local and global switches (`set_symbolic_integers`, enum caps, RNG) | `lib.rs` is re-exports, shaped for the CLI. No stable API | Go. `tlago.ModelCheck` is a toy bounded checker; the real checker sits behind process-global `tlc.Globals`, so it is not re-entrant | `tla_check::check_module(&Module, &Config) -> CheckResult` plus parallel, adaptive and portfolio variants and a trace-validation API. Usable from `cargo test`. Uses `panic = "unwind"` and `catch_unwind` in production |
 | **Structured output** | None | `--json`: `status`, `stats{states_explored, transitions, max_depth, …}`, 22 status strings, no version | None (Rust `Debug` dumps in traces) | `-tool`, `-dumpTrace json\|tla\|dot` | JSON v1.3: `input`, `specification`, `soundness{mode, deviations}`, `completeness`, `result{status, error_type, error_code, suggestion}`, `counterexample{states[{variables, diff_from_previous, action}]}`, `statistics` |
 | **Counterexamples as data** | No; printed (`Failure::Liveness` carries a `String`) | Yes: `Counterexample{trace: Vec<State>, actions}` | Internally only | JSON trace dump | Yes: `Trace{states}`. But empty in the JSON for the DieHard violation at 2 workers, and absent at 8 workers (measured) |
 | **Diagnostics** (samples above, M1 and M2) | `line L col C: msg`, no file, no code | rustc-style with spans and notes, no stable codes; a parse failure in an operator is only a warning | anyhow strings; malformed specs hang | SANY-identical text and codes | ariadne spans (human); JSON loses the location |
@@ -408,7 +408,7 @@ To reproduce, build the binaries as in "Method", copy them into one directory, t
   - "MCNanoMedium … 10x slower than TLC";
   - blocked "#3893: EXISTS ctx.clone() — mark/restore unsound with LET".
 - **AI generation and maintainability.** Strong signals: about 3,000 "Part of #NNNN" comments, 112 "Wave N" markers, an `agent` build profile, 130 CLI subcommands, scope reaching hardware model checking and Petri nets, and a squashed history. The upstream is gone, so maintenance risk is very high.
-- **Licence.** Apache-2.0, so ideas can be borrowed with attribution.
+- **License.** Apache-2.0, so ideas can be borrowed with attribution.
 
 ### tla-rs
 - **Design.** A hand-written parser whose AST is evaluated directly; there is no IR and no SANY-equivalent analysis. `Value` is an enum with `Int(i64)` (checked) and `BTreeSet`/`BTreeMap` collections.
@@ -422,7 +422,7 @@ To reproduce, build the binaries as in "Method", copy them into one directory, t
   - An unresolvable `EXTENDS` is silently skipped.
 - **Tests.** A liveness-only differential oracle against TLC (236 cases); no safety or state-count differential.
 - **Positioning.** Honest that it is "a lightweight alternative … for specs that fit its supported subset". It does not claim parity.
-- **Licence.** MIT or Apache-2.0 (per `Cargo.toml`).
+- **License.** MIT or Apache-2.0 (per `Cargo.toml`).
 
 ### tla-mc
 - **Design.** A hand-written lexer and parser with SANY-like junction layout. Proofs are skipped textually, and there is no level checking. Modules are flattened; `INSTANCE` is expanded by renaming. The AST is resolved to an `Expr` IR.
@@ -436,7 +436,7 @@ To reproduce, build the binaries as in "Method", copy them into one directory, t
 - **Integers.** Plain `i64` (`+ - *`), with no 32-bit overflow error.
 - **Tests.** Python sweeps against Examples manifests and flint's TLC gate, plus cross-engine agreement. Only 7 `#[test]`.
 - **AI generation and maintainability.** 26 of 27 commit messages carry `Co-Authored-By: Claude Opus 5.5`. One author.
-- **Licence.** MIT.
+- **License.** MIT.
 
 ### tlago
 - **Approach.** A mechanical, file-by-file Go port of SANY and TLC pinned to a tlaplus commit: a JavaCC grammar port, SANY's Generator and level checking, and TLC's `Value` hierarchy.
@@ -445,7 +445,7 @@ To reproduce, build the binaries as in "Method", copy them into one directory, t
 - **Tests.** Ports of TLC and SANY JUnit suites, plus SANY-XML and Apalache-IR goldens. No state-count sweep against Examples (observed).
 - **AI generation and maintainability.** 1,723 commits from one author in 11 days, with an `AGENTS.md` of directives to an agent. Heavily agent-driven.
 - **Embeddability.** The port inherits the JVM's global mutable state, so it is not embeddable.
-- **Licence.** MIT, ported from MIT code.
+- **License.** MIT, ported from MIT code.
 
 ### tlaplusplus (ideas only, GPL-3.0)
 - **Front end.** Module structure is recovered with line-oriented heuristics; there is a separate expression parser and a text "splitter" for action disjuncts. Lambdas store source text. There is no lossless syntax tree and no semantic analysis. Several of its own recorded soundness fixes trace back to this design.
@@ -460,7 +460,7 @@ To reproduce, build the binaries as in "Method", copy them into one directory, t
 
 ## Where dive can win
 
-Prioritised within each axis.
+Prioritized within each axis.
 
 **Soundness and conformance**
 1. **A refusal verdict is first-class.** It gets a distinct exit code, a JSON `verdict: "unsupported"` naming the feature, and never shares an exit code with a violation. Every competitor except tlago mixes refusals, evaluation errors and violations in some channel (tla-mc exit 12, tla2 text, tlaplusplus exit 1, tla-rs exit 1).
@@ -493,17 +493,17 @@ Prioritised within each axis.
 
 ## Ideas worth borrowing
 
-| Idea | Seen in | Licence | Status for dive |
+| Idea | Seen in | License | Status for dive |
 |---|---|---|---|
 | Compile the spec to Rust, build with cargo, cache by content hash, `exec` the result; keep the interpreter for short runs | tla-mc (`src/codegen.rs`) | MIT | Adopt the idea for `dive-compile`; independent implementation; credit in `docs/provenance.md` if code is consulted |
 | Intern strings and model values in TLC's UniqueString order so CHOOSE and set order match TLC | tla-mc (`value.rs`), tlago (port) | MIT | Adopt; derives from TLC's `UniqueString` (MIT). Record TLC as the provenance |
-| Simulate TLC's `Hashtable` variable order to pick TLC's symmetry representatives | tla-mc (`varorder.rs`) | MIT | Consider for SYMMETRY count conformance; provenance is TLC behaviour |
+| Simulate TLC's `Hashtable` variable order to pick TLC's symmetry representatives | tla-mc (`varorder.rs`) | MIT | Consider for SYMMETRY count conformance; provenance is TLC behavior |
 | Level-synchronous parallel BFS, workers decoding successors privately | tla-mc (`check.rs`) | MIT | Adopt as the basis for deterministic parallel BFS |
 | Fingerprint set that spills to sorted runs with Bloom and sparse index; checkpoint at level boundaries; refuse resume on a changed spec | tla-mc (`store.rs`) | MIT | Adopt the design for `dive-store` |
-| Liveness as fair-SCC search (Emerson-Lei for SF) on a disk-backed graph, refusing unsupported shapes | tla-mc (`liveness.rs`) | MIT | Consider as a fast path beside a full tableau; refusal behaviour adopted |
+| Liveness as fair-SCC search (Emerson-Lei for SF) on a disk-backed graph, refusing unsupported shapes | tla-mc (`liveness.rs`) | MIT | Consider as a fast path beside a full tableau; refusal behavior adopted |
 | JSON output with explicit `soundness` (mode, deviations) and `completeness` blocks | tla2 (`json_output/types.rs`) | Apache-2.0 | Adopt the concept in dive's schema, plus collision bound and refusal verdict |
 | `--require-exhaustive`, `--allow-incomplete`, `--store-states` exact mode flags | tla2 | Apache-2.0 | Adopt the concept (charter's exact mode) |
-| Counting suppressed errors in statistics | tla2, tlaplusplus | Apache-2.0 / GPL (idea only) | **Reject** the behaviour; dive refuses instead |
+| Counting suppressed errors in statistics | tla2, tlaplusplus | Apache-2.0 / GPL (idea only) | **Reject** the behavior; dive refuses instead |
 | Port TLC's `-tool` message framing and `-dumpTrace json` | tlago | MIT | Consider `--output tlc-tool` for drop-in tooling |
 | SANY-identical diagnostics text as a compatibility mode | tlago | MIT | Consider as an output mode; dive's own diagnostics stay richer |
 | Shadow-compare two evaluators and log divergences | tlaplusplus | GPL-3.0, idea only | Adopt the technique (independent; published practice) |
@@ -514,13 +514,13 @@ Prioritised within each axis.
 | A degraded store mode (Bloom), only if the verdict says so | tlaplusplus (does it silently) | GPL-3.0, idea only | Adopt only as an explicit, reported mode |
 | Annotating "noise variables" not read by the violated invariant in a counterexample | tlaplusplus | GPL-3.0, idea only | Consider as a diagnostic feature (independent) |
 | MCP server for agent clients | tla-rs | MIT/Apache-2.0 | Consider later on top of `dive-api` |
-| Liveness differential corpus against TLC (236 cases) | tla-rs (`tests/liveness_corpus`) | MIT/Apache-2.0 | Consider importing cases as corpus input (with attribution) after licence check |
+| Liveness differential corpus against TLC (236 cases) | tla-rs (`tests/liveness_corpus`) | MIT/Apache-2.0 | Consider importing cases as corpus input (with attribution) after license check |
 
 No code or text from tlaplusplus was copied. Ideas taken from it are recorded as independent implementations of published techniques.
 
 ## Appendix: probe specs
 
-The probe specs are reproduced below. They are imported verbatim as the harness corpus `probes` (`conformance/corpus/probes/`, ADR 0005 amendment 1), with TLC goldens from the gating oracle, per the charter rule on surprising TLC behaviour; `Trivial`, a benchmark, is not. The per-tool invocations above are the harness adapters in `conformance/adapters/`.
+The probe specs are reproduced below. They are imported verbatim as the harness corpus `probes` (`conformance/corpus/probes/`, ADR 0005 amendment 1), with TLC goldens from the gating oracle, per the charter rule on surprising TLC behavior; `Trivial`, a benchmark, is not. The per-tool invocations above are the harness adapters in `conformance/adapters/`.
 
 ### P1Overflow
 

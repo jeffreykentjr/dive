@@ -20,7 +20,7 @@ that still matter under that definition.
 
 **Semantics and comparison.** ADR 0017 remains the semantic reference, and ADR
 0018 the architecture: an observer on the deterministic safety search builds the
-behaviour graph, and `dive-liveness` owns the formula pipeline, product, SCC and
+behavior graph, and `dive-liveness` owns the formula pipeline, product, SCC and
 lasso search. Conformance compares the verdict, error class, exit code, the
 complete search's counts and the named violated property where it is well
 defined. Every reported counterexample must replay in `dive-trace`. TLC's exact
@@ -68,7 +68,7 @@ exact`; spilled or reclaimed temporal storage is still refused.
 their context and return `Result<_, ContextError>`, with codes `DIVE-EVAL-C001`
 to `C005`. Scopes are tied to their IR and binding context, and a foreign scope
 or cached value is refused rather than silently reused. Independent trace,
-enabledness and planning entry points check this ownership before they analyse
+enabledness and planning entry points check this ownership before they analyze
 anything.
 
 **Bounds.** Formula, tableau, graph and recursion limits are explicit named
@@ -95,7 +95,7 @@ total-run work/byte budget or speedup claim.
   and the classifier. It follows TLC's conversion rules for `IF`, `~ENABLED`,
   numeric operands and evaluation errors; unsupported scopes and effects remain
   explicit refusals before evaluation.
-- `--compat=tlc` still selects TLC's observable behaviour where it is
+- `--compat=tlc` still selects TLC's observable behavior where it is
   deterministic (ADR 0010). It does not promise TLC's internal visitation order.
 - A remaining liveness gap is an explicit refusal tracked in
   `docs/tlc-differences.md`, not a reason to rebuild TLC's scheduling.

@@ -7,7 +7,7 @@
 //! 1. [`build`]: the parsed source becomes the translator's tree; macro
 //!    definitions are expanded in terms of earlier macros.
 //! 2. [`labels`]: macro calls are expanded, missing labels inserted and
-//!    statements grouped into labelled steps.
+//!    statements grouped into labeled steps.
 //! 3. [`symtab`]: names are disambiguated and rewritten.
 //! 4. [`explode`]: steps are flattened, with `pc` and `stack` control flow.
 //! 5. [`generate`]: TLA+ is generated.
@@ -151,7 +151,7 @@ pub(crate) struct EmissionMap {
 #[derive(Clone, Debug)]
 pub(crate) struct Output {
     pub lines: Vec<String>,
-    /// Labelled actions, in generation order.
+    /// Labeled actions, in generation order.
     pub actions: Vec<String>,
     pub mappings: Vec<EmissionMap>,
     pub program_counter: bool,

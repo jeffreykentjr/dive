@@ -1,6 +1,6 @@
 # Conformance snapshot
 
-This page summarises the committed Core small-tier baselines, the floor that
+This page summarizes the committed Core small-tier baselines, the floor that
 `cargo xtask gate --full` and the nightly conformance job ratchet against. Core
 is dive's only checking engine. Per-model verdicts, exits, counts, depth and
 property names are in the generated baselines:

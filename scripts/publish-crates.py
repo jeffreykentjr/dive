@@ -74,7 +74,7 @@ def select_packages(metadata, expected_version=None):
 
 
 def check_licenses(packages):
-    """Each published package ships the repository licence text unchanged."""
+    """Each published package ships the repository license text unchanged."""
     expected = (ROOT / "LICENSE").read_bytes()
     for package in packages:
         licence = Path(package["manifest_path"]).parent / "LICENSE"

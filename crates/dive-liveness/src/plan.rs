@@ -1212,7 +1212,7 @@ impl Lower<'_> {
             self.pure_scoped(dom, scope, depth + 1)?;
             domain_level = domain_level.max(level);
         }
-        // A constant-domain binder is analysed once, under constant-level
+        // A constant-domain binder is analyzed once, under constant-level
         // unknowns, not once per binding: a bound value cannot change effects
         // or any level but its own. The domain itself was checked pure above;
         // truth and concrete evaluation errors remain runtime obligations.

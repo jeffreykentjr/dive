@@ -17,5 +17,5 @@ dive is licensed **MIT**, as confirmed by the owner on 2026-10-08.
 
 ## Consequences
 
-- dive is licence-compatible with the canonical tools and with the dependency allowlist in `deny.toml`.
+- dive is license-compatible with the canonical tools and with the dependency allowlist in `deny.toml`.
 - Publishing to crates.io is a separate, later decision.

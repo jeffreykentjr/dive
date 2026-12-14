@@ -97,6 +97,6 @@ These targets are revisited when `dive` first produces verdicts. The quiet-machi
 ## Consequences
 
 - **Harness.** The conformance harness must classify `wrong-count-claimed-success` and `wrong-verdict-claimed-success` separately from other disagreements. Those are the categories that exposed competitors' unsoundness. The probe specs in `docs/internal/survey/competitive.md` (P1–P9, M1–M2) should be imported as corpus entries with TLC goldens.
-- **Registry.** The divergence registry gains the `CHOOSE` order row, now characterised: strings by interning order, sets by size first, tuples by length first (measured). Its option is `--choose-order=canonical`.
+- **Registry.** The divergence registry gains the `CHOOSE` order row, now characterized: strings by interning order, sets by size first, tuples by length first (measured). Its option is `--choose-order=canonical`.
 - **Revisiting.** The targets are revisited when dive first produces verdicts (M2/M3), and whenever a competitor publishes a release that changes them. The benchmark commands in the survey are the reproducible baseline.
-- **Licences.** Ideas taken from tlaplusplus are recorded as independent implementations of published techniques. No code or text is taken from it. Code consulted from MIT or Apache-2.0 competitors is recorded in `docs/provenance.md` when used.
+- **Licenses.** Ideas taken from tlaplusplus are recorded as independent implementations of published techniques. No code or text is taken from it. Code consulted from MIT or Apache-2.0 competitors is recorded in `docs/provenance.md` when used.

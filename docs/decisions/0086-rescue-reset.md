@@ -8,7 +8,7 @@
 By 2026-10-12, `main` tracked about 660,000 files. About 97% of them were
 vendored evidence: probe captures, PlusCal acceptance trees, study dumps, logs,
 compressed archives and full snapshot copies of the repository's own source.
-Development had drifted from TLC's observable behaviour into reproducing TLC's
+Development had drifted from TLC's observable behavior into reproducing TLC's
 internals, for example its timing, queue service order, tableau numbering and SCC
 and lasso choice. Each increment added an ADR, a doc, a checker script and an
 evidence tree, and each increment's admission proofs had to be preserved. The
@@ -32,7 +32,7 @@ dive does not emulate arbitrary or nondeterministic TLC internals, such as
 wall-clock timing, thread or queue service order, tableau numbering, SCC or lasso
 choice, Java method projections or admission proofs. ADR 0010 still holds: dive
 does better by default where approved, and `--compat=tlc` restores TLC's
-observable behaviour.
+observable behavior.
 
 **Evidence policy.** Run outputs, logs, stdout and stderr dumps, `.gz` files,
 source snapshots and `before-*` directories are never committed. Committed

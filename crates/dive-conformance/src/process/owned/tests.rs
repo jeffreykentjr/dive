@@ -457,7 +457,7 @@ fn real_normal_exit_drains_lingering_descendant_before_reap() -> Result<()> {
     assert!(!timed_out);
     // A no-drain mutation leaves the descendant holding the socket: this read
     // times out (FAILS), rather than letting immediate marker absence pass. No
-    // PID is signalled after reap. Unwinding closes endpoint; the fake exits on
+    // PID is signaled after reap. Unwinding closes endpoint; the fake exits on
     // EOF, without touching the marker, even in that failed mutation.
     let mut byte = [0_u8; 1];
     assert_eq!(

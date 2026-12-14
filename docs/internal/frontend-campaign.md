@@ -81,5 +81,5 @@ byte-identical. This repeats a bounded campaign, not the original entire
 12,000-plus-mutant survey. Future seeds remain new measurements.
 
 The [model-mutation campaign](model-mutation-campaign.md) applies the same
-seeded approach to model checking: well-formed behavioural mutants of Examples
+seeded approach to model checking: well-formed behavioral mutants of Examples
 models, compared with TLC.

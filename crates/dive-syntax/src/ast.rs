@@ -531,7 +531,7 @@ impl Theorem {
             .flatten()
     }
 
-    /// The statement: an `ASSUME_PROVE` (or labelled one) or an expression.
+    /// The statement: an `ASSUME_PROVE` (or labeled one) or an expression.
     #[must_use]
     pub fn statement(&self) -> Option<SyntaxNode> {
         self.0
@@ -1000,7 +1000,7 @@ impl LabelExpr {
         GeneralId::cast(id).and_then(|g| g.name())
     }
 
-    /// The labelled expression (or `ASSUME_PROVE`).
+    /// The labeled expression (or `ASSUME_PROVE`).
     #[must_use]
     pub fn body(&self) -> Option<SyntaxNode> {
         self.0.children().nth(1)

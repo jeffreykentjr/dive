@@ -70,7 +70,7 @@ Data gathered 2026-10-08 from a blob-filtered clone of `tlaplus/tlaplus`.
 | **N** | state counts or depth |
 | **P** | SANY acceptance (parse, semantic or level) |
 | **S** | standard-module or value semantics |
-| **R** | randomisation or simulation |
+| **R** | randomization or simulation |
 | **C** | cfg file or CLI |
 | **X** | exit or EC code |
 | **O** | output text or format |
@@ -128,7 +128,7 @@ Data gathered 2026-10-08 from a blob-filtered clone of `tlaplus/tlaplus`.
 | 2026.10.02.163556 | `181330706` | `DOMAIN` of a function with a tuple-bound parameter after a multi-name group: ClassCastException, or a wrong answer (`\A t \in DOMAIN … : FALSE` gave TRUE). | S V | ★ | E |
 | 2026.10.05.160859 | `610da1d07` | `RandomSubset(k, 1..MaxInt)` failed. | R | | – |
 | 2026.10.05.225551 | `ed3aed8f3`, `65bcb92a3` | Distributed TLC dropped states (BitVector). Worker ids of 128 or more were mis-decoded from the trace file. | W | ★ | – |
-| 2026.10.06.014338 | `94d0c50` | **Test-only.** It adds `@Ignore`d tests documenting that `Len`, `Tail` and `SubSeq` count UTF-16 units (#1076). **No behaviour change**; 1.7.4 behaves identically (`Sequences.Len` uses `StringValue.length()` in both). | – | | – |
+| 2026.10.06.014338 | `94d0c50` | **Test-only.** It adds `@Ignore`d tests documenting that `Len`, `Tail` and `SubSeq` count UTF-16 units (#1076). **No behavior change**; 1.7.4 behaves identically (`Sequences.Len` uses `StringValue.length()` in both). | – | | – |
 
 ### 5b. Earlier in the last 12 months (2025-10-08 → 2026-04-26, untagged nightlies)
 
@@ -156,7 +156,7 @@ Data gathered 2026-10-08 from a blob-filtered clone of `tlaplus/tlaplus`.
 | 2026-04-08 | `aee88d0ed` | Several POSTCONDITIONs. New EC **2404** and **2405** replace the assumption codes for postconditions; exit stays 10. `[Changelog]` | C X | | E |
 | 2026-04-08 | `c45c1258f` | `_POSSIBLE` reachability assertions (provisional) and `_Possible.tla`. `[Changelog]` | C | | E |
 
-### 5c. 2020-04 → 2025-10 (prioritised: not exhaustive for output, tooling or the debugger)
+### 5c. 2020-04 → 2025-10 (prioritized: not exhaustive for output, tooling or the debugger)
 
 | Date | Commit | Change | Cat | ★ | 1.7.4 | Goldens |
 |---|---|---|---|---|---|---|
@@ -180,7 +180,7 @@ Data gathered 2026-10-08 from a blob-filtered clone of `tlaplus/tlaplus`.
 | 2021-07-29 | `6086bf2fd` | Bogus eval error comparing functions with equal-size, unequal domains. | S | ★ | no | E |
 | 2021-07-29 | `508aaf05f` | Depth 1 was reported when zero states were generated. | N | ★ | no | E |
 | 2021-11-02 | `f3520b81c` | Simulation: `RandomEnumerableValues` was always seeded with 0. | R | ★ | no | – |
-| 2022-01-31 | `b04167104` | A behaviour-graph safety counterexample was a lasso instead of a finite prefix (#710). `[Changelog]` | L | ★ | no | E |
+| 2022-01-31 | `b04167104` | A behavior-graph safety counterexample was a lasso instead of a finite prefix (#710). `[Changelog]` | L | ★ | no | E |
 | 2022-04-15 | `df427fb9e` | `TLCGet("level")` was 1 inside `[i \in S \|-> …]` and `{i \in S : …}`. | T | ★ | no | E |
 | 2022-04-19 | `3965cfadd` | Labels in liveness properties gave a bogus error (#647). | L | ★ | no | E |
 | 2022-07-14 | `f60e10c21`, `2cb48326b` | **Spurious violation of an obvious temporal property** (#525). Bogus "tautology" error with `\A` in SF (#742). | L V | ★ | no | Y |
@@ -203,7 +203,7 @@ Data gathered 2026-10-08 from a blob-filtered clone of `tlaplus/tlaplus`.
 | 2025-01-29 | `1c831f1c3` | Broken `LimitedPrecisionIndexer` in OffHeapDiskFPSet ("already on disk", hang; #1112). | W | ★ | no | – |
 | 2025-02-07 | `2d8d41375`, `8ffdb7dab` | **"TLC calls operator with wrong value"** (#1134). | S V | ★ | no | E |
 | 2025-02-17 | `9c0dc0762`, `be8659891` | SANY standard error codes (`ErrorCode.java`, 4200 block). | O X | | no | O |
-| 2025-04/06 | `4b84a3b24`, `006fcfd12`, `e61495931`, `96d6a1adc`, `ef013c28c`, `2ec6b5f33` | New warnings: state-level PROPERTY, property without a behaviour spec, field name equal to a definition, trivially true liveness, constant-level invariant (EC 2149), missing fairness. They are fatal only under `-messagesAsErrors`. | O | | no | O |
+| 2025-04/06 | `4b84a3b24`, `006fcfd12`, `e61495931`, `96d6a1adc`, `ef013c28c`, `2ec6b5f33` | New warnings: state-level PROPERTY, property without a behavior spec, field name equal to a definition, trivially true liveness, constant-level invariant (EC 2149), missing fairness. They are fatal only under `-messagesAsErrors`. | O | | no | O |
 | 2025-05-19 | `aac8d09c7` | Unbalanced backticks in string literals (#802). | P | ★ | no | E |
 | 2025-06-18 | `36fab3ad8`, `85c924cc5` | `-inv`, `-invlevel`. | C | | no | – |
 | 2025-08-01 | `4c10e1f23` | SANY parse-error details were silenced. This was a nightly-only regression from #1209. | O | | n/a | O |
@@ -221,7 +221,7 @@ Data gathered 2026-10-08 from a blob-filtered clone of `tlaplus/tlaplus`.
 | Branch | Change | Relevance |
 |---|---|---|
 | `mku-gh1445` (`c03865d98`, 2026-10-07) | **Workers raced to normalize shared values** (action arguments, `\E`/`\A` bindings, `TLCEval`, `TLCSet` registers): bogus states and bogus liveness counterexamples (#1445). | The pin is affected **only with more than one worker**. Our goldens use `-workers 1` (ADR 0004). Do not trust multi-worker pin runs. |
-| `fhackett-fix-1076` (`e9715a670`, 2024-11) | Unicode in value serialization. Stale; does not fix `Len`. | UTF-16 `Len` stays the pin's behaviour. |
+| `fhackett-fix-1076` (`e9715a670`, 2024-11) | Unicode in value serialization. Stale; does not fix `Len`. | UTF-16 `Len` stays the pin's behavior. |
 
 ## 6. Corrections to dive documents
 

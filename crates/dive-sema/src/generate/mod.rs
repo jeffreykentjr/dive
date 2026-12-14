@@ -5,7 +5,7 @@
 //! The port follows SANY's semantics check by check, so that a module is
 //! rejected exactly when SANY rejects it. Method names in the doc comments
 //! name the Java method each function matches. Where SANY throws an
-//! `AbortException` (it stops analysing), the port returns [`Abort`].
+//! `AbortException` (it stops analyzing), the port returns [`Abort`].
 //!
 //! The selector code in `select.rs` (`selector_to_node` in particular) is a
 //! deliberate one-to-one port of SANY's `selectorToNode`, including its long

@@ -35,7 +35,7 @@ TLC paths are relative to `tlatools/org.lamport.tlatools/src/` at tlaplus `94d0c
   - an element is not a function record (`FcnRcdValue`): "The symmetry values must be function records." A tuple written as a permutation is rejected;
   - a domain or range element is not a model value, identity pairs included: "Symmetry function must have model values as domain and range." (`MVPerms.java:26-39`). So `Permutations({1, 2})` is an error.
 - **The group.** `MVPerms.permutationSubgroup` (`MVPerms.java:18-69`) treats the listed functions as generators. It drops identities and duplicates, then closes the set under composition to a fixpoint. `Permutations(A) \cup Permutations(B)` therefore yields the direct product Sym(A) × Sym(B), mixed products included. Probe `SymTwoSets` (two sets of two) reports 9 distinct states, the number of orbits under the product (3 × 3).
-- **The identity** is not stored. It is the starting candidate of canonicalisation.
+- **The identity** is not stored. It is the starting candidate of canonicalization.
 - **No bijectivity check.** A non-injective map such as `[a |-> b, b |-> b]` is accepted silently, and its closure is not a group.
 - **"Too small" disables reduction.** If the definition's body has at least as many argument nodes as the group has elements, every argument is reported with the warning `TLC_SYMMETRY_SET_TOO_SMALL` (2300), and **no reduction is done at all** (`Tool.java:3862-3871`). The test is syntactic: for `Permutations(S)` the arguments are `[S]`. Examples `MCPaxos` hits it (two singleton sets: 2 functions, 2 arguments) and its golden counts are unreduced. A second check warns, with the same code, about `Permutations(X)` arguments none of whose members any permutation moves; that one keeps the group (`:3876-3907`).
 - `-Dtlc2.tool.impl.ModelConfig.nosymmetry=true` turns symmetry off entirely (`ModelConfig.java:745-748`).
@@ -62,17 +62,17 @@ TLC paths are relative to `tlatools/org.lamport.tlatools/src/` at tlaplus `94d0c
 
 **5. Liveness** (`AbstractChecker.java:118-122`; `LiveCheck.java:106-128`, `:552-578`, `:673-757`).
 - TLC prints warning `TLC_FEATURE_UNSUPPORTED_LIVENESS_SYMMETRY` (2279) whenever there are implied temporal properties and a `SYMMETRY`, and then proceeds. `[]P` and `[][A]_v` property parts are safety checks and do not trigger it.
-- The behaviour graph's nodes are canonical fingerprints. A node's state predicates are evaluated on the concrete state explored for it. Edge action predicates and tableau consistency are evaluated on the concrete successor. Once a target is on disk, a second edge to the same canonical target is dropped with its predicate bits.
-- **It misses real violations.** Probe `SymLiveMissed`: three model values, `x' \in S \ {x}` under `WF_x(Next)`, `PROPERTY []<>(x = a)`. The behaviour a, b, c, b, c, ... violates it. With `SYMMETRY`, TLC reports **success** (1 distinct state, warning 2279). Without it (`SymLiveMissedNone`), TLC reports the violation, a 3-state lasso back to state 2.
-- **It also reports false violations.** Probe `SymLiveSymProp`: the token alternates between two processes under `WF_tok(Move)`; `\A p \in S : []<>(tok = p)` holds, and both the spec and the property are symmetric. With `SYMMETRY`, TLC reports `Temporal property Fair was violated` with a counterexample of one state followed by "Stuttering". No such behaviour exists: the spec's fairness forbids stuttering there. The quotient graph has one node whose self-loop is a real `Move` step, and TLC prints the self-loop as stuttering.
+- The behavior graph's nodes are canonical fingerprints. A node's state predicates are evaluated on the concrete state explored for it. Edge action predicates and tableau consistency are evaluated on the concrete successor. Once a target is on disk, a second edge to the same canonical target is dropped with its predicate bits.
+- **It misses real violations.** Probe `SymLiveMissed`: three model values, `x' \in S \ {x}` under `WF_x(Next)`, `PROPERTY []<>(x = a)`. The behavior a, b, c, b, c, ... violates it. With `SYMMETRY`, TLC reports **success** (1 distinct state, warning 2279). Without it (`SymLiveMissedNone`), TLC reports the violation, a 3-state lasso back to state 2.
+- **It also reports false violations.** Probe `SymLiveSymProp`: the token alternates between two processes under `WF_tok(Move)`; `\A p \in S : []<>(tok = p)` holds, and both the spec and the property are symmetric. With `SYMMETRY`, TLC reports `Temporal property Fair was violated` with a counterexample of one state followed by "Stuttering". No such behavior exists: the spec's fairness forbids stuttering there. The quotient graph has one node whose self-loop is a real `Move` step, and TLC prints the self-loop as stuttering.
 - Survey probe P4 (`SymLiveWarn`): `<>(x = b)` holds and TLC reports success, so the quotient is not wrong in every case. It is unpredictable, which is the point of D-005.
 - In simulation mode, TLC prints no warning.
 
 ## Decision
 
-### 1. Canonicalisation in dive
+### 1. Canonicalization in dive
 
-Symmetry is a canonicalisation step in `dive-check`'s dedup-key hook (ADR 0015 §6). The hook computes, for each in-model successor in phase 1:
+Symmetry is a canonicalization step in `dive-check`'s dedup-key hook (ADR 0015 §6). The hook computes, for each in-model successor in phase 1:
 
 1. `κ(t)`, the canonical state: the minimum of `t` and its images under the group;
 2. the dedup key of `κ(t)`, or of `VIEW(κ(t))` when there is a `VIEW`.
@@ -87,7 +87,7 @@ The search keeps exploring the **concrete first occurrence**, as TLC does. Succe
 
 **The group.** dive ports `MVPerms.permutationSubgroup`: generators from the evaluated set, identities and duplicates dropped, closure under composition to a fixpoint, and TLC's too-small heuristic, including disabling reduction. Errors and warnings use TLC's codes and texts. Permutations act on model-value tokens (`dive-value`'s `ModelValue` id), held as dense arrays like `MVPerm`.
 
-**Non-bijective "permutations".** TLC accepts them and then reduces unsoundly. dive builds TLC's behaviour under `--compat=tlc`. In the default profile dive would rather refuse them with a diagnostic naming the offending function. That is result-changing, so it is proposed to the owner (open question, below) and not adopted. Until it is answered, both profiles match TLC and dive prints a warning that TLC does not.
+**Non-bijective "permutations".** TLC accepts them and then reduces unsoundly. dive builds TLC's behavior under `--compat=tlc`. In the default profile dive would rather refuse them with a diagnostic naming the offending function. That is result-changing, so it is proposed to the owner (open question, below) and not adopted. Until it is answered, both profiles match TLC and dive prints a warning that TLC does not.
 
 ### 2. Cost
 
@@ -100,7 +100,7 @@ The work per successor is TLC's O(|G| × state), and dive does it once per in-mo
 
 ### 3. Counterexamples and validation
 
-Counterexamples print the explored concrete states, a valid behaviour, and `dive-trace` validates them like any other (ADR 0016). The length equals TLC's because both are breadth-first paths in the same 𝒪. Content can differ from TLC's rebuilt trace, which the harness does not compare.
+Counterexamples print the explored concrete states, a valid behavior, and `dive-trace` validates them like any other (ADR 0016). The length equals TLC's because both are breadth-first paths in the same 𝒪. Content can differ from TLC's rebuilt trace, which the harness does not compare.
 
 The quotient-lasso/permutation design in ADR 0018 §9 remains unimplemented. Supported unreduced symmetry runs validate concrete words with literal loop closure and full fairness, without a quotient or permutation annotation.
 
@@ -116,7 +116,7 @@ the remaining TLC quotient refusal.
 
 ### 5. Simulation
 
-Symmetry does not change simulation's safety checking, since simulation does no deduplication. It affects liveness on simulated traces. Simulation is a later milestone, and this ADR's canonicalisation is reused there.
+Symmetry does not change simulation's safety checking, since simulation does no deduplication. It affects liveness on simulated traces. Simulation is a later milestone, and this ADR's canonicalization is reused there.
 
 ### 6. Diagnostics dive adds
 

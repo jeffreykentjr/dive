@@ -82,7 +82,7 @@ impl Default for Options {
     }
 }
 
-/// The result of analysing a specification.
+/// The result of analyzing a specification.
 #[derive(Debug, Clone)]
 pub struct Analysis {
     files: Vec<SourceFile>,

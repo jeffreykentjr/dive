@@ -4,7 +4,7 @@
 //! TLC pulls tokens one at a time from SANY's token manager and fails at the
 //! first problem, so this does too: errors are produced in the same order,
 //! and a lexical error counts only once the reader asks for that token.
-//! Keywords, punctuation and `TRUE`/`FALSE` are recognised by their exact
+//! Keywords, punctuation and `TRUE`/`FALSE` are recognized by their exact
 //! text (TLC compares token images), so `←` is not `<-`.
 
 use crate::Options;

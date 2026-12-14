@@ -1,6 +1,6 @@
 //! TLA+ generation (`pcal.PcalTLAGen`).
 //!
-//! Each labelled step becomes an action. Within a step, later statements read
+//! Each labeled step becomes an action. Within a step, later statements read
 //! the primed value of variables assigned earlier; variables of procedures and
 //! process sets, and the translator's `pc` and `stack`, are indexed by
 //! `self`; branches of `if` and `either` add `UNCHANGED` for what the other

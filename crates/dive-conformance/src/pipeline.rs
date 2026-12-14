@@ -1201,7 +1201,7 @@ fn run_model(
                 result, elapsed, ..
             }) => {
                 // A run compared with TLC at its own worker count is not
-                // part of the worker-invariance judgement: there the
+                // part of the worker-invariance judgment: there the
                 // variance is TLC's own.
                 if worker_golden.is_none() {
                     points.push(WorkerPoint {

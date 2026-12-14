@@ -1,4 +1,4 @@
-//! Read-only explanations for explicitly catalogued stable diagnostics.
+//! Read-only explanations for explicitly cataloged stable diagnostics.
 
 use std::io::Write;
 use std::process::ExitCode;
