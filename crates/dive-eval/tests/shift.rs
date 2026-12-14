@@ -114,15 +114,20 @@ fn reachable(b: &Bound, depth: usize) -> Vec<Vec<Value>> {
 }
 
 /// The concrete value of the predicate `pred` at `s` (and `t`).
-fn concrete(b: &Bound, pred: &dive_eval::next::Action, s: &[Value], t: Option<&[Value]>) -> Value {
+fn concrete(
+    b: &Bound,
+    pred: &dive_eval::next::Action,
+    state: &[Value],
+    next: Option<&[Value]>,
+) -> Value {
     let plain = b.ev.hidden_session();
-    let m = plain.mask(s, &[]).expect("mask");
-    let n = t.map(|t| plain.mask(t, &[]).expect("mask"));
+    let now = plain.mask(state, &[]).expect("mask");
+    let after = next.map(|t| plain.mask(t, &[]).expect("mask"));
     match plain
-        .eval(&pred.scope(), pred.expr(), &m, n.as_ref())
+        .eval(&pred.scope(), pred.expr(), &now, after.as_ref())
         .expect("concrete")
     {
-        Abs::Known(v) => v,
+        Abs::Known(value) => value,
         other => panic!("not concrete: {other:?}"),
     }
 }
@@ -353,14 +358,14 @@ Next == f' = [d \\in D |-> Tail(f[d])]
 #[test]
 fn a_step_that_rewrites_the_prefix_is_not_a_shift() {
     on_big_stack(|| {
-        let m = model("Tail", TAIL, "INIT Init\nNEXT Next\n");
-        let b = &m.b;
+        let tail = model("Tail", TAIL, "INIT Init\nNEXT Next\n");
+        let b = &tail.b;
         let log = var(b, "f");
-        let s = &init(b)[0];
+        let start = &init(b)[0];
         let session = b.ev.shift_session(Vec::new());
-        let sr = shifted(&session, b, s, "f");
-        let a = &b.actions[0];
-        match session.successors(&a.scope(), a.expr(), &sr) {
+        let sr = shifted(&session, b, start, "f");
+        let step = &b.actions[0];
+        match session.successors(&step.scope(), step.expr(), &sr) {
             Ok(next) => {
                 for t in &next {
                     assert!(session.unshift(&sr, t, log).is_none(), "{t:?}");
@@ -376,8 +381,10 @@ fn a_step_that_rewrites_the_prefix_is_not_a_shift() {
 #[test]
 fn tlc_integers_refuse_a_prefix_length() {
     on_big_stack(|| {
-        let mut opts = dive_eval::Options::default();
-        opts.ctx = dive_value::Ctx::tlc();
+        let opts = dive_eval::Options {
+            ctx: dive_value::Ctx::tlc(),
+            ..dive_eval::Options::default()
+        };
         let m = model_with("GrowTlc", GROW, GROW_CFG, opts);
         let b = &m.b;
         let s = &init(b)[0];
