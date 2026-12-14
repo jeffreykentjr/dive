@@ -84,16 +84,18 @@ can also use Core's human report.
 ## The finite layout
 
 A symbolic strategy needs a finite bound for every state variable. It reads
-the bound from a configured invariant, `TypeInvariant` by default; select
-another with `--type-invariant NAME`. The checker verifies that every initial
+the bound from a configured invariant: the one `--type-invariant NAME` names,
+otherwise `TypeInvariant`, otherwise the first configured invariant that bounds
+every variable finitely, such as `TypeOK`. The checker verifies that every initial
 state and every successor fits the layout. A bound never silently drops a
 state: a value outside the layout is a named refusal.
 
-`--strategy symbolic-path` without `--type-invariant` or a `TypeInvariant`
-operator takes the layout from the first configured invariant that bounds
-every variable finitely, such as `TypeOK`, and otherwise infers it from Init.
-When a state leaves that invariant's layout, it checks again over an inferred
-layout. The row's `layout` is `invariant:NAME` or `inferred`.
+When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
+invariant is still checked, so a state outside it is its violation or a named
+refusal. Without one, `--strategy symbolic-path` and a property proof infer
+the layout from Init, and the other strategies refuse. A symbolic path also
+checks again over an inferred layout when a state leaves the chosen one
+(`layout: "inferred"`).
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.

@@ -108,8 +108,23 @@ def run(args):
     for output in (args.trace, args.write_predicate):
         if output and Path(output).resolve() in sources:
             raise Unsupported("output path aliases a source module")
-    model = PopulationSource(doc, args.type_invariant)
-    return check_model(args, model)
+    return check_model(args, admit(doc, args.type_invariant))
+
+
+def admit(doc, named):
+    """The population model of `named`, of TypeInvariant, or else of the first configured invariant that
+    admits one; with none, the refusal for TypeInvariant (#1820)."""
+    names = [name for name, _ in doc["invariants"]]
+    if named is None and "TypeInvariant" in names:
+        named = "TypeInvariant"
+    if named is not None:
+        return PopulationSource(doc, named)
+    for name in names:
+        try:
+            return PopulationSource(doc, name)
+        except (Unsupported, ValueError, KeyError, IndexError, TypeError, RecursionError):
+            continue
+    return PopulationSource(doc, "TypeInvariant")
 
 
 def check_model(args, model):

@@ -18,7 +18,9 @@ use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::occupancy::{predicate, search, source};
-use dive_symbolic::{Error, InputFormat, Json, Mode, Row, Status, StopReason, formats, pyjson};
+use dive_symbolic::{
+    Error, InputFormat, Json, Mode, Row, Status, StopReason, SymbolicInput, formats, pyjson,
+};
 
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
@@ -104,13 +106,39 @@ fn check(request: &CheckRequest, watch: &budget::Watch) -> Result<(Row, Status),
     )
     .map_err(|error: ExportError| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
     separate_from_sources(request, &input)?;
-    let type_name = request.type_invariant.as_deref().unwrap_or(TYPE_INVARIANT);
-    let model = source::admit(&input, type_name)?;
+    let model = admit(request, &input)?;
     watch.limits().check()?;
     if request.mode == Mode::ProveInductive || request.verify_predicate.is_some() {
         return prove(request, &model);
     }
     search_bound(request, revision, &model, watch)
+}
+
+/// The population model of the named table type, of `TypeInvariant`, or
+/// else of the first configured invariant, in configuration order, that
+/// admits one; with none, the refusal for `TypeInvariant`.
+fn admit(request: &CheckRequest, input: &SymbolicInput) -> Result<source::Source, Error> {
+    let configured = |name: &str| {
+        input
+            .invariants
+            .iter()
+            .any(|invariant| invariant.name == name)
+    };
+    let named = request
+        .type_invariant
+        .as_deref()
+        .or_else(|| configured(TYPE_INVARIANT).then_some(TYPE_INVARIANT));
+    if let Some(name) = named {
+        return source::admit(input, name);
+    }
+    for invariant in &input.invariants {
+        match source::admit(input, &invariant.name) {
+            Ok(model) => return Ok(model),
+            Err(error) if error.is_unsupported() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    source::admit(input, TYPE_INVARIANT)
 }
 
 /// Searches an already admitted population model, including witness replay.
