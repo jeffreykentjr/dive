@@ -178,10 +178,7 @@ pub(crate) fn certify_safety(
             Failure::Uncertified(reason) => Ok(reason),
             Failure::Error(error) => match control.verdict(&error) {
                 Some(verdict) => Err(verdict),
-                None => Ok(format!(
-                    "rebuilding the VIEW classes: {}",
-                    error.message()
-                )),
+                None => Ok(format!("rebuilding the VIEW classes: {}", error.message())),
             },
             Failure::Stopped(verdict) => Err(verdict),
         })?
@@ -228,8 +225,7 @@ impl ExplicitQuotient {
             clippy::mutable_key_type,
             reason = "values are immutable; their cached hashes preserve semantic equality"
         )]
-        let mut classes: std::collections::HashMap<Value, usize> =
-            std::collections::HashMap::new();
+        let mut classes: std::collections::HashMap<Value, usize> = std::collections::HashMap::new();
         let mut out = Self {
             roots: Vec::new(),
             reps: Vec::new(),
@@ -342,9 +338,9 @@ fn complete(
         }
     })
     .map_err(|e| {
-        poll().err().unwrap_or_else(|| {
-            Failure::Uncertified(format!("rebuilding the VIEW classes: {e:?}"))
-        })
+        poll()
+            .err()
+            .unwrap_or_else(|| Failure::Uncertified(format!("rebuilding the VIEW classes: {e:?}")))
     })?;
     if incomplete {
         return Err(Failure::Uncertified(
