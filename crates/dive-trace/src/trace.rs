@@ -69,15 +69,26 @@ pub struct ShiftClosure {
 }
 
 /// Reads a document's shift claim against the model.
-fn decode_shift(model: &Model, shift: Option<&crate::format::Shift>) -> Result<Option<ShiftClosure>, ShapeError> {
+fn decode_shift(
+    model: &Model,
+    shift: Option<&crate::format::Shift>,
+) -> Result<Option<ShiftClosure>, ShapeError> {
     let Some(shift) = shift else {
         return Ok(None);
     };
-    let fail = |detail: String| ShapeError { state: None, detail };
+    let fail = |detail: String| ShapeError {
+        state: None,
+        detail,
+    };
     let var = variables(model)
         .iter()
         .position(|name| *name == shift.variable)
-        .ok_or_else(|| fail(format!("`shift` names `{}`, which is not a variable", shift.variable)))?;
+        .ok_or_else(|| {
+            fail(format!(
+                "`shift` names `{}`, which is not a variable",
+                shift.variable
+            ))
+        })?;
     let prefix = value_json::from_json(&shift.prefix, &model.names, model.evaluator.options().ctx)
         .map_err(|detail| fail(format!("the shift prefix: {detail}")))?;
     Ok(Some(ShiftClosure { var, prefix }))

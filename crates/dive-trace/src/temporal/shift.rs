@@ -21,8 +21,8 @@
 
 use std::sync::Arc;
 
-use dive_eval::hidden::{Abs, Fail, Masked, Session};
 use dive_eval::Scope;
+use dive_eval::hidden::{Abs, Fail, Masked, Session};
 use dive_ir::ExprId;
 use dive_model::{Model, Pred};
 use dive_value::Value;
@@ -183,7 +183,11 @@ impl Closing {
 
         // The letters any repetition of the prefix is built from.
         let mut alphabet: Vec<Value> = Vec::new();
-        for (j, s) in states[back_to..].iter().chain(std::iter::once(&closing)).enumerate() {
+        for (j, s) in states[back_to..]
+            .iter()
+            .chain(std::iter::once(&closing))
+            .enumerate()
+        {
             for (_, log) in logs(s, var, back_to + j)? {
                 for x in log {
                     if !alphabet.contains(&x) {
