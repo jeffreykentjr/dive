@@ -1273,7 +1273,6 @@ fn property_names(j: &J) -> Result<Vec<String>, String> {
     }
 }
 
-/// A document's `closure` claim: absent, or `"concrete"`.
 /// How a periodic word's loop closes, when the document says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Closure {
