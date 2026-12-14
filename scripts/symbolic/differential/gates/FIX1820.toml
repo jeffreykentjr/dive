@@ -1,0 +1,15 @@
+# Layout choice: both engines agree on the whole stream, refusals, retries
+# and inferred trials included. The rows' query is the v2 receipt Python
+# cannot write (normalize/T1.toml, `path-receipt-v2`).
+[[gate]]
+entries = [
+    "layout-order-path",
+    "layout-unbounded-path",
+    "layout-none-path",
+    "layout-partial-path",
+    "layout-partial-inferred-path",
+    "layout-tight-path",
+    "layout-count-path",
+    "layout-count-inferred-path",
+]
+through = "end"

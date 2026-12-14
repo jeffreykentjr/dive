@@ -95,9 +95,9 @@ const SHARED_BINDING: &[&str] = &["source_sha256", "type_invariant", "bounds", "
 /// One symbolic-path query.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Query<'a> {
-    /// The configured invariant that declares the layout, or `None` for a
-    /// layout inferred from `Init` and grown by the assignments that leave
-    /// it ([`check`]).
+    /// The configured invariant that declares the layout, or `None` for the
+    /// first configured invariant that binds as one, else a layout inferred
+    /// from `Init` and grown by the assignments that leave it ([`check`]).
     pub type_invariant: Option<&'a str>,
     /// The path bounds to answer.
     pub bounds: &'a [u32],
@@ -232,6 +232,13 @@ impl Dialect for InferredPathDialect {
     }
 }
 
+/// The row's `layout` prefix for a layout a configured invariant declares.
+pub const INVARIANT_LAYOUT: &str = "invariant:";
+
+/// The row's `layout` for a layout inferred from `Init` and grown by the
+/// assignments that leave it.
+pub const INFERRED_LAYOUT: &str = "inferred";
+
 /// What a symbolic-path check found, before `dive-api` validates a trace,
 /// verifies or writes a receipt and finishes the row.
 #[derive(Clone, Debug, PartialEq)]
@@ -252,9 +259,17 @@ pub struct Answer {
     pub depth_seconds: Vec<f64>,
     /// Seconds of the layers and the induction step.
     pub query_seconds: f64,
+    /// Where the layout came from: [`INVARIANT_LAYOUT`] and the name of the
+    /// configured invariant that declared it, or [`INFERRED_LAYOUT`].
+    pub layout: String,
 }
 
 impl Answer {
+    /// The answer over the layout `layout` describes.
+    fn laid_out(self, layout: String) -> Self {
+        Self { layout, ..self }
+    }
+
     /// The fields every row of the strategy ends with: `strategy`, the
     /// `query` it answered (`binding`), the size of the relation, the
     /// invariants checked and the timings.
@@ -269,6 +284,7 @@ impl Answer {
         let mut row = Row::new();
         row.insert("strategy", STRATEGY)
             .insert("query", binding.clone())
+            .insert("layout", self.layout.as_str())
             .insert("state_bits", u64::from(self.state_bits))
             .insert("relation_actions", self.relation_actions)
             .insert("active_properties", Json::Array(names))
@@ -284,7 +300,7 @@ impl Answer {
 
 /// The layout invariant of a path query: the requested one, otherwise the
 /// configured invariant named [`DEFAULT_TYPE_INVARIANT`], otherwise none,
-/// and the layout is inferred.
+/// and [`check`] chooses it.
 ///
 /// [`DEFAULT_TYPE_INVARIANT`]: crate::session::DEFAULT_TYPE_INVARIANT
 #[must_use]
@@ -739,7 +755,12 @@ fn layers(
 /// `bounded_path`'s `check` that needs no file. `clock` reads seconds from
 /// any fixed origin; the engine reads no clock of its own.
 ///
-/// The probe sees the bind, each exact-depth layer (`layer[d]`, the initial
+/// The layout is `query.type_invariant` when one is given. Otherwise it is
+/// the first configured invariant that binds as a layout, or, when none
+/// does or a source leaves the chosen one, a layout inferred from `Init`.
+/// The answer's `layout` says which.
+///
+/// The probe sees each bind, each exact-depth layer (`layer[d]`, the initial
 /// states at 0) and each image of the induction chain (`induction[d]`).
 ///
 /// # Errors
@@ -755,14 +776,63 @@ pub fn check(
     clock: &mut dyn FnMut() -> f64,
 ) -> Result<Answer, Error> {
     admit(input)?;
-    let started = clock();
-    probe.begin("path");
-    let Some(type_invariant) = query.type_invariant else {
-        return inferred(manager, input, query, limits, probe, clock);
-    };
-    let dialect = Box::new(PathDialect);
-    let mut bound = bind_path(manager, input, Some(type_invariant), dialect, limits, probe)?;
-    answer(manager, &mut bound, query, limits, probe, clock, started)
+    if let Some(type_invariant) = query.type_invariant {
+        let started = clock();
+        probe.begin("path");
+        let dialect = Box::new(PathDialect);
+        let mut bound = bind_path(manager, input, Some(type_invariant), dialect, limits, probe)?;
+        let answer = answer(manager, &mut bound, query, limits, probe, clock, started)?;
+        return Ok(answer.laid_out(format!("{INVARIANT_LAYOUT}{type_invariant}")));
+    }
+    // A configured invariant that declares one finite bound for every state
+    // variable is the layout, in configuration order; one that does not
+    // bind is passed over. A source outside the chosen layout hands the
+    // check to an inferred layout. Every layout after the first is bound in
+    // a manager of its own.
+    let mut binds = 0;
+    for invariant in &input.invariants {
+        fresh(manager, &mut binds, limits, probe)?;
+        let started = clock();
+        probe.begin("path");
+        let dialect = Box::new(PathDialect);
+        let mut bound =
+            match bind_path(manager, input, Some(&invariant.name), dialect, limits, probe) {
+                Ok(bound) => bound,
+                Err(error) if error.is_unsupported() => continue,
+                Err(error) => return Err(error),
+            };
+        match answer(manager, &mut bound, query, limits, probe, clock, started) {
+            Err(Error::Refusal(reason)) if reason == OUTSIDE_LAYOUT => break,
+            done => {
+                return done.map(|answer| {
+                    answer.laid_out(format!("{INVARIANT_LAYOUT}{}", invariant.name))
+                });
+            }
+        }
+    }
+    fresh(manager, &mut binds, limits, probe)?;
+    inferred(manager, input, query, limits, probe, clock)
+        .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()))
+}
+
+/// Replaces `manager` with a new one unless no layout was bound in it yet,
+/// and counts the bind about to begin.
+///
+/// # Errors
+///
+/// The new manager's refusal of `limits`.
+fn fresh(
+    manager: &mut Manager,
+    binds: &mut usize,
+    limits: &Limits,
+    probe: &mut dyn Probe,
+) -> Result<(), Error> {
+    if *binds > 0 {
+        *manager = Manager::new(limits)?;
+        probe.fresh();
+    }
+    *binds += 1;
+    Ok(())
 }
 
 /// [`check`] over an inferred layout. Each trial binds the relation over
@@ -786,8 +856,8 @@ fn inferred(
         if number > 0 {
             let announced = crate::probe::property_infer::escapes(&*probe, &escaped)?;
             probe.trial(&announced);
-            probe.begin("path");
         }
+        probe.begin("path");
         // Each trial builds its own relation; the row reports the last one,
         // as `bounded_path.py` does.
         let started = clock();
@@ -911,6 +981,7 @@ fn answer(
         relation_build_seconds: built - started,
         depth_seconds,
         query_seconds: finished - built,
+        layout: String::new(),
     })
 }
 

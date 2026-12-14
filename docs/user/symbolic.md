@@ -89,6 +89,12 @@ another with `--type-invariant NAME`. The checker verifies that every initial
 state and every successor fits the layout. A bound never silently drops a
 state: a value outside the layout is a named refusal.
 
+`--strategy symbolic-path` without `--type-invariant` or a `TypeInvariant`
+operator takes the layout from the first configured invariant that bounds
+every variable finitely, such as `TypeOK`, and otherwise infers it from Init.
+When a state leaves that invariant's layout, it checks again over an inferred
+layout. The row's `layout` is `invariant:NAME` or `inferred`.
+
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
 The layout then holds every value the bound gives for any values of those

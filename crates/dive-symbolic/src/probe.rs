@@ -158,6 +158,11 @@ pub trait Probe {
         let _ = number;
     }
 
+    /// A new manager replaces the one whose diagrams the probe has seen: a
+    /// symbolic-path check binds its next layout afresh. The binder calls
+    /// this before [`Probe::begin`].
+    fn fresh(&mut self) {}
+
     /// The protocol's encoding of the Boolean function `f` for the event
     /// being built. Emitters call [`encode::function`]. A probe that keeps
     /// the hashes of shared nodes between events, or the diagrams of an
@@ -544,6 +549,11 @@ impl<W: Write> Probe for Stream<W> {
         self.attempt = number;
         self.trial = 0;
         self.open();
+    }
+
+    fn fresh(&mut self) {
+        // The handles of the new manager are not those remembered.
+        self.identities.clear();
     }
 
     fn function(&mut self, manager: &mut Manager, f: &Bdd) -> Result<Json, Error> {

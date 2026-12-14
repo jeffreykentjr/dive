@@ -178,26 +178,69 @@ def check(args, raw, manager, source_digests, exporter_digest):
             expect = json.load(stream)
         require(isinstance(expect, dict) and expect.get("binding") == binding,
                 "path receipt does not match the bound query")
-    inferred = None
-    for _ in range(8):
+    # The first layout binds in the caller's manager and every later one in
+    # a new manager, so a fallback starts afresh, as the Rust engine does.
+    binds = 0
+
+    def fresh():
+        nonlocal manager, binds
+        if binds:
+            manager = cudd.BDD(memory_estimate=512 << 20)
+        binds += 1
+        return manager
+
+    solved = None
+    if type_invariant is not None:
         started = time.monotonic()
-        model = PathModel(doc, type_invariant, manager, inferred)
-        # Build relation partitions once for all depth images and the induction step.
-        actions = len(model.actions)
-        construction = time.monotonic() - started
+        model = PathModel(doc, type_invariant, fresh())
+        actions, construction = len(model.actions), time.monotonic() - started
         started = time.monotonic()
-        try:
-            row, trace, timings = solve(model, set(bounds), args.k_induction)
-            break
-        except Unsupported as error:
-            # The layers before an escaping admitted source are exact; a
-            # trial over an inferred layout grows it by the escapes instead.
-            if not model.infer_layout or str(error) != OUTSIDE_LAYOUT or not model.escapes:
-                raise
-            inferred = model.grow_layout()
+        solved = solve(model, set(bounds), args.k_induction)
+        layout = "invariant:" + type_invariant
     else:
-        names = ", ".join(sorted(model.escapes))
-        raise ValueError(f"cannot certify inferred finite layout: enabled assignment leaves bounds for {names}")
+        # A configured invariant that declares one finite bound for every
+        # state variable is the layout, in configuration order; one that
+        # does not bind is passed over. A source outside the chosen layout
+        # hands the check to an inferred layout.
+        for name, _ in doc["invariants"]:
+            started = time.monotonic()
+            try:
+                model = PathModel(doc, name, fresh())
+            except (Unsupported, OSError, ValueError, KeyError, IndexError, TypeError, RecursionError):
+                continue
+            actions, construction = len(model.actions), time.monotonic() - started
+            started = time.monotonic()
+            try:
+                solved = solve(model, set(bounds), args.k_induction)
+            except Unsupported as error:
+                if str(error) != OUTSIDE_LAYOUT:
+                    raise
+                break
+            layout = "invariant:" + name
+            break
+    if solved is None:
+        layout = "inferred"
+        inferred = None
+        for trial in range(8):
+            started = time.monotonic()
+            model = PathModel(doc, None, fresh() if trial == 0 else manager, inferred)
+            # Build relation partitions once for all depth images and the induction step.
+            actions = len(model.actions)
+            construction = time.monotonic() - started
+            started = time.monotonic()
+            try:
+                solved = solve(model, set(bounds), args.k_induction)
+                break
+            except Unsupported as error:
+                # The layers before an escaping admitted source are exact; a
+                # trial over an inferred layout grows it by the escapes instead.
+                if not model.infer_layout or str(error) != OUTSIDE_LAYOUT or not model.escapes:
+                    raise
+                inferred = model.grow_layout()
+        else:
+            names = ", ".join(sorted(model.escapes))
+            raise ValueError(f"cannot certify inferred finite layout: enabled assignment leaves bounds for {names}")
+    row, trace, timings = solved
     checking = time.monotonic() - started
     receipt = dict(binding=binding, result=row.copy())
     if expect is not None:
@@ -207,7 +250,7 @@ def check(args, raw, manager, source_digests, exporter_digest):
         validate_finding(args, args.module, args.config, row, trace, True)
     if args.write_path_receipt and trace is None:
         write_atomic(Path(args.write_path_receipt), (json.dumps(receipt, sort_keys=True) + "\n").encode())
-    row.update(strategy="symbolic-path", query=binding, state_bits=len(model.variables),
+    row.update(strategy="symbolic-path", query=binding, layout=layout, state_bits=len(model.variables),
                relation_actions=actions, active_properties=[name for name, _ in model.properties],
                relation_build_seconds=construction, depth_seconds=timings, query_seconds=checking)
     print(json.dumps(profiled(row)), flush=True)

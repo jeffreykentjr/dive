@@ -32,6 +32,13 @@ entries = [
     "reachable-partial-deadlock-control",
     "reachable-partial-constraint",
     "reachable-partial-constraint-sequence",
+    "layout-order-path",
+    "layout-unbounded-path",
+    "layout-none-path",
+    "layout-partial-path",
+    "layout-partial-inferred-path",
+    "layout-tight-path",
+    "layout-count-path",
 ]
 stage = "result"
 field = "row.query.format"
