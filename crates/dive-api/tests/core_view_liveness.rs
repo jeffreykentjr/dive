@@ -535,16 +535,19 @@ Toggles == []<>(x = 1)
 /// lasso closes on the VIEW, and the proof must still hide `f[2]`.
 #[test]
 fn a_view_that_repeats_a_part_still_drops_the_parts_it_never_reads() {
-    for (tag, domain, view) in [
-        ("vrdup", "1..2", "<<x, f[1], f[1]>>"),
-        ("vrhalf", "1..4", "[p |-> x, q |-> f[1], r |-> f[1]]"),
+    // `va` reads `f[2]` only under a test of `f[1]`, which is never 0, so
+    // `f[2]` hidden alone never reaches the VIEW.
+    for (tag, domain, start, view) in [
+        ("vrdup", "1..2", "0", "<<x, f[1], f[1]>>"),
+        ("vrhalf", "1..4", "0", "[p |-> x, q |-> f[1], r |-> f[1]]"),
+        ("va", "1..2", "1", "<<x, IF f[1] = 0 THEN f[2] ELSE 0>>"),
     ] {
         let module = format!(
             "---- MODULE ViewLive ----
 EXTENDS Integers
 VARIABLES x, f
 vars == <<x, f>>
-Init == x = 0 /\\ f = [i \\in {domain} |-> 0]
+Init == x = 0 /\\ f = [i \\in {domain} |-> {start}]
 Next == x' = 1 - x /\\ f' = [f EXCEPT ![2] = (@ + 1) % 3]
 Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
 View == {view}
