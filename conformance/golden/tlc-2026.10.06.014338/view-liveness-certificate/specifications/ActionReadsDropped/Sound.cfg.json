@@ -222,7 +222,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:e934eacc057019575033071b16a7963214e31a6170ceedcd18e77f9dc60d21ba",
+    "corpus_commit": "sha256:058beabd34486069352911022ecbe8dccda33895571914544a33de4a74fce9fe",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -285,9 +285,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "the corpus gained the ActionReadsDropped control (D-058, #1874); every golden is regenerated at the new corpus commit",
+    "reason": "the corpus gained the ActionReadsDropped control (D-058, #1874) beside QuotientViolation; every golden is regenerated at the new corpus commit",
     "generator": "dive-conformance 0.2.0",
-    "generated_at": "2026-12-14T14:13:36Z",
-    "elapsed_ms": 559
+    "generated_at": "2026-12-14T21:22:12Z",
+    "elapsed_ms": 454
   }
 }
