@@ -59,7 +59,9 @@ View == Cardinality(x)
     assert_eq!(partial["verdict"], "stopped");
     assert!(partial["core"]["metrics"].get("orbit_census").is_none());
     for (extra, store) in [
-        ("SYMMETRY Sym\nVIEW View\n", Store::Exact),
+        // Without deadlock checking: a VIEW with SYMMETRY is not certified
+        // for deadlock (D-058), and this control is about the census.
+        ("SYMMETRY Sym\nVIEW View\nCHECK_DEADLOCK FALSE\n", Store::Exact),
         ("SYMMETRY Sym\n", Store::Fingerprint),
     ] {
         let plain = run(extra, store, None, "", 1);
