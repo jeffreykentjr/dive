@@ -126,6 +126,8 @@ jobs:
         run: python3 -I scripts/symbolic/test-installed-smoke.py
       - name: TLC dump driver tests
         run: python3 -I scripts/test-tlc-dump.py
+      - name: Gate harness tests
+        run: python3 -I scripts/test-gate-harness.py
       - name: Release packaging tests
         run: |
           python3 -I scripts/test-package-release.py
@@ -178,7 +180,7 @@ jobs:
       - name: standalone symbolic build
         run: cargo build -p dive-symbolic --locked --target-dir target/standalone-symbolic
       - name: external Rust consumer (no Java or CLI on PATH)
-        run: scripts/test-rust-consumer.sh
+        run: python3 -I scripts/test-rust-consumer.py
       - name: cargo-deny
         if: ${{ steps.deny.outputs.run == 'true' }}
         run: cargo deny --locked check
@@ -231,12 +233,12 @@ jobs:
       - name: Smoke gate (Core, tlc profile, 1 and 4 workers)
         env:
           DIVE_GATE_IMPL: dive:core
-        run: scripts/conformance-gate.sh conformance/gates/smoke.txt --workers 1,4
+        run: python3 -I scripts/conformance-gate.py conformance/gates/smoke.txt --workers 1,4
       - name: Core golden gate (Core alone vs TLC goldens, 1 and 4 workers)
         env:
           DIVE_GATE_IMPL: dive:core
           DIVE_GATE_PROFILE: dive
-        run: scripts/conformance-gate.sh conformance/gates/core-smoke.txt --workers 1,4
+        run: python3 -I scripts/conformance-gate.py conformance/gates/core-smoke.txt --workers 1,4
       - name: Bare-use smoke (default engine Core, bundled libraries, explicit named refusal)
         run: |
           python3 scripts/test-bare-use-smoke.py

@@ -301,7 +301,7 @@ After a reviewed corpus change, generate goldens and run the check:
 ```sh
 target/release/dive-conformance golden generate --corpus validation-smoke \
   --tier all --jobs 2 --timeout 30 --reason 'Describe the reviewed corpus change'
-DIVE_GATE_CORPUS=validation-smoke scripts/conformance-gate.sh \
+DIVE_GATE_CORPUS=validation-smoke scripts/conformance-gate.py \
   conformance/gates/validation-smoke.txt --workers 1,4,8 --timeout 30
 ```
 

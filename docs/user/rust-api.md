@@ -170,7 +170,7 @@ The repository includes an independent consumer Cargo project and executable
 `#[test]` examples for public API workflows:
 
 ```sh
-scripts/test-rust-consumer.sh
+scripts/test-rust-consumer.py
 ```
 
 The script compiles that project with its own locked dependency graph, outside

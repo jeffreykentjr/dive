@@ -2,7 +2,7 @@
 # standard modules only and a safety-only configuration, checked by
 # `dive check --compat=tlc` at 1/4/8 workers against the committed TLC goldens.
 # `cargo xtask gate --full` runs
-# `scripts/conformance-gate.sh conformance/gates/cm1.txt --workers 1,4,8`;
+# `scripts/conformance-gate.py conformance/gates/cm1.txt --workers 1,4,8`;
 # CI's required `Conformance gate` runs the subset in smoke.txt.
 # Adding a model is fine; removing one needs a recorded reason here.
 #
