@@ -28,8 +28,11 @@
 # unreduced_symmetry_counts additionally binds all distinct/generated/depth facts
 # and the actual native whole-run unreduced mode, only under default dive.
 # generated_count_pair requires exact unsigned expected/actual generated counts;
-# when present, no field glob may cover counts.states_generated. Trace validation
-# can never be excused.
+# when present, no field glob may cover counts.states_generated.
+# error_class_pair requires exact expected/actual class names; when present, no
+# field glob may cover error_class. It is the only authority under which the
+# harness scores a native result whose TLC class is unproved (D-060). Trace
+# validation can never be excused.
 #
 # [[divergence]]
 # id = "big-integers"                         # stable, unique
@@ -986,3 +989,77 @@ exit_code_pair = { expected = 0, actual = 13 }
 fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
 justification = "Nominal compat gap (ADR 0153), D-058: the VIEW certificate fails, so the property is checked on the concrete graph: from the initial state with c = 1, x never moves; TLC expands only c = 0 and reports success. No trace validation is excused."
 link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
+
+# D-060 and D-056: an invariant that fails to evaluate on an initial state.
+# Core reports its general class (TLC_NESTED_EXPRESSION, 2103, reported as
+# 2102, exit 75) and the counts at the error; TLC reports the
+# fingerprint-exception class (2147) from its diagnostic second pass and
+# counts every initial state as generated. The exact class pair is the only
+# authority under which the harness scores Core's unproved class; any other
+# class, exit or count on these models is a disagreement.
+
+[[divergence]]
+id = "d060-ieo-tuple-err"
+pattern = "specifications/IeoTupleErr/IeoTupleErr.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+generated_count_pair = { expected = 2, actual = 1 }
+justification = "D-060, D-056: Inv fails to evaluate on the first initial state (s \\in {<<>>, <<1>>}). Core reports its general class 2103 with TLC's message, state (2102) and exit 75, and 1 generated, 1 distinct, 1 queued at depth 1; TLC reports 2147 from its diagnostic second pass and counts 2 initial states generated."
+link = "docs/divergences.md#d-060-general-class-at-an-initial-invariant-error"
+
+[[divergence]]
+id = "d060-ieo-tuple-err-tlc"
+pattern = "specifications/IeoTupleErr/IeoTupleErr.cfg"
+profile = "tlc"
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+generated_count_pair = { expected = 2, actual = 1 }
+justification = "Nominal compat gap (ADR 0153), D-060 and D-056: Inv fails to evaluate on the first initial state (s \\in {<<>>, <<1>>}). Core reports its general class 2103 with TLC's message, state (2102) and exit 75, and 1 generated, 1 distinct, 1 queued at depth 1; TLC reports 2147 from its diagnostic second pass and counts 2 initial states generated."
+link = "docs/tlc-differences.md#d-060-general-class-at-an-initial-invariant-error"
+
+[[divergence]]
+id = "d060-ieo-tuple-err3"
+pattern = "specifications/IeoTupleErr3/IeoTupleErr3.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+generated_count_pair = { expected = 3, actual = 1 }
+justification = "D-060, D-056: Inv fails to evaluate on the first initial state (s \\in {<<1>>, <<>>, <<2>>}). Core reports its general class 2103 with TLC's message, state (2102) and exit 75, and 1 generated, 1 distinct, 1 queued at depth 1; TLC reports 2147 from its diagnostic second pass and counts 3 initial states generated."
+link = "docs/divergences.md#d-060-general-class-at-an-initial-invariant-error"
+
+[[divergence]]
+id = "d060-ieo-tuple-err3-tlc"
+pattern = "specifications/IeoTupleErr3/IeoTupleErr3.cfg"
+profile = "tlc"
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+generated_count_pair = { expected = 3, actual = 1 }
+justification = "Nominal compat gap (ADR 0153), D-060 and D-056: Inv fails to evaluate on the first initial state (s \\in {<<1>>, <<>>, <<2>>}). Core reports its general class 2103 with TLC's message, state (2102) and exit 75, and 1 generated, 1 distinct, 1 queued at depth 1; TLC reports 2147 from its diagnostic second pass and counts 3 initial states generated."
+link = "docs/tlc-differences.md#d-060-general-class-at-an-initial-invariant-error"
+
+[[divergence]]
+id = "d060-ieo-scalar-apply"
+pattern = "specifications/IeoScalarApply/IeoScalarApply.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+generated_count_pair = { expected = 3, actual = 1 }
+justification = "D-060, D-056: Inv fails to evaluate on the first initial state (<<1>>[s] with s \\in {1, 0, 2}). Core reports its general class 2103 with TLC's message, state (2102) and exit 75, and 1 generated, 1 distinct, 1 queued at depth 1; TLC reports 2147 from its diagnostic second pass and counts 3 initial states generated."
+link = "docs/divergences.md#d-060-general-class-at-an-initial-invariant-error"
+
+[[divergence]]
+id = "d060-ieo-scalar-apply-tlc"
+pattern = "specifications/IeoScalarApply/IeoScalarApply.cfg"
+profile = "tlc"
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+generated_count_pair = { expected = 3, actual = 1 }
+justification = "Nominal compat gap (ADR 0153), D-060 and D-056: Inv fails to evaluate on the first initial state (<<1>>[s] with s \\in {1, 0, 2}). Core reports its general class 2103 with TLC's message, state (2102) and exit 75, and 1 generated, 1 distinct, 1 queued at depth 1; TLC reports 2147 from its diagnostic second pass and counts 3 initial states generated."
+link = "docs/tlc-differences.md#d-060-general-class-at-an-initial-invariant-error"

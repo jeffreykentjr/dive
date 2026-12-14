@@ -1429,16 +1429,20 @@ pub(crate) fn safety_result(
         failures: frontier.failures.clone(),
         deciding_event_before_failure: frontier.deciding_event_before_failure.clone(),
     };
-    if matches!(
-        &r.verdict,
-        Verdict::EvaluationError {
-            site: dive_runtime::ErrorSite::Invariant,
-            code: 2103,
-            reported: 2102,
-            verified: false,
-            ..
-        }
-    ) {
+    // Under --compat=tlc only: the default profile reports Core's general
+    // class as a plain evaluation error (D-060).
+    if profile_tlc
+        && matches!(
+            &r.verdict,
+            Verdict::EvaluationError {
+                site: dive_runtime::ErrorSite::Invariant,
+                code: 2103,
+                reported: 2102,
+                verified: false,
+                ..
+            }
+        )
+    {
         r.notes.push("The initial invariant's diagnostic context has no proved deciding class or formal behavior word; its original cause/context, physical exit and stopping counts are retained.".into());
     }
     r.notes.extend(draw_note);

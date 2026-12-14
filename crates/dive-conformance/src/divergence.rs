@@ -511,8 +511,9 @@ impl Registry {
     /// An entry matches when its glob matches `path`, it names the run's
     /// profile (an option entry: `dive` with that active option, `name` or `name=value`),
     /// the observed verdict is its expected verdict, and every field in
-    /// `diffs` matches one of its `fields` or its exact `exit_code_pair` or
-    /// `generated_count_pair`. Each declared pair must occur in `diffs`; it
+    /// `diffs` matches one of its `fields` or its exact `exit_code_pair`,
+    /// `generated_count_pair` or `error_class_pair`. Each declared pair must
+    /// occur in `diffs`; it
     /// never authorizes different or absent numeric values or another field.
     #[must_use]
     pub fn excuse(

@@ -14,9 +14,10 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behaviour (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| General class at an initial invariant error (D-060) | When an invariant fails to evaluate on an initial state inside a tuple, record or function value, TLC's diagnostic second pass raises `TLC_FINGERPRINT_EXCEPTION` (2147) and reports that class; which class TLC reports depends on the value object's source and on the receiver that raised the error | Core reports the error with its general class, `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state (2102) and exit 75; the report keeps `tlc.verified` false, because 2103 is not TLC's class here | `--compat=tlc` reports the same class; a documented gap | changing | default on Core; scored only where `conformance/expected-divergences.toml` pins the exact class pair | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | Liveness under an uncertified VIEW (D-058) | Temporal properties are checked on the states the `VIEW` keeps, so a `VIEW` that drops data a formula, fairness condition or action reads can miss or invent a violation | When the VIEW certificate fails, check the property on the concrete graph, within the run's budget and `--max-states` (1,000,000 by default), reporting `view_liveness: concrete` and the uncertified reason; refuse by name when it does not finish | Nominal compat gap: `--compat=tlc` does the same | changing | default (owner-approved via the coordinator, 2026-12-14) | `view-liveness-certificate` `Unsound.cfg` models; `crates/dive-api/tests/core_view_liveness.rs`; D-058 |
 | Stop requests in simulation (D-057) | In `-simulate`, `TLCGet("diameter")` is the number of the trace the current worker is generating, counted per worker; `TLCSet("exit", TRUE)` stops the workers and the run reports success; `TLCGet("duration")` reads the wall clock anywhere | `TLCGet("diameter")` is the 1-based number of the trace in the run's seeded sequence, 0 in Init and the initial states' checks, equal to TLC's at 1 worker; `TLCSet("exit", TRUE)` ends the run after the position that requested it, reported as `stopped` (exit 5) with the trace number, never as success; `TLCGet("duration")` (whole seconds) only as an operand of the comparison that is the condition of `TLCSet("exit", ...)`, refused by name elsewhere | Same rules under `--compat=tlc`; documented gap | changing | default on Core (`dive simulate`) | `StopDiameterInv`, `StopDurationExit` (`simulation-stops`); `crates/dive-api/tests/simulate_stop_requests.rs` |
-| Counts at an initial invariant error (D-056) | After an invariant fails to evaluate on an initial state, TLC resets its generated counter and generates the initial states again to report the error; when that diagnostic run raises `TLC_FINGERPRINT_EXCEPTION` (2147), its catch-all handler lets generation run to the end, so TLC reports every initial state as generated | The counts at the stop: the initial states generated up to and including the one whose invariant failed | `--compat=tlc` reports the same counts; a documented gap | changing | default on Core; both profiles refuse these models today because Core does not prove the 2147 class | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
+| Counts at an initial invariant error (D-056) | After an invariant fails to evaluate on an initial state, TLC resets its generated counter and generates the initial states again to report the error; when that diagnostic run raises `TLC_FINGERPRINT_EXCEPTION` (2147), its catch-all handler lets generation run to the end, so TLC reports every initial state as generated | The counts at the stop: the initial states generated up to and including the one whose invariant failed | `--compat=tlc` reports the same counts; a documented gap | changing | default on Core; registered with D-060 | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | Early stop on a safety-only property (D-055) | TLC's tableau checker ends with a finite trace only when its bookkeeping records an accepting tableau node on an already expanded state; it can print a longer trace | Once `dive-trace` refutes the shortest prefix no extension can satisfy, finish expanding the states at its depth, then report it as a `bad-prefix` word, 2116, exit 12 | `--compat=tlc` takes the same stop; the trace length and counts are a documented gap. Changed fields: trace length and counts; past 4096 states also the verdict, error class, property and exit code when a safety error comes between TLC's stop and dive's | changing | default on Core | `TfpSafetyTableau`, `TfpSafetyBounded` (`temporal-finite-prefix`); `crates/dive-api/tests/temporal_finite_prefix.rs` |
 | One `JavaTime` per run (`--java-time`; D-054) | `JavaTime` reads the clock (milliseconds, masked to 31 bits) on every evaluation, so two evaluations in one run can differ and no seed reproduces a run that uses it | One value for the whole run, as `JavaTime == CHOOSE n \in Nat` in `TLC.tla` means: the clock read once at start-up, or `--java-time`; reported as `options.java_time` and recorded in trace documents, so `--seed` with `--java-time` replays the run | the same under `--compat=tlc`, a documented gap | changing | default in both profiles | `crates/dive-api/tests/java_time.rs`, `crates/dive-cli/tests/java_time_replay.rs` |
 | Negative and wide cfg integers (default; D-052) | `N = -1` in a `.cfg` is not an integer: `-` is a model value and `1` starts an entry with no `=`, so TLC rejects the file (5006, exit 151). A numeral beyond 2^31 - 1 fails with `GENERAL` (1000, exit 255) | `-` directly followed by decimal digits is the TLA+ integer, in values and in sets; a `-` followed by a space stays a model value. Decimal numerals of any size are exact integers | `--compat=tlc` keeps TLC's 5006 and `GENERAL` rejections | changing | default (owner, 2026-12-11) | `crates/dive-config/tests/negative.rs`, `crates/dive-config/tests/wide.rs`, `negative_cfg_integers_follow_the_profile` in `crates/dive-cli/tests/cli.rs`; corpus `cfg-wide-integers`; Examples `Disruptor/APDisruptor_MPMC.cfg` and `APDisruptor_SPMC.cfg` (`NULL = -1`) |
@@ -1464,6 +1465,39 @@ a bound variable, and a use after a conjunct with several successors
 arguments follow the same rules, except that a second use in one conjunct
 runs. A binding used once before any of these runs with TLC's draws. See [the user explanation](tlc-differences.md#d-050-one-value-per-let-bound-draw).
 
+## D-060: General class at an initial invariant error
+
+When an invariant fails to evaluate on an initial state, TLC reports the
+error from its diagnostic second pass over `Init` (D-056). That pass gives
+the values it builds a source, so a tuple, record or function method that
+fails on such a value raises a `FingerprintException`, and TLC reports
+`TLC_FINGERPRINT_EXCEPTION` (2147), exit 75, around the original error
+(2102). Which values carry a source, and which receiver raises the error,
+are TLC internals. Core reports the error with its general class,
+`TLC_NESTED_EXPRESSION` (2103), with TLC's message and state (2102) and exit
+75 (`dive_runtime::class::init_error`). The report keeps `tlc.verified`
+false: 2103 is Core's class, not a claim about TLC's. In the default profile
+the result is a plain evaluation error; under `--compat=tlc` a note says that
+the class is not TLC's.
+
+The harness refuses a result whose TLC class is unproved, except for this
+one report family (an initial invariant's runtime error, 2103 reported as
+2102, with no word). It scores such a result only on a model whose
+`conformance/expected-divergences.toml` entry pins the exact
+`error_class_pair` (`TLC_FINGERPRINT_EXCEPTION` against
+`TLC_NESTED_EXPRESSION`). Another class, exit or count on that model is a
+disagreement; on any other model the refusal stands. The entries for the
+three `init-error-order` models below also pin D-056's generated-count pair,
+in both profiles.
+
+| Model | TLC (class, generated) | Core (class, generated) |
+|---|---|---|
+| `IeoTupleErr` | 2147, 2 | 2103, 1 |
+| `IeoTupleErr3` | 2147, 3 | 2103, 1 |
+| `IeoScalarApply` | 2147, 3 | 2103, 1 |
+
+See [the user explanation](tlc-differences.md#d-060-general-class-at-an-initial-invariant-error).
+
 ## D-058: Liveness under an uncertified VIEW
 
 The `VIEW` certificate (`dive_liveness::view`) proves, after the search,
@@ -1536,12 +1570,12 @@ at the stop.
 | `init-error-order/specifications/IeoScalarApply/IeoScalarApply.cfg` (`<<1>>[s]`, `s \in {1, 0, 2}`) | 3 / 1 / 1 | 1 / 1 / 1 |
 
 TLC and Core both generate `<<>>` and `0` first and report the error on the
-same state; the distinct counts and queues agree. Core refuses these three
-models in both profiles today, because it does not prove TLC's 2147 class
-for these receivers, so the harness compares no counts. `--compat=tlc` keeps
-Core's counts, a documented gap: reproducing TLC's would mean generating the
-rest of `Init` after the error, where a later generation error changes TLC's
-class as well. See
+same state; the distinct counts and queues agree. Core reports these errors
+with its general class (D-060), and the harness scores each model with both
+differences, in both profiles. `--compat=tlc` keeps Core's counts, a
+documented gap: reproducing TLC's would mean generating the rest of `Init`
+after the error, where a later generation error changes TLC's class as well.
+See
 [the user explanation](tlc-differences.md#d-056-counts-at-an-initial-invariant-error).
 
 ## D-055: Early stop on a safety-only property
