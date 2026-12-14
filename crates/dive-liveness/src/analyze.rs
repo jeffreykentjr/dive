@@ -1600,6 +1600,29 @@ type CandidateWord = finish::NativeWord;
 
 type OriginalWord = (Vec<StateVals>, Vec<usize>, Vec<capture::Edge>);
 
+/// Under a `VIEW`, the word lists class representatives: lifts it to actual
+/// states that take its labelled steps, with the state its loop closes on
+/// when that is not the loop's first state ([`view_lift`]). Elsewhere the
+/// word is returned as it is.
+fn lift_view_word<'a, S: StateSource + ?Sized>(
+    model: &Model,
+    plans: &[PreparedProperty],
+    (captured, states): (OriginalEdges<'a>, &mut S),
+    lasso: &crate::search::Lasso,
+    reps: Vec<StateVals>,
+    evaluation: (
+        &dive_runtime::budget::EvaluationControl,
+        &mut EvaluationErrors,
+    ),
+) -> Result<(Vec<StateVals>, Option<StateVals>), AnalysisError> {
+    if model.view.is_none() {
+        return Ok((reps, None));
+    }
+    let afters = original_afters(captured, states, lasso, &reps)?;
+    let lifted = view_lift::lift(model, plans, &reps, &afters, lasso.prefix.len(), evaluation)?;
+    Ok((lifted.states, lifted.closing))
+}
+
 /// The actual original each step of `lasso` takes: its generated successor,
 /// or the representative itself for the implicit stutter.
 fn original_afters<'a>(
@@ -1844,22 +1867,14 @@ fn analyze_graph<S: StateSource + ?Sized>(
                 {
                     let (word_states, _, edges) = original_word(captured, states, &lasso)?;
                     enter(Stage::Attribution, states);
-                    // Under a VIEW the word lists class representatives; it
-                    // is lifted to actual states that take its labelled steps.
-                    let (word_states, view_closing) = if model.view.is_some() {
-                        let afters = original_afters(captured, states, &lasso, &word_states)?;
-                        let lifted = view_lift::lift(
-                            model,
-                            plans,
-                            &word_states,
-                            &afters,
-                            lasso.prefix.len(),
-                            (control, evaluations),
-                        )?;
-                        (lifted.states, lifted.closing)
-                    } else {
-                        (word_states, None)
-                    };
+                    let (word_states, view_closing) = lift_view_word(
+                        model,
+                        plans,
+                        (captured, &mut *states),
+                        &lasso,
+                        word_states,
+                        (control, evaluations),
+                    )?;
                     let properties = attribute(
                         model,
                         plans,

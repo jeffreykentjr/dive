@@ -14,6 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behaviour (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| Liveness under a VIEW whose steps into one class differ (D-059) | Each pair of `VIEW` classes keeps the truth of the first step generated between them, so whether a fairness action is taken can depend on generation order | Each step keeps its own truth values; a violation is reported with a counterexample of actual steps that the validator checks | Nominal compat gap: `--compat=tlc` does the same | changing | default (standing correct-by-default ruling) | `liveness-quotient-primary` `ViewTwinTargets/Forward.cfg`; `crates/dive-api/tests/core_view_liveness.rs`; D-059 |
 | Liveness under an uncertified VIEW (D-058) | Temporal properties are checked on the states the `VIEW` keeps, so a `VIEW` that drops data a formula, fairness condition or action reads can miss or invent a violation | When the VIEW certificate fails, check the property on the concrete graph, within the run's budget and `--max-states` (1,000,000 by default), reporting `view_liveness: concrete` and the uncertified reason; refuse by name when it does not finish | Nominal compat gap: `--compat=tlc` does the same | changing | default (owner-approved via the coordinator, 2026-12-14) | `view-liveness-certificate` `Unsound.cfg` models; `crates/dive-api/tests/core_view_liveness.rs`; D-058 |
 | Stop requests in simulation (D-057) | In `-simulate`, `TLCGet("diameter")` is the number of the trace the current worker is generating, counted per worker; `TLCSet("exit", TRUE)` stops the workers and the run reports success; `TLCGet("duration")` reads the wall clock anywhere | `TLCGet("diameter")` is the 1-based number of the trace in the run's seeded sequence, 0 in Init and the initial states' checks, equal to TLC's at 1 worker; `TLCSet("exit", TRUE)` ends the run after the position that requested it, reported as `stopped` (exit 5) with the trace number, never as success; `TLCGet("duration")` (whole seconds) only as an operand of the comparison that is the condition of `TLCSet("exit", ...)`, refused by name elsewhere | Same rules under `--compat=tlc`; documented gap | changing | default on Core (`dive simulate`) | `StopDiameterInv`, `StopDurationExit` (`simulation-stops`); `crates/dive-api/tests/simulate_stop_requests.rs` |
 | Counts at an initial invariant error (D-056) | After an invariant fails to evaluate on an initial state, TLC resets its generated counter and generates the initial states again to report the error; when that diagnostic run raises `TLC_FINGERPRINT_EXCEPTION` (2147), its catch-all handler lets generation run to the end, so TLC reports every initial state as generated | The counts at the stop: the initial states generated up to and including the one whose invariant failed | `--compat=tlc` reports the same counts; a documented gap | changing | default on Core; both profiles refuse these models today because Core does not prove the 2147 class | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
@@ -1463,6 +1464,24 @@ a bound variable, and a use after a conjunct with several successors
 (`x' \in S`, a disjunction, `\E`, `[A]_v` or action composition). Operator
 arguments follow the same rules, except that a second use in one conjunct
 runs. A binding used once before any of these runs with TLC's draws. See [the user explanation](tlc-differences.md#d-050-one-value-per-let-bound-draw).
+
+## D-059: Liveness under a VIEW whose steps into one class differ
+
+Under a certified `VIEW`, the analysis labels each quotient edge by the
+representative's own original step (`dive_liveness::analyze`, per edge when
+`model.view` is set), so two steps from one class into another can differ on
+an action atom. TLC keeps one truth value per pair of states it keeps, from
+the first step it generates between them, so its answer can depend on the
+order in which `Next`'s disjuncts generate successors. An accepting word is
+lifted to actual states (`dive_liveness::analyze::view_lift`): each step
+takes a successor of the current state that lands in the original step's
+class and agrees with it on every action atom of every property, which the
+certificate guarantees exists. The properties are named on the lifted word,
+and its loop closes on the `VIEW` when it does not return to its first state
+(ADR 0174). Counts are TLC's: both search the same kept states. The receipt
+is `liveness-quotient-primary` `ViewTwinTargets/Forward.cfg`, registered in
+both profiles; `Reverse.cfg` agrees with TLC. See
+[the user explanation](tlc-differences.md#d-059-liveness-under-a-view-whose-steps-into-one-class-differ).
 
 ## D-058: Liveness under an uncertified VIEW
 

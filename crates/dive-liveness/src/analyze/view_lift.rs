@@ -130,11 +130,7 @@ impl Lifter<'_> {
             .ok_or(AnalysisError::Inconsistent("VIEW word without a VIEW"))?;
         self.model
             .evaluator
-            .eval_scoped(
-                &view.pred.scope,
-                view.pred.expr,
-                &St::state(state.clone()),
-            )
+            .eval_scoped(&view.pred.scope, view.pred.expr, &St::state(state.clone()))
             .map_err(|_| AnalysisError::Inconsistent("the VIEW of a lifted state"))
     }
 
