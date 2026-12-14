@@ -338,7 +338,9 @@ fn complete(
     })
     .map_err(|e| e.error)?;
     if incomplete {
-        return Err(dive_eval::EvalError::bug("a state with an unassigned variable"));
+        return Err(dive_eval::EvalError::bug(
+            "a state with an unassigned variable",
+        ));
     }
     Ok(states)
 }
