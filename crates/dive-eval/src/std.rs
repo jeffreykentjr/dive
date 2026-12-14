@@ -119,6 +119,7 @@ impl Core {
         args: &[Arg],
         e: ExprId,
     ) -> Result<Ev> {
+        crate::hidden::shift::note_external(op);
         if let Some(target) = self.std_redirect_table.get(op as usize).copied().flatten() {
             let def = OpVal::Def {
                 def: target,
@@ -291,6 +292,7 @@ impl Core {
         args: &[StdArg],
         e: ExprId,
     ) -> Result<Value> {
+        crate::hidden::shift::note_external(op);
         let v = |k: usize| -> Result<&Value> {
             match args.get(k) {
                 Some(StdArg::V(v)) => Ok(v),

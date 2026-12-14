@@ -52,6 +52,8 @@ use crate::env::{Dyn, Env, Frame, OpVal, StateRef, Sv, control};
 use crate::error::{ErrorClass, EvalError};
 use crate::{Evaluator, Scope, St};
 
+pub mod shift;
+
 thread_local! {
     /// Whether a masked evaluation is running on this thread.
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
@@ -111,6 +113,16 @@ enum Node {
     Op { op: TermOp, args: Vec<Abs> },
     /// A value about which nothing is known, the same only as itself.
     Fresh(u64),
+    /// `p \o suffix`, with `p` the opaque prefix of the shifted state
+    /// `mask` ([`shift`]).
+    Shifted { mask: u64, suffix: Value },
+    /// `c + k * Len(p)`, `k` not zero, with `p` the opaque prefix of the
+    /// shifted state `mask` ([`shift`]).
+    Lin {
+        mask: u64,
+        c: dive_value::Int,
+        k: dive_value::Int,
+    },
 }
 
 /// The operators of [`Node::Op`]: each is a function of its arguments.
@@ -877,6 +889,9 @@ pub struct Session {
     work: std::cell::Cell<u64>,
     /// `work` when the current public call began; `WORK` bounds one call.
     began: std::cell::Cell<u64>,
+    /// The prefix alphabet of a shifted session ([`shift`]), `None` for a
+    /// masked one.
+    shift: Option<Arc<[Value]>>,
 }
 
 impl Evaluator {
@@ -887,6 +902,7 @@ impl Evaluator {
             core: self.core.clone(),
             work: std::cell::Cell::new(0),
             began: std::cell::Cell::new(0),
+            shift: None,
         }
     }
 }
@@ -973,6 +989,7 @@ impl Session {
     /// [`Fail`].
     pub fn eval(&self, scope: &Scope, expr: ExprId, s0: &Masked, s1: Option<&Masked>) -> R<Abs> {
         self.begin();
+        let _shift = self.shift_guard();
         let st = ASt::new(Some(s0.clone()), s1.cloned(), control::CLEAR);
         self.eval_in(&mut AEnv::from_env(&scope.env), &st, expr)
     }
@@ -984,6 +1001,7 @@ impl Session {
     /// [`Fail`]; a successor with an unassigned variable is unsupported.
     pub fn successors(&self, scope: &Scope, expr: ExprId, s0: &Masked) -> R<Vec<Masked>> {
         self.begin();
+        let _shift = self.shift_guard();
         let n = self.core.ir.vars().len();
         let mut env = AEnv::from_env(&scope.env);
         let branches = self.act(&mut env, s0, vec![None; n], expr)?;
@@ -1014,6 +1032,7 @@ impl Session {
         s0: &Masked,
     ) -> R<bool> {
         self.begin();
+        let _shift = self.shift_guard();
         // `Evaluator::enabled_scoped`: TLC's search in a branched context.
         let mut env = AEnv::from_env(&scope.env);
         env.dynamic.branch();
@@ -2080,6 +2099,7 @@ impl Session {
                 Arg::Op { op, .. } => ops.push(self.op_slot(env, op, e)?),
             }
         }
+        self.shift_external(s, e)?;
         if ops.is_empty() && vals.iter().all(Abs::is_known) {
             let known: Vec<Value> = vals
                 .into_iter()
@@ -2097,6 +2117,11 @@ impl Session {
                 return Err(partial(e));
             }
             return Ok(Abs::Known(r?));
+        }
+        if ops.is_empty()
+            && let Some(r) = self.shift_std(env, st, s, &vals, e)?
+        {
+            return Ok(r);
         }
         let opaque = || std_term(s, &vals, e);
         let seq = |v: &Abs| -> Option<Vec<Abs>> {
@@ -2223,6 +2248,14 @@ impl Session {
                 BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus,
                 [Abs::Known(a), Abs::Known(b)],
             ) => Ok(Abs::Known(self.core.set_op(op, a.clone(), b.clone())?)),
+            // A shifted session decides membership structurally
+            // (`shift::member`) and never enumerates the set.
+            (BuiltinOp::In | BuiltinOp::NotIn, [x, Abs::Known(set)]) if self.shift.is_some() => {
+                match self.shift_member(x, set)? {
+                    Some(m) => Ok(Abs::Known(Value::Bool(m == (op == BuiltinOp::In)))),
+                    None => Ok(builtin_term(op, vals)),
+                }
+            }
             (BuiltinOp::In | BuiltinOp::NotIn, [x, Abs::Known(Value::Set(s))]) => {
                 // Only an enumerated set is compared element by element: a
                 // lazy one (a function set, `SUBSET`, a record set) would be
@@ -2268,6 +2301,11 @@ impl Session {
     /// # Errors
     /// An evaluation error comparing two known parts.
     pub fn equal(&self, a: &Abs, b: &Abs) -> R<Option<bool>> {
+        if let (Abs::Hidden(s), Abs::Hidden(t)) = (a, b)
+            && let Some(eq) = self.shift_equal(s, t)?
+        {
+            return Ok(Some(eq));
+        }
         match (a, b) {
             (Abs::Known(x), Abs::Known(y)) => Ok(Some(self.core.equals(x, y)?)),
             _ if self.same(a, b)? => Ok(Some(true)),
@@ -2385,12 +2423,25 @@ impl Session {
                 Ok(true)
             }
             (Node::Fresh(i), Node::Fresh(j)) => Ok(i == j),
+            (
+                Node::Shifted { mask, suffix },
+                Node::Shifted {
+                    mask: m,
+                    suffix: x,
+                },
+            ) => Ok(mask == m && self.core.equals(suffix, x)?),
+            (Node::Lin { mask, c, k }, Node::Lin { mask: m, c: d, k: l }) => {
+                Ok(mask == m && c == d && k == l)
+            }
             _ => Ok(false),
         }
     }
 
     /// `f[a]` for abstract `f` and `a`.
     fn apply_value(&self, f: &Abs, a: &Abs, e: ExprId) -> R<Abs> {
+        if let Some(v) = self.shift_apply(f, a, e)? {
+            return Ok(v);
+        }
         // An argument or a function the VIEW drops may be outside the
         // domain in some state of the class.
         let Abs::Known(key) = a else {
