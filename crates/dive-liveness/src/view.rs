@@ -595,7 +595,6 @@ impl Certifier<'_> {
     }
 }
 
-
 /// The hidden parts of a representative found so far, and the number of
 /// `VIEW` evaluations.
 struct MaskSearch<'a, 'c> {
