@@ -1600,27 +1600,52 @@ type CandidateWord = finish::NativeWord;
 
 type OriginalWord = (Vec<StateVals>, Vec<usize>, Vec<capture::Edge>);
 
-/// Under a `VIEW`, the word lists class representatives: lifts it to actual
-/// states that take its labelled steps, with the state its loop closes on
-/// when that is not the loop's first state ([`view_lift`]). Elsewhere the
-/// word is returned as it is.
-fn lift_view_word<'a, S: StateSource + ?Sized>(
+/// The accepting word of `target`'s product with every property false on it.
+/// Under a `VIEW` the word lists class representatives; it is first lifted to
+/// actual states that take its labelled steps, with the state its loop closes
+/// on when that is not the loop's first state ([`view_lift`]).
+fn attributed_word<S: StateSource + ?Sized>(
     model: &Model,
     plans: &[PreparedProperty],
-    (captured, states): (OriginalEdges<'a>, &mut S),
-    lasso: &crate::search::Lasso,
-    reps: Vec<StateVals>,
-    evaluation: (
+    (captured, states): (OriginalEdges<'_>, &mut S),
+    (lasso, reps, edges): (&crate::search::Lasso, Vec<StateVals>, Vec<capture::Edge>),
+    target: &str,
+    cells: usize,
+    (control, evaluations): (
         &dive_runtime::budget::EvaluationControl,
         &mut EvaluationErrors,
     ),
-) -> Result<(Vec<StateVals>, Option<StateVals>), AnalysisError> {
-    if model.view.is_none() {
-        return Ok((reps, None));
+) -> Result<CandidateWord, AnalysisError> {
+    let back_to = lasso.prefix.len();
+    let (word_states, view_closing) = if model.view.is_some() {
+        let afters = original_afters(captured, states, lasso, &reps)?;
+        let lifted = view_lift::lift(model, plans, &reps, &afters, back_to, (control, evaluations))?;
+        (lifted.states, lifted.closing)
+    } else {
+        (reps, None)
+    };
+    let properties = attribute(
+        model,
+        plans,
+        &word_states,
+        back_to,
+        view_closing.as_ref(),
+        cells,
+        (control, evaluations),
+    )?;
+    if !properties.iter().any(|name| name == target) {
+        return Err(AnalysisError::Inconsistent(
+            "accepting candidate failed target-property attribution",
+        ));
     }
-    let afters = original_afters(captured, states, lasso, &reps)?;
-    let lifted = view_lift::lift(model, plans, &reps, &afters, lasso.prefix.len(), evaluation)?;
-    Ok((lifted.states, lifted.closing))
+    Ok(CandidateWord {
+        target_property: target.to_owned(),
+        properties,
+        states: word_states,
+        back_to,
+        edges,
+        view_closing,
+    })
 }
 
 /// The actual original each step of `lasso` takes: its generated successor,
@@ -1867,36 +1892,16 @@ fn analyze_graph<S: StateSource + ?Sized>(
                 {
                     let (word_states, _, edges) = original_word(captured, states, &lasso)?;
                     enter(Stage::Attribution, states);
-                    let (word_states, view_closing) = lift_view_word(
+                    return attributed_word(
                         model,
                         plans,
                         (captured, &mut *states),
-                        &lasso,
-                        word_states,
-                        (control, evaluations),
-                    )?;
-                    let properties = attribute(
-                        model,
-                        plans,
-                        &word_states,
-                        lasso.prefix.len(),
-                        view_closing.as_ref(),
+                        (&lasso, word_states, edges),
+                        &p.name,
                         limits.atom_cells,
                         (control, evaluations),
-                    )?;
-                    if !properties.contains(&p.name) {
-                        return Err(AnalysisError::Inconsistent(
-                            "accepting candidate failed target-property attribution",
-                        ));
-                    }
-                    return Ok(Some(CandidateWord {
-                        target_property: p.name.clone(),
-                        properties,
-                        states: word_states,
-                        back_to: lasso.prefix.len(),
-                        edges,
-                        view_closing,
-                    }));
+                    )
+                    .map(Some);
                 }
             }
         }
