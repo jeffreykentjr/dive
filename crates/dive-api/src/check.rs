@@ -272,13 +272,13 @@ pub struct CheckRequest {
     ///
     /// ```no_run
     /// use std::sync::{Arc, atomic::AtomicBool};
-    /// let cancelled = Arc::new(AtomicBool::new(false));
+    /// let canceled = Arc::new(AtomicBool::new(false));
     /// let request = dive_api::CheckRequest {
     ///     file: "Counter.tla".into(),
-    ///     cancel: Some(cancelled.clone()),
+    ///     cancel: Some(canceled.clone()),
     ///     ..dive_api::CheckRequest::default()
     /// };
-    /// // Another thread can set `cancelled` while `check_file` runs.
+    /// // Another thread can set `canceled` while `check_file` runs.
     /// let report = dive_api::check_file(&request)?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```

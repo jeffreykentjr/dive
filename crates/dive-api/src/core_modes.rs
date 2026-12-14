@@ -31,7 +31,7 @@ impl SetupError {
         match self {
             Self::Unsupported(message) => crate::dfid_admission::Outcome::Unsupported(message),
             Self::Internal(message) => crate::dfid_admission::Outcome::Internal(message),
-            Self::Stopped => crate::dfid_admission::Outcome::Cancelled,
+            Self::Stopped => crate::dfid_admission::Outcome::Canceled,
         }
     }
 
@@ -39,7 +39,7 @@ impl SetupError {
         match self {
             Self::Unsupported(message) => Outcome::Unsupported(message),
             Self::Internal(message) => Outcome::Internal(message),
-            Self::Stopped => Outcome::Cancelled,
+            Self::Stopped => Outcome::Canceled,
         }
     }
 }
@@ -362,7 +362,7 @@ fn classify(error: &Error, wrapper: Option<u32>) -> Outcome {
             "unverified native finite evaluation-error context: {error}"
         )),
         ErrorKind::Unsupported => Outcome::Unsupported(error.to_string()),
-        ErrorKind::Stop => Outcome::Cancelled,
+        ErrorKind::Stop => Outcome::Canceled,
     }
 }
 

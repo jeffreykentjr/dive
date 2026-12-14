@@ -226,7 +226,7 @@ impl Ctx1 {
 }
 
 /// Two values to change one into the other: often two model values (equal
-/// encoded lengths, the case that cancelled under the former combination),
+/// encoded lengths, the case that canceled under the former combination),
 /// otherwise any two values.
 fn changed_pair() -> impl Strategy<Value = (Value, Value)> {
     let names = prop::sample::select(MODEL_VALUES.to_vec());

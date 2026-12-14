@@ -2074,7 +2074,7 @@ fn explore_inner<'p>(
         .map(|end| reconstruct(&replay, &ex.log, end));
     // A drawing deadlock also records the last expansion's draws.
     let mut ending_draws = Vec::new();
-    let mut trace_cancelled = false;
+    let mut trace_canceled = false;
     let mut trace = trace.and_then(|result| {
         let checked = result.and_then(|states| {
             if ex.stop == Some(Verdict::Deadlock) {
@@ -2084,7 +2084,7 @@ fn explore_inner<'p>(
         });
         match checked {
             Err(error) if error.kind() == ErrorKind::Stop => {
-                trace_cancelled = true;
+                trace_canceled = true;
                 None
             }
             other => Some(other.map_err(|error| error.message().to_owned())),
@@ -2107,7 +2107,7 @@ fn explore_inner<'p>(
             (ErrorKind::Internal, message) => Verdict::Internal { message },
         },
     };
-    if trace_cancelled {
+    if trace_canceled {
         verdict = Verdict::TraceBudget;
     }
     if let Some(account) = &ex.candidates {

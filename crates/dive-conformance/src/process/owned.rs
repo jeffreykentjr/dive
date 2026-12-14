@@ -211,7 +211,7 @@ impl<B: Backend> Supervisor<B> {
                 if poisoned {
                     "poisoned cancellation registry".into()
                 } else {
-                    "cancelled".into()
+                    "canceled".into()
                 }
             });
             (registry.entries.clone(), poisoned)

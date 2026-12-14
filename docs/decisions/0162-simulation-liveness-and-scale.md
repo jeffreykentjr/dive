@@ -46,7 +46,7 @@ The full design, with evidence and complexity, is
    and step as today; a defined safe temporal fragment is checked by
    progression on each step. Simulation never reports that a property holds.
 2. **Coverage is reported.** Each trace has a class (closed, terminal,
-   truncated, violated, cancelled), and each property has checked and
+   truncated, violated, canceled), and each property has checked and
    unchecked trace counts with reasons. A truncated trace that holds no fair
    behavior counts as unchecked, never as passed.
 3. **Truncated traces are extended** with `--liveness-extend`, until they

@@ -358,7 +358,7 @@ impl Native {
             }
         }
         if poll() {
-            report.outcome = Outcome::Cancelled;
+            report.outcome = Outcome::Canceled;
             return report;
         }
         report.stage = "assumptions";
@@ -566,7 +566,7 @@ impl Native {
             commit.report.outcome = Outcome::Internal(message);
         } else if !commit.finished {
             // Every claimed trace was committed or the run stopped first.
-            commit.report.outcome = Outcome::Cancelled;
+            commit.report.outcome = Outcome::Canceled;
         }
         let mut report = std::mem::replace(&mut commit.report, preflight_report(Outcome::Sampled));
         report.sampled_sets = std::mem::take(&mut commit.sampled).into_iter().collect();
@@ -1012,9 +1012,9 @@ impl Commit {
         let outcome = match end {
             End::Stopped => {
                 if let Some(temporal) = &mut self.report.temporal {
-                    temporal.classes.cancelled += 1;
+                    temporal.classes.canceled += 1;
                 }
-                return self.end(Outcome::Cancelled);
+                return self.end(Outcome::Canceled);
             }
             End::Superseded => {
                 return self.end(Outcome::Internal(

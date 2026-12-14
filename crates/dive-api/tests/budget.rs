@@ -108,7 +108,7 @@ fn a_cancellation_flag_stops_core_without_time_or_memory_limits()
         ..request(&file, false, 1)
     })?;
     let json = report.to_json();
-    assert_stopped(&json, "cancelled", "safety-search");
+    assert_stopped(&json, "canceled", "safety-search");
     assert!(json["statistics"]["distinct"].as_u64() >= Some(2), "{json}");
     assert_eq!(report.exit_code(), exit::STOPPED);
     Ok(())

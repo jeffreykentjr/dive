@@ -473,9 +473,11 @@ its `document`; `options.traces` is null for `--traces unlimited`; and
 `options.workers_used` is the worker count. A reader that walked `traces` to
 count the run should read `statistics.traces_started` instead.
 
+Schema-4 reports spell dive's own cancellation values in American English: the stop resource is `"canceled"` and the simulation trace class is `canceled`. Reports written before this change say `"cancelled"`; a reader that matches the value should accept both spellings for stored reports.
+
 With a temporal `PROPERTY`, schema-4 `simulate` reports add
 `statistics.trace_classes` (`closed`, `terminal`, `truncated`,
-`extended_closed`, `extended_terminal`, `violated`, `cancelled`) and
+`extended_closed`, `extended_terminal`, `violated`, `canceled`) and
 `statistics.properties`, one entry per configured property with `name`,
 `part`, `refuted_by_trace`, `checked_traces`, `unchecked_traces`,
 `unchecked_reasons` and `behaviors_checked`; `options` adds

@@ -60,9 +60,9 @@ fn a_signal_stops_core_with_a_report() -> Result<(), Box<dyn std::error::Error>>
         if output == "json" {
             let report: serde_json::Value = serde_json::from_str(&report)?;
             assert_eq!(report["verdict"], "stopped", "{report}");
-            assert_eq!(report["stopped"]["resource"], "cancelled", "{report}");
+            assert_eq!(report["stopped"]["resource"], "canceled", "{report}");
         } else {
-            assert!(report.contains("cancelled"), "{report}");
+            assert!(report.contains("canceled"), "{report}");
         }
     }
     let _ = std::fs::remove_dir_all(&folder);

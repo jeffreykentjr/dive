@@ -350,7 +350,7 @@ pub(crate) fn check(
                 let search = snapshot.encode(&proceed).map_err(|e| core_error(&e))?;
                 let bytes = join([&identity, &startup, &image, &search]).map_err(failure)?;
                 if poll() {
-                    return Err(failure("checkpoint cancelled before commit"));
+                    return Err(failure("checkpoint canceled before commit"));
                 }
                 checkpoint::write_payload(&request.path, MAGIC, &bytes).map_err(failure)?;
                 let (_, sha, len) =

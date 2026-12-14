@@ -45,7 +45,7 @@ outside those budgets, so the report's value codec node limit is null.
 Before reporting a result, dive validates every retained frontier record,
 including unvisited ones, checking the run budget every 128 rows. A budget stop
 closes and cleans up the remaining files without scanning them and claims no
-completeness. Cancelling during decoding or validation is a budget stop; a read,
+completeness. Canceling during decoding or validation is a budget stop; a read,
 write, corruption or cleanup failure means no certified result, with storage
 diagnostics in the report.
 
