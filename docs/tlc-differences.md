@@ -137,6 +137,21 @@ None of these gaps can produce a false verdict or weaken counterexample
 validation. Where an entry below says dive matches TLC exactly, this list
 still applies.
 
+**Slower in the TLC profile.** Two Examples models take noticeably longer
+with `--compat=tlc` than in the default profile:
+
+- `EWD998ChanID_export` and `EWD998ChanID_shiviz` take about 21 s against
+  1 s, and about 3x TLC's time. As TLC does, the profile evaluates every
+  constant definition at start-up, including `RingOfNodes`, a `CHOOSE` over
+  all 823,543 functions on seven nodes, and dive's evaluator is slower than
+  TLC's on that search. The default profile evaluates it only when it is
+  used, and these models never use it.
+- `AllocatorImplementation` takes about 32 s against 3.6 s, and about 3x
+  TLC's time, with the same counts. Under TLC's comparison rules,
+  each unequal comparison of two compound values first checks that TLC could
+  not fail on it, and that check accounts for about half of the work of
+  labeling the liveness graph.
+
 **Status values:**
 - **not implemented:** decided, not built; the option is refused.
 - **implemented:** built and tested in both profiles.
