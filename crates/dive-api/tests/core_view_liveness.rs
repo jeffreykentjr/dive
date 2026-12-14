@@ -619,10 +619,7 @@ fn an_action_property_of_kept_data_on_a_step_leaving_the_model_is_certified() {
 /// and beside a temporal property of the kept data.
 #[test]
 fn an_invariant_on_a_state_leaving_the_model_is_certified_or_checked_concretely() {
-    let module = OUT_OF_MODEL.replace(
-        "====",
-        "InvOut == x > 0 => h = 0\nEv == <>(x = 0)\n====",
-    );
+    let module = OUT_OF_MODEL.replace("====", "InvOut == x > 0 => h = 0\nEv == <>(x = 0)\n====");
     for (tag, constraint) in [
         ("inv-out-action", "ACTION_CONSTRAINT AC"),
         ("inv-out-state", "CONSTRAINT SC"),
@@ -631,7 +628,9 @@ fn an_invariant_on_a_state_leaving_the_model_is_certified_or_checked_concretely(
             let s = spec(
                 &format!("{tag}{suffix}"),
                 &module,
-                &format!("SPECIFICATION Spec\n{constraint}\nVIEW View\nINVARIANT InvOut\n{property}"),
+                &format!(
+                    "SPECIFICATION Spec\n{constraint}\nVIEW View\nINVARIANT InvOut\n{property}"
+                ),
             );
             for compat_tlc in [false, true] {
                 for workers in [1, 4] {
