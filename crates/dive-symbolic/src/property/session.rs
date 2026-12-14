@@ -44,8 +44,8 @@ use crate::eval;
 use crate::formats;
 use crate::input::SymbolicInput;
 use crate::model::{Assigned, Bound, Cx, Env};
-use crate::predicate;
 use crate::ops;
+use crate::predicate;
 use crate::probe::{self, Probe};
 use crate::pyjson::Json;
 use crate::report::{Row, Status};
@@ -156,7 +156,11 @@ fn others(
         implied: Vec::new(),
         unchecked: Vec::new(),
     };
-    for invariant in input.invariants.iter().filter(|invariant| invariant.name != property) {
+    for invariant in input
+        .invariants
+        .iter()
+        .filter(|invariant| invariant.name != property)
+    {
         let read = ops::narrowed(cx, &states, |cx| {
             let value = eval::eval(cx, invariant.expr, &Env::default(), &Assigned::new())?;
             dialect::boolean(cx, &value)
@@ -324,7 +328,10 @@ pub fn step(
                 (Some(_), Some(proved)) => Some(others(&mut cx, input, property, proved)?),
                 _ => None,
             };
-            let proved = actions.is_some() && found.as_ref().is_none_or(|found| found.unchecked.is_empty());
+            let proved = actions.is_some()
+                && found
+                    .as_ref()
+                    .is_none_or(|found| found.unchecked.is_empty());
             row.insert(
                 "proof",
                 if proved {

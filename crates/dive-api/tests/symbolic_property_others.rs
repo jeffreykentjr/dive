@@ -96,8 +96,8 @@ fn an_invariant_core_finds_violated_is_unchecked() -> Checked {
     let dir = folder("repro")?;
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Small\nINVARIANT Safe\n";
     write(&dir.0, &module(AROUND, "Small == x < 2"), cfg)?;
-    let core = core(&dir.0)?;
-    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    let found = core(&dir.0)?;
+    assert_eq!(found["verdict"], "invariant-violation", "{found}");
     let (status, row) = proof(&dir.0, "Safe")?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(text(&row, "proof"), Some("inconclusive"), "{row:?}");
@@ -121,7 +121,10 @@ fn every_implied_invariant_keeps_the_proof() -> Checked {
     let (status, row) = proof(&dir.0, "Safe")?;
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(text(&row, "proof"), Some("inductive-safety"));
-    assert_eq!(names(&row, "implied_invariants"), ["TypeInvariant", "Small"]);
+    assert_eq!(
+        names(&row, "implied_invariants"),
+        ["TypeInvariant", "Small"]
+    );
     assert!(names(&row, "unchecked_invariants").is_empty(), "{row:?}");
     assert_eq!(row.get("reason"), None);
     Ok(())
@@ -174,11 +177,14 @@ fn an_invariant_failing_on_an_excluded_successor_is_unchecked() -> Checked {
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Low\n\
                INVARIANT Three\nINVARIANT Two\nCONSTRAINT Cons\n";
     write(&dir.0, &module(AROUND, extra), cfg)?;
-    let core = core(&dir.0)?;
-    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    let found = core(&dir.0)?;
+    assert_eq!(found["verdict"], "invariant-violation", "{found}");
     let (status, row) = proof(&dir.0, "Low")?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(names(&row, "implied_invariants"), ["TypeInvariant", "Three"]);
+    assert_eq!(
+        names(&row, "implied_invariants"),
+        ["TypeInvariant", "Three"]
+    );
     assert_eq!(names(&row, "unchecked_invariants"), ["Two"]);
     // Without `Two`, Core succeeds and the proof does too.
     let cfg = cfg.replace("INVARIANT Two\n", "");
