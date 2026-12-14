@@ -81,7 +81,7 @@ pub(super) fn parse_json(bytes: &[u8]) -> Result<serde_json::Value, Error> {
     let text = std::str::from_utf8(bytes)
         .map_err(|error| Error::refusal(format!("JSON document is not UTF-8: {error}")))?;
     let mut reader = JsonReader { text, at: 0 };
-    let value = reader.value(0)?;
+    let value = reader.document()?;
     reader.space();
     if reader.at == text.len() {
         Ok(value)
@@ -147,72 +147,115 @@ impl JsonReader<'_> {
         self.token(end + 1)
     }
 
-    fn value(&mut self, depth: usize) -> Result<serde_json::Value, Error> {
+    /// One JSON value. Arrays and objects are read with an explicit stack of
+    /// the open ones, so the nesting bound, not the thread's stack, limits
+    /// the depth.
+    fn document(&mut self) -> Result<serde_json::Value, Error> {
         use serde_json::Value;
-        self.space();
-        match self.peek() {
-            Some(open @ (b'[' | b'{')) => {
-                if depth >= MAX_DEPTH {
-                    return Err(Error::refusal(TOO_DEEP));
-                }
-                self.at += 1;
-                let close = if open == b'[' { b']' } else { b'}' };
-                let mut items = Vec::new();
-                let mut members = serde_json::Map::new();
-                self.space();
-                if self.peek() == Some(close) {
+        let mut open: Vec<Open> = Vec::new();
+        loop {
+            self.space();
+            let mut value = match self.peek() {
+                Some(start @ (b'[' | b'{')) => {
+                    if open.len() >= MAX_DEPTH {
+                        return Err(Error::refusal(TOO_DEEP));
+                    }
                     self.at += 1;
-                } else {
-                    loop {
-                        if open == b'[' {
-                            items.push(self.value(depth + 1)?);
+                    self.space();
+                    if start == b'[' && self.peek() == Some(b']') {
+                        self.at += 1;
+                        Value::Array(Vec::new())
+                    } else if start == b'{' && self.peek() == Some(b'}') {
+                        self.at += 1;
+                        Value::Object(serde_json::Map::new())
+                    } else {
+                        open.push(if start == b'[' {
+                            Open::Array(Vec::new())
                         } else {
-                            let key = self.string()?;
-                            self.expect(b':')?;
-                            members.insert(key, self.value(depth + 1)?);
-                        }
-                        self.space();
-                        match self.peek() {
-                            Some(b',') => self.at += 1,
-                            Some(byte) if byte == close => {
-                                self.at += 1;
-                                break;
-                            }
-                            _ => return Err(self.invalid()),
-                        }
+                            Open::Object(serde_json::Map::new(), self.key()?)
+                        });
+                        continue;
                     }
                 }
-                Ok(if open == b'[' {
-                    Value::Array(items)
-                } else {
-                    Value::Object(members)
-                })
-            }
-            Some(b'"') => self.string().map(Value::String),
-            Some(_) => {
-                let rest = &self.text.as_bytes()[self.at..];
-                let length = rest
-                    .iter()
-                    .position(|byte| b",]}: \t\n\r\"[{".contains(byte))
-                    .unwrap_or(rest.len());
-                let at = self.at;
-                let value: Value = self.token(at + length)?;
-                // `serde_json` reads an integer beyond 64 bits as a float;
-                // an exact one is written `{"int": "<digits>"}`.
-                let integer = rest[..length]
-                    .strip_prefix(b"-")
-                    .unwrap_or(&rest[..length])
-                    .iter()
-                    .all(u8::is_ascii_digit);
-                if integer && value.as_i64().is_none() && value.as_u64().is_none() {
-                    self.at = at;
-                    return Err(Error::refusal(format!("{WIDE_INTEGER} at byte {at}")));
+                Some(b'"') => Value::String(self.string()?),
+                Some(_) => self.scalar()?,
+                None => return Err(self.invalid()),
+            };
+            // Place the value in the innermost open array or object, and
+            // close each one that ends here.
+            loop {
+                let Some(mut innermost) = open.pop() else {
+                    return Ok(value);
+                };
+                let close = match &mut innermost {
+                    Open::Array(items) => {
+                        items.push(value);
+                        b']'
+                    }
+                    Open::Object(members, key) => {
+                        members.insert(std::mem::take(key), value);
+                        b'}'
+                    }
+                };
+                self.space();
+                match self.peek() {
+                    Some(b',') => {
+                        self.at += 1;
+                        if let Open::Object(_, key) = &mut innermost {
+                            *key = self.key()?;
+                        }
+                        open.push(innermost);
+                        break;
+                    }
+                    Some(byte) if byte == close => {
+                        self.at += 1;
+                        value = match innermost {
+                            Open::Array(items) => Value::Array(items),
+                            Open::Object(members, _) => Value::Object(members),
+                        };
+                    }
+                    _ => return Err(self.invalid()),
                 }
-                Ok(value)
             }
-            None => Err(self.invalid()),
         }
     }
+
+    /// An object member's key and its `:`.
+    fn key(&mut self) -> Result<String, Error> {
+        let key = self.string()?;
+        self.expect(b':')?;
+        Ok(key)
+    }
+
+    /// A number, `true`, `false` or `null`.
+    fn scalar(&mut self) -> Result<serde_json::Value, Error> {
+        let rest = &self.text.as_bytes()[self.at..];
+        let length = rest
+            .iter()
+            .position(|byte| b",]}: \t\n\r\"[{".contains(byte))
+            .unwrap_or(rest.len());
+        let at = self.at;
+        let value: serde_json::Value = self.token(at + length)?;
+        // `serde_json` reads an integer beyond 64 bits as a float;
+        // an exact one is written `{"int": "<digits>"}`.
+        let integer = rest[..length]
+            .strip_prefix(b"-")
+            .unwrap_or(&rest[..length])
+            .iter()
+            .all(u8::is_ascii_digit);
+        if integer && value.as_i64().is_none() && value.as_u64().is_none() {
+            self.at = at;
+            return Err(Error::refusal(format!("{WIDE_INTEGER} at byte {at}")));
+        }
+        Ok(value)
+    }
+}
+
+/// An array or object [`JsonReader::document`] is inside: its members so
+/// far, and for an object the key of the member being read.
+enum Open {
+    Array(Vec<serde_json::Value>),
+    Object(serde_json::Map<String, serde_json::Value>, String),
 }
 
 /// A counter that keeps the temporary names of one process apart.
@@ -610,13 +653,6 @@ mod tests {
             parse_json(format!("[{}]", nested(100)).as_bytes()).ok(),
             Some(deep)
         );
-        assert!(parse_json(nested(MAX_DEPTH).as_bytes()).is_ok());
-        assert_eq!(
-            parse_json(nested(MAX_DEPTH + 1).as_bytes())
-                .err()
-                .map(|error| error.to_string()),
-            Some(TOO_DEEP.to_owned())
-        );
         let document = r#" {"a": [true, null, -1.5e3, "x\"\\y"], "b": {}, "c": []} "#;
         assert_eq!(
             parse_json(document.as_bytes()).ok(),
@@ -641,6 +677,56 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(&folder)?;
+        Ok(())
+    }
+
+    /// The depth bound, not the stack, limits nesting: both sides of it read
+    /// on a 2 MiB thread, the default test thread's size, which the earlier
+    /// recursive reader overflowed in a `debug = 2` build.
+    #[test]
+    fn the_depth_bound_holds_on_a_small_stack() -> Checked {
+        let read = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(|| {
+                let nested = |open: &str, close: &str, depth: usize| {
+                    format!("{}1{}", open.repeat(depth), close.repeat(depth))
+                };
+                let at_bound = [
+                    nested("[", "]", MAX_DEPTH),
+                    format!(
+                        "{}[]{}",
+                        "[".repeat(MAX_DEPTH - 1),
+                        "]".repeat(MAX_DEPTH - 1)
+                    ),
+                    format!(
+                        "{}1{}",
+                        r#"{"a": "#.repeat(MAX_DEPTH),
+                        "}".repeat(MAX_DEPTH)
+                    ),
+                ]
+                .iter()
+                .map(|text| parse_json(text.as_bytes()).is_ok())
+                .collect::<Vec<_>>();
+                let past_bound = [
+                    nested("[", "]", MAX_DEPTH + 1),
+                    format!("{}[]{}", "[".repeat(MAX_DEPTH), "]".repeat(MAX_DEPTH)),
+                    format!(
+                        "{}1{}",
+                        r#"{"a": "#.repeat(MAX_DEPTH + 1),
+                        "}".repeat(MAX_DEPTH + 1)
+                    ),
+                    // Refused at the bound even when the rest is not JSON.
+                    "[".repeat(MAX_DEPTH + 1),
+                ]
+                .iter()
+                .map(|text| parse_json(text.as_bytes()).err().map(|e| e.to_string()))
+                .collect::<Vec<_>>();
+                (at_bound, past_bound)
+            })?
+            .join()
+            .map_err(|_| "the reader panicked")?;
+        assert_eq!(read.0, [true; 3]);
+        assert_eq!(read.1, vec![Some(TOO_DEEP.to_owned()); 4]);
         Ok(())
     }
 
