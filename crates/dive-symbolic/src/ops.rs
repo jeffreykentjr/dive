@@ -784,8 +784,13 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
     };
     let bridged;
     let right = match (left, right) {
+        // A spare layout code is no value, so it does not stop the bridge.
         (Value::Atom(atom), Value::Bool(function))
-            if !atom.0.is_empty() && atom.0.keys().all(|key| matches!(key, Key::Bool(_))) =>
+            if atom.0.keys().any(|key| matches!(key, Key::Bool(_)))
+                && atom
+                    .0
+                    .keys()
+                    .all(|key| matches!(key, Key::Bool(_) | Key::Padding(_))) =>
         {
             bridged = boolean_atom(cx, function)?;
             &bridged

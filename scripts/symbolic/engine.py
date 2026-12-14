@@ -938,8 +938,10 @@ class SourceModel(FiniteRelation):
         # representations. Preserve the full alternatives when comparing them.
         if isinstance(a, cudd.Function) and isinstance(b, Atom):
             a, b = b, a
+        # A spare layout code is no value, so it does not stop the bridge.
         if (isinstance(a, Atom) and isinstance(b, cudd.Function)
-                and a and a.keys() <= {("boolean", False), ("boolean", True)}):
+                and any(k in (("boolean", False), ("boolean", True)) for k in a)
+                and all(k in (("boolean", False), ("boolean", True)) or self.padding(k) for k in a)):
             b = self.boolean_atom(b)
         if isinstance(a, Sequence) or isinstance(b, Sequence):
             a, b = self.as_sequence(a), self.as_sequence(b)
