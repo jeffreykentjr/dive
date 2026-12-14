@@ -25,8 +25,7 @@ impl Drop for Folder {
 impl Folder {
     /// A folder holding `Model.tla` and `Model.cfg`.
     fn new(name: &str, module: &str, cfg: &str) -> std::io::Result<Self> {
-        let path =
-            std::env::temp_dir().join(format!("dive-set-map-{name}-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("dive-set-map-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         let folder = Self(path);
@@ -132,7 +131,11 @@ impl Folder {
             let (status, row) = self.exact(Mode::Search, refine)?;
             assert_eq!(status, Status::Success, "{refine}: {row:?}");
             for key in ["distinct", "generated", "depth"] {
-                assert_eq!(row.get(key), Some(&number(&core, key)?), "{refine} {key}: {core}");
+                assert_eq!(
+                    row.get(key),
+                    Some(&number(&core, key)?),
+                    "{refine} {key}: {core}"
+                );
             }
         }
         Ok(())
@@ -306,7 +309,10 @@ fn one_element_has_at_most_16384_alternatives() -> Checked {
 fn a_function_or_boolean_element_is_still_refused() -> Checked {
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Kept\nINVARIANT Mapped\nCHECK_DEADLOCK FALSE\n";
     for (name, mapped) in [
-        ("function", r"Mapped == {[i \in {1} |-> Len(q) + v] : v \in 1..2} # {}"),
+        (
+            "function",
+            r"Mapped == {[i \in {1} |-> Len(q) + v] : v \in 1..2} # {}",
+        ),
         ("boolean", r"Mapped == {Len(q) = v : v \in 1..2} # {}"),
     ] {
         let module = QUEUE
