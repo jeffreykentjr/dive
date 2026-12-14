@@ -210,9 +210,10 @@ fn counters_are_refused_in_the_tlc_profile_and_proved_in_the_default_one() -> Ou
 #[test]
 fn an_inductive_property_is_proved_and_written_then_verified() -> Outcome<()> {
     let doc = document(COUNTER_TRACE, &["Safe", "WithinLayout"])?;
+    let alone = document(COUNTER_TRACE, &["WithinLayout"])?;
     let mut writing = options("WithinLayout");
     writing.write_predicate = true;
-    let proved = step(&mut Session::new(Limits::default()), &doc, &writing)?;
+    let proved = step(&mut Session::new(Limits::default()), &alone, &writing)?;
     assert_eq!(proved.flow, Flow::Continue);
     assert_eq!(
         keys(&proved.row),
@@ -229,6 +230,8 @@ fn an_inductive_property_is_proved_and_written_then_verified() -> Outcome<()> {
             "failed_obligation",
             "transition_obligations",
             "reused_obligations",
+            "implied_invariants",
+            "unchecked_invariants",
             "seconds"
         ]
     );
@@ -237,7 +240,22 @@ fn an_inductive_property_is_proved_and_written_then_verified() -> Outcome<()> {
         Some(&Json::from("inductive-safety"))
     );
     assert_eq!(int(&proved.row, "closure_sweeps")?, 0);
-    let predicate = proved.predicate.ok_or("no predicate")?;
+
+    // With the failing `Safe` configured too, the proved set does not imply
+    // it: the run stops unchecked, and the file is still written (#1844).
+    let unchecked = step(&mut Session::new(Limits::default()), &doc, &writing)?;
+    assert_eq!(unchecked.flow, Flow::Stop(Status::Unsupported));
+    assert_eq!(
+        unchecked.row.get("proof"),
+        Some(&Json::from("inconclusive"))
+    );
+    assert_eq!(
+        unchecked.row.get("reason"),
+        Some(&Json::from(
+            "invariant Safe not proved: not implied by the proved set of WithinLayout"
+        ))
+    );
+    let predicate = unchecked.predicate.ok_or("no predicate")?;
     assert!(!String::from_utf8_lossy(&predicate).contains("closure_receipt"));
 
     // The file does not prove `Safe`: it holds the state that violates it.
@@ -272,7 +290,7 @@ fn an_inductive_property_is_proved_and_written_then_verified() -> Outcome<()> {
 
     let mut again = options("WithinLayout");
     again.verify_predicate = Some(predicate);
-    let checked = step(&mut Session::new(Limits::default()), &doc, &again)?;
+    let checked = step(&mut Session::new(Limits::default()), &alone, &again)?;
     assert_eq!(checked.flow, Flow::Stop(Status::Success));
     assert_eq!(
         checked.row.get("proof"),

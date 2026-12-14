@@ -1,0 +1,152 @@
+# Property proofs check the other configured invariants on the proved set
+# (#1844).
+
+# The issue's repro: Core finds Small violated at depth 3.
+[[entry]]
+id = "others-violated"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Safe"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Safe == x \in 0..3
+Small == x < 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Small
+INVARIANT Safe
+'''
+
+# Every invariant holds and is implied: Core succeeds.
+[[entry]]
+id = "others-all-hold"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Safe"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Safe == x \in 0..3
+Small == x < 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Small
+INVARIANT Safe
+'''
+
+# Small holds but the set proved for Safe does not imply it.
+[[entry]]
+id = "others-coarse"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Safe"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (IF x = 0 THEN 1 ELSE 0)
+Safe == x \in 0..3
+Small == x < 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Small
+INVARIANT Safe
+'''
+
+# Odd's modulus can fail on the proved set.
+[[entry]]
+id = "others-partial"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Safe"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (IF x = 0 THEN 1 ELSE 0)
+Safe == x \in 0..3
+Odd == 6 % (2 - x) # 5
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Odd
+INVARIANT Safe
+'''
+
+# Two fails on the successor Cons excludes; Core reports it.
+[[entry]]
+id = "others-excluded"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Low"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Safe == x \in 0..3
+Low == x < 3
+Two == x # 2
+Three == x # 3
+Cons == x < 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Low
+INVARIANT Three
+INVARIANT Two
+CONSTRAINT Cons
+'''

@@ -283,8 +283,19 @@ dive check edited/lockserv.tla --config lockserv.cfg --strategy symbolic \
 checker first tries the invariant itself as an inductive invariant; if that
 fails, it computes a closed predicate over the variables the property depends
 on, or finds a concrete counterexample. The row has format
-`dive-property-proof-v1` and names the `property`. Other configured
-invariants and deadlock are not checked by this mode.
+`dive-property-proof-v1` and names the `property`.
+
+The proved set holds `Init` and every successor of its admitted states,
+including successors a `CONSTRAINT` excludes, so it holds every state
+`dive check` would check. Each other configured invariant is checked on it:
+`implied_invariants` lists those it implies. One it does not imply, or whose
+reading refuses (for example a partial operator such as `%` by zero that can
+fail on the set), is listed in `unchecked_invariants` with its reason; the
+proof is then `inconclusive` and the run ends `unsupported` (exit code 3),
+naming the first. The check is conservative: an invariant that holds on every
+reachable state but not on the whole proved set is unchecked. Run
+`--property-proof` for it, or a search, to decide it. Deadlock is not
+checked by this mode.
 
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of
@@ -296,7 +307,8 @@ layout from Init and the actions and certifies it before use
 Passing both `--verify-predicate OLD --write-predicate NEW` repairs a
 candidate: if the old predicate still proves, it is reused
 (`closure_sweeps: 0`); otherwise a new one is computed on the current model.
-Only a successful proof writes the file.
+Only a successful proof of the property writes the file; it is written
+even when another invariant is unchecked.
 
 ## Compiled search
 
@@ -510,6 +522,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `verdict` | `success`, `invariant-violation`, `deadlock`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
+| `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |

@@ -131,10 +131,16 @@ fn rows(request: &symbolic::CheckRequest) -> (symbolic::Outcome, Vec<serde_json:
 
 /// The stable fields of a row, as `make_python_preview.py` keeps them. The
 /// preview's rows predate the `profile` member, which this run names as
-/// the default profile.
+/// the default profile, and the other invariants' members, which name none
+/// here.
 fn stable(row: &serde_json::Value) -> serde_json::Value {
     let mut fields = row.as_object().expect("an object").clone();
     assert_eq!(fields.remove("profile"), Some("dive".into()), "{row}");
+    for others in ["implied_invariants", "unchecked_invariants"] {
+        if let Some(named) = fields.remove(others) {
+            assert_eq!(named, serde_json::json!([]), "{row}");
+        }
+    }
     fields.retain(|key, _| key != "module" && key != "config" && !key.ends_with("seconds"));
     serde_json::Value::Object(fields)
 }

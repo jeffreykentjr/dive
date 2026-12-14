@@ -47,8 +47,15 @@ WithinLayout == x \in {0,1,2}
     bad, = run(check, module, conf, "Safe", status=1)
     assert bad["trace_validated"] and [s["values"]["n"] for s in bad["trace"]["states"]] == [7, 10, 4]
     predicate = work / "counter-predicate.json"
-    proved, = run(check, module, conf, "WithinLayout", "--write-predicate", str(predicate))
+    alone = work / "CounterLayout.cfg"
+    alone.write_text("INIT Init\nNEXT Next\nINVARIANTS WithinLayout\n")
+    proved, = run(check, module, alone, "WithinLayout")
     assert proved["projected_integers"] == ["n"] and proved["proof"] == "inductive-safety"
+    # With Safe configured too, the proved set does not imply it (#1844).
+    unchecked, = run(check, module, conf, "WithinLayout", "--write-predicate", str(predicate), status=2)
+    assert unchecked["proof"] == "inconclusive" and unchecked["failed_obligation"] is None
+    assert [u["name"] for u in unchecked["unchecked_invariants"]] == ["Safe"]
+    assert predicate.exists()
     failed, = run(check, module, conf, "Safe", "--verify-predicate", str(predicate), status=2)
     assert failed["proof"] == "inconclusive" and failed["failed_obligation"] == "Safe"
 
