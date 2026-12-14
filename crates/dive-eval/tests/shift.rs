@@ -219,7 +219,12 @@ fn the_replicated_log_is_shift_invariant() {
                         let v = session
                             .eval(&c.pred.scope(), c.pred.expr(), &sr, Some(st))
                             .expect("action atom decided");
-                        assert_eq!(v.known(), Some(&concrete(b, &c.pred, r, Some(t))), "{}", c.name);
+                        assert_eq!(
+                            v.known(),
+                            Some(&concrete(b, &c.pred, r, Some(t))),
+                            "{}",
+                            c.name
+                        );
                     }
                 }
             }
@@ -228,7 +233,12 @@ fn the_replicated_log_is_shift_invariant() {
                 let v = session
                     .eval(&c.pred.scope(), c.pred.expr(), &sr, None)
                     .expect("state predicate decided");
-                assert_eq!(v.known(), Some(&concrete(b, &c.pred, r, None)), "{}", c.name);
+                assert_eq!(
+                    v.known(),
+                    Some(&concrete(b, &c.pred, r, None)),
+                    "{}",
+                    c.name
+                );
             }
         }
     })

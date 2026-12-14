@@ -94,7 +94,8 @@ pub const EXTERNAL: &str =
     "an operator that reads outside the state (TLCGet, TLCSet, Print, randomness or I/O)";
 
 /// What a shifted session refuses under TLC's integers.
-pub const TLC_LENGTH: &str = "a length that depends on the dropped prefix under TLC's 32-bit integers";
+pub const TLC_LENGTH: &str =
+    "a length that depends on the dropped prefix under TLC's 32-bit integers";
 
 impl Evaluator {
     /// A session for evaluating over shifted states ([`shift`](self)), whose
@@ -305,7 +306,10 @@ impl Session {
                 Ok(Some(Abs::Known(prefix)))
             }
             (
-                StdOp::IntegersPlus | StdOp::NaturalsPlus | StdOp::IntegersMinus | StdOp::NaturalsMinus,
+                StdOp::IntegersPlus
+                | StdOp::NaturalsPlus
+                | StdOp::IntegersMinus
+                | StdOp::NaturalsMinus,
                 [a, b],
             ) => {
                 let (Some((m, ac, ak)), Some((n, bc, bk))) = (linear(a), linear(b)) else {
@@ -362,7 +366,13 @@ impl Session {
                 if m != n || ak != bk {
                     return Ok(None);
                 }
-                let r = self.concrete(env, st, op, &[Value::int(ac.clone()), Value::int(bc.clone())], e)?;
+                let r = self.concrete(
+                    env,
+                    st,
+                    op,
+                    &[Value::int(ac.clone()), Value::int(bc.clone())],
+                    e,
+                )?;
                 Ok(Some(Abs::Known(r)))
             }
             _ => Ok(None),
@@ -372,16 +382,17 @@ impl Session {
     /// Equality of two hidden values that the shifted rules decide.
     pub(super) fn shift_equal(&self, s: &Term, t: &Term) -> R<Option<bool>> {
         match (&*s.0, &*t.0) {
-            (
-                Node::Shifted { mask, suffix },
-                Node::Shifted {
-                    mask: m,
-                    suffix: x,
-                },
-            ) if mask == m => Ok(Some(self.core.equals(suffix, x)?)),
-            (Node::Lin { mask, c, k }, Node::Lin { mask: m, c: d, k: l }) if mask == m && k == l => {
-                Ok(Some(c == d))
+            (Node::Shifted { mask, suffix }, Node::Shifted { mask: m, suffix: x }) if mask == m => {
+                Ok(Some(self.core.equals(suffix, x)?))
             }
+            (
+                Node::Lin { mask, c, k },
+                Node::Lin {
+                    mask: m,
+                    c: d,
+                    k: l,
+                },
+            ) if mask == m && k == l => Ok(Some(c == d)),
             _ => Ok(None),
         }
     }
@@ -423,8 +434,10 @@ impl Session {
                 let Some((_, base)) = s.components().into_iter().next() else {
                     return Ok(None);
                 };
+                // A letter outside the base, or one it cannot be compared
+                // with, leaves the membership undecided.
                 for a in alphabet.iter() {
-                    if !self.core.member(a, &base)? {
+                    if !matches!(self.core.member(a, &base), Ok(true)) {
                         return Ok(None);
                     }
                 }
@@ -517,7 +530,9 @@ fn mask_of(a: &Abs) -> Option<u64> {
     let Abs::Fcn(p) = a else {
         return None;
     };
-    p.entries.iter().find_map(|(_, v)| as_shifted(v).map(|(m, _)| m))
+    p.entries
+        .iter()
+        .find_map(|(_, v)| as_shifted(v).map(|(m, _)| m))
 }
 
 /// Whether `v` is a sequence: a tuple, the empty one included.

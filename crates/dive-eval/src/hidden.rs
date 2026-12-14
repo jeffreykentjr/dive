@@ -2287,10 +2287,20 @@ impl Session {
                 )),
                 None => builtin_term(op, vals, e, self.tlc_comparisons()),
             },
-            _ if vals.iter().all(Abs::is_known) => Err(Fail::Unsupported {
-                expr: e,
-                what: "a built-in operator over values computed from hidden data",
-            }),
+            _ if vals.iter().all(Abs::is_known) => {
+                // A shifted session computes a set operator whose operands
+                // it evaluated itself, as the concrete evaluator would.
+                if self.shift.is_some() {
+                    let known: Vec<Value> = vals.iter().filter_map(|v| v.known().cloned()).collect();
+                    if let Some(r) = self.core.builtin_on_values(op, &known, e) {
+                        return Ok(Abs::Known(r?));
+                    }
+                }
+                Err(Fail::Unsupported {
+                    expr: e,
+                    what: "a built-in operator over values computed from hidden data",
+                })
+            }
             _ => builtin_term(op, vals, e, self.tlc_comparisons()),
         }
     }
@@ -2423,16 +2433,17 @@ impl Session {
                 Ok(true)
             }
             (Node::Fresh(i), Node::Fresh(j)) => Ok(i == j),
-            (
-                Node::Shifted { mask, suffix },
-                Node::Shifted {
-                    mask: m,
-                    suffix: x,
-                },
-            ) => Ok(mask == m && self.core.equals(suffix, x)?),
-            (Node::Lin { mask, c, k }, Node::Lin { mask: m, c: d, k: l }) => {
-                Ok(mask == m && c == d && k == l)
+            (Node::Shifted { mask, suffix }, Node::Shifted { mask: m, suffix: x }) => {
+                Ok(mask == m && self.core.equals(suffix, x)?)
             }
+            (
+                Node::Lin { mask, c, k },
+                Node::Lin {
+                    mask: m,
+                    c: d,
+                    k: l,
+                },
+            ) => Ok(mask == m && c == d && k == l),
             _ => Ok(false),
         }
     }

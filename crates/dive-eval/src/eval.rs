@@ -2858,6 +2858,44 @@ impl Core {
         clippy::too_many_lines,
         reason = "one arm per built-in, as in Tool.evalAppl"
     )]
+    /// A built-in set operator applied to values its operands already
+    /// evaluated to, as [`Self::eval_builtin`] applies it; `None` for an
+    /// operator this does not cover. `UNION {S}` under TLA+ comparisons is
+    /// not covered: it depends on how the operand is written.
+    pub(crate) fn builtin_on_values(
+        self: &Arc<Self>,
+        op: BuiltinOp,
+        vals: &[Value],
+        e: ExprId,
+    ) -> Option<Result<Value>> {
+        Some(match (op, vals) {
+            (BuiltinOp::Subseteq, [a, b]) => {
+                if is_enumerable(a) {
+                    self.subseteq(a, b).map(Value::Bool)
+                } else {
+                    Err(EvalError::general(format!(
+                        "Attempted to evaluate an expression of form S \\subseteq T, but S was not enumerable.\n{}",
+                        self.loc(e)
+                    )))
+                }
+            }
+            (BuiltinOp::PowerSet, [a]) => Ok(Value::subset(a.clone(), self.ctx)),
+            (BuiltinOp::BigUnion, [a]) => {
+                if self.opts.comparisons == Comparisons::Tla
+                    && let Some(Expr::Builtin { args, .. }) = Some(self.ir.expr(e))
+                    && let Some(operand) = args.first()
+                    && let Expr::SetEnum(items) = self.ir.expr(*operand)
+                    && items.len() == 1
+                {
+                    return None;
+                }
+                self.big_union(a.clone())
+            }
+            (BuiltinOp::Times, sets) => Ok(Value::product(sets.to_vec(), self.ctx)),
+            _ => return None,
+        })
+    }
+
     pub(crate) fn eval_builtin(
         self: &Arc<Self>,
         env: &mut Env,
