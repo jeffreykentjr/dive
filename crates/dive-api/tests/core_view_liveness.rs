@@ -293,12 +293,34 @@ fn a_view_that_drops_a_common_prefix_is_certified() {
             let d = run(&violated, compat_tlc, workers);
             let message = d["message"].as_str().unwrap_or_default();
             assert_eq!(d["verdict"], "unsupported", "{at}: {d}");
-            assert!(message.contains("under a VIEW"), "{at}: {message}");
             assert!(
-                !message.starts_with("temporal properties with a VIEW whose classes may differ"),
+                message.starts_with("a temporal violation under a VIEW"),
                 "{at}: {message}"
             );
         }
+    }
+}
+
+#[test]
+fn a_length_compared_with_a_constant_reads_the_dropped_prefix() {
+    // `Len(cLogs[i]) < 3` depends on the prefix's length: the quotient is
+    // not certified, and the result is never the quotient's.
+    let module = LOGS.replace(
+        "Extend(i) ==\n",
+        "Extend(i) ==\n    /\\ Len(cLogs[i]) < 3\n",
+    );
+    let s = spec(
+        "prefix-constant",
+        &module,
+        "SPECIFICATION Spec\nVIEW DropCommonPrefix\nPROPERTY AllExtending\n",
+    );
+    for compat_tlc in [false, true] {
+        let d = run(&s, compat_tlc, 1);
+        let message = d["message"].as_str().unwrap_or_default();
+        let refused = d["verdict"] == "unsupported"
+            && message.starts_with("temporal properties with a VIEW whose classes may differ");
+        let concrete = d["view_liveness"]["effective"] == "concrete";
+        assert!(refused || concrete, "{compat_tlc}: {d}");
     }
 }
 
