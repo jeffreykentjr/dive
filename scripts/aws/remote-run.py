@@ -6,13 +6,15 @@ Usage:
   scripts/aws/remote-run.py <instance> --wait <name>-<n>
   scripts/aws/remote-run.py <instance> --fetch <remote-path> [<local-path>]
   scripts/aws/remote-run.py <instance> --clean <name>
+  scripts/aws/remote-run.py <instance> --raw [--timeout S] [--] <command...>
+  scripts/aws/remote-run.py <instance> --push <local-path> <remote-path> [--owner U]
 
 Runs a command on a review node (scripts/aws/review-node.sh) as user `gate`, in
 the worktree ~/wt/<name> checked out at <ref>: a branch pushed to origin, a sha,
 origin/<branch> or pr/<number>. CARGO_TARGET_DIR is ~/targets/<name>, kept
 between calls with the same name, so a rerun rebuilds only what changed. Calls
 with one name take turns; different names run at once. The command is shell
-text, as with scripts/aws/ssm.sh, and runs under `timeout` (default 10800 s) in
+text and runs under `timeout` (default 10800 s) in
 its own systemd unit capped at --mem (default 64G, no swap) with core dumps off.
 Its environment has PATH starting with ~/symbolic-python/bin (Python 3.11),
 GH_TOKEN, and the cache ~/.cache/dive holding the oracle, the Examples corpus
@@ -26,6 +28,16 @@ resumes waiting. Interrupting the script leaves the run going. --fetch copies a
 file (a path relative to /home/gate, or absolute) back as gzip+base64 chunks
 under SSM's 24 KB output limit, to <local-path> (default: its base name).
 --clean removes the name's worktree and target.
+
+--raw runs shell text as root on any dive node (review, bench or gate) with no
+worktree, waits up to --timeout (default 3600 s), and prints `[<status>]`, the
+command's stdout, and its stderr after a `--- stderr` line. It exits 0 on
+Success, the command's own status when it failed, 124 when SSM timed it out and
+1 otherwise. SSM keeps only the first 24 KB of each stream; fetch bigger output
+with --fetch. --push copies a local file under 40 KB to an absolute remote path,
+owned by --owner (default bench) and executable, and fails unless the remote
+SHA-256 matches. <instance> is an instance id, or a node name looked up in the
+`name=instance-id` lines of the file named by DIVE_PERF_STATE.
 
 Needs AWS_PROFILE (an SSO profile for the dive account); AWS_REGION defaults to
 us-east-1. Each SSM command is polled with one `aws ssm list-command-invocations
@@ -41,6 +53,7 @@ import argparse
 import base64
 import binascii
 import gzip
+import hashlib
 import json
 import os
 import random
@@ -63,6 +76,9 @@ POLL_FIRST, POLL_MAX, POLL_BUDGET = 2.0, 15.0, 600.0
 PLUGIN_LIMIT = 2400
 STDERR_MARK = "----------ERROR-------"
 CHUNK = 20000
+RAW_TIMEOUT = "3600"
+PUSH_LIMIT = 40000
+INSTANCE = re.compile(r"i-[0-9a-f]{8,17}")
 
 # Runs as `gate` in the run's unit: job <ref> <name> <n> <timeout>.
 JOB = r'''set -u
@@ -155,22 +171,19 @@ class Node:
                 return inv.get("Status"), plugins[0].get("Output")
         return None, None
 
-    def run(self, command: str) -> tuple[bool, str]:
-        """Run a short shell command as root; whether its stdout was read, and the stdout.
-
-        The command is polled until it finishes or 600 s of polling pass, then
-        its stdout (so far) is read, as the shell script's ``run`` did.
-        """
-        params = json.dumps({"commands": [command], "executionTimeout": ["600"]}, separators=(",", ":"))
+    def send(self, command: str, timeout: str = "600") -> str | None:
+        """Send shell text to run as root; the SSM command id, or None when sending failed."""
+        params = json.dumps({"commands": [command], "executionTimeout": [timeout]}, separators=(",", ":"))
         sent = self.aws("send-command", "--instance-ids", self.instance, "--document-name", "AWS-RunShellScript",
                         "--parameters", params, "--query", "Command.CommandId", "--output", "text")
-        if sent is None:
-            return False, ""
-        command_id = sent.strip()
+        return None if sent is None else sent.strip()
+
+    def wait(self, command_id: str, budget: float = POLL_BUDGET) -> tuple[str | None, str | None]:
+        """Poll with backoff until the command finishes or ``budget`` seconds pass; its last status and output."""
         waited, interval, last = 0.0, POLL_FIRST, None
         status, output = None, None
-        while waited < POLL_BUDGET:
-            step = min(interval, POLL_BUDGET - waited)
+        while waited < budget:
+            step = min(interval, budget - waited)
             time.sleep(step)
             waited += step
             status, output = self.poll(command_id)
@@ -178,6 +191,18 @@ class Node:
                 break
             interval = POLL_FIRST if status != last else min(interval * 2, POLL_MAX)
             last = status
+        return status, output
+
+    def run(self, command: str) -> tuple[bool, str]:
+        """Run a short shell command as root; whether its stdout was read, and the stdout.
+
+        The command is polled until it finishes or 600 s of polling pass, then
+        its stdout (so far) is read, as the shell script's ``run`` did.
+        """
+        command_id = self.send(command)
+        if command_id is None:
+            return False, ""
+        status, output = self.wait(command_id)
         if (status in TERMINAL and output is not None and STDERR_MARK not in output
                 and len(output.encode()) < PLUGIN_LIMIT):
             return True, output
@@ -291,6 +316,101 @@ def fetch(node: Node, src: str, dest: str) -> int:
     return 1
 
 
+def raw(node: Node, args: list[str]) -> int:
+    """Run ``[--timeout S] [--] <command...>`` as root and report its status, stdout and stderr."""
+    timeout = RAW_TIMEOUT
+    if args[:1] == ["--timeout"]:
+        if len(args) < 2 or not re.fullmatch(r"[1-9][0-9]*", args[1]):
+            raise Fail("--timeout takes seconds", 2)
+        timeout, args = args[1], args[2:]
+    if args[:1] == ["--"]:
+        args = args[1:]
+    if not args:
+        raise Fail("no command given", 2)
+    command_id = node.send(" ".join(args), timeout)
+    if command_id is None:
+        raise Fail(f"could not send the command to {node.instance} over SSM", 1)
+    status, _ = node.wait(command_id, int(timeout) + 120)
+    if status not in TERMINAL:
+        raise Fail(f"command {command_id} on {node.instance} is still {status or 'unknown'}; it was not waited for", 1)
+    out = node.aws("get-command-invocation", "--command-id", command_id, "--instance-id", node.instance,
+                   "--output", "json")
+    try:
+        invocation = json.loads(out) if out else None
+    except ValueError:
+        invocation = None
+    if not isinstance(invocation, dict):
+        raise Fail(f"could not read the result of {command_id} on {node.instance}", 1)
+    stdout = invocation.get("StandardOutputContent") or ""
+    stderr = invocation.get("StandardErrorContent") or ""
+    say(f"[{status}]")
+    sys.stdout.write(stdout if stdout.endswith("\n") or not stdout else stdout + "\n")
+    if stderr:
+        say("--- stderr")
+        sys.stdout.write(stderr if stderr.endswith("\n") else stderr + "\n")
+    sys.stdout.flush()
+    if status == "Success":
+        return 0
+    if status == "TimedOut":
+        return 124
+    code = invocation.get("ResponseCode")
+    return code if status == "Failed" and isinstance(code, int) and 0 < code < 256 else 1
+
+
+def push(node: Node, args: list[str]) -> int:
+    """Copy ``<local-path> <remote-path> [--owner U]`` to the node and check the remote SHA-256."""
+    local = need(args, 1, "local path")
+    remote = need(args, 2, "remote path")
+    owner = "bench"
+    rest = args[2:]
+    if rest[:1] == ["--owner"] and len(rest) == 2 and NAME.fullmatch(rest[1]):
+        owner = rest[1]
+    elif rest:
+        raise Fail(f"unexpected arguments: {' '.join(rest)}", 2)
+    if not remote.startswith("/"):
+        raise Fail("--push takes an absolute remote path", 2)
+    try:
+        with open(local, "rb") as handle:
+            data = handle.read()
+    except OSError as error:
+        raise Fail(f"cannot read {local}: {error.strerror}", 1) from None
+    encoded = base64.b64encode(gzip.compress(data, mtime=0)).decode()
+    if len(encoded) > PUSH_LIMIT:
+        raise Fail(f"{local} is too big for one SSM command ({len(encoded)} encoded bytes, limit {PUSH_LIMIT})", 1)
+    path = shlex.quote(remote)
+    _, out = node.run(f"mkdir -p \"$(dirname {path})\" && echo {encoded} | base64 -d | gunzip > {path} && "
+                      f"{{ chown {owner}: {path} \"$(dirname {path})\" 2>/dev/null; true; }} && chmod +x {path} && "
+                      f"sha256sum {path} | cut -c1-64")
+    want = hashlib.sha256(data).hexdigest()
+    if squeeze(out) != want:
+        print(f"push of {local} to {remote} failed: remote SHA-256 {squeeze(out) or 'unknown'}, expected {want}",
+              file=sys.stderr)
+        return 1
+    say(f"pushed {local} to {remote} ({want[:16]})")
+    return 0
+
+
+def resolve(target: str) -> str:
+    """The instance id for ``target``: an id itself, or a name in the DIVE_PERF_STATE file."""
+    if INSTANCE.fullmatch(target):
+        return target
+    state = os.environ.get("DIVE_PERF_STATE")
+    if not state:
+        raise Fail(f"{target} is not an instance id; set DIVE_PERF_STATE to look up node names", 2)
+    try:
+        lines = open(state, encoding="utf-8").read().splitlines()
+    except OSError as error:
+        raise Fail(f"cannot read DIVE_PERF_STATE {state}: {error.strerror}", 2) from None
+    found = None
+    for line in lines:
+        name, sep, value = line.strip().partition("=")
+        if sep and name == target:
+            found = value.strip().strip("'\"")
+    if not found or not INSTANCE.fullmatch(found):
+        raise Fail(f"no node {target} in {state}", 2)
+    return found
+
+
 def start(node: Node, args: list[str]) -> int:
     """Start a run from ``<ref> <name> [options] -- <command...>`` and wait for it unless detached."""
     ref = need(args, 1, "ref")
@@ -358,7 +478,7 @@ def main(argv: list[str]) -> int:
         parser().parse_args(["--help"])
     if not os.environ.get("AWS_PROFILE"):
         raise Fail(f"{SELF}: AWS_PROFILE: set AWS_PROFILE", 1)
-    instance = need(argv, 1, "instance id")
+    instance = resolve(need(argv, 1, "instance id"))
     node = Node(instance)
     args = argv[1:]
     mode = args[0] if args else ""
@@ -366,6 +486,10 @@ def main(argv: list[str]) -> int:
         return wait_run(node, need(args, 2, "run id"))
     if mode == "--clean":
         return clean(node, need(args, 2, "name"))
+    if mode == "--raw":
+        return raw(node, args[1:])
+    if mode == "--push":
+        return push(node, args[1:])
     if mode == "--fetch":
         src = need(args, 2, "remote path")
         dest = args[2] if len(args) > 2 and args[2] else basename(src)

@@ -67,8 +67,8 @@ c7i.metal-24xl, sets SMT off, turbo off, the performance governor and
 2.4 GHz minimum and maximum frequency, stops snapd and the apt timers, builds
 the given revision with `cargo build --release --locked -p dive-cli -p
 dive-bench`, fetches the oracle and corpora, and runs `dive-bench` as user
-`bench`. [`scripts/aws/ssm.sh`](../../scripts/aws/ssm.sh) runs commands on a
-node and fetches files. Both need:
+`bench`. [`scripts/aws/remote-run.py`](../../scripts/aws/remote-run.py) `--raw` runs commands on a
+node and `--fetch` fetches files. Both need:
 
 | Variable | Meaning |
 |---|---|
@@ -87,7 +87,7 @@ the node differently from the other measurements:
   procedure binds the harness with `numactl --cpunodebind=0 --membind=0` and
   calls a narrower CPU list triage. For D1, launch the node with a trivial
   benchmark argument (`--list`) so it bootstraps and finishes, then run the
-  harness yourself through `ssm.sh` with the procedure's binding.
+  harness yourself through `remote-run.py --raw` with the procedure's binding.
 - Its root volume is a default gp3 (3000 IOPS, 125 MiB/s). The procedure
   needs 16000 IOPS and 1000 MiB/s for TLC's disk-backed queue. Raise it on the
   running node with `aws ec2 modify-volume --volume-id <id> --iops 16000
