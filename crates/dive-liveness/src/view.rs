@@ -56,7 +56,9 @@ use crate::plan::{AtomTest, PredicateAtom};
 
 /// A complete quotient graph to certify.
 pub trait Quotient {
-    /// The classes.
+    /// The classes found so far. A quotient may find more as their
+    /// representatives' successors are read; the certificate reads classes
+    /// until every one found has been read.
     fn vertices(&self) -> usize;
     /// The initial classes.
     fn roots(&self) -> Vec<usize>;
@@ -156,7 +158,7 @@ pub fn certify_steps<'a>(
         outside,
         stop: RefCell::new(stop),
     };
-    let mut classes: Vec<Option<Class>> = vec![None; graph.vertices()];
+    let mut classes: Vec<Option<Class>> = Vec::new();
     match c.run(graph, &mut classes) {
         Err(Uncertified::Stopped) => Err(Uncertified::Stopped),
         Err(_) if c.halt().is_err() => Err(Uncertified::Stopped),
@@ -200,12 +202,14 @@ impl Certifier<'_> {
     fn run(
         &self,
         graph: &mut dyn Quotient,
-        classes: &mut [Option<Class>],
+        classes: &mut Vec<Option<Class>>,
     ) -> Result<(), Uncertified> {
-        for v in 0..graph.vertices() {
+        let mut v = 0;
+        while v < graph.vertices() {
             self.halt()?;
             self.class(graph, classes, v)?;
             self.expand(graph, classes, v)?;
+            v += 1;
         }
         self.initial(graph, classes)
     }
@@ -257,9 +261,12 @@ impl Certifier<'_> {
     fn class<'c>(
         &self,
         graph: &mut dyn Quotient,
-        classes: &'c mut [Option<Class>],
+        classes: &'c mut Vec<Option<Class>>,
         v: usize,
     ) -> Result<&'c Class, Uncertified> {
+        if v < graph.vertices() && classes.len() <= v {
+            classes.resize(v + 1, None);
+        }
         if classes.get(v).is_none() {
             return Err(Uncertified::Read(format!("class {v} out of range")));
         }
@@ -303,7 +310,7 @@ impl Certifier<'_> {
     fn expand(
         &self,
         graph: &mut dyn Quotient,
-        classes: &mut [Option<Class>],
+        classes: &mut Vec<Option<Class>>,
         v: usize,
     ) -> Result<(), Uncertified> {
         let class = self.class(graph, classes, v)?.clone();
@@ -540,7 +547,7 @@ impl Certifier<'_> {
     fn initial(
         &self,
         graph: &mut dyn Quotient,
-        classes: &mut [Option<Class>],
+        classes: &mut Vec<Option<Class>>,
     ) -> Result<(), Uncertified> {
         let ev = &self.model.evaluator;
         let view = |state: &[Value]| -> Result<Value, Uncertified> {
