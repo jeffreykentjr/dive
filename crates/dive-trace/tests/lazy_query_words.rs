@@ -168,6 +168,7 @@ fn check_words(cases: &[(&str, &str, bool)]) {
                 length: Some(1),
                 properties: Vec::new(),
                 concrete_closure: false,
+                shift: None,
                 trace_number: None,
                 view_closure: false,
                 simulation: false,

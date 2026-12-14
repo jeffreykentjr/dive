@@ -118,11 +118,11 @@ pub use endpoint::{
     PartialStateEndpoint, TableauSuccessorEndpoint, TemporalSourceEndpoint, TemporalStateEndpoint,
     ViewSourceEndpoint,
 };
-pub use format::{Ending, Label, SimulationRun, Source, TraceDoc};
+pub use format::{Ending, Label, Shift, SimulationRun, Source, TraceDoc};
 pub use invariant_error::{InitialErrorStage, InitialInvariantClass};
 pub use ordered_prefix::InvariantErrorClass;
 pub use session::Session;
-pub use trace::{ShapeError, State, Trace, variables};
+pub use trace::{ShapeError, ShiftClosure, State, Trace, variables};
 pub use validate::{
     COMPOSITION_UNSUPPORTED, Check, DEADLOCK_UNSUPPORTED, DRAWN_DEADLOCK_UNSUPPORTED, Failure,
     RANDOM_UNSUPPORTED, REGISTERS_UNSUPPORTED, RUNTIME_NAMES_UNSUPPORTED, Report, Validation,

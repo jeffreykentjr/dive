@@ -44,6 +44,8 @@ pub struct Trace {
     /// The loop closes on the `VIEW` ([`TraceDoc::view_closure`]): the last
     /// state is the closing successor, outside the loop.
     pub view_closure: bool,
+    /// The lasso closes on a shifted state ([`TraceDoc::shift`]).
+    pub shift: Option<ShiftClosure>,
     /// Simulation produced the word ([`TraceDoc::simulation`]).
     pub simulation: bool,
     /// The simulation trace's number ([`TraceDoc::trace_number`]).
@@ -54,6 +56,31 @@ pub struct Trace {
     /// Recorded draws of random operators per state ([`TraceDoc::draws`]):
     /// empty, or one list per state.
     pub draws: Vec<Vec<Value>>,
+}
+
+/// A lasso's shifted closing ([`crate::format::Shift`]) read against a
+/// model.
+#[derive(Clone, Debug)]
+pub struct ShiftClosure {
+    /// The variable whose sequences grow, by [`dive_ir::VarId`] index.
+    pub var: usize,
+    /// The sequence each pass of the loop inserts.
+    pub prefix: Value,
+}
+
+/// Reads a document's shift claim against the model.
+fn decode_shift(model: &Model, shift: Option<&crate::format::Shift>) -> Result<Option<ShiftClosure>, ShapeError> {
+    let Some(shift) = shift else {
+        return Ok(None);
+    };
+    let fail = |detail: String| ShapeError { state: None, detail };
+    let var = variables(model)
+        .iter()
+        .position(|name| *name == shift.variable)
+        .ok_or_else(|| fail(format!("`shift` names `{}`, which is not a variable", shift.variable)))?;
+    let prefix = value_json::from_json(&shift.prefix, &model.names, model.evaluator.options().ctx)
+        .map_err(|detail| fail(format!("the shift prefix: {detail}")))?;
+    Ok(Some(ShiftClosure { var, prefix }))
 }
 
 /// The model's variable names, by [`dive_ir::VarId`].
@@ -142,6 +169,7 @@ impl Trace {
             length: doc.length,
             properties: doc.properties.clone(),
             concrete_closure: doc.concrete_closure,
+            shift: decode_shift(model, doc.shift.as_ref())?,
             trace_number: doc.trace_number,
             view_closure: doc.view_closure,
             simulation: doc.simulation,
@@ -237,6 +265,7 @@ impl Trace {
             length: header.length,
             properties: header.properties.clone(),
             concrete_closure: header.concrete_closure,
+            shift: decode_shift(model, header.shift.as_ref())?,
             trace_number: header.trace_number,
             view_closure: header.view_closure,
             simulation: header.simulation,
@@ -269,6 +298,16 @@ impl Trace {
         };
         let witnesses = json(&self.witnesses)?;
         let draws = json(&self.draws)?;
+        let shift = match &self.shift {
+            Some(shift) => Some(crate::format::Shift {
+                variable: vars
+                    .get(shift.var)
+                    .ok_or("the shift names no variable")?
+                    .clone(),
+                prefix: value_json::to_json(&shift.prefix, ctx)?,
+            }),
+            None => None,
+        };
         Ok(TraceDoc {
             variables: vars,
             states,
@@ -278,6 +317,7 @@ impl Trace {
             source: Source::Dive,
             properties: self.properties.clone(),
             concrete_closure: self.concrete_closure,
+            shift,
             trace_number: self.trace_number,
             view_closure: self.view_closure,
             simulation: self.simulation,

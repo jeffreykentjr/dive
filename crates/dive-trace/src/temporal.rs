@@ -19,6 +19,7 @@ use crate::enabled::enabled;
 
 mod membership;
 mod prefix;
+pub mod shift;
 mod truth;
 pub use prefix::refutes_prefix;
 use truth::Truth;
@@ -127,7 +128,7 @@ pub(crate) fn evaluate_lasso_in(
     states: &[State],
     back_to: usize,
     closing: Option<&State>,
-    cycle: Option<&crate::view_cycle::Cycle>,
+    cycle: Option<LoopProof<'_>>,
 ) -> Result<Vec<bool>, TemporalError> {
     model
         .evaluator
@@ -313,6 +314,61 @@ impl<T: Copy> WalkMemo<T> {
     }
 }
 
+/// The proof that a loop closing on a state other than its target repeats
+/// forever: every atom read on the loop is checked against it.
+#[derive(Clone, Copy)]
+pub(crate) enum LoopProof<'a> {
+    /// The loop closes on the `VIEW` ([`crate::view_cycle`]).
+    View(&'a crate::view_cycle::Cycle),
+    /// The loop closes on a shifted state ([`shift`]).
+    Shift(&'a shift::ShiftWord),
+}
+
+impl LoopProof<'_> {
+    fn step(
+        self,
+        model: &Model,
+        i: usize,
+        scope: &Scope,
+        expr: ExprId,
+        truth: bool,
+    ) -> Result<(), TemporalError> {
+        match self {
+            Self::View(cycle) => cycle.step(model, i, scope, expr, truth),
+            Self::Shift(shift) => shift.action(i, scope, expr, truth),
+        }
+    }
+
+    fn enabled(
+        self,
+        model: &Model,
+        i: usize,
+        scope: &Scope,
+        action: ExprId,
+        sub: Option<ExprId>,
+        truth: bool,
+    ) -> Result<(), TemporalError> {
+        match self {
+            Self::View(cycle) => cycle.enabled(model, i, scope, action, sub, truth),
+            Self::Shift(shift) => shift.enabled(i, &Pred::new(action, scope.clone()), sub, truth),
+        }
+    }
+
+    fn stutters(
+        self,
+        model: &Model,
+        i: usize,
+        scope: &Scope,
+        sub: ExprId,
+        same: bool,
+    ) -> Result<(), TemporalError> {
+        match self {
+            Self::View(cycle) => cycle.stutters(model, i, scope, sub, same),
+            Self::Shift(shift) => shift.unchanged(i, scope, sub, same),
+        }
+    }
+}
+
 struct Word<'a> {
     model: &'a Model,
     states: &'a [State],
@@ -321,7 +377,7 @@ struct Word<'a> {
     closing: Option<&'a State>,
     /// The proof that a `VIEW`-closed loop repeats; every atom read on the
     /// loop is checked against it.
-    cycle: Option<&'a crate::view_cycle::Cycle>,
+    cycle: Option<LoopProof<'a>>,
     cells: usize,
     stutters: Option<(ExprId, Truth)>,
     membership: membership::Membership,
