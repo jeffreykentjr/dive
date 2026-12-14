@@ -1,4 +1,4 @@
-# 0172: Lassos that close on a VIEW
+# 0174: Lassos that close on a VIEW
 
 - **Status:** accepted
 - **Date:** 2026-12-13
