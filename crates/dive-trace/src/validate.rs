@@ -1163,7 +1163,8 @@ impl<'a> Run<'a> {
         let ev = &self.model.evaluator;
         let key =
             |s: &State| ev.eval_scoped(&view.pred.scope, view.pred.expr, &St::state(s.clone()));
-        let undecided = |e: dive_eval::EvalError| Stop::Unsupported(format!("evaluating the VIEW: {e}"));
+        let undecided =
+            |e: dive_eval::EvalError| Stop::Unsupported(format!("evaluating the VIEW: {e}"));
         let here = key(&trace.states[k]).map_err(undecided)?;
         for earlier in &trace.states[..k] {
             let value = key(earlier).map_err(undecided)?;

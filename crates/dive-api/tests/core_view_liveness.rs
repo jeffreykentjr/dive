@@ -702,8 +702,16 @@ Prop == {prop}
 fn an_action_violation_into_a_seen_view_value_validates() {
     for (tag, extra, properties) in [
         ("asi", "", "PROPERTY ActP\n"),
-        ("asi-live", "Live == <>(x = 0)\n", "PROPERTY ActP\nPROPERTY Live\n"),
-        ("asi-both", "P == [](h = 0) /\\ [][h' = h]_vars\n", "PROPERTY P\n"),
+        (
+            "asi-live",
+            "Live == <>(x = 0)\n",
+            "PROPERTY ActP\nPROPERTY Live\n",
+        ),
+        (
+            "asi-both",
+            "P == [](h = 0) /\\ [][h' = h]_vars\n",
+            "PROPERTY P\n",
+        ),
     ] {
         let module = format!(
             "---- MODULE ViewLive ----

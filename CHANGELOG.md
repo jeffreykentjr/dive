@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive validate-trace` accepts an action-property violation under a `VIEW` whose last state fails an invariant when an earlier state of the trace has the same `VIEW` value: the search does not check invariants on a state whose `VIEW` value it has already recorded. It rejected the trace, which `dive check` reports and TLC agrees with. When no earlier state shares the `VIEW` value, it reports the trace as undecided instead of invalid.
 - `dive check --strategy symbolic --property-proof NAME` now checks every other configured invariant on the set it proved for `NAME`. It reported `inductive-safety` for `NAME` while another invariant could fail, where `dive check` reports the violation. An invariant the set implies is listed in `implied_invariants`; one it does not, or whose reading refuses, is listed in `unchecked_invariants` with its reason, and the run ends `unsupported` (exit code 3). See [Prove one invariant](docs/user/symbolic.md#prove-one-invariant).
 - `dive check` proves a temporal property's `VIEW` certificate in a few evaluations when the `VIEW` reads a large function-valued variable whole or one argument of it. A `VIEW` over a 16,000-entry function took 17 seconds and now takes under a tenth of a second; the set of models it certifies is unchanged.
 - `dive check` reports a violation under a certified `VIEW` when a property's `<<A>>_v` reads data the `VIEW` drops in `v` but `A` is false on those steps, with a loop that closes on the `VIEW`. It refused with a temporal validation failure.
