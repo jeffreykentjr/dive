@@ -1,7 +1,7 @@
 //! Exhaustive labeled controls for the optional orbit measurement.
 #![allow(clippy::unwrap_used, reason = "test assertions and temporary fixtures")]
 
-use dive_api::{CheckRequest, Store, check_file_core_opts};
+use dive_api::{CheckRequest, Store, check_file, check_file_core_opts};
 use serde_json::json;
 
 #[test]
@@ -76,5 +76,33 @@ View == Cardinality(x)
             "unavailable"
         );
     }
+    // With deadlock checking, the VIEW certificate declines SYMMETRY, and
+    // the run checks the graph without the VIEW: the verdict and counts of
+    // the SYMMETRY run alone.
+    let full = |extra: &str| {
+        std::fs::write(&cfg, format!("{common}{extra}")).unwrap();
+        check_file(&CheckRequest {
+            file: file.clone(),
+            config: Some(cfg.clone()),
+            workers: Some(1),
+            seed: Some(0),
+            ..CheckRequest::default()
+        })
+        .unwrap()
+        .to_json()
+    };
+    let reduced = full("SYMMETRY Sym\n");
+    let viewed = full("SYMMETRY Sym\nVIEW View\n");
+    assert_eq!(reduced["verdict"], "success", "{reduced}");
+    assert_eq!(viewed["verdict"], "success", "{viewed}");
+    assert_eq!(viewed["view_liveness"]["effective"], "concrete", "{viewed}");
+    let reason = viewed["view_liveness"]["uncertified"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(reason.contains("does not cover SYMMETRY"), "{viewed}");
+    assert_eq!(
+        viewed["statistics"]["distinct"], reduced["statistics"]["distinct"],
+        "{viewed}"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
