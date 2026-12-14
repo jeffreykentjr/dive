@@ -293,9 +293,9 @@ fn symmetry_keeps_the_refusal() -> Checked {
 const RECORD: &str = r"---- MODULE Model ----
 EXTENDS Naturals
 VARIABLE r
+TypeOK == r \in [a : 0..3]
 Init == TypeOK /\ r.a = 0
 Next == r.a # 2 /\ r' = [r EXCEPT !.a = @ + 1]
-TypeOK == r \in [a : 0..3]
 ====
 ";
 
