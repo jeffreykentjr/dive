@@ -5,10 +5,10 @@ mod auto;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use dive_api::{BudgetSetting, ExitConvention};
 use dive_api::symbolic::{
     self, CheckRequest, Flags, Mode, Outcome, PathReceipt, Revision, Row, Strategy, StrategyKind,
 };
+use dive_api::{BudgetSetting, ExitConvention};
 
 pub(super) fn requested(args: &[String]) -> bool {
     args.iter()
