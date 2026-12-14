@@ -692,7 +692,10 @@ const SAFETY_EDGE_CASES: [(&str, &str); 8] = [
         "SPECIFICATION Spec\nCONSTRAINT C2\nINVARIANT Inv2\n",
     ),
     ("box", "SPECIFICATION Spec\nCONSTRAINT SC\nPROPERTY BoxP\n"),
-    ("init", "SPECIFICATION Spec\nPROPERTY P0\nCHECK_DEADLOCK FALSE\n"),
+    (
+        "init",
+        "SPECIFICATION Spec\nPROPERTY P0\nCHECK_DEADLOCK FALSE\n",
+    ),
     ("deadlock", "SPECIFICATION DlSpec\n"),
     ("deadlock-true", "SPECIFICATION DlSpec\nINVARIANT TRUE\n"),
 ];
