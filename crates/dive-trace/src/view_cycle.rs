@@ -513,6 +513,9 @@ mod tests {
 
     const N: i64 = 256;
 
+    /// One fixture directory per model: tests run on threads of one process.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
     /// The model of `view` over `x`, a counter `h` the VIEW drops and a
     /// function `f` of `N` arguments.
     fn model(view: &str) -> dive_model::Model {
@@ -529,7 +532,6 @@ Never == []<>(x = 2)
 ====
 "
         );
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "dive-trace-view-mask-{}-{}",
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
