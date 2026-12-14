@@ -94,6 +94,17 @@ pub struct Machine {
     output_used: (usize, usize),
     output_failure: Option<&'static str>,
     pub(crate) checker_access: CheckerAccess,
+    /// What simulation's `TLCGet`/`TLCSet` read, with
+    /// [`CheckerAccess::Simulation`].
+    pub(crate) simulation: Option<SimulationAccess>,
+    /// `TLCGet("diameter")` in simulation: the 1-based number of the trace
+    /// being sampled in the run's seeded sequence, 0 outside a trace (TLC's
+    /// `SimulationWorker.getTraceCnt`, 0 while Init is generated). The
+    /// simulation driver sets it.
+    pub trace_number: i64,
+    /// `TLCSet("exit", TRUE)` was evaluated since the driver last took it
+    /// ([`Machine::take_exit_request`]).
+    exit_requested: bool,
     /// The random stream draws come from: the startup stream or the
     /// expanded state's (`random.rs`); `None` outside a search.
     pub draw: Option<Box<dyn crate::random::DrawStream>>,
@@ -168,6 +179,22 @@ pub(crate) enum CheckerAccess {
     Level,
     /// Nothing: a finite mode without a checker context.
     Denied,
+    /// Simulation's: `TLCGet` of `"level"`, `"diameter"`, `"config"` and,
+    /// when the plan allows it, `"duration"`, and `TLCSet("exit", ...)`
+    /// ([`SimulationAccess`]).
+    Simulation,
+}
+
+/// What simulation's `TLCGet` and `TLCSet` may read (D-057).
+#[derive(Debug, Clone, Copy)]
+pub struct SimulationAccess {
+    /// When the run started: `TLCGet("duration")` is the whole seconds since.
+    pub started: std::time::Instant,
+    /// Whether `TLCGet("duration")` may be read: the plan reads it only in
+    /// the condition of `TLCSet("exit", ...)`
+    /// ([`crate::plan::Effects::duration_outside_exit`]), where elapsed time
+    /// can only choose when the run stops.
+    pub duration: bool,
 }
 
 /// The results of the calls made while the compiler evaluates the pure
@@ -391,6 +418,9 @@ impl Machine {
             output_used: (0, 0),
             output_failure: None,
             checker_access: CheckerAccess::Full,
+            simulation: None,
+            trace_number: 0,
+            exit_requested: false,
             draw: None,
             draws: 0,
             random_log: None,
@@ -595,10 +625,66 @@ impl Machine {
         }
     }
 
+    /// Gives a simulation driver TLC's simulation `TLCGet` keys and
+    /// `TLCSet("exit", ...)`; [`Machine::trace_number`] is then
+    /// `TLCGet("diameter")`. Other register reads and writes still refuse.
+    pub fn allow_simulation(&mut self, access: SimulationAccess) {
+        if matches!(
+            self.checker_access,
+            CheckerAccess::Denied | CheckerAccess::Level
+        ) {
+            self.checker_access = CheckerAccess::Simulation;
+            self.simulation = Some(access);
+        }
+    }
+
+    /// Whether `TLCSet("exit", TRUE)` was evaluated since the last call,
+    /// which clears it.
+    pub fn take_exit_request(&mut self) -> bool {
+        std::mem::take(&mut self.exit_requested)
+    }
+
+    pub(crate) fn request_exit(&mut self) {
+        self.exit_requested = true;
+    }
+
+    /// Simulation's `TLCSet` refuses before its arguments are evaluated
+    /// unless its key is the literal `"exit"`, so a refused register write
+    /// never runs an effect in its value.
+    fn check_simulation_key(
+        &self,
+        code: &Code,
+        op: dive_ir::StdOp,
+        args: &[P],
+    ) -> Result<(), Error> {
+        if self.checker_access != CheckerAccess::Simulation || op != dive_ir::StdOp::TlcTLCSet {
+            return Ok(());
+        }
+        let exit = args
+            .first()
+            .and_then(|&key| code.nodes.get(key as usize))
+            .and_then(|node| match node {
+                Node::Const(h) => h.as_str_id(),
+                _ => None,
+            })
+            .and_then(|id| self.heap.store().strings().text(id))
+            .is_some_and(|text| text.as_ref() == "exit");
+        if exit {
+            Ok(())
+        } else {
+            Err(Error::unsupported(
+                "native finite mode TLCGet/TLCSet host access",
+            ))
+        }
+    }
+
     fn check_finite_access(&self, op: dive_ir::StdOp) -> Result<(), Error> {
         let allowed = match self.checker_access {
             CheckerAccess::Full => true,
             CheckerAccess::Level => op == dive_ir::StdOp::TlcTLCGet,
+            CheckerAccess::Simulation => {
+                matches!(op, dive_ir::StdOp::TlcTLCGet | dive_ir::StdOp::TlcTLCSet)
+            }
             CheckerAccess::Denied => false,
         };
         // A finite mode that installed a draw stream (simulation) draws.
@@ -1329,6 +1415,7 @@ impl Machine {
                 repeatable_args,
             } => {
                 self.check_finite_access(*op)?;
+                self.check_simulation_key(code, *op, args)?;
                 // A call the core does not reproduce refuses before its
                 // arguments are evaluated: an argument may itself be such a
                 // call, or have an effect TLC would order differently.

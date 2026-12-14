@@ -97,6 +97,57 @@ generated_count_pair = { expected = 2, actual = 3 }
 justification = "Canonical exploration order (D-010) enumerates DOMAIN f as p, q, r, so it flips p before reaching the same Inv error at f.q = 1, depth 2, after 3 generated states; the pinned TLC enumerates its intern order q, p, r and stops after 2. --compat=tlc reproduces TLC's order and agrees"
 link = "docs/divergences.md#registry"
 
+# D-036: implied initial properties in simulation (#1657).
+[[divergence]]
+id = "d036-impliedinitoverride-dive"
+pattern = "specifications/ImpliedInitOverride/ImpliedInitOverride.cfg"
+profile = "dive"
+expected_verdict = "action-property-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property"]
+justification = "D-036: dive simulate checks the property's initial predicate on every initial state, as model checking does, and reports 2108 with a validated one-state trace; TLC's -simulate never checks it and reports success"
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d036-impliedinitoverride-tlc"
+pattern = "specifications/ImpliedInitOverride/ImpliedInitOverride.cfg"
+profile = "tlc"
+expected_verdict = "action-property-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property"]
+justification = "Nominal compat gap (ADR 0153): D-036 under --compat=tlc. Simulation keeps checking the property's initial predicate, so it reports 2108 with a validated one-state trace where TLC's -simulate reports success"
+link = "docs/tlc-differences.md#compat-gaps"
+
+[[divergence]]
+id = "d036-impliedinitplain-dive"
+pattern = "specifications/ImpliedInitPlain/ImpliedInitPlain.cfg"
+profile = "dive"
+expected_verdict = "action-property-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property"]
+justification = "D-036: dive simulate checks the property's initial predicate on every initial state, as model checking does, and reports 2108 with a validated one-state trace; TLC's -simulate never checks it and reports success"
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d036-impliedinitplain-tlc"
+pattern = "specifications/ImpliedInitPlain/ImpliedInitPlain.cfg"
+profile = "tlc"
+expected_verdict = "action-property-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property"]
+justification = "Nominal compat gap (ADR 0153): D-036 under --compat=tlc. Simulation keeps checking the property's initial predicate, so it reports 2108 with a validated one-state trace where TLC's -simulate reports success"
+link = "docs/tlc-differences.md#compat-gaps"
+
+[[divergence]]
+id = "d036-smoke-ewd998"
+pattern = "specifications/ewd998/SmokeEWD998.cfg"
+profile = "dive"
+expected_verdict = "action-property-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property"]
+justification = "D-036: an initial state SmokeInit draws violates TDSpec's initial predicate (pending = [n \\in Node |-> 0]); dive simulate reports 2108 with a validated one-state trace, where TLC's -simulate never checks it. StopAfter runs under D-057"
+link = "docs/divergences.md#registry"
+
 # Probes (conformance/corpus/probes; docs/internal/survey/competitive.md) whose default
 # profile answer differs from TLC's by owner-approved design.
 

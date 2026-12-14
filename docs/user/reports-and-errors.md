@@ -107,7 +107,7 @@ inconclusive proof exits 3, and a symbolic invariant violation 12 or, native,
 | 2 | usage or I/O error |
 | 3 | unsupported request or resource limit |
 | 4 | internal failure |
-| 5 | run stopped by `--time-limit` or `--max-memory` |
+| 5 | run stopped by `--time-limit`, `--max-memory` or, in `dive simulate`, the specification's `TLCSet("exit", TRUE)` |
 
 With `--exit-codes native`:
 

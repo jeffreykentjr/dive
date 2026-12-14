@@ -139,7 +139,11 @@ fn enabled_query(
     let guarded_prints = deadlock
         && impure(action.expr)
         && crate::diagnostic::closed_action(model, action.expr, &action.scope);
-    if (impure(action.expr) && !guarded_prints)
+    // A simulation's `TLCGet("diameter")` is the trace's number, the same
+    // for every successor the search considers (D-057): a read, refused by
+    // the host wherever it does not know the number.
+    let reads_diameter_only = |e: dive_ir::ExprId| impure_only_by_diameter(&model.ir, e);
+    if (impure(action.expr) && !guarded_prints && !reads_diameter_only(action.expr))
         || nonstuttering.is_some_and(impure)
         || model.evaluator.scope_shares_side_effects(&action.scope)
     {
@@ -192,6 +196,74 @@ fn enabled_query(
             EnabledError::Unsupported(e.to_string())
         }
     })
+}
+
+/// Whether every impure part of `e`, through the definitions it applies, is
+/// a `TLCGet("diameter")` read. Conservative: an impurity whose source is
+/// not found (an operator parameter, a substituted or constant operator,
+/// a `LET` value) counts as another effect.
+fn impure_only_by_diameter(ir: &dive_ir::Ir, e: dive_ir::ExprId) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    diameter_only_in(ir, e, &mut seen)
+}
+
+fn diameter_only_in(
+    ir: &dive_ir::Ir,
+    e: dive_ir::ExprId,
+    seen: &mut std::collections::HashSet<dive_ir::DefId>,
+) -> bool {
+    use dive_ir::{Arg, Expr, OpRef};
+    let node = ir.node(e);
+    if !node.effects.intersects(dive_ir::Effects::IMPURE) {
+        return true;
+    }
+    let std_of = |callee: &OpRef| match callee {
+        OpRef::Std(op) => Some(*op),
+        OpRef::Def(d) => ir.def(*d).std,
+        _ => None,
+    };
+    let mut body = None;
+    match &node.expr {
+        Expr::Apply { callee, args } => {
+            if let Some(op) = std_of(callee) {
+                if op == StdOp::TlcTLCGet {
+                    return matches!(
+                        args.as_ref(),
+                        [Arg::Expr { expr, .. }]
+                            if matches!(&ir.node(*expr).expr, Expr::Str(key) if key.as_ref() == "diameter")
+                    );
+                }
+                if op.impure() {
+                    return false;
+                }
+            } else if let OpRef::Def(d) = callee {
+                body = Some(*d);
+            } else {
+                return false;
+            }
+            if args.iter().any(|a| matches!(a, Arg::Op { .. })) {
+                return false;
+            }
+        }
+        Expr::Def(d) => body = Some(*d),
+        Expr::Local(_) | Expr::SubstRef { .. } | Expr::Const(_) | Expr::Unbound(_) => {
+            return false;
+        }
+        _ => {}
+    }
+    if let Some(d) = body
+        && seen.insert(d)
+        && !diameter_only_in(ir, ir.def(d).body, seen)
+    {
+        return false;
+    }
+    let mut only = true;
+    node.expr.for_each_child(|child| {
+        if only && !diameter_only_in(ir, child, seen) {
+            only = false;
+        }
+    });
+    only
 }
 
 /// The reason given when an `ENABLED` search applies a random operator.

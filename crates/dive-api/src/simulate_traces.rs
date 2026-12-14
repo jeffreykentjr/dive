@@ -71,10 +71,17 @@ impl<'a> SimStates<'a> {
             // TLC's simulator reads a state's position as its level.
             .with_simulation();
         header.variables = self.names.iter().map(|(name, _)| name.clone()).collect();
-        // The record `TLCGet("config")` read, for the validator's `ASSUME`s.
+        // The trace's number, which `TLCGet("diameter")` reads (D-057).
+        // Recorded only for a model that names the key, so other documents
+        // stay the same whatever the trace's position in the run.
+        if names_diameter(self.model) {
+            header = header.with_trace_number(self.trace.id.saturating_add(1));
+        }
+        // The record `TLCGet("config")` read, for the validator's `ASSUME`s,
+        // and the run's trace count, which bounds a recorded trace number.
         // Recorded only when read: a trace independent of it stays the same
         // whatever the run's trace count or worker count.
-        if self.model.evaluator.config_read()
+        if (self.model.evaluator.config_read() || names_diameter(self.model))
             && let Some(config) = self.model.evaluator.host().and_then(|host| host.config())
             && let dive_eval::RunMode::Simulate(simulation) = config.mode
         {
@@ -442,4 +449,14 @@ impl Entry<Vec<u8>> {
         let text = String::from_utf8(text).map_err(|error| error.to_string())?;
         Ok(Written { text, summary })
     }
+}
+
+/// Whether the model contains the string `"diameter"`, which a
+/// `TLCGet("diameter")` needs (its key is a literal).
+fn names_diameter(model: &dive_model::Model) -> bool {
+    model
+        .ir
+        .nodes()
+        .iter()
+        .any(|node| matches!(&node.expr, dive_ir::Expr::Str(key) if key.as_ref() == "diameter"))
 }

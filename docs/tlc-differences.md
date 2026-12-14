@@ -49,6 +49,14 @@ reproduce TLC:
 - After an invariant fails to evaluate on an initial state, TLC can report
   every initial state as generated; dive reports the states generated up to
   the error ([D-056](#d-056-counts-at-an-initial-invariant-error)).
+- In simulation, `TLCGet("diameter")` numbers the traces of the whole run,
+  where TLC numbers each worker's; `TLCSet("exit", TRUE)` is reported as a
+  stop, where TLC reports success; and `TLCGet("duration")` is read only in
+  the condition of `TLCSet("exit", ...)`
+  ([D-057](#d-057-stop-requests-in-simulation)).
+- Simulation checks a property's initial predicate on every initial state,
+  where TLC's `-simulate` does not
+  ([D-036](#d-036-simulation-checks-implied-initial-properties)).
 - `JavaTime` is one value for the whole run, as in the default profile;
   TLC reads the clock at every evaluation
   ([D-054](#d-054-one-javatime-per-run)).
@@ -1753,6 +1761,40 @@ with TLC's draws. The same rules apply to `Print` and `PrintT`, and to an
 operator argument, except that TLC keeps an argument's value for a second use
 in the same conjunct, so that use runs.
 
+## D-057: Stop requests in simulation
+
+```tla
+StopAfter ==
+    TLCGet("config").mode = "simulate" =>
+    \/ TLCSet("exit", TLCGet("duration") > 1)
+    \/ TLCSet("exit", TLCGet("diameter") > 100)
+```
+
+Configured as a `CONSTRAINT`, as in the Examples `SmokeEWD998`, this stops
+a simulation after about a second or after 100 traces. Under `dive simulate`:
+
+- `TLCGet("diameter")` is the 1-based number of the trace being sampled in
+  the run's seeded sequence, and 0 in `Init` and the initial states' checks.
+  At 1 worker this is TLC's value. TLC counts the traces of each worker
+  separately, so at several workers its value depends on which worker ran
+  the trace; dive's does not, and the seed reproduces it.
+- `TLCSet("exit", TRUE)` ends the run once the position that requested it has
+  been expanded and checked; no successor of that position is added. The
+  report is `stopped` (exit 5, like a `--time-limit` stop) with the reason, for example
+  `TLCSet("exit", TRUE) stopped the run in trace 101`, and never a success:
+  the traces it did not sample were not checked. A violation found before
+  the stop decides the run with its validated trace. TLC reports success.
+- `TLCGet("duration")`, the whole seconds since the run started, is read only
+  as an operand of a comparison (`<`, `<=`, `>`, `>=`, `=`, `/=`) that is
+  itself the condition of `TLCSet("exit", ...)`, as above. There it can only
+  choose when the run stops, so the seed still reproduces every trace that was
+  sampled. Anywhere else, including through a definition or inside a larger
+  condition, it refuses by name, because elapsed time would change a result.
+
+The trace validator reads the trace number from the document's
+`trace_number`. Under `--compat=tlc` the same rules apply; this is a
+[compat gap](#compat-gaps).
+
 ## D-056: Counts at an initial invariant error
 
 ```tla
@@ -1950,7 +1992,10 @@ initial state, after the invariants and before the constraints as
 trace validator checks. It does so in both profiles, because skipping a
 configured property would report a sample as clean when it is not. The
 receipts are `crates/dive-sim/tests/fixtures/temporal/oracle.json` U12 and
-its model-checking control B-U12.
+its model-checking control B-U12, and the `simulation-stops` corpus models
+`ImpliedInitOverride` and `ImpliedInitPlain`. The Examples `SmokeEWD998`
+reports 2108 for `TDSpec`: one of the initial states `SmokeInit` draws has a
+message pending, which `TDSpec`'s `Init` rules out.
 
 ## D-037: Simulation closes loops only on equal states
 

@@ -826,6 +826,7 @@ fn compile_inner(
         reset_stack: Vec::new(),
         at_stack: Vec::new(),
         init_mode: false,
+        exit_read: None,
         funs: HashMap::new(),
         recfuns: HashMap::new(),
         primed_funs: std::collections::HashSet::new(),
@@ -1021,6 +1022,10 @@ struct Compiler<'a> {
     reset_stack: Vec<Vec<u32>>,
     at_stack: Vec<u32>,
     init_mode: bool,
+    /// The `"duration"` literal of the `TLCGet` that the `TLCSet("exit",
+    /// ...)` being compiled compares (`exit_condition_read`): the one
+    /// `TLCGet("duration")` read whose value can only choose when to stop.
+    exit_read: Option<ExprId>,
     /// Recursive operators use the same context identity as function definitions.
     funs: HashMap<RecKey, u32>,
     /// Recursive function definitions `f[x \in S] == e` compiled as
@@ -5437,17 +5442,118 @@ impl Compiler<'_> {
                 "TLCGet(\"level\") under a prime, which TLC evaluates at the successor's level (M1 core)",
             ));
         }
+        let exit_read = if op == StdOp::TlcTLCSet {
+            self.exit_condition_read(args)
+        } else {
+            None
+        };
+        let outer = self.exit_read;
+        if op == StdOp::TlcTLCSet {
+            self.exit_read = exit_read;
+        }
         let mut ps = Vec::with_capacity(args.len());
         for a in args {
             let Arg::Expr { expr, .. } = a else {
+                self.exit_read = outer;
                 return Err(Error::unsupported(format!(
                     "{} with an operator argument",
                     op.qualified_name()
                 )));
             };
-            ps.push(self.p(*expr, env, mode)?);
+            match self.p(*expr, env, mode) {
+                Ok(p) => ps.push(p),
+                Err(error) => {
+                    self.exit_read = outer;
+                    return Err(error);
+                }
+            }
+        }
+        if op == StdOp::TlcTLCSet {
+            // A read the condition did not consume was compiled elsewhere.
+            if exit_read.is_some() && self.exit_read.is_some() {
+                self.effects.duration_outside_exit = true;
+            }
+            self.exit_read = outer;
         }
         self.std_node(op, ps, Some(args))
+    }
+
+    /// The standard operator `callee` names, unless the run overrides or
+    /// redirects it.
+    fn std_callee(&self, callee: &OpRef) -> Option<StdOp> {
+        match callee {
+            OpRef::Def(d) => {
+                let d = self.redirect(*d);
+                if self.h.overrides.contains(&d) {
+                    return None;
+                }
+                self.ir.def(d).std
+            }
+            OpRef::Std(op) if !self.h.std_redirects.contains_key(op) => Some(*op),
+            _ => None,
+        }
+    }
+
+    /// The `"duration"` literal of `e` when `e` is `TLCGet("duration")`.
+    fn duration_read(&self, e: ExprId) -> Option<ExprId> {
+        let Expr::Apply { callee, args } = &self.ir.node(e).expr else {
+            return None;
+        };
+        let [Arg::Expr { expr: key, .. }] = args.as_ref() else {
+            return None;
+        };
+        (self.std_callee(callee) == Some(StdOp::TlcTLCGet)
+            && matches!(&self.ir.node(*key).expr, Expr::Str(k) if k.as_ref() == "duration"))
+        .then_some(*key)
+    }
+
+    /// The `"duration"` literal read by `TLCSet("exit", c)` when `c` is a
+    /// comparison (`<`, `<=`, `>`, `>=`, `=`, `/=`) of `TLCGet("duration")`
+    /// with an operand that does not read it. Both operands are always
+    /// evaluated and `TLCSet` returns `TRUE`, so the elapsed time decides
+    /// only whether the run stops (D-057).
+    fn exit_condition_read(&self, args: &[Arg]) -> Option<ExprId> {
+        let [Arg::Expr { expr: key, .. }, Arg::Expr { expr: cond, .. }] = args else {
+            return None;
+        };
+        if !matches!(&self.ir.node(*key).expr, Expr::Str(k) if k.as_ref() == "exit") {
+            return None;
+        }
+        let (a, b) = match &self.ir.node(*cond).expr {
+            Expr::Apply { callee, args } => {
+                let comparison = matches!(
+                    self.std_callee(callee),
+                    Some(
+                        StdOp::NaturalsLt
+                            | StdOp::IntegersLt
+                            | StdOp::NaturalsLeq
+                            | StdOp::IntegersLeq
+                            | StdOp::NaturalsGt
+                            | StdOp::IntegersGt
+                            | StdOp::NaturalsGeq
+                            | StdOp::IntegersGeq
+                    )
+                );
+                match args.as_ref() {
+                    [Arg::Expr { expr: a, .. }, Arg::Expr { expr: b, .. }] if comparison => {
+                        (*a, *b)
+                    }
+                    _ => return None,
+                }
+            }
+            Expr::Builtin {
+                op: BuiltinOp::Eq | BuiltinOp::Neq,
+                args,
+            } => match args.as_ref() {
+                [a, b] => (*a, *b),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        match (self.duration_read(a), self.duration_read(b)) {
+            (Some(k), None) | (None, Some(k)) => Some(k),
+            _ => None,
+        }
     }
 
     /// The node of the value-only standard operator `op` applied to the
@@ -5520,6 +5626,15 @@ impl Compiler<'_> {
                 self.effects.registers |= register;
                 self.effects.register_changes |= changes;
                 self.effects.level |= !register;
+                if let Some([Arg::Expr { expr, .. }]) = args
+                    && matches!(&self.ir.node(*expr).expr, Expr::Str(k) if k.as_ref() == "duration")
+                {
+                    if self.exit_read == Some(*expr) {
+                        self.exit_read = None;
+                    } else {
+                        self.effects.duration_outside_exit = true;
+                    }
+                }
                 self.lib_node(op, ps)
             }
             S::TlcJavaTime => {

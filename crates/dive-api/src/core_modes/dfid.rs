@@ -60,6 +60,9 @@ fn outcome(value: dive_sim::Outcome) -> Outcome {
         dive_sim::Outcome::Unsupported(message) => Outcome::Unsupported(message),
         dive_sim::Outcome::Internal(message) => Outcome::Internal(message),
         dive_sim::Outcome::Limit(message) => Outcome::Limit(message),
+        dive_sim::Outcome::Exit(message) => {
+            Outcome::Internal(format!("stop request in DFID: {message}"))
+        }
         dive_sim::Outcome::Cancelled => Outcome::Cancelled,
         dive_sim::Outcome::Sampled => Outcome::Internal("sampled result in DFID".into()),
     }

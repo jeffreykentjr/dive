@@ -141,6 +141,19 @@ enum End {
     Superseded,
     /// The run's budget stopped it.
     Stopped,
+    /// `TLCSet("exit", TRUE)` was evaluated at its last position: the run
+    /// stops after this trace, reported as a stop, never as success (D-057).
+    Exit,
+}
+
+/// The reported reason of a run that `TLCSet("exit", TRUE)` stopped in
+/// trace `number` (0 while Init was enumerated).
+fn exit_reason(number: u64) -> String {
+    if number == 0 {
+        "TLCSet(\"exit\", TRUE) stopped the run while enumerating Init".to_owned()
+    } else {
+        format!("TLCSet(\"exit\", TRUE) stopped the run in trace {number}")
+    }
 }
 
 /// Receives every finished trace (`--trace-dir`): `write` runs on the
@@ -363,6 +376,12 @@ impl Native {
                 return report;
             }
         }
+        // `TLCGet("config")` reads the start-up evaluator's record of the run.
+        if self.plan.effects.registers {
+            self.machine.heap.store().set_registers(std::sync::Arc::new(
+                crate::core_random::CoreRegisters(model.evaluator.clone()),
+            ));
+        }
         let sampling = match sampler(options) {
             Ok(sampling) => sampling.is_some(),
             Err(error) => {
@@ -385,6 +404,12 @@ impl Native {
         // trace position in its state checks and in the next-state relation
         // and action checks of the step it starts.
         self.machine.allow_finite_level();
+        let access = dive_core::SimulationAccess {
+            started: std::time::Instant::now(),
+            duration: !self.plan.effects.duration_outside_exit,
+        };
+        self.machine.allow_simulation(access);
+        self.machine.trace_number = 0;
         self.machine.level = 0;
         report.stage = "initialization";
         let init = if options.constructive_init {
@@ -413,6 +438,9 @@ impl Native {
         );
         if let Some(reason) = failure {
             report.outcome = Outcome::Limit(reason.into());
+        }
+        if self.machine.take_exit_request() && matches!(report.outcome, Outcome::Sampled) {
+            report.outcome = Outcome::Exit(exit_reason(0));
         }
         report
             .runtime_output
@@ -515,7 +543,7 @@ impl Native {
             let mut failed = None;
             for _ in 1..workers {
                 let started = dive_core::spawn_worker(scope, || {
-                    let mut machine = worker_machine(&store, cx.plan, opts, budget);
+                    let mut machine = worker_machine(&store, cx.plan, opts, budget, access);
                     if sampling {
                         machine.unbounded = sampler(options).ok().flatten();
                     }
@@ -669,7 +697,7 @@ fn export(machine: &mut Machine, cx: &Context<'_>, run: &mut Run) {
         return;
     };
     let deciding = match &run.end {
-        End::Completed => None,
+        End::Completed | End::Exit => None,
         End::Deciding(outcome) => Some(outcome),
         End::Superseded | End::Stopped => return,
     };
@@ -706,6 +734,7 @@ fn worker_machine(
     plan: &Plan,
     opts: dive_core::Opts,
     budget: &dive_runtime::budget::Budget,
+    access: dive_core::SimulationAccess,
 ) -> Machine {
     let lengths: Vec<_> = plan
         .code
@@ -722,6 +751,7 @@ fn worker_machine(
     machine.deny_checker_access();
     machine.set_work_control(Some(crate::core_engine::search_work_control(budget)));
     machine.allow_finite_level();
+    machine.allow_simulation(access);
     machine
 }
 
@@ -881,10 +911,10 @@ fn work(machine: &mut Machine, cx: &Context<'_>, shared: &Shared) {
             break;
         }
         let run = trace(machine, &mut native, cx, id);
-        if matches!(run.end, End::Deciding(_)) {
+        if matches!(run.end, End::Deciding(_) | End::Exit) {
             shared.best.fetch_min(id, Ordering::SeqCst);
         }
-        let stopped = matches!(run.end, End::Stopped);
+        let stopped = matches!(run.end, End::Stopped | End::Exit);
         shared.submit(run, cx);
         if stopped {
             break;
@@ -978,6 +1008,7 @@ impl Commit {
             word,
             ..
         } = run;
+        let exit = matches!(end, End::Exit);
         let outcome = match end {
             End::Stopped => {
                 if let Some(temporal) = &mut self.report.temporal {
@@ -990,7 +1021,7 @@ impl Commit {
                     "a superseded simulation trace reached commit".into(),
                 ));
             }
-            End::Completed => None,
+            End::Completed | End::Exit => None,
             End::Deciding(outcome) => Some(outcome),
         };
         let total = self
@@ -1073,6 +1104,9 @@ impl Commit {
                     self.kept += 1;
                     self.retained += length;
                     self.rows.push(kept);
+                }
+                if exit {
+                    self.end(Outcome::Exit(exit_reason(id + 1)));
                 }
             }
             Some(mut outcome) => {
@@ -1159,6 +1193,8 @@ fn trace(
         word: None,
     };
     machine.set_output_limits(cx.output.0, cx.output.1);
+    machine.take_exit_request();
+    machine.trace_number = 0;
     let rng = RefCell::new(cx.streams.simulation_trace(id));
     let mut end = sample_into(machine, native, cx, id, &rng, &mut run);
     if matches!(end, End::Completed)
@@ -1169,6 +1205,10 @@ fn trace(
             Ok(Some(outcome)) | Err(outcome) => end = End::Deciding(outcome),
         }
     }
+    if machine.take_exit_request() && matches!(end, End::Completed) {
+        end = End::Exit;
+    }
+    machine.trace_number = 0;
     let (printed, failure) = machine.take_output();
     run.printed = printed;
     run.end = match (end, failure) {
@@ -1447,6 +1487,10 @@ fn sample_into(
     };
     let mut previous = cx.init_ids[action];
     run.rows.push(current.clone());
+    if machine.take_exit_request() {
+        return End::Exit;
+    }
+    machine.trace_number = i64::try_from(id.saturating_add(1)).unwrap_or(i64::MAX);
     let mut limit = options.depth;
     let mut steps = 0;
     loop {
@@ -1609,6 +1653,11 @@ fn sample_into(
         }
         if let Some(outcome) = failed {
             return End::Deciding(outcome);
+        }
+        // The stop takes effect at the position that requested it: its
+        // successors were generated and checked, and none is appended.
+        if machine.take_exit_request() {
+            return End::Exit;
         }
         if admitted == 0 {
             if drew > 0 {

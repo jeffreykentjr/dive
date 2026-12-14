@@ -687,3 +687,11 @@ id = "string-domain-order"
 path = "conformance/corpus/string-domain-order"
 license = "MIT"
 layout = "examples-manifest"
+
+# Simulation's TLCGet("diameter"), TLCGet("duration") and TLCSet("exit") (#1657,
+# D-057), and implied initial properties in simulation (D-036), pinned from TLC.
+[[corpus]]
+id = "simulation-stops"
+path = "conformance/corpus/simulation-stops"
+license = "MIT"
+layout = "examples-manifest"

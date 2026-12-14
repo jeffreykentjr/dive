@@ -43,6 +43,8 @@ pub struct Trace {
     pub concrete_closure: bool,
     /// Simulation produced the word ([`TraceDoc::simulation`]).
     pub simulation: bool,
+    /// The simulation trace's number ([`TraceDoc::trace_number`]).
+    pub trace_number: Option<u64>,
     /// Recorded existential witnesses per state ([`TraceDoc::witnesses`]):
     /// empty, or one list per state.
     pub witnesses: Vec<Vec<Value>>,
@@ -133,6 +135,7 @@ impl Trace {
             length: doc.length,
             properties: doc.properties.clone(),
             concrete_closure: doc.concrete_closure,
+            trace_number: doc.trace_number,
             simulation: doc.simulation,
             witnesses,
             draws,
@@ -226,6 +229,7 @@ impl Trace {
             length: header.length,
             properties: header.properties.clone(),
             concrete_closure: header.concrete_closure,
+            trace_number: header.trace_number,
             simulation: header.simulation,
             witnesses,
             draws,
@@ -265,6 +269,7 @@ impl Trace {
             source: Source::Dive,
             properties: self.properties.clone(),
             concrete_closure: self.concrete_closure,
+            trace_number: self.trace_number,
             simulation: self.simulation,
             witnesses,
             draws,

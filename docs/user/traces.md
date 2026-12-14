@@ -69,6 +69,14 @@ A word that simulation wrote carries `"search": "simulation"` and needs no
 search: in TLC's simulator, `TLCGet("level")` is the state's position in the
 behavior, so the validator reads each state's position as its level. A word
 without the field, such as a model-checking counterexample, keeps the proof.
+A simulation word of a spec that names `"diameter"` also carries
+`trace_number`, the trace's 1-based number in the run, which the validator
+reads as `TLCGet("diameter")` after the first state's checks, including in
+`ENABLED` and the constraints of a deadlock's successor search; without it such
+a read is refused by name. The word also records its run's trace count, and a
+number beyond it is invalid. `TLCSet("exit", ...)` changes no state of the
+word, and `TLCGet("duration")` is read only where it can only choose when to
+stop ([D-057](../tlc-differences.md#d-057-stop-requests-in-simulation)).
 A check report passed with `--inputs` records a model check, so its word may
 not carry the field; `validate-trace` refuses it as a usage error.
 

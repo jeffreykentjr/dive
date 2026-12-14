@@ -597,6 +597,9 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         }
         Outcome::Unsupported(s) => ("unsupported", None, Some(s.clone()), 3),
         Outcome::Limit(s) => ("resource-limit", None, Some(s.clone()), 3),
+        // A stop the specification requested reports like a run-budget stop
+        // (exit 5), never as success or a refusal (D-057).
+        Outcome::Exit(s) => ("stopped", None, Some(s.clone()), 5),
         Outcome::Cancelled => (
             "resource-limit",
             None,
@@ -941,6 +944,9 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     // Retained in the report schema; there is no automatic fallback.
     document["engine_fallback"] = Value::Null;
     document["options"]["execution_scope"] = json!("compiled-plan-simulation");
+    if matches!(result.outcome, Outcome::Exit(_)) && document["result"] == "stopped" {
+        document["termination"] = json!("stop-request");
+    }
     drop(control_scope);
     run_budget.finish(
         &mut document,

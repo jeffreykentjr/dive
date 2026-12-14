@@ -538,6 +538,11 @@ pub struct TraceDoc {
     /// confirmed only at those levels. Model-checking words leave it unset
     /// and keep the level proof.
     pub simulation: bool,
+    /// The simulation trace's 1-based number in the run's seeded sequence
+    /// (`"trace_number"`), which `TLCGet("diameter")` reads after the first
+    /// state's checks (D-057). Like [`Self::draws`] it makes no step valid;
+    /// without it, a check that reads `TLCGet("diameter")` there is refused.
+    pub trace_number: Option<u64>,
     /// Members simulation drew for the existentials of the step into each
     /// state (`"witnesses"` on a state, D-040), in dive's JSON form: empty,
     /// or one list per state. They carry no trust: the validator tries them
@@ -740,6 +745,7 @@ impl TraceDoc {
             source: Source::Dive,
             properties: Vec::new(),
             concrete_closure: false,
+            trace_number: None,
             simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
@@ -848,6 +854,13 @@ impl TraceDoc {
     #[must_use]
     pub const fn with_simulation(mut self) -> Self {
         self.simulation = true;
+        self
+    }
+
+    /// Records the simulation trace's number ([`Self::trace_number`]).
+    #[must_use]
+    pub const fn with_trace_number(mut self, number: u64) -> Self {
+        self.trace_number = Some(number);
         self
     }
 
@@ -1013,6 +1026,8 @@ impl TraceDoc {
                     .ok_or("`length` must be a count")?,
             ),
         };
+        let trace_number = trace_number_claim(j)?;
+        let run = run_claim(j, trace_number)?;
         Ok(Self {
             variables,
             states,
@@ -1022,19 +1037,21 @@ impl TraceDoc {
             source: Source::Dive,
             properties: property_names(j)?,
             concrete_closure: closure_claim(j)?,
+            trace_number,
             simulation: search_claim(j)?,
             witnesses,
             draws,
             startup_draws,
             ending_draws,
-            run: match j.get("run") {
-                None | Some(J::Null) => None,
-                Some(run) => Some(SimulationRun::from_json(run)?),
-            },
+            run,
             java_time: java_time_claim(j)?,
         })
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one pass over TLC's document, field by field"
+    )]
     fn from_tlc(j: &J) -> Result<Self, String> {
         let variables = strings(j.get("vars")).ok_or("`vars` must be a list of names")?;
         let cex = &j["counterexample"];
@@ -1121,8 +1138,11 @@ impl TraceDoc {
             });
         }
         if !actions.is_empty() && actions.len() + 1 != count && actions.len() != count {
-            let (states, steps) = (states.len(), actions.len());
-            return Err(format!("{states} states but {steps} steps"));
+            return Err(format!(
+                "{} states but {} steps",
+                states.len(),
+                actions.len()
+            ));
         }
         Ok(Self {
             variables,
@@ -1133,6 +1153,7 @@ impl TraceDoc {
             source: Source::Tlc,
             properties: Vec::new(),
             concrete_closure: false,
+            trace_number: None,
             simulation: false,
             witnesses: Vec::new(),
             draws: Vec::new(),
@@ -1207,6 +1228,9 @@ impl TraceDoc {
         if self.simulation {
             j["search"] = J::from("simulation");
         }
+        if let Some(number) = self.trace_number {
+            j["trace_number"] = J::from(number);
+        }
         if !self.startup_draws.is_empty() {
             j["startup_draws"] = J::Array(self.startup_draws.clone());
         }
@@ -1273,6 +1297,37 @@ fn java_time_claim(j: &J) -> Result<Option<u32>, String> {
             .filter(|t| *t <= dive_eval::JAVA_TIME_MAX)
             .map(Some)
             .ok_or_else(|| "`java_time` must be an integer in 0..=2147483647".to_owned()),
+    }
+}
+
+/// The `"run"` record of a sampled trace, which a recorded trace number
+/// must fit: it names one of the run's traces.
+fn run_claim(j: &J, trace_number: Option<u64>) -> Result<Option<SimulationRun>, String> {
+    let run = match j.get("run") {
+        None | Some(J::Null) => return Ok(None),
+        Some(run) => SimulationRun::from_json(run)?,
+    };
+    if let (Some(number), Some(traces)) = (
+        trace_number,
+        run.simulation.traces.filter(|&traces| traces >= 0),
+    ) && !i64::try_from(number).is_ok_and(|number| number <= traces)
+    {
+        return Err(format!(
+            "`trace_number` {number} is beyond the run's {traces} traces"
+        ));
+    }
+    Ok(Some(run))
+}
+
+/// The `"trace_number"` of a simulation trace ([`TraceDoc::trace_number`]).
+fn trace_number_claim(j: &J) -> Result<Option<u64>, String> {
+    match j.get("trace_number") {
+        None | Some(J::Null) => Ok(None),
+        Some(number) => number
+            .as_u64()
+            .filter(|&n| n > 0)
+            .map(Some)
+            .ok_or_else(|| "`trace_number` must be a positive count".to_owned()),
     }
 }
 

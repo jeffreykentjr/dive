@@ -247,7 +247,7 @@ fn simulation_result(
     if kind == "stopped" && outcome.exit_code == Some(5) {
         let mut result = unclassified(
             outcome.exit_code,
-            format!("finite simulation budget stop: {}", value["message"]),
+            format!("finite simulation stop: {}", value["message"]),
         );
         if let CheckMapping::Result(result) = &mut result {
             result.verdict = Verdict::ResourceLimit;
@@ -352,7 +352,14 @@ fn simulation_result(
             || index.checked_add(1) != Some(words.len())
             || outcome.exit_code != Some(status)
             || value["observed_tlc_code"] != code
-            || (initial_violation != matches!(code, 2107 | 2108))
+            || (initial_violation && !matches!(code, 2107 | 2108))
+            // A trace that enumerates Init with its own draws checks its
+            // initial state in the sampling stage, ending a one-state word.
+            || (!initial_violation
+                && matches!(code, 2107 | 2108)
+                && words[index]["document"]["states"]
+                    .as_array()
+                    .is_none_or(|states| states.len() != 1))
             || (verdict != Verdict::Deadlock && name.as_ref().is_none_or(String::is_empty))
             || !value["pending_violation"].is_null()
             || statistics["scope"] != "completed-prefix"
@@ -411,6 +418,14 @@ fn simulation_result(
         {
             return malformed("word's run settings disagree with the request");
         }
+        // `TLCGet("diameter")` reads the recorded number, so it must be the
+        // word's own position in the run (D-057).
+        if document
+            .trace_number
+            .is_some_and(|number| number != index as u64 + 1)
+        {
+            return malformed("word's trace number is not its position in the run");
+        }
         let expected = if Some(index) == selected {
             match verdict {
                 Verdict::SafetyViolation => {
@@ -440,7 +455,12 @@ fn simulation_result(
         {
             return malformed("word ending or completed depth disagrees with the report");
         }
-        let checked = if matches!(expected, Some(Ending::Behavior | Ending::Terminal)) {
+        // A deadlock is the simulator's: no successor of the last state that
+        // every constraint admits, as for a terminal word.
+        let checked = if matches!(
+            expected,
+            Some(Ending::Behavior | Ending::Terminal | Ending::Deadlock)
+        ) {
             match source.try_validate_sample(&document) {
                 Ok(report) => report,
                 Err(error) => {
@@ -706,9 +726,9 @@ impl DiveImplementation {
             .as_u64()
             .and_then(|i| usize::try_from(i).ok())
             .and_then(|i| value["traces"].as_array()?.get(i));
-        run.validation = Some(match deciding.map(|t| &t["document"]) {
-            Some(document) if !document.is_null() => {
-                self.validate_study_word(corpus_root, model, seed, expected, document)
+        run.validation = Some(match deciding.map(|t| (&t["document"], t["id"].as_u64())) {
+            Some((document, id)) if !document.is_null() => {
+                self.validate_study_word(corpus_root, model, seed, expected, document, id)
             }
             _ => {
                 crate::trace_check::TraceCheck::no("the report carries no deciding trace document")
@@ -723,6 +743,7 @@ impl DiveImplementation {
         seed: i64,
         expected: &SimulationRun,
         document: &Value,
+        id: Option<u64>,
     ) -> crate::trace_check::TraceCheck {
         use crate::trace_check::TraceCheck;
         let doc = match TraceDoc::from_json(document) {
@@ -735,6 +756,12 @@ impl DiveImplementation {
             .is_some_and(|recorded| recorded != expected)
         {
             return TraceCheck::refuted("the trace's run settings disagree with the request");
+        }
+        if doc
+            .trace_number
+            .is_some_and(|number| Some(number) != id.and_then(|id| id.checked_add(1)))
+        {
+            return TraceCheck::refuted("the trace's number is not its position in the run");
         }
         let spec = match SpecModel::load(
             &corpus_root.join(&model.module),
@@ -780,7 +807,12 @@ impl DiveImplementation {
 /// run at depth 100 (`--depth 100`, TLC's default), derived from the request
 /// and not from dive's report. Under TLC's profile the total is narrowed to
 /// TLC's 32-bit `IntValue`, as dive's driver narrows it.
-fn expected_run(generate: bool, traces: u64, workers: usize, tlc: bool) -> SimulationRun {
+pub(super) fn expected_run(
+    generate: bool,
+    traces: u64,
+    workers: usize,
+    tlc: bool,
+) -> SimulationRun {
     let total = i64::try_from(traces).unwrap_or(i64::MAX);
     SimulationRun {
         simulation: SimulationConfig {
@@ -846,6 +878,107 @@ mod tests {
             minimum_generated(3, &[serde_json::json!({"document":{"states":false}})]),
             None
         );
+    }
+
+    /// A word's recorded trace number, which `TLCGet("diameter")` reads,
+    /// must be its position in the run: a tampered number is malformed.
+    #[test]
+    fn a_word_claims_only_its_own_trace_number()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let fixture = crate::util::TempDir::new("simulation-trace-number")?;
+        let root = fixture.path();
+        std::fs::write(
+            root.join("M.tla"),
+            "---- MODULE M ----\nEXTENDS Naturals, TLC\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x\nInv == TLCGet(\"diameter\") < 3\n====\n",
+        )?;
+        std::fs::write(root.join("M.cfg"), "INIT Init\nNEXT Next\nINVARIANT Inv\n")?;
+        for tlc in [false, true] {
+            let implementation = DiveImplementation {
+                options: Vec::new(),
+                engine: DiveEngine::Core,
+                profile: if tlc { Profile::Tlc } else { Profile::Dive },
+                bin: PathBuf::new(),
+                module_path: Vec::new(),
+                provenance: None,
+                tmp_root: PathBuf::new(),
+                cache_root: PathBuf::new(),
+            };
+            let model = ModelEntry {
+                id: "M.cfg".into(),
+                module: "M.tla".into(),
+                mode: ModelMode::Simulate { traces: 10 },
+                features: vec!["constructive generation".into()],
+                tier: Tier::Deep,
+                out_of_scope: None,
+                counts_comparable: false,
+                expected: ManifestExpectation {
+                    result: "safety-violation".into(),
+                    runtime_seconds: Some(1),
+                    distinct_states: None,
+                    total_states: None,
+                    state_depth: None,
+                    workers: None,
+                },
+                worker_introspecting: false,
+            };
+            let req = ModelRequest {
+                corpus_root: root,
+                model: &model,
+                workers: 1,
+                timeout: Duration::from_secs(10),
+                xmx: "none",
+                budgets: false,
+            };
+            let report = simulate_file(&{
+                let mut built = SimulateRequest::default();
+                built.file = root.join("M.tla");
+                built.config = Some(root.join("M.cfg"));
+                built.compat_tlc = tlc;
+                built.generation = true;
+                built.seed = Some(0);
+                built.traces = 10;
+                built.depth = Some(100);
+                built.workers = Some(1);
+                built.time_limit = BudgetSetting::Unlimited;
+                built.max_memory = BudgetSetting::Unlimited;
+                built
+            })?;
+            let value = report.to_json_with_exit_convention(ExitConvention::Tlc);
+            let admitted = |value: &Value| {
+                let outcome = ProcessOutcome {
+                    exit_code: Some(i32::from(report.exit_code_for(ExitConvention::Tlc))),
+                    signal: None,
+                    timed_out: false,
+                    stdout: value.to_string(),
+                    stderr: String::new(),
+                    elapsed: Duration::ZERO,
+                };
+                match simulation_result(&implementation, &req, &outcome, 10, true) {
+                    CheckMapping::Result(result) if result.verdict == Verdict::SafetyViolation => {
+                        Ok(())
+                    }
+                    other => Err(format!("{other:?}")),
+                }
+            };
+            if let Err(mapping) = admitted(&value) {
+                return Err(format!("{tlc}: {mapping}").into());
+            }
+            let deciding = value["observed_violation"]["trace"]
+                .as_u64()
+                .and_then(|index| usize::try_from(index).ok())
+                .ok_or("deciding trace")?;
+            assert_eq!(value["traces"][deciding]["document"]["trace_number"], 3);
+            for forged in [1000, 2] {
+                let mut tampered = value.clone();
+                tampered["traces"][deciding]["document"]["trace_number"] =
+                    serde_json::json!(forged);
+                assert!(
+                    admitted(&tampered).is_err(),
+                    "{tlc}: trace number {forged} admitted"
+                );
+            }
+        }
+        Ok(())
     }
 
     #[test]

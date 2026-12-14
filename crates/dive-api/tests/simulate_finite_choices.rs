@@ -65,12 +65,16 @@ fn native_random_steps_and_startup_have_reproducible_validated_samples() {
             built
         })
         .expect("actual runtime config");
-        // Only the retired reference engine read TLCGet here (#791, #910).
-        refused::assert_refused(
-            &report.to_json(),
-            report.exit_code(),
-            refused::FINITE_HOST_ACCESS,
-        );
+        // `TLCGet("config")` is the run's record, here its seed (D-057).
+        let json = report.to_json();
+        assert_eq!(json["result"], "sampled", "{json}");
+        assert_eq!(report.exit_code(), 0, "{json}");
+        for trace in json["traces"].as_array().into_iter().flatten() {
+            assert_eq!(trace["validation"]["result"], "valid", "{json}");
+            // TLC's record holds the seed as a string.
+            let x = &trace["document"]["states"][0]["values"]["x"];
+            assert!(x == "7" || x.to_string().contains("\"7\""), "{json}");
+        }
     }
     std::fs::remove_dir_all(root).expect("fixture cleanup");
 }
