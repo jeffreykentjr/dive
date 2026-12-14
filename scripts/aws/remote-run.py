@@ -15,7 +15,10 @@ origin/<branch> or pr/<number>. CARGO_TARGET_DIR is ~/targets/<name>, kept
 between calls with the same name, so a rerun rebuilds only what changed. Calls
 with one name take turns; different names run at once. The command is shell
 text and runs under `timeout` (default 10800 s) in
-its own systemd unit capped at --mem (default 64G, no swap) with core dumps off.
+its own systemd unit capped at --mem (default 64G, no swap). A crashing process
+in the unit leaves a core dump with systemd-coredump on the node, compressed,
+at most 16 GB each and 32 GB in all, never in the worktree; list them with
+`--raw -- coredumpctl list` and read one with `coredumpctl debug <pid>`.
 Its environment has PATH starting with ~/symbolic-python/bin (Python 3.11),
 GH_TOKEN, and the cache ~/.cache/dive holding the oracle, the Examples corpus
 and the Recomp-Verify inputs.
@@ -82,7 +85,7 @@ INSTANCE = re.compile(r"i-[0-9a-f]{8,17}")
 
 # Runs as `gate` in the run's unit: job <ref> <name> <n> <timeout>.
 JOB = r'''set -u
-ulimit -c 0
+ulimit -c unlimited
 source ~/.cargo/env
 REF=$1 NAME=$2 N=$3 TO=$4
 L=~/logs/$NAME-$N W=~/wt/$NAME
@@ -111,13 +114,22 @@ echo "$rc" > "$L.rc"'''
 START = r'''set -eu
 REF=$1 NAME=$2 TO=$3 MEM=$4 H=/home/gate
 test -f $H/SETUP_DONE || { echo not-ready; exit 0; }
+cores() {
+  test -x /usr/lib/systemd/systemd-coredump ||
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -yq systemd-coredump
+  mkdir -p /etc/systemd/coredump.conf.d
+  printf '[Coredump]\nStorage=external\nCompress=yes\nProcessSizeMax=16G\nExternalSizeMax=16G\nMaxUse=32G\nKeepFree=64G\n' \
+    > /etc/systemd/coredump.conf.d/dive.conf
+  sysctl -q -p /usr/lib/sysctl.d/50-coredump.conf
+}
+cores > /dev/null 2>&1 || true
 as() { runuser -u gate -- env HOME=$H "$@"; }
 as mkdir -p $H/logs $H/locks
 N=$(as flock $H/locks/"$NAME".count.lock sh -c 'n=$(( $(cat "$1" 2>/dev/null || echo 0) + 1 )); echo $n > "$1"; echo $n' _ $H/locks/"$NAME".count)
 echo "$5" | base64 -d | as tee $H/logs/"$NAME-$N".cmd > /dev/null
 echo "$6" | base64 -d | as tee $H/logs/"$NAME-$N".job > /dev/null
 systemd-run -q --unit=review-"$NAME-$N" --uid=gate --setenv=HOME=$H --working-directory=$H \
-  -p LimitCORE=0 -p MemoryMax="$MEM" -p MemorySwapMax=0 bash $H/logs/"$NAME-$N".job "$REF" "$NAME" "$N" "$TO"
+  -p LimitCORE=infinity -p MemoryMax="$MEM" -p MemorySwapMax=0 bash $H/logs/"$NAME-$N".job "$REF" "$NAME" "$N" "$TO"
 echo "started $NAME-$N"'''
 
 

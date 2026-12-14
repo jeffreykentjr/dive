@@ -221,7 +221,7 @@ start=$(date +%s)
 timeout --kill-after=60 "$TO" bash "$L.cmd" >> "$L.log" 2>&1 < /dev/null; rc=$?
 echo "### $NAME-$N: exit $rc after $(( $(date +%s) - start ))s" >> "$L.log"
 echo "$rc" > "$L.rc"'''
-START = r'''set -eu
+OLD_START = r'''set -eu
 REF=$1 NAME=$2 TO=$3 MEM=$4 H=/home/gate
 test -f $H/SETUP_DONE || { echo not-ready; exit 0; }
 as() { runuser -u gate -- env HOME=$H "$@"; }
@@ -233,6 +233,21 @@ systemd-run -q --unit=review-"$NAME-$N" --uid=gate --setenv=HOME=$H --working-di
   -p LimitCORE=0 -p MemoryMax="$MEM" -p MemorySwapMax=0 bash $H/logs/"$NAME-$N".job "$REF" "$NAME" "$N" "$TO"
 echo "started $NAME-$N"'''
 PASSTHROUGH = " DIVE_SYMBOLIC_PYTHON=~/symbolic-python/bin/python"
+# The Python port keeps core dumps (#1858): it routes them to systemd-coredump
+# with size caps and lifts the unit's and the job's core limits.
+CORES = r"""cores() {
+  test -x /usr/lib/systemd/systemd-coredump ||
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -yq systemd-coredump
+  mkdir -p /etc/systemd/coredump.conf.d
+  printf '[Coredump]\nStorage=external\nCompress=yes\nProcessSizeMax=16G\nExternalSizeMax=16G\nMaxUse=32G\nKeepFree=64G\n' \
+    > /etc/systemd/coredump.conf.d/dive.conf
+  sysctl -q -p /usr/lib/sysctl.d/50-coredump.conf
+}
+cores > /dev/null 2>&1 || true
+"""
+READY = "test -f $H/SETUP_DONE || { echo not-ready; exit 0; }\n"
+START = OLD_START.replace(READY, READY + CORES).replace("-p LimitCORE=0 ", "-p LimitCORE=infinity ")
+JOB = OLD_JOB.replace(PASSTHROUGH, "").replace("ulimit -c 0\n", "ulimit -c unlimited\n")
 
 
 def b64(text: str) -> str:
@@ -371,10 +386,10 @@ class Start(RemoteRunCase):
                                 f"resume with: {self.self_name} {I} --wait job-3\n")
         self.assertEqual(r.err, "")
         start, ref, name, to, mem, cmd, job = self.start_payload(r)
-        self.assertEqual(start, START + "\n")
+        self.assertEqual(start, (OLD_START if SHELL else START) + "\n")
         self.assertEqual((ref, name, to, mem), ("main", "job", "10800", "64G"))
         self.assertEqual(base64.b64decode(cmd).decode(), "cargo test -p x y\n")
-        expected = OLD_JOB if SHELL else OLD_JOB.replace(PASSTHROUGH, "")
+        expected = OLD_JOB if SHELL else JOB
         self.assertEqual(base64.b64decode(job).decode(), expected + "\n")
         self.assertEqual(cmd, b64("cargo test -p x y"))
         sent = [c for c in r.calls if c["argv"][:2] == ["ssm", "send-command"]]
@@ -384,6 +399,23 @@ class Start(RemoteRunCase):
         self.assertEqual(argv[argv.index("--document-name") + 1], "AWS-RunShellScript")
         params = json.loads(argv[argv.index("--parameters") + 1])
         self.assertEqual(params["executionTimeout"], ["600"])
+
+    @unittest.skipIf(SHELL, "the shell script turns core dumps off")
+    def test_core_dumps_go_to_systemd_coredump(self) -> None:
+        r = self.run_script(I, "main", "job", "--detach", "--", "true", scenario={"start": ["started job-1"]})
+        start, *_, job = self.start_payload(r)
+        job = base64.b64decode(job).decode()
+        self.assertIn("-p LimitCORE=infinity ", start)
+        self.assertNotIn("LimitCORE=0", start)
+        self.assertIn("ulimit -c unlimited\n", job)
+        self.assertNotIn("ulimit -c 0", job)
+        # Dumps leave the unit through the coredump helper, with per-dump and total caps.
+        self.assertIn("sysctl -q -p /usr/lib/sysctl.d/50-coredump.conf", start)
+        for cap in ("Storage=external", "Compress=yes", "ProcessSizeMax=16G", "MaxUse=32G", "KeepFree=64G"):
+            self.assertIn(cap, start)
+        # A node that cannot set this up still starts the run.
+        self.assertIn("cores > /dev/null 2>&1 || true\n", start)
+        self.assertLess(start.index("cores > /dev/null"), start.index("systemd-run"))
 
     @unittest.skipIf(SHELL, "the shell script passes DIVE_SYMBOLIC_PYTHON")
     def test_no_symbolic_python_passthrough(self) -> None:
