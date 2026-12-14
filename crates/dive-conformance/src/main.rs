@@ -94,7 +94,8 @@ RUN:
     --sany-phase <p>       full (default): compare full SANY (dive: `dive analyze`);
                            parse: compare SANY's parse-phase verdict of each module's own
                            file, derived from the same goldens (dive: `dive parse`)
-    --dive-bin <path>      the dive binary for --impl dive (default: target/release/dive)
+    --dive-bin <path>      the dive binary for --impl dive (default: release/dive under
+                           $CARGO_TARGET_DIR when set, else target/release/dive)
     --impl-profile P       dive profile: dive (default) | tlc | tlc+overrides=<f>,... (ADR 0010);
                            DIVE_COMPAT=tlc selects tlc when not given
     --impl-option N[=V]    run dive/adapter under an option (repeatable; ADR 0010). Options
@@ -256,6 +257,22 @@ struct Opts {
     shard: Option<(usize, usize)>,
     notes: Vec<String>,
     positional: Vec<String>,
+}
+
+/// The `dive` that `cargo build --release` writes: under `$CARGO_TARGET_DIR`
+/// when it is set, so a stale `<root>/target` is never picked up instead.
+fn default_dive_bin(root: &Path) -> PathBuf {
+    let here = std::env::current_dir().unwrap_or_else(|_| root.to_path_buf());
+    dive_bin_under(root, &here, std::env::var_os("CARGO_TARGET_DIR"))
+}
+
+/// [`default_dive_bin`] for a given `CARGO_TARGET_DIR`; a relative one is
+/// relative to the directory the harness runs in (`here`), as for cargo.
+fn dive_bin_under(root: &Path, here: &Path, target: Option<std::ffi::OsString>) -> PathBuf {
+    let target = target.map_or_else(|| root.join("target"), |dir| here.join(dir));
+    target
+        .join("release")
+        .join(format!("dive{}", std::env::consts::EXE_SUFFIX))
 }
 
 fn parse_num<T: std::str::FromStr>(flag: &str, v: &str) -> Result<T> {
@@ -722,10 +739,7 @@ fn cmd_final_study(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Res
             .golden_oracle
             .clone()
             .unwrap_or(config.oracles.default_oracle()?.id.clone()),
-        binary: o
-            .dive_bin
-            .clone()
-            .unwrap_or_else(|| root.join("target/release/dive")),
+        binary: o.dive_bin.clone().unwrap_or_else(|| default_dive_bin(root)),
         profile,
         workers: o.workers.clone().unwrap_or_else(|| vec![1]),
         limits: limits(o),
@@ -765,10 +779,7 @@ fn cmd_simulation_study(config: &Config, cache: &Cache, root: &Path, o: &Opts) -
             .golden_oracle
             .clone()
             .unwrap_or(config.oracles.default_oracle()?.id.clone()),
-        binary: o
-            .dive_bin
-            .clone()
-            .unwrap_or_else(|| root.join("target/release/dive")),
+        binary: o.dive_bin.clone().unwrap_or_else(|| default_dive_bin(root)),
         profile,
         traces: o.traces.unwrap_or(10),
         seeds: o.seeds.unwrap_or(10),
@@ -880,11 +891,7 @@ fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool
         let imp = TlcImplementation { env };
         pipeline::run(config, cache, &imp, Some(&imp.env), &opts)?
     } else if let Some(engine) = dive_engine {
-        let bin = o.dive_bin.clone().unwrap_or_else(|| {
-            root.join("target")
-                .join("release")
-                .join(format!("dive{}", std::env::consts::EXE_SUFFIX))
-        });
+        let bin = o.dive_bin.clone().unwrap_or_else(|| default_dive_bin(root));
         let mut imp = DiveImplementation::prepare(config, cache, &golden_oracle, &bin)?;
         imp.engine = engine;
         imp.profile = match &o.impl_profile {
@@ -1074,11 +1081,7 @@ fn cmd_r2(config: &Config, cache: &Cache, root: &Path, step: &str, o: &Opts) -> 
             tier: o.tier.clone().unwrap_or_else(|| "all".to_owned()),
             filters: o.filters.clone(),
         },
-        dive_bin: o.dive_bin.clone().unwrap_or_else(|| {
-            root.join("target")
-                .join("release")
-                .join(format!("dive{}", std::env::consts::EXE_SUFFIX))
-        }),
+        dive_bin: o.dive_bin.clone().unwrap_or_else(|| default_dive_bin(root)),
         xmx: o
             .xmx
             .clone()
@@ -1409,6 +1412,24 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_dive_is_where_cargo_builds_it() {
+        let (root, here) = (Path::new("/repo"), Path::new("/repo/crates"));
+        let dive = format!("dive{}", std::env::consts::EXE_SUFFIX);
+        assert_eq!(
+            dive_bin_under(root, here, None),
+            root.join("target/release").join(&dive)
+        );
+        assert_eq!(
+            dive_bin_under(root, here, Some("/targets/me".into())),
+            Path::new("/targets/me/release").join(&dive)
+        );
+        assert_eq!(
+            dive_bin_under(root, here, Some("target/agents/x".into())),
+            here.join("target/agents/x/release").join(&dive)
+        );
+    }
 
     #[test]
     fn r2_factors_and_shards_are_checked() -> Result<()> {

@@ -136,6 +136,8 @@ jobs:
         run: python3 -I scripts/perf/release/test-campaign-tools.py
       - name: Scale recipe tests
         run: python3 -I scripts/perf/scale/test_scale_recipes.py
+      - name: Probe digest record tests
+        run: python3 -I scripts/symbolic/differential/test_digest.py
       - name: Pre-commit hook and ai-markers pin tests
         run: |
           python3 -I tools/test_pre_commit.py
@@ -280,6 +282,7 @@ jobs:
       - name: Check frozen Rust probe digests and declarations
         run: |
           "$RUNNER_TEMP/dive-symbolic/bin/python" scripts/symbolic/differential/declared.py --check
+          "$RUNNER_TEMP/dive-symbolic/bin/python" scripts/symbolic/differential/digest.py check
           "$RUNNER_TEMP/dive-symbolic/bin/python" scripts/symbolic/differential/digest.py documents \
             --out "$RUNNER_TEMP/probe-documents"
           DIVE_PROBE_DOCUMENTS="$RUNNER_TEMP/probe-documents" DIVE_PROBE_WIDTHS=1 \

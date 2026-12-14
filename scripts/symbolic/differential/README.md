@@ -455,7 +455,13 @@ runs both probes on every entry `gates/K1.toml` names and writes
 `crates/dive-symbolic/tests/fixtures/probes/K1.json`: for each entry, the
 digests of the oracle's stream through that slice's own gate, one per group
 of events, after checking that the Rust stream has the same ones. The file is
-regenerated, never edited. `crates/dive-symbolic/tests/probes.rs` recomputes
+regenerated, never edited. An entry is frozen once, by the slice whose gate
+takes it furthest, so a wildcard slice such as H3 keeps only the entries no
+other slice goes past; a slice with none has no file. `digest.py check` runs
+no engine and fails when a record names an entry its slice no longer gates,
+was frozen at an older gate text or lacks a document digest, or when a gated
+entry has no record anywhere. CI runs it with the probes test.
+`crates/dive-symbolic/tests/probes.rs` recomputes
 the digests of the Rust probe's stream without Python and names the first
 group that differs; `digest.py`'s docstring defines the digest and gives the
 commands.
