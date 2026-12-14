@@ -602,14 +602,7 @@ impl Initial<'_> {
                 kind: JunctionKind::And,
                 items,
                 ..
-            } => {
-                for &item in items {
-                    if !self.predicate(scope, item, depth + 1)? {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
-            }
+            } => self.conjunction(scope, items, depth),
             Expr::Def(_)
             | Expr::Apply {
                 callee: OpRef::Def(_),
@@ -625,6 +618,10 @@ impl Initial<'_> {
                     self.predicate(&inner, self.model.ir.def(def).body, depth + 1)
                 }
             }
+            Expr::Apply {
+                callee: OpRef::Param(local),
+                args,
+            } => self.parameter_predicate(scope, expr, *local, args, depth),
             Expr::Subst { body, .. } => {
                 let inner = ev.scope_subst(scope, expr)?;
                 self.predicate(&inner, *body, depth + 1)
@@ -692,6 +689,43 @@ impl Initial<'_> {
                 op: BuiltinOp::In, ..
             } => Err(ConstructionError::Declined),
             _ => self.filter(scope, expr),
+        }
+    }
+
+    /// Every conjunct of an `/\` in order, stopping at the first false one.
+    fn conjunction(
+        &mut self,
+        scope: &Scope,
+        items: &[ExprId],
+        depth: u32,
+    ) -> Result<bool, ConstructionError> {
+        for &item in items {
+            if !self.predicate(scope, item, depth + 1)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// `P(1)` for an operator parameter bound to a `LAMBDA` or other user
+    /// definition: its body, entered as TLC's lookup of `P` enters it.
+    fn parameter_predicate(
+        &mut self,
+        scope: &Scope,
+        expr: ExprId,
+        local: dive_ir::LocalRef,
+        args: &[dive_ir::Arg],
+        depth: u32,
+    ) -> Result<bool, ConstructionError> {
+        let ev = &self.model.evaluator;
+        match ev.scope_apply_param(scope, local, args) {
+            Some(Ok((def, inner)))
+                if !ev.is_value_override(def) && ev.precomputed(def).is_none() =>
+            {
+                self.predicate(&inner, self.model.ir.def(def).body, depth + 1)
+            }
+            Some(Err(error)) => Err(error.into()),
+            Some(Ok(_)) | None => self.filter(scope, expr),
         }
     }
 

@@ -90,6 +90,8 @@ const CORPUS_ARGS: &[&str] = &[
     "depth-at-stop",
     "--corpus",
     "view-liveness-certificate",
+    "--corpus",
+    "init-operator-arguments",
     "--tier",
     "small",
     "--workers",

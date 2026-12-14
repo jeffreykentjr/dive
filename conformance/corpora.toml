@@ -663,3 +663,11 @@ id = "depth-at-stop"
 path = "conformance/corpus/depth-at-stop"
 license = "MIT"
 layout = "examples-manifest"
+
+# An Init that assigns a variable through an operator argument (#1817):
+# a LAMBDA, a named or LET operator, and a pass-through, pinned from TLC.
+[[corpus]]
+id = "init-operator-arguments"
+path = "conformance/corpus/init-operator-arguments"
+license = "MIT"
+layout = "examples-manifest"
