@@ -2,9 +2,9 @@
 //!
 //! The variants mirror the exceptions of the Python engine. [`Error::Refusal`]
 //! and [`Error::NeedsValuePermutation`] become an `unsupported` row
-//! ([`Status::Unsupported`](crate::Status::Unsupported)), [`Error::Stopped`] a
-//! `stopped` row ([`Status::Stopped`](crate::Status::Stopped)) and
-//! [`Error::Bug`] an `error` row ([`Status::Error`](crate::Status::Error)).
+//! ([`Status::Unsupported`]), [`Error::Stopped`] a
+//! `stopped` row ([`Status::Stopped`]) and
+//! [`Error::Bug`] an `error` row ([`Status::Error`]).
 //! [`Error::Grow`] and [`Error::ChangedRelation`] steer the
 //! set-domain refinement loop and never reach a caller of a finished port.
 
