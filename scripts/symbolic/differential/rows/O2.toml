@@ -194,11 +194,13 @@ entry = "crew-constraint"
 argv = ["Crew.tla", "Crew.cfg", "--occupancy", "--type-invariant", "Bounds"]
 exit = 2
 
+# Without --type-invariant or TypeInvariant, the table type is the first
+# configured invariant that admits one: Bounds (#1820).
 [[row]]
 id = "occupancy-crew-type-invariant"
 entry = "crew"
 argv = ["Crew.tla", "Crew.cfg", "--occupancy"]
-exit = 2
+exit = 0
 
 [[row]]
 id = "occupancy-crew-max-orbits"

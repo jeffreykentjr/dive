@@ -11,7 +11,9 @@
 
 use std::path::PathBuf;
 
-use dive_api::symbolic::{self, CheckRequest, Json, Outcome, ProofKey, Revision, Row, Status, Strategy};
+use dive_api::symbolic::{
+    self, CheckRequest, Json, Outcome, ProofKey, Revision, Row, Status, Strategy,
+};
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
 
@@ -26,10 +28,8 @@ impl Drop for Folder {
 impl Folder {
     /// A folder holding `Model.tla` and the configuration `Model.cfg`.
     fn new(name: &str, module: &str, cfg: &str) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!(
-            "dive-whole-layout-{name}-{}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("dive-whole-layout-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;
         let folder = Self(path);
@@ -160,7 +160,11 @@ fn the_first_invariant_that_declares_a_layout_is_the_layout() -> Checked {
 
 #[test]
 fn without_one_the_refusal_names_type_invariant() -> Checked {
-    let folder = Folder::new("count-safe", COUNT, &format!("{CFG}INVARIANT Safe Unbounded\n"))?;
+    let folder = Folder::new(
+        "count-safe",
+        COUNT,
+        &format!("{CFG}INVARIANT Safe Unbounded\n"),
+    )?;
     let (status, row) = folder.check(Strategy::Symbolic)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(
@@ -174,7 +178,11 @@ fn without_one_the_refusal_names_type_invariant() -> Checked {
 #[test]
 fn a_named_type_invariant_is_read_as_before() -> Checked {
     let module = COUNT.replace("TypeOK ==", "TypeInvariant ==");
-    let folder = Folder::new("count-named", &module, &format!("{CFG}INVARIANT Wide TypeInvariant\n"))?;
+    let folder = Folder::new(
+        "count-named",
+        &module,
+        &format!("{CFG}INVARIANT Wide TypeInvariant\n"),
+    )?;
     let (status, row) = folder.check(Strategy::Symbolic)?;
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(row.get("layout"), None, "{row:?}");
@@ -237,7 +245,11 @@ fn the_occupancy_table_type_is_chosen_in_configuration_order() -> Checked {
     let cfg = "CONSTANT Ids = {a, b}\nINIT Init\nNEXT Next\nINVARIANTS SomeOff Kinds\nCHECK_DEADLOCK FALSE\n";
     let folder = Folder::new("machines-on", &module, cfg)?;
     let core = folder.core()?;
-    assert_eq!(core["verdict"].as_str(), Some("invariant-violation"), "{core}");
+    assert_eq!(
+        core["verdict"].as_str(),
+        Some("invariant-violation"),
+        "{core}"
+    );
     let (status, row) = folder.check(Strategy::occupancy(None))?;
     assert_eq!(status, Status::Violation, "{row:?}");
     folder.core_or_refusal(Strategy::occupancy(None))

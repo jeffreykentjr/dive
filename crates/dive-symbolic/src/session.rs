@@ -381,36 +381,33 @@ impl Session {
                     || options.order_by_path
                     || options.single_partition
                     || inductive);
-                let (layout, chosen) = match type_invariant {
-                    Some(name) => {
-                        let layouts: Vec<ExprId> = input
-                            .invariants
-                            .iter()
-                            .filter(|invariant| invariant.name == name)
-                            .map(|invariant| invariant.expr)
-                            .collect();
-                        let &[layout] = layouts.as_slice() else {
-                            return Err(error);
-                        };
-                        if !eligible || !whole::whole_record_layout(input, layout)? {
-                            return Err(error);
-                        }
-                        (layout, None)
+                let (layout, chosen) = if let Some(name) = type_invariant {
+                    let layouts: Vec<ExprId> = input
+                        .invariants
+                        .iter()
+                        .filter(|invariant| invariant.name == name)
+                        .map(|invariant| invariant.expr)
+                        .collect();
+                    let &[layout] = layouts.as_slice() else {
+                        return Err(error);
+                    };
+                    if !eligible || !whole::whole_record_layout(input, layout)? {
+                        return Err(error);
                     }
+                    (layout, None)
+                } else {
                     // The first configured invariant with a record layout.
-                    None => {
-                        let mut found = None;
-                        for invariant in &input.invariants {
-                            if eligible && whole::whole_record_layout(input, invariant.expr)? {
-                                found = Some((invariant.expr, Some(invariant.name.clone())));
-                                break;
-                            }
+                    let mut found = None;
+                    for invariant in &input.invariants {
+                        if eligible && whole::whole_record_layout(input, invariant.expr)? {
+                            found = Some((invariant.expr, Some(invariant.name.clone())));
+                            break;
                         }
-                        let Some(found) = found else {
-                            return Err(error);
-                        };
-                        found
                     }
+                    let Some(found) = found else {
+                        return Err(error);
+                    };
+                    found
                 };
                 if chosen != self.layout_name {
                     self.previous_whole = None;

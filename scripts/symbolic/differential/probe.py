@@ -869,7 +869,7 @@ def run_engine(request, options, mutation):
     prop = options.get("property")
     args = dict(
         module=first["module"], config=first["config"],
-        type_invariant=options.get("type_invariant", None if prop else "TypeInvariant"),
+        type_invariant=options.get("type_invariant"),
         exporter=EXPORTER, dive=S.dive or "probe:dive",
         order_by_path=options.get("order_by_path", False) or mutation == "order-by-path",
         single_partition=options.get("single_partition", False) or mutation == "single-partition",
