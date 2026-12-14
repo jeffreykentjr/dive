@@ -15,13 +15,13 @@
       "models": [
         {
           "path": "specifications/QuotientViolation/Loop.cfg",
-          "runtime": "unknown",
+          "runtime": "00:00:01",
           "mode": "exhaustive search",
           "result": "unknown"
         },
         {
           "path": "specifications/QuotientViolation/Stutter.cfg",
-          "runtime": "unknown",
+          "runtime": "00:00:01",
           "mode": "exhaustive search",
           "result": "unknown"
         }
