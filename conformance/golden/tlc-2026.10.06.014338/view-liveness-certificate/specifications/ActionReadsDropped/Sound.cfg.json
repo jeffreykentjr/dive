@@ -285,9 +285,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "new D-058 control: an action property reading data the VIEW drops",
+    "reason": "the corpus gained the ActionReadsDropped control (D-058, #1874); every golden is regenerated at the new corpus commit",
     "generator": "dive-conformance 0.2.0",
-    "generated_at": "2026-12-14T13:48:13Z",
-    "elapsed_ms": 534
+    "generated_at": "2026-12-14T14:13:36Z",
+    "elapsed_ms": 559
   }
 }
