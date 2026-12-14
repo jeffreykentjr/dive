@@ -42,7 +42,8 @@ def run(dive, root):
     assert [row[k] for k in keys] == [core["statistics"][k] for k in keys] == [23, 46, 2, 0]
     cfg.write_text(base + "INVARIANT Empty\n")
     rc, row = check(dive, module, *auto)
-    assert rc == 1 and row["trace_validated"] and row["ending"]["name"] == "Empty", row
+    # A finite violation exits as Core does for it: 12 under the TLC convention (ADR 0173).
+    assert rc == 12 and row["trace_validated"] and row["ending"]["name"] == "Empty", row
     cfg.write_text(base.replace("NEXT Next", "NEXT Single"))
     rc, row = check(dive, module, *auto)
     assert rc == 0 and row["strategy"] == "symbolic", row

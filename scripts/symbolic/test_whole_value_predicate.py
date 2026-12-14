@@ -48,6 +48,8 @@ def run(dive, sail, root, native):
     predicate = root / "predicate.json"
     base = [dive, "check", module, "--config", cfg, "--strategy", "symbolic", "--output", "json"]
 
+    # The symbolic strategy exits as Core does (ADR 0173): 3 for an inconclusive
+    # proof or a refusal and 5 for a stop.
     def verify(status, sign=True):
         return checked([*base, "--verify-predicate", predicate], status, key if sign else None)
 
@@ -60,30 +62,30 @@ def run(dive, sail, root, native):
     cfg.write_text(doc)
     assert verify(0)["authorized_closure"]
     source.write_text(imported.replace('"a"', '"b"'))
-    assert verify(2)["failed_obligation"] == "Next closure"
+    assert verify(3)["failed_obligation"] == "Next closure"
     source.write_text(imported)
     module.write_text(ORIGINAL.replace("members |-> StepValue", 'members |-> {"c"}'))
-    assert verify(2)["failed_obligation"] == "Next closure"
+    assert verify(3)["failed_obligation"] == "Next closure"
     module.write_text(ORIGINAL.replace('{"a","b","c"}', '{"a","b","c","d"}'))
-    assert verify(2)["failed_obligation"] == "whole-value encoding"
+    assert verify(3)["failed_obligation"] == "whole-value encoding"
     module.write_text(ORIGINAL)
     cfg.write_text(doc.replace("DEADLOCK FALSE", "DEADLOCK TRUE"))
-    assert verify(2)["failed_obligation"] == "deadlock"
+    assert verify(3)["failed_obligation"] == "deadlock"
     cfg.write_text(doc)
     data = json.loads(initial)
     predicate.write_text(json.dumps(dict(data, root=-1)))
-    assert verify(2)["failed_obligation"] == "Init inclusion"
+    assert verify(3)["failed_obligation"] == "Init inclusion"
     predicate.write_text(json.dumps(dict(data, seal="0" * 64)))
     assert not verify(0)["authorized_closure"]
     predicate.write_text(json.dumps(dict(data, root=0)))
-    assert verify(2)["verdict"] == "unsupported"
+    assert verify(3)["verdict"] == "unsupported"
     if native:
         # Keep binding busy past the deadline even when the native engine
         # can reject this malformed predicate before the old worker starts.
         extra = "".join(f"Unused{i} == {i}\n" for i in range(4096))
         source.write_text(imported.removesuffix("====\n") + extra + "====\n")
-        assert verify(2)["verdict"] == "unsupported"
-    stopped = checked([*base, "--verify-predicate", predicate, "--time-limit", "1ms"], 4, key)
+        assert verify(3)["verdict"] == "unsupported"
+    stopped = checked([*base, "--verify-predicate", predicate, "--time-limit", "1ms"], 5, key)
     assert stopped["verdict"] == "stopped"
     if native:
         assert stopped["reason"] == "time limit" and "distinct" not in stopped, stopped

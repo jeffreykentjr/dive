@@ -40,31 +40,32 @@ def canned() -> dict[str, tuple[int, object]]:
         "compiled": (0, dict(OK, distinct=8, generated=21, depth=4)),
         "bounded": (0, {"verdict": "bounded-safe", "model_proved": False, "completed_bounds": [{"admitted_states": 7}]}),
         "proof": (0, PROOF),
-        "edit-session": (1, [{"distinct": 8}, {"reused": True, "generated": 21},
+        "edit-session": (12, [{"distinct": 8}, {"reused": True, "generated": 21},
                              {"trace_validated": True, "ending": {"name": "Empty"}, "reused": False}]),
-        "saved-traces": (1, [{"trace_file": "Keep.json"}, {"trace": {"ending": {"name": "Empty"}}}]),
+        "saved-traces": (12, [{"trace_file": "Keep.json"}, {"trace": {"ending": {"name": "Empty"}}}]),
         "trace-onto-input": (2, "error: --trace would overwrite an input"),
-        "false-row": (1, dict(violation, depth=2, ending={"name": "Empty"})),
+        "false-row": (12, dict(violation, depth=2, ending={"name": "Empty"})),
+        "false-row-native": (10, dict(violation, ending={"name": "Empty"})),
         "population": (0, dict(OK, distinct=4, generated=9, depth=3, occupancies=3)),
         "verified-support": (0, PROOF),
-        "unproved-support": (2, {"proof": "inconclusive", "failed_obligation": "AllOff"}),
-        "population-bad": (1, dict(violation, depth=2, ending={"name": "AllOff"}, trace_file="population-trace.json")),
+        "unproved-support": (3, {"proof": "inconclusive", "failed_obligation": "AllOff"}),
+        "population-bad": (12, dict(violation, depth=2, ending={"name": "AllOff"}, trace_file="population-trace.json")),
         "induction": (0, PROOF),
         "established": (0, PROOF),
         "key-0700": (0, dict(PROOF, reused_obligations=0)),
         "key-0400": (0, dict(PROOF, reused_obligations=2)),
         "damaged-receipt": (0, dict(PROOF, reused_obligations=0)),
         "other-key": (0, dict(PROOF, reused_obligations=0)),
-        "partial": (2, {"proof": "inconclusive", "failed_obligation": "Next closure"}),
-        "broken": (1, dict(violation, depth=3, ending={"name": "Safe"})),
-        "auto-population": (1, dict(violation, strategy="occupancy", ending={"name": "AllOff"})),
-        "auto-receipts": (1, dict(violation, strategy="symbolic", ending={"name": "Empty"})),
+        "partial": (3, {"proof": "inconclusive", "failed_obligation": "Next closure"}),
+        "broken": (12, dict(violation, depth=3, ending={"name": "Safe"})),
+        "auto-population": (12, dict(violation, strategy="occupancy", ending={"name": "AllOff"})),
+        "auto-receipts": (12, dict(violation, strategy="symbolic", ending={"name": "Empty"})),
         "auto-temporal": (13, {"verdict": "liveness-violation", "counterexample": {"validation": "valid"}}),
         "auto-limit": (5, {"verdict": "stopped"}),
         "auto-duplicate": (2, "error: --strategy given twice"),
-        "memory-stop": (4, {"verdict": "stopped", "reason": "memory exhausted"}),
-        "auto-time-stop": (4, {"verdict": "stopped", "reason": "time limit"}),
-        "broken-repair": (1, dict(violation, depth=3)),
+        "memory-stop": (5, {"verdict": "stopped", "reason": "memory exhausted"}),
+        "auto-time-stop": (5, {"verdict": "stopped", "reason": "time limit"}),
+        "broken-repair": (12, dict(violation, depth=3)),
         "repair": (0, dict(PROOF, closure_sweeps=2)),
         "repaired": (0, dict(PROOF, closure_sweeps=0)),
         "rechecked": (0, PROOF),
@@ -161,9 +162,15 @@ class Strict(unittest.TestCase):
         self.assertTrue(str(failure).startswith(f"{name}: "), str(failure))
         return str(failure)
 
-    def test_auto_violations_must_exit_one(self) -> None:
-        self.assertIn("exit status 0, expected 1", self.fails("auto-population", 0))
-        self.assertIn("exit status 0, expected 1", self.fails("auto-receipts", 0))
+    def test_violations_exit_with_cores_invariant_status(self) -> None:
+        self.assertIn("exit status 0, expected 12", self.fails("auto-population", 0))
+        self.assertIn("exit status 1, expected 12", self.fails("auto-receipts", 1))
+        self.assertIn("exit status 1, expected 12", self.fails("false-row", 1))
+
+    def test_symbolic_stops_and_inconclusive_proofs_use_cores_statuses(self) -> None:
+        self.assertIn("exit status 4, expected 5", self.fails("memory-stop", 4))
+        self.assertIn("exit status 4, expected 5", self.fails("auto-time-stop", 4))
+        self.assertIn("exit status 2, expected 3", self.fails("partial", 2))
 
     def test_liveness_violation_exits_thirteen(self) -> None:
         self.assertIn("expected 13", self.fails("auto-temporal", 1))

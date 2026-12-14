@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Run the packaged compiled CLI through success, refusal, replay and budget stops."""
+"""Run the packaged compiled CLI through success, refusal, replay and budget stops.
+
+The compiled strategy exits as Core does for each outcome (ADR 0173): 12 for an
+invariant violation, 11 for a deadlock, 3 for a refusal and 5 for a stop.
+"""
 
 import argparse
 import json
@@ -9,9 +13,14 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 
+INVARIANT, DEADLOCK, REFUSED, STOPPED = 12, 11, 3, 5
+
+
 def check(command, status=0, **kwargs):
+    """Run ``command``; require ``status``, or ``status[verdict]`` when it maps verdicts to statuses."""
     result = subprocess.run(command, text=True, capture_output=True, check=False, timeout=30, **kwargs)
-    assert result.returncode == status, (result.returncode, result.stdout, result.stderr)
+    want = status[json.loads(result.stdout)["verdict"]] if isinstance(status, dict) else status
+    assert result.returncode == want, (result.returncode, result.stdout, result.stderr)
     if "--strategy=compiled" in command:
         assert not result.stderr, result.stderr
     return json.loads(result.stdout)
@@ -66,7 +75,7 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
                                             ("Next", "OnlyBlue", 2, 4),
                                             ("Next", "Never", 1, 0)):
         cfg.write_text(base + f'NEXT {next_op}\nINVARIANT {invariant}\n')
-        row = check(compiled, 1)
+        row = check(compiled, INVARIANT)
         assert row["trace_validated"] and row["ending"]["name"] == invariant
         assert row["witness_strategy"] == "compiled"
         assert row["depth"] == depth and row["membership_bits"] == ranks
@@ -74,26 +83,26 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
     # Each lane of the final row has a rank, but the combination still
     # violates the cross-lane predicate.
     cfg.write_text(base + 'NEXT Next\nINVARIANT OnlyRed\nINVARIANT SomeEmpty\n')
-    row = check(compiled, 1)
+    row = check(compiled, INVARIANT)
     assert row["trace_validated"] and row["ending"]["name"] == "SomeEmpty" and row["depth"] == 4
     assert row["witness_strategy"] == "compiled"
-    parallel = check([*compiled, "--workers", "8"], 1)
+    parallel = check([*compiled, "--workers", "8"], INVARIANT)
     assert row["trace"] == parallel["trace"]
 
     # Two different property names occur on the same first failing layer.
     cfg.write_text(base + 'NEXT NextBad\nINVARIANT OnlyRed\nINVARIANT OnlyBlue\n')
-    row = check(compiled, 1)
+    row = check(compiled, INVARIANT)
     assert row["trace_validated"] and row["witness_strategy"] == "core" and row["depth"] == 2
     assert row["ending"] == check([*core, "--exit-codes", "native"], 10)["counterexample"]["trace"]["ending"]
 
     # The same expansion wave can expose a deadlock and a bad successor.
     cfg.write_text(base + 'NEXT Mixed\nINVARIANT OnlyColors\n')
-    row = check(compiled, 1)
+    row = check(compiled, {"deadlock": DEADLOCK, "invariant-violation": INVARIANT})
     assert row["trace_validated"] and row["witness_strategy"] == "core"
     assert (row["verdict"], row["depth"]) in (("deadlock", 2), ("invariant-violation", 3))
 
     cfg.write_text(base.replace('SYMMETRY Symmetric\n', '') + 'NEXT Next\nINVARIANT OnlyRed\n')
-    row = check(compiled, 2)
+    row = check(compiled, REFUSED)
     assert row["verdict"] == "unsupported" and "proved index symmetry" in row["reason"]
 
 
@@ -128,7 +137,7 @@ Restricted == got = {}
         assert tuple(row[key] for key in keys) == tuple(ordinary[key] for key in keys) == (1, 8, 33, 4, 0)
     cfg.write_text(base + 'NEXT Next\nINVARIANT Empty\n')
     trace = root / "witness.json"
-    row = check([*compiled, "--trace", trace], 1)
+    row = check([*compiled, "--trace", trace], INVARIANT)
     assert row["trace_validated"] and row["depth"] == 2 and row["ending"]["name"] == "Empty"
     assert row["witness_strategy"] == "compiled"
     validate = [dive, "validate-trace", module, "--compat=tlc", "--trace", trace, "--output", "json"]
@@ -140,19 +149,19 @@ Restricted == got = {}
     assert invalid.returncode and json.loads(invalid.stdout)["result"] != "valid"
 
     cfg.write_text(base + 'NEXT DeadEnd\n')
-    row = check([*compiled, "--workers", "8"], 1)
+    row = check([*compiled, "--workers", "8"], DEADLOCK)
     assert row["trace_validated"] and row["verdict"] == "deadlock" and row["depth"] == 4
     assert row["witness_strategy"] == "core"
     cfg.write_text(base + 'NEXT Next\nCONSTRAINT Restricted\n')
-    row = check(compiled, 2)
+    row = check(compiled, REFUSED)
     assert row["verdict"] == "unsupported" and "state constraints" in row["reason"]
     # A powerset of 28 values exceeds the packed membership budget. The
     # same question cannot finish before the short wall limit.
     domain = ", ".join(f"p{index}" for index in range(28))
     cfg.write_text(base.replace("red, green, blue", domain) + 'NEXT Next\n')
-    row = check([*compiled, "--time-limit", "1ms"], 4)
+    row = check([*compiled, "--time-limit", "1ms"], STOPPED)
     assert row["verdict"] == "stopped" and row["reason"] == "time limit" and "distinct" not in row
-    row = check([*compiled, "--max-memory", "1m" if native else "32m"], 4)
+    row = check([*compiled, "--max-memory", "1m" if native else "32m"], STOPPED)
     assert row["verdict"] == "stopped" and "distinct" not in row
     if native:
         assert row["reason"] == "memory exhausted", row

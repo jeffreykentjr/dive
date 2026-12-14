@@ -1,6 +1,7 @@
 //! `dive check --strategy symbolic` on the Rust engine under a signal and a
 //! time limit: SIGTERM, SIGINT and SIGHUP during the check print the
-//! `interrupted` row and exit 4, as `check.py`'s supervisor does.
+//! `interrupted` row, as `check.py`'s supervisor does, and exit 5, Core's
+//! status for a stopped check (ADR 0173).
 
 #![cfg(unix)]
 
@@ -85,7 +86,7 @@ fn a_signal_during_the_check_prints_the_interrupted_row() -> Checked {
             sent_at.elapsed()
         );
         let stdout = String::from_utf8(output.stdout)?;
-        assert_eq!(output.status.code(), Some(4), "SIG{signal}: {stdout}");
+        assert_eq!(output.status.code(), Some(5), "SIG{signal}: {stdout}");
         assert_eq!(
             stdout,
             "{\"verdict\": \"stopped\", \"reason\": \"interrupted\", \"profile\": \"dive\"}\n",
@@ -103,7 +104,7 @@ fn a_time_limit_stops_the_check() -> Checked {
         let started = Instant::now();
         let output = command(&folder.0, &["--time-limit", limit]).output()?;
         assert!(started.elapsed() < Duration::from_secs(10), "{limit}");
-        assert_eq!(output.status.code(), Some(4), "{limit}");
+        assert_eq!(output.status.code(), Some(5), "{limit}");
         assert_eq!(
             String::from_utf8(output.stdout)?,
             "{\"verdict\": \"stopped\", \"reason\": \"time limit\", \"profile\": \"dive\"}\n",

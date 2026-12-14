@@ -6,6 +6,7 @@ are in git history.
 ## Unreleased
 
 - `dive validate-trace` and `dive check`'s independent validation evaluate an `Init` that assigns a variable inside an operator argument, such as `Set(LAMBDA v : x = v)` with `Set(P(_)) == P(1)`, or a named or `LET` operator passed the same way. They rejected every word with `independent Init source evaluation fails: TLC_CONFIG_UNDEFINED_OR_NO_OPERATOR`, so the violation was reported as unsupported.
+- `dive check --strategy ...` exits with Core's code for each outcome, under the same `--exit-codes native|tlc` convention, which the strategies now accept: 12 for an invariant violation (10 native), 11 for a deadlock, 3 for a refusal or an inconclusive proof, 4 for an internal error and 5 for a stop or interrupt. They exited 1, 1, 2, 3 and 4. `dive_api::symbolic::ExitStatus` gives the same codes to library callers. See [exit codes](docs/user/symbolic.md#exit-codes).
 - `dive check` reports a temporal property that every behavior violates, such as the constant-FALSE `\E i \in {} : []TRUE`, as TLC does: it stops at the first expanded state and reports the violation (2116) with a one-state `bad-prefix` counterexample and TLC's counts there, exit 12 under the TLC exit convention. It explored the whole graph and reported a lasso, exit 13, with different counts. The same holds for forms such as `~<>TRUE` and `[](\E i \in {} : <>TRUE)`, and alongside properties that are only invariants or actions. A fair specification or several temporal properties keep the lasso. See [final checking](docs/user/temporal.md#final-checking-in-the-tlc-profile).
 - `dive check` stops a safety-only temporal property, such as `[](x = 1 => [](x = 1))`, once the explored graph holds a prefix that no behavior can extend to satisfy it and the states at that prefix's depth have been expanded, so a deadlock or invariant violation there is still reported first, and reports that shortest prefix as a `bad-prefix` counterexample (2116, exit 12 under the TLC exit convention) once the trace validator refutes it. It explored the whole graph and reported a lasso, exit 13. TLC also ends with a finite trace, but at its own bookkeeping point, so the trace length and, on large models, the counts can differ ([D-055](docs/divergences.md#d-055-early-stop-on-a-safety-only-property)), in both profiles. See [final checking](docs/user/temporal.md#final-checking-in-the-tlc-profile).
 - `dive check` reports an empty bounded `\A` property, such as `\A i \in 1..0 : []<>(x = i)`, as TLC's start-up tautology with verdict `evaluation-error`, as for other tautologies. It was labelled `model-error`.
@@ -66,6 +67,19 @@ are in git history.
 - `dive check --strategy auto`, when it selects Core, now runs exactly the Core check the same command runs without `--strategy auto`. It used to switch to `--store exact --output json`, so a human-readable check printed JSON and the store changed silently. See the [symbolic preview](docs/developer/symbolic-preview.md#choose-a-strategy-automatically).
 - The symbolic strategies now check roles that a module takes from another through `INSTANCE M` or `WITH x <- x`, when every instance renames each constant and variable to the root symbol of the same name or to one root constant. They refused these as `unsupported captured role`. Instances with other substitutions, or with different values for one declaration, still refuse by name. See the [symbolic preview](docs/developer/symbolic-preview.md).
 - `dive-api` has a `symbolic` module: `symbolic::export` and `export_file` build the typed input document of the symbolic preview (`SymbolicInput`), and `symbolic::finite` holds the finite-induction reports. It is part of the 0.3 preview and may change. See the [symbolic preview](docs/developer/symbolic-preview.md).
+
+### Changed
+
+- **Breaking:** `dive check --strategy ...` exits with Core's code for each outcome, under the same `--exit-codes native|tlc` convention, which the strategies now accept. Scripts that read the old codes must change. `dive_api::symbolic::ExitStatus` gives the same codes to library callers. See [exit codes](docs/user/symbolic.md#exit-codes).
+
+  | Outcome | Old | New |
+  | --- | --- | --- |
+  | Invariant violation | 1 | 12 (10 with `--exit-codes native`) |
+  | Deadlock | 1 | 11 |
+  | Refused or inconclusive | 2 | 3 |
+  | Internal error | 3 | 4 |
+  | Stopped or interrupted | 4 | 5 |
+  | Usage error | 2 | 2 |
 
 ### Fixed
 

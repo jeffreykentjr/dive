@@ -10,10 +10,10 @@ printed with its command, exit status and output, and the script exits 1.
 An installation that ships the companion worker (`libexec/dive-symbolic`
 beside the binary) is refused with exit 1. Usage errors exit 2.
 
-Every run asserts its exact exit status: 0 for a result, 1 for a validated
-violation, 2 for an inconclusive proof or a usage error, 4 for a symbolic
-budget stop, and for `auto`'s Core fallbacks the Core status (13 for a
-liveness violation, 3 for a resource limit, 5 for a stop).
+Every run asserts its exact exit status, Core's for the same outcome under
+the default TLC convention (ADR 0173): 0 for a result, 12 for a validated
+invariant violation, 13 for a liveness violation, 2 for a usage error, 3 for a
+refusal, an inconclusive proof or a resource limit, and 5 for a budget stop.
 `test-installed-smoke.py` holds its offline tests.
 """
 
@@ -28,6 +28,8 @@ import subprocess
 import sys
 import tempfile
 from typing import Any, Callable, Protocol
+
+INVARIANT, INCONCLUSIVE, STOPPED = 12, 3, 5
 
 REPO = Path(__file__).resolve().parents[2]
 KVS = REPO / "crates/dive-api/tests/fixtures/symbolic-kvs"
@@ -242,11 +244,11 @@ class Smoke:
                    equal("proof", "inductive-safety"), absent("distinct"))
         self.write("OnlyEmpty.cfg", RECEIPTS_CFG + "INVARIANT Empty\n")
         self.check("edit-session", self.symbolic("--refine-domains", "--recheck", "Receipts.tla", "Receipts.cfg",
-                                                 "--recheck", "Receipts.tla", "OnlyEmpty.cfg"), 1,
+                                                 "--recheck", "Receipts.tla", "OnlyEmpty.cfg"), INVARIANT,
                    length("", 3), equal("0.distinct", 8), truthy("1.reused"), equal("1.generated", 21),
                    truthy("2.trace_validated"), equal("2.ending.name", "Empty"), falsy("2.reused"), rows=True)
         self.check("saved-traces", self.symbolic("--config", "OnlyEmpty.cfg", "--recheck", "Receipts.tla",
-                                                 "OnlyEmpty.cfg", "--trace", "Keep.json"), 1,
+                                                 "OnlyEmpty.cfg", "--trace", "Keep.json"), INVARIANT,
                    length("", 2), equal("0.trace_file", "Keep.json"), absent("1.trace_file"),
                    equal("1.trace.ending.name", "Empty"), rows=True)
         before = (self.work / "Receipts.cfg").read_bytes()
@@ -256,8 +258,10 @@ class Smoke:
         self.require("trace-onto-input-unchanged", (self.work / "Receipts.cfg").read_bytes() == before,
                      "--trace onto an input file changed it")
         self.append("Receipts.cfg", "INVARIANT Empty")
-        self.check("false-row", self.symbolic("--max-memory", "1g"), 1, truthy("trace_validated"),
+        self.check("false-row", self.symbolic("--max-memory", "1g"), INVARIANT, truthy("trace_validated"),
                    equal("depth", 2), equal("ending.name", "Empty"))
+        self.check("false-row-native", self.symbolic("--exit-codes", "native"), 10, truthy("trace_validated"),
+                   equal("ending.name", "Empty"))
 
     def occupancy(self, *extra: str) -> list[str]:
         return ["check", "Machines.tla", "--strategy", "occupancy", "--output", "json", *extra]
@@ -270,9 +274,9 @@ class Smoke:
         self.check("verified-support", self.occupancy("--verify-predicate", "support.json"), 0,
                    equal("proof", "inductive-safety"), equal("failed_obligation", None), absent("distinct"))
         self.append("Machines.cfg", "INVARIANT AllOff")
-        self.check("unproved-support", self.occupancy("--verify-predicate", "support.json"), 2,
+        self.check("unproved-support", self.occupancy("--verify-predicate", "support.json"), INCONCLUSIVE,
                    equal("proof", "inconclusive"), equal("failed_obligation", "AllOff"), absent("trace"))
-        self.check("population-bad", self.occupancy("--trace", "population-trace.json"), 1,
+        self.check("population-bad", self.occupancy("--trace", "population-trace.json"), INVARIANT,
                    truthy("trace_validated"), equal("depth", 2), equal("ending.name", "AllOff"),
                    equal("trace_file", "population-trace.json"))
 
@@ -326,9 +330,9 @@ class Smoke:
         # The changed step reaches x=2: neither the authentic subset nor a
         # tampered predicate can certify it, and a fresh run replays the trace.
         self.replace("Steps.tla", "x' = 0", "x' = 2")
-        self.proved("partial", self.proof("--verify-predicate", "proven.json"), 2,
+        self.proved("partial", self.proof("--verify-predicate", "proven.json"), INCONCLUSIVE,
                    equal("proof", "inconclusive"), equal("failed_obligation", "Next closure"))
-        self.proved("broken", self.proof(), 1, truthy("trace_validated"), equal("depth", 3),
+        self.proved("broken", self.proof(), INVARIANT, truthy("trace_validated"), equal("depth", 3),
                    equal("ending.name", "Safe"))
 
     @staticmethod
@@ -337,9 +341,9 @@ class Smoke:
 
     def auto(self) -> None:
         """Auto checks the whole cfg, including obligations finite safety refuses."""
-        self.check("auto-population", self.auto_args("Machines.tla", "--time-limit", "10s"), 1,
+        self.check("auto-population", self.auto_args("Machines.tla", "--time-limit", "10s"), INVARIANT,
                    equal("strategy", "occupancy"), equal("ending.name", "AllOff"), truthy("trace_validated"))
-        self.check("auto-receipts", self.auto_args("Receipts.tla"), 1,
+        self.check("auto-receipts", self.auto_args("Receipts.tla"), INVARIANT,
                    equal("strategy", "symbolic"), equal("ending.name", "Empty"), truthy("trace_validated"))
         shutil.copyfile(self.work / "before.cfg", self.work / "Temporal.cfg")
         text = (self.work / "Receipts.tla").read_text().splitlines()
@@ -358,16 +362,16 @@ class Smoke:
         for name in ("MCKVS.tla", "KeyValueStore.tla"):
             shutil.copyfile(KVS / name, self.work / name)
         self.write("MCKVS.cfg", MCKVS_CFG)
-        self.check("memory-stop", ["check", "MCKVS.tla", "--strategy", "symbolic", "--max-memory", "1m"], 4,
+        self.check("memory-stop", ["check", "MCKVS.tla", "--strategy", "symbolic", "--max-memory", "1m"], STOPPED,
                    equal("verdict", "stopped"), equal("reason", "memory exhausted"), absent("distinct"))
-        self.check("auto-time-stop", self.auto_args("MCKVS.tla", "--time-limit", "1ms"), 4,
+        self.check("auto-time-stop", self.auto_args("MCKVS.tla", "--time-limit", "1ms"), STOPPED,
                    equal("verdict", "stopped"), equal("reason", "time limit"), absent("distinct"))
 
     def repairs(self) -> None:
         """A malformed hypothesis and a fresh search share one bound source."""
         self.write("malformed.json", '{"broken":true}\n')
         self.proved("broken-repair", self.proof("--verify-predicate", "malformed.json",
-                                               "--write-predicate", "repaired.json"), 1,
+                                               "--write-predicate", "repaired.json"), INVARIANT,
                    truthy("trace_validated"), equal("depth", 3))
         self.require("broken-repair-staged-nothing", not (self.work / "repaired.json").exists(),
                      "a failed repair wrote repaired.json")

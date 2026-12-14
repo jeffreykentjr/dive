@@ -85,7 +85,8 @@ def check(dive, case, root):
     cfg = mutant.with_suffix(".cfg")
     mutant.write_text(edited)
     cfg.write_bytes(original_cfg.read_bytes())
-    failed = run(dive, "check", mutant, cfg, 2, *symbolic, "--property-proof", "Safety",
+    # An inconclusive proof exits 3, as Core does for no verdict (ADR 0173).
+    failed = run(dive, "check", mutant, cfg, 3, *symbolic, "--property-proof", "Safety",
                  "--verify-predicate", predicate)
     assert failed["proof"] == "inconclusive" and failed["failed_obligation"] == "Next closure"
 
@@ -145,7 +146,7 @@ def check_i4(dive, case, root):
         ("flood", data.replace(preserve, r"\/ (x # y /\ <<pa,x,y>> \in route_tc)", 1), 4),
     ):
         edit.write_text(edited)
-        row = run(dive, "check", edit, cfg, 1, *symbolic, "--trace", trace)
+        row = run(dive, "check", edit, cfg, 12, *symbolic, "--trace", trace)
         assert row["trace_validated"] and row["depth"] == depth and row["ending"]["name"] == "Safety", row
         assert run(dive, "validate-trace", edit, cfg, 0, "--trace", trace)["result"] == "valid"
         assert run(dive, "validate-trace", original, cfg, 1, "--trace", trace)["result"] == "invalid"

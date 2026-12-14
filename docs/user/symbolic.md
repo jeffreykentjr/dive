@@ -469,17 +469,15 @@ See [how symbolic results differ from TLC](../tlc-differences.md#d-049-inductive
 
 ### Exit codes
 
-| Exit | Meaning |
-| --- | --- |
-| 0 | Every requested check succeeded or proved safety |
-| 1 | A validated counterexample was reported |
-| 2 | Unsupported model, inconclusive proof, or an invalid combination of options |
-| 3 | Internal error; no verdict |
-| 4 | A time or memory budget ran out, or the check was interrupted |
-| 150 | SANY rejected the module; the report is Core's, with its diagnostics |
-
-A refused, inconclusive or stopped check proves nothing about the model.
-These codes differ from Core's: a stopped Core check exits 5.
+The strategies exit with Core's code for the same outcome, under the same
+`--exit-codes native|tlc` convention (default `tlc`); see
+[exit codes](reports-and-errors.md#exit-codes). A validated invariant
+violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A
+refusal or an inconclusive proof exits 3, an internal error 4, and a time or
+memory budget that runs out, or an interrupt, 5. An invalid combination of
+options exits 2, and a module SANY rejects exits 150 with Core's report. When
+a `--recheck` session reports several counterexamples, the first decides the
+code. A refused, inconclusive or stopped check proves nothing about the model.
 
 ## Budgets
 
@@ -488,7 +486,7 @@ every `--recheck` revision and counterexample validation. `--max-memory SIZE`
 bounds the check's growth in resident memory and must be at least 1 MiB.
 The decision diagrams or packed bitset get half of that budget. `none`
 removes either limit. A check that runs out ends with
-`verdict: "stopped"` and exit 4, and carries no counts. `SIGINT`, `SIGTERM`
+`verdict: "stopped"` and exit 5, and carries no counts. `SIGINT`, `SIGTERM`
 and `SIGHUP` stop a check the same way, with reason `interrupted`.
 
 ## Limits
@@ -509,7 +507,7 @@ the number of states.
 
 ## What is refused by name
 
-These end with `verdict: "unsupported"`, exit 2, and a reason naming the
+These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
 - temporal properties, fairness, `VIEW`, action constraints, stateful
@@ -562,8 +560,10 @@ let outcome = symbolic::check(&request, &mut |row| {
 with an optional cancel flag, and the `ProofKey`. Set
 `request.budget.image_threads` to bound bit-level symbolic image threads.
 `check` returns
-`Outcome::Done(status)`, whose `exit_code()` is the code above, or, for
-`Strategy::Auto`, `Outcome::UseCore` when Core should run. `check_input` checks
+`Outcome::Done(status)`, or, for
+`Strategy::Auto`, `Outcome::UseCore` when Core should run. `ExitStatus` turns the status and
+the reported rows into the process code above; `Status::exit_code()` is the
+worker-protocol status. `check_input` checks
 an exported `SymbolicInput` in memory for reachability counts or proofs. Use
 `check` with the original module and configuration when an independent
 counterexample replay is needed. `select` reports the strategy `auto` would
