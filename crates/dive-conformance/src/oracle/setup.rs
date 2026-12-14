@@ -234,7 +234,7 @@ impl Capture {
         }));
         if !normal {
             self.failed.set(true);
-            return Err(Error::Command("raw setup invocation timed out, was signalled or lacks a normal exit; no later native invocation".into()));
+            return Err(Error::Command("raw setup invocation timed out, was signaled or lacks a normal exit; no later native invocation".into()));
         }
         Ok(outcome)
     }

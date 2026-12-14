@@ -130,7 +130,7 @@ fn the_five_pinned_row_errors_match_original_cause_prefix_and_finite_word() -> T
 }
 
 #[test]
-fn tautology_startup_and_tableau_init_are_not_relabelled_as_certified_rows() -> TestResult {
+fn tautology_startup_and_tableau_init_are_not_relabeled_as_certified_rows() -> TestResult {
     for (corpus, name) in [
         ("temporal-demand-primary-probes", "UnusedDemandTautology"),
         ("liveness-atom-error-timing", "TableauInitAtomError"),

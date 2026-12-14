@@ -572,7 +572,7 @@ impl Gen<'_> {
                         return Ok(self.bad(
                             sel,
                             idx,
-                            format!("the subexpression labelled `{t}` of an ASSUME/PROVE is used outside the scope of a declaration it is in"),
+                            format!("the subexpression labeled `{t}` of an ASSUME/PROVE is used outside the scope of a declaration it is in"),
                         ));
                     }
                     let label_params = self.params_of(label);

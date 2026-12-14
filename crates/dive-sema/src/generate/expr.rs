@@ -237,7 +237,7 @@ impl Gen<'_> {
                     self.err(
                         Code::LabeledAssumeProveAsExpression,
                         span,
-                        "a labelled ASSUME/PROVE is used where an expression is required",
+                        "a labeled ASSUME/PROVE is used where an expression is required",
                     );
                 }
                 Ok(ln)

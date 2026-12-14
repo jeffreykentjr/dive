@@ -654,7 +654,7 @@ impl Parser<'_> {
                     Code::LabelChangesParse,
                     "removing this label would change how the expression parses",
                 )
-                .with_help("parenthesise the labelled expression"));
+                .with_help("parenthesize the labeled expression"));
         }
         let mut l = Raw::new(LABEL);
         l.node(name.0);
@@ -988,7 +988,7 @@ impl Parser<'_> {
                         ),
                     )
                     .with_help(
-                        "indent the continuation further right than the bullet, or parenthesise",
+                        "indent the continuation further right than the bullet, or parenthesize",
                     ));
             }
         }
@@ -1200,7 +1200,7 @@ impl Parser<'_> {
                             "the form `{a \\in b : c \\in d}` is not allowed",
                         )
                         .with_help(
-                            "parenthesise the element expression: `{(a \\in b) : c \\in d}`",
+                            "parenthesize the element expression: `{(a \\in b) : c \\in d}`",
                         ));
                 }
                 n.kind = SET_MAP;

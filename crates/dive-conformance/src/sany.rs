@@ -111,7 +111,7 @@ pub fn classify(outcome: &ProcessOutcome) -> SanyResult {
     };
     let note = match (verdict, exit_ok, has_errors) {
         (SanyVerdict::Unclassified, ..) => Some(format!(
-            "SANY rejected the module (exit {:?}) without a recognised parse or semantic error marker",
+            "SANY rejected the module (exit {:?}) without a recognized parse or semantic error marker",
             outcome.exit_code
         )),
         (_, true, true) => Some("SANY exited 0 but reported errors".to_owned()),

@@ -384,7 +384,7 @@ fn repeated_product_rows_keep_parallel_edges_and_honor_the_byte_cap() {
 }
 
 #[test]
-fn grouped_fairness_elimination_matches_ordinary_search_on_labelled_multigraphs() {
+fn grouped_fairness_elimination_matches_ordinary_search_on_labeled_multigraphs() {
     // Three independent choices of FG or GF, including cases with
     // parallel edges whose truth differs even though their targets agree.
     let mut nodes = Vec::new();

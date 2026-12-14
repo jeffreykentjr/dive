@@ -342,7 +342,7 @@ pub struct R2Summary {
 
 /// Builds the R2 summary of `report`'s single-worker runs against `timings`.
 #[must_use]
-pub fn summarise(report: &Report, timings: &TlcTimings, this_host: &Host) -> R2Summary {
+pub fn summarize(report: &Report, timings: &TlcTimings, this_host: &Host) -> R2Summary {
     let mut agreeing = Vec::new();
     let mut stopped = Vec::new();
     let mut untimed = Vec::new();
@@ -533,7 +533,7 @@ mod tests {
                 strict_tier: None,
                 impl_engine: None,
             },
-            summary: crate::report::summarise(&models, &[], n, 0)?,
+            summary: crate::report::summarize(&models, &[], n, 0)?,
             models,
             modules: Vec::new(),
         })
@@ -628,7 +628,7 @@ mod tests {
                 out_of_scope,
             ],
         )?;
-        let r2 = summarise(&dive, &t, &host());
+        let r2 = summarize(&dive, &t, &host());
         assert!(r2.same_host);
         let names = |rows: &[R2Row]| rows.iter().map(|r| r.model.clone()).collect::<Vec<_>>();
         assert_eq!(names(&r2.agreeing), ["Fast.cfg", "Slow.cfg"]);
@@ -646,7 +646,7 @@ mod tests {
         );
         let mut exact = dive.clone();
         exact.models[1].runs[0].elapsed_ms = 8_000;
-        let exact = summarise(&exact, &t, &host());
+        let exact = summarize(&exact, &t, &host());
         assert_eq!(
             names(&exact.over_2x),
             ["Stopped.cfg"],
@@ -662,7 +662,7 @@ mod tests {
         assert!(text.contains("Stopped.cfg >=2.00x"), "{text}");
         assert!(!text.contains("different host"), "{text}");
         let other = Host { cpus: 8, ..host() };
-        assert!(!summarise(&dive, &t, &other).same_host);
+        assert!(!summarize(&dive, &t, &other).same_host);
         Ok(())
     }
 }

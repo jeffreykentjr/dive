@@ -368,7 +368,7 @@ pub fn parse_runtime(s: &str) -> Result<Option<u64>> {
     Err(Error::Config(format!("bad manifest runtime `{s}`")))
 }
 
-fn normalise_mode(mode: &ManifestMode) -> Result<ModelMode> {
+fn normalize_mode(mode: &ManifestMode) -> Result<ModelMode> {
     match mode {
         ManifestMode::Named(n) => match n.as_str() {
             "exhaustive search" => Ok(ModelMode::Exhaustive),
@@ -418,7 +418,7 @@ pub fn models_of(manifest: &Manifest) -> Result<(Vec<ModuleEntry>, Vec<ModelEntr
                 )));
             }
             let runtime = parse_runtime(&m.runtime)?;
-            let mode = normalise_mode(&m.mode)?;
+            let mode = normalize_mode(&m.mode)?;
             let tier = match (mode, runtime) {
                 (ModelMode::Exhaustive, Some(s)) if s <= SMALL_TIER_SECONDS => Tier::Small,
                 _ => Tier::Deep,
@@ -429,7 +429,7 @@ pub fn models_of(manifest: &Manifest) -> Result<(Vec<ModuleEntry>, Vec<ModelEntr
                         .to_owned(),
                 ),
                 ModelMode::Generate => Some(
-                    "TLC -generate model; random behaviour generation is out of scope (ADR 0005)"
+                    "TLC -generate model; random behavior generation is out of scope (ADR 0005)"
                         .to_owned(),
                 ),
                 _ => None,

@@ -262,7 +262,7 @@ pub(crate) fn translate(parsed: &Parsed, settings: &Settings) -> Result<Output, 
     }
     if actions.len() > settings.max_actions {
         return Err(Fail::at(
-            "PlusCal labelled-action limit reached".into(),
+            "PlusCal labeled-action limit reached".into(),
             parsed.algorithm.span.start,
         )
         .code(Code::Resource));

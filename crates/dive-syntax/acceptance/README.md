@@ -94,7 +94,7 @@ Clone these the same way:
   - operator replacement and insertion;
   - re-indentation and line joining.
 
-  The module header is never mutated. `--layout` favours tab substitution and CRLF/CR
+  The module header is never mutated. `--layout` favors tab substitution and CRLF/CR
   line endings, which change JavaCC's column counting, and stacks up to three edits.
 - Run steps 1 to 4 on the mutants.
 

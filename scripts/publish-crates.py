@@ -77,8 +77,8 @@ def check_licenses(packages):
     """Each published package ships the repository license text unchanged."""
     expected = (ROOT / "LICENSE").read_bytes()
     for package in packages:
-        licence = Path(package["manifest_path"]).parent / "LICENSE"
-        if not licence.is_file() or licence.read_bytes() != expected:
+        license = Path(package["manifest_path"]).parent / "LICENSE"
+        if not license.is_file() or license.read_bytes() != expected:
             raise ValueError(f"{package['name']} must ship a copy of the repository LICENSE")
 
 

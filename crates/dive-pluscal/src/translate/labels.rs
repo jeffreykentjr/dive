@@ -125,7 +125,7 @@ impl Labels<'_> {
                         TranslationStage::Normalization,
                         Code::Unsupported,
                         statement.span,
-                        "unsupported PlusCal translation: labelled C grouping block normalization",
+                        "unsupported PlusCal translation: labeled C grouping block normalization",
                     ));
                 }
                 result.extend(self.flattened(child)?);

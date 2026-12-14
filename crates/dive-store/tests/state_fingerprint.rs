@@ -380,7 +380,7 @@ proptest! {
 }
 
 /// A deterministic generator of structured states (xorshift64*), with small
-/// domains so that the sample has many duplicates and many near neighbours.
+/// domains so that the sample has many duplicates and many near neighbors.
 struct Gen(u64);
 
 impl Gen {

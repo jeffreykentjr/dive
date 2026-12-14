@@ -11,7 +11,7 @@ actual quantifier demand. Primary microcases additionally establish shared
 predicate trees for `A(1) \/ A(2)`, separate helper paths within one action,
 logical continuation costs, concrete-domain enumeration costs, prefetch and zero
 rows for assignments in unvisited branches. These cannot be obtained by
-relabelling static source entry totals. Pinned TLC rejects a missing `-coverage`
+relabeling static source entry totals. Pinned TLC rejects a missing `-coverage`
 interval as usage exit 1 before model access; the previous unsupported-only
 transport control is respecified as separate missing/nonzero interval controls.
 

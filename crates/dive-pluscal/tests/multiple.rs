@@ -153,6 +153,6 @@ fn aggregate_budget_fails_before_combining_parts() {
     };
     let result = dive_pluscal::translate(source, &options);
     assert!(
-        matches!(result,Err(e) if e.stage==dive_pluscal::TranslationStage::Normalization && e.diagnostic.code==Code::Resource && e.diagnostic.message.contains("labelled-action limit reached"))
+        matches!(result,Err(e) if e.stage==dive_pluscal::TranslationStage::Normalization && e.diagnostic.code==Code::Resource && e.diagnostic.message.contains("labeled-action limit reached"))
     );
 }

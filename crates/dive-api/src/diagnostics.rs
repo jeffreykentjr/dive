@@ -19,7 +19,7 @@ pub struct Explanation {
 
 macro_rules! explanations {
     ($($code:literal => ($cause:literal, $help:literal);)*) => {
-        const CATALOGUE: &[Explanation] = &[$(Explanation {
+        const CATALOG: &[Explanation] = &[$(Explanation {
             code: $code,
             cause: $cause,
             remediation: $help,
@@ -149,7 +149,7 @@ pub(crate) fn semantic_help(code: dive_sema::Code, existing: Option<&str>) -> Op
 /// ```
 #[must_use]
 pub fn explain(code: &str) -> Option<&'static Explanation> {
-    CATALOGUE
+    CATALOG
         .iter()
         .find(|entry| entry.code == code)
         .or_else(|| {
@@ -342,10 +342,10 @@ mod tests {
 
     #[test]
     fn codes_are_unique_and_unknown_codes_never_borrow_an_explanation() {
-        for (index, entry) in CATALOGUE.iter().enumerate() {
+        for (index, entry) in CATALOG.iter().enumerate() {
             assert!(!entry.cause.is_empty() && !entry.remediation.is_empty());
             assert!(
-                CATALOGUE[..index]
+                CATALOG[..index]
                     .iter()
                     .all(|prior| prior.code != entry.code)
             );

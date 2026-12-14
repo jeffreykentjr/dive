@@ -497,7 +497,7 @@ fn real_cancellation_drains_two_owned_groups_and_blocks_next_launch() -> Result<
     for lease in &leases {
         let (status, timed_out) = owner.wait(&lease.handle, Instant::now(), Duration::ZERO)?;
         assert_eq!(status.signal(), Some(9));
-        assert!(!timed_out); // Cancellation is not relabelled as a native deadline.
+        assert!(!timed_out); // Cancellation is not relabeled as a native deadline.
     }
     let mut invoked = false;
     assert!(

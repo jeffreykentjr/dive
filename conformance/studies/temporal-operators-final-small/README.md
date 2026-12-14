@@ -8,7 +8,7 @@ corpus report. The two timed-out invocations retain null native exits.
 
 `model-by-model.json` compares every selected model to the earlier material
 producer (46 agree, 92 unsupported, two timeouts). Seven unsupported rows became
-agreements; no old outcome is promoted or relabelled. `before.json` names the
+agreements; no old outcome is promoted or relabeled. `before.json` names the
 exact source/binary/selection; `source` preserves its git bytes.
 `after.json` intentionally excludes the live launcher log. `closed-after.json`
 was written after the launcher closed and binds all 559 closed artifacts,

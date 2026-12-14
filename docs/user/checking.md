@@ -47,7 +47,7 @@ For `CHOOSE s \in SUBSET A : P(s)` where `A` is an integer interval or an
 explicit set of more than 24 distinct integers, Core can return the first qualifying empty set or singleton. It visits
 singletons in base-element order. If none qualifies, the checker reports that
 the search needs larger subsets. TLC integer mode requires the base size to
-fit a signed 32-bit integer. [LuPastry+ neighbour choices](../developer/large-models.md#lupastry-neighbour-choice-at-32-and-64-addresses).
+fit a signed 32-bit integer. [LuPastry+ neighbor choices](../developer/large-models.md#lupastry-neighbor-choice-at-32-and-64-addresses).
 
 Core can split a next-state action such as `\E i, j \in Nodes : Send(i, j)`
 into one action per pair. When the pairs bind the same slots in a pure

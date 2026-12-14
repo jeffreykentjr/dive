@@ -1559,7 +1559,7 @@ pub fn record(classes: &Classes, parts: &[Part], notes: Vec<String>) -> Result<R
             "{missing} classified model(s) not timed by any part"
         ));
     }
-    let summary = summarise(&models, triage.is_empty());
+    let summary = summarize(&models, triage.is_empty());
     let harness_binary_sha256 = {
         let mut v: Vec<String> = parts
             .iter()
@@ -1629,7 +1629,7 @@ pub fn record(classes: &Classes, parts: &[Part], notes: Vec<String>) -> Result<R
 /// The summary over a record's rows. `conforming` decides whether the gate
 /// result can be `pass` or `fail` at all.
 #[must_use]
-pub fn summarise(models: &BTreeMap<String, ModelRow>, conforming: bool) -> Summary {
+pub fn summarize(models: &BTreeMap<String, ModelRow>, conforming: bool) -> Summary {
     let agree: BTreeMap<&String, f64> = models
         .iter()
         .filter(|(_, r)| r.cat == Category::Agreeing)
@@ -1969,7 +1969,7 @@ mod tests {
             "d".to_owned(),
             row(SizeClass::Small, Category::Untimed, None),
         );
-        let s = summarise(&m, true);
+        let s = summarize(&m, true);
         assert_eq!((s.agreeing, s.small, s.large), (2, 1, 1));
         let g = (0.25_f64 * 1.2).sqrt();
         assert_eq!(s.geomean, Some(r4(g)));
@@ -1981,12 +1981,12 @@ mod tests {
         assert_eq!(s.above_1x.keys().collect::<Vec<_>>(), ["b"]);
         assert_eq!(s.excluded, ["c"]);
         assert_eq!(s.gate_result, "pass");
-        assert_eq!(summarise(&m, false).gate_result, "triage");
+        assert_eq!(summarize(&m, false).gate_result, "triage");
         m.insert(
             "e".to_owned(),
             row(SizeClass::Large, Category::Stopped, Some(2.5)),
         );
-        let s = summarise(&m, true);
+        let s = summarize(&m, true);
         assert_eq!(s.stopped, ["e"]);
         assert_eq!(s.above_2x, ["e"]);
         assert_eq!(s.gate_result, "fail");

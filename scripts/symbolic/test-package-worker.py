@@ -54,7 +54,7 @@ class FakeBuild:
             (cwd / "python/licenses").mkdir()
         elif argv[:2] == ["tar", "xzf"] and argv[2] == "cudd.tgz":
             (cwd / "cudd-cudd-3.0.0").mkdir()
-            (cwd / "cudd-cudd-3.0.0/LICENSE").write_text("cudd licence")
+            (cwd / "cudd-cudd-3.0.0/LICENSE").write_text("cudd license")
         elif argv[:2] == ["tar", "xzf"] and argv[2] == "dd.tgz":
             (cwd / "dd-0.6.0").mkdir()
         elif "bdist_wheel" in argv:

@@ -444,7 +444,7 @@ fn bytes_of(runs: &Value) -> Vec<u8> {
 }
 
 /// Every answer of `occupancy_predicate.load`: the masks of a readable
-/// file, relabelled when it lists the statuses in another order, or the
+/// file, relabeled when it lists the statuses in another order, or the
 /// text of the error for the file limit, each decoding and JSON syntax
 /// error, the nesting limit, duplicate fields, the format, the labels and
 /// the masks.

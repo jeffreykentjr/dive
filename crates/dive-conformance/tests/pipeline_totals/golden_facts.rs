@@ -91,7 +91,7 @@ pub(super) fn opts(models: bool) -> GenerateOptions {
 #[test]
 fn golden_models_reject_nonfacts_before_creation_or_overwrite() -> TestResult {
     for (stdout, stderr, exit) in [
-        ("unrecognised oracle output".to_owned(), String::new(), 77),
+        ("unrecognized oracle output".to_owned(), String::new(), 77),
         (
             fixture("Success.stdout"),
             "unexplained stderr".to_owned(),

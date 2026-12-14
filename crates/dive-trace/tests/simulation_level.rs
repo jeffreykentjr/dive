@@ -102,8 +102,8 @@ fn a_simulation_violation_must_hold_at_its_position() {
 }
 
 #[test]
-fn the_same_word_labelled_as_breadth_first_still_needs_the_proof() {
-    // Unlabelled, through either entry point, the word is a breadth-first
+fn the_same_word_labeled_as_breadth_first_still_needs_the_proof() {
+    // Unlabeled, through either entry point, the word is a breadth-first
     // counterexample: state 2 is first discovered at level 1, so the
     // violation at level 3 is not TLC's.
     for validation in [whole(&[0, 1, 0], false), streamed(&[0, 1, 0], false)] {

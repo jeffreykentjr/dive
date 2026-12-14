@@ -22,7 +22,7 @@ Read with ADRs [0002](../../docs/decisions/0002-oracle-pinning.md) (pins), [0003
 
 The generated `validation-smoke` corpus covers 16 pinned ValidationTestSuite
 models and 20 modules. See `docs/conformance-corpora.md` for its complete
-selected-case census, scope, licence and reproduction procedure.
+selected-case census, scope, license and reproduction procedure.
 
 ## Design
 
@@ -132,7 +132,7 @@ The seeded entries explain the v1.7.4-vs-pin report: CommunityModules, `TLCExt`/
 - For TLC, a model's outcome is its single-worker run. Multi-worker runs appear only in the worker-invariance section.
 - For anything else, the required verdict, class, physical exit, non-liveness property names, distinct counts and depth remain strict at every worker count; generated-count parity is required at one worker. A difference in a required field is `disagree`. Missing or invalid counterexamples cannot agree.
 - v1.7.4 may omit violated temporal-property names, because its capability probe shows it never prints them.
-- Models whose module reads `TLCGet("config")` are flagged `worker_introspecting`. Under `--impl-profile tlc` (or `tlc+overrides`), dive reports the physical worker count as TLC does (D-011), so such a model's run at N > 1 workers is compared with the worker-specific golden at N, if there is one, on verdict, error class and physical numeric exit, and is left out of the worker-invariance judgement (ADR 0004, amendment of 2026-10-09). Without one, the single-worker golden applies on every field. The default profile reports the logical count, 1, and always uses the single-worker golden.
+- Models whose module reads `TLCGet("config")` are flagged `worker_introspecting`. Under `--impl-profile tlc` (or `tlc+overrides`), dive reports the physical worker count as TLC does (D-011), so such a model's run at N > 1 workers is compared with the worker-specific golden at N, if there is one, on verdict, error class and physical numeric exit, and is left out of the worker-invariance judgment (ADR 0004, amendment of 2026-10-09). Without one, the single-worker golden applies on every field. The default profile reports the logical count, 1, and always uses the single-worker golden.
 - Simulation models compare verdict-level fields only.
 - Every selected model and module gets exactly one outcome; one without a golden is `oracle-error`. The exception is an implementation that refuses every model (`Implementation::models_unsupported`): its models are `unsupported`, and the detail notes a missing golden. The summary asserts that the totals equal the selection.
 - Pass `--observe-missing-goldens` to run selected in-scope models without a golden at each requested worker count. The model row stays `oracle-error`. Its `runs` record the implementation verdict, counts, elapsed time and any refusal or stop reason. They establish no parity or trace certification. Each observation uses the usual per-model timeout and resource options. A corrupt or outdated golden remains a harness error. Manifest exclusions marked `oracle_timeout = true` also get non-oracle observations when the golden is absent. Those models retain their `out-of-scope` grade. Other exclusions stay skipped.
@@ -230,14 +230,14 @@ retired with the reference engine (#791): golden agreement is the evidence.
   - 20 × the manifest runtime + 120 s, at least 300 s, capped by `--timeout-cap` (default 3600); unknown runtimes get the cap;
   - in `run`, also at least 4 × the golden's recorded elapsed time + 60 s, even above the cap. Manifest runtimes were measured with several workers.
 
-  By default `dive check` runs with `--time-limit none --max-memory none`, so only this timeout applies, as before. `--tlc-budgets` (ADR 0107) instead gives a model with a golden a budget derived from TLC's recorded single-worker time, `max(60 s, 10 × golden elapsed)`, hard-capped by `--budget-cap` (default 900). dive receives it as `--time-limit` in both profiles (labelled `tlc+overrides` under compat) and `--xmx` as `--max-memory`, reports a structured `stopped` result, and is killed only 30 s after its limit. Either stop is recorded as `timeout`, a finding. The gate, smoke/cm1 scripts and nightly model checks select `--tlc-budgets --budget-cap 900` explicitly. The strict temporal reader accepts only the harness-requested budget override with unchanged TLC semantic settings; other overrides remain ineligible. On Linux/macOS, timeout handling sends `SIGKILL` to the owned group and retains the leader through a bounded quiescence check. Ctrl-C (`SIGINT`) and `SIGTERM` permanently block new work and attempt the same owned-group cleanup before exit. An unproven drain is a harness error requiring external supervision (ADR 0112).
+  By default `dive check` runs with `--time-limit none --max-memory none`, so only this timeout applies, as before. `--tlc-budgets` (ADR 0107) instead gives a model with a golden a budget derived from TLC's recorded single-worker time, `max(60 s, 10 × golden elapsed)`, hard-capped by `--budget-cap` (default 900). dive receives it as `--time-limit` in both profiles (labeled `tlc+overrides` under compat) and `--xmx` as `--max-memory`, reports a structured `stopped` result, and is killed only 30 s after its limit. Either stop is recorded as `timeout`, a finding. The gate, smoke/cm1 scripts and nightly model checks select `--tlc-budgets --budget-cap 900` explicitly. The strict temporal reader accepts only the harness-requested budget override with unchanged TLC semantic settings; other overrides remain ineligible. On Linux/macOS, timeout handling sends `SIGKILL` to the owned group and retains the leader through a bounded quiescence check. Ctrl-C (`SIGINT`) and `SIGTERM` permanently block new work and attempt the same owned-group cleanup before exit. An unproven drain is a harness error requiring external supervision (ADR 0112).
 - `--tlc-timings REPORT` (`run --impl dive` only): reuses a same-host `run --impl tlc` report at one worker for R2. Each model that report completed gets a Core budget of `max(10 s, 2 × TLC elapsed)`, hard-capped by `--budget-cap`. The option implies `--tlc-budgets`, so untimed models keep that policy, and it conflicts with `--timeout`. After the run the harness prints the R2 summary: the dive/TLC ratio for each agreeing model, their geometric mean, budget stops as lower bounds, the models above 1x and above 2x, and the untimed models. It also writes the summary to `<report-dir>/<run-id>-r2.json`. It refuses a TLC report taken at another `--jobs` or `--xmx`, or on another corpus pin. See `docs/developer/ci.md`.
 - `r2 classify | small | large | canary | probe | record`: the whole R2 measurement procedure (`docs/developer/performance.md#running-it`): the clean environment, the `numactl` binding, the CDS check, the page-cache warm-up, the overhead probe, classification, repetitions, band re-runs at `--budget-factor`, cache canaries and the record.
 - `--java PATH`: opts into a system Java. It is recorded in provenance as `source: system`, with the executable's SHA-256.
 - `--repo-root DIR` and `--cache-dir DIR`.
 
 **Outputs:**
-- `run` writes `conformance/reports/<run-id>.json` (schema version 1) and writes a detailed local summary to `docs/conformance.md` by default. The checked-in page is a compact source-pinned snapshot; keep detailed generated output outside the repository with `--summary PATH`, or select `--no-summary`. The detailed generated summary keeps one section per implementation and profile (`tlc:<oracle>`, `dive (tlc)`, `dive (dive)`, ...); a run replaces only its own section (issue #27). `report summarise <report.json>...` re-renders existing reports' sections without running anything. Use `--no-summary` to skip the summary, or `--summary PATH` to put it elsewhere.
+- `run` writes `conformance/reports/<run-id>.json` (schema version 1) and writes a detailed local summary to `docs/conformance.md` by default. The checked-in page is a compact source-pinned snapshot; keep detailed generated output outside the repository with `--summary PATH`, or select `--no-summary`. The detailed generated summary keeps one section per implementation and profile (`tlc:<oracle>`, `dive (tlc)`, `dive (dive)`, ...); a run replaces only its own section (issue #27). `report summarize <report.json>...` re-renders existing reports' sections without running anything. Use `--no-summary` to skip the summary, or `--summary PATH` to put it elsewhere.
 - `run --baseline <file>` compares the run with a committed baseline (`conformance/baselines/`, written by `report baseline <report.json> --out <file>`) or a full report of the same implementation, profile, golden oracle, tier, workers and corpora. It prints one line per change and fails if a model or module that was `agree` is now anything else or missing, or if any model result's observables (verdict, error class and code, physical exit, violated property, distinct and generated counts, depth) changed while it does not agree. Improvements to `agree` (whose observables then match the golden) and other outcome changes are listed and pass. A filtered run checks only what it selected. See `docs/developer/ci.md`.
 - Exit status: 0 for success; 1 for findings (unwritten goldens, or `disagree`, `oracle-error` or `timeout` outcomes, except in runs involving a reference oracle, or `--baseline` regressions); 2 for a usage error, including an empty selection or stray arguments; 3 for a harness error.
 
@@ -329,7 +329,7 @@ Every flag the harness passes to TLC and SANY was checked against TLC's source a
 |---|---|---|
 | `-tool` | `TLCGlobals.tool`: framed `@!@!@` messages, extra progress messages, runtime in ms, and no trace-exploration spec (`TLC.java` `generateTESpec`). Output format only | inert |
 | `-workers 1` | TLC's default (`TLCGlobals.numWorkers = 1`); visible as `TLCGet("config").worker` | inert (the default) |
-| `-fp 0` | Fixes the fingerprint polynomial (default: random). For safety checking it changes only which states could collide. **For liveness it also chooses the counterexample**: TLC orders each state's behaviour-graph edges by fingerprint hash bucket, so another polynomial can give a different lasso, length and set of named properties (6 of 21 models measured; ADR 0017 §10). Visible as `TLCGet("config").fingerprint` | chosen |
+| `-fp 0` | Fixes the fingerprint polynomial (default: random). For safety checking it changes only which states could collide. **For liveness it also chooses the counterexample**: TLC orders each state's behavior-graph edges by fingerprint hash bucket, so another polynomial can give a different lasso, length and set of named properties (6 of 21 models measured; ADR 0017 §10). Visible as `TLCGet("config").fingerprint` | chosen |
 | `-seed 0` (`dev capture --seed N`: `N`) | Fixes the seed of `RandomElement`, `Randomization` and simulation (default: random); visible as `TLCGet("config").seed` | chosen |
 | `-lncheck final` | `TLCGlobals.doLiveness()` is false, so liveness is checked once, after the search, not periodically. The verdict is the same; counts and the counterexample at a liveness violation can differ from the default, whose periodic checks are timed by the wall clock (probe `LvPeriodic` in `crates/dive-liveness/tests/fixtures/tlc-probes/`: 2,253,003 distinct states under `final`, 418,795, 167,402 and 162,021 in three `default` runs). Mirrors upstream Examples CI | chosen |
 | `-cleanup`, `-metadir <tmp>` | Where TLC keeps its state files, and deleting them | inert |
@@ -450,7 +450,7 @@ pub trait Implementation: Sync {
 
   dive's counterexample document (`counterexample.trace`) is validated by the harness in-process with `dive-trace`; a violation agrees only if it validates.
 - **Robustness.** A run whose exit code contradicts `accepted` (0 if accepted, 1 if rejected), a crash, missing or unparsable JSON, or a `schema_version` other than 1 is `unclassified`, which is a `disagree`. Exit 3 (`dive` refusing) is `unsupported`. Every run must leave the corpus checkout unmodified.
-- **Profiles.** `--impl-profile` and `DIVE_COMPAT=tlc` are recorded. `dive parse` and `dive analyze` have no profile-dependent behaviour yet. The harness passes `DIVE_COMPAT=tlc` to `dive` under the pure `tlc` profile, and removes it otherwise. A result-changing `--impl-option` makes module outcomes `divergence-mode`, as it does for models.
+- **Profiles.** `--impl-profile` and `DIVE_COMPAT=tlc` are recorded. `dive parse` and `dive analyze` have no profile-dependent behavior yet. The harness passes `DIVE_COMPAT=tlc` to `dive` under the pure `tlc` profile, and removes it otherwise. A result-changing `--impl-option` makes module outcomes `divergence-mode`, as it does for models.
 
 **External tools (M2)** are described by a TOML file, loaded with `--impl adapter:<file>`:
 
@@ -502,11 +502,11 @@ Goldens are generated, never edited (charter rule 6; ADR 0003).
   - SANY goldens for `community-modules` (78 modules);
   - for the `probes` corpus, 15 model goldens and 13 SANY goldens.
 
-## Oracle behaviour notes
+## Oracle behavior notes
 
 Each note has a minimal spec under `tests/fixtures/specs/` and captured transcripts for both oracles under `tests/fixtures/tlc/<oracle>/`.
 
-| Behaviour | Spec |
+| Behavior | Spec |
 |---|---|
 | Integer overflow is an error (`TLC_MODULE_OVERFLOW`, 2178) and exits **255**, like a crash | `Overflow` |
 | An out-of-domain function application in `Next` is reported as `GENERAL` (1000, "Attempted to apply…") followed by `TLC_FINGERPRINT_EXCEPTION` (2147), exit 75. Inferred, not verified in TLC's source: the successor's value is evaluated lazily, when it is fingerprinted | `EvalError` |
@@ -549,7 +549,7 @@ Each note has a minimal spec under `tests/fixtures/specs/` and captured transcri
 - External adapters are parsed but not executed.
 - The harness targets macOS and Linux. It retains native process-group leaders
   unreaped through group cleanup (ADR 0112), using bounded `/bin/ps` inspection.
-  Cancellation blocks new work and serializes signalling with terminal reap.
+  Cancellation blocks new work and serializes signaling with terminal reap.
   Failed ownership/cleanup is a harness error and requires external supervision;
   it is never a model result. Child execution on other hosts is explicitly
   refused before launch; no successful direct-child fallback is substituted.

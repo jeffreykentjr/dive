@@ -836,7 +836,7 @@ impl<'a> CsrCapture<'a> {
 
     #[allow(
         clippy::option_option,
-        reason = "an invalid edge or label differs from a valid unlabelled stutter"
+        reason = "an invalid edge or label differs from a valid unlabeled stutter"
     )]
     fn edge_label(&self, edge: usize, ordinal: Option<u64>) -> Option<Option<&'a str>> {
         if ordinal.is_none() {

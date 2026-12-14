@@ -126,7 +126,7 @@ def audit(graph, cfg, quota_scale=1):
         expected = set(successors(source, set(p), set(c), capacity))
         actual = {(actor, states[target]) for actor, target in occurrence[key]}
         if expected != actual:
-            raise ValueError(f"actor-labelled successors differ at source {key}")
+            raise ValueError(f"actor-labeled successors differ at source {key}")
         actual_labels = fairness_labels(source, actual)
         enabled = {
             actor

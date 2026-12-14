@@ -79,7 +79,7 @@ fn serialize_stage(
         };
     if action_count > options.max_actions.min(10_000) {
         return Err(Fail::at(
-            "PlusCal labelled-action limit reached".into(),
+            "PlusCal labeled-action limit reached".into(),
             parsed.algorithm.span.start,
         )
         .code(Code::Resource));

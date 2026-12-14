@@ -39,7 +39,7 @@ impl<B: Backend> Group<B> {
     fn child(&mut self) -> Result<&mut B::Child> {
         self.child
             .as_mut()
-            .ok_or_else(|| command("uninitialised group owner"))
+            .ok_or_else(|| command("uninitialized group owner"))
     }
 
     fn exited(&mut self, backend: &B) -> Result<bool> {
@@ -67,7 +67,7 @@ impl<B: Backend> Group<B> {
     }
 
     fn drain_owned(&mut self, backend: &B, deadline: Instant) -> Result<B::Status> {
-        let mut signalled = false;
+        let mut signaled = false;
         loop {
             if Instant::now() >= deadline {
                 return Err(command("group cleanup deadline expired without quiescence"));
@@ -86,9 +86,9 @@ impl<B: Backend> Group<B> {
                 self.phase = Phase::Reaped(status.clone());
                 return Ok(status);
             }
-            if !signalled {
+            if !signaled {
                 backend.kill_group(self.child()?)?;
-                signalled = true;
+                signaled = true;
             }
             std::thread::sleep(PULSE.min(deadline.saturating_duration_since(Instant::now())));
         }

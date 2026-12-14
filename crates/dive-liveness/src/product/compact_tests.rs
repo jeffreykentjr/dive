@@ -104,7 +104,7 @@ fn compare(
 }
 
 #[test]
-fn compact_truth_and_witness_match_all_two_vertex_labelled_graphs() {
+fn compact_truth_and_witness_match_all_two_vertex_labeled_graphs() {
     let tableaux = [
         tableau(vec![Node::Bool(true)]),
         tableau(vec![state(), Node::Eventually(0), Node::Always(1)]),

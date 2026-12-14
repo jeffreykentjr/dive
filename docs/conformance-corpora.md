@@ -305,7 +305,7 @@ DIVE_GATE_CORPUS=validation-smoke scripts/conformance-gate.py \
   conformance/gates/validation-smoke.txt --workers 1,4,8 --timeout 30
 ```
 
-Generated files are derived from NVIDIA's Apache-2.0 source. The source licence
+Generated files are derived from NVIDIA's Apache-2.0 source. The source license
 and copyright are preserved in the corpus's `LICENSE.md` and `NOTICE`; the
 adapter is original repository code. Coverage beyond this bounded selection,
 symmetry/anomalous cases and the JUnit-driven TLC model corpus remain open in
@@ -439,7 +439,7 @@ At source `5217163f`, ordinary checking of all sixteen primary models records
 timeouts, pending validation or oracle errors. Seven pure startup-error cases
 match 2253/77, including both split-role controls. The earlier finite2179 error
 word remains independently validated. Effectful conversion, conversion error
-class, both mixed-claim cases and initial-only later-row labelling remain
+class, both mixed-claim cases and initial-only later-row labeling remain
 refused. The
 [startup qualification](internal/survey/data/startup-zero-solution-qualification-2026-10-25.json)
 records the complete selection, original reports, full gate and unchanged

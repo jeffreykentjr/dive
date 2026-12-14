@@ -1,6 +1,6 @@
 //! The Dialect audit (slices K8a and K8b).
 //!
-//! The Python engine specialises `SourceModel` by subclassing. A scan of
+//! The Python engine specializes `SourceModel` by subclassing. A scan of
 //! `scripts/symbolic/*.py` lists every member a subclass of `SourceModel`
 //! overrides (methods and class attributes, constructors aside), and
 //! [`OVERRIDES`] says where each one lives in Rust: a hook of
@@ -540,7 +540,7 @@ fn the_scanner_reads_members_and_skips_strings() -> Result<(), String> {
 
 /// `ReplayTiny`, the full fragment in one model: a function-valued and a
 /// set-valued variable, index symmetry, a `Cardinality` constraint and a
-/// parameterised action.
+/// parameterized action.
 const REPLAY_TINY: &str = include_str!("../../../scripts/symbolic/fixtures/ReplayTiny.tla");
 
 /// `export_replay.py`'s fixture of `ReplayTiny`.

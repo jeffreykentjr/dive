@@ -279,7 +279,7 @@ fn duration_elsewhere_is_refused() -> Result {
 /// `TLCSet("exit", FALSE)` changes nothing, and other registers stay
 /// refused by name.
 #[test]
-fn other_keys_keep_their_behaviour() -> Result {
+fn other_keys_keep_their_behavior() -> Result {
     for report in runs(
         "Stop == TLCSet(\"exit\", x > 5)",
         "INIT Init\nNEXT Next\nCONSTRAINT Stop\n",

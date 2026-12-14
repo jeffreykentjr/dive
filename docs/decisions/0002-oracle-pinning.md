@@ -55,7 +55,7 @@ Decision:
 1. **One gating oracle:** `tlc-2026.10.06.014338`. It is trusted **only at `-workers 1`**: the pin has an upstream multi-worker race in value normalization (tlaplus#1445, fix pending on branch `mku-gh1445`), which can produce bogus states and liveness counterexamples. Goldens are already single-worker (ADR 0004).
 2. **v1.7.4 becomes reference-only** (`role = "reference"`, follow-up issue). It never gates and runs only when selected explicitly. Its differences from the pin are mostly 1.7.4 bugs fixed upstream.
 3. **No older 1.8.x drift oracle for now.** From now on, each outgoing pin is kept as a byte-exact reference oracle when the pin moves.
-4. **The register `docs/internal/survey/oracle-history.md`** catalogues semantics-affecting upstream changes:
+4. **The register `docs/internal/survey/oracle-history.md`** catalogs semantics-affecting upstream changes:
    - Wrong-answer fixes get minimal conformance specs, reusing upstream's `test-model/` specs where they exist.
    - Questionable behaviors, such as UTF-16 `Len` and the #1445 race, go through ADR 0010 as possible divergences.
    - A harness-readable `conformance/oracle-changes.toml` (follow-up issue) lets differences between two TLC builds be reported as known upstream changes rather than dive bugs.

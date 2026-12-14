@@ -573,7 +573,7 @@ fn make_inner(stmts: Vec<Stmt>) -> Result<Vec<LabeledStmt>, Fail> {
     Ok(result)
 }
 
-/// Splits the unlabelled prefix of `seq` from its labeled remainder.
+/// Splits the unlabeled prefix of `seq` from its labeled remainder.
 fn split(seq: &mut Vec<Stmt>) -> Result<Vec<LabeledStmt>, Fail> {
     let at = seq
         .iter()

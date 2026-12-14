@@ -93,7 +93,7 @@ fn default_trace_identity_replays_and_is_prefix_stable() {
     agreed::check_core(
         CORE,
         "default_trace_identity_replays_and_is_prefix_stable/0",
-        &serde_json::json!({"traces": unlabelled(&a["traces"]), "statistics": recorded(&a["statistics"])}),
+        &serde_json::json!({"traces": unlabeled(&a["traces"]), "statistics": recorded(&a["statistics"])}),
     );
     request.traces = 5;
     let b = dive_api::simulate_file(&request).unwrap().to_json();
@@ -319,7 +319,7 @@ fn basic_action_statistics_preserve_replay_and_independent_safety_validation() {
             ] {
                 assert_eq!(counted[field], plain[field], "{field}");
                 let counted = match field {
-                    "traces" => unlabelled(&counted[field]),
+                    "traces" => unlabeled(&counted[field]),
                     "statistics" => recorded(&counted[field]),
                     _ => counted[field].clone(),
                 };
@@ -405,7 +405,7 @@ fn recorded(statistics: &Value) -> Value {
     statistics
 }
 
-fn unlabelled(traces: &Value) -> Value {
+fn unlabeled(traces: &Value) -> Value {
     let mut traces = traces.clone();
     for trace in traces.as_array_mut().into_iter().flatten() {
         // The records were agreed before a sampled word recorded its search

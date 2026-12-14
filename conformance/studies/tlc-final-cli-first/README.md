@@ -32,7 +32,7 @@ release-control tooling observation is preserved separately: it encountered
 an absent counterexample on a successful model before the tooling was fixed.
 
 This history predates the shared current-source admission/worker-wave shipping
-integration. It must not be relabelled as output from a later executable. The
+integration. It must not be relabeled as output from a later executable. The
 user-facing mode is described in `docs/tlc-final-api.md`; a fresh run uses:
 
 ```sh

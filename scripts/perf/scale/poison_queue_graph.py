@@ -57,7 +57,7 @@ def compare(original, projected):
     for key, mapped in image.items():
         actual = {(actor, image[end]) for actor, end in edges[key]}
         if actual != steps[mapped]:
-            raise ValueError(f"labelled successors differ at {key}")
+            raise ValueError(f"labeled successors differ at {key}")
     return {"original_states": len(states), "projected_states": len(quotient),
             "original_actor_edges": sum(map(len, edges.values())),
             "projected_actor_edges": sum(map(len, steps.values()))}

@@ -1220,7 +1220,7 @@ fn checked_block_columns_reject_malformed_runs_unknown_ids_and_source_hints() {
         runs(&[1, 0, 1, 1, 255, u16::MAX]), // repeated endpoint
         runs(&[1, 0, 3, 1, 254, u16::MAX]), // missing block end
         runs(&[1, 2, 3, 1, 255, u16::MAX]), // unknown label
-        runs(&[1, 0, 3, 1, 255, 1]),        // labelled stutter
+        runs(&[1, 0, 3, 1, 255, 1]),        // labeled stutter
         runs(&[1, 0, 255, u16::MAX]),       // bad block extent
     ] {
         assert!(

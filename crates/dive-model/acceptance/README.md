@@ -107,7 +107,7 @@ order: 0 of 74,945 in the Examples, 0 of 193,598 in the tests, 0 of 26,111 in th
 repository models; with `-dumpTrace`, 0 of 90,902, 241,401 and 36,030. ADR 0012 ("For the
 front end") records the measured order.
 
-## TLC behaviour found on the way
+## TLC behavior found on the way
 
 Each has a fixture under `tests/fixtures/specs/` with TLC's transcript or binding.
 

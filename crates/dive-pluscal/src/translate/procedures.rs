@@ -145,7 +145,7 @@ fn normalize_context(
             .ok_or_else(|| {
                 refusal(
                     parsed.algorithm.span,
-                    "empty/automatically labelled algorithm",
+                    "empty/automatically labeled algorithm",
                 )
             })?
             .name

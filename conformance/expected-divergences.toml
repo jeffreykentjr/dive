@@ -7,7 +7,7 @@
 #                   profile = "tlc" and documented in docs/tlc-differences.md
 #                   (ADR 0153). Only this profile counts for strict-tier
 #                   agreement; a registered gap never counts as agree.
-#   tlc+overrides   TLC behaviour with listed per-feature overrides; never
+#   tlc+overrides   TLC behavior with listed per-feature overrides; never
 #                   strict-tier agreement
 #
 # Under the entry's profile (`dive`, or `tlc` for a registered compat gap),
@@ -703,7 +703,7 @@ profile = "tlc"
 expected_verdict = "success"
 fields = []
 generated_count_pair = { expected = 2, actual = 3 }
-justification = "Nominal compat gap (ADR 0153): the D-047 behaviour under --compat=tlc. Core does not track whether an earlier conjunct forced the formal, so it emits two identical successors where TLC emits one. Only this exact generated-count pair is registered; other observables and independent trace validation remain required."
+justification = "Nominal compat gap (ADR 0153): the D-047 behavior under --compat=tlc. Core does not track whether an earlier conjunct forced the formal, so it emits two identical successors where TLC emits one. Only this exact generated-count pair is registered; other observables and independent trace validation remain required."
 link = "docs/tlc-differences.md#compat-gaps"
 
 # D-029: recursive Boolean action predicates emit successors, not duplicate witnesses.
@@ -734,7 +734,7 @@ profile = "tlc"
 expected_verdict = "success"
 fields = []
 generated_count_pair = { expected = 318877, actual = 27727 }
-justification = "Nominal compat gap (ADR 0153): the D-029 behaviour under --compat=tlc. Core's Boolean recursive predicate guards avoid duplicate logical-witness successors; VoteProof succeeds with the same 6962 distinct states and depth 14. Only this exact generated-count pair is registered; other observables and independent trace validation remain required."
+justification = "Nominal compat gap (ADR 0153): the D-029 behavior under --compat=tlc. Core's Boolean recursive predicate guards avoid duplicate logical-witness successors; VoteProof succeeds with the same 6962 distinct states and depth 14. Only this exact generated-count pair is registered; other observables and independent trace validation remain required."
 link = "docs/tlc-differences.md#compat-gaps"
 
 [[divergence]]

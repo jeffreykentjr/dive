@@ -5,8 +5,8 @@ pinned `tla2tools.jar` (tlaplus `94d0c50`, sha256 `7beec0f0…ea78d`). They are 
 for byte and are identical to the same directory of the tlaplus source tree at that
 commit. `src/stdlib.rs` embeds them; ADR 0011 explains why they live in this crate.
 
-**Licence.** MIT, © HP Corporation, Microsoft Corporation and the Linux Foundation; see
-`LICENSE`, which is tlaplus's licence file.
+**License.** MIT, © HP Corporation, Microsoft Corporation and the Linux Foundation; see
+`LICENSE`, which is tlaplus's license file.
 
 **Updating.** When the SANY pin moves:
 1. extract `tla2sany/StandardModules/*.tla` from the new jar;

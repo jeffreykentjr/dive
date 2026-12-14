@@ -54,7 +54,7 @@ for r in rows:
             "overshoot": (got - val) if isinstance(got, int) else None, "check_kind": r.get("check_kind")})
 
 
-def summarise(d):
+def summarize(d):
     out = {}
     for k, reps in d.items():
         s = {"reps": len(reps), "wall_ms_median": med(x["wall_ms"] for x in reps),
@@ -89,7 +89,7 @@ spec = {
     "not_measured": ["Time from the last progress report to exit: the runs used --output json without progress output."],
     "raw": {"location": c.raw_location("small-node-raw.tar.gz"), "sha256": raw},
     "deviations": c.text("d6.deviations"),
-    "rows": {"time_budget": summarise(time_rows), "state_depth_ceilings": summarise(ceil_rows),
-             "temporal_ceilings": summarise(temp_rows)},
+    "rows": {"time_budget": summarize(time_rows), "state_depth_ceilings": summarize(ceil_rows),
+             "temporal_ceilings": summarize(temp_rows)},
 }
 json.dump(spec, open(out, "w"), indent=1)

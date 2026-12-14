@@ -886,7 +886,7 @@ fn frozen_digests_hold() {
         documents_only.is_empty(),
         "documents-only drift in {} frozen entries: their streams still match the frozen \
          digests, but the exported documents changed since freezing. This is not a \
-         behaviour change. Refresh their documents digests, which runs no engine and \
+         behavior change. Refresh their documents digests, which runs no engine and \
          moves nothing else:\n  scripts/symbolic/differential/digest.py refresh {}\n{}",
         documents_only.len(),
         stale
