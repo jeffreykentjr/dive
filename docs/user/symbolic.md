@@ -123,6 +123,12 @@ refused as `division by zero`, where `dive check` stops with TLC's error.
 `x \in Nat`, `x \in Int`, `f \in [S -> Nat]` and `f \in [S -> Int]` are
 decided for integer values without enumerating `Nat` or `Int`. A primed
 variable must be assigned before it is read.
+A guard over the current state may combine tests,
+Boolean variables and applications of a state variable's function such as
+`active[i]` with `~`,
+`/\`, `=>`, `<=>` and bounded `\A`, also inside a disjunction of any number
+of arms; an implication
+whose conclusion is a disjunction or `\E` is refused by name.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.
