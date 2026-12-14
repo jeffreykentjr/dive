@@ -164,7 +164,10 @@ fn the_first_invariant_that_binds_in_configuration_order_is_the_layout() -> Outc
     // `Safe` declares no bound; `Wide` binds in a new manager.
     assert_eq!(steps.0.first().map(String::as_str), Some("begin path"));
     assert!(
-        steps.0.get(1).is_some_and(|step| step.starts_with("failed ")),
+        steps
+            .0
+            .get(1)
+            .is_some_and(|step| step.starts_with("failed ")),
         "{:?}",
         steps.0
     );
@@ -265,8 +268,8 @@ fn a_named_layout_invariant_is_the_layout_or_the_refusal() -> Outcome<()> {
         "{refused:?}"
     );
     assert!(!steps.0.iter().any(|step| step == "fresh"), "{:?}", steps.0);
-    let answer = check(COUNTER, &["Wide", "TypeOK"], Some("TypeOK"), 4, &mut Silent)?
-        .map_err(text)?;
+    let answer =
+        check(COUNTER, &["Wide", "TypeOK"], Some("TypeOK"), 4, &mut Silent)?.map_err(text)?;
     assert_eq!(answer.layout, "invariant:TypeOK");
     Ok(())
 }
