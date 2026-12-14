@@ -1,9 +1,11 @@
 //! Why the engine did not produce a result.
 //!
 //! The variants mirror the exceptions of the Python engine. [`Error::Refusal`]
-//! and [`Error::NeedsValuePermutation`] become an `unsupported` row (exit 2),
-//! [`Error::Stopped`] a `stopped` row (exit 4) and [`Error::Bug`] an `error`
-//! row (exit 3). [`Error::Grow`] and [`Error::ChangedRelation`] steer the
+//! and [`Error::NeedsValuePermutation`] become an `unsupported` row
+//! ([`Status::Unsupported`](crate::Status::Unsupported)), [`Error::Stopped`] a
+//! `stopped` row ([`Status::Stopped`](crate::Status::Stopped)) and
+//! [`Error::Bug`] an `error` row ([`Status::Error`](crate::Status::Error)).
+//! [`Error::Grow`] and [`Error::ChangedRelation`] steer the
 //! set-domain refinement loop and never reach a caller of a finished port.
 
 use std::fmt;

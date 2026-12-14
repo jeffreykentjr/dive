@@ -31,6 +31,8 @@ BadPattern == \A <<i,j,k>> \in seen : i = j
 """
 
 
+# The symbolic strategies exit as Core does (ADR 0172): 12 for an invariant
+# violation under the default TLC convention and 3 for a refusal.
 def check(cmd, expected):
     run = subprocess.run(cmd, text=True, capture_output=True, timeout=20)
     assert run.returncode == expected, (run.returncode, run.stdout[-500:], run.stderr)
@@ -48,7 +50,7 @@ def run(dive, root):
             "--fp", "0", "--exit-codes", "native"]
     for prop, depth in (("Diagonal", 0), ("Canonical", 0), ("InitiallyEmpty", 1), ("Empty", 2), ("Conditional", 2)):
         cfg.write_text(f"CONSTANT IDs = {{a,b,c}}\nINIT Init NEXT Next INVARIANT {prop}\n")
-        checked = check(named + [prop], int(depth > 0))
+        checked = check(named + [prop], 12 if depth else 0)
         explicit = check(core, 10 if depth else 0)
         if depth:
             assert checked["verdict"] == "invariant-violation" and checked["trace_validated"], checked
@@ -57,15 +59,15 @@ def run(dive, root):
         else:
             assert checked["proof"] == "inductive-safety" and explicit["verdict"] == "success"
     cfg.write_text("CONSTANT IDs = {a,b}\nINIT Init NEXT Next INVARIANT BadPattern\n")
-    refused = check(named + ["BadPattern"], 2)
+    refused = check(named + ["BadPattern"], 3)
     assert refused["verdict"] == "unsupported" and "arity" in refused["reason"], refused
     cfg.write_text("CONSTANT IDs = {a,b}\nINIT Init NEXT Next INVARIANT StateTuple\n")
-    refused = check(named + ["StateTuple"], 2)
+    refused = check(named + ["StateTuple"], 3)
     assert refused["verdict"] == "unsupported" and "nonconstant domain" in refused["reason"], refused
     # More factors than the bounded subset enumerator accepts must refuse.
     cfg.write_text("CONSTANT IDs = {" + ",".join(f"p{i}" for i in range(13)) +
                    "}\nINIT Init NEXT Next INVARIANT Diagonal\n")
-    assert "4096" in check(named + ["Diagonal"], 2)["reason"]
+    assert "4096" in check(named + ["Diagonal"], 3)["reason"]
 
 
 def check_function_init(dive, root):
@@ -98,7 +100,7 @@ Single == \A i \in IDs : table[i] = {i}
     for prop, depth in (("Reflexive", 0), ("Arithmetic", 0), ("BooleanEqual", 0),
                         ("SetEqual", 0), ("Single", 1), ("Untouched", 2)):
         cfg.write_text(f"CONSTANT IDs = {{a,b,c}}\nINIT Init NEXT Next INVARIANT {prop}\n")
-        row = check(named + [prop], int(bool(depth)))
+        row = check(named + [prop], 12 if depth else 0)
         explicit = check(core, 10 if depth else 0)
         if depth:
             assert row["trace_validated"] and row["depth"] == depth
@@ -106,13 +108,13 @@ Single == \A i \in IDs : table[i] = {i}
         else:
             assert row["proof"] == "inductive-safety" and explicit["verdict"] == "success"
     cfg.write_text("CONSTANT IDs = {a,b}\nINIT Init NEXT Next INVARIANT BadMod\n")
-    row = check(named + ["BadMod"], 2)
+    row = check(named + ["BadMod"], 3)
     assert row["verdict"] == "unsupported" and "positive" in row["reason"], row
     cfg.write_text("CONSTANT IDs = {a,b}\nINIT Init NEXT Next INVARIANT BadEquality\n")
-    row = check(named + ["BadEquality"], 2)
+    row = check(named + ["BadEquality"], 3)
     assert row["verdict"] == "unsupported" and "incomparable finite values" in row["reason"], row
     cfg.write_text("CONSTANT IDs = {a,b,c,d,e}\nINIT Init NEXT Next INVARIANT Reflexive\n")
-    row = check(named + ["Reflexive"], 2)
+    row = check(named + ["Reflexive"], 3)
     assert row["verdict"] == "unsupported" and "enumeration budget" in row["reason"], row
 
 
@@ -128,7 +130,7 @@ def check_client_server(dive, source, root):
     cfg = module.with_suffix(".cfg")
     cfg.write_bytes(source.with_suffix(".cfg").read_bytes())
     row = check([dive, "check", module, "--config", cfg, "--strategy", "symbolic",
-                 "--type-invariant", "TypeOK", "--property-proof", "Safety", "--output", "json"], 1)
+                 "--type-invariant", "TypeOK", "--property-proof", "Safety", "--output", "json"], 12)
     assert row["trace_validated"] and row["verdict"] == "invariant-violation" and row["depth"] == 4
 
 
@@ -146,7 +148,7 @@ def check_lockserver(dive, source, root):
     original = source.read_text()
     assert original.count(grant) == 1
     mutant.write_text(original.replace(grant, "UNCHANGED semaphore"))
-    bad = check([*base, mutant, "--config", cfg, *named], 1)
+    bad = check([*base, mutant, "--config", cfg, *named], 12)
     assert bad["trace_validated"] and bad["depth"] == 3 and bad["ending"]["name"] == "Inv"
     word = root / "double-grant.json"
     word.write_text(json.dumps(bad["trace"]))

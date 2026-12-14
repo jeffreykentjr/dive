@@ -164,11 +164,34 @@ def run(command, row, folder, argv):
     return dict(exit=done.returncode, rows=lines, artifacts=artifacts)
 
 
-def judge(row, oracle, port, rules):
-    """One row's result and its detail. `port` is None when there is no Rust checker."""
+def installed_exit(result):
+    """The installed CLI's status for the outcome the Python worker reports: Core's table (ADR 0172).
+
+    The worker keeps its own statuses (1 violation, 2 refused or inconclusive, 3 error, 4 stopped);
+    `dive check` exits 12 or 11 for the first counterexample's invariant or deadlock, 3, 4 and 5.
+    A worker usage error (status 2 with no report row) stays 2.
+    """
+    worker, rows = result["exit"], [item for item in result["rows"] if isinstance(item, dict)]
+    if worker == 1:
+        first = next((item["verdict"] for item in rows if item.get("verdict") in ("invariant-violation", "deadlock")),
+                     None)
+        return 11 if first == "deadlock" else 12
+    if worker == 2 and not any("verdict" in item for item in rows):
+        return 2
+    return {0: 0, 2: 3, 3: 4, 4: 5}.get(worker, worker)
+
+
+def judge(row, oracle, port, rules, installed=False):
+    """One row's result and its detail. `port` is None when there is no Rust checker.
+
+    With `installed`, `port` is the public CLI, whose exit status is compared with the one
+    `dive check` gives for the worker's outcome.
+    """
     compared = row.get("compared", True)
     if "exit" in row and oracle["exit"] != row["exit"]:
         raise Harness(f"{row['id']}: the Python checker exited {oracle['exit']}, the row declares {row['exit']}")
+    if installed:
+        oracle = dict(oracle, exit=installed_exit(oracle))
     if port is None:
         if compared:
             raise Harness(f"{row['id']}: the row is compared and there is no Rust checker (--rust)")
@@ -221,6 +244,21 @@ def cases():
     yield "a row the base compares that is gone", lowered({}, {"r"}) == ["r"]
     yield "a row without argv", bool(row_faults(dict(id="r", entry="e"), {"e": {}}))
 
+    def worker(code, *verdicts):
+        return dict(exit=code, rows=[{"verdict": verdict} for verdict in verdicts], artifacts={})
+
+    yield "the CLI exits 12 for the worker's first invariant violation",\
+        installed_exit(worker(1, "success", "invariant-violation", "deadlock")) == 12
+    yield "the CLI exits 11 for the worker's first deadlock", installed_exit(worker(1, "deadlock")) == 11
+    yield "a worker refusal is the CLI's 3, its stop the CLI's 5",\
+        (installed_exit(worker(2, "unsupported")), installed_exit(worker(4, "stopped"))) == (3, 5)
+    yield "a worker usage error stays 2", installed_exit(worker(2)) == 2
+    violation = worker(1, "invariant-violation")
+    yield "an installed row that exits Core's status agrees",\
+        judge(row, violation, dict(violation, exit=12), [], installed=True)[0] == "agree"
+    yield "an installed row that keeps the worker's status differs",\
+        judge(row, violation, violation, [], installed=True)[0] == "DIFFERENT"
+
     compiled = {
         **row,
         "argv": ["m.tla", "m.cfg", "--compiled", "--workers", "4", "--max-memory", "8"],
@@ -262,7 +300,7 @@ def diff_row(row, corpus, roots, python, rust, rules, work, variant=None, instal
         results[side] = run(command, row, folder, argv)
         if variant is not None and not covers(results[side], variant):
             raise Harness(f"{row['id']}: {side} did not exercise its report variant {variant}")
-    return judge(row, results["python"], results.get("rust"), rules)
+    return judge(row, results["python"], results.get("rust"), rules, installed)
 
 
 def main():

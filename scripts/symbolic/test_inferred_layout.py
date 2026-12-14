@@ -23,8 +23,10 @@ EXACT = ("--store", "exact", "--workers", "1", "--exit-codes", "native", "--seed
 
 
 def compare(dive, source, config, prop, depth, directory):
-    symbolic = run(dive, source, config, int(depth > 0), *SYMBOLIC, prop)
-    explicit = run(dive, source, config, 10 if depth else 0, *EXACT)
+    # The symbolic proof exits as Core does for the same outcome (ADR 0172).
+    status = 10 if depth else 0
+    symbolic = run(dive, source, config, status, "--exit-codes", "native", *SYMBOLIC, prop)
+    explicit = run(dive, source, config, status, *EXACT)
     if not depth:
         assert symbolic["proof"] == "inductive-safety" and symbolic["layout"] == "inferred"
         assert explicit["verdict"] == "success"
@@ -39,14 +41,14 @@ def compare(dive, source, config, prop, depth, directory):
 def check_toy(dive, source, directory):
     config = source.with_suffix(".cfg")
     compare(dive, source, config, "Mutex", 0, directory)
-    named = run(dive, source, config, 2, *SYMBOLIC, "Mutex", "--type-invariant", "TypeOK")
+    named = run(dive, source, config, 3, *SYMBOLIC, "Mutex", "--type-invariant", "TypeOK")
     assert named["verdict"] == "unsupported" and "operator named TypeOK" in named["reason"]
     original = source.read_text()
     mutant = directory / source.name
     unguarded = "    /\\ globalVar < Max\n"
     assert original.count(unguarded) == 1
     mutant.write_text(original.replace(unguarded, ""))
-    failed = run(dive, mutant, config, 2, *SYMBOLIC, "Mutex")
+    failed = run(dive, mutant, config, 3, *SYMBOLIC, "Mutex")
     assert failed["verdict"] == "unsupported" and "assignment leaves bounds for globalVar" in failed["reason"]
     # Check the original inferred integer range directly on the mutant.
     body = mutant.read_text().rstrip().rsplit("\n", 1)[0]

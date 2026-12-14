@@ -5,7 +5,7 @@ mod auto;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use dive_api::BudgetSetting;
+use dive_api::{BudgetSetting, ExitConvention};
 use dive_api::symbolic::{
     self, CheckRequest, Flags, Mode, Outcome, PathReceipt, Revision, Row, Strategy, StrategyKind,
 };
@@ -21,13 +21,15 @@ fn int(option: &str, value: &str) -> Result<i64, String> {
 }
 
 /// The arguments of `dive check --strategy ...` as the rule table reads
-/// them, checked against the table, and the request they make.
+/// them, checked against the table, the request they make and the exit-code
+/// convention (`--exit-codes`, TLC's by default, as for Core).
 #[allow(
     clippy::too_many_lines,
     reason = "one option table for the symbolic request"
 )]
-fn parse(args: &[String]) -> Result<CheckRequest, String> {
+fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
     let mut flags = Flags::default();
+    let mut convention = ExitConvention::Tlc;
     let mut module = None;
     let mut config = None;
     let mut strategy = None;
@@ -112,6 +114,13 @@ fn parse(args: &[String]) -> Result<CheckRequest, String> {
             "--refine-domains" if inline.is_none() => flags.refine_domains = true,
             "--output" if value()? == "json" => {}
             "--compat" => compat = Some(value()?.to_owned()),
+            "--exit-codes" => {
+                convention = match value()? {
+                    "native" => ExitConvention::Native,
+                    "tlc" => ExitConvention::Tlc,
+                    _ => return Err("--exit-codes expects `native` or `tlc`".to_owned()),
+                };
+            }
             "--time-limit" => match super::time_limit(value()?) {
                 Some(BudgetSetting::Explicit(time)) => time_limit = Some(time),
                 Some(BudgetSetting::Unlimited) => time_limit = None,
@@ -206,7 +215,7 @@ fn parse(args: &[String]) -> Result<CheckRequest, String> {
     request.budget.time_limit = time_limit;
     request.budget.max_memory = max_memory;
     request.budget.image_threads = image_threads;
-    Ok(request)
+    Ok((request, convention))
 }
 
 /// Core's report of the first revision whose module SANY rejects, as
@@ -272,8 +281,8 @@ pub(super) fn run(
     {
         return auto::ordinary(core, out, err);
     }
-    let request = match parse(args) {
-        Ok(request) => request,
+    let (request, convention) = match parse(args) {
+        Ok(parsed) => parsed,
         Err(reason) => return super::simulation_usage_error(err, &reason),
     };
     if let Err(reason) = super::engine_from_env() {
@@ -286,10 +295,16 @@ pub(super) fn run(
     }
     let mut request = request;
     request.budget.cancel = Some(super::signals::flag());
-    let checked = symbolic::check(&request, &mut |row| print(out, row));
+    // One table for every strategy: the exit code is Core's for the same
+    // outcome (ADR 0172).
+    let mut exit = symbolic::ExitStatus::default();
+    let checked = symbolic::check(&request, &mut |row| {
+        exit.observe(row);
+        print(out, row);
+    });
     match checked {
         Err(error) => super::simulation_usage_error(err, error.message()),
-        Ok(Outcome::Done(status)) => ExitCode::from(status.exit_code()),
+        Ok(Outcome::Done(status)) => ExitCode::from(exit.code(status, convention)),
         Ok(Outcome::UseCore { reason, .. }) => match (&core, request.revisions.first()) {
             (Some(core), Some(revision)) => {
                 // Core gets what is left of the invocation's time limit.
@@ -302,7 +317,7 @@ pub(super) fn run(
             }
             _ => super::simulation_usage_error(err, "auto selected Core without a Core request"),
         },
-        Ok(_) => ExitCode::from(3),
+        Ok(_) => ExitCode::from(dive_api::exit::UNSUPPORTED),
     }
 }
 

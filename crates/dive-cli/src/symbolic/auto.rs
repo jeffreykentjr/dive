@@ -48,7 +48,9 @@ pub(super) fn finite_request(args: &[String]) -> bool {
             .map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
         let value = inline.or_else(|| it.next().map(String::as_str));
         match (key, value) {
-            ("--config" | "--time-limit", Some(_)) | ("--output", Some("json")) => {}
+            ("--config" | "--time-limit", Some(_))
+            | ("--output", Some("json"))
+            | ("--exit-codes", Some("native" | "tlc")) => {}
             ("--max-memory", Some(v)) if v != "auto" => {}
             ("--workers", Some(v)) if v.parse::<u8>().is_ok_and(|w| (1..=8).contains(&w)) => {}
             _ => return false,
@@ -221,7 +223,7 @@ pub(super) fn use_core(
                 format!("RuntimeError: independent Core trace validation failed: {reason}"),
             );
             super::print(out, &row);
-            return ExitCode::from(3);
+            return ExitCode::from(dive_api::exit::INTERNAL);
         }
         counterexample["validation"] = serde_json::Value::from("valid");
     }

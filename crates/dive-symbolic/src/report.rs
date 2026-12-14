@@ -20,7 +20,10 @@ use crate::error::Error;
 use crate::ordered::OrderedMap;
 use crate::pyjson::{self, Json};
 
-/// How a run ended. The exit code of `dive check --strategy ...`.
+/// How a run ended, with the worker protocol's status code, which the
+/// Python oracle and the probe share. `dive check --strategy ...` exits with
+/// Core's code for the same outcome instead (`dive_api::symbolic::ExitStatus`,
+/// ADR 0172).
 ///
 /// ```
 /// use dive_symbolic::Status;
@@ -44,7 +47,7 @@ pub enum Status {
 }
 
 impl Status {
-    /// The process exit code.
+    /// The worker protocol's status code (`check.py`'s exit status).
     #[must_use]
     pub fn exit_code(self) -> u8 {
         match self {

@@ -1,6 +1,6 @@
 //! SIGINT, SIGTERM and SIGHUP to the cancel flag of an in-process check, so
-//! that an interrupted Core check reports `stopped` (exit 5) and a symbolic
-//! one its `interrupted` row (exit 4), as a spent `--time-limit` does.
+//! that an interrupted check reports `stopped`, or for a symbolic strategy
+//! its `interrupted` row, and exits 5, as a spent `--time-limit` does.
 //!
 //! The handlers are installed once, by the first check that asks for the
 //! flag; other commands keep the default actions. The first signal sets the

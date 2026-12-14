@@ -96,8 +96,10 @@ and schema version in any automation that reads reports.
 Parse, analysis and translation have their own exit conventions. `dive check`
 exits with TLC's deciding status in both semantic profiles: the included
 invariant example exits 12 and a cyclic final/short liveness violation exits
-13. `--exit-codes native` selects dive's own statuses instead. Both conventions
-share these codes:
+13. `--exit-codes native` selects dive's own statuses instead. The finite
+strategies and proofs (`--strategy ...`) use the same table: a refusal or an
+inconclusive proof exits 3, and a symbolic invariant violation 12 or, native,
+10. Both conventions share these codes:
 
 | Exit | Meaning (both conventions) |
 | ---: | --- |

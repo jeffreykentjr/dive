@@ -37,6 +37,13 @@ Sym == Permutations(CrewIds)
 """
 
 
+def installed_code(worker, row):
+    """`dive check`'s status for the outcome the worker reports as `worker` (ADR 0172)."""
+    if worker == 1:
+        return 11 if row.get("verdict") == "deadlock" else 12
+    return {0: 0, 2: 3, 3: 4, 4: 5}[worker]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path, nargs="?", help="pinned Examples transaction_commit directory")
@@ -58,8 +65,12 @@ def main():
             cmd = [*checker(), module, cfg, "--occupancy", *flags,
                    "--exporter", args.exporter, "--dive", args.dive]
         proc = subprocess.run(cmd, capture_output=True, text=True)
-        assert proc.returncode == code, (cmd, proc.returncode, proc.stdout, proc.stderr)
-        return json.loads(proc.stdout)
+        row = json.loads(proc.stdout)
+        # `code` is the worker's status; the installed CLI exits as Core does
+        # for the same outcome (ADR 0172).
+        want = installed_code(code, row) if args.installed else code
+        assert proc.returncode == want, (cmd, proc.returncode, proc.stdout, proc.stderr)
+        return row
 
     def core(module, cfg):
         proc = subprocess.run([args.dive, "check", module, "--config", cfg, "--store", "exact", "--workers", "1",

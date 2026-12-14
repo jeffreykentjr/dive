@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Check boundary revalidation and the owned deadline through an installed CLI."""
+"""Check boundary revalidation and the owned deadline through an installed CLI.
+
+finite-induction exits as Core does (ADR 0172): 3 for a refusal or an
+inconclusive proof and 5 for a stop.
+"""
 
 import argparse
 import json
@@ -50,10 +54,10 @@ NoBoundary == x < 2
     data = json.loads(first)["predicate"]
     assert len(data["inside"]) == 2 and len(data["boundary"]) == 1
     assert checked("--verify-predicate", 0)["authorized_closure"]
-    assert checked("--verify-predicate", 4, deadline="1ms")["verdict"] == "stopped"
+    assert checked("--verify-predicate", 5, deadline="1ms")["verdict"] == "stopped"
     cfg.write_text(base + "INVARIANT Nonnegative NoBoundary\n")
     for sign in (True, False):
-        result = checked("--verify-predicate", 2, sign)
+        result = checked("--verify-predicate", 3, sign)
         assert result["proof"] == "inconclusive" and "NoBoundary" in result["failed_obligation"]
 
     cfg.write_text(base.replace("NEXT Next", "NEXT Stop") + "INVARIANT NoBoundary\n")
@@ -65,7 +69,7 @@ NoBoundary == x < 2
     module.write_text(source.replace("EXTENDS Naturals", "EXTENDS Naturals, TLC")
                       .replace("x' = x + 1", "x' = RandomElement({0, 1})"))
     cfg.write_text(base + "INVARIANT Nonnegative\n")
-    report = checked("--write-predicate", 2)
+    report = checked("--write-predicate", 3)
     assert report["verdict"] == "unsupported" and "RandomElement" in report["reason"]
     assert artifact.read_bytes() == first
 
@@ -80,7 +84,7 @@ Nonnegative == x >= 0
     cfg.write_text("INIT Init\nNEXT Next\nINVARIANT Nonnegative\n")
     assert checked("--write-predicate", 0)["proof"] == "inductive-safety"
     for operation in ("--write-predicate", "--verify-predicate"):
-        refusal = checked(operation, 2, profile="tlc")
+        refusal = checked(operation, 3, profile="tlc")
         assert refusal["verdict"] == "unsupported" and "profile" in refusal["reason"]
 
     module.write_text(r"""---- MODULE Bounded ----
@@ -95,7 +99,7 @@ Safety == x = 0
     cfg.write_text(original_cfg)
     assert checked("--write-predicate", 0)["proof"] == "inductive-safety"
     cfg.write_text(original_cfg.replace("Step = 0", "Step = 1"))
-    assert "Safety" in checked("--verify-predicate", 2)["failed_obligation"]
+    assert "Safety" in checked("--verify-predicate", 3)["failed_obligation"]
     cfg.write_text(original_cfg)
     assert checked("--verify-predicate", 0)["authorized_closure"]
 
@@ -109,8 +113,8 @@ Rendered == ToString(x) = "{1, 2}"
 ====
 """)
     cfg.write_text("INIT Init\nNEXT Next\nINVARIANT Baseline Rendered\n")
-    assert "ToString" in checked("--write-predicate", 2)["reason"]
-    assert "ToString" in checked("--verify-predicate", 2)["failed_obligation"]
+    assert "ToString" in checked("--write-predicate", 3)["reason"]
+    assert "ToString" in checked("--verify-predicate", 3)["failed_obligation"]
 
     module.write_text(r"""---- MODULE Bounded ----
 EXTENDS Naturals, FiniteSets
@@ -122,8 +126,8 @@ Safety == IsFiniteSet(x)
 """)
     cfg.write_text("INIT Init\nNEXT Next\nINVARIANT Safety\n")
     expected_refusal = "representation-sensitive FiniteSets!IsFiniteSet"
-    assert expected_refusal in checked("--write-predicate", 2)["reason"]
-    assert expected_refusal in checked("--verify-predicate", 2)["failed_obligation"]
+    assert expected_refusal in checked("--write-predicate", 3)["reason"]
+    assert expected_refusal in checked("--verify-predicate", 3)["failed_obligation"]
 
 
 if __name__ == "__main__":

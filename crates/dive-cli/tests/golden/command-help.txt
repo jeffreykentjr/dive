@@ -83,8 +83,10 @@ Finite strategies:
 --workers N                  1..8 workers for symbolic, compiled and auto (default 1)
 --compat tlc|dive            profile, as for Core (finite-induction refuses tlc)
 --time-limit DURATION|none --max-memory BYTES|none (at least 1 MiB)
-Finite checks print JSON lines. Exit statuses are 0 completed, 1 violation,
-2 refused or inconclusive, 3 internal error and 4 stopped or interrupted.
+--exit-codes native|tlc      process statuses, as for Core (default tlc)
+Finite checks print JSON lines and exit as Core does: 0 success, 12 invariant
+violation (10 native), 11 deadlock, 3 refused or inconclusive, 4 internal error,
+5 stopped or interrupted.
 
 Core options:
 --strategy bounded-path --path-bound K  check paths through K explicit Next transitions
