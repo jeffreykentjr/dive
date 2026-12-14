@@ -189,12 +189,10 @@ fn std_term(op: StdOp, args: &[Abs], e: ExprId) -> R<Abs> {
     })
 }
 
-/// Whether a standard-module operator is defined for every value of the
-/// type its operands have: arithmetic other than division, comparisons,
-/// intervals and the sequence and set operators that cannot fail on a
-/// sequence or a set. A type error is the same for every state of a class
-/// (the hidden parts are its representative's scalars), so the
-/// representative's own evaluation finds it.
+/// Whether a standard-module operator is defined for every operand of the
+/// type it expects: arithmetic other than division, comparisons, intervals
+/// and the sequence and set operators that cannot fail on a sequence or a
+/// set.
 const fn total_std(op: StdOp) -> bool {
     use StdOp as S;
     matches!(
@@ -228,11 +226,13 @@ const fn total_std(op: StdOp) -> bool {
     )
 }
 
-/// A partial operator reached by data the VIEW drops.
+/// A partial operator reached by data the VIEW drops: undecided, as a
+/// state the operands stand for may make it fail. [`Session::may_fail`]
+/// finds the same constructs, so a junction never drops it.
 fn partial(e: ExprId) -> Fail {
-    Fail::Unsupported {
+    Fail::Undecided {
         expr: e,
-        what: "a partial operator (one that can fail, such as division or function application) on data the VIEW drops",
+        what: "a partial operator (one that can fail, such as division or function application)",
     }
 }
 
@@ -3217,6 +3217,15 @@ impl Session {
                 Expr::Let { defs: local, .. } => {
                     for d in local {
                         def(*d, &mut stack);
+                    }
+                }
+                Expr::Subst { bindings, .. } => {
+                    for b in bindings {
+                        match &b.value {
+                            Arg::Op { op: OpRef::Def(d), .. } => def(*d, &mut stack),
+                            Arg::Op { .. } => fails = true,
+                            Arg::Expr { .. } => {}
+                        }
                     }
                 }
                 Expr::Apply { callee, args } => {

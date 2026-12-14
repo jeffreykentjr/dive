@@ -911,6 +911,15 @@ fn check_file_on_stack(
         report.core = Some(Box::new(run));
         result.into()
     };
+    // A result from the concrete graph is certified without the VIEW, as
+    // it was found (D-058).
+    let model = if report.view_liveness.is_some() {
+        let mut concrete = model.clone();
+        concrete.view = None;
+        concrete
+    } else {
+        model
+    };
     if report.core.is_some() {
         report.temporal_configuration = crate::temporal::core_file_configuration();
     }
