@@ -786,6 +786,29 @@ fn an_error_only_a_merged_state_raises_is_reported() {
     }
 }
 
+/// A VIEW run with deadlock checking proves "has a successor" for every
+/// class without a cap on the classes: 1,100,000 views of a counter whose
+/// dropped bit flips on every step.
+#[test]
+fn deadlock_checking_certifies_a_large_view() {
+    let s = spec(
+        "big",
+        "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, c
+Init == x = 0 /\\ c = 0
+Next == x' = (x + 1) % 1100000 /\\ c' = 1 - c
+View == x
+====
+",
+        "INIT Init\nNEXT Next\nVIEW View\n",
+    );
+    let d = run(&s, false, 1);
+    assert_eq!(d["verdict"], "success", "{d}");
+    assert_eq!(d["statistics"]["distinct"], 1_100_000, "{d}");
+    assert!(d["view_liveness"].is_null(), "{d}");
+}
+
 /// Runs `s` in the default profile with a time limit; the result and how
 /// long the run took.
 fn timed(s: &Spec, limit: Option<Duration>) -> (Value, Duration) {

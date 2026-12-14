@@ -25,6 +25,7 @@ not (
     | binary_id(dive-api::native_checkpoint_runtime_names)
     | binary_id(dive-api::native_checkpoint_keys)
     | binary_id(dive-api::view_normalization)
+    | (binary_id(dive-api::core_view_liveness) & test(=deadlock_checking_certifies_a_large_view))
     | binary_id(dive-api::storage_tuple_function)
     | binary_id(dive-api::process_procedure_checksum)
     | binary_id(dive-api::recursive_procedure_checksum)
