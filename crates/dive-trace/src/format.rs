@@ -1317,7 +1317,11 @@ fn property_names(j: &J) -> Result<Vec<String>, String> {
 
 /// The document's shift claim, which needs exactly version
 /// [`SHIFT_VERSION`] and a `lasso` ending.
-fn shift_claim(j: &J, version: Option<u64>, ending: Option<&Ending>) -> Result<Option<Shift>, String> {
+fn shift_claim(
+    j: &J,
+    version: Option<u64>,
+    ending: Option<&Ending>,
+) -> Result<Option<Shift>, String> {
     let shift = shift_field(j)?;
     if shift.is_some() != (version == Some(SHIFT_VERSION)) {
         return Err("a shifted lasso requires exactly dive-trace version 10".into());
