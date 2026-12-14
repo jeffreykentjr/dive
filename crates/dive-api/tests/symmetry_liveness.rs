@@ -149,8 +149,10 @@ fn explicit_refusal_and_tlc_modes_and_view_never_silently_use_unreduced_symmetry
             let mut req=request(root().join("conformance/corpus/liveness-quotient-primary/specifications/ViewTwinTargets/ViewTwinTargets.tla"),Some(mode),false,1);
             req.config = Some(req.file.with_file_name(format!("{direction}.cfg")));
             let report = check(&req);
-            assert_eq!(report["verdict"], "unsupported");
-            assert!(report["counterexample"].is_null());
+            // Both generation orders take the A step into x = 0 forever.
+            assert_eq!(report["verdict"], "liveness-violation", "{report}");
+            assert_eq!(report["property"], "Bad", "{report}");
+            assert!(!report["counterexample"].is_null(), "{report}");
         }
     }
 }

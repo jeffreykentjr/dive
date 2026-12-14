@@ -234,12 +234,33 @@ fn steps_into_one_class_that_differ_on_a_temporal_action_keep_their_own_truth() 
                         assert_eq!(d["statistics"]["distinct"], 2, "{at}");
                     } else {
                         // A fair behavior takes A infinitely often, in
-                        // either order; its word's steps into one class
-                        // differ on A, which is not reported yet.
-                        let message = d["message"].as_str().unwrap_or_default();
-                        assert_eq!(d["verdict"], "unsupported", "{at}");
-                        assert!(
-                            message.starts_with("a temporal violation under a VIEW"),
+                        // either order: its counterexample takes the A step
+                        // into x = 0, whichever step represents the class.
+                        assert_eq!(d["verdict"], "liveness-violation", "{at}");
+                        assert_eq!(d["property"], property, "{at}");
+                        assert_eq!(d["statistics"]["distinct"], 2, "{at}");
+                        let trace = &d["counterexample"]["trace"];
+                        let ys: Vec<_> = trace["states"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|state| state["values"]["y"].clone())
+                            .collect();
+                        assert!(ys.contains(&serde_json::json!(1)), "{at}");
+                        let opts = dive_api::trace::TraceOptions {
+                            compat_tlc,
+                            ..dive_api::trace::TraceOptions::default()
+                        };
+                        let model = dive_api::trace::SpecModel::load(
+                            &s.file,
+                            &s.file.with_extension("cfg"),
+                            &opts,
+                        )
+                        .expect("binds");
+                        let doc = dive_api::trace::TraceDoc::from_json(trace).expect("reads");
+                        assert_eq!(
+                            model.validate(&doc).validation,
+                            dive_api::trace::Validation::Valid,
                             "{at}"
                         );
                     }

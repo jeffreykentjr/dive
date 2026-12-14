@@ -20,6 +20,7 @@ mod finish;
 pub mod owned;
 mod row_demand;
 mod state_source;
+mod view_lift;
 
 use state_source::{CapturedStates, OriginalTarget, StateSource};
 
@@ -110,6 +111,7 @@ impl Analysis {
                     states: candidate.states,
                     back_to: candidate.back_to,
                     edges: candidate.edges,
+                    view_closing: candidate.view_closing,
                 },
                 candidate.exploration.into_evidence(),
             ),
@@ -132,6 +134,9 @@ pub struct Candidate {
     pub back_to: usize,
     /// Actual graph edges, including the closing edge and implicit stutters.
     pub edges: Vec<capture::Edge>,
+    /// Under a `VIEW`, the state the last one steps to when it is not
+    /// `states[back_to]` but another state of its class.
+    pub view_closing: Option<StateVals>,
     /// The complete safety exploration evidence, including collision figures.
     pub exploration: capture::Complete,
 }
@@ -1184,6 +1189,7 @@ fn attribute(
     plans: &[PreparedProperty],
     states: &[StateVals],
     back: usize,
+    closing: Option<&StateVals>,
     cells: usize,
     evaluation: (
         &dive_runtime::budget::EvaluationControl,
@@ -1215,8 +1221,14 @@ fn attribute(
             if crate::budget::exhausted() {
                 return Err(AnalysisError::Limit(crate::budget::EXHAUSTED));
             }
-            let next = if i + 1 == states.len() { back } else { i + 1 };
-            let st = St::action(state.clone(), states[next].clone());
+            // A loop closing on a VIEW steps to `closing`, a state of the
+            // loop's first state's class (`view_lift`).
+            let after = if i + 1 == states.len() {
+                closing.unwrap_or(&states[back])
+            } else {
+                &states[i + 1]
+            };
+            let st = St::action(state.clone(), after.clone());
             let mut row = Vec::new();
             row.try_reserve_exact(plan.atoms.len())
                 .map_err(|_| AnalysisError::Limit("attribution allocation"))?;
@@ -1588,6 +1600,39 @@ type CandidateWord = finish::NativeWord;
 
 type OriginalWord = (Vec<StateVals>, Vec<usize>, Vec<capture::Edge>);
 
+/// The actual original each step of `lasso` takes: its generated successor,
+/// or the representative itself for the implicit stutter.
+fn original_afters<'a>(
+    captured: impl Into<OriginalEdges<'a>>,
+    source: &mut (impl StateSource + ?Sized),
+    lasso: &crate::search::Lasso,
+    reps: &[StateVals],
+) -> Result<Vec<StateVals>, AnalysisError> {
+    let captured = captured.into();
+    let mut afters = Vec::new();
+    afters
+        .try_reserve_exact(reps.len())
+        .map_err(|_| AnalysisError::Limit("word allocation"))?;
+    for (step, rep) in lasso.prefix.iter().chain(&lasso.cycle).zip(reps) {
+        let mut generated = 0;
+        for position in 0..step.edge {
+            let edge = captured
+                .edge(step.from, position)
+                .ok_or(AnalysisError::Inconsistent("original word edge"))?;
+            generated += usize::from(edge.ordinal.is_some());
+        }
+        let edge = captured
+            .edge(step.from, step.edge)
+            .ok_or(AnalysisError::Inconsistent("original word edge"))?;
+        afters.push(if edge.ordinal.is_some() {
+            source.concrete(step.from, generated)?
+        } else {
+            rep.clone()
+        });
+    }
+    Ok(afters)
+}
+
 fn original_word<'a>(
     captured: impl Into<OriginalEdges<'a>>,
     source: &mut (impl StateSource + ?Sized),
@@ -1799,11 +1844,28 @@ fn analyze_graph<S: StateSource + ?Sized>(
                 {
                     let (word_states, _, edges) = original_word(captured, states, &lasso)?;
                     enter(Stage::Attribution, states);
+                    // Under a VIEW the word lists class representatives; it
+                    // is lifted to actual states that take its labelled steps.
+                    let (word_states, view_closing) = if model.view.is_some() {
+                        let afters = original_afters(captured, states, &lasso, &word_states)?;
+                        let lifted = view_lift::lift(
+                            model,
+                            plans,
+                            &word_states,
+                            &afters,
+                            lasso.prefix.len(),
+                            (control, evaluations),
+                        )?;
+                        (lifted.states, lifted.closing)
+                    } else {
+                        (word_states, None)
+                    };
                     let properties = attribute(
                         model,
                         plans,
                         &word_states,
                         lasso.prefix.len(),
+                        view_closing.as_ref(),
                         limits.atom_cells,
                         (control, evaluations),
                     )?;
@@ -1818,6 +1880,7 @@ fn analyze_graph<S: StateSource + ?Sized>(
                         states: word_states,
                         back_to: lasso.prefix.len(),
                         edges,
+                        view_closing,
                     }));
                 }
             }
