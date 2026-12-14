@@ -153,6 +153,9 @@ fn unread(e: &dive_eval::EvalError) -> Uncertified {
     }
 }
 
+/// Hidden parts of a state: a variable index and a path in its value.
+type Mask = Vec<(usize, Vec<Value>)>;
+
 /// A class's representative and mask.
 #[derive(Clone)]
 struct Class {
@@ -260,10 +263,7 @@ impl Certifier<'_> {
     }
 
     /// [`Self::mask`], with the number of `VIEW` evaluations it took.
-    fn search(
-        &self,
-        rep: &[Value],
-    ) -> Result<(Vec<(usize, Vec<Value>)>, usize), dive_eval::EvalError> {
+    fn search(&self, rep: &[Value]) -> Result<(Mask, usize), dive_eval::EvalError> {
         let mut search = MaskSearch {
             certifier: self,
             rep,
@@ -600,7 +600,7 @@ impl Certifier<'_> {
 struct MaskSearch<'a, 'c> {
     certifier: &'a Certifier<'c>,
     rep: &'a [Value],
-    paths: Vec<(usize, Vec<Value>)>,
+    paths: Mask,
     tries: usize,
 }
 
@@ -649,15 +649,17 @@ impl MaskSearch<'_, '_> {
         Ok(outcome)
     }
 
-    /// Whether every leaf hidden from `self.paths[from..]` reaches `value`,
-    /// each counted once.
+    /// Whether every leaf hidden from `self.paths[from..]` is copied into
+    /// `value` as it is, each counted once. Such a leaf stays in the value
+    /// when it alone is hidden, since every decision read known data; a leaf
+    /// that only feeds an operator does not count.
     fn reaches_all(&self, value: &Abs, from: usize) -> bool {
         #[allow(
             clippy::mutable_key_type,
             reason = "a value's hash cache is its only interior mutability and never changes its hash"
         )]
         let reached: std::collections::HashSet<(usize, Vec<Value>)> =
-            value.leaves().into_iter().collect();
+            value.copied_leaves().into_iter().collect();
         self.paths[from..].iter().all(|leaf| reached.contains(leaf))
     }
 
