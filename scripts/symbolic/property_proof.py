@@ -532,6 +532,40 @@ def bind_property(doc, layout, prop, manager):
     raise ValueError(f"cannot certify inferred finite layout: enabled assignment leaves bounds for {names}")
 
 
+def others(model, doc, prop, states):
+    """Each configured invariant other than prop, read on states, the set the
+    proof certified, restricted to the layout's legal codes: implied when no
+    state of the set fails it. A reading that refuses, as a partial operator
+    that can fail on the set does, leaves it unchecked with the refusal as
+    the reason (session.rs `others` in the Rust port)."""
+    legal = model.conjunction(~model.encoding(fields, index)
+                              for fields, choices in model.layout.values() if choices
+                              for index, key in enumerate(choices) if model.padding(key))
+    states = states & legal
+    implied, unchecked = [], []
+    for name, expr in doc["invariants"]:
+        if name == prop:
+            continue
+        try:
+            holds = model.boolean(model.narrowed(states, lambda expr=expr: model.eval(expr, {}, {})))
+        except Unsupported as error:
+            unchecked.append({"name": name, "reason": str(error)})
+            continue
+        if states & ~holds == model.b.false:
+            implied.append(name)
+        else:
+            unchecked.append({"name": name, "reason": f"not implied by the proved set of {prop}"})
+    return implied, unchecked
+
+
+def record_others(row, implied, unchecked):
+    """The row fields of others(); whether every other invariant is implied."""
+    row.update(implied_invariants=implied, unchecked_invariants=unchecked)
+    if unchecked:
+        row["reason"] = f"invariant {unchecked[0]['name']} not proved: {unchecked[0]['reason']}"
+    return not unchecked
+
+
 def check_revisions(args, manager):
     previous = states = None
     checked = set()
@@ -539,7 +573,8 @@ def check_revisions(args, manager):
         start = time.monotonic()
         bound = run_helper([args.exporter, module, config], "Dive frontend", args.max_memory)
         require(bound.returncode == 0, "Dive frontend: " + bound.stderr.strip())
-        model = bind_property(json.loads(bound.stdout), args.type_invariant, args.property_proof, manager)
+        doc = json.loads(bound.stdout)
+        model = bind_property(doc, args.type_invariant, args.property_proof, manager)
         row = dict(format="dive-property-proof-v1", module=str(module), config=str(config),
                    property=args.property_proof, projected_integers=sorted(model.counters))
         if model.infer_layout:
@@ -566,13 +601,17 @@ def check_revisions(args, manager):
                     raise
                 actions = None
             if not args.write_predicate:
-                row.update(proof="inductive-safety" if actions is not None else "inconclusive",
+                found = others(model, doc, args.property_proof, states) if actions is not None else None
+                proved = actions is not None and not (found and found[1])
+                row.update(proof="inductive-safety" if proved else "inconclusive",
                            failed_obligation=failed, closure_sweeps=0,
                            reused_obligations=len(actions & checked) if actions is not None else 0,
-                           transition_obligations=len(actions) if actions is not None else None,
-                           seconds=round(time.monotonic() - start, 6))
+                           transition_obligations=len(actions) if actions is not None else None)
+                if found is not None:
+                    record_others(row, *found)
+                row["seconds"] = round(time.monotonic() - start, 6)
                 print(json.dumps(profiled(row)), flush=True)
-                return 0 if actions is not None else 2
+                return 0 if proved else 2
         if actions is not None:
             reused = len(actions & checked)
             row["closure_sweeps"] = 0
@@ -607,9 +646,13 @@ def check_revisions(args, manager):
             receipt = publication_receipt or obligation_receipt.for_candidate(model, states, args)
             signed = receipt.encode(actions) if receipt is not None else None
             induction.store(Path(args.write_predicate), model, states, signed)
-        row.update(proof="inductive-safety", failed_obligation=None,
-                   transition_obligations=len(actions), reused_obligations=reused,
-                   seconds=round(time.monotonic() - start, 6))
+        implied, unchecked = others(model, doc, args.property_proof, states)
+        row.update(proof="inconclusive" if unchecked else "inductive-safety", failed_obligation=None,
+                   transition_obligations=len(actions), reused_obligations=reused)
+        record_others(row, implied, unchecked)
+        row["seconds"] = round(time.monotonic() - start, 6)
         print(json.dumps(profiled(row)), flush=True)
+        if unchecked:
+            return 2
         previous, checked = model, actions
     return 0

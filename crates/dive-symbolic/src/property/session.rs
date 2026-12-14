@@ -20,6 +20,13 @@
 //! With `--write-predicate` the proved set is returned as predicate bytes,
 //! with a receipt of its obligations when the caller has a proof key.
 //!
+//! The proved set contains `Init` and every successor of its admitted
+//! states, those a `CONSTRAINT` excludes included, so it holds every state
+//! Core checks. Each other configured invariant is checked on it
+//! ([`others`]): one it implies is proved; one it does not, or whose
+//! reading refuses (a partial operator that can fail there included), is
+//! unchecked, and the revision ends unsupported naming it.
+//!
 //! Ported from `scripts/symbolic/property_proof.py` (`check_revisions`).
 
 #![allow(
@@ -30,12 +37,15 @@
 use std::collections::BTreeSet;
 
 use crate::bdd::{Bdd, Manager};
+use crate::branches;
 use crate::dialect;
 use crate::error::{Error, require};
+use crate::eval;
 use crate::formats;
 use crate::input::SymbolicInput;
-use crate::model::{Bound, Cx};
+use crate::model::{Assigned, Bound, Cx, Env};
 use crate::predicate;
+use crate::ops;
 use crate::probe::{self, Probe};
 use crate::pyjson::Json;
 use crate::report::{Row, Status};
@@ -91,6 +101,87 @@ fn reused(actions: &[Obligation], checked: &Checked) -> usize {
 fn certified(cx: &mut Cx<'_>, states: &Bdd, checked: &Checked) -> Result<Certified, Error> {
     let found = certify::certify(cx, states, checked)?;
     probe::property::certify(cx, states, checked.len(), &found)?;
+    Ok(found)
+}
+
+/// What [`others`] found: the other configured invariants the proved set
+/// implies, and each one it does not with the reason.
+struct Others {
+    implied: Vec<String>,
+    unchecked: Vec<(String, String)>,
+}
+
+impl Others {
+    /// Records the outcome in `row` and returns the revision's status:
+    /// unsupported, with the first unchecked invariant as the reason, when
+    /// any is unchecked.
+    fn record(self, row: &mut Row) -> Option<Status> {
+        let first = self
+            .unchecked
+            .first()
+            .map(|(name, reason)| format!("invariant {name} not proved: {reason}"));
+        let unchecked: Vec<Json> = self
+            .unchecked
+            .into_iter()
+            .map(|(name, reason)| {
+                Json::object([("name", Json::from(name)), ("reason", Json::from(reason))])
+            })
+            .collect();
+        row.insert("implied_invariants", self.implied)
+            .insert("unchecked_invariants", Json::Array(unchecked));
+        let reason = first?;
+        row.insert("reason", reason);
+        Some(Status::Unsupported)
+    }
+}
+
+/// Each configured invariant other than `property`, read on `states`, the
+/// set the proof certified, restricted to the layout's legal codes: implied
+/// when no state of the set fails it. A reading that refuses, as a partial
+/// operator that can fail on the set does, leaves it unchecked with the
+/// refusal as the reason.
+///
+/// # Errors
+///
+/// A stop, or an error of the reading that is not a refusal.
+fn others(
+    cx: &mut Cx<'_>,
+    input: &SymbolicInput,
+    property: &str,
+    states: &Bdd,
+) -> Result<Others, Error> {
+    let legal = branches::legal_codes(cx)?;
+    let states = cx.manager.and(states, &legal)?;
+    let mut found = Others {
+        implied: Vec::new(),
+        unchecked: Vec::new(),
+    };
+    for invariant in input.invariants.iter().filter(|invariant| invariant.name != property) {
+        let read = ops::narrowed(cx, &states, |cx| {
+            let value = eval::eval(cx, invariant.expr, &Env::default(), &Assigned::new())?;
+            dialect::boolean(cx, &value)
+        });
+        match read {
+            Ok(holds) => {
+                let fails = cx.manager.not(&holds)?;
+                let shown = cx.manager.and(&states, &fails)?;
+                if cx.manager.is_false(&shown) {
+                    found.implied.push(invariant.name.clone());
+                } else {
+                    found.unchecked.push((
+                        invariant.name.clone(),
+                        format!("not implied by the proved set of {property}"),
+                    ));
+                }
+            }
+            Err(error) if error.is_unsupported() => {
+                found
+                    .unchecked
+                    .push((invariant.name.clone(), error.to_string()));
+            }
+            Err(error) => return Err(error),
+        }
+    }
     Ok(found)
 }
 
@@ -229,9 +320,14 @@ pub fn step(
             Err(error) => return Err(error),
         }
         if !options.write_predicate {
+            let found = match (&actions, &states) {
+                (Some(_), Some(proved)) => Some(others(&mut cx, input, property, proved)?),
+                _ => None,
+            };
+            let proved = actions.is_some() && found.as_ref().is_none_or(|found| found.unchecked.is_empty());
             row.insert(
                 "proof",
-                if actions.is_some() {
+                if proved {
                     "inductive-safety"
                 } else {
                     "inconclusive"
@@ -245,12 +341,13 @@ pub fn step(
                     .as_deref()
                     .map_or(0, |actions| reused(actions, &checked)),
             )
-            .insert("transition_obligations", actions.as_ref().map(Vec::len))
-            .reserve("seconds");
-            let verdict = if actions.is_some() {
-                Status::Success
-            } else {
+            .insert("transition_obligations", actions.as_ref().map(Vec::len));
+            let refused = found.and_then(|found| found.record(&mut row));
+            row.reserve("seconds");
+            let verdict = if actions.is_none() {
                 Status::Unsupported
+            } else {
+                refused.unwrap_or(Status::Success)
             };
             return Ok(Step {
                 row,
@@ -345,11 +442,21 @@ pub fn step(
     } else {
         None
     };
-    row.insert("proof", "inductive-safety")
-        .insert("failed_obligation", Json::Null)
-        .insert("transition_obligations", proved.len())
-        .insert("reused_obligations", reused_obligations)
-        .reserve("seconds");
+    let found = others(&mut cx, input, property, &states)?;
+    let unproved = !found.unchecked.is_empty();
+    row.insert(
+        "proof",
+        if unproved {
+            "inconclusive"
+        } else {
+            "inductive-safety"
+        },
+    )
+    .insert("failed_obligation", Json::Null)
+    .insert("transition_obligations", proved.len())
+    .insert("reused_obligations", reused_obligations);
+    let refused = found.record(&mut row);
+    row.reserve("seconds");
     state.previous = Some(Previous {
         bound,
         states,
@@ -360,7 +467,7 @@ pub fn step(
         row,
         finding: None,
         predicate,
-        flow: Flow::Continue,
+        flow: refused.map_or(Flow::Continue, Flow::Stop),
     })
 }
 
