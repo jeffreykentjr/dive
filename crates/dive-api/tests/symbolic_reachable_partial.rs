@@ -820,3 +820,111 @@ fn k_induction_reads_a_constraint_in_every_legal_state() -> Checked {
     )?
     .path_refuses(2, Some(1), MODULUS)
 }
+
+/// [`constrained_modulus`] with a `TypeInvariant`, for the exact searches.
+fn typed_constrained_modulus(next: &str) -> String {
+    constrained_modulus(next).replace(
+        "Init ==",
+        "TypeInvariant == x \\in 0..1 /\\ y \\in 0..1\nInit ==",
+    )
+}
+
+const TYPED_CONSTRAINED: &str =
+    "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Inv\nCONSTRAINT Con\n";
+
+/// The exact searches, with and without `--refine-domains`, give Core's
+/// counts when no reached state meets the constraint's failure.
+#[test]
+fn every_search_reads_a_constraint_only_in_the_states_it_reaches() -> Checked {
+    let folder = Folder::new(
+        "constraint-search",
+        &typed_constrained_modulus("x' = 1 - x"),
+        TYPED_CONSTRAINED,
+    )?;
+    folder.search_agrees_with_core()?;
+    let core = folder.core()?;
+    let (outcome, rows) = searched(&[&folder], true)?;
+    assert_eq!(outcome, Outcome::Done(Status::Success), "{rows:?}");
+    let row = rows.last().ok_or("no row")?;
+    for key in ["distinct", "generated", "depth"] {
+        assert_eq!(row.get(key), Some(&number(&core, key)?), "{key}: {core}");
+    }
+    Ok(())
+}
+
+/// A reached state meets the constraint's failure: every search refuses,
+/// and so does a recheck whose edit reaches it after an answered revision.
+#[test]
+fn every_search_refuses_a_reached_constraint_partial_operator() -> Checked {
+    let reached = Folder::new(
+        "constraint-search-reached",
+        &typed_constrained_modulus("x' = x"),
+        TYPED_CONSTRAINED,
+    )?;
+    reached.search_refuses(MODULUS)?;
+    let unreached = Folder::new(
+        "constraint-search-unreached",
+        &typed_constrained_modulus("x' = 1 - x"),
+        TYPED_CONSTRAINED,
+    )?;
+    for refine in [false, true] {
+        let (outcome, rows) = searched(&[&reached], refine)?;
+        assert_eq!(
+            outcome,
+            Outcome::Done(Status::Unsupported),
+            "{refine}: {rows:?}"
+        );
+        let row = rows.last().ok_or("no row")?;
+        assert_eq!(text(row, "reason"), MODULUS, "{refine}: {row:?}");
+        let (outcome, rows) = searched(&[&unreached, &reached], refine)?;
+        assert_eq!(
+            outcome,
+            Outcome::Done(Status::Unsupported),
+            "recheck {refine}: {rows:?}"
+        );
+        let row = rows.last().ok_or("no row")?;
+        assert_eq!(text(row, "reason"), MODULUS, "recheck {refine}: {row:?}");
+    }
+    Ok(())
+}
+
+/// `Cons` excludes `x = 2`, which `AROUND` emits from `x = 1`. Core reads
+/// the constraint of that successor in order: `6 % (2 - x)` first fails
+/// there, `x < 2` first stops before it.
+fn constrained_by(cons: &str) -> String {
+    constrained(AROUND, "x # 4").replace("Cons == x < 2", &format!("Cons == {cons}"))
+}
+
+#[test]
+fn a_constraint_failing_on_the_successor_it_excludes_is_refused() -> Checked {
+    let folder = Folder::new(
+        "constraint-excluded",
+        &constrained_by(r"6 % (2 - x) # 5 /\ x < 2"),
+        CONSTRAINED_CFG,
+    )?;
+    let core = folder.core()?;
+    assert_eq!(core["verdict"], "evaluation-error", "{core}");
+    for refine in [false, true] {
+        let (outcome, rows) = searched(&[&folder], refine)?;
+        assert_eq!(
+            outcome,
+            Outcome::Done(Status::Unsupported),
+            "{refine}: {rows:?}"
+        );
+        let row = rows.last().ok_or("no row")?;
+        assert_eq!(text(row, "reason"), MODULUS, "{refine}: {row:?}");
+    }
+    folder.path_refuses(3, None, MODULUS)?;
+    let guarded = Folder::new(
+        "constraint-excluded-guarded",
+        &constrained_by(r"x < 2 /\ 6 % (2 - x) # 5"),
+        CONSTRAINED_CFG,
+    )?;
+    guarded.search_agrees_with_core()?;
+    // Layer 2 holds the excluded x = 2, where the path reads the
+    // constraint too; no execution of two steps stays admitted.
+    let (status, row) = guarded.path(2, None)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "executions-too-short", "{row:?}");
+    Ok(())
+}

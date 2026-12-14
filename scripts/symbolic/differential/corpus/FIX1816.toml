@@ -788,3 +788,316 @@ INVARIANT TypeInvariant
 INVARIANT Safe
 CONSTRAINT Cons
 '''
+
+# A constraint divides by x = 0 only where y = 1, which no reached state
+# pairs with x = 0: Core's counts.
+[[entry]]
+id = "reached-partial-constraint-search"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# x stays 0 while y flips: the constraint divides by zero at depth 1.
+[[entry]]
+id = "reached-partial-constraint-search-reached"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# A recheck whose edit reaches the constraint's failure: refused.
+[[entry]]
+id = "reached-partial-constraint-recheck"
+kind = "source"
+revisions = [["M.tla", "M.cfg"], ["edit/M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."edit/M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# Core reads the constraint of the excluded successor x = 2, where its
+# first conjunct divides by zero: refused.
+[[entry]]
+id = "reached-partial-constraint-excluded"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == 6 % (2 - x) # 5 /\ x < 2
+Safe == x # 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# x < 2 stops Core before the division at x = 2: Core's counts.
+[[entry]]
+id = "reached-partial-constraint-excluded-guarded"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == x < 2 /\ 6 % (2 - x) # 5
+Safe == x # 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# A constraint divides by x = 0 only where y = 1, which no reached state
+# pairs with x = 0: Core's counts. Refined.
+[[entry]]
+id = "reached-partial-constraint-search-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# x stays 0 while y flips: the constraint divides by zero at depth 1. Refined.
+[[entry]]
+id = "reached-partial-constraint-search-reached-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# A recheck whose edit reaches the constraint's failure: refused. Refined.
+[[entry]]
+id = "reached-partial-constraint-recheck-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"], ["edit/M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."edit/M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# Core reads the constraint of the excluded successor x = 2, where its
+# first conjunct divides by zero: refused. Refined.
+[[entry]]
+id = "reached-partial-constraint-excluded-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == 6 % (2 - x) # 5 /\ x < 2
+Safe == x # 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# x < 2 stops Core before the division at x = 2: Core's counts. Refined.
+[[entry]]
+id = "reached-partial-constraint-excluded-guarded-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == x < 2 /\ 6 % (2 - x) # 5
+Safe == x # 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''

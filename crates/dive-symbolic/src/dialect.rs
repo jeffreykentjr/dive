@@ -114,8 +114,8 @@ pub trait Dialect {
     }
 
     /// Whether a partial operator that fails while the constraints, the
-    /// invariants or `Next` are read is recorded on its states, for a check against every state
-    /// the search reaches, instead of refused at once
+    /// invariants or `Next` are read is recorded on its states, for a check
+    /// against every state the search reaches, instead of refused at once
     /// ([`crate::ops::reached`]). The source, property, induction and path
     /// models say yes: every route over them checks the recorded states
     /// against the states it reasons about ([`crate::model::Model::check_partials`])

@@ -202,15 +202,15 @@ the row; `dive validate-trace` reads it.
 
 ### Partial operators in reached states
 
-A partial operator in an invariant or in `Next`, such as a `CHOOSE` with no
-witness or `%` by zero, stops `dive check` only in a state it reaches. The
+A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
+`CHOOSE` with no witness or `%` by zero, stops `dive check` only in a state
+it reaches. The
 symbolic search does the same: it refuses with the operator's reason, such
 as `CHOOSE with no element satisfying its predicate`, only when a reached
 state meets the operator's failing states, and otherwise reports Core's
 counts. A successor that a `CONSTRAINT` excludes counts as reached here:
 `dive check` reads its invariants without expanding it. A choice of the one
-lit flag, which fails only where no flag is lit,
-is answered when no execution turns every flag off. When a layer has a
+lit flag, which fails only where no flag is lit, is answered when no execution turns every flag off. When a layer has a
 deadlock and a successor of the layer reaches a failing invariant, `dive
 check` reports whichever its search meets first, so the search refuses. The
 refusal says only that a reached state hits the operator; `dive check`
@@ -441,12 +441,12 @@ the invariants and, when deadlock is checked, are not deadlocked. When both
 the base and the step hold, the verdict is `inductive-safety` with
 `model_proved: true`; otherwise `induction-inconclusive`.
 
-A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a `CHOOSE` with no
-witness or `%` by zero, refuses the path query only where a state it checks
-meets the operator's failing states: a state of an exact layer, the last one
-included, or of the induction chain, which starts from every legal state
-that satisfies the invariants, as the [search](#partial-operators-in-reached-states)
-does.
+A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
+`CHOOSE` with no witness or `%` by zero, refuses the path query only where a
+state it checks meets the operator's failing states: a state of an exact
+layer, the last one included, or of the induction chain, which starts from
+every legal state that satisfies the invariants, as the
+[search](#partial-operators-in-reached-states) does.
 
 `--write-path-receipt FILE` records the query and its answer.
 `--verify-path-receipt FILE` repeats the query on the current files and fails
