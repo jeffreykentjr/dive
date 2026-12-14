@@ -428,20 +428,13 @@ fn a_record_with_a_sequence_and_a_flag_agrees_with_core() -> Checked {
     agrees_on_violation(&folder, RECORD_FLAG, cfg, 5)
 }
 
-/// A function applied to the symbolic sequence field is refused by name,
-/// where Core finds the violation.
+/// A function applied to the symbolic sequence field reads its index in
+/// each state (#1773), so the violation is Core's.
 #[test]
-fn a_function_of_a_symbolic_sequence_is_refused_by_name() -> Checked {
+fn a_function_of_a_symbolic_sequence_agrees_with_core() -> Checked {
     let folder = Folder::new("record-cost")?;
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Cheap\nCHECK_DEADLOCK FALSE\n";
     let model = RECORD_FLAG.replace("Len(r.q) < 2 /\\ Cost[<<1>>] = 2", "Cost[r.q] < 4");
     assert!(model.contains("Cost[r.q] < 4"));
-    let (status, row) = folder.check(&model, cfg, 5)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        text(&row, "reason"),
-        "symbolic function index or binder element"
-    );
-    assert_eq!(core(&folder)?["verdict"], "invariant-violation");
-    Ok(())
+    agrees_on_violation(&folder, &model, cfg, 5)
 }
