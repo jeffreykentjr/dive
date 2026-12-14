@@ -1974,6 +1974,13 @@ impl Session {
                 [Abs::Known(a), Abs::Known(b)],
             ) => Ok(Abs::Known(self.core.set_op(op, a.clone(), b.clone())?)),
             (BuiltinOp::In | BuiltinOp::NotIn, [x, Abs::Known(Value::Set(s))]) => {
+                // Only an enumerated set is compared element by element: a
+                // lazy one (a function set, `SUBSET`, a record set) would be
+                // enumerated first, which can be far larger than any answer
+                // it could give for a value with hidden parts.
+                if s.stored_elements().is_none() && !s.has_cached_elements() {
+                    return Ok(builtin_term(op, vals));
+                }
                 let mut any = false;
                 for y in s.elements(self.core.ctx).map_err(EvalError::from)?.iter() {
                     match self.equal(x, &Abs::Known(y.clone()))? {
