@@ -1,5 +1,5 @@
 # CI smoke gate: the required `Conformance gate` job in ci.yml runs
-# `scripts/conformance-gate.sh conformance/gates/smoke.txt --workers 1,4`.
+# `scripts/conformance-gate.py conformance/gates/smoke.txt --workers 1,4`.
 # Eight of the fastest CM1 models (cm1.txt), four violations and four
 # successes, each well under a second at 1 and 4 workers on a laptop
 # (2026-10-12). The whole CM1 list and the validation-smoke corpus run at

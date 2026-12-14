@@ -113,7 +113,7 @@ through pull requests into that branch. `ci.yml` runs for pull requests into
 `main` only, so run `cargo xtask gate --fast`, `cargo deny --locked check` and
 the conformance smoke gate locally on the candidate, and dispatch the
 `release.yml` dry run on the branch that holds the version bump. The procedure
-above is otherwise the same, including the `scripts/test-rust-consumer.sh`
+above is otherwise the same, including the `scripts/test-rust-consumer.py`
 fixture lockfile, which names the workspace version.
 
 `main` gets the same `## X.Y.Z` section in `CHANGELOG.md` and the new version

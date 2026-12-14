@@ -350,10 +350,11 @@ fn workspace_steps(g: &mut Gate, mode: Mode) {
         .arg("--target-dir")
         .arg(g.target.join("standalone-symbolic"));
     g.run("standalone symbolic build", symbolic);
-    let mut consumer = Command::new("bash");
+    let mut consumer = Command::new("python3");
     consumer
         .current_dir(&g.root)
-        .arg(g.root.join("scripts/test-rust-consumer.sh"));
+        .arg("-I")
+        .arg(g.root.join("scripts/test-rust-consumer.py"));
     g.run("external Rust consumer (empty PATH)", consumer);
     if deny_inputs_changed(&g.root) == Some(false) {
         g.skip("cargo-deny", "Cargo.lock and deny.toml unchanged");
@@ -438,9 +439,10 @@ fn conformance_steps(g: &mut Gate, skip_corpus: bool) {
         Ok(())
     });
     let gate_script = |list: &str, corpus: &str, extra: &[&str]| {
-        let mut cmd = Command::new("bash");
+        let mut cmd = Command::new("python3");
         cmd.current_dir(&g.root)
-            .arg("scripts/conformance-gate.sh")
+            .arg("-I")
+            .arg("scripts/conformance-gate.py")
             .arg(list)
             .args(["--workers", "1,4,8"])
             .args(extra)

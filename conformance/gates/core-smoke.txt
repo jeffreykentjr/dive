@@ -1,5 +1,5 @@
 # Core golden gate: the required `Conformance gate` job runs
-# DIVE_GATE_IMPL=dive:core DIVE_GATE_PROFILE=dive scripts/conformance-gate.sh
+# DIVE_GATE_IMPL=dive:core DIVE_GATE_PROFILE=dive scripts/conformance-gate.py
 # conformance/gates/core-smoke.txt --workers 1,4. Core, the default engine
 # (no fallback), must agree with the TLC goldens in the default profile, or
 # match a registered expected divergence, on smoke.txt plus the former shadow
