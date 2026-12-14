@@ -72,13 +72,6 @@ class PathModel(SourceModel):
             PropertyModel.record_escapes(self, path, outside, guard)
 
 
-def refuse_reached(model, states, partials):
-    # The first recorded partial operator that fails in one of states: TLC
-    # evaluates it there and stops with an evaluation error.
-    for reason, bad in partials.items():
-        require(states & bad == model.b.false, reason)
-
-
 def image(model, layer):
     admitted = layer & model.constraint
     require(admitted & model.invalid_sources == model.b.false, OUTSIDE_LAYOUT)
@@ -103,13 +96,13 @@ def induction_step(model, length):
                               for index, key in enumerate(choices) if model.padding(key))
     legal &= model.canonical_sequences()
     # The invariants are read in every legal state and every state the chain reaches.
-    refuse_reached(model, legal, model.invariant_partials)
+    model.check_invariant_partials(legal)
     frontier = legal & safe
     for depth in range(1, length + 1):
         # Every admitted state of the chain takes TLC's actions.
-        refuse_reached(model, frontier & model.constraint, model.action_partials)
+        model.check_action_partials(frontier & model.constraint)
         frontier = image(model, frontier)
-        refuse_reached(model, frontier, model.invariant_partials)
+        model.check_invariant_partials(frontier)
         if depth < length:
             frontier &= safe
     bad = frontier & ~safe
@@ -134,7 +127,7 @@ def solve(model, bounds, induction):
         layer = layers[-1]
         # TLC fails on a partial operator in a state's invariants before it
         # judges them.
-        refuse_reached(model, layer, model.invariant_partials)
+        model.check_invariant_partials(layer)
         for name, safe in model.properties:
             bad = layer & ~safe
             if bad != model.b.false:
@@ -142,14 +135,14 @@ def solve(model, bounds, induction):
                 row.update(path_depth=depth, completed_bounds=completed, model_proved=False)
                 return row, trace, timings
         # Every admitted state of the layer, the last one too, takes TLC's actions.
-        refuse_reached(model, layer & model.constraint, model.action_partials)
+        model.check_action_partials(layer & model.constraint)
         if dead is not None and layer & dead != model.b.false and model.invariant_partials:
             # TLC reads a successor's invariants while it still expands the
             # layer, so an evaluation error there and the deadlock come in
             # its search order, which is not ported.
             admitted = layer & model.constraint
             successors = model.any(model.image(admitted, guard, parts) for guard, parts in model.actions)
-            refuse_reached(model, successors, model.invariant_partials)
+            model.check_invariant_partials(successors)
         if dead is not None and layer & dead != model.b.false:
             row, trace = model.failure(layers, layer & dead, dict(kind="deadlock"), reused=False)
             row.update(path_depth=depth, completed_bounds=completed, model_proved=False)

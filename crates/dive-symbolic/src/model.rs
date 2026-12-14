@@ -241,10 +241,81 @@ impl Model {
         }
     }
 
+    /// Refuses the first recorded invariant partial operator, in the order
+    /// its reason was first recorded, that fails in one of `states`: TLC
+    /// evaluates the invariants there and stops with an evaluation error,
+    /// which no route reports as a verdict.
+    ///
+    /// # Errors
+    ///
+    /// The partial operator's refusal; a stop.
+    pub fn check_invariant_partials(
+        &self,
+        manager: &mut Manager,
+        states: &Bdd,
+    ) -> Result<(), Error> {
+        refuse_met(manager, states, &self.invariant_partials)
+    }
+
+    /// Refuses the first recorded action partial operator that fails in one
+    /// of `admitted`, the states whose actions TLC evaluates.
+    ///
+    /// # Errors
+    ///
+    /// The partial operator's refusal; a stop.
+    pub fn check_action_partials(
+        &self,
+        manager: &mut Manager,
+        admitted: &Bdd,
+    ) -> Result<(), Error> {
+        refuse_met(manager, admitted, &self.action_partials)
+    }
+
+    /// [`Model::check_invariant_partials`] on `states`, then
+    /// [`Model::check_action_partials`] on `admitted`.
+    ///
+    /// # Errors
+    ///
+    /// The partial operator's refusal; a stop.
+    pub fn check_partials(
+        &self,
+        manager: &mut Manager,
+        states: &Bdd,
+        admitted: &Bdd,
+    ) -> Result<(), Error> {
+        self.check_invariant_partials(manager, states)?;
+        self.check_action_partials(manager, admitted)
+    }
+
+    /// Whether no partial operator is recorded: every bound read was
+    /// defined wherever it could be evaluated.
+    #[must_use]
+    pub fn no_partials(&self, manager: &Manager) -> bool {
+        self.invariant_partials
+            .values()
+            .chain(self.action_partials.values())
+            .all(|bad| manager.is_false(bad))
+    }
+
     /// The state bits in allocation order: the Python engine's `variables`.
     pub fn variables(&self) -> impl ExactSizeIterator<Item = Bit> + use<> {
         (0..self.width).map(Bit)
     }
+}
+
+/// Refuses the first reason of `partials` whose states meet `states`.
+fn refuse_met(
+    manager: &mut Manager,
+    states: &Bdd,
+    partials: &OrderedMap<String, Bdd>,
+) -> Result<(), Error> {
+    for (reason, bad) in partials.iter() {
+        let met = manager.and(states, bad)?;
+        if !manager.is_false(&met) {
+            return Err(Error::refusal(reason.clone()));
+        }
+    }
+    Ok(())
 }
 
 /// The formula whose partial operators are being recorded

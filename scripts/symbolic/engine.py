@@ -1590,6 +1590,25 @@ class SourceModel(FiniteRelation):
         live = guard if self.context is None else guard & self.context
         self.reached(live, reason)
 
+    def check_invariant_partials(self, states):
+        """Refuse the first recorded invariant partial operator that fails in states."""
+        for reason, bad in getattr(self, "invariant_partials", {}).items():
+            require(states & bad == self.b.false, reason)
+
+    def check_action_partials(self, admitted):
+        """Refuse the first recorded action partial operator that fails in admitted."""
+        for reason, bad in getattr(self, "action_partials", {}).items():
+            require(admitted & bad == self.b.false, reason)
+
+    def check_partials(self, states, admitted):
+        self.check_invariant_partials(states)
+        self.check_action_partials(admitted)
+
+    def no_partials(self):
+        return all(bad == self.b.false for table in (getattr(self, "invariant_partials", {}),
+                                                     getattr(self, "action_partials", {}))
+                   for bad in table.values())
+
     def reached(self, bad, reason):
         """Refuse reason where a partial operator fails, in the states bad,
         unless the formula being read is recorded (deferring). Then bad,
@@ -2581,9 +2600,17 @@ class SourceModel(FiniteRelation):
             raise Grow(missing)
         require(admitted & self.invalid_sources == self.b.false,
                 "reachable source emits an assignment outside finite layout")
+        # TLC fails on a partial operator in a state's invariants before it
+        # judges them, and finds an invariant violation before it evaluates
+        # the actions; those come before a deadlock.
+        self.check_invariant_partials(states)
+        found = False
         for name, prop in self.properties:
             if states & ~prop != self.b.false:
+                found = True
                 yield dict(kind="invariant", name=name), ~prop
+        if not found:
+            self.check_action_partials(admitted)
         if self.doc["check_deadlock"]:
             bad = self.constraint & ~self.any(g for g, _ in self.actions)
             if states & bad != self.b.false:

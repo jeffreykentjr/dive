@@ -504,8 +504,7 @@ fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, Error> {
     let constraint = cx.model.constraint.clone();
     let admitted = cx.manager.and(layer, &constraint)?;
     if matches!(stage, Stage::Induction) {
-        let partials = cx.model.action_partials.clone();
-        refuse_reached(cx, &admitted, &partials)?;
+        cx.model.check_action_partials(cx.manager, &admitted)?;
     }
     let invalid = cx.manager.and(&admitted, &cx.model.invalid_sources)?;
     require(cx.manager.is_false(&invalid), OUTSIDE_LAYOUT)?;
@@ -515,26 +514,6 @@ fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, Error> {
         Stage::Induction => probe::path::induction(cx, &next)?,
     }
     Ok(next)
-}
-
-/// Refuses the first recorded partial operator, in the order its reason
-/// was first recorded, that fails in one of `states`: TLC evaluates it
-/// there and stops with an evaluation error, which this route does not
-/// report as a verdict.
-///
-/// # Errors
-///
-/// The partial operator's refusal; a stop.
-fn refuse_reached(
-    cx: &mut Cx<'_>,
-    states: &Bdd,
-    partials: &OrderedMap<String, Bdd>,
-) -> Result<(), Error> {
-    for (reason, bad) in partials.iter() {
-        let met = cx.manager.and(states, bad)?;
-        require(cx.manager.is_false(&met), reason)?;
-    }
-    Ok(())
 }
 
 /// The probe stage an image belongs to.
@@ -585,13 +564,12 @@ fn induction_step(cx: &mut Cx<'_>, length: u32, deadlocked: Option<&Bdd>) -> Res
     let legal = cx.manager.conjunction(&terms)?;
     // The invariants are read in every legal state, reached or not, and
     // in every state the chain reaches.
-    let invariant_partials = cx.model.invariant_partials.clone();
-    refuse_reached(cx, &legal, &invariant_partials)?;
+    cx.model.check_invariant_partials(cx.manager, &legal)?;
     let mut frontier = cx.manager.and(&legal, &safe)?;
     for depth in 1..=length {
         cx.limits.check()?;
         frontier = image(cx, &frontier, Stage::Induction)?;
-        refuse_reached(cx, &frontier, &invariant_partials)?;
+        cx.model.check_invariant_partials(cx.manager, &frontier)?;
         if depth < length {
             frontier = cx.manager.and(&frontier, &safe)?;
         }
@@ -662,8 +640,6 @@ fn layers(
     let mut completed: Vec<Json> = Vec::new();
     let mut timings = Vec::new();
     let properties = cx.model.properties.clone();
-    let invariant_partials = cx.model.invariant_partials.clone();
-    let action_partials = cx.model.action_partials.clone();
     let deadlocked = deadlocked(cx)?;
     for depth in 0..=last {
         cx.limits.check()?;
@@ -684,7 +660,7 @@ fn layers(
             .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
         // TLC reads the invariants of a state as it adds it, and fails on
         // a partial operator there before any of its invariants is judged.
-        refuse_reached(cx, &layer, &invariant_partials)?;
+        cx.model.check_invariant_partials(cx.manager, &layer)?;
         for (name, safe) in &properties {
             let unsafe_states = cx.manager.not(safe)?;
             let bad = cx.manager.and(&layer, &unsafe_states)?;
@@ -702,16 +678,16 @@ fn layers(
         // anything it reports from the layer's steps.
         let constraint = cx.model.constraint.clone();
         let admitted = cx.manager.and(&layer, &constraint)?;
-        refuse_reached(cx, &admitted, &action_partials)?;
+        cx.model.check_action_partials(cx.manager, &admitted)?;
         if let Some(deadlocked) = &deadlocked {
             let bad = cx.manager.and(&layer, deadlocked)?;
             if !cx.manager.is_false(&bad) {
                 // TLC reads the invariants of a successor while it still
                 // expands the layer, so an evaluation error there and the
                 // deadlock come in its search order, which is not ported.
-                if !invariant_partials.is_empty() {
+                if !cx.model.invariant_partials.is_empty() {
                     let successors = schedule::forward(cx, &admitted)?;
-                    refuse_reached(cx, &successors, &invariant_partials)?;
+                    cx.model.check_invariant_partials(cx.manager, &successors)?;
                 }
                 let (mut row, trace) =
                     search::failure(cx, &layers, &bad, &Ending::Deadlock, false)?;

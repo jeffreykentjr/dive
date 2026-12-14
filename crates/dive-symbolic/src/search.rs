@@ -132,6 +132,9 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
         "reachable source emits an assignment outside finite layout",
     )?;
 
+    // TLC reads the invariants of a state as it adds it, and fails on a
+    // partial operator there before any of them is judged.
+    cx.model.check_invariant_partials(cx.manager, states)?;
     let mut found = Vec::new();
     for (name, property) in &cx.model.properties {
         let bad = cx.manager.not(property)?;
@@ -142,6 +145,11 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
                 return Ok(found);
             }
         }
+    }
+    // An invariant violation of these states is found before their actions
+    // are evaluated; the actions come before a deadlock.
+    if found.is_empty() {
+        cx.model.check_action_partials(cx.manager, &admitted)?;
     }
     if cx.model.doc.check_deadlock {
         let guards = actions(cx)?;
