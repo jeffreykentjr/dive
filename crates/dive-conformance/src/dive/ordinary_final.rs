@@ -146,13 +146,33 @@ fn lasso(value: &Value) -> Result<Trace, String> {
     let Some(Ending::Lasso { back_to }) = document.ending else {
         return Err("final temporal violation requires a periodic document".into());
     };
-    let length = u64::try_from(document.states.len()).map_err(|error| error.to_string())?;
+    // A loop closing on the VIEW (ADR 0174) shows its closing successor apart
+    // from the positions: the last document state, with the VIEW of the
+    // state the loop goes back to.
+    let positions = if document.view_closure {
+        let Some((closing, _)) = document.states.split_last() else {
+            return Err("a VIEW-closed document without its closing state".into());
+        };
+        if shown["closing"]["values"] != Value::Object(closing.clone())
+            || shown["closing"]["view_of"].as_u64()
+                != u64::try_from(back_to).ok().and_then(|n| n.checked_add(1))
+        {
+            return Err("periodic display contradicts its document".into());
+        }
+        &document.states[..document.states.len() - 1]
+    } else {
+        if !shown["closing"].is_null() {
+            return Err("periodic display contradicts its document".into());
+        }
+        &document.states[..]
+    };
+    let length = u64::try_from(positions.len()).map_err(|error| error.to_string())?;
     let target = u64::try_from(back_to)
         .ok()
         .and_then(|index| index.checked_add(1))
         .ok_or("periodic closing target overflow")?;
     if length == 0
-        || back_to >= document.states.len()
+        || back_to >= positions.len()
         || shown["ending"] != "lasso"
         || shown["length"].as_u64() != Some(length)
         || shown["back_to"].as_u64() != Some(target)
@@ -162,10 +182,10 @@ fn lasso(value: &Value) -> Result<Trace, String> {
     let states = shown["states"]
         .as_array()
         .ok_or("missing displayed states")?;
-    if states.len() != document.states.len()
+    if states.len() != positions.len()
         || states
             .iter()
-            .zip(&document.states)
+            .zip(positions)
             .enumerate()
             .any(|(index, (display, actual))| {
                 display["index"].as_u64()

@@ -91,7 +91,9 @@ fn both(model: &dive_model::Model, values: &[String], trace: &Trace) -> [Validat
     let transport = TraceDoc::parse(&json.to_string()).expect("transport");
     [
         dive_trace::validate(model, trace).validation,
-        dive_trace::validate_doc(model, &transport, values).0.validation,
+        dive_trace::validate_doc(model, &transport, values)
+            .0
+            .validation,
     ]
 }
 
@@ -123,7 +125,10 @@ fn a_closing_state_that_is_not_a_successor_is_invalid() {
     let (model, values) = model("Spec", "Never");
     let trace = word(&model, &[(0, 0), (1, 1), (0, 7)], "Never");
     for v in both(&model, &values, &trace) {
-        assert!(matches!(&v, Validation::Invalid(f) if f.state == 2), "{v:?}");
+        assert!(
+            matches!(&v, Validation::Invalid(f) if f.state == 2),
+            "{v:?}"
+        );
     }
 }
 

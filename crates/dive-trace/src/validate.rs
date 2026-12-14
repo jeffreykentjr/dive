@@ -32,9 +32,9 @@ use dive_ir::StdOp;
 use dive_model::{Model, Pred};
 use dive_value::{Ctx, Value};
 
+use crate::State;
 use crate::bfs_level::Last;
 use crate::format::Ending;
-use crate::State;
 use crate::trace::Trace;
 
 /// Which check failed.
@@ -1142,14 +1142,19 @@ impl<'a> Run<'a> {
     fn view_periodic_end(&mut self, trace: &Trace) -> Result<(), Stop> {
         let n = trace.states.len();
         let Ending::Lasso { back_to } = trace.ending else {
-            return Err(Stop::Unsupported("internal VIEW closure without a lasso".into()));
+            return Err(Stop::Unsupported(
+                "internal VIEW closure without a lasso".into(),
+            ));
         };
         let closing = &trace.states[n - 1];
         let Some(view) = &self.model.view else {
-            return Err(Stop::Unsupported("internal VIEW closure without a VIEW".into()));
+            return Err(Stop::Unsupported(
+                "internal VIEW closure without a VIEW".into(),
+            ));
         };
         let ev = &self.model.evaluator;
-        let key = |s: &State| ev.eval_scoped(&view.pred.scope, view.pred.expr, &St::state(s.clone()));
+        let key =
+            |s: &State| ev.eval_scoped(&view.pred.scope, view.pred.expr, &St::state(s.clone()));
         let same = (|| {
             let a = key(closing)?;
             let b = key(&trace.states[back_to])?;
@@ -1166,13 +1171,9 @@ impl<'a> Run<'a> {
                 ),
             ));
         }
-        let cycle = crate::view_cycle::Cycle::prove(
-            self.model,
-            &trace.states[..n - 1],
-            back_to,
-            closing,
-        )
-        .map_err(Stop::Unsupported)?;
+        let cycle =
+            crate::view_cycle::Cycle::prove(self.model, &trace.states[..n - 1], back_to, closing)
+                .map_err(Stop::Unsupported)?;
         self.periodic_properties(trace, back_to, Some((closing, &cycle)))
     }
 

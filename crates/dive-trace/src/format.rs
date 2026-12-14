@@ -1064,24 +1064,7 @@ impl TraceDoc {
     fn from_tlc(j: &J) -> Result<Self, String> {
         let variables = strings(j.get("vars")).ok_or("`vars` must be a list of names")?;
         let cex = &j["counterexample"];
-        let state_j = cex
-            .get("state")
-            .and_then(J::as_array)
-            .ok_or("`counterexample.state` must be a list")?;
-        let mut states = Vec::with_capacity(state_j.len());
-        for (k, s) in state_j.iter().enumerate() {
-            match s.as_array().map(Vec::as_slice) {
-                Some([J::Number(n), J::Object(m)]) if n.as_u64() == Some(k as u64 + 1) => {
-                    states.push(m.clone());
-                }
-                _ => {
-                    return Err(format!(
-                        "`counterexample.state[{k}]` is not [{}, {{...}}]",
-                        k + 1
-                    ));
-                }
-            }
-        }
+        let states = tlc_states(cex)?;
         let mut labels = vec![None; states.len()];
         let actions = cex
             .get("action")
@@ -1366,6 +1349,29 @@ fn strings(j: Option<&J>) -> Option<Vec<String>> {
         .iter()
         .map(|v| v.as_str().map(str::to_owned))
         .collect()
+}
+
+/// The states of a TLC `-dumpTrace json` counterexample, in order.
+fn tlc_states(cex: &J) -> Result<Vec<Map<String, J>>, String> {
+    let state_j = cex
+        .get("state")
+        .and_then(J::as_array)
+        .ok_or("`counterexample.state` must be a list")?;
+    let mut states = Vec::with_capacity(state_j.len());
+    for (k, s) in state_j.iter().enumerate() {
+        match s.as_array().map(Vec::as_slice) {
+            Some([J::Number(n), J::Object(m)]) if n.as_u64() == Some(k as u64 + 1) => {
+                states.push(m.clone());
+            }
+            _ => {
+                return Err(format!(
+                    "`counterexample.state[{k}]` is not [{}, {{...}}]",
+                    k + 1
+                ));
+            }
+        }
+    }
+    Ok(states)
 }
 
 #[cfg(test)]

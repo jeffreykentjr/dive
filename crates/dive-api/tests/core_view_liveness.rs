@@ -159,7 +159,11 @@ fn copying_dropped_data_into_kept_data_is_checked_on_the_concrete_graph() {
 fn a_violation_on_the_certified_quotient_closes_on_the_view() {
     // x toggles while h counts up: the loop between the two classes closes
     // on a state with x = 0 and h = 2, which has the VIEW of the first.
-    let s = spec("violated", MODULE, "SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n");
+    let s = spec(
+        "violated",
+        MODULE,
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n",
+    );
     for compat_tlc in [false, true] {
         for workers in [1, 4] {
             let d = run(&s, compat_tlc, workers);

@@ -738,12 +738,7 @@ impl Word<'_> {
         Ok(out)
     }
 
-    fn action_at(
-        &self,
-        i: usize,
-        action: ExprId,
-        scope: &Scope,
-    ) -> Result<bool, TemporalError> {
+    fn action_at(&self, i: usize, action: ExprId, scope: &Scope) -> Result<bool, TemporalError> {
         let st = St::action(self.states[i].clone(), self.successor(i).clone());
         match self.model.evaluator.eval_scoped(scope, action, &st) {
             Ok(Value::Bool(b)) => {

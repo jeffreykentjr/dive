@@ -187,7 +187,15 @@ fn mask(
 ) -> Result<Mask, dive_eval::EvalError> {
     let mut paths = Vec::new();
     for (var, value) in state.iter().enumerate() {
-        hide(session, view, state, &mut paths, var, &mut Vec::new(), value)?;
+        hide(
+            session,
+            view,
+            state,
+            &mut paths,
+            var,
+            &mut Vec::new(),
+            value,
+        )?;
     }
     Ok(paths)
 }
@@ -333,7 +341,10 @@ fn covers(model: &Model, s: &Masked, state: &[Value]) -> Result<bool, dive_eval:
 
 fn in_model(session: &Session, model: &Model, m: &Masked, s: &Masked) -> Result<bool, Fail> {
     for c in &model.constraints {
-        if !truth(&session.eval(&c.pred.scope, c.pred.expr, s, None)?, c.pred.expr)? {
+        if !truth(
+            &session.eval(&c.pred.scope, c.pred.expr, s, None)?,
+            c.pred.expr,
+        )? {
             return Ok(false);
         }
     }

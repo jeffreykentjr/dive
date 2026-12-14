@@ -2954,7 +2954,10 @@ fn temporal_json(doc: &mut Value, report: &crate::temporal::Report, tlc_fingerpr
         // A loop closing on the VIEW lists its closing successor last,
         // outside the loop ([`dive_trace::TraceDoc::view_closure`]).
         let (positions, closing) = if document.view_closure {
-            document.states.split_last().map_or((&document.states[..], None), |(c, rest)| (rest, Some(c)))
+            document
+                .states
+                .split_last()
+                .map_or((&document.states[..], None), |(c, rest)| (rest, Some(c)))
         } else {
             (&document.states[..], None)
         };

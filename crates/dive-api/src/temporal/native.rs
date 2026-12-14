@@ -359,8 +359,12 @@ fn lift_view(
     };
     let ev = &model.evaluator;
     let key = |s: &dive_eval::next::StateVals| {
-        ev.eval_scoped(&view.pred.scope, view.pred.expr, &dive_eval::St::state(s.clone()))
-            .map_err(|_| inconsistent("the VIEW of a word state cannot be evaluated"))
+        ev.eval_scoped(
+            &view.pred.scope,
+            view.pred.expr,
+            &dive_eval::St::state(s.clone()),
+        )
+        .map_err(|_| inconsistent("the VIEW of a word state cannot be evaluated"))
     };
     let holds = |pred: &dive_model::Pred, st: &dive_eval::St| {
         matches!(
@@ -384,7 +388,10 @@ fn lift_view(
             let here = dive_eval::St::state(state.clone());
             let step = dive_eval::St::action(from.clone(), state.clone());
             if !model.constraints.iter().all(|c| holds(&c.pred, &here))
-                || !model.action_constraints.iter().all(|c| holds(&c.pred, &step))
+                || !model
+                    .action_constraints
+                    .iter()
+                    .all(|c| holds(&c.pred, &step))
             {
                 return dive_eval::next::Flow::Continue;
             }
@@ -408,7 +415,9 @@ fn lift_view(
             dive_eval::next::Flow::Continue
         });
         if failed || outcome.is_err() {
-            return Err(inconsistent("the successors of a word state cannot be generated"));
+            return Err(inconsistent(
+                "the successors of a word state cannot be generated",
+            ));
         }
         found.ok_or_else(|| inconsistent("a step of the VIEW word has no concrete successor"))
     };
@@ -426,7 +435,11 @@ fn lift_view(
     let last = lifted.last().cloned().unwrap_or_else(|| first.clone());
     let target = &lifted[word.back_to.min(lifted.len() - 1)];
     let stays = word.states[word.states.len() - 1] == word.states[word.back_to];
-    let closing = if stays { last } else { next(&last, &word.states[word.back_to])? };
+    let closing = if stays {
+        last
+    } else {
+        next(&last, &word.states[word.back_to])?
+    };
     if closing == *target {
         return Ok((lifted, Closure::Concrete));
     }
