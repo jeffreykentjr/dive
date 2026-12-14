@@ -102,12 +102,24 @@ fn the_tlc_profile_refuses_a_length_of_the_dropped_prefix() {
 }
 
 #[test]
-fn a_violation_is_refused_until_its_shifted_lasso_is_reported() {
+fn a_violation_is_reported_with_a_shifted_lasso() {
     let s = spec("violated", "", "PROPERTY InSync\n");
     let d = run(&s, false);
-    assert_eq!(d["verdict"], "unsupported", "{d}");
-    let message = d["message"].as_str().unwrap_or_default();
-    assert!(message.contains("drops a common prefix"), "{d}");
+    assert_eq!(d["verdict"], "liveness-violation", "{}", d["message"]);
+    assert_eq!(d["statistics"]["distinct"], 37, "{d}");
+    let trace = &d["counterexample"]["trace"];
+    assert_eq!(trace["shift"]["variable"], "cLogs", "{trace}");
+    assert_eq!(trace["version"], 10, "{trace}");
+    assert_eq!(trace["properties"], serde_json::json!(["InSync"]), "{trace}");
+    // The harness's fresh trace binding validates it too.
+    let opts = dive_api::trace::TraceOptions {
+        run: Some((0, 0)),
+        ..dive_api::trace::TraceOptions::default()
+    };
+    let spec = dive_api::trace::SpecModel::load(&s.file, &s.file.with_extension("cfg"), &opts)
+        .expect("binds");
+    let doc = dive_api::trace::TraceDoc::from_json(trace).expect("reads");
+    assert_eq!(spec.validate(&doc).validation, dive_api::trace::Validation::Valid);
 }
 
 #[test]

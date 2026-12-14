@@ -183,10 +183,6 @@ const VIEW_FAILURE: &str =
 /// could not be lifted to actual steps with its labels, or named on them.
 const VIEW_UNLIFTED: &str = "a temporal violation under a VIEW whose counterexample Core cannot build from actual steps (core)";
 
-/// The refusal of a temporal violation under a `VIEW` certified by
-/// shifting (#1848): its lasso closes on a shifted state.
-const VIEW_SHIFT_FAILURE: &str = "a temporal violation under a VIEW that drops a common prefix: its lasso closes on a longer state, which Core does not report yet (core)";
-
 /// An evaluation error in the temporal analysis under a certified VIEW.
 const VIEW_ERROR: &str =
     "a temporal evaluation error under a VIEW, which Core does not report yet (core)";
@@ -931,8 +927,6 @@ fn check_configured_inner(
         safety.symmetry_liveness = Some(model.symmetry_liveness().clone());
         return CoreOutcome::Checked(Box::new(safety));
     }
-    // The variable a shifted VIEW certificate grows (#1848).
-    let mut shifted: Option<dive_liveness::view::shift::Shifted> = None;
     if model.view.is_some() {
         if prefix.is_some() {
             record_metrics(run, &graph, &values, &atoms);
@@ -963,10 +957,9 @@ fn check_configured_inner(
                 options,
                 &control,
             ) {
-                Ok(shift) => {
-                    shifted = Some(shift);
-                    Ok(())
-                }
+                // Its violations close on a shifted state, which the
+                // report finds from the lifted word (`crate::temporal::native`).
+                Ok(_) => Ok(()),
                 // The masked certificate's reason names the construct; the
                 // shifted one's, the shape it needs.
                 Err(Ok(why)) => Err(Ok(format!("{masked}; {why}"))),
@@ -1067,9 +1060,6 @@ fn check_configured_inner(
                 options,
                 ir,
             );
-        }
-        if shifted.is_some() {
-            return refused(VIEW_SHIFT_FAILURE, options, ir);
         }
         return refused(VIEW_FAILURE, options, ir);
     }
