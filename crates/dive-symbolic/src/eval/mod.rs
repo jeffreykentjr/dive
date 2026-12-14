@@ -17,6 +17,7 @@
 //! | [`records`] | `Record` `RecordSet` `RecordSelect` `Tuple` `Cartesian` |
 //! | [`comprehension`] | `Let` `SetFilter` `SetMap` |
 //! | [`pair_exclusion`] | the pair-exclusion shortcut of `Quant` |
+//! | [`domain`] | `Builtin` `Domain`, through [`core`] |
 //! | [`structural`] | sequences of a structural layout, through [`sequences`] and [`core`] |
 //!
 //! Any other tag is refused as `IR expression <tag>`, as in Python.
@@ -29,6 +30,7 @@ use crate::value::Value;
 
 pub mod comprehension;
 pub mod core;
+pub mod domain;
 pub mod numeric;
 pub mod pair_exclusion;
 pub mod records;

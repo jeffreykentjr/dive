@@ -1,0 +1,308 @@
+# DOMAIN and SelectSeq over sequences that depend on the state (#1806), on
+# symbolic paths over an inferred layout.
+
+# Core: success.
+[[entry]]
+id = "seq-domain-kept"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+One(p) == p[1] = 1
+ToSet(s) == {s[i] : i \in DOMAIN s}
+Init == q = <<>>
+Next == Len(q) < 3 /\ \E v \in 1..2 : q' = Append(q, v)
+Inv == Len(SelectSeq(q, IsOdd)) <= Len(q)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# Core: success.
+[[entry]]
+id = "seq-domain-kept-head"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+One(p) == p[1] = 1
+ToSet(s) == {s[i] : i \in DOMAIN s}
+Init == q = <<>>
+Next == Len(q) < 3 /\ \E v \in 1..2 : q' = Append(q, v)
+Inv == LET s == SelectSeq(q, IsOdd) IN s # <<>> => s[1] = 1
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# Core: success.
+[[entry]]
+id = "seq-domain-domain"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+One(p) == p[1] = 1
+ToSet(s) == {s[i] : i \in DOMAIN s}
+Init == q = <<>>
+Next == Len(q) < 3 /\ \E v \in 1..2 : q' = Append(q, v)
+Inv == \A i \in DOMAIN q : q[i] \in 1..2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# Core: success; ToSet maps over DOMAIN of the selection.
+[[entry]]
+id = "seq-domain-to-set"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+One(p) == p[1] = 1
+ToSet(s) == {s[i] : i \in DOMAIN s}
+Init == q = <<>>
+Next == Len(q) < 3 /\ \E v \in 1..2 : q' = Append(q, <<v, 3 - v>>)
+Inv == {p[2] : p \in ToSet(SelectSeq(q, One))} \subseteq {2}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# Core: success; s[i] is read only for i in DOMAIN s.
+[[entry]]
+id = "seq-domain-bound-map"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+One(p) == p[1] = 1
+ToSet(s) == {s[i] : i \in DOMAIN s}
+Init == q = <<>>
+Next == Len(q) < 3 /\ \E v \in 1..2 : q' = Append(q, v)
+Inv == LET s == SelectSeq(q, IsOdd) IN {s[i] : i \in DOMAIN s} \subseteq {1}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# Core: success; the filter reads s[i] only for i in DOMAIN s.
+[[entry]]
+id = "seq-domain-bound-filter"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+One(p) == p[1] = 1
+ToSet(s) == {s[i] : i \in DOMAIN s}
+Init == q = <<>>
+Next == Len(q) < 3 /\ \E v \in 1..2 : q' = Append(q, v)
+Inv == LET s == SelectSeq(q, IsOdd) IN {i \in DOMAIN s : s[i] = 1} = DOMAIN s
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# Core: violation at depth 2.
+[[entry]]
+id = "seq-domain-kept-short"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+One(p) == p[1] = 1
+ToSet(s) == {s[i] : i \in DOMAIN s}
+Init == q = <<>>
+Next == Len(q) < 3 /\ \E v \in 1..2 : q' = Append(q, v)
+Inv == Len(SelectSeq(q, IsOdd)) < 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# Core: violation at depth 1.
+[[entry]]
+id = "seq-domain-domain-short"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+One(p) == p[1] = 1
+ToSet(s) == {s[i] : i \in DOMAIN s}
+Init == q = <<>>
+Next == Len(q) < 3 /\ \E v \in 1..2 : q' = Append(q, v)
+Inv == \A i \in DOMAIN q : q[i] = 1
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# Core: violation at depth 2.
+[[entry]]
+id = "seq-domain-function"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [4]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE f
+Init == f = [i \in 1..2 |-> 0]
+Next == \E i \in DOMAIN f : f[i] = 0 /\ f' = [f EXCEPT ![i] = 1]
+Inv == \E i \in DOMAIN f : f[i] = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# DOMAIN of an integer: refused by name.
+[[entry]]
+id = "seq-domain-refused-integer"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+One(p) == p[1] = 1
+ToSet(s) == {s[i] : i \in DOMAIN s}
+Init == q = <<>>
+Next == Len(q) < 3 /\ \E v \in 1..2 : q' = Append(q, v)
+Inv == DOMAIN Len(q) = {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# A SelectSeq test that reads the state: refused by name.
+[[entry]]
+id = "seq-domain-refused-state-test"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences
+VARIABLE q
+IsOdd(n) == n % 2 = 1
+One(p) == p[1] = 1
+ToSet(s) == {s[i] : i \in DOMAIN s}
+Init == q = <<>>
+Next == Len(q) < 3 /\ \E v \in 1..2 : q' = Append(q, v)
+Late(n) == n < Len(q)
+Inv == Len(SelectSeq(q, Late)) <= 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''

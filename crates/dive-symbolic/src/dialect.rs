@@ -565,7 +565,10 @@ pub fn initial_choices(
     branches::initial_choices(cx, domain, emit)
 }
 
-/// `self.bindings(q, env, assigned, ...)`.
+/// `self.bindings(q, env, assigned, ...)`. Each binding is emitted with
+/// the evaluation context narrowed by its guard: TLC evaluates the body of
+/// a binder only for the members its domain holds, so a partial operator
+/// in the body counts only there.
 ///
 /// # Errors
 ///
@@ -577,11 +580,15 @@ pub fn bindings(
     assigned: &Assigned,
     emit: &mut EmitBinding<'_>,
 ) -> Result<(), Error> {
+    let mut member = |cx: &mut Cx<'_>, keys: &[Key], guard: Bdd, scope: &Env| {
+        let when = guard.clone();
+        ops::narrowed(cx, &when, |cx| emit(cx, keys, guard, scope))
+    };
     let dialect = cx.dialect;
-    if dialect.bindings(cx, binder, env, assigned, emit)? {
+    if dialect.bindings(cx, binder, env, assigned, &mut member)? {
         return Ok(());
     }
-    eval::core::bindings(cx, binder, env, assigned, emit)
+    eval::core::bindings(cx, binder, env, assigned, &mut member)
 }
 
 /// `self.static_set(value)`.

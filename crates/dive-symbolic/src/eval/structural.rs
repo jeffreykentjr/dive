@@ -18,6 +18,8 @@
 
 use std::rc::Rc;
 
+use num_bigint::BigInt;
+
 use crate::bdd::Bdd;
 use crate::dialect;
 use crate::error::{Error, require};
@@ -25,7 +27,7 @@ use crate::model::Cx;
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::value::{Atom, Sequence, Value};
+use crate::value::{Atom, Enumeration, Members, Sequence, Value};
 
 use super::sequences::SEQUENCE_LIMIT;
 
@@ -134,6 +136,31 @@ pub fn as_sequence(cx: &mut Cx<'_>, value: &Value) -> Result<Option<Rc<Sequence>
         }
         _ => Ok(None),
     }
+}
+
+/// `DOMAIN sequence`: the indices `1..n` of the longest length `n`, each
+/// under the condition that the length is at least the index.
+///
+/// # Errors
+///
+/// A stop.
+pub fn domain(cx: &mut Cx<'_>, sequence: &Sequence) -> Result<Value, Error> {
+    let lengths = lengths(cx, sequence)?;
+    let longest = lengths.iter().map(|(length, _)| *length).max().unwrap_or(0);
+    let mut items = Vec::with_capacity(longest);
+    for index in 1..=longest {
+        let mut reaches = cx.manager.constant(false);
+        for (length, guard) in &lengths {
+            if *length >= index {
+                reaches = cx.manager.or(&reaches, guard)?;
+            }
+        }
+        items.push((
+            ops::integer(&BigInt::from(index), cx.model.doc.profile)?,
+            reaches,
+        ));
+    }
+    Ok(Members::new(items, Enumeration::Unique).into())
 }
 
 /// The tuple alternatives of `sequence`, by length and then position.

@@ -107,7 +107,13 @@ can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 inside a set, or as a function argument, is refused by name. A
 sequence is a tuple: `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
 `SelectSeq` with a defined test operator work on sequences the layout
-bounds. `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
+bounds, also when the sequence depends on the state; a test that reads the
+state is refused by name. `DOMAIN s` of a sequence is `1..Len(s)` in each
+state, `DOMAIN r` of a record is its field names, and `DOMAIN f` of a
+function is its fixed domain, so `ToSet(s) == {s[i] : i \in DOMAIN s}` is
+read; `DOMAIN` of a value that is not a function is refused by name. A binder
+such as `{s[i] : i \in DOMAIN s}` reads its body only for the members its
+domain holds. `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
