@@ -70,7 +70,7 @@ pub use simulation::{StudyParams, StudyRun};
 mod temporal_bounds;
 
 /// The `dive analyze` / `dive parse` JSON schema version the harness reads.
-pub const DIVE_JSON_SCHEMA: u64 = 4;
+pub const DIVE_JSON_SCHEMA: u64 = 5;
 
 /// Exit code `dive` uses for a recognized but unimplemented request.
 const DIVE_EXIT_UNSUPPORTED: i32 = 3;
@@ -1057,7 +1057,7 @@ fn check_result_with_source(
     }
     let temporal = match v.get("schema_version").and_then(Value::as_u64) {
         Some(1) if v.get("check_kind").is_none() => None,
-        Some(version @ 2..=4) => match v.get("check_kind").and_then(Value::as_str) {
+        Some(version @ 2..=5) => match v.get("check_kind").and_then(Value::as_str) {
             Some("safety") => {
                 if !v["properties"].is_null()
                     || !v["execution"].is_null()
