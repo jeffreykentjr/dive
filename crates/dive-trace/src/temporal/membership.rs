@@ -84,12 +84,7 @@ impl Word<'_> {
                 if self.stutters.as_ref().is_some_and(|(_, col)| col.at(i)) {
                     continue;
                 }
-                let next = if i + 1 == self.states.len() {
-                    self.back_to
-                } else {
-                    i + 1
-                };
-                recurrent |= self.action_at(i, next, action, scope)? && i >= self.back_to;
+                recurrent |= self.action_at(i, action, scope)? && i >= self.back_to;
             }
             if recurrent {
                 return Ok(Some(Truth::constant(self.states.len(), true)));
@@ -112,7 +107,9 @@ impl Word<'_> {
         action: bool,
     ) -> Option<(VarId, Value)> {
         let ev = &self.model.evaluator;
-        if !scope.shares_pure_source_walk(scope, ev, expr) {
+        // A loop closing on a VIEW checks each atom position by position
+        // (`crate::view_cycle`), so it takes no indexed shortcut.
+        if self.cycle.is_some() || !scope.shares_pure_source_walk(scope, ev, expr) {
             return None;
         }
         let mut sc = scope.clone();

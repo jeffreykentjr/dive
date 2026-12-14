@@ -103,6 +103,7 @@ pub mod tlc;
 mod trace;
 mod validate;
 pub mod value_json;
+mod view_cycle;
 
 use dive_model::Model;
 

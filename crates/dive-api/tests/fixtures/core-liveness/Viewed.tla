@@ -1,5 +1,5 @@
 ---- MODULE Viewed ----
-\* A VIEW with a temporal property: refused by the core, as by the capture.
+\* A VIEW with a temporal property: stuttering where x # 0 violates P.
 EXTENDS Naturals
 VARIABLES x, t
 Init == x = 0 /\ t = 0

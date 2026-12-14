@@ -109,7 +109,11 @@ fn the_closure_claim_round_trips_and_rejects_other_values() {
             .expect("concrete")
             .concrete_closure
     );
+    let mut view = concrete.clone();
+    view["closure"] = json!("view");
+    let view = TraceDoc::from_json(&view).expect("view");
+    assert!(view.view_closure && !view.concrete_closure);
     let mut other = concrete;
-    other["closure"] = json!("view");
+    other["closure"] = json!("symmetric");
     assert!(TraceDoc::from_json(&other).is_err());
 }

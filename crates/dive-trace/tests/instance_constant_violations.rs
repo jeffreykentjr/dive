@@ -58,6 +58,7 @@ fn absent_constants_validate_genuine_words_and_reject_forged_edges() {
                 properties: vec!["Bad".into()],
                 concrete_closure: false,
                 trace_number: None,
+                view_closure: false,
                 simulation: false,
                 witnesses: Vec::new(),
                 draws: Vec::new(),

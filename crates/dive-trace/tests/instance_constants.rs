@@ -63,6 +63,7 @@ fn constant_fallback_words_check_behavior_and_reject_false_property_claims() {
                 properties: vec!["P".into()],
                 concrete_closure: false,
                 trace_number: None,
+                view_closure: false,
                 simulation: false,
                 witnesses: Vec::new(),
                 draws: Vec::new(),

@@ -171,9 +171,15 @@ pub(crate) fn static_refusal(
 pub(crate) const VIEW_UNCERTIFIED: &str =
     "temporal properties with a VIEW whose classes may differ: ";
 
-/// The refusal of a temporal failure under a certified `VIEW`: its
-/// counterexample's cycle closes only up to the `VIEW` (issue #1695).
-const VIEW_FAILURE: &str = "a temporal violation under a VIEW: its counterexample closes up to the VIEW, which Core does not report yet (core)";
+/// The refusal of a temporal check under a certified `VIEW` that ends
+/// without a completed analysis.
+const VIEW_FAILURE: &str =
+    "a temporal check under a VIEW that ends before its analysis completes (core)";
+
+/// The refusal of a temporal violation under a certified `VIEW` whose word
+/// takes steps into one class that differ on a temporal action: naming its
+/// violated properties needs a lift that matches each step's atoms.
+const VIEW_TWIN_STEPS: &str = "a temporal violation under a VIEW whose steps into one class differ on a temporal action, which Core does not report yet (core)";
 
 /// An evaluation error in the temporal analysis under a certified VIEW.
 const VIEW_ERROR: &str =
@@ -984,19 +990,10 @@ fn check_configured_inner(
             );
         }
     };
-    // Under a VIEW only a holding result is reported: a candidate word closes
-    // its cycle up to the VIEW, which independent replay does not accept yet.
-    if model.view.is_some()
-        && !matches!(
-            analysis,
-            Ok((
-                NativeAnalysis::Final(
-                    dive_liveness::analyze::periodic::external::NativeFinal::Holds(_)
-                ),
-                _
-            ))
-        )
-    {
+    // Under a VIEW only a completed analysis is reported: its candidate word
+    // is lifted to a concrete behavior closing on the VIEW and validated
+    // independently (`crate::temporal::native`).
+    if model.view.is_some() && !matches!(analysis, Ok((NativeAnalysis::Final(_), _))) {
         // An analysis the run's budget ended is a stop, never a violation.
         let stop = match options.budget.poll() {
             Ok(None) => None,
@@ -1016,12 +1013,18 @@ fn check_configured_inner(
         }
         // A failure while naming the violated properties comes after the
         // product found an accepting word on the quotient: the certificate
-        // makes that a real violation, whose naming on class representatives
-        // needs the VIEW's concrete closure.
-        if analysis.as_ref().is_err_and(|failure| {
-            failure.failure.failure().stage != dive_liveness::analyze::Stage::Attribution
-        }) {
-            return refused(VIEW_ERROR, options, ir);
+        // makes that a real violation, but its labelled steps are not those
+        // between the class representatives the word lists.
+        if let Err(failure) = &analysis {
+            return refused(
+                if failure.failure.failure().stage == dive_liveness::analyze::Stage::Attribution {
+                    VIEW_TWIN_STEPS
+                } else {
+                    VIEW_ERROR
+                },
+                options,
+                ir,
+            );
         }
         return refused(VIEW_FAILURE, options, ir);
     }

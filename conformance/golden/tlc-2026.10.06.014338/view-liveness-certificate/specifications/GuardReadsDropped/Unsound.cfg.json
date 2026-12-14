@@ -175,7 +175,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:f6e10931cf4b214f95741a82feca478df0ae9f9dc0424a01c83cad461538c0a5",
+    "corpus_commit": "sha256:89b26cf7ba0a3c72e6dafea8af883f96b9004d6e3f54f2bb1ad8c235bf0df262",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -238,9 +238,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "regenerate after the corpus manifests changed: VIEW certificate controls (#1695)",
+    "reason": "add QuotientViolation, a liveness violation on a certified VIEW quotient (#1695)",
     "generator": "dive-conformance 0.2.0",
-    "generated_at": "2026-12-13T16:53:28Z",
-    "elapsed_ms": 449
+    "generated_at": "2026-12-14T08:06:42Z",
+    "elapsed_ms": 428
   }
 }

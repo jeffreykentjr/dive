@@ -32,6 +32,7 @@ use dive_ir::StdOp;
 use dive_model::{Model, Pred};
 use dive_value::{Ctx, Value};
 
+use crate::State;
 use crate::bfs_level::Last;
 use crate::format::Ending;
 use crate::trace::Trace;
@@ -545,17 +546,32 @@ impl<'a> Run<'a> {
                 "the trace has a label list of the wrong length",
             ));
         }
+        // A VIEW closure's last state is the closing successor, not a word
+        // position ([`crate::TraceDoc::view_closure`]).
+        let positions = n - usize::from(trace.view_closure);
         if let Some(len) = trace.length
-            && len != n
+            && len != positions
         {
             return Err(invalid(
                 n - 1,
                 Check::Length,
-                format!("the trace claims {len} states but has {n}"),
+                format!("the trace claims {len} states but has {positions}"),
             ));
         }
         if let Some(claim) = self.trace_number_beyond_run(trace) {
             return Err(invalid(0, Check::Shape, claim));
+        }
+        if trace.view_closure {
+            let fits = m.view.is_some()
+                && !trace.properties.is_empty()
+                && matches!(trace.ending, Ending::Lasso { back_to } if back_to + 2 <= n);
+            if !fits {
+                return Err(invalid(
+                    n - 1,
+                    Check::Shape,
+                    "a VIEW closure needs a VIEW, named temporal properties and a lasso whose loop ends before the closing state",
+                ));
+            }
         }
         let vars = m.ir.vars().len();
         for (k, s) in trace.states.iter().enumerate() {
@@ -574,7 +590,13 @@ impl<'a> Run<'a> {
         let named_lasso = !trace.properties.is_empty();
         if named_lasso {
             self.host.startup.store(false, Ordering::Relaxed);
-            self.prepare_periodic(&trace.ending, &trace.properties, trace.concrete_closure)?;
+            // A VIEW closure is closing-state evidence for the VIEW, proved in
+            // `periodic_end`; SYMMETRY still needs concrete closure.
+            let evidence = trace.concrete_closure
+                || (trace.view_closure
+                    && m.symmetry_reduction.is_none()
+                    && (m.symmetry.is_none() || m.unreduced_symmetry_liveness()));
+            self.prepare_periodic(&trace.ending, &trace.properties, evidence)?;
             self.host
                 .startup
                 .store(self.private_init, Ordering::Relaxed);
@@ -1085,6 +1107,9 @@ impl<'a> Run<'a> {
     }
 
     fn periodic_end(&mut self, trace: &Trace) -> Result<(), Stop> {
+        if trace.view_closure {
+            return self.view_periodic_end(trace);
+        }
         let last = trace.states.len() - 1;
         let back = match trace.ending {
             Ending::Lasso { back_to } => back_to,
@@ -1106,8 +1131,62 @@ impl<'a> Run<'a> {
                 format!("action property {} is false on the closing step", p.name)
             })?;
         }
+        self.periodic_properties(trace, back, None)
+    }
+
+    /// The end of a word whose loop closes on the VIEW: its last state is
+    /// the closing successor, already checked as an ordinary step. It must
+    /// have the loop target's VIEW, the loop must repeat from it
+    /// ([`crate::view_cycle`]), and the properties are evaluated with the
+    /// last loop step going to it.
+    fn view_periodic_end(&mut self, trace: &Trace) -> Result<(), Stop> {
+        let n = trace.states.len();
+        let Ending::Lasso { back_to } = trace.ending else {
+            return Err(Stop::Unsupported(
+                "internal VIEW closure without a lasso".into(),
+            ));
+        };
+        let closing = &trace.states[n - 1];
+        let Some(view) = &self.model.view else {
+            return Err(Stop::Unsupported(
+                "internal VIEW closure without a VIEW".into(),
+            ));
+        };
+        let ev = &self.model.evaluator;
+        let key =
+            |s: &State| ev.eval_scoped(&view.pred.scope, view.pred.expr, &St::state(s.clone()));
+        let same = (|| {
+            let a = key(closing)?;
+            let b = key(&trace.states[back_to])?;
+            ev.equal_values(&a, &b)
+        })()
+        .map_err(|e| Stop::Unsupported(format!("evaluating the VIEW: {e}")))?;
+        if !same {
+            return Err(invalid(
+                n - 1,
+                Check::Ending,
+                format!(
+                    "the closing state's VIEW is not that of state {} (numbered from 1), where the loop goes back",
+                    back_to + 1
+                ),
+            ));
+        }
+        let cycle =
+            crate::view_cycle::Cycle::prove(self.model, &trace.states[..n - 1], back_to, closing)
+                .map_err(Stop::Unsupported)?;
+        self.periodic_properties(trace, back_to, Some((closing, &cycle)))
+    }
+
+    /// The behavior conjuncts and claimed properties on a periodic word,
+    /// with a `VIEW` closing successor and its loop proof when there is one.
+    fn periodic_properties(
+        &mut self,
+        trace: &Trace,
+        back: usize,
+        view: Option<(&State, &crate::view_cycle::Cycle)>,
+    ) -> Result<(), Stop> {
         for p in &self.model.temporals {
-            if !self.temporal_truth(&p.pred, trace, back)? {
+            if !self.temporal_truth(&p.pred, trace, back, view)? {
                 return Err(invalid(
                     0,
                     Check::Fairness,
@@ -1120,7 +1199,7 @@ impl<'a> Run<'a> {
             self.passed += 1;
         }
         for p in self.model.property_claims() {
-            let holds = self.temporal_truth(&p.pred, trace, back)?;
+            let holds = self.temporal_truth(&p.pred, trace, back, view)?;
             let claimed = trace.properties.contains(&p.name);
             if claimed && holds {
                 return Err(invalid(
@@ -1167,9 +1246,23 @@ impl<'a> Run<'a> {
         }
     }
 
-    fn temporal_truth(&self, pred: &Pred, trace: &Trace, back: usize) -> Result<bool, Stop> {
+    fn temporal_truth(
+        &self,
+        pred: &Pred,
+        trace: &Trace,
+        back: usize,
+        view: Option<(&State, &crate::view_cycle::Cycle)>,
+    ) -> Result<bool, Stop> {
         use crate::temporal::TemporalError;
-        match crate::temporal::evaluate_lasso(self.model, pred, &trace.states, back) {
+        let (states, closing, cycle) = match view {
+            Some((closing, cycle)) => (
+                &trace.states[..trace.states.len() - 1],
+                Some(closing),
+                Some(cycle),
+            ),
+            None => (&trace.states[..], None, None),
+        };
+        match crate::temporal::evaluate_lasso_in(self.model, pred, states, back, closing, cycle) {
             Ok(values) => values
                 .first()
                 .copied()

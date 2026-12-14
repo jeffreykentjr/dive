@@ -99,6 +99,36 @@ pub fn evaluate_lasso(
     states: &[State],
     back_to: usize,
 ) -> Result<Vec<bool>, TemporalError> {
+    evaluate_lasso_closing(model, formula, states, back_to, None)
+}
+
+/// [`evaluate_lasso`] for a loop that closes on a `VIEW`: the last state's
+/// step goes to `closing`, which stands for `states[back_to]` from then on.
+/// Steps are evaluated on the actual states; `closing` is `None` for a loop
+/// that closes on `states[back_to]` itself.
+///
+/// # Errors
+/// As [`evaluate_lasso`].
+pub fn evaluate_lasso_closing(
+    model: &Model,
+    formula: &Pred,
+    states: &[State],
+    back_to: usize,
+    closing: Option<&State>,
+) -> Result<Vec<bool>, TemporalError> {
+    evaluate_lasso_in(model, formula, states, back_to, closing, None)
+}
+
+/// [`evaluate_lasso_closing`], checking every atom read on the loop against
+/// the loop's proof that it repeats from its `VIEW` closing successor.
+pub(crate) fn evaluate_lasso_in(
+    model: &Model,
+    formula: &Pred,
+    states: &[State],
+    back_to: usize,
+    closing: Option<&State>,
+    cycle: Option<&crate::view_cycle::Cycle>,
+) -> Result<Vec<bool>, TemporalError> {
     model
         .evaluator
         .validate_model_context(&model.ir, &model.names)
@@ -141,6 +171,8 @@ pub fn evaluate_lasso(
         model,
         states,
         back_to,
+        closing,
+        cycle,
         cells: 0,
         stutters: None,
         membership: membership::Membership::default(),
@@ -193,6 +225,8 @@ pub(crate) fn check_periodic_context(model: &Model, pred: &Pred) -> Result<(), T
         model,
         states: &[],
         back_to: 0,
+        closing: None,
+        cycle: None,
         cells: 0,
         stutters: None,
         membership: membership::Membership::default(),
@@ -283,6 +317,11 @@ struct Word<'a> {
     model: &'a Model,
     states: &'a [State],
     back_to: usize,
+    /// The successor of the last state when the loop closes on a `VIEW`.
+    closing: Option<&'a State>,
+    /// The proof that a `VIEW`-closed loop repeats; every atom read on the
+    /// loop is checked against it.
+    cycle: Option<&'a crate::view_cycle::Cycle>,
     cells: usize,
     stutters: Option<(ExprId, Truth)>,
     membership: membership::Membership,
@@ -292,6 +331,16 @@ struct Word<'a> {
 
 impl Word<'_> {
     const LIMIT: usize = 1_000_000;
+
+    /// The state the step from position `i` goes to: the next position, or
+    /// from the last one the loop target or its `VIEW` closing successor.
+    fn successor(&self, i: usize) -> &State {
+        if i + 1 < self.states.len() {
+            &self.states[i + 1]
+        } else {
+            self.closing.unwrap_or(&self.states[self.back_to])
+        }
+    }
 
     fn charge(&mut self, units: usize) -> Result<(), TemporalError> {
         self.cells = self.cells.saturating_add(units);
@@ -434,7 +483,12 @@ impl Word<'_> {
                         if i % 256 == 0 {
                             self.model.evaluator.poll_host_control()?;
                         }
-                        enabled(self.model, &pred, None, state).map_err(|e| enabled_refusal(&e, ""))
+                        let on = enabled(self.model, &pred, None, state)
+                            .map_err(|e| enabled_refusal(&e, ""))?;
+                        if let Some(cycle) = self.cycle {
+                            cycle.enabled(self.model, i, scope, *action, None, on)?;
+                        }
+                        Ok::<bool, TemporalError>(on)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(Truth::pack(&values))
@@ -575,8 +629,12 @@ impl Word<'_> {
             if j % 256 == 0 {
                 self.model.evaluator.poll_host_control()?;
             }
-            let disabled = !enabled(self.model, &pred, Some(sub), &self.states[i])
+            let on = enabled(self.model, &pred, Some(sub), &self.states[i])
                 .map_err(|e| enabled_refusal(&e, "fairness "))?;
+            if let Some(cycle) = self.cycle {
+                cycle.enabled(self.model, i, scope, action, Some(sub), on)?;
+            }
+            let disabled = !on;
             holds = if strong {
                 holds && disabled
             } else {
@@ -648,23 +706,21 @@ impl Word<'_> {
             if i % 256 == 0 {
                 self.model.evaluator.poll_host_control()?;
             }
-            let next = if i + 1 == self.states.len() {
-                self.back_to
-            } else {
-                i + 1
-            };
-            let read = |at: usize| ev.eval_scoped(scope, sub, &St::state(self.states[at].clone()));
+            let read = |at: &State| ev.eval_scoped(scope, sub, &St::state(at.clone()));
             let same = if let Some((_, column)) = saved {
                 column.at(i)
             } else {
                 let same = (|| {
-                    let before = read(i)?;
-                    let after = read(next)?;
+                    let before = read(&self.states[i])?;
+                    let after = read(self.successor(i))?;
                     ev.equal_values(&before, &after)
                 })()
                 .map_err(|e: dive_eval::EvalError| {
                     TemporalError::evaluation(e, &format!("temporal subscript at position {i}: "))
                 })?;
+                if let Some(cycle) = self.cycle {
+                    cycle.stutters(self.model, i, scope, sub, same)?;
+                }
                 if same && let Some(bits) = &mut recording {
                     bits.set(i);
                 }
@@ -674,7 +730,7 @@ impl Word<'_> {
                 out.push(boxed);
                 continue;
             }
-            out.push(self.action_at(i, next, action, scope)?);
+            out.push(self.action_at(i, action, scope)?);
         }
         if let Some(pair) = key.zip(recording) {
             self.stutters = Some(pair);
@@ -682,16 +738,15 @@ impl Word<'_> {
         Ok(out)
     }
 
-    fn action_at(
-        &self,
-        i: usize,
-        next: usize,
-        action: ExprId,
-        scope: &Scope,
-    ) -> Result<bool, TemporalError> {
-        let st = St::action(self.states[i].clone(), self.states[next].clone());
+    fn action_at(&self, i: usize, action: ExprId, scope: &Scope) -> Result<bool, TemporalError> {
+        let st = St::action(self.states[i].clone(), self.successor(i).clone());
         match self.model.evaluator.eval_scoped(scope, action, &st) {
-            Ok(Value::Bool(b)) => Ok(b),
+            Ok(Value::Bool(b)) => {
+                if let Some(cycle) = self.cycle {
+                    cycle.step(self.model, i, scope, action, b)?;
+                }
+                Ok(b)
+            }
             Ok(v) => Err(TemporalError::Invalid(format!(
                 "temporal action at position {i} is {}, not boolean",
                 v.kind_name()
@@ -710,14 +765,14 @@ impl Word<'_> {
             if i % 256 == 0 {
                 self.model.evaluator.poll_host_control()?;
             }
-            let next = if i + 1 == self.states.len() {
-                self.back_to
-            } else {
-                i + 1
-            };
-            let st = St::action(state.clone(), self.states[next].clone());
+            let st = St::action(state.clone(), self.successor(i).clone());
             match self.model.evaluator.eval_scoped(scope, expr, &st) {
-                Ok(Value::Bool(b)) => out.push(b),
+                Ok(Value::Bool(b)) => {
+                    if let Some(cycle) = self.cycle {
+                        cycle.step(self.model, i, scope, expr, b)?;
+                    }
+                    out.push(b);
+                }
                 Ok(v) => {
                     return Err(TemporalError::Invalid(format!(
                         "temporal atom at position {i} is {}, not boolean",

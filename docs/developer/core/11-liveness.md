@@ -946,5 +946,7 @@ budgets capped at 900 s; harness reports kept outside the repository):
   checked on the quotient when `dive_liveness::view::certify` proves every
   class exact: each class's first state is expanded with the data the `VIEW`
   drops hidden (`dive_eval::hidden`), and every successor, constraint and
-  atom must be decided on known data. Violations under a `VIEW` are refused
-  until their counterexamples close up to the `VIEW` (#1695).
+  atom must be decided on known data. A violation's word of class
+  representatives is lifted to actual states (`temporal::native::lift_view`)
+  and closes on a successor with the loop target's `VIEW`; `dive-trace`
+  proves the loop repeats from it on its own (`view_cycle`, ADR 0174).

@@ -156,16 +156,42 @@ fn copying_dropped_data_into_kept_data_is_checked_on_the_concrete_graph() {
 }
 
 #[test]
-fn a_violation_on_the_certified_quotient_is_refused_until_its_trace_is_reported() {
+fn a_violation_on_the_certified_quotient_closes_on_the_view() {
+    // x toggles while h counts up: the loop between the two classes closes
+    // on a state with x = 0 and h = 2, which has the VIEW of the first.
     let s = spec(
         "violated",
         MODULE,
         "SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n",
     );
-    let d = run(&s, false, 1);
-    let text = d.to_string();
-    assert_ne!(d["verdict"], "success", "{d}");
-    assert!(text.contains("a temporal violation under a VIEW"), "{d}");
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "liveness-violation", "{}", d["message"]);
+            assert_eq!(d["statistics"]["distinct"], 2, "{d}");
+            let trace = &d["counterexample"]["trace"];
+            assert_eq!(trace["closure"], "view", "{trace}");
+            assert_eq!(trace["length"], 2, "{trace}");
+            assert_eq!(trace["states"].as_array().map(Vec::len), Some(3), "{trace}");
+            assert_eq!(trace["properties"], serde_json::json!(["Never"]), "{trace}");
+            // The harness's fresh trace binding validates it too.
+            let opts = dive_api::trace::TraceOptions {
+                compat_tlc,
+                run: Some((0, 0)),
+                ..dive_api::trace::TraceOptions::default()
+            };
+            let spec =
+                dive_api::trace::SpecModel::load(&s.file, &s.file.with_extension("cfg"), &opts)
+                    .expect("binds");
+            let doc = dive_api::trace::TraceDoc::from_json(trace).expect("reads");
+            let report = spec.validate(&doc);
+            assert_eq!(
+                report.validation,
+                dive_api::trace::Validation::Valid,
+                "{report:?}"
+            );
+        }
+    }
 }
 
 /// Two steps from the class `x = 1` into the class `x = 0` differ on the
@@ -208,8 +234,8 @@ fn steps_into_one_class_that_differ_on_a_temporal_action_keep_their_own_truth() 
                         assert_eq!(d["statistics"]["distinct"], 2, "{at}");
                     } else {
                         // A fair behavior takes A infinitely often, in
-                        // either order; its word is a word of class
-                        // representatives, which is not reported yet.
+                        // either order; its word's steps into one class
+                        // differ on A, which is not reported yet.
                         let message = d["message"].as_str().unwrap_or_default();
                         assert_eq!(d["verdict"], "unsupported", "{at}");
                         assert!(
@@ -503,4 +529,55 @@ Toggles == []<>(x = 1)
     let (d, took) = timed(&s, None);
     assert_eq!(d["verdict"], "success", "{d}");
     assert!(took < Duration::from_secs(60), "took {took:?}: {d}");
+}
+
+/// The VIEW repeats `f[1]` and never reads `f[2]`, which the loop changes: the
+/// lasso closes on the VIEW, and the proof must still hide `f[2]`.
+#[test]
+fn a_view_that_repeats_a_part_still_drops_the_parts_it_never_reads() {
+    // `va` reads `f[2]` only under a test of `f[1]`, which is never 0, so
+    // `f[2]` hidden alone never reaches the VIEW.
+    for (tag, domain, start, view) in [
+        ("vrdup", "1..2", "0", "<<x, f[1], f[1]>>"),
+        ("vrhalf", "1..4", "0", "[p |-> x, q |-> f[1], r |-> f[1]]"),
+        ("va", "1..2", "1", "<<x, IF f[1] = 0 THEN f[2] ELSE 0>>"),
+    ] {
+        let module = format!(
+            "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, f
+vars == <<x, f>>
+Init == x = 0 /\\ f = [i \\in {domain} |-> {start}]
+Next == x' = 1 - x /\\ f' = [f EXCEPT ![2] = (@ + 1) % 3]
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+View == {view}
+Never == []<>(x = 2)
+====
+"
+        );
+        let s = spec(
+            tag,
+            &module,
+            "SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n",
+        );
+        for compat_tlc in [false, true] {
+            let d = run(&s, compat_tlc, 1);
+            assert_eq!(d["verdict"], "liveness-violation", "{tag}: {d}");
+            assert_eq!(d["property"], "Never", "{tag}: {d}");
+            let trace = &d["counterexample"]["trace"];
+            let opts = dive_api::trace::TraceOptions {
+                compat_tlc,
+                ..dive_api::trace::TraceOptions::default()
+            };
+            let model =
+                dive_api::trace::SpecModel::load(&s.file, &s.file.with_extension("cfg"), &opts)
+                    .expect("binds");
+            let doc = dive_api::trace::TraceDoc::from_json(trace).expect("reads");
+            assert_eq!(
+                model.validate(&doc).validation,
+                dive_api::trace::Validation::Valid,
+                "{tag}: {d}"
+            );
+        }
+    }
 }
