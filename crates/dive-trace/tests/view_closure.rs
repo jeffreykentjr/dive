@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use dive_trace::{Check, Ending, State, Trace, TraceDoc, Validation};
+use dive_trace::{Check, Ending, Session, State, Trace, TraceDoc, Validation};
 use dive_value::Value;
 
 /// `x` toggles and `h` counts; the VIEW keeps `x`. `Copy` instead moves `h`
@@ -27,7 +27,10 @@ Small == <>[](h < 2)
 ====
 ";
 
-fn model(spec: &str, property: &str) -> (dive_model::Model, Vec<String>) {
+/// The checker's binding, with its split actions, and the trace session's
+/// fresh binding of the same source, which binds predicates only, as the
+/// harness's independent validation does.
+fn model(spec: &str, property: &str) -> (dive_model::Model, Vec<String>, Session) {
     let dir = std::env::temp_dir().join(format!(
         "dive-trace-view-close-{spec}-{property}-{}",
         std::process::id()
@@ -42,14 +45,13 @@ fn model(spec: &str, property: &str) -> (dive_model::Model, Vec<String>) {
     ))
     .into_config()
     .expect("config");
-    let model = dive_model::bind(
-        Arc::new(dive_ir::lower(&analysis).expect("IR")),
-        &config,
-        &dive_model::BindOptions::dive(),
-    )
-    .expect("model");
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    let model =
+        dive_model::bind(ir.clone(), &config, &dive_model::BindOptions::dive()).expect("model");
     let _ = std::fs::remove_dir_all(&dir);
-    (model, config.model_values)
+    let values = config.model_values.clone();
+    let recipe = dive_model::Recipe::new(ir, config, dive_eval::Options::dive(), false);
+    (model, values, Session::new(recipe, None))
 }
 
 fn states(model: &dive_model::Model, values: &[(i64, i64)]) -> Vec<State> {
@@ -84,8 +86,14 @@ fn word(model: &dive_model::Model, values: &[(i64, i64)], property: &str) -> Tra
     }
 }
 
-/// Validates `trace` typed and through its serialized document.
-fn both(model: &dive_model::Model, values: &[String], trace: &Trace) -> [Validation; 2] {
+/// Validates `trace` typed and through its serialized document on the
+/// checker's binding, and the document on the trace session's.
+fn both(
+    model: &dive_model::Model,
+    values: &[String],
+    session: &Session,
+    trace: &Trace,
+) -> [Validation; 3] {
     let doc = trace.to_doc(model).expect("document");
     let json = doc.to_json();
     assert_eq!(json["closure"], "view", "{json}");
@@ -95,25 +103,26 @@ fn both(model: &dive_model::Model, values: &[String], trace: &Trace) -> [Validat
         dive_trace::validate_doc(model, &transport, values)
             .0
             .validation,
+        session.read(&transport).0.validation,
     ]
 }
 
 #[test]
 fn a_loop_closing_on_the_view_is_valid() {
-    let (model, values) = model("Spec", "Never");
+    let (model, values, session) = model("Spec", "Never");
     let trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Never");
-    for v in both(&model, &values, &trace) {
+    for v in both(&model, &values, &session, &trace) {
         assert_eq!(v, Validation::Valid);
     }
 }
 
 #[test]
 fn a_closing_state_with_another_view_is_invalid() {
-    let (model, values) = model("Spec", "Never");
+    let (model, values, session) = model("Spec", "Never");
     // (1, 1) steps to (0, 2), but the loop claims to go back to (1, 1).
     let mut trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Never");
     trace.ending = Ending::Lasso { back_to: 1 };
-    for v in both(&model, &values, &trace) {
+    for v in both(&model, &values, &session, &trace) {
         assert!(
             matches!(&v, Validation::Invalid(f) if f.check == Check::Ending),
             "{v:?}"
@@ -123,9 +132,9 @@ fn a_closing_state_with_another_view_is_invalid() {
 
 #[test]
 fn a_closing_state_that_is_not_a_successor_is_invalid() {
-    let (model, values) = model("Spec", "Never");
+    let (model, values, session) = model("Spec", "Never");
     let trace = word(&model, &[(0, 0), (1, 1), (0, 7)], "Never");
-    for v in both(&model, &values, &trace) {
+    for v in both(&model, &values, &session, &trace) {
         assert!(
             matches!(&v, Validation::Invalid(f) if f.state == 2),
             "{v:?}"
@@ -136,9 +145,9 @@ fn a_closing_state_that_is_not_a_successor_is_invalid() {
 #[test]
 fn an_atom_reading_dropped_data_is_refused() {
     // Whether h > 100 holds again depends on the dropped h.
-    let (model, values) = model("Spec", "Big");
+    let (model, values, session) = model("Spec", "Big");
     let trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Big");
-    for v in both(&model, &values, &trace) {
+    for v in both(&model, &values, &session, &trace) {
         assert!(
             matches!(&v, Validation::Unsupported(why) if why.contains("reads data the VIEW drops")),
             "{v:?}"
@@ -149,9 +158,9 @@ fn an_atom_reading_dropped_data_is_refused() {
 #[test]
 fn a_loop_step_that_leaves_its_class_is_refused() {
     // Copy sets x from h: from (0, 2) the loop does not repeat.
-    let (model, values) = model("CopySpec", "Never");
+    let (model, values, session) = model("CopySpec", "Never");
     let trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Never");
-    for v in both(&model, &values, &trace) {
+    for v in both(&model, &values, &session, &trace) {
         assert!(
             matches!(&v, Validation::Unsupported(why) if why.contains("the loop closes on the VIEW")),
             "{v:?}"
@@ -161,9 +170,10 @@ fn a_loop_step_that_leaves_its_class_is_refused() {
 
 #[test]
 fn a_view_closure_without_named_properties_is_invalid() {
-    let (model, values) = model("Spec", "Never");
+    let (model, values, session) = model("Spec", "Never");
     let mut trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Never");
     trace.properties.clear();
+    let _ = session;
     let v = dive_trace::validate(&model, &trace).validation;
     assert!(
         matches!(&v, Validation::Invalid(f) if f.check == Check::Shape),
@@ -176,9 +186,9 @@ fn a_view_closure_without_named_properties_is_invalid() {
 fn a_missing_closing_successor_is_invalid() {
     // Claims a VIEW closure but ends on the loop's own last state, whose
     // VIEW is not the loop target's.
-    let (model, values) = model("Spec", "Never");
+    let (model, values, session) = model("Spec", "Never");
     let trace = word(&model, &[(0, 0), (1, 1)], "Never");
-    for v in both(&model, &values, &trace) {
+    for v in both(&model, &values, &session, &trace) {
         assert!(
             matches!(&v, Validation::Invalid(f) if f.check == Check::Ending),
             "{v:?}"
@@ -195,11 +205,25 @@ fn a_missing_closing_successor_is_invalid() {
 #[test]
 fn a_closing_state_differing_where_an_atom_reads_is_refused() {
     // The closing state has x's VIEW but h = 2; Small reads h.
-    let (model, values) = model("Spec", "Small");
+    let (model, values, session) = model("Spec", "Small");
     let trace = word(&model, &[(0, 0), (1, 1), (0, 2)], "Small");
-    for v in both(&model, &values, &trace) {
+    for v in both(&model, &values, &session, &trace) {
         assert!(
             matches!(&v, Validation::Unsupported(why) if why.contains("reads data the VIEW drops")),
+            "{v:?}"
+        );
+    }
+}
+
+#[test]
+fn a_forged_loop_step_is_rejected_on_both_bindings() {
+    // (0, 0) does not step to (1, 5); the closing (0, 6) still has the loop
+    // target's VIEW, so only the step itself is wrong.
+    let (model, values, session) = model("Spec", "Never");
+    let trace = word(&model, &[(0, 0), (1, 5), (0, 6)], "Never");
+    for v in both(&model, &values, &session, &trace) {
+        assert!(
+            matches!(&v, Validation::Invalid(f) if f.state == 1),
             "{v:?}"
         );
     }

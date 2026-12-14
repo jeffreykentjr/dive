@@ -180,12 +180,9 @@ fn a_violation_on_the_certified_quotient_closes_on_the_view() {
                 run: Some((0, 0)),
                 ..dive_api::trace::TraceOptions::default()
             };
-            let spec = dive_api::trace::SpecModel::load(
-                &s.file,
-                &s.file.with_extension("cfg"),
-                &opts,
-            )
-            .expect("binds");
+            let spec =
+                dive_api::trace::SpecModel::load(&s.file, &s.file.with_extension("cfg"), &opts)
+                    .expect("binds");
             let doc = dive_api::trace::TraceDoc::from_json(trace).expect("reads");
             let report = spec.validate(&doc);
             assert_eq!(

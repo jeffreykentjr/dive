@@ -395,15 +395,12 @@ fn lift_view(
             {
                 return dive_eval::next::Flow::Continue;
             }
-            let same = match ev
+            let Ok(same) = ev
                 .eval_scoped(&view.pred.scope, view.pred.expr, &here)
                 .and_then(|k| ev.equal_values(&k, &target))
-            {
-                Ok(same) => same,
-                Err(_) => {
-                    failed = true;
-                    return dive_eval::next::Flow::Stop;
-                }
+            else {
+                failed = true;
+                return dive_eval::next::Flow::Stop;
             };
             if same && found.is_none() {
                 found = Some(state.clone());
