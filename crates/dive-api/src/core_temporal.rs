@@ -942,6 +942,16 @@ fn check_configured_inner(
             options,
             &control,
         ) {
+        let safety_atoms = crate::core_engine::view_safety_atoms(&model);
+        if let Err(stop) = crate::core_view::certify(
+            &model,
+            graph_check.native_predicates(),
+            &safety_atoms,
+            &graph,
+            &mut values,
+            options,
+            &control,
+        ) {
             record_metrics(run, &graph, &values, &atoms);
             return match stop {
                 Ok(reason) => refused(format!("{VIEW_UNCERTIFIED}{reason} (core)"), options, ir),

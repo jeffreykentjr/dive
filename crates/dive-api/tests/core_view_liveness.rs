@@ -612,6 +612,41 @@ fn an_action_property_of_kept_data_on_a_step_leaving_the_model_is_certified() {
     }
 }
 
+/// Core checks the invariants on every generated state, also on one
+/// outside the model, so `InvOut` fails at `x = 1` from `h = 1` although
+/// the constraint excludes that state. It reads `h`, which the VIEW drops,
+/// so the run falls back to the concrete graph, on the safety route alone
+/// and beside a temporal property of the kept data.
+#[test]
+fn an_invariant_on_a_state_leaving_the_model_is_certified_or_checked_concretely() {
+    let module = OUT_OF_MODEL.replace(
+        "====",
+        "InvOut == x > 0 => h = 0\nEv == <>(x = 0)\n====",
+    );
+    for (tag, constraint) in [
+        ("inv-out-action", "ACTION_CONSTRAINT AC"),
+        ("inv-out-state", "CONSTRAINT SC"),
+    ] {
+        for (suffix, property) in [("", ""), ("-temporal", "PROPERTY Ev\n")] {
+            let s = spec(
+                &format!("{tag}{suffix}"),
+                &module,
+                &format!("SPECIFICATION Spec\n{constraint}\nVIEW View\nINVARIANT InvOut\n{property}"),
+            );
+            for compat_tlc in [false, true] {
+                for workers in [1, 4] {
+                    let d = run(&s, compat_tlc, workers);
+                    let at = format!("{tag}{suffix} {compat_tlc}/W{workers}: {d}");
+                    assert_eq!(d["verdict"], "invariant-violation", "{at}");
+                    assert_eq!(d["property"], "InvOut", "{at}");
+                    assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}");
+                    assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
+                }
+            }
+        }
+    }
+}
+
 /// Runs `s` in the default profile with a time limit; the result and how
 /// long the run took.
 fn timed(s: &Spec, limit: Option<Duration>) -> (Value, Duration) {
