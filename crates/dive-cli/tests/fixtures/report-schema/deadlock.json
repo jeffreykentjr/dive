@@ -273,7 +273,7 @@
       "unavailable_at": null
     }
   },
-  "schema_version": 4,
+  "schema_version": 5,
   "statistics": {
     "depth": 3,
     "distinct": 3,

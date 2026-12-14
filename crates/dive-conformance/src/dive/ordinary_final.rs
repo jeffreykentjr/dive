@@ -399,7 +399,7 @@ mod tests {
     use serde_json::json;
     fn finite() -> Value {
         json!({
-            "schema_version":4,"check_kind":"temporal","verdict":"evaluation-error","exit_code":255,
+            "schema_version":5,"check_kind":"temporal","verdict":"evaluation-error","exit_code":255,
             "error_site":"temporal-state-row","tlc":{"code":2179,"name":"TLC_MODULE_DIVISION_BY_ZERO","exit_status":255,"verified":true,"reported":2179},
             "execution":{"stage":"capture","capture_completed":false},
             "options":{"profile":"tlc","lncheck":"final","lasso":"short","exit_codes":"tlc","workers":{"requested":1}},
@@ -415,7 +415,7 @@ mod tests {
         let document = dive_api::trace::TraceDoc::behavior(vec![json!({"x":0})])?
             .with_ending(dive_api::trace::Ending::BadPrefix("P".into()));
         let original = json!({
-            "schema_version":4,"check_kind":"temporal","verdict":"liveness-violation","exit_code":12,
+            "schema_version":5,"check_kind":"temporal","verdict":"liveness-violation","exit_code":12,
             "tlc":{"code":2116,"name":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_status":12,"verified":true},
             "execution":{"stage":"capture","capture_completed":false,"exhausted":false},
             "options":{"profile":"tlc","lncheck":"final","lasso":"short","exit_codes":"tlc","workers":{"requested":1}},

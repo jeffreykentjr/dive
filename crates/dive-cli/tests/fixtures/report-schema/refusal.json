@@ -89,7 +89,7 @@
       "unavailable_at": null
     }
   },
-  "schema_version": 4,
+  "schema_version": 5,
   "statistics": null,
   "symmetry_liveness": null,
   "tlc": null,

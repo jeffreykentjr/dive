@@ -100,7 +100,7 @@ are in git history.
 
 ### Changed
 
-- **Breaking:** dive spells its own cancellation values in American English. Reports write the stop resource `"canceled"` (was `"cancelled"`) and the simulation trace class `statistics.trace_classes.canceled` (was `cancelled`), and the stop message reads `canceled during <phase>`. Library callers use `dive_runtime::Resource::Canceled`, `dive_sim::Outcome::Canceled` and `dive_sim::TraceClasses::canceled`. A reader that matches the old value must accept the new one; see [report schema](docs/user/reports-and-errors.md#report-compatibility).
+- **Breaking:** dive spells its own cancellation values in American English. Reports write the stop resource `"canceled"` (was `"cancelled"`) and the simulation trace class `statistics.trace_classes.canceled` (was `cancelled`), and the stop message reads `canceled during <phase>`. Library callers use `dive_runtime::Resource::Canceled`, `dive_sim::Outcome::Canceled` and `dive_sim::TraceClasses::canceled`. Reports carry `schema_version: 5` (`dive_api::REPORT_SCHEMA_VERSION`); the spelling is the only incompatible change in schema 5 so far. A reader that matches the old value must accept the new one; see [report compatibility](docs/user/reports-and-errors.md#report-compatibility).
 - **Breaking:** `dive check --strategy ...` exits with Core's code for each outcome, under the same `--exit-codes native|tlc` convention, which the strategies now accept. Scripts that read the old codes must change. `dive_api::symbolic::ExitStatus` gives the same codes to library callers. See [exit codes](docs/user/symbolic.md#exit-codes).
 
   | Outcome | Old | New |

@@ -308,7 +308,7 @@ fn parse_json_reports_diagnostics() {
         Ok(v) => v,
         Err(e) => unreachable!("invalid JSON: {e}"),
     };
-    assert_eq!(v["schema_version"], 4);
+    assert_eq!(v["schema_version"], 5);
     assert_eq!(v["accepted"], false);
     assert_eq!(v["module"], "Bad");
     assert_eq!(v["diagnostics"][0]["code"], "DIVE-S0012");
@@ -470,7 +470,7 @@ fn analyze_accepts_and_reports_levels() {
         Ok(v) => v,
         Err(e) => unreachable!("invalid JSON: {e}"),
     };
-    assert_eq!(v["schema_version"], 4);
+    assert_eq!(v["schema_version"], 5);
     assert_eq!(v["command"], "analyze");
     assert_eq!(v["accepted"], true);
     assert_eq!(v["module"], "Counter");
@@ -578,7 +578,7 @@ fn check_reports_a_violation_with_each_profiles_exit_code() {
         Ok(v) => v,
         Err(e) => unreachable!("not JSON: {e}"),
     };
-    assert_eq!(v["schema_version"], 4);
+    assert_eq!(v["schema_version"], 5);
     assert_eq!(v["verdict"], "invariant-violation");
     assert_eq!(v["property"], "Inv");
     assert_eq!(v["tlc"]["code"], 2110);
@@ -1861,7 +1861,7 @@ fn translate_best_effort_checksum_is_data_and_invalid_fair_flag_stays_a_cli_erro
             let output = dive(&args);
             assert_eq!(output.status.code(), Some(0));
             let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
-            assert_eq!(report["schema_version"], 4);
+            assert_eq!(report["schema_version"], 5);
             assert_eq!(report["analysis"]["accepted"], true);
             assert!(report["replacement"]["algorithm_checksum"].is_null());
             assert!(report.get("model_proved").is_none());
@@ -2097,7 +2097,7 @@ fn a_check_report_word_cannot_claim_simulation_levels() {
     assert_eq!(checked["result"], "valid", "{sampled:?}");
     // From a check report, the claim is refused before validation.
     let report = serde_json::json!({
-        "schema_version": 4,
+        "schema_version": 5,
         "command": "check",
         "external_inputs": {"scope": "source-binding", "grants": [], "records": []},
         "counterexample": {"trace": word},

@@ -6,7 +6,7 @@ Request `--output json` to receive one report object. Keep the whole document,
 the source and configuration, the resolved options and the replay seed (with
 `options.java_time`, the run's `JavaTime` when given or read by the spec, for
 `--java-time`). Every
-command's report carries `schema_version: 4`, also exposed as
+command's report carries `schema_version: 5`, also exposed as
 `dive_api::REPORT_SCHEMA_VERSION`, and a `command` field naming the operation.
 A counterexample nested inside a report is a `dive-trace` document with its own
 version; do not read it as a report version.
@@ -34,7 +34,7 @@ For example:
 dive check docs/user/examples/Counter.tla --compat=tlc --seed 0 --fp 0 --workers 1 --output json
 ```
 
-This reports schema 4, `command: "check"`, `check_kind: "safety"`,
+This reports schema 5, `command: "check"`, `check_kind: "safety"`,
 `verdict: "success"` and five distinct states, with no completed temporal
 capture.
 
@@ -409,7 +409,7 @@ Reports and counterexample documents are versioned contracts.
 
 | Document | Version | What it contains |
 | --- | --- | --- |
-| Command report | `schema_version: 4` | Every command. Temporal limits are reported as `cell_limits.graph_labels`, `cell_limits.attribution_rows` and `cell_limits.word_truth`. |
+| Command report | `schema_version: 5` | Every command. Temporal limits are reported as `cell_limits.graph_labels`, `cell_limits.attribution_rows` and `cell_limits.word_truth`. |
 | `dive-trace` | 1 | Ordinary endings: invariant, action-property and liveness violations, deadlock, and the error endings such as `next-ordered-terminal`. |
 | `dive-trace` | 2 | The `invariant-error` ending: an error while evaluating a named invariant, with its configured name and underlying cause. |
 | `dive-trace` | 3 | A partial terminal candidate: a Next step that leaves variables unassigned. |
@@ -418,7 +418,7 @@ Reports and counterexample documents are versioned contracts.
 | `dive-trace` | 6 | The `view-source-terminal` error ending. |
 
 The trace version is independent of the report version: `validate-trace`
-reports schema 4 and reads trace versions 1 to 6. Each trace version is
+reports schema 5 and reads trace versions 1 to 6. Each trace version is
 reserved for its form, and a lower version cannot carry it; a version-1
 document with an `invariant-error` ending is rejected. The
 [trace guide](traces.md#trace-format-versions) describes each form.
@@ -473,11 +473,10 @@ its `document`; `options.traces` is null for `--traces unlimited`; and
 `options.workers_used` is the worker count. A reader that walked `traces` to
 count the run should read `statistics.traces_started` instead.
 
-Schema-4 reports spell dive's own cancellation values in American English: the stop resource is `"canceled"` and the simulation trace class is `canceled`. Reports written before this change say `"cancelled"`; a reader that matches the value should accept both spellings for stored reports.
-
 With a temporal `PROPERTY`, schema-4 `simulate` reports add
 `statistics.trace_classes` (`closed`, `terminal`, `truncated`,
-`extended_closed`, `extended_terminal`, `violated`, `canceled`) and
+`extended_closed`, `extended_terminal`, `violated`, `canceled`, which
+schema 4 spelled `cancelled`) and
 `statistics.properties`, one entry per configured property with `name`,
 `part`, `refuted_by_trace`, `checked_traces`, `unchecked_traces`,
 `unchecked_reasons` and `behaviors_checked`; `options` adds
@@ -485,6 +484,8 @@ With a temporal `PROPERTY`, schema-4 `simulate` reports add
 has `observed_violation.kind: "temporal"` and `tlc_code` 2116, and its trace
 document ends in `lasso`, `stuttering` or `bad-prefix`. A reader that ignores
 unknown fields needs no change.
+
+Schema 5 replaced schema 4 by spelling dive's own cancellation values in American English: the stop resource is `"canceled"` (was `"cancelled"`) and the simulation trace class is `statistics.trace_classes.canceled` (was `cancelled`). Nothing else changed. A schema-4 reader moves to schema 5 by matching the new spelling; it can keep accepting schema 4 for stored reports.
 
 The JSON wire format is versioned this way; the Rust library API has no such
 stability promise. The rows and stored files of the symbolic strategies are
