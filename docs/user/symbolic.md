@@ -100,7 +100,11 @@ Intervals whose ends depend on the state, such as `0..n`, may appear in
 invariants, Init and actions.
 
 Supported state values are integers, strings, model values, records and
-tuples over them, subsets and functions with a fixed finite domain. A
+tuples over them, subsets and functions with a fixed finite domain. A record
+can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
+[0..3 -> SUBSET R]]`; it is the function on its field names, so it equals
+`[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
+inside a set, or as a function argument, is refused by name. A
 sequence is a tuple: `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
 `SelectSeq` with a defined test operator work on sequences the layout
 bounds. `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
@@ -372,6 +376,17 @@ says `CHECK_DEADLOCK FALSE`, deadlock. Each answer is an entry of
 `executions-too-short` (no execution reaches the bound), or
 `invariant-violation` or `deadlock` with a validated trace and its
 `path_depth`. Only `Next` steps count toward length.
+
+Without `--type-invariant` and without a `TypeInvariant` operator, the layout
+is read from the values `Init` assigns and grown, one trial at a time, by the
+values a reachable step leaves it for. A variable or function cell that holds
+sequences is laid out as a length and one field per position, so a sequence
+of length L over E elements takes about L times the bits of one element
+instead of one alternative per whole sequence. Each trial can add one to the
+longest length; past 16 positions, or when trials run out, the check is
+refused by name. `Head`, `Tail`, `s[i]` and other partial operators are
+refused only when a reached state takes the bad branch. In an action, the
+state is checked first, so its own invariant violation is still reported.
 
 `--k-induction K` adds a step check from any K consecutive states that satisfy
 the invariants and, when deadlock is checked, are not deadlocked. When both

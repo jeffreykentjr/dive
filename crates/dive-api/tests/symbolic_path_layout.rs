@@ -185,3 +185,263 @@ fn an_init_of_memberships_is_its_own_layout() -> Checked {
     assert_eq!(text(&row, "verdict"), "bounded-safe");
     Ok(())
 }
+
+/// Core's report on the folder's model, at one worker.
+fn core(folder: &Folder) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let request = dive_api::CheckRequest {
+        file: folder.file("Model.tla"),
+        config: Some(folder.file("Model.cfg")),
+        workers: Some(1),
+        ..dive_api::CheckRequest::default()
+    };
+    Ok(dive_api::check_file(&request)?.to_json())
+}
+
+/// The admitted states of each completed bound of `row`.
+fn admitted(row: &Row) -> Vec<i64> {
+    row.get("completed_bounds")
+        .and_then(|bounds| match bounds {
+            Json::Array(bounds) => Some(bounds.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|bound| bound.get("admitted_states").and_then(Json::as_int))
+        .filter_map(|states| i64::try_from(states).ok())
+        .collect()
+}
+
+/// Asserts that Core and the symbolic path find the violation at one depth
+/// and that the path's word replays.
+fn agrees_on_violation(folder: &Folder, module: &str, cfg: &str, bound: u32) -> Checked {
+    let (status, row) = folder.check(module, cfg, bound)?;
+    let core = core(folder)?;
+    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    let length = core["counterexample"]["trace"]["states"]
+        .as_array()
+        .map(Vec::len)
+        .ok_or_else(|| format!("no trace in {core}"))?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), i64::try_from(length - 1).ok(), "{row:?}");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()
+}
+
+const PATHS: &str = r#"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<>> \/ s = <<"b", "a">>
+Next == \/ s = <<>> /\ s' = Append(s, "a")
+        \/ s = <<"b", "a">> /\ s' = Tail(s)
+        \/ s = <<"a">> /\ s' = s
+Safe == Len(s) <= 2
+====
+"#;
+
+#[test]
+fn a_sequence_reached_two_ways_is_one_state() -> Checked {
+    let folder = Folder::new("two-ways")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Safe\n";
+    std::fs::write(folder.file("Model.tla"), PATHS)?;
+    std::fs::write(folder.file("Model.cfg"), cfg)?;
+    let core = core(&folder)?;
+    assert_eq!(core["verdict"], "success", "{core}");
+    assert_eq!(core["statistics"]["distinct"], 3, "{core}");
+    // Depth 0 holds <<>> and <<"b", "a">>; both step to the one state
+    // <<"a">>, which Append and Tail encode alike.
+    let mut request = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::symbolic_path(vec![0, 1, 2], None, PathReceipt::default()),
+    );
+    request.trace = Some(folder.file("word.json"));
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    assert!(
+        matches!(outcome, Outcome::Done(Status::Success)),
+        "{outcome:?}"
+    );
+    let row = rows.pop().ok_or("no row")?;
+    assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+    assert_eq!(admitted(&row), vec![2, 1, 1], "{row:?}");
+    Ok(())
+}
+
+#[test]
+fn a_growing_sequence_takes_a_trial_per_length() -> Checked {
+    let folder = Folder::new("growing-sequence")?;
+    let module = r#"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<>>
+Next == Len(s) < 4 /\ s' = Append(s, "a")
+Short == Len(s) < 4
+====
+"#;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Short\n";
+    agrees_on_violation(&folder, module, cfg, 6)?;
+    // A sequence that keeps growing is refused by name.
+    let endless = module.replace("Len(s) < 4 /\\ ", "");
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Huge\n";
+    let endless = endless.replace("Short == Len(s) < 4", "Huge == Len(s) < 100");
+    let (status, row) = folder.check(&endless, cfg, 20)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "cannot certify inferred finite layout: enabled assignment leaves bounds for s"
+    );
+    Ok(())
+}
+
+#[test]
+fn whole_value_sequence_operators_agree_with_core() -> Checked {
+    let cases = [
+        (
+            "concat",
+            r#"Init == s = <<"a">>
+Next == Len(s) < 3 /\ s' = s \o <<"b">>
+Inv == s # <<"a", "b", "b">>"#,
+        ),
+        (
+            "subseq",
+            r#"Init == s = <<"a", "b", "c">>
+Next == Len(s) > 0 /\ s' = SubSeq(s, 2, Len(s))
+Inv == s # <<"c">>"#,
+        ),
+        (
+            "selectseq",
+            r#"Keep(e) == e # "x"
+Init == s = <<"x">>
+Next == Len(s) < 3 /\ s' = Append(s, "y")
+Inv == SelectSeq(s, Keep) # <<"y", "y">>"#,
+        ),
+        (
+            "except",
+            r#"Init == s = <<"a", "a">>
+Next == \/ s' = [s EXCEPT ![1] = "b"]
+        \/ s' = [s EXCEPT ![2] = "b"]
+Inv == s # <<"b", "b">>"#,
+        ),
+    ];
+    for (name, body) in cases {
+        let folder = Folder::new(name)?;
+        let module = format!(
+            "---- MODULE Model ----\nEXTENDS Naturals, Sequences\nVARIABLE s\n{body}\n====\n"
+        );
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+        agrees_on_violation(&folder, &module, cfg, 6)?;
+    }
+    Ok(())
+}
+
+/// Two processes and FIFO channels between them, in the shape of
+/// `LamportMutex`: a request is appended to the channel, the head is received
+/// and acknowledged, and the claim is that no process ever holds two
+/// acknowledgements.
+const FIFO: &str = r#"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+Proc == {1, 2}
+VARIABLES network, acks
+Init == /\ network = [p \in Proc |-> [q \in Proc |-> <<>>]]
+        /\ acks = [p \in Proc |-> 0]
+Request(p) == /\ acks[p] < 2
+              /\ network' = [network EXCEPT ![p] = [q \in Proc |->
+                     IF q = p THEN network[p][q] ELSE Append(network[p][q], "req")]]
+              /\ UNCHANGED acks
+Receive(p, q) == /\ network[q][p] # <<>>
+                 /\ LET m == Head(network[q][p]) IN
+                    /\ m = "req"
+                    /\ network' = [network EXCEPT ![q][p] = Tail(@)]
+                    /\ acks' = [acks EXCEPT ![q] = @ + 1]
+Next == \E p \in Proc : Request(p) \/ \E q \in Proc \ {p} : Receive(p, q)
+Few == \A p \in Proc : acks[p] < 2
+====
+"#;
+
+#[test]
+fn a_fifo_violation_decodes_and_replays() -> Checked {
+    let folder = Folder::new("fifo")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Few\nCHECK_DEADLOCK FALSE\n";
+    agrees_on_violation(&folder, FIFO, cfg, 8)
+}
+
+const TAIL: &str = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<1>>
+Next == s' = Tail(s)
+Inv == s # <<>>
+====
+";
+
+/// An action's partial operator on a reached state does not hide that
+/// state's violation: `Tail(<<>>)` is only taken from `<<>>`, which already
+/// violates `Inv`. Core reports the violation at the second state.
+#[test]
+fn an_action_partial_leaves_the_violation_it_reaches() -> Checked {
+    let folder = Folder::new("tail")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    agrees_on_violation(&folder, TAIL, cfg, 4)
+}
+
+const RECORD_QUEUE: &str = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE r
+Init == r = [q |-> <<>>, n |-> 0]
+Next == /\ r.n < 3
+        /\ r' = [r EXCEPT !.q = Append(@, r.n), !.n = @ + 1]
+Short == Len(r.q) <= 2
+====
+";
+
+/// A sequence in a record field is laid out structurally under the
+/// record, grows a trial per length and decodes in a counterexample.
+#[test]
+fn a_sequence_in_a_record_field_grows_and_replays() -> Checked {
+    let folder = Folder::new("record-queue")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Short\nCHECK_DEADLOCK FALSE\n";
+    agrees_on_violation(&folder, RECORD_QUEUE, cfg, 5)
+}
+
+/// A record holding a structural sequence and a Boolean computed from it:
+/// the record keeps its Boolean field as a scalar, membership reads the
+/// sequence as its whole value, a function is applied to a ground sequence,
+/// and a Boolean is tested against `BOOLEAN`.
+const RECORD_FLAG: &str = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE r
+Cost == [s \in {<<>>, <<1>>, <<1, 1>>, <<1, 1, 1>>} |-> 2 * Len(s)]
+Init == r = [q |-> <<>>, ok |-> FALSE]
+Next == /\ Len(r.q) < 3
+        /\ r' = [q |-> Append(r.q, 1), ok |-> r.q \in {<<>>, <<1>>}]
+Cheap == r.ok \in BOOLEAN /\ Len(r.q) < 2 /\ Cost[<<1>>] = 2
+====
+";
+
+/// The sequence field, the Boolean field computed by a sequence membership
+/// and a function applied to a ground sequence agree with Core on the
+/// violation.
+#[test]
+fn a_record_with_a_sequence_and_a_flag_agrees_with_core() -> Checked {
+    let folder = Folder::new("record-flag")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Cheap\nCHECK_DEADLOCK FALSE\n";
+    agrees_on_violation(&folder, RECORD_FLAG, cfg, 5)
+}
+
+/// A function applied to the symbolic sequence field is refused by name,
+/// where Core finds the violation.
+#[test]
+fn a_function_of_a_symbolic_sequence_is_refused_by_name() -> Checked {
+    let folder = Folder::new("record-cost")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Cheap\nCHECK_DEADLOCK FALSE\n";
+    let model = RECORD_FLAG.replace("Len(r.q) < 2 /\\ Cost[<<1>>] = 2", "Cost[r.q] < 4");
+    assert!(model.contains("Cost[r.q] < 4"));
+    let (status, row) = folder.check(&model, cfg, 5)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "symbolic function index or binder element"
+    );
+    assert_eq!(core(&folder)?["verdict"], "invariant-violation");
+    Ok(())
+}

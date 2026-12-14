@@ -93,6 +93,13 @@ pub trait Dialect {
         false
     }
 
+    /// Whether an inferred layout keeps a field of sequences as its length
+    /// and positions ([`SeqSpace`](crate::value::SeqSpace)) rather than as
+    /// whole tuple alternatives (`structural_sequences`).
+    fn structural_sequences(&self) -> bool {
+        false
+    }
+
     /// Whether a constant the configuration leaves unassigned binds to no
     /// value instead of refusing the document (`literal`). Only an orbit
     /// proof admits one; it refuses every read of it.
@@ -143,6 +150,18 @@ pub trait Dialect {
     /// A refusal of the request.
     fn complete_layout(&self, cx: &mut Cx<'_>, found: &mut Types) -> Result<bool, Error> {
         let _ = (cx, found);
+        Ok(false)
+    }
+
+    /// Accounts for a partial operator whose bad alternative holds on
+    /// `live`, the states where it is evaluated (`partial`). `true` when
+    /// handled; otherwise it is refused by `reason`.
+    ///
+    /// # Errors
+    ///
+    /// A stop.
+    fn partial(&self, cx: &mut Cx<'_>, live: &Bdd, reason: &str) -> Result<bool, Error> {
+        let _ = (cx, live, reason);
         Ok(false)
     }
 

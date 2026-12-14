@@ -7,6 +7,10 @@
 //! `t[i]` selects a component. Refusals carry the Python engine's text and
 //! come in its order: the symmetry check, then duplicate fields, then every
 //! field or component value in order, then the kinds, then the size.
+//!
+//! A record with a function or set field is the function on its field names
+//! ([`Key::Str`] keys in name order), and a record set with a set of
+//! functions, sets or such records for a field is a [`RecordSpace`].
 
 use dive_ir::{ExprId, Field};
 
@@ -209,7 +213,7 @@ pub fn tuple(
         if let Value::Bool(function) = &value {
             value = ops::boolean_atom(cx, function)?;
         }
-        values.push(value);
+        values.push(super::structural::whole(cx, &value)?);
     }
     let mut factors = Vec::with_capacity(values.len());
     for value in &values {
@@ -319,7 +323,8 @@ fn not_scalar() -> Error {
 }
 
 /// The field names in sorted order and their values, evaluated in that
-/// order, after the checks Python makes before evaluating them.
+/// order with a structural sequence read as its whole value, after the
+/// checks Python makes before evaluating them.
 fn fields_of(
     cx: &mut Cx<'_>,
     fields: &[Field],
@@ -340,7 +345,10 @@ fn fields_of(
     require(distinct, "duplicate record field")?;
     let mut values = Vec::with_capacity(sorted.len());
     for field in sorted {
-        values.push(eval::eval(cx, field.value, env, assigned)?);
+        // Python's `whole_sequence` per field, so the first field to refuse
+        // names the refusal.
+        let value = eval::eval(cx, field.value, env, assigned)?;
+        values.push(super::structural::whole(cx, &value)?);
     }
     Ok((names, values))
 }

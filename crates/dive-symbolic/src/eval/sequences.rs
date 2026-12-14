@@ -23,6 +23,8 @@ use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Atom, Value};
 
+use super::structural;
+
 /// The most alternatives a sequence operator may produce.
 pub const SEQUENCE_LIMIT: usize = 16_384;
 
@@ -106,6 +108,9 @@ fn join(
 /// empty sequence, of `SubSeq` outside a live sequence, and of more than
 /// [`SEQUENCE_LIMIT`] alternatives; a stop.
 pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
+    if args.iter().any(|arg| matches!(arg, Value::Sequence(_))) {
+        return on_positions(cx, op, name, args);
+    }
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     match (op, args) {
         (StdOp::SequencesLen, [s]) => {
@@ -197,6 +202,25 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
     Ok(Atom(out).into())
 }
 
+/// [`apply`] with a structural sequence operand: `Len`, `Head`, `Tail` and
+/// `Append` work on its positions, and the other operators on its tuple
+/// alternatives.
+fn on_positions(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
+    match (op, args) {
+        (StdOp::SequencesLen, [Value::Sequence(s)]) => Ok(structural::len(s)),
+        (StdOp::SequencesHead, [Value::Sequence(s)]) => structural::head(cx, s, name),
+        (StdOp::SequencesTail, [Value::Sequence(s)]) => structural::tail(cx, s, name),
+        (StdOp::SequencesAppend, [Value::Sequence(s), e]) => structural::append(cx, s, e),
+        _ => {
+            let whole = args
+                .iter()
+                .map(|arg| structural::whole(cx, arg))
+                .collect::<Result<Vec<_>, _>>()?;
+            apply(cx, op, name, &whole)
+        }
+    }
+}
+
 /// `SelectSeq(s, Test)`: the elements of each sequence alternative for
 /// which the one-argument operator `Test` holds. `Test` must be a
 /// top-level operator, and it must hold or fail for each element whatever
@@ -226,6 +250,7 @@ pub fn select_seq(
         ));
     };
     let s = eval::eval(cx, *expr, env, assigned)?;
+    let s = structural::whole(cx, &s)?;
     require(
         !cx.model.overrides.contains_key(test),
         "operator or layout body replaced by a value",

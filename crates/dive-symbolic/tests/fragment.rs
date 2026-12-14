@@ -106,6 +106,12 @@ const OVERRIDES: &[(&str, &str, Home)] = &[
     // bounded_path.py
     ("PathModel", "layout_escape", hook("layout_escape")),
     ("PathModel", "layout_types", hook("layout_types")),
+    ("PathModel", "partial", direct("partial")),
+    (
+        "PathModel",
+        "structural_sequences",
+        direct("structural_sequences"),
+    ),
     // engine.py
     ("PermutedModel", "counts", hook("counts")),
     (

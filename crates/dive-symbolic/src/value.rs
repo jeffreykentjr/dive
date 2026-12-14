@@ -121,6 +121,27 @@ pub struct PowerSet {
     pub domain: Value,
 }
 
+/// A sequence read from a structural layout ([`SeqSpace`]): its length, and
+/// the value at each position, which holds where the length reaches it.
+/// Every position up to the longest length has a value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sequence {
+    /// The length, an integer scalar.
+    pub len: Atom,
+    /// The value at positions 1, 2, ...: scalars.
+    pub slots: Vec<Value>,
+}
+
+/// The layout of a sequence field of an inferred layout: lengths up to
+/// `capacity`, each position over `element`. A position past the length
+/// holds the first element alternative, so each sequence has one encoding.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeqSpace {
+    /// The longest length.
+    pub capacity: usize,
+    /// The scalar alternatives of a position.
+    pub element: Value,
+}
 /// `[f : S, ...]` whose field sets are not all sets of scalars: some field
 /// ranges over functions, sets or such records. Its members are records
 /// whose fields are not all scalars, each the function on its field names
@@ -157,6 +178,16 @@ pub enum Value {
     RecordSpace(Rc<RecordSpace>),
     /// A projected counter's assignment (property proof only).
     IntegerUpdate(IntegerUpdate),
+    /// A sequence read from a structural layout.
+    Sequence(Rc<Sequence>),
+    /// The layout of a structural sequence field.
+    SeqSpace(Rc<SeqSpace>),
+}
+
+impl From<Sequence> for Value {
+    fn from(sequence: Sequence) -> Self {
+        Self::Sequence(Rc::new(sequence))
+    }
 }
 
 impl From<Atom> for Value {
@@ -196,6 +227,12 @@ impl Value {
         Self::PowerSet(Rc::new(PowerSet { domain }))
     }
 
+    /// The layout of sequences up to `capacity` long over `element`.
+    #[must_use]
+    pub fn seq_space(capacity: usize, element: Self) -> Self {
+        Self::SeqSpace(Rc::new(SeqSpace { capacity, element }))
+    }
+
     /// Whether both are values of one kind: Python's `type(a) is type(b)`.
     ///
     /// ```
@@ -231,6 +268,8 @@ impl Value {
             (Self::Function(left), Self::Function(right)) => Rc::ptr_eq(left, right),
             (Self::FunctionSpace(left), Self::FunctionSpace(right)) => Rc::ptr_eq(left, right),
             (Self::PowerSet(left), Self::PowerSet(right)) => Rc::ptr_eq(left, right),
+            (Self::Sequence(left), Self::Sequence(right)) => Rc::ptr_eq(left, right),
+            (Self::SeqSpace(left), Self::SeqSpace(right)) => Rc::ptr_eq(left, right),
             (Self::RecordSpace(left), Self::RecordSpace(right)) => Rc::ptr_eq(left, right),
             _ => false,
         }

@@ -17,3 +17,10 @@ through = "end"
 [[gate]]
 entries = ["record-functions-path"]
 through = "layer"
+
+# The inferred path grows its layout and answers in its third trial; it agrees
+# through that trial's last layer under the same declared receipt difference.
+[[gate]]
+entries = ["record-functions-inferred"]
+through = "layer"
+trial = 2

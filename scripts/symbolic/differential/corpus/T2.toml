@@ -26,3 +26,255 @@ INIT Init
 NEXT Next
 INVARIANT Safe
 '''
+
+# Structural sequences: a field of sequences is a length and one scalar per
+# position, a position past the length pinned to its first alternative.
+
+# <<"a">> is reached by Append and by Tail and is one state of layer 1.
+[[entry]]
+id = "path-seq-two-ways"
+kind = "path"
+revisions = [["Seqs.tla", "Seqs.cfg"]]
+[entry.options]
+path_bound = [0, 1, 2]
+[entry.files."Seqs.tla"]
+text = '''
+---- MODULE Seqs ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<>> \/ s = <<"b", "a">>
+Next == \/ s = <<>> /\ s' = Append(s, "a")
+        \/ s = <<"b", "a">> /\ s' = Tail(s)
+        \/ s = <<"a">> /\ s' = s
+Safe == Len(s) <= 2
+====
+'''
+[entry.files."Seqs.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Safe
+'''
+
+# each trial grows the length by one; Len(s) = 4 at depth 4.
+[[entry]]
+id = "path-seq-grow"
+kind = "path"
+revisions = [["Seqs.tla", "Seqs.cfg"]]
+[entry.options]
+path_bound = [6]
+[entry.files."Seqs.tla"]
+text = '''
+---- MODULE Seqs ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<>>
+Next == Len(s) < 4 /\ s' = Append(s, "a")
+Short == Len(s) < 4
+====
+'''
+[entry.files."Seqs.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Short
+'''
+
+# \o, SubSeq, SelectSeq and EXCEPT on structural sequences.
+[[entry]]
+id = "path-seq-whole"
+kind = "path"
+revisions = [["Seqs.tla", "Seqs.cfg"]]
+[entry.options]
+path_bound = [6]
+[entry.files."Seqs.tla"]
+text = '''
+---- MODULE Seqs ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Keep(e) == e # "x"
+Init == s = <<"x", "a">>
+Next == \/ Len(s) < 3 /\ s' = s \o <<"b">>
+        \/ Len(s) > 1 /\ s' = SubSeq(s, 2, Len(s))
+        \/ s' = [s EXCEPT ![1] = "b"]
+Inv == SelectSeq(s, Keep) # <<"b", "b">>
+====
+'''
+[entry.files."Seqs.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# FIFO channels in the shape of LamportMutex; the violation decodes.
+[[entry]]
+id = "path-seq-fifo"
+kind = "path"
+revisions = [["Seqs.tla", "Seqs.cfg"]]
+[entry.options]
+path_bound = [8]
+[entry.files."Seqs.tla"]
+text = '''
+---- MODULE Seqs ----
+EXTENDS Naturals, Sequences
+Proc == {1, 2}
+VARIABLES network, acks
+Init == /\ network = [p \in Proc |-> [q \in Proc |-> <<>>]]
+        /\ acks = [p \in Proc |-> 0]
+Request(p) == /\ acks[p] < 2
+              /\ network' = [network EXCEPT ![p] = [q \in Proc |->
+                     IF q = p THEN network[p][q] ELSE Append(network[p][q], "req")]]
+              /\ UNCHANGED acks
+Receive(p, q) == /\ network[q][p] # <<>>
+                 /\ LET m == Head(network[q][p]) IN
+                    /\ m = "req"
+                    /\ network' = [network EXCEPT ![q][p] = Tail(@)]
+                    /\ acks' = [acks EXCEPT ![q] = @ + 1]
+Next == \E p \in Proc : Request(p) \/ \E q \in Proc \ {p} : Receive(p, q)
+Few == \A p \in Proc : acks[p] < 2
+====
+'''
+[entry.files."Seqs.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Few
+CHECK_DEADLOCK FALSE
+'''
+
+# Tail of the empty sequence is taken only from <<>>, which violates Inv:
+# the action's partial operator leaves that violation to be reported.
+[[entry]]
+id = "path-seq-tail"
+kind = "path"
+revisions = [["Seqs.tla", "Seqs.cfg"]]
+[entry.options]
+path_bound = [4]
+[entry.files."Seqs.tla"]
+text = '''
+---- MODULE Seqs ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<1>>
+Next == s' = Tail(s)
+Inv == s # <<>>
+====
+'''
+[entry.files."Seqs.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# The layers never leave Init's layout, but the induction step starts from
+# every state of it: from the unreachable x = 1 /\ y = 1, y leaves it. The
+# growth retry names the induction step, and the next trial proves Safe.
+[[entry]]
+id = "path-inferred-induction-escape"
+kind = "path"
+revisions = [["Pair.tla", "Pair.cfg"]]
+[entry.options]
+path_bound = [2]
+k_induction = 1
+[entry.files."Pair.tla"]
+text = '''
+---- MODULE Pair ----
+EXTENDS Naturals
+VARIABLES x, y
+Init == \/ x = 0 /\ y = 1
+        \/ x = 1 /\ y = 0
+Next == /\ x' = x
+        /\ y' = IF x = 1 /\ y = 1 THEN 2 ELSE y
+Safe == y # 3
+====
+'''
+[entry.files."Pair.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Safe
+'''
+
+# A counter that leaves every grown layout: the trial loop gives up, and
+# the refusal names the layers of the last trial.
+[[entry]]
+id = "path-inferred-gives-up"
+kind = "path"
+revisions = [["Up.tla", "Up.cfg"]]
+[entry.options]
+path_bound = [12]
+k_induction = 1
+[entry.files."Up.tla"]
+text = '''
+---- MODULE Up ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x' = x + 1
+Safe == x # 100
+====
+'''
+[entry.files."Up.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Safe
+'''
+
+# A record holding a structural sequence and a Boolean computed from it,
+# with a function applied to a ground sequence.
+[[entry]]
+id = "path-seq-record-flag"
+kind = "path"
+revisions = [["Flag.tla", "Flag.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Flag.tla"]
+text = '''
+---- MODULE Flag ----
+EXTENDS Naturals, Sequences
+VARIABLE r
+Cost == [s \in {<<>>, <<1>>, <<1, 1>>, <<1, 1, 1>>} |-> 2 * Len(s)]
+Init == r = [q |-> <<>>, ok |-> FALSE]
+Next == /\ Len(r.q) < 3
+        /\ r' = [q |-> Append(r.q, 1), ok |-> r.q \in {<<>>, <<1>>}]
+Cheap == r.ok \in BOOLEAN /\ Len(r.q) < 2 /\ Cost[<<1>>] = 2
+====
+'''
+[entry.files."Flag.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Cheap
+CHECK_DEADLOCK FALSE
+'''
+
+# Two record fields that both refuse in one trial: the first field in name
+# order names the refusal in both engines.
+[[entry]]
+id = "path-seq-record-refusal-order"
+kind = "path"
+revisions = [["Order.tla", "Order.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Order.tla"]
+text = '''
+---- MODULE Order ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<>>
+Next == Len(s) < 2 /\ \E x \in 0..127 : s' = Append(s, x)
+Inv8 == [a |-> s, b |-> IF Len(s) = 2 THEN {s[2], "x"} ELSE {}] # [a |-> <<200>>, b |-> {}]
+====
+'''
+[entry.files."Order.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv8
+CHECK_DEADLOCK FALSE
+'''

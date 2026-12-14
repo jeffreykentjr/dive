@@ -27,6 +27,7 @@ use num_traits::ToPrimitive;
 use crate::bdd::Bdd;
 use crate::dialect;
 use crate::error::{Error, require};
+use crate::eval::structural;
 use crate::input::Profile;
 use crate::model::Cx;
 use crate::ordered::OrderedMap;
@@ -168,7 +169,9 @@ pub fn atom(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
 /// Refuses `reason` for a partial operator whose bad alternative holds
 /// under `guard`, when TLC can reach it: where `guard` meets the
 /// evaluation context ([`Cx::context`]). Outside the context TLC never
-/// evaluates the operator there, and the caller drops the alternative.
+/// evaluates the operator there, and the caller drops the alternative. A
+/// dialect may instead record those states and refuse only when a search
+/// reaches one ([`Dialect::partial`](crate::dialect::Dialect::partial)).
 ///
 /// # Errors
 ///
@@ -178,7 +181,14 @@ pub fn partial(cx: &mut Cx<'_>, guard: &Bdd, reason: &str) -> Result<(), Error> 
         Some(context) => cx.manager.and(guard, &context)?,
         None => guard.clone(),
     };
-    require(cx.manager.is_false(&live), reason)
+    if cx.manager.is_false(&live) {
+        return Ok(());
+    }
+    let dialect = cx.dialect;
+    if dialect.partial(cx, &live, reason)? {
+        return Ok(());
+    }
+    Err(Error::refusal(reason))
 }
 
 /// Runs `body` with the evaluation context narrowed by `condition`, then
@@ -257,7 +267,8 @@ pub fn key(cx: &mut Cx<'_>, value: &Value) -> Result<Key, Error> {
     if let Value::Members(set) = value {
         return set_key(cx, set);
     }
-    let Value::Atom(atom) = value else {
+    let whole = structural::whole(cx, value)?;
+    let Value::Atom(atom) = &whole else {
         return Err(Error::refusal("expected a ground model value"));
     };
     let mut live = atom.0.iter().filter(|(_, when)| !cx.manager.is_false(when));
@@ -540,6 +551,14 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
         }
         _ => right,
     };
+    if matches!(left, Value::Sequence(_)) || matches!(right, Value::Sequence(_)) {
+        let a = structural::as_sequence(cx, left)?;
+        let b = structural::as_sequence(cx, right)?;
+        let (Some(a), Some(b)) = (a, b) else {
+            return Err(Error::refusal("mixed-type equality"));
+        };
+        return structural::same(cx, &a, &b);
+    }
     // A record with scalar fields is a scalar alternative; one whose fields
     // are functions or sets is the function on its field names. The two
     // forms are equal when the record is that function.
@@ -759,8 +778,9 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
             Ok(found)
         }
         _ => {
+            let whole = structural::whole(cx, value)?;
             let scalar;
-            let value = match value {
+            let value = match &whole {
                 Value::Bool(function) => {
                     scalar = boolean_atom(cx, function)?;
                     &scalar
@@ -815,6 +835,14 @@ fn choose(
 /// A refusal of values of different kinds, of functions with different
 /// domains, and of function spaces and powersets.
 pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Result<Value, Error> {
+    if matches!(then, Value::Sequence(_)) || matches!(other, Value::Sequence(_)) {
+        let a = structural::as_sequence(cx, then)?;
+        let b = structural::as_sequence(cx, other)?;
+        let (Some(a), Some(b)) = (a, b) else {
+            return Err(Error::refusal("mixed-type IF"));
+        };
+        return Ok(structural::select(cx, cond, &a, &b)?.into());
+    }
     require(then.same_kind(other), "mixed-type IF")?;
     match (then, other) {
         (Value::Atom(a), Value::Atom(b)) => Ok(Atom(choose(cx, cond, &a.0, &b.0)?).into()),

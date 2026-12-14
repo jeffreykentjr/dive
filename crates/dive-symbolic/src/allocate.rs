@@ -15,7 +15,7 @@ use crate::error::{Error, require, require_index_permutation};
 use crate::model::{Cx, Leaf, Path, Types};
 use crate::ordered::OrderedMap;
 use crate::pyrepr::{self, Key};
-use crate::value::{Atom, Function, Members, Value};
+use crate::value::{Atom, Function, Members, Sequence, Value};
 
 /// The most fields a layout may have before allocation gives up.
 pub const FIELD_LIMIT: usize = 16384;
@@ -154,25 +154,73 @@ impl Walk<'_> {
                 *self.domains.get_or_insert_with(keys, || 0) += weight;
                 Ok(())
             }
+            Value::SeqSpace(space) => {
+                require(
+                    self.permuted.is_empty(),
+                    "value-permutation symmetry with a structural sequence layout",
+                )?;
+                let lengths = (0..=space.capacity)
+                    .map(|length| {
+                        i64::try_from(length)
+                            .map(Key::Int)
+                            .map_err(|_| Error::Bug("a sequence capacity beyond 2^63".to_owned()))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                self.scalar(name, var, lengths, &sequence_path(path, 0)?, inner_domain)?;
+                if space.capacity > 0 {
+                    let element = dialect::static_set(cx, &space.element)?;
+                    for position in 1..=space.capacity {
+                        let field = sequence_path(path, position)?;
+                        self.scalar(name, var, element.clone(), &field, inner_domain)?;
+                    }
+                }
+                Ok(())
+            }
             _ => {
                 let choices = dialect::static_set(cx, bound)?;
-                require(!choices.is_empty(), "empty scalar domain")?;
-                require_index_permutation(
-                    !choices.iter().any(|key| is_permuted(self.permuted, key)),
-                    "permuted atoms in a scalar field",
-                )?;
-                self.planned_bits += u64::from(width(choices.len()));
-                self.exceeds(name)?;
-                *self.domains.get_or_insert_with(inner_domain.to_vec(), || 0) += 1;
-                self.leaves.push(Found {
-                    var,
-                    path: path.clone(),
-                    choices: Some(choices),
-                });
-                Ok(())
+                self.scalar(name, var, choices, path, inner_domain)
             }
         }
     }
+
+    /// The scalar field at `path` over `choices`.
+    fn scalar(
+        &mut self,
+        name: &str,
+        var: usize,
+        choices: Vec<Key>,
+        path: &Path,
+        inner_domain: &[Key],
+    ) -> Result<(), Error> {
+        require(!choices.is_empty(), "empty scalar domain")?;
+        require_index_permutation(
+            !choices.iter().any(|key| is_permuted(self.permuted, key)),
+            "permuted atoms in a scalar field",
+        )?;
+        self.planned_bits += u64::from(width(choices.len()));
+        self.exceeds(name)?;
+        *self.domains.get_or_insert_with(inner_domain.to_vec(), || 0) += 1;
+        self.leaves.push(Found {
+            var,
+            path: path.clone(),
+            choices: Some(choices),
+        });
+        Ok(())
+    }
+}
+
+/// The path of a structural sequence field's length (`position` 0) or of
+/// its value at `position`.
+///
+/// # Errors
+///
+/// [`Error::Bug`] for a position beyond 2^63.
+pub fn sequence_path(path: &Path, position: usize) -> Result<Path, Error> {
+    let mut inner = path.clone();
+    inner.push(Key::Int(i64::try_from(position).map_err(|_| {
+        Error::Bug("a sequence position beyond 2^63".to_owned())
+    })?));
+    Ok(inner)
 }
 
 /// The first of the most used non-empty domains in first-seen order:
@@ -582,20 +630,31 @@ fn build(cx: &mut Cx<'_>, bound: &Value, path: &Path) -> Result<Value, Error> {
             }
             Ok(members.into())
         }
-        _ => {
-            let field = leaf(cx, path)?.clone();
-            let mut currents = Vec::with_capacity(field.bits.len());
-            for &bit in &field.bits {
-                currents.push(cx.manager.current(bit)?);
+        Value::SeqSpace(space) => {
+            let len = scalar(cx, &sequence_path(path, 0)?)?;
+            let mut slots = Vec::with_capacity(space.capacity);
+            for position in 1..=space.capacity {
+                slots.push(scalar(cx, &sequence_path(path, position)?)?.into());
             }
-            let mut atom = Atom::default();
-            for (code, key) in field.choices.unwrap_or_default().into_iter().enumerate() {
-                let when = cx.manager.encoding(&currents, code as u64)?;
-                atom.0.insert(key, when);
-            }
-            Ok(atom.into())
+            Ok(Sequence { len, slots }.into())
         }
+        _ => Ok(scalar(cx, path)?.into()),
     })
+}
+
+/// The current-state value of the scalar field at `path`.
+fn scalar(cx: &mut Cx<'_>, path: &Path) -> Result<Atom, Error> {
+    let field = leaf(cx, path)?.clone();
+    let mut currents = Vec::with_capacity(field.bits.len());
+    for &bit in &field.bits {
+        currents.push(cx.manager.current(bit)?);
+    }
+    let mut atom = Atom::default();
+    for (code, key) in field.choices.unwrap_or_default().into_iter().enumerate() {
+        let when = cx.manager.encoding(&currents, code as u64)?;
+        atom.0.insert(key, when);
+    }
+    Ok(atom)
 }
 
 fn leaf<'m>(cx: &'m Cx<'_>, path: &Path) -> Result<&'m Leaf, Error> {
