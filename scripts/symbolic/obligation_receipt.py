@@ -62,6 +62,15 @@ def for_candidate(model, candidate, args):
         return None
 
 
+def sealed_sources(model):
+    """invalid_sources with the recorded partial operators: the same diagram while none is recorded."""
+    sources = model.invalid_sources
+    for table in (getattr(model, "invariant_partials", {}), getattr(model, "action_partials", {})):
+        for bad in table.values():
+            sources |= bad
+    return sources
+
+
 class ObligationReceipt:
     """One namespace per predicate, input encoding, admission and checking implementation."""
 
@@ -83,7 +92,7 @@ class ObligationReceipt:
         self.context = sha256(pack([
             "dive-closure-obligations-v1", implementation(args.exporter), model.names, layout, bindings,
             args.property_proof, identity(candidate).hex(), identity(model.constraint).hex(),
-            identity(model.initial).hex(), identity(model.invalid_sources).hex(),
+            identity(model.initial).hex(), identity(sealed_sources(model)).hex(),
             [(name, identity(node).hex()) for name, node in model.properties],
         ])).hexdigest()
         for guard, update in model.effects:

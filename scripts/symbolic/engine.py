@@ -2521,6 +2521,8 @@ class SourceModel(FiniteRelation):
             and self.layout == other.layout
             and self.names == other.names
             and self.invalid_sources == other.invalid_sources
+            and getattr(self, "invariant_partials", {}) == getattr(other, "invariant_partials", {})
+            and getattr(self, "action_partials", {}) == getattr(other, "action_partials", {})
             and self.constraint == other.constraint
             and self.initial == other.initial
             and self.roles == other.roles
