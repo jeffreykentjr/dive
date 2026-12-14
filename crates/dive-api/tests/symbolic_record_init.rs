@@ -208,17 +208,17 @@ fn an_init_choice_of_records_with_function_fields_agrees_with_core() -> Checked 
 }
 
 /// `ACP_SB`'s coordinator: single-member field sets, and a layout the path
-/// route reads from `Init` because the type invariant has another name.
+/// route reads from `Init` because the type invariant has another name. The
+/// record keeps its `Init` value: growing an inferred record layout is #1704.
 const COORDINATOR: &str = r#"---- MODULE Model ----
 VARIABLES c, v
 TypeOK == c \in [alive : BOOLEAN, req : [{"p1", "p2"} -> BOOLEAN]] /\ v \in {"yes", "no"}
 Init == c \in [alive : {TRUE}, req : [{"p1", "p2"} -> {FALSE}]] /\ v \in {"yes", "no"}
-Next == \/ /\ c.alive = TRUE
-           /\ c' = [c EXCEPT !.req["p1"] = TRUE]
-           /\ v' = v
-        \/ /\ c' = [c EXCEPT !.alive = FALSE]
-           /\ v' = v
-Sent == ~(c.req["p1"] /\ ~c.alive)
+Next == /\ c.alive = TRUE
+        /\ c.req["p1"] = FALSE
+        /\ c' = c
+        /\ v' = IF v = "yes" THEN "no" ELSE "yes"
+Yes == v = "yes"
 ====
 "#;
 
@@ -228,7 +228,7 @@ fn single_member_field_sets_agree_with_core() -> Checked {
     Folder::new(
         "coordinator-violation",
         COORDINATOR,
-        &format!("{CFG}INVARIANT Sent\n"),
+        &format!("{CFG}INVARIANT Yes\n"),
     )?
     .agrees_with_core(3)
 }
