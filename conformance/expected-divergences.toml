@@ -939,6 +939,16 @@ justification = "D-058: the VIEW certificate fails, so the property is checked o
 link = "docs/divergences.md#d-058-liveness-under-an-uncertified-view"
 
 [[divergence]]
+id = "d058-actionreadsdropped-dive"
+pattern = "specifications/ActionReadsDropped/Unsound.cfg"
+profile = "dive"
+expected_verdict = "action-property-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-058: a success of an action property under a VIEW has no certificate, so the property is checked on the concrete graph: the step out of c = 2 violates Prop; TLC keeps only the states with c = 0 and c = 1, never takes that step, and reports success. No trace validation is excused."
+link = "docs/divergences.md#d-058-liveness-under-an-uncertified-view"
+
+[[divergence]]
 id = "d058-atomreadsdropped-tlc"
 pattern = "specifications/AtomReadsDropped/Unsound.cfg"
 profile = "tlc"
@@ -985,6 +995,16 @@ expected_verdict = "liveness-violation"
 exit_code_pair = { expected = 0, actual = 13 }
 fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
 justification = "Nominal compat gap (ADR 0153), D-058: the VIEW certificate fails, so the property is checked on the concrete graph: from the initial state with c = 1, x never moves; TLC expands only c = 0 and reports success. No trace validation is excused."
+link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
+
+[[divergence]]
+id = "d058-actionreadsdropped-tlc"
+pattern = "specifications/ActionReadsDropped/Unsound.cfg"
+profile = "tlc"
+expected_verdict = "action-property-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "Nominal compat gap (ADR 0153), D-058: a success of an action property under a VIEW has no certificate, so the property is checked on the concrete graph: the step out of c = 2 violates Prop; TLC keeps only the states with c = 0 and c = 1, never takes that step, and reports success. No trace validation is excused."
 link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
 
 # D-059: under a certified VIEW, each step between two classes keeps its own

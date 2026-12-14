@@ -1136,6 +1136,32 @@ pub(crate) fn edit_input_refusal(
         .then_some("source or configuration may invoke randomness")
 }
 
+/// The refusal that replaces a safety success under a `VIEW` when a
+/// `PROPERTY` has an action part `[][A]_v`. The search checks `A` only on
+/// steps from the state it keeps for each `VIEW` value, and nothing shows
+/// that the states the `VIEW` merges into it take steps `A` allows, so the
+/// success is not proved; the check then falls back to the concrete graph
+/// (`crate::check`). A violation found on the kept states is a real step
+/// and stands. With temporal properties, the liveness route certifies the
+/// quotient instead.
+pub(crate) fn uncertified_view_action(
+    model: &dive_model::Model,
+    verdict: &Verdict,
+) -> Option<Verdict> {
+    if *verdict != Verdict::Success
+        || model.view.is_none()
+        || !model.implied_temporals.is_empty()
+    {
+        return None;
+    }
+    let action = model.implied_actions.first()?;
+    Some(unsupported(format!(
+        "{}the action property {} reads steps from states the VIEW merges, which the search does not take (core)",
+        crate::core_temporal::VIEW_UNCERTIFIED,
+        action.name
+    )))
+}
+
 /// The safety result of a core search, as a `dive_runtime::CheckResult`.
 #[allow(
     clippy::too_many_lines,
@@ -1926,6 +1952,9 @@ pub(crate) fn check(
     let disk_print_replay =
         disk_usage.is_some() && out.replayed.is_some() && !observed_output.is_empty();
     let mut r = safety_result(&search, &model, &store, &plan, start, out);
+    if let Some(refused) = uncertified_view_action(&model, &r.verdict) {
+        r.verdict = refused;
+    }
     if let Some(coordinator) = coordinator {
         let facts = coordinator.usage();
         r.workers.used = facts.workers.len();

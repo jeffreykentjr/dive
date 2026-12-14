@@ -357,6 +357,99 @@ fn the_sound_twin_of_each_control_is_checked_on_its_quotient() {
     }
 }
 
+/// `ActionReadsDropped`: the action property `[][c' # 0]_vars` reads `c`,
+/// which `DropC` drops. The search under the VIEW never takes the step out
+/// of `c = 2`, so its success is not proved, and the property is checked on
+/// the concrete graph, where that step violates it.
+#[test]
+fn an_action_property_of_dropped_data_is_checked_on_the_concrete_graph() {
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = control("ActionReadsDropped", "Unsound", compat_tlc, workers);
+            let at = format!("{compat_tlc}/W{workers}: {d}");
+            assert_eq!(d["verdict"], "action-property-violation", "{at}");
+            assert_eq!(d["property"], "Prop", "{at}");
+            assert_eq!(d["statistics"]["distinct"], 4, "{at}");
+            assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}");
+            let reason = d["view_liveness"]["uncertified"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(reason.contains("the action property Prop"), "{at}");
+            let dir = control_dir("ActionReadsDropped");
+            assert_validated(
+                &dir.join("ActionReadsDropped.tla"),
+                &dir.join("Unsound.cfg"),
+                compat_tlc,
+                &d,
+            );
+        }
+    }
+}
+
+/// A violation of an action property found under the VIEW is a step of a
+/// reachable state, so it stands with the search's counts.
+#[test]
+fn an_action_property_violated_under_the_view_keeps_the_violation() {
+    let s = spec(
+        "action-kept",
+        "---- MODULE ViewLive ----
+EXTENDS Naturals
+VARIABLES x, h
+vars == <<x, h>>
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+Spec == Init /\\ [][Next]_vars
+Prop == [][h' # 2]_vars
+View == x
+====
+",
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Prop\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "action-property-violation", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 2, "{d}");
+            assert!(d["view_liveness"].is_null(), "{d}");
+        }
+    }
+}
+
+/// An action property whose VIEW drops nothing it reads still has no
+/// certificate on the safety route: a success is checked on the concrete
+/// graph, and refused by name when that graph is unbounded.
+#[test]
+fn an_action_property_success_under_a_view_is_checked_on_the_concrete_graph() {
+    let s = spec(
+        "action-unbounded",
+        MODULE,
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Kept\n",
+    );
+    let module = MODULE.replace("====", "Kept == [][x' # x]_x\n====");
+    std::fs::write(&s.file, module).expect("module");
+    for compat_tlc in [false, true] {
+        let req = CheckRequest {
+            config: Some(s.file.with_extension("cfg")),
+            file: s.file.clone(),
+            compat_tlc,
+            workers: Some(1),
+            seed: Some(0),
+            max_states: Some(1000),
+            ..CheckRequest::default()
+        };
+        let d = check_file(&req).expect("check runs").to_json();
+        let message = d["message"].as_str().unwrap_or_default();
+        assert_eq!(d["verdict"], "unsupported", "{d}");
+        assert!(message.contains("the action property Kept"), "{d}");
+        assert!(
+            message.ends_with(
+                "; the concrete graph did not finish within the run's budget or 1000 states"
+            ),
+            "{d}"
+        );
+    }
+}
+
 /// Runs `s` in the default profile with a time limit; the result and how
 /// long the run took.
 fn timed(s: &Spec, limit: Option<Duration>) -> (Value, Duration) {
