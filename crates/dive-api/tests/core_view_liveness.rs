@@ -174,6 +174,25 @@ fn a_violation_on_the_certified_quotient_closes_on_the_view() {
             assert_eq!(trace["length"], 2, "{trace}");
             assert_eq!(trace["states"].as_array().map(Vec::len), Some(3), "{trace}");
             assert_eq!(trace["properties"], serde_json::json!(["Never"]), "{trace}");
+            // The harness's fresh trace binding validates it too.
+            let opts = dive_api::trace::TraceOptions {
+                compat_tlc,
+                run: Some((0, 0)),
+                ..dive_api::trace::TraceOptions::default()
+            };
+            let spec = dive_api::trace::SpecModel::load(
+                &s.file,
+                &s.file.with_extension("cfg"),
+                &opts,
+            )
+            .expect("binds");
+            let doc = dive_api::trace::TraceDoc::from_json(trace).expect("reads");
+            let report = spec.validate(&doc);
+            assert_eq!(
+                report.validation,
+                dive_api::trace::Validation::Valid,
+                "{report:?}"
+            );
         }
     }
 }

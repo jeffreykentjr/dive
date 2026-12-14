@@ -10,7 +10,7 @@
 //! 1. *Masks.* For each loop state `c_i`, the scalar parts the `VIEW` does
 //!    not read are hidden ([`dive_eval::hidden`]), the masked state `m_i`.
 //! 2. *Steps.* For each loop step `c_i -> c_(i+1)` (the last one to `t`),
-//!    some action has a masked successor `s_i` of `m_i`, decided without the
+//!    the next-state relation has a masked successor `s_i` of `m_i`, decided without the
 //!    hidden data, inside the state and action constraints, that matches the
 //!    concrete successor. Its known parts outside the next mask (for the last
 //!    step, the mask of the loop target `c_b`) equal the next loop state's,
@@ -263,17 +263,20 @@ fn step(
             located(model, f)
         )
     };
-    for action in &model.actions {
-        let successors = session
-            .successors(&action.scope(), action.expr(), m)
-            .map_err(|f| fail(&f))?;
-        for s in successors {
-            if !covers(model, &s, next).map_err(|e| e.to_string())? {
-                continue;
-            }
-            if in_model(session, model, m, &s).map_err(|f| fail(&f))? {
-                return Ok(s);
-            }
+    // The next-state relation itself: a trace session binds predicates only,
+    // without the checker's split actions.
+    let Some(relation) = &model.next else {
+        return Err("the loop closes on the VIEW, but the model has no next-state relation".into());
+    };
+    let successors = session
+        .successors(&relation.scope, relation.expr, m)
+        .map_err(|f| fail(&f))?;
+    for s in successors {
+        if !covers(model, &s, next).map_err(|e| e.to_string())? {
+            continue;
+        }
+        if in_model(session, model, m, &s).map_err(|f| fail(&f))? {
+            return Ok(s);
         }
     }
     Err(format!(
