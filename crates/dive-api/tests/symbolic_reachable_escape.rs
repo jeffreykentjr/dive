@@ -290,14 +290,14 @@ fn symmetry_keeps_the_refusal() -> Checked {
 }
 
 /// A record layout the whole-values route takes, as it took the refused bind.
-const RECORD: &str = r"---- MODULE Model ----
-EXTENDS Naturals
+const RECORD: &str = r#"---- MODULE Model ----
 VARIABLE r
-TypeOK == r \in [a : 0..3]
-Init == TypeOK /\ r.a = 0
-Next == r.a # 2 /\ r' = [r EXCEPT !.a = @ + 1]
+TypeOK == r \in [s : {"a", "b", "c"}]
+Init == TypeOK /\ r = [s |-> "a"]
+Next == \/ r.s = "a" /\ r' = [s |-> "b"]
+        \/ r.s = "c" /\ r' = [s |-> "d"]
 ====
-";
+"#;
 
 #[test]
 fn a_record_layout_keeps_the_whole_values_route() -> Checked {

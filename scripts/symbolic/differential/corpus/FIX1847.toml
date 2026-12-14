@@ -139,11 +139,11 @@ revisions = [["M.tla", "M.cfg"]]
 [entry.files."M.tla"]
 text = '''
 ---- MODULE M ----
-EXTENDS Naturals
 VARIABLE r
-TypeOK == r \in [a : 0..3]
-Init == TypeOK /\ r.a = 0
-Next == r.a # 2 /\ r' = [r EXCEPT !.a = @ + 1]
+TypeOK == r \in [s : {"a", "b", "c"}]
+Init == TypeOK /\ r = [s |-> "a"]
+Next == \/ r.s = "a" /\ r' = [s |-> "b"]
+        \/ r.s = "c" /\ r' = [s |-> "d"]
 ====
 '''
 [entry.files."M.cfg"]
