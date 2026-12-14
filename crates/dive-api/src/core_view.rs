@@ -259,14 +259,16 @@ fn certify_quotient<'a>(
     })
 }
 
+/// A certificate run with the run budget's stop.
+type Certify<'c> =
+    dyn FnMut(&mut dyn FnMut() -> bool) -> Result<(), dive_liveness::view::Uncertified> + 'c;
+
 /// Runs `certify` under the run's budget and control.
 fn certify_with(
     model: &dive_model::Model,
     options: &CheckOptions,
     control: &std::sync::Arc<EvaluationControl>,
-    certify: &mut dyn FnMut(
-        &mut dyn FnMut() -> bool,
-    ) -> Result<(), dive_liveness::view::Uncertified>,
+    certify: &mut Certify<'_>,
 ) -> Result<(), Result<String, Verdict>> {
     let budget = &options.budget;
     let mut stopped = None;
@@ -338,9 +340,19 @@ pub(crate) fn certify_safety(
     // Core checks safety atoms on every generated step, also on a step
     // that leaves the model (`dive_explore`'s `accept`).
     if let Some((graph, values)) = captured {
-        return certify(model, [], atoms, graph, values, options, &control);
+        let masked = certify(model, [], atoms, graph, values, options, &control);
+        let Err(Ok(reason)) = masked else {
+            return masked;
+        };
+        // A VIEW that drops the common prefix of a function of sequences is
+        // certified by shifting instead (#1848).
+        return match certify_shift(model, [], atoms, graph, values, options, &control) {
+            Ok(_) => Ok(()),
+            Err(Ok(why)) => Err(Ok(format!("{reason}; {why}"))),
+            Err(stop) => Err(stop),
+        };
     }
-    let mut quotient = {
+    let start = || -> Result<ExplicitQuotient<'_>, Result<String, Verdict>> {
         let _scope = control.enter(&model.evaluator).map_err(|error| {
             Err(Verdict::InternalError {
                 message: format!("could not control the VIEW certificate: {error}"),
@@ -349,9 +361,30 @@ pub(crate) fn certify_safety(
         ExplicitQuotient::start(model).map_err(|error| match control.verdict(&error) {
             Some(verdict) => Err(verdict),
             None => Ok(format!("rebuilding the VIEW classes: {}", error.message())),
-        })?
+        })
     };
-    certify_quotient(model, &[], atoms, &mut quotient, options, &control)
+    let masked = certify_quotient(model, &[], atoms, &mut start()?, options, &control);
+    let Err(Ok(reason)) = masked else {
+        return masked;
+    };
+    // A VIEW that drops the common prefix of a function of sequences is
+    // certified by shifting instead (#1848).
+    let mut quotient = start()?;
+    let initial = crate::core_engine::view_initial_atoms(model);
+    match certify_with(model, options, &control, &mut |stop| {
+        dive_liveness::view::shift::certify_shift(
+            model,
+            std::iter::empty(),
+            atoms,
+            &initial,
+            &mut quotient,
+            stop,
+        )
+        .map(|_| ())
+    }) {
+        Err(Ok(why)) => Err(Ok(format!("{reason}; {why}"))),
+        other => other,
+    }
 }
 
 /// A `VIEW` quotient of the bound model, found breadth-first as it is read.
