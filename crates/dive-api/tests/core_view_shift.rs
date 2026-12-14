@@ -71,12 +71,15 @@ DropCommonPrefix ==
     IN [ s \\in Servers |-> Drop(cLogs[s], commonPrefixBound) ]
 ";
 
-const CONSTANTS: &str =
-    "CONSTANTS Servers = {n1, n2, n3}\nValues = {v}\nLag = 3\nVIEW DropCommonPrefix\nSPECIFICATION Spec\n";
+const CONSTANTS: &str = "CONSTANTS Servers = {n1, n2, n3}\nValues = {v}\nLag = 3\nVIEW DropCommonPrefix\nSPECIFICATION Spec\n";
 
 #[test]
 fn invariants_and_a_holding_property_are_certified_by_shifting() {
-    let s = spec("holds", "", "INVARIANTS TypeOK BoundedLag\nPROPERTY AllExtending\n");
+    let s = spec(
+        "holds",
+        "",
+        "INVARIANTS TypeOK BoundedLag\nPROPERTY AllExtending\n",
+    );
     let d = run(&s, false);
     assert_eq!(d["verdict"], "success", "{d}");
     assert_eq!(d["statistics"]["distinct"], 37, "{d}");
@@ -87,7 +90,11 @@ fn invariants_and_a_holding_property_are_certified_by_shifting() {
 
 #[test]
 fn the_tlc_profile_refuses_a_length_of_the_dropped_prefix() {
-    let s = spec("tlc", "", "INVARIANTS TypeOK BoundedLag\nPROPERTY AllExtending\n");
+    let s = spec(
+        "tlc",
+        "",
+        "INVARIANTS TypeOK BoundedLag\nPROPERTY AllExtending\n",
+    );
     let d = run(&s, true);
     assert_eq!(d["verdict"], "unsupported", "{d}");
     let message = d["message"].as_str().unwrap_or_default();
