@@ -464,7 +464,8 @@ fn an_action_property_of_dropped_data_falls_back_to_the_concrete_graph() {
 /// or a `CONSTRAINT`. Core checks an action property on every generated
 /// step, so the step from `h = 1` violates `Prop`; it reads `h`, which the
 /// VIEW drops, so the certificate must decide `Prop` on steps that leave the
-/// model too, and the run falls back to the concrete graph.
+/// model too, and the run falls back to the concrete graph: on the safety
+/// route alone, and on the liveness route beside `Live`.
 const OUT_OF_MODEL: &str = "---- MODULE ViewLive ----
 EXTENDS Naturals
 VARIABLES x, h
@@ -476,6 +477,7 @@ Prop == [][x' # x => h = 0]_vars
 View == x
 AC == x' < 1
 SC == x < 1
+Live == <>(x >= 0)
 ====
 ";
 
@@ -485,21 +487,21 @@ fn an_action_property_on_a_step_leaving_the_model_is_certified_or_checked_concre
         ("out-action", "ACTION_CONSTRAINT AC"),
         ("out-state", "CONSTRAINT SC"),
     ] {
-        let s = spec(
-            tag,
-            OUT_OF_MODEL,
-            &format!("SPECIFICATION Spec\n{constraint}\nVIEW View\nPROPERTY Prop\n"),
-        );
-        for compat_tlc in [false, true] {
-            for workers in [1, 4] {
-                let d = run(&s, compat_tlc, workers);
-                assert_eq!(
-                    d["verdict"], "action-property-violation",
-                    "{constraint}: {d}"
-                );
-                assert_eq!(d["property"], "Prop", "{d}");
-                assert_eq!(d["view_liveness"]["effective"], "concrete", "{d}");
-                assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
+        for (suffix, live) in [("", ""), ("-live", "PROPERTY Live\n")] {
+            let s = spec(
+                &format!("{tag}{suffix}"),
+                OUT_OF_MODEL,
+                &format!("SPECIFICATION Spec\n{constraint}\nVIEW View\nPROPERTY Prop\n{live}"),
+            );
+            for compat_tlc in [false, true] {
+                for workers in [1, 4] {
+                    let d = run(&s, compat_tlc, workers);
+                    let at = format!("{tag}{suffix} {compat_tlc}/W{workers}: {d}");
+                    assert_eq!(d["verdict"], "action-property-violation", "{at}");
+                    assert_eq!(d["property"], "Prop", "{at}");
+                    assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}");
+                    assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
+                }
             }
         }
     }

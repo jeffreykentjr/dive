@@ -1152,7 +1152,14 @@ pub(crate) fn uncertified_view_action(
     if *verdict != Verdict::Success || model.view.is_none() || !model.implied_temporals.is_empty() {
         return None;
     }
-    let atoms: Vec<dive_liveness::plan::PredicateAtom> = model
+    view_safety_refusal(model, &view_action_atoms(model), options)
+}
+
+/// The implied actions `[][A]_v` as action atoms, for the `VIEW`
+/// certificate, which decides them on every generated step as the search
+/// checks them.
+pub(crate) fn view_action_atoms(model: &dive_model::Model) -> Vec<dive_liveness::plan::PredicateAtom> {
+    model
         .implied_actions
         .iter()
         .map(|action| dive_liveness::plan::PredicateAtom {
@@ -1160,8 +1167,7 @@ pub(crate) fn uncertified_view_action(
             kind: dive_liveness::formula::AtomKind::Action,
             test: dive_liveness::plan::AtomTest::Predicate,
         })
-        .collect();
-    view_safety_refusal(model, &atoms, options)
+        .collect()
 }
 
 /// The verdict that replaces a safety success under a `VIEW` whose classes

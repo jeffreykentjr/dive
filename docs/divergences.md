@@ -1509,6 +1509,8 @@ a breadth-first search with the bound model's evaluator; the certificate
 holds for any choice of representatives. The action atoms are decided on
 every generated step, including one to a successor outside the model, as
 the search checks them there too (`dive_liveness::view::certify_steps`).
+With temporal properties as well, the liveness route's certificate covers
+the action atoms in the same way.
 Otherwise the success is refused
 the same way and checked on the concrete graph. A violation the search
 finds is a real step and stands with TLC's counts. Checkpointed and
