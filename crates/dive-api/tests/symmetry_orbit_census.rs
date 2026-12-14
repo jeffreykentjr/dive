@@ -61,7 +61,10 @@ View == Cardinality(x)
     for (extra, store) in [
         // Without deadlock checking: a VIEW with SYMMETRY is not certified
         // for deadlock (D-058), and this control is about the census.
-        ("SYMMETRY Sym\nVIEW View\nCHECK_DEADLOCK FALSE\n", Store::Exact),
+        (
+            "SYMMETRY Sym\nVIEW View\nCHECK_DEADLOCK FALSE\n",
+            Store::Exact,
+        ),
         ("SYMMETRY Sym\n", Store::Fingerprint),
     ] {
         let plain = run(extra, store, None, "", 1);
