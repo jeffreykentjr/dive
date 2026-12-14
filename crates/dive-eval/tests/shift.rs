@@ -479,9 +479,9 @@ fn prepend(b: &Bound, state: &[Value], f: usize, p: &[Value]) -> Vec<Value> {
 fn decided_values_hold_for_every_prefix() {
     on_big_stack(|| {
         let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {}\n", MIX_NAMES.join(" "));
-        let m = model("Mix", MIX, &cfg);
-        let b = &m.b;
-        let f = var(b, "f");
+        let mix = model("Mix", MIX, &cfg);
+        let b = &mix.b;
+        let logs = var(b, "f");
         let letters: Vec<Value> = [0_i64, 1, 5].into_iter().map(Value::from).collect();
         let prefixes: Vec<Vec<Value>> = vec![
             vec![],
@@ -493,19 +493,19 @@ fn decided_values_hold_for_every_prefix() {
         let session = b.ev.shift_session(letters.clone());
         let plain = b.ev.hidden_session();
         let mut decided = 0;
-        for r in init(b) {
-            let sr = shifted(&session, b, &r, "f");
+        for start in init(b) {
+            let sr = shifted(&session, b, &start, "f");
             for name in MIX_NAMES {
-                let Ok(Abs::Known(v)) = eval_at(&session, b, name, &sr) else {
+                let Ok(Abs::Known(value)) = eval_at(&session, b, name, &sr) else {
                     continue;
                 };
                 decided += 1;
                 for p in &prefixes {
-                    let q = prepend(b, &r, f, p);
-                    let mq = plain.mask(&q, &[]).expect("mask");
-                    match eval_at(&plain, b, name, &mq) {
-                        Ok(Abs::Known(w)) => assert_eq!(w, v, "{name} at {r:?} with prefix {p:?}"),
-                        other => panic!("{name} decided {v:?} at {r:?}, but with prefix {p:?}: {other:?}"),
+                    let longer = prepend(b, &start, logs, p);
+                    let masked = plain.mask(&longer, &[]).expect("mask");
+                    match eval_at(&plain, b, name, &masked) {
+                        Ok(Abs::Known(w)) => assert_eq!(w, value, "{name} at {start:?} with prefix {p:?}"),
+                        other => panic!("{name} decided {value:?} at {start:?}, but with prefix {p:?}: {other:?}"),
                     }
                 }
             }
