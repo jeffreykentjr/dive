@@ -231,7 +231,8 @@ before any search, for example at a false `ASSUME`, names no engine.
   set that TLC may hold as an interval and print as `1..3` (a set of
   consecutive integers, in a specification that uses `..` or `DOMAIN`).
 
-With temporal properties, these refuse by name: `VIEW`, `SYMMETRY`, `Print`,
+With temporal properties, these refuse by name: a `VIEW` whose classes Core
+cannot certify (see [temporal checking](temporal.md#temporal-properties-with-a-view)), `SYMMETRY`, `Print`,
 `RandomElement`, `TLCSet` and `TLCGet`; frontier, candidate or predecessor
 spill; disk seen sets; and an explicit `--store-compact-bytes`. A liveness
 check that fails instead of answering (a planning or evaluation error, or a

@@ -103,6 +103,7 @@ mod core_random;
 mod core_record_types;
 mod core_sample;
 mod core_temporal;
+mod core_view;
 mod mode_budget;
 /// Native safety checkpoint request and format API.
 pub mod checkpoint {

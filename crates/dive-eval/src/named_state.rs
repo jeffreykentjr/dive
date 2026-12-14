@@ -157,7 +157,7 @@ impl Core {
         name: &str,
         root: Option<usize>,
     ) -> crate::Result<Option<&'a Value>> {
-        match state {
+        let found = match state {
             StateRef::Vals(values) => Ok(root.and_then(|i| values.get(i)).and_then(Option::as_ref)),
             StateRef::Named(state) => {
                 if !std::ptr::eq(state.context.as_ptr(), Arc::as_ptr(self)) {
@@ -170,7 +170,11 @@ impl Core {
                 Ok(state.get(name))
             }
             StateRef::Null | StateRef::Empty => Ok(None),
+        };
+        if matches!(found, Ok(None)) {
+            crate::hidden::note_missing();
         }
+        found
     }
 }
 

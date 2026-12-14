@@ -88,6 +88,8 @@ const CORPUS_ARGS: &[&str] = &[
     "temporal-finite-prefix",
     "--corpus",
     "depth-at-stop",
+    "--corpus",
+    "view-liveness-certificate",
     "--tier",
     "small",
     "--workers",

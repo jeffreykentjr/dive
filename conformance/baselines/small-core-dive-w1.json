@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "source_run_id": "20261213T220528155-dive-small",
+  "source_run_id": "20261213T230658136-dive-small",
   "implementation": "dive",
   "profile": "dive",
   "engine": "core",
   "golden_oracle": "tlc-2026.10.06.014338",
   "tier": "small",
   "workers": [1],
-  "corpora": ["comparison-receiver-primary","compound-domain-emptiness","compound-domain-streaming","configured-temporal-operators","constraint-error-endings","construction-set-history","core-instance-scopes","depth-at-stop","empty-subset-base-primary","examples","fcnset-lazy-range","function-state-invariant-errors","interval-ends","invariant-replay-errors","let-operator-roles","let-random-reuse","liveness-atom-action-error-order","liveness-atom-error-timing","liveness-quotient-primary","naturals-division","nested-powerset-primary","probes","reference-instance-naturals","selectseq-concat-type-capability","startup-stored-read-primary","temporal-demand-primary-probes","temporal-finite-prefix","temporal-init-error-order","validation-smoke"],
+  "corpora": ["comparison-receiver-primary","compound-domain-emptiness","compound-domain-streaming","configured-temporal-operators","constraint-error-endings","construction-set-history","core-instance-scopes","depth-at-stop","empty-subset-base-primary","examples","fcnset-lazy-range","function-state-invariant-errors","interval-ends","invariant-replay-errors","let-operator-roles","let-random-reuse","liveness-atom-action-error-order","liveness-atom-error-timing","liveness-quotient-primary","naturals-division","nested-powerset-primary","probes","reference-instance-naturals","selectseq-concat-type-capability","startup-stored-read-primary","temporal-demand-primary-probes","temporal-finite-prefix","temporal-init-error-order","validation-smoke","view-liveness-certificate"],
   "filters": [],
   "models": {
     "comparison-receiver-primary:specifications/InitGeneration/InitGeneration.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":1,"states_generated":2,"depth":1}]},
@@ -176,7 +176,7 @@
     "examples:specifications/ewd840/EWD840_json.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":1566,"states_generated":15986,"depth":12}]},
     "examples:specifications/ewd840/SyncTerminationDetection.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":129,"states_generated":3722,"depth":1}]},
     "examples:specifications/ewd998/AsyncTerminationDetection.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":4097,"states_generated":53271,"depth":14}]},
-    "examples:specifications/ewd998/EWD998ChanID.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
+    "examples:specifications/ewd998/EWD998ChanID.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":14,"states_generated":15,"depth":14}]},
     "examples:specifications/ewd998/EWD998ChanTrace.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
     "examples:specifications/ewd998/EWD998PCal.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":321370,"states_generated":2808396,"depth":47}]},
     "examples:specifications/glowingRaccoon/clean.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":63,"states_generated":99,"depth":10}]},
@@ -321,7 +321,17 @@
     "validation-smoke:specifications/afb5a158cc0289c80fb1a9285d646ce5c9483562/TLC_M0.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":2,"states_generated":3,"depth":2}]},
     "validation-smoke:specifications/db34a439da0a07814aeb80e65ca4fdb76d980551/TLC_M0.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2110,"error_class":"TLC_INVARIANT_VIOLATED_BEHAVIOR","exit_code":12,"violated_property":"Inv","distinct_states":3,"states_generated":3,"depth":3}]},
     "validation-smoke:specifications/e5d7e351f1d2a4c04a6827d0297b2a90db5011ce/TLC_M0.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2107,"error_class":"TLC_INVARIANT_VIOLATED_INITIAL","exit_code":12,"violated_property":"Inv"}]},
-    "validation-smoke:specifications/f85a8c8b070809cb0f54c081da908852bbb949be/TLC_M0.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"action-property-violation","verdict_code":2112,"error_class":"TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR","exit_code":13,"violated_property":"Prop","distinct_states":3,"states_generated":3,"depth":3}]}
+    "validation-smoke:specifications/f85a8c8b070809cb0f54c081da908852bbb949be/TLC_M0.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"action-property-violation","verdict_code":2112,"error_class":"TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR","exit_code":13,"violated_property":"Prop","distinct_states":3,"states_generated":3,"depth":3}]},
+    "view-liveness-certificate:specifications/AtomReadsDropped/Sound.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":4,"states_generated":5,"depth":4}]},
+    "view-liveness-certificate:specifications/AtomReadsDropped/Unsound.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
+    "view-liveness-certificate:specifications/CounterSomeMembers/Sound.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":9,"states_generated":10,"depth":9}]},
+    "view-liveness-certificate:specifications/CounterSomeMembers/Unsound.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
+    "view-liveness-certificate:specifications/EnabledReadsDropped/Sound.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":4,"states_generated":7,"depth":3}]},
+    "view-liveness-certificate:specifications/EnabledReadsDropped/Unsound.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
+    "view-liveness-certificate:specifications/GuardReadsDropped/Sound.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":4,"states_generated":5,"depth":4}]},
+    "view-liveness-certificate:specifications/GuardReadsDropped/Unsound.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
+    "view-liveness-certificate:specifications/SuccessorDepends/Sound.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":4,"states_generated":5,"depth":4}]},
+    "view-liveness-certificate:specifications/SuccessorDepends/Unsound.cfg": {"outcome":"unsupported","runs":[{"workers":1}]}
   },
   "modules": {}
 }

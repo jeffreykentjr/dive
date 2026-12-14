@@ -1,0 +1,363 @@
+//! Temporal properties under a `VIEW` on Core (issue #1695): checked on the
+//! quotient when every class is certified, refused by name otherwise.
+#![allow(clippy::expect_used, reason = "test fixtures")]
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use dive_api::{BudgetSetting, CheckRequest, check_file};
+use serde_json::Value;
+
+struct Spec {
+    dir: PathBuf,
+    file: PathBuf,
+}
+
+impl Drop for Spec {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn spec(tag: &str, module: &str, cfg: &str) -> Spec {
+    let dir = std::env::temp_dir().join(format!("dive-view-liveness-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join("ViewLive.tla");
+    std::fs::write(&file, module).expect("module");
+    std::fs::write(dir.join("ViewLive.cfg"), cfg).expect("cfg");
+    Spec { dir, file }
+}
+
+fn run(s: &Spec, compat_tlc: bool, workers: usize) -> Value {
+    let req = CheckRequest {
+        config: Some(s.file.with_extension("cfg")),
+        file: s.file.clone(),
+        compat_tlc,
+        workers: Some(workers),
+        seed: Some(0),
+        ..CheckRequest::default()
+    };
+    check_file(&req).expect("check runs").to_json()
+}
+
+const MODULE: &str = "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, h
+vars == <<x, h>>
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = h + 1
+Copy == x' = h /\\ h' = 1 - h
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+CopySpec == x = 0 /\\ h = 1 /\\ [][Copy]_vars
+View == x
+Toggles == []<>(x = 1)
+Never == []<>(x = 2)
+Grows == <>(h > 3)
+====
+";
+
+#[test]
+fn a_property_of_the_kept_data_holds_on_the_certified_quotient() {
+    // The concrete graph is infinite (h grows); the quotient has two classes.
+    let s = spec(
+        "holds",
+        MODULE,
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Toggles\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "success", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 2, "{d}");
+        }
+    }
+}
+
+#[test]
+fn a_property_of_dropped_data_is_refused_by_name() {
+    let s = spec(
+        "dropped",
+        MODULE,
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Grows\n",
+    );
+    let d = run(&s, false, 1);
+    let text = d.to_string();
+    assert_ne!(d["verdict"], "success", "{d}");
+    assert!(text.contains("reads data the VIEW drops"), "{d}");
+}
+
+#[test]
+fn copying_dropped_data_into_kept_data_is_refused_by_name() {
+    let s = spec(
+        "copied",
+        MODULE,
+        "SPECIFICATION CopySpec\nVIEW View\nPROPERTY Toggles\n",
+    );
+    let d = run(&s, false, 1);
+    let text = d.to_string();
+    assert_ne!(d["verdict"], "success", "{d}");
+    assert!(text.contains("copies data the VIEW drops"), "{d}");
+}
+
+#[test]
+fn a_violation_on_the_certified_quotient_is_refused_until_its_trace_is_reported() {
+    let s = spec(
+        "violated",
+        MODULE,
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n",
+    );
+    let d = run(&s, false, 1);
+    let text = d.to_string();
+    assert_ne!(d["verdict"], "success", "{d}");
+    assert!(text.contains("a temporal violation under a VIEW"), "{d}");
+}
+
+/// The controls of `conformance/corpus/view-liveness-certificate`: each
+/// `Unsound.cfg` keeps a VIEW under which TLC's quotient answer is wrong, and
+/// its `Sound.cfg` twin drops only `w`, which nothing reads.
+fn control(name: &str, cfg: &str, compat_tlc: bool, workers: usize) -> Value {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/view-liveness-certificate/specifications")
+        .join(name);
+    let req = CheckRequest {
+        config: Some(dir.join(format!("{cfg}.cfg"))),
+        file: dir.join(format!("{name}.tla")),
+        compat_tlc,
+        workers: Some(workers),
+        seed: Some(0),
+        ..CheckRequest::default()
+    };
+    check_file(&req).expect("check runs").to_json()
+}
+
+const CONTROLS: [(&str, &str, u64); 5] = [
+    ("AtomReadsDropped", "reads data the VIEW drops", 4),
+    ("EnabledReadsDropped", "reads data the VIEW drops", 4),
+    ("GuardReadsDropped", "reads data the VIEW drops", 4),
+    ("SuccessorDepends", "into a part of `x` the VIEW keeps", 4),
+    ("CounterSomeMembers", "into a part of `x` the VIEW keeps", 9),
+];
+
+#[test]
+fn an_unsound_view_is_refused_by_name() {
+    for (name, reason, _) in CONTROLS {
+        for compat_tlc in [false, true] {
+            let d = control(name, "Unsound", compat_tlc, 1);
+            let message = d["message"].as_str().unwrap_or_default();
+            assert_eq!(d["verdict"], "unsupported", "{name}: {message}");
+            assert!(
+                message.starts_with("temporal properties with a VIEW whose classes may differ")
+                    && message.contains(reason),
+                "{name}: {message}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_sound_twin_of_each_control_is_checked_on_its_quotient() {
+    for (name, _, distinct) in CONTROLS {
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let d = control(name, "Sound", compat_tlc, workers);
+                assert_eq!(d["verdict"], "success", "{name}: {}", d["message"]);
+                assert_eq!(d["statistics"]["distinct"], distinct, "{name}");
+            }
+        }
+    }
+}
+
+/// Runs `s` in the default profile with a time limit; the result and how
+/// long the run took.
+fn timed(s: &Spec, limit: Option<Duration>) -> (Value, Duration) {
+    let mut req = CheckRequest {
+        config: Some(s.file.with_extension("cfg")),
+        file: s.file.clone(),
+        workers: Some(1),
+        seed: Some(0),
+        ..CheckRequest::default()
+    };
+    if let Some(limit) = limit {
+        req.time_limit = BudgetSetting::Explicit(limit);
+    }
+    let start = Instant::now();
+    let report = check_file(&req).expect("check runs");
+    let mut d = report.to_json();
+    d["exit"] = Value::from(report.exit_code());
+    (d, start.elapsed())
+}
+
+#[test]
+fn recursion_over_dropped_data_stops_at_the_time_limit() {
+    // Over a hidden `h`, `n = 0` never decides, so each call of `G` branches
+    // twice without end: the run's time limit must reach the hidden
+    // evaluation.
+    let s = spec(
+        "recursion",
+        "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, h
+vars == <<x, h>>
+RECURSIVE G(_)
+G(n) == n = 0 \\/ G(n - 1) \\/ G(n - 1)
+Init == x = 0 /\\ h = 3
+Next == G(h) /\\ x' = 1 - x /\\ h' = h
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+View == x
+Toggles == []<>(x = 1)
+====
+",
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Toggles\n",
+    );
+    let (d, took) = timed(&s, Some(Duration::from_secs(2)));
+    assert_ne!(d["verdict"], "success", "{d}");
+    let text = d.to_string();
+    assert!(
+        d["verdict"] == "stopped" || text.contains("could not certify the VIEW"),
+        "{d}"
+    );
+    assert!(took < Duration::from_secs(30), "took {took:?}: {d}");
+    // Without a time limit, the nesting limit or the work budget refuses.
+    let (d, took) = timed(&s, None);
+    assert!(d.to_string().contains("could not certify the VIEW"), "{d}");
+    assert!(took < Duration::from_secs(120), "took {took:?}: {d}");
+}
+
+#[test]
+fn many_initial_states_respect_the_time_limit() {
+    // Each initial state finds its class by VIEW value, and the certificate
+    // polls the run's budget while it does.
+    let s = spec(
+        "many-init",
+        "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, h
+vars == <<x, h>>
+Init == x \\in 0..60000 /\\ h = 0
+Next == x' = x /\\ h' = 1 - h
+Spec == Init /\\ [][Next]_vars
+View == x
+Kept == []<>(x >= 0)
+====
+",
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Kept\n",
+    );
+    let (d, took) = timed(&s, Some(Duration::from_secs(3)));
+    assert!(
+        d["verdict"] == "stopped" || d["verdict"] == "success",
+        "{d}"
+    );
+    assert!(took < Duration::from_secs(20), "took {took:?}: {d}");
+}
+
+/// `d` is the run's budget stop.
+fn assert_stopped(d: &Value) {
+    assert_eq!(d["verdict"], "stopped", "{d}");
+    assert_eq!(d["exit"], 5, "{d}");
+}
+
+#[test]
+fn a_time_limit_inside_a_hidden_if_branch_stops_the_run() {
+    // `h = 0` is undecided, so both branches of the inner IF evaluate, each
+    // calling `G` twice: the time limit lands inside an IF branch.
+    let s = spec(
+        "if-heavy",
+        "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, h
+vars == <<x, h>>
+RECURSIVE G(_)
+G(n) == IF n = 0 THEN TRUE ELSE IF h = 0 THEN G(n - 1) /\\ G(n - 1) ELSE G(n - 1) /\\ G(n - 1)
+Init == x = 0 /\\ h = 1
+Next == (G(10) = TRUE) /\\ x' = (x + 1) % 400 /\\ h' = h
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+View == x
+Toggles == []<>(x = 1)
+====
+",
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Toggles\n",
+    );
+    let (d, took) = timed(&s, Some(Duration::from_secs(3)));
+    assert_stopped(&d);
+    assert!(took < Duration::from_secs(30), "took {took:?}: {d}");
+}
+
+#[test]
+fn a_time_limit_while_checking_initial_states_stops_the_run() {
+    // Each initial state's VIEW is costly to evaluate, so the limit lands in
+    // the certificate's initial-state step.
+    let s = spec(
+        "init-heavy",
+        "---- MODULE ViewLive ----
+EXTENDS Integers, FiniteSets
+VARIABLES x, h
+vars == <<x, h>>
+Cost == Cardinality({p \\in (0..150) \\X (0..150) : p[1] + p[2] = x})
+Init == x = 0 /\\ h \\in 0..3000
+Next == x' = x /\\ h' = h
+Spec == Init /\\ [][Next]_vars
+View == <<x, Cost>>
+Kept == []<>(x = 0)
+====
+",
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Kept\n",
+    );
+    let (d, took) = timed(&s, Some(Duration::from_secs(5)));
+    assert_stopped(&d);
+    assert!(took < Duration::from_secs(40), "took {took:?}: {d}");
+}
+
+#[test]
+fn a_time_limit_anywhere_after_the_search_is_a_stop() {
+    // Wherever the limit lands (reading the graph, the certificate, the
+    // analysis), the run stops or completes: it is never a refusal and never
+    // a violation.
+    let s = spec(
+        "many-init-sweep",
+        "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, h
+vars == <<x, h>>
+Init == x \\in 0..300000 /\\ h = 0
+Next == x' = x /\\ h' = 1 - h
+Spec == Init /\\ [][Next]_vars
+View == x
+Kept == []<>(x >= 0)
+====
+",
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Kept\n",
+    );
+    for ms in [600, 1000, 1400, 1900, 2600, 3500] {
+        let (d, _) = timed(&s, Some(Duration::from_millis(ms)));
+        if d["verdict"] == "stopped" {
+            assert_stopped(&d);
+        } else {
+            assert_eq!(d["verdict"], "success", "at {ms} ms: {d}");
+        }
+    }
+}
+
+#[test]
+fn a_recursive_function_over_dropped_data_is_linear_in_its_domain() {
+    // `IF h = 0` is undecided, so every key of `f` is evaluated; each
+    // application tests membership in a 50001-element domain.
+    let s = spec(
+        "rec-domain",
+        "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, h
+vars == <<x, h>>
+f[n \\in 0..50000] == IF h = 0 THEN 0 ELSE IF n = 0 THEN 0 ELSE f[n - 1]
+Init == x = 0 /\\ h = 0
+Next == f[0] = 0 /\\ x' = 1 - x /\\ h' = h
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+View == x
+Toggles == []<>(x = 1)
+====
+",
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Toggles\n",
+    );
+    let (d, took) = timed(&s, None);
+    assert_eq!(d["verdict"], "success", "{d}");
+    assert!(took < Duration::from_secs(60), "took {took:?}: {d}");
+}

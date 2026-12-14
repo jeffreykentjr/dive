@@ -53,6 +53,7 @@ mod eval;
 mod finite;
 mod generation;
 mod guarded_subset;
+pub mod hidden;
 mod host;
 mod json;
 mod lazy;

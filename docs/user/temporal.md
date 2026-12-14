@@ -973,7 +973,43 @@ dive validate-trace conformance/corpus/probes/specifications/P4SymLive/P4SymLive
 ```
 
 Native `dive-trace` stays version 1, with no quotient closing annotation.
-`VIEW` with temporal properties refuses.
+
+## Temporal properties with a VIEW
+
+With a `VIEW`, the search keeps one state per value of the `VIEW`, the first
+one it finds, as TLC does. A temporal property is checked on these classes
+once Core has proved, after the search, that every state of each class behaves
+like the one kept: the data the `VIEW` drops is treated as unknown, and
+
+- no action, constraint or temporal formula decides anything on it (it may be
+  copied, compared with itself and computed with);
+- each step leads to the same class, and agrees with that class's kept state
+  outside the dropped data;
+- every initial state agrees with its class's kept state the same way.
+
+Then the classes have exactly the behaviors of the full state space, as far as
+the properties can tell, and the verdict and TLC's counts are reported. This
+holds in both profiles. `ewd998/EWD998ChanID` is an example: its `VIEW` drops
+the vector clocks, which the actions only update and copy.
+
+When the proof fails, the check is refused by name, with the construct that
+reads the dropped data and its location, for example:
+
+```text
+temporal properties with a VIEW whose classes may differ: a predicate at line 12, col 9 to line 12, col 14 of module M reads data the VIEW drops (core)
+```
+
+A violation found on the classes is refused for now: its counterexample's
+cycle closes only up to the `VIEW`, and Core does not report such traces yet.
+
+The certificate covers temporal properties only. An `INVARIANT` is checked
+only on the kept states, as in TLC, so a state the `VIEW` merges into an
+earlier one is never checked against it.
+
+The certificate's evaluations follow `--time-limit` and cancellation. One
+evaluation over dropped data that runs past a fixed work budget (a recursion
+that never reaches its base case, for example) refuses with "could not certify
+the VIEW".
 
 ## Storage and limits
 
