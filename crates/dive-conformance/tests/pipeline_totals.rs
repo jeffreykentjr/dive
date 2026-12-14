@@ -961,7 +961,10 @@ fn an_unproved_class_is_scored_only_through_a_pinned_class_pair() -> TestResult 
             result: result.clone(),
         };
         let report = pipeline::run(&config, &cache, &imp, None, &opts)?;
-        Ok((report.models[0].outcome, report.models[0].runs[0].detail.clone()))
+        Ok((
+            report.models[0].outcome,
+            report.models[0].runs[0].detail.clone(),
+        ))
     };
     let general = core("TLC_NESTED_EXPRESSION", 75);
     let entry = |fields: &str, pair: &str| {

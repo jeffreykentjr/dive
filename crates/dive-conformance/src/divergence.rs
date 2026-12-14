@@ -622,7 +622,12 @@ impl Registry {
     /// a model is compared (and is a disagreement unless the pair matches);
     /// on any other model it stays unsupported.
     #[must_use]
-    pub fn pins_error_class(&self, profile: Option<&Profile>, options: &[String], path: &str) -> bool {
+    pub fn pins_error_class(
+        &self,
+        profile: Option<&Profile>,
+        options: &[String],
+        path: &str,
+    ) -> bool {
         let Some(name) = profile_name(profile) else {
             return false;
         };
@@ -944,7 +949,8 @@ link = "docs/divergences.md#d-060"
                 "{fields}"
             );
         }
-        let pinned = r#"{ expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }"#;
+        let pinned =
+            r#"{ expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }"#;
         for pair in [
             r#"{ expected = "A", actual = "A" }"#,
             r#"{ expected = "A", actual = " " }"#,
@@ -952,7 +958,10 @@ link = "docs/divergences.md#d-060"
             r#"{ expected = "A", actual = 1 }"#,
             r#"{ expected = "A", actual = "B", other = "C" }"#,
         ] {
-            assert!(Registry::parse(&CLASS_ENTRY.replace(pinned, pair)).is_err(), "{pair}");
+            assert!(
+                Registry::parse(&CLASS_ENTRY.replace(pinned, pair)).is_err(),
+                "{pair}"
+            );
         }
         Ok(())
     }
@@ -969,21 +978,33 @@ link = "docs/divergences.md#d-060"
         assert!(r.pins_error_class(dive, &[], p));
         // The pair must occur, alongside the other pinned pair.
         assert!(r.excuse(dive, &[], p, ev, &generated(2, 1)).is_none());
-        assert!(r.excuse(dive, &[], p, ev, std::slice::from_ref(&pinned)).is_none());
+        assert!(
+            r.excuse(dive, &[], p, ev, std::slice::from_ref(&pinned))
+                .is_none()
+        );
         // Any other class, or the pair reversed, is not covered.
         for other in [
-            class("TLC_FINGERPRINT_EXCEPTION", "TLC_INVARIANT_EVALUATION_FAILED"),
+            class(
+                "TLC_FINGERPRINT_EXCEPTION",
+                "TLC_INVARIANT_EVALUATION_FAILED",
+            ),
             class("TLC_NESTED_EXPRESSION", "TLC_FINGERPRINT_EXCEPTION"),
             class("TLC_INVARIANT_EVALUATION_FAILED", "TLC_NESTED_EXPRESSION"),
         ] {
-            assert!(r.excuse(dive, &[], p, ev, &[other, generated(2, 1)[0].clone()]).is_none());
+            assert!(
+                r.excuse(dive, &[], p, ev, &[other, generated(2, 1)[0].clone()])
+                    .is_none()
+            );
         }
         let absent = FieldDiff {
             field: "error_class".into(),
             expected: "TLC_FINGERPRINT_EXCEPTION".into(),
             actual: serde_json::Value::Null,
         };
-        assert!(r.excuse(dive, &[], p, ev, &[absent, generated(2, 1)[0].clone()]).is_none());
+        assert!(
+            r.excuse(dive, &[], p, ev, &[absent, generated(2, 1)[0].clone()])
+                .is_none()
+        );
         // An exit difference needs its own exact pair.
         let exit = FieldDiff {
             field: "exit_code".into(),
@@ -998,7 +1019,10 @@ link = "docs/divergences.md#d-060"
         assert!(!r.pins_error_class(Some(&Profile::Tlc), &[], p));
         assert!(!r.pins_error_class(None, &[], p));
         assert!(!r.pins_error_class(dive, &[], "specifications/y/Y.cfg"));
-        assert!(r.excuse(dive, &[], p, Verdict::SafetyViolation, &both).is_none());
+        assert!(
+            r.excuse(dive, &[], p, Verdict::SafetyViolation, &both)
+                .is_none()
+        );
         Ok(())
     }
 
