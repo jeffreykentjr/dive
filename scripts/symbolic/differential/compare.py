@@ -390,7 +390,7 @@ def misplaced(unported, other, before, after, ranks):
     return None
 
 
-def judge_port(entry, oracle, port, gates, base_gates, ranks, patterns=(), declarations=()):
+def judge_port(entry, oracle, port, gates, base_gates, ranks, patterns=(), declarations=(), masks=()):
     """Hold a port to its gate exactly, and its gate to the base's.
 
     Every event the port emits must agree. The number of agreeing events must
@@ -398,10 +398,15 @@ def judge_port(entry, oracle, port, gates, base_gates, ranks, patterns=(), decla
     regressed, more and a gate file must record it in the same change. That
     number may not be lower than the base's gates give. A divergence that a
     `[[probe]]` of normalize/*.toml declares ends the port's agreement there,
-    as `unported` does, and is graded DECLARED.
+    as `unported` does, and is graded DECLARED. The keys a `[[mask]]` names
+    for this entry are left out of the comparison, and every other field of
+    their events is still compared; the outcome names the masks.
     """
-    return hold(compare_streams(oracle, port, ranks, None, False, patterns), entry, oracle, gates, base_gates, ranks,
-                declarations)
+    named = [mask for mask in masks if entry["id"] in mask["entries"]]
+    outcome = compare_streams(oracle, port, ranks, None, False, [*patterns, *mask_patterns(named)])
+    if named:
+        outcome["masked"] = [f"{mask['id']} (normalize/{mask['slice']}.toml)" for mask in named]
+    return hold(outcome, entry, oracle, gates, base_gates, ranks, declarations)
 
 
 def hold(outcome, entry, oracle, gates, base_gates, ranks, declarations=()):
@@ -430,7 +435,7 @@ def hold(outcome, entry, oracle, gates, base_gates, ranks, declarations=()):
 # event, never as agreement. Like `unported`, it ends the port's agreement, so
 # the entry's gate is held exactly to the events before it.
 
-NORMALIZE_TABLES = ("rule", "probe")
+NORMALIZE_TABLES = ("rule", "probe", "mask")
 
 
 GLOB = set("*?[")
@@ -471,7 +476,7 @@ def load_declarations(ranks, tables=None, corpus=None):
     for path, table in load_tables("normalize") if tables is None else tables:
         unknown = sorted(set(table) - set(NORMALIZE_TABLES))
         if unknown:
-            raise Harness(f"normalize/{path.name}: unknown table {', '.join(unknown)} (known: rule, probe)")
+            raise Harness(f"normalize/{path.name}: unknown table {', '.join(unknown)} (known: rule, probe, mask)")
         for declaration in table.get("probe", []):
             faults = probe_faults(declaration, ranks, corpus)
             if faults:
@@ -481,6 +486,76 @@ def load_declarations(ranks, tables=None, corpus=None):
             seen.add(declaration["id"])
             declarations.append({**declaration, "slice": path.stem})
     return declarations
+
+
+# Masked fields: the `[[mask]]` tables of normalize/*.toml. A mask names exact
+# entries, a stage no earlier than `result`, a field path and exact keys
+# directly inside it; a key may be absent on either side. For those
+# entries the port comparison and the frozen digests leave the keys out, as
+# volatile.toml's drops are left out of every entry. Every other field of the
+# event is still compared, so a mask never ends agreement or hides a verdict.
+
+PROTECTED = ("exit", "verdict", "reason", "class", "row", "values", "value", "trace")
+
+
+def mask_faults(mask, ranks, corpus=None):
+    """What is wrong with a `[[mask]]` table. `corpus` is the set of entry ids, when known."""
+    faults = [f"no {key}" for key in ("id", "stage", "field") if not mask.get(key)]
+    if not mask.get("reason") and not (mask.get("python") and mask.get("rust")):
+        faults.append("no reason (or python and rust)")
+    if mask.get("stage") and mask["stage"] not in ranks:
+        faults.append(f"undeclared stage {mask['stage']}")
+    elif mask.get("stage") and ranks[mask["stage"]] < ranks["result"]:
+        faults.append(f"stage {mask['stage']} comes before result; a mask covers only the result and later events")
+    entries = mask.get("entries")
+    if not isinstance(entries, list) or not entries or not all(isinstance(item, str) and item for item in entries):
+        faults.append("entries is not a non-empty list of entry ids")
+        entries = []
+    for item in entries:
+        if GLOB & set(item):
+            faults.append(f"entries names {item!r}, a pattern; a mask names exact entry ids")
+        elif corpus is not None and item not in corpus:
+            faults.append(f"entries names {item!r}, which no corpus entry has")
+    field = mask.get("field")
+    if field and (not isinstance(field, str) or GLOB & set(field) or "" in field.split(".")):
+        faults.append(f"field {field!r} is not a dotted path of exact names")
+    keys = mask.get("keys")
+    if not isinstance(keys, list) or not keys or not all(isinstance(key, str) and key for key in keys):
+        faults.append("keys is not a non-empty list of key names")
+        keys = []
+    for key in keys:
+        if GLOB & set(key) or "." in key:
+            faults.append(f"keys names {key!r}; a mask names exact keys directly inside its field")
+        elif key in PROTECTED:
+            faults.append(f"keys names {key!r}, which carries the event's outcome")
+    return faults
+
+
+def load_masks(ranks, tables=None, corpus=None):
+    """Every `[[mask]]` of normalize/*.toml."""
+    corpus = set(load_corpus()) if corpus is None else corpus
+    masks, seen = [], set()
+    for path, table in load_tables("normalize") if tables is None else tables:
+        for mask in table.get("mask", []):
+            faults = mask_faults(mask, ranks, corpus)
+            if faults:
+                raise Harness(f"normalize/{path.name}: mask {mask.get('id')}: {'; '.join(faults)}")
+            if mask["id"] in seen:
+                raise Harness(f"normalize/{path.name}: duplicate mask {mask['id']}")
+            seen.add(mask["id"])
+            masks.append({**mask, "slice": path.stem})
+    return masks
+
+
+def mask_drops(entry_id, masks):
+    """The `stage.field.key` drops the masks naming this entry add, in volatile.toml's form, sorted."""
+    return sorted({f"{mask['stage']}.{mask['field']}.{key}" for mask in masks if entry_id in mask["entries"]
+                   for key in mask["keys"]})
+
+
+def mask_patterns(masks):
+    """`scrub` patterns for these masks."""
+    return [(mask["stage"], mask["field"].split("."), key) for mask in masks for key in mask["keys"]]
 
 
 def declared_by(entry, outcome, declarations):
@@ -555,6 +630,13 @@ def short(value, width=300):
 
 
 def report(entry, through, outcome):
+    text = report_outcome(entry, through, outcome)
+    if outcome.get("masked"):
+        text += f"\n  masked: {', '.join(outcome['masked'])}"
+    return text
+
+
+def report_outcome(entry, through, outcome):
     if outcome["status"] == "agree":
         return f"{entry}: agree ({outcome['compared']} events{', through ' + through if through else ''})"
     if outcome["status"] in ("partial", "behind", "ahead", "lowered", "declared") or "required" in outcome and \
@@ -765,7 +847,7 @@ def run_entry(entry, args, roots, ranks, gates, patterns, base_gates=None):
     left, right = (read_stream(folder / f"{side}.jsonl") for side in ("left", "right"))
     if args.mode == "port":
         outcome = judge_port(entry, left, right, gates, base_gates, ranks, patterns,
-                             getattr(args, "declarations", ()))
+                             getattr(args, "declarations", ()), getattr(args, "masks", ()))
         through = outcome["gate"]
     else:
         through = required_through(entry, gates, ranks, args.mode)
@@ -808,6 +890,7 @@ def command_run(args):
     status = 0
     base_gates, base_entries = None, set()
     args.declarations = load_declarations(ranks) if args.mode == "port" else ()
+    args.masks = load_masks(ranks) if args.mode == "port" else ()
     if args.mode == "port":
         commit, base_gates, base_entries = load_base(args.base)
         for name in sorted(base_entries - set(corpus)):
@@ -1209,7 +1292,7 @@ def sample_cases(stream, ranks):
     """
     import rowdiff
     corpus = load_corpus()
-    tables = ("entry", "gate", "row", "rule", "probe")
+    tables = ("entry", "gate", "row", "rule", "probe", "mask")
     try:
         samples = list(readme_samples())
     except Harness as error:
@@ -1244,6 +1327,8 @@ def sample_cases(stream, ranks):
             good = good and not rowdiff.rule_faults(rule)
         for declaration in sample.get("probe", []):
             good = good and not probe_faults(declaration, ranks, set(corpus))
+        for mask in sample.get("mask", []):
+            good = good and not mask_faults(mask, ranks, set(corpus))
         yield f"README.md TOML sample {number} loads and runs", good
 
 

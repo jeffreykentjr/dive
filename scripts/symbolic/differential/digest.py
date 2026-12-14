@@ -59,7 +59,9 @@ Digest
   exported document rather than the engine (`input.sha256`, `input.bytes` and
   the row digests of volatile.toml's [row] paths), so an exporter change does
   not move a frozen digest; the documents' digests are recorded beside the
-  request and named when a group differs.
+  request and named when a group differs. A record whose entry a `[[mask]]`
+  of normalize/*.toml names also carries `drop`: the masked keys in the same
+  `stage.field.key` form, left out of that entry's events only.
 """
 
 import argparse
@@ -249,6 +251,8 @@ def freeze(entry, gates, every, ranks, drop, args, roots, work):
     record covers this one's events, so the entry is frozen once, where it goes furthest.
     """
     folder = Path(work) / entry["id"]
+    masked = compare.mask_drops(entry["id"], args.masks)
+    drop = [*drop, *masked]
     request = export(entry, folder, roots, args.exporter)
     python = f"{shlex.quote(sys.executable)} {shlex.quote(str(HERE / 'probe.py'))}"
     oracle, port = stream(python, folder, "python"), stream(shlex.quote(args.probe), folder, "rust")
@@ -269,6 +273,8 @@ def freeze(entry, gates, every, ranks, drop, args, roots, work):
     record = dict(entry=entry["id"], kind=entry["kind"], options=request["options"],
                   revisions=[dict(module=item["module"], config=item["config"]) for item in request["revisions"]],
                   documents=documents, gate=compare.gate_text(gate), events=events, groups=frozen)
+    if masked:
+        record["drop"] = masked
     if rows:
         record["rows"] = rows
     return record
@@ -297,6 +303,7 @@ def command_write(args):
     chosen = [entry for entry in corpus.values() if any(compare.gates_of(entry, own, "port"))]
     drop = drop_list()
     roots = roots_of(args)
+    args.masks = compare.load_masks(ranks)
     with tempfile.TemporaryDirectory(prefix="dive-digest-") as work, ThreadPoolExecutor(args.jobs) as pool:
         jobs = [pool.submit(freeze, entry, own, every, ranks, drop, args, roots, work) for entry in chosen]
         records = [record for record in (job.result() for job in jobs) if record is not None]
@@ -319,12 +326,12 @@ def frozen_files():
             for path in sorted(FIXTURES.glob("*.json")) if path.name != "vectors.json"]
 
 
-def stale_records(corpus, gates, files):
+def stale_records(corpus, gates, files, masks=()):
     """What `check` reports: the frozen records that no longer describe the corpus and gates, by entry.
 
     A record must name an entry its slice's port gates name, at the gate text one of them has, with a
-    document digest for every revision. Every entry some port gate names needs a record in a slice
-    that names it.
+    document digest for every revision, and drop exactly the keys the masks naming it give. Every entry
+    some port gate names needs a record in a slice that names it.
     """
     port = [gate for gate in gates if gate.get("mode", "port") == "port"]
     named = {entry["id"]: sorted({gate["slice"] for gate in compare.gates_of(entry, port, "port")})
@@ -346,6 +353,10 @@ def stale_records(corpus, gates, files):
                                 f"but gates/{slice_}.toml now says {' or '.join(sorted(texts))}")
             if len(record["documents"]) != len(corpus[name]["revisions"]) or None in record["documents"]:
                 problems.append(f"{slice_}.json: {name} lacks a document digest for some revision")
+            masked = compare.mask_drops(name, masks)
+            if record.get("drop", []) != masked:
+                problems.append(f"{slice_}.json: {name} was frozen masking {record.get('drop', []) or 'nothing'}, "
+                                f"but normalize/*.toml now masks {masked or 'nothing'}")
     for name, slices in sorted(named.items()):
         if slices and name not in recorded:
             problems.append(f"{name} has no frozen record; gates of {', '.join(slices)} name it")
@@ -353,7 +364,8 @@ def stale_records(corpus, gates, files):
 
 
 def command_check(args):
-    problems = stale_records(compare.load_corpus(), compare.load_gates()[1], frozen_files())
+    ranks, gates, _ = compare.load_gates()
+    problems = stale_records(compare.load_corpus(), gates, frozen_files(), compare.load_masks(ranks))
     for problem in problems:
         print(problem)
     if problems:

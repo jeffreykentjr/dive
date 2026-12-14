@@ -53,6 +53,12 @@ def render():
                 rust = probe["rust"].rstrip(".")
                 description = f"Python behaviour — {python}. Rust behaviour — {rust}."
             section.append(f"- `{probe['id']}` (probe). {' '.join(description.split())}")
+        for mask in table.get("mask", []):
+            description = mask.get("reason") or (
+                f"Python: {mask['python'].rstrip('.')}. Rust: {mask['rust'].rstrip('.')}.")
+            keys = ", ".join(f"`{key}`" for key in mask["keys"])
+            section.append(f"- `{mask['id']}` (masked {keys} of `{mask['stage']}.{mask['field']}`). "
+                           f"{' '.join(description.split())}")
         for name, description in notes(text):
             section.append(f"- `{name}`. {description}")
         if section:

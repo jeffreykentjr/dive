@@ -317,6 +317,16 @@ fn drops(list: &Value) -> Vec<Drop> {
         .collect()
 }
 
+/// The drops of one frozen record: the file's, and the keys the record's
+/// own `drop` masks for its entry (`digest.py`, normalize `[[mask]]`).
+fn record_drops(file: &Value, record: &Value) -> Vec<Drop> {
+    let mut all = drops(file);
+    if !record["drop"].is_null() {
+        all.extend(drops(&record["drop"]));
+    }
+    all
+}
+
 fn scrub(mut event: Node, drops: &[Drop], accidental: bool) -> Node {
     event.remove("seq");
     event.remove("note");
@@ -529,6 +539,15 @@ fn digest_files_are_well_formed() {
             let name = record["entry"].as_str().expect("an entry id");
             assert!(!names.contains(&name), "{slice}.json: {name} twice");
             names.push(name);
+            if !record["drop"].is_null() {
+                let masked = drops(&record["drop"]);
+                assert!(!masked.is_empty(), "{slice}.json: {name}: an empty drop");
+                assert!(
+                    masked.iter().all(|drop| !drop.names.is_empty()
+                        && !drop.pattern.contains(['*', '?'])),
+                    "{slice}.json: {name}: a record's drop names exact keys inside a field"
+                );
+            }
             let groups: Vec<(Group, bool)> = record["groups"]
                 .as_array()
                 .expect("groups")
@@ -808,8 +827,8 @@ fn frozen_digests_hold() {
     let mut stale: Vec<String> = Vec::new();
     let mut checked = 0;
     for (slice, file) in digest_files() {
-        let drops = drops(&file["drop"]);
         for record in file["entries"].as_array().expect("entries") {
+            let drops = record_drops(&file["drop"], record);
             let name = record["entry"].as_str().expect("an entry id");
             let folder = documents.join(name);
             assert!(
