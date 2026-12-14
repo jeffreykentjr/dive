@@ -69,18 +69,27 @@ pub(super) const TOO_DEEP: &str = "JSON document nests deeper than 1000 levels";
 /// would read as a float.
 pub(super) const WIDE_INTEGER: &str = "JSON integer beyond 64 bits";
 
+/// The UTF-8 byte order mark `json.loads` skips at the start of bytes.
+const BOM: char = '\u{feff}';
+
 /// `bytes` as JSON, nested at most [`MAX_DEPTH`] deep. The structure is
 /// read here and each string and number by `serde_json`, so only the depth
 /// bound differs from `serde_json::from_slice`.
 ///
+/// As `json.loads` reads bytes, a leading UTF-8 byte order mark is skipped
+/// and `-0` is the integer 0. UTF-16 and UTF-32 text, `NaN`, `Infinity` and
+/// lone surrogates, which `json.loads` also reads, are refused.
+///
 /// # Errors
 ///
-/// [`TOO_DEEP`] beyond the bound, and the position of anything that is not
-/// JSON, as refusals.
+/// [`TOO_DEEP`] beyond the bound, [`WIDE_INTEGER`] for an integer token
+/// beyond 64 bits, and the position of anything that is not JSON, as
+/// refusals.
 pub(super) fn parse_json(bytes: &[u8]) -> Result<serde_json::Value, Error> {
     let text = std::str::from_utf8(bytes)
         .map_err(|error| Error::refusal(format!("JSON document is not UTF-8: {error}")))?;
-    let mut reader = JsonReader { text, at: 0 };
+    let at = if text.starts_with(BOM) { BOM.len_utf8() } else { 0 };
+    let mut reader = JsonReader { text, at };
     let value = reader.document()?;
     reader.space();
     if reader.at == text.len() {
@@ -236,13 +245,18 @@ impl JsonReader<'_> {
             .unwrap_or(rest.len());
         let at = self.at;
         let value: serde_json::Value = self.token(at + length)?;
-        // `serde_json` reads an integer beyond 64 bits as a float;
-        // an exact one is written `{"int": "<digits>"}`.
+        // `serde_json` reads `-0` and an integer beyond 64 bits as
+        // floats. `-0` is the integer 0, as in Python; a wider one is
+        // refused, and an exact one is written `{"int": "<digits>"}`.
         let integer = rest[..length]
             .strip_prefix(b"-")
             .unwrap_or(&rest[..length])
             .iter()
             .all(u8::is_ascii_digit);
+        if rest[..length] == *b"-0" {
+            self.at = at + length;
+            return Ok(serde_json::Value::from(0_u8));
+        }
         if integer && value.as_i64().is_none() && value.as_u64().is_none() {
             self.at = at;
             return Err(Error::refusal(format!("{WIDE_INTEGER} at byte {at}")));
@@ -675,6 +689,31 @@ mod tests {
                     .is_some_and(|reason| reason.starts_with(super::WIDE_INTEGER)),
                 "{wide}: {refused:?}"
             );
+        }
+        // `-0` is the integer 0, a fraction stays a float, and a leading
+        // UTF-8 byte order mark is skipped, as `json.loads` reads bytes.
+        let zero = parse_json(b"[-0, 0, -0.0, -0e0, 1.5]").ok();
+        assert_eq!(zero, Some(serde_json::json!([0, 0, -0.0, -0.0, 1.5])));
+        assert!(zero.is_some_and(|zero| zero[0].as_u64() == Some(0)));
+        assert_eq!(
+            parse_json(b"\xef\xbb\xbf{\"a\": -0}").ok(),
+            Some(serde_json::json!({"a": 0}))
+        );
+        assert_eq!(
+            parse_json(b"\xef\xbb\xbf[1,]").err().map(|e| e.to_string()),
+            Some("invalid JSON at byte 6".to_owned())
+        );
+        // What `json.loads` also reads but the certificate reader refuses.
+        for refused in [
+            &b"\xef\xbb\xbf\xef\xbb\xbf[]"[..],
+            b"\xff\xfe[\x00]\x00",
+            b"\x00\x00\x00[",
+            b"[NaN]",
+            b"[Infinity]",
+            b"[-Infinity]",
+            br#"["\ud800"]"#,
+        ] {
+            assert!(parse_json(refused).is_err(), "{refused:?}");
         }
         std::fs::remove_dir_all(&folder)?;
         Ok(())
