@@ -481,7 +481,10 @@ SC == x < 1
 
 #[test]
 fn an_action_property_on_a_step_leaving_the_model_is_certified_or_checked_concretely() {
-    for (tag, constraint) in [("out-action", "ACTION_CONSTRAINT AC"), ("out-state", "CONSTRAINT SC")] {
+    for (tag, constraint) in [
+        ("out-action", "ACTION_CONSTRAINT AC"),
+        ("out-state", "CONSTRAINT SC"),
+    ] {
         let s = spec(
             tag,
             OUT_OF_MODEL,
@@ -490,7 +493,10 @@ fn an_action_property_on_a_step_leaving_the_model_is_certified_or_checked_concre
         for compat_tlc in [false, true] {
             for workers in [1, 4] {
                 let d = run(&s, compat_tlc, workers);
-                assert_eq!(d["verdict"], "action-property-violation", "{constraint}: {d}");
+                assert_eq!(
+                    d["verdict"], "action-property-violation",
+                    "{constraint}: {d}"
+                );
                 assert_eq!(d["property"], "Prop", "{d}");
                 assert_eq!(d["view_liveness"]["effective"], "concrete", "{d}");
                 assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);

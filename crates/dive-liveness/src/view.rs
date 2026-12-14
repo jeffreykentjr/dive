@@ -325,8 +325,7 @@ impl Certifier<'_> {
                 if self.in_model(&m, &t).map_err(|f| self.failed(v, &f))? {
                     masked.push((i, t));
                 } else {
-                    self.outside_atoms(&m, &t)
-                        .map_err(|f| self.failed(v, &f))?;
+                    self.outside_atoms(&m, &t).map_err(|f| self.failed(v, &f))?;
                 }
             }
         }
