@@ -983,7 +983,10 @@ like the one kept: the data the `VIEW` drops is treated as unknown, and
 
 Then the classes have exactly the behaviors of the full state space, as far as
 the properties can tell, and the verdict and TLC's counts are reported. This
-holds in both profiles. `ewd998/EWD998ChanID` is an example: its `VIEW` drops
+holds in both profiles. Two steps from one class into another may still differ
+on a temporal action, for example on whether a fairness action `A` is taken:
+each step keeps its own truth values, so the result does not depend on which
+step the search generated first. `ewd998/EWD998ChanID` is an example: its `VIEW` drops
 the vector clocks, which the actions only update and copy.
 
 When the proof fails, the check is refused by name, with the construct that

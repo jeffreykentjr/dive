@@ -112,6 +112,61 @@ fn a_violation_on_the_certified_quotient_is_refused_until_its_trace_is_reported(
     assert!(text.contains("a temporal violation under a VIEW"), "{d}");
 }
 
+/// Two steps from the class `x = 1` into the class `x = 0` differ on the
+/// strong-fairness action `A`: only the one setting `y` to 1 is an `A` step.
+/// Each edge keeps its own step's truth, whatever order generates them.
+const TWINS: &str = "---- MODULE ViewLive ----
+EXTENDS Integers
+CONSTANT Reverse
+VARIABLES x, y
+vars == <<x, y>>
+Init == x = 0 /\\ y = 0
+Jump(v) == x' = 1 - x /\\ y' = v
+Next == IF Reverse THEN Jump(1) \\/ Jump(0) ELSE Jump(0) \\/ Jump(1)
+A == x = 1 /\\ Jump(1)
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next) /\\ SF_vars(A)
+View == x
+Toggles == []<>(x = 1)
+TakesA == []<><<A>>_vars
+Never == []<>(x = 9)
+====
+";
+
+#[test]
+fn steps_into_one_class_that_differ_on_a_temporal_action_keep_their_own_truth() {
+    for reverse in ["FALSE", "TRUE"] {
+        for (property, holds) in [("Toggles", true), ("TakesA", true), ("Never", false)] {
+            let s = spec(
+                &format!("twins-{reverse}-{property}"),
+                TWINS,
+                &format!(
+                    "CONSTANT Reverse = {reverse}\nSPECIFICATION Spec\nVIEW View\nPROPERTY {property}\n"
+                ),
+            );
+            for compat_tlc in [false, true] {
+                for workers in [1, 4] {
+                    let d = run(&s, compat_tlc, workers);
+                    let at = format!("{reverse}/{property}/{compat_tlc}/W{workers}: {d}");
+                    if holds {
+                        assert_eq!(d["verdict"], "success", "{at}");
+                        assert_eq!(d["statistics"]["distinct"], 2, "{at}");
+                    } else {
+                        // A fair behavior takes A infinitely often, in
+                        // either order; its word is a word of class
+                        // representatives, which is not reported yet.
+                        let message = d["message"].as_str().unwrap_or_default();
+                        assert_eq!(d["verdict"], "unsupported", "{at}");
+                        assert!(
+                            message.starts_with("a temporal violation under a VIEW"),
+                            "{at}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The controls of `conformance/corpus/view-liveness-certificate`: each
 /// `Unsound.cfg` keeps a VIEW under which TLC's quotient answer is wrong, and
 /// its `Sound.cfg` twin drops only `w`, which nothing reads.
