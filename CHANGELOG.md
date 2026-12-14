@@ -68,6 +68,19 @@ are in git history.
 - The symbolic strategies now check roles that a module takes from another through `INSTANCE M` or `WITH x <- x`, when every instance renames each constant and variable to the root symbol of the same name or to one root constant. They refused these as `unsupported captured role`. Instances with other substitutions, or with different values for one declaration, still refuse by name. See the [symbolic preview](docs/developer/symbolic-preview.md).
 - `dive-api` has a `symbolic` module: `symbolic::export` and `export_file` build the typed input document of the symbolic preview (`SymbolicInput`), and `symbolic::finite` holds the finite-induction reports. It is part of the 0.3 preview and may change. See the [symbolic preview](docs/developer/symbolic-preview.md).
 
+### Changed
+
+- **Breaking:** `dive check --strategy ...` exits with Core's code for each outcome, under the same `--exit-codes native|tlc` convention, which the strategies now accept. Scripts that read the old codes must change. `dive_api::symbolic::ExitStatus` gives the same codes to library callers. See [exit codes](docs/user/symbolic.md#exit-codes).
+
+  | Outcome | Old | New |
+  | --- | --- | --- |
+  | Invariant violation | 1 | 12 (10 with `--exit-codes native`) |
+  | Deadlock | 1 | 11 |
+  | Refused or inconclusive | 2 | 3 |
+  | Internal error | 3 | 4 |
+  | Stopped or interrupted | 4 | 5 |
+  | Usage error | 2 | 2 |
+
 ### Fixed
 
 - `dive check` uses a value the configuration gives a definition of a standard module, such as `CONSTANT Nat = {0, 1}` or `CONSTANT Int = {0, 1}`, wherever the definition is used, as TLC does, in both profiles and through `INSTANCE ... WITH`. It ignored the value and checked against the standard set, so it could report success where TLC reports a violation.
