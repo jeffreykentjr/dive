@@ -2619,6 +2619,12 @@ class SourceModel(FiniteRelation):
         if self.doc["check_deadlock"]:
             bad = self.constraint & ~self.any(g for g, _ in self.actions)
             if states & bad != self.b.false:
+                # TLC reads a successor's invariants while it still expands
+                # these states, so an evaluation error there and the deadlock
+                # come in its search order, which is not ported.
+                if getattr(self, "invariant_partials", {}):
+                    self.check_invariant_partials(
+                        self.any(self.image(admitted, g, u) for g, u in self.actions))
                 yield dict(kind="deadlock"), bad
 
     def image(self, states, guard, updates):

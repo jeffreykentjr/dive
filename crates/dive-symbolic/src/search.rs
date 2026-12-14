@@ -158,6 +158,13 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
         let bad = cx.manager.and(&constraint, &disabled)?;
         let shown = cx.manager.and(states, &bad)?;
         if !cx.manager.is_false(&shown) {
+            // TLC reads a successor's invariants while it still expands
+            // these states, so an evaluation error there and the deadlock
+            // come in its search order, which is not ported.
+            if !cx.model.invariant_partials.is_empty() {
+                let successors = crate::schedule::forward(cx, &admitted)?;
+                cx.model.check_invariant_partials(cx.manager, &successors)?;
+            }
             found.push((Ending::Deadlock, bad));
         }
     }
