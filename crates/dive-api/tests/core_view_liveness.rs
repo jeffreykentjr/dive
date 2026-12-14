@@ -754,9 +754,9 @@ InvLet == LET y == x \\div h IN y = y
 Pend == (h = 5 => 1 \\div (h - 5) = 0) \\/ x >= 0
 InitS == x = 0 /\\ h = \"a\"
 NextS == x = 0 /\\ x' = 1 /\\ h' \\in {\"a\", \"b\"}
-StrPlus == IF h = \"b\" THEN h + 1 = 0 ELSE TRUE
+StrPlus == (IF h = \"b\" THEN h + 1 = 0 ELSE TRUE) \\/ x >= 0
 NextK == x = 0 /\\ x' = 1 /\\ (h' = 1 \\/ h' = \"a\")
-MixEq == h # 2
+MixEq == h # 2 \\/ x >= 0
 F == [i \\in {1} |-> 0]
 ApplyOut == F[h] = 0
 ====
@@ -773,7 +773,8 @@ const HIDDEN_ERROR_CASES: [(&str, &str); 7] = [
         "pending",
         "INIT Init\nNEXT Next\nINVARIANT Pend\nCHECK_DEADLOCK FALSE\n",
     ),
-    // A string under `+`: `h` is a string in every state of the class.
+    // A string under `+`: `h` is a string in every state of the class, and
+    // `h + 1` is evaluated only when `h` is "b", a merged state.
     (
         "str-plus",
         "INIT InitS\nNEXT NextS\nINVARIANT StrPlus\nCHECK_DEADLOCK FALSE\n",
