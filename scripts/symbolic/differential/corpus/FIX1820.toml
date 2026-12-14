@@ -5,7 +5,7 @@
 
 # The first invariant that binds in configuration order: Safe declares no bound, Wide does.
 [[entry]]
-id = "layout-order-path"
+id = "pick-order-path"
 kind = "path"
 revisions = [["M.tla", "M.cfg"]]
 [entry.options]
@@ -33,7 +33,7 @@ CHECK_DEADLOCK FALSE
 
 # An invariant bounding a variable by Nat is passed over.
 [[entry]]
-id = "layout-unbounded-path"
+id = "pick-unbounded-path"
 kind = "path"
 revisions = [["M.tla", "M.cfg"]]
 [entry.options]
@@ -61,7 +61,7 @@ CHECK_DEADLOCK FALSE
 
 # No invariant binds: the layout is inferred.
 [[entry]]
-id = "layout-none-path"
+id = "pick-none-path"
 kind = "path"
 revisions = [["M.tla", "M.cfg"]]
 [entry.options]
@@ -89,7 +89,7 @@ CHECK_DEADLOCK FALSE
 
 # An invariant bounding only some variables is passed over.
 [[entry]]
-id = "layout-partial-path"
+id = "pick-partial-path"
 kind = "path"
 revisions = [["M.tla", "M.cfg"]]
 [entry.options]
@@ -115,7 +115,7 @@ CHECK_DEADLOCK FALSE
 
 # The same with no other invariant: the layout is inferred.
 [[entry]]
-id = "layout-partial-inferred-path"
+id = "pick-partial-inferred-path"
 kind = "path"
 revisions = [["M.tla", "M.cfg"]]
 [entry.options]
@@ -141,7 +141,7 @@ CHECK_DEADLOCK FALSE
 
 # A type-shaped safety invariant the counter leaves at depth 3: the check starts again over an inferred layout and finds the violation.
 [[entry]]
-id = "layout-tight-path"
+id = "pick-tight-path"
 kind = "path"
 revisions = [["M.tla", "M.cfg"]]
 [entry.options]
@@ -166,7 +166,7 @@ CHECK_DEADLOCK FALSE
 
 # A counter whose inferred layout would need more than eight trials, bounded by TypeOK.
 [[entry]]
-id = "layout-count-path"
+id = "pick-count-path"
 kind = "path"
 revisions = [["M.tla", "M.cfg"]]
 [entry.options]
@@ -192,7 +192,7 @@ CHECK_DEADLOCK FALSE
 
 # The same without TypeOK: the inferred layout gives up.
 [[entry]]
-id = "layout-count-inferred-path"
+id = "pick-count-inferred-path"
 kind = "path"
 revisions = [["M.tla", "M.cfg"]]
 [entry.options]

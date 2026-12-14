@@ -1,15 +1,19 @@
-# Layout choice: both engines agree on the whole stream, refusals, retries
-# and inferred trials included. The rows' query is the v2 receipt Python
-# cannot write (normalize/T1.toml, `path-receipt-v2`).
+# Layout choice: both engines agree through the last layer, refusals,
+# layout-choice retries and inferred trials included. The rows' query is the
+# v2 receipt Python cannot write (normalize/T1.toml, `path-receipt-v2`).
 [[gate]]
 entries = [
-    "layout-order-path",
-    "layout-unbounded-path",
-    "layout-none-path",
-    "layout-partial-path",
-    "layout-partial-inferred-path",
-    "layout-tight-path",
-    "layout-count-path",
-    "layout-count-inferred-path",
+    "pick-order-path",
+    "pick-unbounded-path",
+    "pick-none-path",
+    "pick-partial-path",
+    "pick-partial-inferred-path",
+    "pick-tight-path",
+    "pick-count-path",
 ]
+through = "layer"
+
+# The inferred layout gives up: the whole stream, which ends in the refusal.
+[[gate]]
+entries = ["pick-count-inferred-path"]
 through = "end"

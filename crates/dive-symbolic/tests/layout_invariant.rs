@@ -130,7 +130,7 @@ fn check(
     ))
 }
 
-fn answer(source: &str, names: &[&str], bound: u32) -> Outcome<Answer> {
+fn answer_in(source: &str, names: &[&str], bound: u32) -> Outcome<Answer> {
     check(source, names, None, bound, &mut Silent)?.map_err(text)
 }
 
@@ -176,7 +176,7 @@ fn the_first_invariant_that_binds_in_configuration_order_is_the_layout() -> Outc
 }
 
 fn answer_of(names: &[&str]) -> Outcome<Answer> {
-    answer(COUNTER, names, 4)
+    answer_in(COUNTER, names, 4)
 }
 
 #[test]
@@ -208,9 +208,9 @@ TypeOK == x \in 0..2 /\ y \in BOOLEAN
 
 #[test]
 fn an_invariant_that_bounds_some_variables_is_passed_over() -> Outcome<()> {
-    let answer = answer(PAIR, &["Partial", "TypeOK"], 4)?;
+    let answer = answer_in(PAIR, &["Partial", "TypeOK"], 4)?;
     assert_eq!(answer.layout, "invariant:TypeOK");
-    let answer = answer(PAIR, &["Partial"], 4)?;
+    let answer = answer_in(PAIR, &["Partial"], 4)?;
     assert_eq!(answer.layout, "inferred");
     assert_eq!(verdict(&answer), "bounded-safe");
     Ok(())

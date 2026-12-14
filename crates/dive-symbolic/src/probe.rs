@@ -380,6 +380,7 @@ impl<W: Write> Stream<W> {
             // Python's ChangedRelation carries no text.
             Error::ChangedRelation => ("changed-relation", String::new()),
             other if kind == "whole" => ("whole-values", other.to_string()),
+            other if kind == "path" => ("layout-choice", other.to_string()),
             other => ("restart", other.to_string()),
         };
         let mut fields = Row::new();

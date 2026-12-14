@@ -152,7 +152,11 @@ fn without_one_the_inferred_layout_gives_up() -> Checked {
 
 #[test]
 fn a_receipt_of_a_chosen_layout_rechecks() -> Checked {
-    let folder = Folder::new("count-receipt", COUNT, &format!("{CFG}INVARIANT Safe TypeOK\n"))?;
+    let folder = Folder::new(
+        "count-receipt",
+        COUNT,
+        &format!("{CFG}INVARIANT Safe TypeOK\n"),
+    )?;
     let file = folder.file("receipt.json");
     let (status, row) = folder.path(12, PathReceipt::new(None, Some(file.clone())))?;
     assert_eq!(status, Status::Success, "{row:?}");
@@ -177,7 +181,11 @@ Small == x \in 0..2
 fn a_state_outside_the_chosen_layout_is_found_over_an_inferred_one() -> Checked {
     let folder = Folder::new("tight", TIGHT, &format!("{CFG}INVARIANT Small\n"))?;
     let core = folder.core()?;
-    assert_eq!(core["verdict"].as_str(), Some("invariant-violation"), "{core}");
+    assert_eq!(
+        core["verdict"].as_str(),
+        Some("invariant-violation"),
+        "{core}"
+    );
     let length = core["counterexample"]["trace"]["states"]
         .as_array()
         .ok_or("no Core word")?

@@ -795,12 +795,18 @@ pub fn check(
         let started = clock();
         probe.begin("path");
         let dialect = Box::new(PathDialect);
-        let mut bound =
-            match bind_path(manager, input, Some(&invariant.name), dialect, limits, probe) {
-                Ok(bound) => bound,
-                Err(error) if error.is_unsupported() => continue,
-                Err(error) => return Err(error),
-            };
+        let mut bound = match bind_path(
+            manager,
+            input,
+            Some(&invariant.name),
+            dialect,
+            limits,
+            probe,
+        ) {
+            Ok(bound) => bound,
+            Err(error) if error.is_unsupported() => continue,
+            Err(error) => return Err(error),
+        };
         match answer(manager, &mut bound, query, limits, probe, clock, started) {
             Err(Error::Refusal(reason)) if reason == OUTSIDE_LAYOUT => break,
             done => {
