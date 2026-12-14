@@ -110,7 +110,11 @@ fn a_violation_is_reported_with_a_shifted_lasso() {
     let trace = &d["counterexample"]["trace"];
     assert_eq!(trace["shift"]["variable"], "cLogs", "{trace}");
     assert_eq!(trace["version"], 10, "{trace}");
-    assert_eq!(trace["properties"], serde_json::json!(["InSync"]), "{trace}");
+    assert_eq!(
+        trace["properties"],
+        serde_json::json!(["InSync"]),
+        "{trace}"
+    );
     // The harness's fresh trace binding validates it too.
     let opts = dive_api::trace::TraceOptions {
         run: Some((0, 0)),
@@ -119,7 +123,10 @@ fn a_violation_is_reported_with_a_shifted_lasso() {
     let spec = dive_api::trace::SpecModel::load(&s.file, &s.file.with_extension("cfg"), &opts)
         .expect("binds");
     let doc = dive_api::trace::TraceDoc::from_json(trace).expect("reads");
-    assert_eq!(spec.validate(&doc).validation, dive_api::trace::Validation::Valid);
+    assert_eq!(
+        spec.validate(&doc).validation,
+        dive_api::trace::Validation::Valid
+    );
 }
 
 #[test]
