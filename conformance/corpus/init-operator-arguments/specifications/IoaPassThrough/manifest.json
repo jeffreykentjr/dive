@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/1817"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "init"
+  ],
+  "modules": [
+    {
+      "path": "specifications/IoaPassThrough/IoaPassThrough.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/IoaPassThrough/IoaPassThrough.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

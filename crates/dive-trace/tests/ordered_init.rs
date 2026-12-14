@@ -192,3 +192,29 @@ fn ordered_initial_enumeration_keeps_typed_interruption() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn init_assigns_through_a_lambda_passed_to_an_operator() -> TestResult {
+    for tlc in [false, true] {
+        let model = session(
+            "Set(P(_)) == P(1)\nInit == Set(LAMBDA v : x = v)\nNext == x' = x + 1\nInv == x < 4",
+            "x",
+            "INVARIANT Inv",
+            tlc,
+        )?;
+        let word = |first: i64| {
+            TraceDoc::behavior((first..first + 4).map(|x| json!({ "x": x })).collect())
+                .map(|doc| doc.with_ending(Ending::Invariant("Inv".into())))
+        };
+        assert_eq!(
+            model.try_read(&word(1)?)?.0.validation,
+            Validation::Valid,
+            "{tlc}"
+        );
+        assert!(matches!(
+            model.try_read(&word(2)?)?.0.validation,
+            Validation::Invalid(ref failure) if failure.check == Check::Init
+        ));
+    }
+    Ok(())
+}
