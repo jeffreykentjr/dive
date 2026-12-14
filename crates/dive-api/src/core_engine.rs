@@ -1141,7 +1141,9 @@ pub(crate) fn edit_input_refusal(
 /// of `PROPERTY`s) as a state atom, and each action property `[][A]_v` as
 /// an action atom. The search checks them only on the states it keeps and
 /// the steps out of them.
-pub(crate) fn view_safety_atoms(model: &dive_model::Model) -> Vec<dive_liveness::plan::PredicateAtom> {
+pub(crate) fn view_safety_atoms(
+    model: &dive_model::Model,
+) -> Vec<dive_liveness::plan::PredicateAtom> {
     let atom = |pred: &dive_model::Pred, kind| dive_liveness::plan::PredicateAtom {
         pred: pred.clone(),
         kind,

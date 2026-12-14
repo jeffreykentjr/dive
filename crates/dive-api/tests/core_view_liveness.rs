@@ -466,7 +466,10 @@ fn an_action_property_of_dropped_data_falls_back_to_the_concrete_graph() {
 /// check runs on the concrete graph, where that state violates them.
 #[test]
 fn an_invariant_of_dropped_data_is_checked_on_the_concrete_graph() {
-    for (name, property) in [("InvariantReadsDropped", "Inv"), ("BoxReadsDropped", "Prop")] {
+    for (name, property) in [
+        ("InvariantReadsDropped", "Inv"),
+        ("BoxReadsDropped", "Prop"),
+    ] {
         for compat_tlc in [false, true] {
             for workers in [1, 4] {
                 let d = control(name, "Unsound", compat_tlc, workers);
