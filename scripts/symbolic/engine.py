@@ -179,10 +179,10 @@ class SourceModel(FiniteRelation):
     # While the right side of an assignment is read, its path condition: the
     # states in which Core evaluates it. None elsewhere, where every state counts.
     choose_guard = None
-    # Whether a partial operator that fails while the invariants or Next are
-    # read is recorded on its states, for a check against every state the
-    # search reaches, instead of refused at once (reached). Only the symbolic
-    # path says yes.
+    # Whether a partial operator that fails while the constraints, the
+    # invariants or Next are read is recorded on its states, for a check
+    # against every state the search reaches, instead of refused at once
+    # (reached). Only the symbolic path says yes.
     defers_partials = False
     # Which formula is being read for such a dialect: "invariants",
     # "actions" or None.
@@ -251,12 +251,14 @@ class SourceModel(FiniteRelation):
         if self.initial_missing:
             raise Grow(self.initial_missing)
         self.reading_init = False
-        self.constraint = self.conjunction(self.boolean(self.eval(expr, {}, {})) for expr in doc["constraints"])
-        # The current states in which an invariant or an action reaches a
-        # partial operator's failing alternative, by refusal.
+        # The current states in which a constraint, an invariant or an action
+        # reaches a partial operator's failing alternative, by refusal. TLC
+        # reads the constraints of every state it reaches, before its
+        # invariants, so theirs are recorded with the invariants', first.
         self.invariant_partials = {}
         self.action_partials = {}
         self.deferring = "invariants" if self.defers_partials else None
+        self.constraint = self.conjunction(self.boolean(self.eval(expr, {}, {})) for expr in doc["constraints"])
         self.properties = [(name, self.boolean(self.eval(expr, {}, {}))) for name, expr in doc["invariants"]]
         self.deferring = "actions" if self.defers_partials else None
         updates = []

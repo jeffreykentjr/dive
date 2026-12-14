@@ -11,6 +11,12 @@ entries = [
 ]
 through = "layer"
 
+# The layout is inferred: the answer is the last layer of the second trial.
+[[gate]]
+entries = ["reachable-partial-constraint", "reachable-partial-constraint-sequence"]
+through = "layer"
+trial = 1
+
 [[gate]]
 entries = ["reachable-partial-smokers-strengthened"]
 through = "induction"
@@ -25,5 +31,7 @@ entries = [
     "reachable-partial-let-two-uses",
     "reachable-partial-deadlock-first-layer",
     "reachable-partial-deadlock-second-layer",
+    "reachable-partial-constraint-induction",
+    "reachable-partial-constraint-reached",
 ]
 through = "end"

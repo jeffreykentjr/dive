@@ -399,7 +399,7 @@ the invariants and, when deadlock is checked, are not deadlocked. When both
 the base and the step hold, the verdict is `inductive-safety` with
 `model_proved: true`; otherwise `induction-inconclusive`.
 
-A partial operator in an invariant or in `Next`, such as a `CHOOSE` with no
+A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a `CHOOSE` with no
 witness or `%` by zero, refuses the path query only where a state it checks
 meets the operator's failing states: a state of an exact layer, the last one
 included, or of the induction chain, which starts from every legal state

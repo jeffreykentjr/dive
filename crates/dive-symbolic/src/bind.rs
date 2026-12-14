@@ -188,6 +188,11 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     }
     cx.model.reading_init = false;
 
+    // TLC reads the constraints of every state it reaches, before its
+    // invariants: their partial operators are recorded with the
+    // invariants', ahead of them, and checked against the same states.
+    let defers = cx.dialect.defers_partials();
+    cx.model.deferring = defers.then_some(Deferred::Invariants);
     let mut terms = Vec::with_capacity(doc.constraints.len());
     for &constraint in &doc.constraints {
         let value = eval::eval(cx, constraint, &env, &unassigned)?;
@@ -196,8 +201,6 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     cx.model.constraint = cx.manager.conjunction(&terms)?;
     probe::bind::constraint(cx)?;
     cx.probe.stage("property");
-    let defers = cx.dialect.defers_partials();
-    cx.model.deferring = defers.then_some(Deferred::Invariants);
     for invariant in &doc.invariants {
         let value = eval::eval(cx, invariant.expr, &env, &unassigned)?;
         let predicate = dialect::boolean(cx, &value)?;

@@ -165,9 +165,9 @@ pub struct Model {
     /// failing alternative, by refusal: each admitted reached state is
     /// checked against them before it takes a step.
     pub action_partials: OrderedMap<String, Bdd>,
-    /// The states in which an invariant reaches a partial operator's
-    /// failing alternative, by refusal: each reached state is checked
-    /// against them before its invariants are.
+    /// The states in which a constraint or an invariant reaches a partial
+    /// operator's failing alternative, by refusal: each reached state is
+    /// checked against them before its invariants are.
     pub invariant_partials: OrderedMap<String, Bdd>,
     /// The initial states.
     pub initial: Bdd,

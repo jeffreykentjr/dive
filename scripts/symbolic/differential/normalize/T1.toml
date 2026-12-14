@@ -30,6 +30,8 @@ entries = [
     "reachable-partial-smokers-strengthened",
     "reachable-partial-let-guarded",
     "reachable-partial-deadlock-control",
+    "reachable-partial-constraint",
+    "reachable-partial-constraint-sequence",
 ]
 stage = "result"
 field = "row.query.format"

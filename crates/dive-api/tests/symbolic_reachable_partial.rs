@@ -3,10 +3,10 @@
 //!
 //! `CHOOSE` without a witness, `%` by zero and the other partial operators
 //! of #1659 stop Core with an evaluation error only in a state it reaches.
-//! The symbolic path records the current states in which an invariant or an
-//! action reaches one, projected onto the current state, and refuses by name
-//! when an exact layer, the last one too, or a k-induction frontier meets
-//! them. A failure TLC never reaches does not refuse the model. A refusal
+//! The symbolic path records the current states in which a constraint, an
+//! invariant or an action reaches one, projected onto the current state,
+//! and refuses by name when an exact layer, the last one too, or a
+//! k-induction frontier meets them. A failure TLC never reaches does not refuse the model. A refusal
 //! says only that a reached state hits the operator; Core's evaluation
 //! error is never reported as a verdict. The whole-model route is unchanged.
 //! The Python engine (`scripts/symbolic/bounded_path.py`) reads them the
@@ -424,4 +424,75 @@ fn a_deadlock_before_a_failing_invariant_agrees_with_core() -> Checked {
     assert_eq!(depth, Some(i64::try_from(length)? - 1), "{core}");
     assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
     folder.replay()
+}
+
+const CONSTRAINED: &str = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTRAINT Con\n";
+
+/// `Con` divides by `x` where `y = 1`. With `next` = `x' = 1 - x` the two
+/// flip together, so no reached state pairs `y = 1` with `x = 0`; with
+/// `x' = x` one is reached after one step. The layout is inferred.
+fn constrained_modulus(next: &str) -> String {
+    format!(
+        r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+Init == x = 0 /\ y = 0
+Next == {next} /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+"
+    )
+}
+
+/// `Con` takes `Head` of the empty sequence where `y = 1` and `s = <<>>`,
+/// which no reached state is.
+const CONSTRAINED_SEQUENCE: &str = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES s, y
+Init == s = <<>> /\ y = 0
+Next == \/ y = 0 /\ s' = Append(s, 1) /\ y' = 1
+        \/ y = 1 /\ s' = Tail(s) /\ y' = 0
+Con == y = 1 => Head(s) = 1
+Inv == y < 2
+====
+";
+
+#[test]
+fn a_constraint_partial_operator_in_unreached_states_agrees_with_core() -> Checked {
+    Folder::new(
+        "constraint-modulus",
+        &constrained_modulus("x' = 1 - x"),
+        CONSTRAINED,
+    )?
+    .agrees_with_core(4)?;
+    Folder::new("constraint-sequence", CONSTRAINED_SEQUENCE, CONSTRAINED)?.agrees_with_core(4)
+}
+
+#[test]
+fn a_reached_constraint_partial_operator_is_refused() -> Checked {
+    let folder = Folder::new(
+        "constraint-reached",
+        &constrained_modulus("x' = x"),
+        CONSTRAINED,
+    )?;
+    folder.refuses(4, MODULUS)?;
+    // Reached in the last layer: Core reads its constraint there.
+    folder.path_refuses(1, None, MODULUS)?;
+    let (status, row) = folder.path(0, None)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+    Ok(())
+}
+
+#[test]
+fn k_induction_reads_a_constraint_in_every_legal_state() -> Checked {
+    // The legal state x = 0, y = 1 divides by zero in its constraint, so
+    // the induction step refuses before the constraint can bound a chain.
+    Folder::new(
+        "constraint-induction",
+        &constrained_modulus("x' = 1 - x"),
+        CONSTRAINED,
+    )?
+    .path_refuses(2, Some(1), MODULUS)
 }
