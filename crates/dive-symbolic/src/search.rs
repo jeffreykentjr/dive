@@ -132,6 +132,9 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
         "reachable source emits an assignment outside finite layout",
     )?;
 
+    // TLC reads the invariants of a state as it adds it, and fails on a
+    // partial operator there before any of them is judged.
+    cx.model.check_invariant_partials(cx.manager, states)?;
     let mut found = Vec::new();
     for (name, property) in &cx.model.properties {
         let bad = cx.manager.not(property)?;
@@ -143,6 +146,11 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
             }
         }
     }
+    // An invariant violation of these states is found before their actions
+    // are evaluated; the actions come before a deadlock.
+    if found.is_empty() {
+        cx.model.check_action_partials(cx.manager, &admitted)?;
+    }
     if cx.model.doc.check_deadlock {
         let guards = actions(cx)?;
         let enabled = cx.manager.any(guards.iter().map(|(guard, _)| guard))?;
@@ -150,6 +158,13 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
         let bad = cx.manager.and(&constraint, &disabled)?;
         let shown = cx.manager.and(states, &bad)?;
         if !cx.manager.is_false(&shown) {
+            // TLC reads a successor's invariants while it still expands
+            // these states, so an evaluation error there and the deadlock
+            // come in its search order, which is not ported.
+            if !cx.model.invariant_partials.is_empty() {
+                let successors = crate::schedule::forward(cx, &admitted)?;
+                cx.model.check_invariant_partials(cx.manager, &successors)?;
+            }
             found.push((Ending::Deadlock, bad));
         }
     }

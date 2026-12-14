@@ -181,9 +181,10 @@ class SourceModel(FiniteRelation):
     choose_guard = None
     # Whether a partial operator that fails while the constraints, the
     # invariants or Next are read is recorded on its states, for a check
-    # against every state the search reaches, instead of refused at once
-    # (reached). Only the symbolic path says yes.
-    defers_partials = False
+    # against every state the route reasons about (check_partials), instead
+    # of refused at once (reached). A symmetry proof, which compares the
+    # relation on every legal state, says no.
+    defers_partials = True
     # Which formula is being read for such a dialect: "invariants",
     # "actions" or None.
     deferring = None
@@ -257,18 +258,27 @@ class SourceModel(FiniteRelation):
         # invariants, so theirs are recorded with the invariants', first.
         self.invariant_partials = {}
         self.action_partials = {}
-        self.deferring = "invariants" if self.defers_partials else None
-        self.constraint = self.conjunction(self.boolean(self.eval(expr, {}, {})) for expr in doc["constraints"])
-        self.properties = [(name, self.boolean(self.eval(expr, {}, {}))) for name, expr in doc["invariants"]]
-        self.deferring = "actions" if self.defers_partials else None
-        updates = []
-        for index, (guard, assigns) in enumerate(self.branches(doc["next"], {}, False, self.b.true, {})):
-            if self.refining and index and index % 64 == 0:
-                gc.collect()
-            require(index < 100000, "transition exceeds 100000 expanded action witnesses")
-            change = {n: v for n, v in self.encode(assigns, guard).items() if v != self.b.var(n)}
-            if guard != self.b.false:
-                updates.append((guard, change))
+        self.constraint = self.b.true
+        try:
+            self.deferring = "invariants" if self.defers_partials else None
+            self.constraint = self.conjunction(self.boolean(self.eval(expr, {}, {})) for expr in doc["constraints"])
+            self.properties = [(name, self.boolean(self.eval(expr, {}, {}))) for name, expr in doc["invariants"]]
+            self.deferring = "actions" if self.defers_partials else None
+            updates = []
+            for index, (guard, assigns) in enumerate(self.branches(doc["next"], {}, False, self.b.true, {})):
+                if self.refining and index and index % 64 == 0:
+                    gc.collect()
+                require(index < 100000, "transition exceeds 100000 expanded action witnesses")
+                change = {n: v for n, v in self.encode(assigns, guard).items() if v != self.b.var(n)}
+                if guard != self.b.false:
+                    updates.append((guard, change))
+        except NeedsValuePermutation:
+            raise
+        except Unsupported:
+            # A refusal while the formulas are read names a recorded partial
+            # operator that Init already meets instead: Core's evaluation error.
+            self.check_partials(self.initial, self.initial & self.constraint)
+            raise
         self.deferring = None
         if self.symmetry:
             self.check_equivariance(updates)
@@ -694,6 +704,9 @@ class SourceModel(FiniteRelation):
         self.state = {name: build(bound, (name,)) for name, bound in types.items()}
 
     def check_equivariance(self, updates):
+        # The swaps are proved on every legal state, where a recorded partial
+        # operator leaves the relation undefined.
+        self.require_no_partials("symmetry")
         before = Counter((g, frozenset(v.items())) for g, v in updates)
         for left, right in zip(self.roles, self.roles[1:]):
             swap = dict(zip(left + right, right + left))
@@ -1589,6 +1602,37 @@ class SourceModel(FiniteRelation):
     def partial(self, guard, reason):
         live = guard if self.context is None else guard & self.context
         self.reached(live, reason)
+
+    def check_invariant_partials(self, states):
+        """Refuse the first recorded invariant partial operator that fails in states."""
+        for reason, bad in getattr(self, "invariant_partials", {}).items():
+            require(states & bad == self.b.false, reason)
+
+    def meets_invariant_partials(self, states):
+        """Whether states meet a recorded invariant partial operator."""
+        return any(states & bad != self.b.false for bad in getattr(self, "invariant_partials", {}).values())
+
+    def check_action_partials(self, admitted):
+        """Refuse the first recorded action partial operator that fails in admitted."""
+        for reason, bad in getattr(self, "action_partials", {}).items():
+            require(admitted & bad == self.b.false, reason)
+
+    def check_partials(self, states, admitted):
+        self.check_invariant_partials(states)
+        self.check_action_partials(admitted)
+
+    def no_partials(self):
+        return all(bad == self.b.false for table in (getattr(self, "invariant_partials", {}),
+                                                     getattr(self, "action_partials", {}))
+                   for bad in table.values())
+
+    def require_no_partials(self, route):
+        """Refuse route for the first recorded partial operator, the
+        invariants' first: a route that cannot check them against the
+        states it reaches."""
+        for table in (getattr(self, "invariant_partials", {}), getattr(self, "action_partials", {})):
+            for reason, bad in table.items():
+                require(bad == self.b.false, f"{route} with a partial operator that can fail: {reason}")
 
     def reached(self, bad, reason):
         """Refuse reason where a partial operator fails, in the states bad,
@@ -2502,6 +2546,8 @@ class SourceModel(FiniteRelation):
             and self.layout == other.layout
             and self.names == other.names
             and self.invalid_sources == other.invalid_sources
+            and getattr(self, "invariant_partials", {}) == getattr(other, "invariant_partials", {})
+            and getattr(self, "action_partials", {}) == getattr(other, "action_partials", {})
             and self.constraint == other.constraint
             and self.initial == other.initial
             and self.roles == other.roles
@@ -2581,12 +2627,26 @@ class SourceModel(FiniteRelation):
             raise Grow(missing)
         require(admitted & self.invalid_sources == self.b.false,
                 "reachable source emits an assignment outside finite layout")
+        # TLC fails on a partial operator in a state's invariants before it
+        # judges them, and finds an invariant violation before it evaluates
+        # the actions; those come before a deadlock.
+        self.check_invariant_partials(states)
+        found = False
         for name, prop in self.properties:
             if states & ~prop != self.b.false:
+                found = True
                 yield dict(kind="invariant", name=name), ~prop
+        if not found:
+            self.check_action_partials(admitted)
         if self.doc["check_deadlock"]:
             bad = self.constraint & ~self.any(g for g, _ in self.actions)
             if states & bad != self.b.false:
+                # TLC reads a successor's invariants while it still expands
+                # these states, so an evaluation error there and the deadlock
+                # come in its search order, which is not ported.
+                if getattr(self, "invariant_partials", {}):
+                    self.check_invariant_partials(
+                        self.any(self.image(admitted, g, u) for g, u in self.actions))
                 yield dict(kind="deadlock"), bad
 
     def image(self, states, guard, updates):
@@ -2657,6 +2717,14 @@ class SourceModel(FiniteRelation):
             if keep_layers and getattr(previous, "complete", None) is not None:
                 return self.check_refined_layers(previous)
             raise
+        # Core reads the invariants of Init, the reached states and every
+        # emission, excluded ones too, where a recorded partial operator can
+        # fail; the layered search refuses or reports in its order.
+        if getattr(self, "invariant_partials", {}) and (
+                self.meets_invariant_partials(self.initial | reached)
+                or any(self.meets_invariant_partials(self.image(reached, guard, parts))
+                       for guard, parts in self.actions)):
+            return self.check()
         proved = {prop for _, prop in previous.properties}
         added = [prop for _, prop in self.properties if prop not in proved]
         if added:
@@ -2699,7 +2767,9 @@ class SourceModel(FiniteRelation):
             successors = self.b.false
             for guard, parts in self.actions:
                 emitted = self.image(frontier, guard, parts)
-                if emitted & ~invariant != self.b.false:
+                # Core reads the invariants of every emission, excluded ones too;
+                # the layered search refuses or reports in its order.
+                if emitted & ~invariant != self.b.false or self.meets_invariant_partials(emitted):
                     # Repeat with ordered layers for an independently replayed shortest witness.
                     return self.check()
                 successors |= emitted & self.constraint
@@ -2863,6 +2933,8 @@ def rename_value(value, mapping):
 
 class PermutedModel(SourceModel):
     """Act on complete encoded values when swapping simple index bits is insufficient."""
+
+    defers_partials = False
 
     def __init__(self, doc, type_invariant, manager, order_by_path, single_partition, learned):
         atoms, group, generators = finite_group(doc["symmetry"])

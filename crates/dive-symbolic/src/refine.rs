@@ -439,6 +439,21 @@ fn recheck_refined(
         .filter(|(_, property)| !proved.contains(&property))
         .map(|(_, property)| property.clone())
         .collect();
+    // Core reads the invariants of Init, the reached states and every
+    // emission, excluded ones too, where a recorded partial operator can
+    // fail; the layered search refuses or reports in its order.
+    if !cx.model.invariant_partials.is_empty() {
+        let start = cx.manager.or(&cx.model.initial, &reached)?;
+        if cx.model.meets_invariant_partials(cx.manager, &start)? {
+            return search::step(cx);
+        }
+        for (guard, parts) in search::actions(cx)? {
+            let image = search::image(cx, &reached, &guard, &parts)?;
+            if cx.model.meets_invariant_partials(cx.manager, &image)? {
+                return search::step(cx);
+            }
+        }
+    }
     if !added.is_empty() {
         // Excluded Init and emissions are subject to invariants, even though
         // they do not enter the reached set or contribute outgoing actions.
@@ -549,7 +564,11 @@ fn refined_reachability(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> 
         for (guard, parts) in search::actions(cx)? {
             let emitted = search::image(cx, &frontier, &guard, &parts)?;
             let bad = cx.manager.and(&emitted, &violating)?;
-            if !cx.manager.is_false(&bad) {
+            // Core reads the invariants of every emission, excluded ones
+            // too; the layered search refuses or reports in its order.
+            if !cx.manager.is_false(&bad)
+                || cx.model.meets_invariant_partials(cx.manager, &emitted)?
+            {
                 return search::step(cx);
             }
             let admitted = cx.manager.and(&emitted, &constraint)?;

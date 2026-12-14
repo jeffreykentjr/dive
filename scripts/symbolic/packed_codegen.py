@@ -11,6 +11,9 @@ class Rust:
     """Put symmetry lanes next to one another and lower the Boolean DAG."""
 
     def __init__(self, model):
+        # A recorded partial operator is checked on the reached diagrams,
+        # which a compiled search does not keep.
+        model.require_no_partials("compiled search")
         roles = set(itertools.chain.from_iterable(model.roles))
         fields = [field for field in model.variables if field not in roles]
         self.fixed = len(fields)

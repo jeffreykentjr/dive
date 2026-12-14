@@ -1,0 +1,5 @@
+# Partial operators on the states the exhaustive routes reach: both engines
+# agree on the whole stream, refusals included.
+[[gate]]
+entries = ["reached-partial-*"]
+through = "end"

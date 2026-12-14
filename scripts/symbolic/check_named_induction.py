@@ -93,6 +93,10 @@ def verify(document, layout, candidate, property_name, manager, *, cache=None, e
                                for idx, key in enumerate(choices) if model.padding(key))
     candidate_domain = predicate & domain
     admitted = candidate_domain & model.constraint
+    # The candidate and the target are read in every legal state, and the
+    # candidate's admitted states take every action.
+    model.check_invariant_partials(domain)
+    model.check_action_partials(admitted)
     _, target = model.properties[0]
 
     def discharge(bad, obligation):

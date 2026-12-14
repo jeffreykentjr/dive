@@ -608,6 +608,19 @@ fn for_candidate(
         }
         effects.push((guard.clone(), writes));
     }
+    // The recorded partial operators join the receipt's admission: the same
+    // diagram, and the same receipt, while none is recorded.
+    let mut sealed_sources = cx.model.invalid_sources.clone();
+    let partials: Vec<Bdd> = cx
+        .model
+        .invariant_partials
+        .values()
+        .chain(cx.model.action_partials.values())
+        .cloned()
+        .collect();
+    for bad in &partials {
+        sealed_sources = cx.manager.or(&sealed_sources, bad)?;
+    }
     let model = &*cx.model;
     let closure = seal::Closure {
         names: &names,
@@ -617,7 +630,7 @@ fn for_candidate(
         candidate,
         constraint: &model.constraint,
         initial: &model.initial,
-        invalid_sources: &model.invalid_sources,
+        invalid_sources: &sealed_sources,
         properties: &model.properties,
         effects: &effects,
     };

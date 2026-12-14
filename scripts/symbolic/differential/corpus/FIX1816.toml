@@ -1,0 +1,1103 @@
+# Partial operators checked against the states the exhaustive routes reach
+# (#1816): the search, a recheck that reuses layers, direct induction, named
+# induction and a property proof refuse only where the states they reason
+# about meet a recorded partial operator.
+
+# The shape of CigaretteSmokers: no reached state lacks the choice's witness.
+[[entry]]
+id = "reached-partial-smokers"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+
+Next == Start \/ Stop
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The same with a violation at depth 3.
+[[entry]]
+id = "reached-partial-smokers-violation"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+
+Next == Start \/ Stop
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT NotThree
+'''
+
+# Clear turns every flag off: the state without a witness is reached.
+[[entry]]
+id = "reached-partial-smokers-reached"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+Clear == busy /\ busy' = FALSE /\ on' = [i \in 1..3 |-> FALSE]
+Next == Start \/ Stop \/ Clear
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# Safe divides by zero at x = 2, which the toggle never reaches.
+[[entry]]
+id = "reached-partial-toggle"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = IF x = 1 THEN 0 ELSE 1
+Small == x < 2
+Safe == 6 % (2 - x) # 5
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+'''
+
+# Safe divides by zero at the reached x = 2, where Small fails too.
+[[entry]]
+id = "reached-partial-climb"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+Small == x < 2
+Safe == 6 % (2 - x) # 5
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Small
+INVARIANT Safe
+'''
+
+# A choice in a LET after its guard.
+[[entry]]
+id = "reached-partial-let-guarded"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Start == d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+Stop == /\ ~d
+        /\ LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+           IN s' = [i \in {1, 2, 3} |-> IF i = r THEN 0 ELSE s[i]]
+        /\ d' = TRUE
+Next == Start \/ Stop
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The LET stands before the disjuncts that guard its use (#1833).
+[[entry]]
+id = "reached-partial-let-two-uses"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = r THEN 0 ELSE s[i]] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A deadlock beside a successor that reaches a failing invariant.
+[[entry]]
+id = "reached-partial-deadlock-first-layer"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..5 /\ y \in 0..1
+Init == x \in {0, 1} /\ y = 0
+Next == x = 0 /\ x' = 2 /\ y' = y
+Inv == x = 2 => 6 % (2 - x) # 7
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+'''
+
+# The failing invariant lies past the deadlock.
+[[entry]]
+id = "reached-partial-deadlock-control"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..5 /\ y \in 0..1
+Init == x = 0 /\ y \in {0, 1}
+Next == y = 0 /\ x < 2 /\ x' = x + 1 /\ y' = y
+Inv == x = 2 => 6 % (2 - x) # 7
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+'''
+
+# An edit reaches the state without a witness; the encoding and the recorded partial operator are unchanged.
+[[entry]]
+id = "reached-partial-smokers-recheck"
+kind = "source"
+revisions = [["M.tla", "M.cfg"], ["edit/M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+
+Next == Start \/ Stop
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."edit/M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+Clear == busy /\ busy' = FALSE /\ on' = [i \in 1..3 |-> FALSE]
+Next == Start \/ Stop \/ Clear
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The same for an invariant: the edit climbs to x = 2.
+[[entry]]
+id = "reached-partial-toggle-recheck"
+kind = "source"
+revisions = [["M.tla", "M.cfg"], ["edit/M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = IF x = 1 THEN 0 ELSE 1
+Small == x < 2
+Safe == 6 % (2 - x) # 5
+====
+'''
+[entry.files."edit/M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+Small == x < 2
+Safe == 6 % (2 - x) # 5
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+'''
+
+# Direct induction: the candidate TypeInvariant holds where every flag is off.
+[[entry]]
+id = "reached-partial-smokers-direct"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+prove_inductive = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+
+Next == Start \/ Stop
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# OneOn leaves that state out of the candidate, which is then inductive.
+[[entry]]
+id = "reached-partial-smokers-direct-strengthened"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+prove_inductive = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+
+Next == Start \/ Stop
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT OneOn
+'''
+
+# A property proof whose closure is the reached states.
+[[entry]]
+id = "reached-partial-smokers-property"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "OneOn"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+
+Next == Start \/ Stop
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT OneOn
+'''
+
+# A property proof whose closure, every legal state, holds the state without a witness.
+[[entry]]
+id = "reached-partial-smokers-reached-property"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "TypeInvariant"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+Clear == busy /\ busy' = FALSE /\ on' = [i \in 1..3 |-> FALSE]
+Next == Start \/ Stop \/ Clear
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# Named induction over a candidate that holds where every flag is off.
+[[entry]]
+id = "reached-partial-smokers-named"
+kind = "induction"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+layout = "TypeInvariant"
+candidate = "TypeInvariant"
+property = "OneOn"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+
+Next == Start \/ Stop
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT OneOn
+'''
+
+# Named induction over OneOn, which leaves that state out.
+[[entry]]
+id = "reached-partial-smokers-named-strengthened"
+kind = "induction"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+layout = "TypeInvariant"
+candidate = "OneOn"
+property = "OneOn"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES on, busy
+TypeInvariant == on \in [1..3 -> BOOLEAN] /\ busy \in BOOLEAN
+Init == on = [i \in 1..3 |-> i = 1] /\ busy = FALSE
+Start == /\ ~busy
+         /\ LET r == CHOOSE i \in 1..3 : on[i]
+            IN on' = [i \in 1..3 |-> i = (r % 3) + 1]
+         /\ busy' = TRUE
+Stop == busy /\ busy' = FALSE /\ on' = on
+
+Next == Start \/ Stop
+NotThree == ~on[3]
+OneOn == \E i \in 1..3 : on[i]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT OneOn
+'''
+
+# A refusal after a recorded failure that Init meets names the partial operator.
+[[entry]]
+id = "reached-partial-let-guard"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x
+TypeInvariant == x \in {0, 1}
+Init == x = 0
+Next == LET R == x = 0 \/ (2 % x) = 0 IN R /\ x' = x
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''
+
+# The same on a property proof.
+[[entry]]
+id = "reached-partial-let-guard-property"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "TypeInvariant"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x
+TypeInvariant == x \in {0, 1}
+Init == x = 0
+Next == LET R == x = 0 \/ (2 % x) = 0 IN R /\ x' = x
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''
+
+# A successor the constraint excludes has its invariants read: refused.
+[[entry]]
+id = "reached-partial-excluded-modulus"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == x < 2
+Safe == 6 % (2 - x) # 5
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# The same with set-domain refinement.
+[[entry]]
+id = "reached-partial-excluded-modulus-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == x < 2
+Safe == 6 % (2 - x) # 5
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# Division by zero at the excluded successor, refined.
+[[entry]]
+id = "reached-partial-excluded-div-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == x < 2
+Safe == 6 \div (2 - x) # 5
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# A guarded step to the excluded successor, refined.
+[[entry]]
+id = "reached-partial-excluded-step-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 2 /\ x' = x + 1
+Cons == x < 2
+Safe == 6 % (2 - x) # 5
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# The failure lies past every emission: answered, refined.
+[[entry]]
+id = "reached-partial-excluded-control-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == x < 2
+Safe == 6 % (3 - x) # 5
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# A refined recheck whose edit emits the failing x = 3: refused.
+[[entry]]
+id = "reached-partial-excluded-jump-recheck"
+kind = "source"
+revisions = [["M.tla", "M.cfg"], ["edit/M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == x < 2
+Safe == 6 % (3 - x) # 5
+====
+'''
+[entry.files."edit/M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = IF x = 1 THEN 3 ELSE (x + 1) % 4
+Cons == x < 2
+Safe == 6 % (3 - x) # 5
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# A constraint divides by x = 0 only where y = 1, which no reached state
+# pairs with x = 0: Core's counts.
+[[entry]]
+id = "reached-partial-constraint-search"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# x stays 0 while y flips: the constraint divides by zero at depth 1.
+[[entry]]
+id = "reached-partial-constraint-search-reached"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# A recheck whose edit reaches the constraint's failure: refused.
+[[entry]]
+id = "reached-partial-constraint-recheck"
+kind = "source"
+revisions = [["M.tla", "M.cfg"], ["edit/M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."edit/M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# Core reads the constraint of the excluded successor x = 2, where its
+# first conjunct divides by zero: refused.
+[[entry]]
+id = "reached-partial-constraint-excluded"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == 6 % (2 - x) # 5 /\ x < 2
+Safe == x # 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# x < 2 stops Core before the division at x = 2: Core's counts.
+[[entry]]
+id = "reached-partial-constraint-excluded-guarded"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == x < 2 /\ 6 % (2 - x) # 5
+Safe == x # 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# A constraint divides by x = 0 only where y = 1, which no reached state
+# pairs with x = 0: Core's counts. Refined.
+[[entry]]
+id = "reached-partial-constraint-search-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# x stays 0 while y flips: the constraint divides by zero at depth 1. Refined.
+[[entry]]
+id = "reached-partial-constraint-search-reached-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# A recheck whose edit reaches the constraint's failure: refused. Refined.
+[[entry]]
+id = "reached-partial-constraint-recheck-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"], ["edit/M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."edit/M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = x /\ y' = 1 - y
+Inv == x < 2
+Con == (IF y = 1 THEN 5 % x ELSE 0) < 9
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CONSTRAINT Con
+'''
+
+# Core reads the constraint of the excluded successor x = 2, where its
+# first conjunct divides by zero: refused. Refined.
+[[entry]]
+id = "reached-partial-constraint-excluded-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == 6 % (2 - x) # 5 /\ x < 2
+Safe == x # 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# x < 2 stops Core before the division at x = 2: Core's counts. Refined.
+[[entry]]
+id = "reached-partial-constraint-excluded-guarded-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Cons == x < 2 /\ 6 % (2 - x) # 5
+Safe == x # 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''

@@ -68,6 +68,8 @@ pub fn same_encoding_and_admission(cx: &mut Cx<'_>, other: &Bound) -> Result<boo
         && model.layout == other.layout
         && model.names == other.names
         && model.invalid_sources == other.invalid_sources
+        && model.invariant_partials == other.invariant_partials
+        && model.action_partials == other.action_partials
         && model.constraint == other.constraint
         && model.initial == other.initial
         && model.roles == other.roles

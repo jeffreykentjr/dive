@@ -247,7 +247,7 @@ class PropertyModel(SourceModel):
                 return self.closed_guard_values[i]
             # The retained value is read under every context and in action
             # position too, so it is computed under none, exploring every
-            # disjunct: a partial operator refuses wherever it can fail.
+            # disjunct: a partial operator is recorded wherever it can fail.
             saved, self.context = self.context, None
             action, self.action_formula = self.action_formula, True
             try:

@@ -458,11 +458,13 @@ pub use dive_symbolic::Status;
 pub enum Outcome {
     /// The check delivered its rows and ended with this status.
     Done(Status),
-    /// `auto` found no finite representation. No row was delivered; the
-    /// caller runs Core on the same model.
+    /// `auto` found no finite representation, or its search reached a
+    /// state where a partial operator fails, which is Core's evaluation
+    /// error. No row was delivered; the caller runs Core on the same model.
     #[non_exhaustive]
     UseCore {
-        /// Why no finite representation admits the model.
+        /// Why no finite representation admits the model, or the partial
+        /// operator's reason.
         reason: String,
     },
 }

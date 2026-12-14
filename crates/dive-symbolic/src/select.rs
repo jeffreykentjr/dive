@@ -195,6 +195,7 @@ fn packed(
 ) -> Result<Option<Program>, Error> {
     let width = bound.model.width;
     if !bound.dialect.as_any().is::<Base>()
+        || !bound.model.no_partials(manager)
         || !(22..=32).contains(&width)
         || max_memory.is_some_and(|bytes| (1_u64 << width) > bytes.saturating_mul(2))
         || !bound

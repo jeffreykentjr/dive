@@ -266,6 +266,10 @@ fn word_of(point: &[bool]) -> u64 {
 /// bits`, `asymmetric projected compiled ranks` and `exact dense orbit
 /// membership exceeds 8 GiB`. Or a stop.
 pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
+    // A recorded partial operator is checked on the diagrams of the reached
+    // states, which a compiled search does not keep.
+    cx.model
+        .require_no_partials(cx.manager, "compiled search")?;
     let model = &*cx.model;
     let manager = &mut *cx.manager;
 

@@ -65,7 +65,14 @@ def select(args, document, owner):
                 args.type_invariant = name
                 row, _ = compiled.search(args, rustc, document, program, emitter.metadata)
                 return "compiled", row
-        row, trace = model.check(None)
+        try:
+            row, trace = model.check(None)
+        except engine.Unsupported as error:
+            # A recorded partial operator that a reached state meets is
+            # Core's evaluation error, which Core reports.
+            if hasattr(model, "no_partials") and not model.no_partials():
+                raise UseCore(str(error)) from error
+            raise
         if trace is not None:
             engine.validate_finding(args, args.module, args.config, row, trace, True)
         return "symbolic", row

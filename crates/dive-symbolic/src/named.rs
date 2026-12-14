@@ -198,6 +198,10 @@ impl Induction {
 }
 
 impl Dialect for Induction {
+    fn defers_partials(&self) -> bool {
+        true
+    }
+
     fn kind(&self) -> &'static str {
         "induction"
     }
@@ -759,6 +763,10 @@ fn certify(
     let candidate_domain = cx.manager.and(&predicate, &domain)?;
     let constraint = cx.model.constraint.clone();
     let admitted = cx.manager.and(&candidate_domain, &constraint)?;
+    // The candidate and the target are read in every legal state, and the
+    // candidate's admitted states take every action.
+    cx.model.check_invariant_partials(cx.manager, &domain)?;
+    cx.model.check_action_partials(cx.manager, &admitted)?;
     let target = cx
         .model
         .properties

@@ -481,6 +481,10 @@ fn extended(assigned: &Assigned, var: dive_ir::VarId, value: Value) -> Assigned 
 }
 
 impl Dialect for Property {
+    fn defers_partials(&self) -> bool {
+        true
+    }
+
     fn kind(&self) -> &'static str {
         "property"
     }
@@ -625,7 +629,7 @@ impl Dialect for Property {
             }
             // The retained value is read under every context and in action
             // position too, so it is computed under none, exploring every
-            // disjunct: a partial operator refuses wherever it can fail.
+            // disjunct: a partial operator is recorded wherever it can fail.
             let saved = cx.context.take();
             let action = std::mem::replace(&mut cx.action_formula, true);
             let value = eval::base(cx, expr, env, assigned);

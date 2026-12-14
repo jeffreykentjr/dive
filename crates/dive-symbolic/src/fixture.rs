@@ -202,6 +202,8 @@ fn count_equations(cx: &mut Cx<'_>) -> Result<Vec<Vec<Bdd>>, Error> {
 /// The checks of the bound model, in the fixture's order: the encoding
 /// check while sources emit outside the layout, the invariants, deadlock.
 fn checks(cx: &mut Cx<'_>, actions: &[(Bdd, Parts)]) -> Result<Vec<Check>, Error> {
+    // The fixture has no check for a recorded partial operator.
+    cx.model.require_no_partials(cx.manager, "replay fixture")?;
     let mut checks = Vec::new();
     if !cx.manager.is_false(&cx.model.invalid_sources) {
         let emitted = cx
