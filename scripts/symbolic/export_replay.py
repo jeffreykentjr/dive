@@ -69,6 +69,8 @@ def check(name, kind, holds, when="layer"):
 def bits_problem(model, run):
     row, trace = model.check(None) if run else (None, None)
     b = model.b
+    # The fixture has no check for a recorded partial operator.
+    engine.require(model.no_partials(), "replay fixture with a partial operator that can fail")
     checks = []
     if model.invalid_sources != b.false:
         checks.append(check("assignment outside finite layout", "encoding",

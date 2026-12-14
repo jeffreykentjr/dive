@@ -42,6 +42,12 @@ fn multiset(witnesses: impl IntoIterator<Item = Witness>) -> HashMap<Witness, us
 /// The refusals `asymmetric Init, constraint or invariant` and `asymmetric
 /// action witnesses`, or a stop.
 pub fn check_equivariance(cx: &mut Cx<'_>, updates: &[(Bdd, Bits)]) -> Result<(), Error> {
+    // The swaps are proved on every legal state, where a recorded partial
+    // operator leaves the relation undefined.
+    require(
+        cx.model.no_partials(cx.manager),
+        "symmetry with a partial operator that can fail",
+    )?;
     let before = multiset(updates.iter().map(|(guard, change)| {
         let items = change
             .iter()

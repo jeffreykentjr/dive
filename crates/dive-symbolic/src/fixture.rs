@@ -26,7 +26,7 @@ use dive_bdd::BddNode;
 use num_bigint::BigUint;
 
 use crate::bdd::{Bdd, Bit, Manager};
-use crate::error::Error;
+use crate::error::{Error, require};
 use crate::model::{Cx, Parts};
 use crate::ordered::OrderedMap;
 use crate::partition;
@@ -202,6 +202,11 @@ fn count_equations(cx: &mut Cx<'_>) -> Result<Vec<Vec<Bdd>>, Error> {
 /// The checks of the bound model, in the fixture's order: the encoding
 /// check while sources emit outside the layout, the invariants, deadlock.
 fn checks(cx: &mut Cx<'_>, actions: &[(Bdd, Parts)]) -> Result<Vec<Check>, Error> {
+    // The fixture has no check for a recorded partial operator.
+    require(
+        cx.model.no_partials(cx.manager),
+        "replay fixture with a partial operator that can fail",
+    )?;
     let mut checks = Vec::new();
     if !cx.manager.is_false(&cx.model.invalid_sources) {
         let emitted = cx

@@ -694,6 +694,9 @@ class SourceModel(FiniteRelation):
         self.state = {name: build(bound, (name,)) for name, bound in types.items()}
 
     def check_equivariance(self, updates):
+        # The swaps are proved on every legal state, where a recorded partial
+        # operator leaves the relation undefined.
+        require(self.no_partials(), "symmetry with a partial operator that can fail")
         before = Counter((g, frozenset(v.items())) for g, v in updates)
         for left, right in zip(self.roles, self.roles[1:]):
             swap = dict(zip(left + right, right + left))
