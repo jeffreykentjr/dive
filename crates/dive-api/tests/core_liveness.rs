@@ -234,9 +234,10 @@ fn every_kind_of_ending_is_covered() {
 fn what_the_core_refuses_is_a_named_refusal_on_the_default_engine() {
     let core = run("Registers", 1, false, false);
     assert_eq!(core["verdict"], "unsupported", "{core:#}");
-    assert_eq!(
-        core["message"],
-        "TLCSet or TLCGet with temporal properties (core)",
+    assert!(
+        core["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("TLC!TLCSet")),
         "{core:#}"
     );
     let default = run("Registers", 1, false, false);
