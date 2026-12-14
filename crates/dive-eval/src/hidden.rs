@@ -178,8 +178,8 @@ fn builtin_term(op: BuiltinOp, args: &[Abs]) -> Abs {
 /// may fail for some values of its operands, such as `\div` by zero or
 /// `Head` of the empty sequence, is not computed: a state the term stands
 /// for could raise the error ([`total_std`]).
-fn std_term(op: StdOp, args: &[Abs], e: ExprId, tlc_ints: bool) -> R<Abs> {
-    if !total_std(op, tlc_ints) && !total_division(op, args.get(1).and_then(Abs::known)) {
+fn std_term(op: StdOp, args: &[Abs], e: ExprId) -> R<Abs> {
+    if !total_std(op) && !total_division(op, args.get(1).and_then(Abs::known)) {
         return Err(partial(e));
     }
     Ok(if !op.impure() && op.support() == dive_ir::StdSupport::Core {
@@ -190,12 +190,12 @@ fn std_term(op: StdOp, args: &[Abs], e: ExprId, tlc_ints: bool) -> R<Abs> {
 }
 
 /// Whether a standard-module operator is defined for every operand of the
-/// type it expects: arithmetic other than division (with arbitrary-precision
-/// integers; TLC's 32-bit integers overflow), comparisons, intervals and the
-/// sequence and set operators that cannot fail on a sequence or a set.
-const fn total_std(op: StdOp, tlc_ints: bool) -> bool {
+/// type it expects: arithmetic other than division, comparisons, intervals
+/// and the sequence and set operators that cannot fail on a sequence or a
+/// set. TLC's 32-bit overflow is not counted (D-058).
+const fn total_std(op: StdOp) -> bool {
     use StdOp as S;
-    let arithmetic = matches!(
+    matches!(
         op,
         S::IntegersPlus
             | S::IntegersMinus
@@ -204,13 +204,7 @@ const fn total_std(op: StdOp, tlc_ints: bool) -> bool {
             | S::NaturalsPlus
             | S::NaturalsMinus
             | S::NaturalsTimes
-    );
-    if arithmetic {
-        return !tlc_ints;
-    }
-    matches!(
-        op,
-        S::IntegersLt
+            | S::IntegersLt
             | S::IntegersLeq
             | S::IntegersGt
             | S::IntegersGeq
@@ -1928,8 +1922,7 @@ impl Session {
             }
             return Ok(Abs::Known(r?));
         }
-        let tlc_ints = self.core.opts.ctx.int_mode == dive_value::IntMode::Tlc;
-        let opaque = || std_term(s, &vals, e, tlc_ints);
+        let opaque = || std_term(s, &vals, e);
         let seq = |v: &Abs| -> Option<Vec<Abs>> {
             let p = v.entries()?;
             if p.shape != Shape::Tuple && !p.entries.is_empty() {
@@ -3213,7 +3206,6 @@ impl Session {
             return b;
         }
         let ir = &self.core.ir;
-        let tlc_ints = self.core.opts.ctx.int_mode == dive_value::IntMode::Tlc;
         let mut stack = vec![root];
         let mut defs = std::collections::HashSet::new();
         let mut def = |d: dive_ir::DefId, stack: &mut Vec<ExprId>| {
@@ -3269,7 +3261,7 @@ impl Session {
                                     | StdOp::IntegersMod
                                     | StdOp::NaturalsMod
                             );
-                            fails |= !total_std(*s, tlc_ints) && !(division && numeral);
+                            fails |= !(total_std(*s) || division && numeral);
                         }
                         OpRef::Builtin(_) => {}
                         _ => fails = true,
@@ -3278,7 +3270,7 @@ impl Session {
                         match a {
                             Arg::Op { op: OpRef::Def(d), .. } => def(*d, &mut stack),
                             Arg::Op { op: OpRef::Std(s), .. } => {
-                                fails |= !total_std(*s, tlc_ints);
+                                fails |= !total_std(*s);
                             }
                             Arg::Op { op: OpRef::Builtin(_), .. } | Arg::Expr { .. } => {}
                             Arg::Op { .. } => fails = true,
