@@ -114,6 +114,15 @@ pub struct Report {
     configuration: Option<Configuration>,
 }
 impl Report {
+    /// Whether the run reached a verdict: a temporal result, or a safety
+    /// ending that is not a refusal, a stop or an internal error.
+    pub(crate) fn decided(&self) -> bool {
+        match &self.outcome {
+            Outcome::Safety(result) => result.verdict.is_verdict(),
+            _ => true,
+        }
+    }
+
     pub(crate) fn with_graph_limits(mut self, limits: capture::Limits) -> Self {
         if let Some(config) = &mut self.configuration {
             config.limits.capture = limits;

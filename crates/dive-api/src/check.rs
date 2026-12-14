@@ -362,6 +362,9 @@ pub struct CheckReport {
     /// The independently confirmed witness of a temporal property's error on
     /// an initial state (#1716).
     initial_temporal_witness: Option<Value>,
+    /// Why a `VIEW` quotient was not certified, when the temporal check ran
+    /// on the concrete graph instead.
+    view_liveness: Option<String>,
 }
 
 /// Names the first coordinator option that distributed safety does not admit,
@@ -781,6 +784,7 @@ fn check_file_on_stack(
         view_error_endpoint: None,
         partial_terminal_endpoint: None,
         initial_temporal_witness: None,
+        view_liveness: None,
     };
     // TLC's Spec constructor parses ModelConfig before creating SpecProcessor
     // (tlaplus 94d0c50). Keep the file API's existing module-first order.
@@ -863,19 +867,49 @@ fn check_file_on_stack(
         Phase::Checked(Box::new(native.check))
     } else {
         let config_hash = dive_runtime::checkpoint::config_source_hash(cfg.source_bytes());
-        let (result, run) = crate::core_engine::check(
-            &ir,
-            &model,
-            &armed,
-            req.compat_tlc,
-            core_switches,
-            req.core_sample,
-            core_route(req, &armed, initial_states),
-            req.distributed
-                .as_ref()
-                .map(|options| (options, config_hash.as_str())),
-            req.debugger.as_ref(),
-        );
+        let core = |model: &dive_config::ModelConfig, options: &CheckOptions| {
+            crate::core_engine::check(
+                &ir,
+                model,
+                options,
+                req.compat_tlc,
+                core_switches,
+                req.core_sample,
+                core_route(req, options, initial_states),
+                req.distributed
+                    .as_ref()
+                    .map(|options| (options, config_hash.as_str())),
+                req.debugger.as_ref(),
+            )
+        };
+        let (mut result, mut run) = core(&model, &armed);
+        if let Some(reason) = uncertified_view(&model, &result) {
+            // The VIEW is TLC's reduction, not part of the specification:
+            // its quotient is not certified, so the property is checked on
+            // the concrete graph, within the run's budget and a state cap.
+            let concrete = dive_config::ModelConfig {
+                view: None,
+                ..model.clone()
+            };
+            let capped = CheckOptions {
+                max_states: Some(armed.max_states.unwrap_or(VIEW_FALLBACK_STATES)),
+                ..armed.clone()
+            };
+            let (fallback, fallback_run) = core(&concrete, &capped);
+            if decided(&fallback) {
+                (result, run) = (fallback, fallback_run);
+                report.view_liveness = Some(reason);
+            } else if let crate::core_engine::CoreOutcome::Checked(refused) = &mut result
+                && let Verdict::Unsupported { feature } = &mut refused.verdict
+            {
+                use std::fmt::Write as _;
+                let _ = write!(
+                    feature,
+                    "; the concrete graph did not finish within the run's budget or {} states",
+                    capped.max_states.unwrap_or(VIEW_FALLBACK_STATES)
+                );
+            }
+        }
         report.core = Some(Box::new(run));
         result.into()
     };
@@ -1190,6 +1224,39 @@ fn core_route(
         (options.profile == dive_eval::Profile::Dive || req.temporal == TemporalMode::PeriodicAll)
             .then_some((req.periodic, req.temporal, initial_states))
     })
+}
+
+/// The most distinct states the concrete graph may reach when a `VIEW`
+/// quotient is not certified for temporal checking, unless `--max-states`
+/// sets the bound.
+pub(crate) const VIEW_FALLBACK_STATES: u64 = 1_000_000;
+
+/// Why a temporal check under `model`'s `VIEW` refused: its quotient is not
+/// certified.
+fn uncertified_view(
+    model: &dive_config::ModelConfig,
+    outcome: &crate::core_engine::CoreOutcome,
+) -> Option<String> {
+    let crate::core_engine::CoreOutcome::Checked(result) = outcome else {
+        return None;
+    };
+    let Verdict::Unsupported { feature } = &result.verdict else {
+        return None;
+    };
+    model.view.as_ref()?;
+    feature
+        .strip_prefix(crate::core_temporal::VIEW_UNCERTIFIED)
+        .and_then(|reason| reason.strip_suffix(" (core)"))
+        .map(str::to_owned)
+}
+
+/// Whether a core run reached a verdict, not a refusal, a stop or an error.
+fn decided(outcome: &crate::core_engine::CoreOutcome) -> bool {
+    match outcome {
+        crate::core_engine::CoreOutcome::Checked(result) => result.verdict.is_verdict(),
+        crate::core_engine::CoreOutcome::Temporal(report) => report.decided(),
+        crate::core_engine::CoreOutcome::TemporalFailure(_) => false,
+    }
 }
 
 impl From<crate::core_engine::CoreOutcome> for Phase {
@@ -1875,6 +1942,9 @@ impl CheckReport {
         });
         if let Some(inputs) = &self.opts.inputs {
             doc["external_inputs"] = crate::host_inputs::inputs_json(&inputs.recorded());
+        }
+        if let Some(reason) = &self.view_liveness {
+            doc["view_liveness"] = json!({"effective": "concrete", "uncertified": reason});
         }
         let samples = self.memory_samples.unwrap_or_default();
         doc["resources"] = json!({"memory": {
