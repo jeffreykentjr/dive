@@ -82,9 +82,9 @@ repository `LICENSE`, which the publisher checks.
 
 `release.yml` builds one archive per target, each on a GitHub-hosted runner of
 that architecture: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and
-`aarch64-apple-darwin`. `scripts/package-release.sh` strips the binaries and
+`aarch64-apple-darwin`. `scripts/package-release.py` strips the binaries and
 packs them with the license files and a SHA-256 checksum file.
-`scripts/smoke-release-archive.sh` then verifies the checksum, unpacks the
+`scripts/smoke-release-archive.py` then verifies the checksum, unpacks the
 archive outside the checkout and, with an empty `PATH` and environment, runs
 `dive --version`, checks a small model, validates the counterexample of a
 violated invariant with `dive validate-trace` and runs the same violation
@@ -102,7 +102,7 @@ signature, renewed after stripping because Apple silicon runs no unsigned
 code, and are not notarized: there is no Developer ID in the workflow. The
 smoke checks the signature, the architecture, the minimum macOS version and
 that the binaries link only system libraries. A new archive target is added
-to the workflow matrix, to `scripts/package-release.sh`, to `ARCHIVE_TARGETS`
+to the workflow matrix, to `TARGETS` in `scripts/package-release.py`, to `ARCHIVE_TARGETS`
 in `scripts/check-release-docs.py` and to `docs/user/install.md`.
 
 ## Patch releases

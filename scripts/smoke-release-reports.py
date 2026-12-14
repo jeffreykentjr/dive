@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the two `dive check` reports of smoke-release-archive.sh.
+"""Check the two `dive check` reports of smoke-release-archive.py.
 
 Writes the counterexample trace of the violation report to TRACE.
 """
