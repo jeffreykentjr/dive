@@ -137,7 +137,7 @@ None of these gaps can produce a false verdict or weaken counterexample
 validation. Where an entry below says dive matches TLC exactly, this list
 still applies.
 
-**Slower in the TLC profile.** Two Examples models take noticeably longer
+**Slower in the TLC profile.** Three Examples models take noticeably longer
 with `--compat=tlc` than in the default profile:
 
 - `EWD998ChanID_export` and `EWD998ChanID_shiviz` take about 21 s against
