@@ -1373,28 +1373,28 @@ fn composition_modes_and_jvm_alias_override_profile_in_either_order()
 -> Result<(), Box<dyn std::error::Error>> {
     // The flags resolve the composition mode in either order; Core refuses
     // each resolved mode of this model by name (TLC's results are in the
-    // cdot goldens).
+    // cdot goldens). Core runs a `tlc` request with the TLA+ meaning and
+    // reports both (D-022).
     const TLA: &str = "action composition without a fully assigning deterministic tail";
-    const TLC: &str = "--action-composition=tlc under the core engine";
     const OFF: &str = "action composition is disabled";
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-eval/tests/fixtures/cdot/specs/CdDeadlock/CdDeadlock.tla");
     let controls: &[(&[&str], &str, &str)] = &[
         (&[], "tla", TLA),
         (&["--compat=tlc"], "off", OFF),
-        (&["--compat=tlc", "--action-composition=tlc"], "tlc", TLC),
-        (&["--action-composition=tlc", "--compat=tlc"], "tlc", TLC),
+        (&["--compat=tlc", "--action-composition=tlc"], "tlc", TLA),
+        (&["--action-composition=tlc", "--compat=tlc"], "tlc", TLA),
         (&["--compat=tlc", "--action-composition=tla"], "tla", TLA),
         (&["--action-composition=tla", "--compat=tlc"], "tla", TLA),
         (
             &["--compat=tlc", "-Dtlc2.tool.impl.Tool.cdot=true"],
             "tlc",
-            TLC,
+            TLA,
         ),
         (
             &["-Dtlc2.tool.impl.Tool.cdot=true", "--compat=tlc"],
             "tlc",
-            TLC,
+            TLA,
         ),
         (
             &[
@@ -1402,7 +1402,7 @@ fn composition_modes_and_jvm_alias_override_profile_in_either_order()
                 "-Dtlc2.tool.impl.Tool.cdot=true",
             ],
             "tlc",
-            TLC,
+            TLA,
         ),
         (
             &[
@@ -1420,7 +1420,17 @@ fn composition_modes_and_jvm_alias_override_profile_in_either_order()
         let output = dive(&args);
         let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
         assert_eq!(output.status.code(), Some(3), "{flags:?}: {report}");
-        assert_eq!(report["options"]["action_composition"], *mode);
+        if *mode == "tlc" {
+            assert_eq!(report["options"]["action_composition"], "tla");
+            assert_eq!(report["options"]["action_composition_requested"], "tlc");
+        } else {
+            assert_eq!(report["options"]["action_composition"], *mode);
+            assert!(
+                report["options"]
+                    .get("action_composition_requested")
+                    .is_none()
+            );
+        }
         assert_eq!(report["verdict"], "unsupported");
         assert_eq!(report["message"], *message, "{flags:?}");
     }

@@ -241,14 +241,6 @@ const HIDDEN: &[(&[&str], &str)] = &[
         "bounded final checking (--lncheck final --lasso short) is not implemented on Core",
     ),
     (
-        &["check", "Counter.tla", "--action-composition", "tlc"],
-        "--action-composition=tlc under the core engine",
-    ),
-    (
-        &["check", "Counter.tla", "-Dtlc2.tool.impl.Tool.cdot", "true"],
-        "--action-composition=tlc under the core engine",
-    ),
-    (
         &["check", "Counter.tla", "--allow-io=env,files,exec"],
         "external inputs (--allow-io, IOUtils/IOEnv) are not implemented on Core",
     ),

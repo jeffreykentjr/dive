@@ -179,12 +179,24 @@ fn unproved_shapes_and_composition_modes_keep_named_refusals() {
                 "{next}: {core:#}"
             );
         }
-        for mode in [ActionComposition::Off, ActionComposition::Tlc] {
-            let mut input = Input::new("Basic", "Inv", compat_tlc);
-            input.0.action_composition = Some(mode);
-            let core = check_file(&input.0).expect("Core mode refusal").to_json();
-            assert_eq!(core["verdict"], "unsupported", "{mode:?}: {core:#}");
-        }
+        let mut input = Input::new("Basic", "Inv", compat_tlc);
+        input.0.action_composition = Some(ActionComposition::Off);
+        let core = check_file(&input.0).expect("Core mode refusal").to_json();
+        assert_eq!(core["verdict"], "unsupported", "{core:#}");
+        // TLC's accounting runs the TLA+ meaning on Core and says so (D-022).
+        let tla = check_file(&Input::new("Basic", "Inv", compat_tlc).0).expect("Core");
+        let mut input = Input::new("Basic", "Inv", compat_tlc);
+        input.0.action_composition = Some(ActionComposition::Tlc);
+        let tlc = check_file(&input.0).expect("Core");
+        assert_eq!(observed(&tlc), observed(&tla));
+        let options = &tlc.to_json()["options"];
+        assert_eq!(options["action_composition"], "tla");
+        assert_eq!(options["action_composition_requested"], "tlc");
+        assert!(
+            tla.to_json()["options"]
+                .get("action_composition_requested")
+                .is_none()
+        );
     }
 }
 

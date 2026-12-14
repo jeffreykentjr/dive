@@ -291,6 +291,16 @@ fn action_roles(
         .collect()
 }
 
+/// The composition mode Core runs for a requested one: Core implements
+/// only the TLA+ meaning of `A \cdot B`, so a request for TLC's accounting
+/// (`--action-composition=tlc`) runs that meaning, a documented gap (D-022).
+pub(crate) fn core_composition(mode: dive_eval::ActionComposition) -> dive_eval::ActionComposition {
+    match mode {
+        dive_eval::ActionComposition::Tlc => dive_eval::ActionComposition::Tla,
+        other => other,
+    }
+}
+
 /// Refuses what M0 does not model, before any work.
 /// A run option the core does not implement, which would change the
 /// result if the core ignored it.

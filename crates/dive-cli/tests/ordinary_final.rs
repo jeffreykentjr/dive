@@ -115,8 +115,7 @@ fn actual_ordinary_compat_statuses_and_schema_match_the_selected_backend()
 }
 
 #[test]
-fn existing_tlc_composition_option_is_a_named_core_refusal()
--> Result<(), Box<dyn std::error::Error>> {
+fn tlc_composition_option_runs_the_tla_meaning() -> Result<(), Box<dyn std::error::Error>> {
     let directory = std::env::temp_dir().join(format!(
         "dive-cli-ordinary-cdot-{}-{}",
         std::process::id(),
@@ -131,33 +130,40 @@ fn existing_tlc_composition_option_is_a_named_core_refusal()
         &file,
         include_str!("../../dive-api/tests/fixtures/ordinary-cdot/CompositionFinal.tla"),
     )?;
-    for config in [
-        include_str!("../../dive-api/tests/fixtures/ordinary-cdot/hold.cfg"),
-        include_str!("../../dive-api/tests/fixtures/ordinary-cdot/fail.cfg"),
+    // Core runs `--action-composition=tlc` with composition's TLA+ meaning
+    // (D-022): the `tla` request's result, at any worker count.
+    for (config, verdict, status) in [
+        (
+            include_str!("../../dive-api/tests/fixtures/ordinary-cdot/hold.cfg"),
+            "success",
+            0,
+        ),
+        (
+            include_str!("../../dive-api/tests/fixtures/ordinary-cdot/fail.cfg"),
+            "liveness-violation",
+            13,
+        ),
     ] {
         std::fs::write(file.with_extension("cfg"), config)?;
-        for (extra, message) in [
-            (
-                vec!["--action-composition=tlc"],
-                "--action-composition=tlc under the core engine",
-            ),
-            (
-                vec!["--action-composition=tlc", "--sequential"],
-                "--action-composition=tlc under the core engine",
-            ),
-            (
-                vec!["--action-composition=tla"],
-                "temporal properties with evaluation options other than the profile defaults (core)",
-            ),
+        for extra in [
+            vec!["--action-composition=tlc"],
+            vec!["--action-composition=tlc", "--sequential"],
+            vec!["--action-composition=tla"],
         ] {
             for workers in [1, 4] {
                 let output = run(&file, "tlc", workers, &extra)?;
                 let value: serde_json::Value = serde_json::from_slice(&output.stdout)?;
-                assert_eq!(output.status.code(), Some(3), "{extra:?}");
+                assert_eq!(output.status.code(), Some(status), "{extra:?}: {value}");
                 assert_eq!(value["schema_version"], 4);
-                assert_eq!(value["verdict"], "unsupported");
-                assert_eq!(value["message"], message, "{extra:?}");
-                assert!(value["counterexample"].is_null());
+                assert_eq!(value["verdict"], verdict, "{extra:?}");
+                assert_eq!(value["options"]["action_composition"], "tla");
+                assert_eq!(value["statistics"]["distinct"], 2);
+                assert_eq!(value["statistics"]["depth"], 2);
+                if status == 13 {
+                    assert_eq!(value["counterexample"]["validation"], "valid");
+                } else {
+                    assert!(value["counterexample"].is_null());
+                }
             }
         }
     }

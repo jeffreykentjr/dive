@@ -47,7 +47,6 @@ feature named) instead of a usage error:
 | Command | Unlisted option | Refusal names |
 | --- | --- | --- |
 | `check` | `--lncheck final --lasso short` | bounded final checking (with temporal properties) |
-| `check` | `--action-composition tlc`, `-Dtlc2.tool.impl.Tool.cdot true` | `--action-composition=tlc` |
 | `check` | `--allow-io=env,files,exec` | external inputs |
 | `check` | `--source-coverage`, `--coverage 0` | source coverage and TLC logical coverage |
 | `dfid` | `--workers N` with N > 1 | DFID multiple workers |

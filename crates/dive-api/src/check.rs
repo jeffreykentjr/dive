@@ -337,6 +337,9 @@ pub struct CheckReport {
     /// specification uses `JavaTime`.
     recorded_java_time: Option<u32>,
     symmetry_liveness_explicit: bool,
+    /// The requested `--action-composition`; Core runs `tlc` with the TLA+
+    /// meaning and reports the request beside the setting it ran.
+    composition_requested: Option<dive_eval::ActionComposition>,
     fp_given: bool,
     workers_requested: usize,
     /// Where the time and memory limits came from: `default`, `explicit`
@@ -709,7 +712,10 @@ fn check_file_on_stack(
         opts.symmetry_liveness = policy;
     }
     if let Some(mode) = req.action_composition {
-        opts.eval.action_composition = mode;
+        // Core composes actions only with their TLA+ meaning. A request for
+        // TLC's accounting runs that meaning and says so in the report's
+        // options; TLC's composition intermediates are a documented gap (D-022).
+        opts.eval.action_composition = crate::core_engine::core_composition(mode);
     }
     opts.seen_disk.clone_from(&req.seen_disk);
     opts.independent_frontier = req.independent_frontier;
@@ -760,6 +766,7 @@ fn check_file_on_stack(
         },
         recorded_java_time: None,
         symmetry_liveness_explicit: req.symmetry_liveness.is_some(),
+        composition_requested: req.action_composition,
         fp_given: req.fp.is_some(),
         workers_requested,
         budget_sources: (time_source, memory_source),
@@ -1682,6 +1689,11 @@ impl CheckReport {
                 "scope": "the check after loading: evaluator-backed fresh model binding after structural configuration/evaluator construction, safety search, graph capture, temporal analysis and fresh native temporal-candidate validation including its rebinding, and producer ASSUME using existing amortized loop checkpoints; structural binding, independent validation ASSUME, post-binding symmetry preparation, serialization, quiet value/bulk/native units, deferred providers retained by other evaluators and diagnostic reconstruction after a deciding event are not interrupted; legacy TLC/session and standalone validation are not controlled; memory of the whole process",
             },
         });
+        if self.composition_requested == Some(dive_eval::ActionComposition::Tlc)
+            && e.action_composition != dive_eval::ActionComposition::Tlc
+        {
+            options["action_composition_requested"] = json!("tlc");
+        }
         if let Some(disk) = &o.seen_disk {
             options["seen_disk"] = json!({"entries_limit": disk.limits.entries, "key_bytes_limit": disk.limits.key_bytes, "probe_steps_limit": disk.limits.probe_steps, "summary_pairs_limit": disk.limits.summary_pairs, "directory": disk.directory, "execution": "inline-fallback", "resident_key_collection_bytes": 0, "total_memory_budget": false});
             if disk.partitioned {

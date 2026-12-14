@@ -212,9 +212,9 @@ The explicit `--lncheck final --lasso short` mode, and `dive tlc -lncheck
 final`, refuse by name (exit 3) when the model has temporal properties, in
 both profiles.
 
-The TLC profile also accepts `--action-composition=tlc` when every property
-binds to initial predicates, invariants and implied actions. From a source
-checkout:
+The TLC profile checks temporal properties with action composition too,
+under `--action-composition=tla` or `--action-composition=tlc`; both run the
+TLA+ meaning. From a source checkout:
 
 ```sh
 dive check crates/dive-api/tests/fixtures/ordinary-cdot/CompositionFinal.tla \
@@ -222,20 +222,11 @@ dive check crates/dive-api/tests/fixtures/ordinary-cdot/CompositionFinal.tla \
   --compat tlc --action-composition tlc --fp 0 --seed 0 --workers 1 --output json
 ```
 
-This reports success with 5 generated states, 2 distinct states and depth 2.
-The Rust form is `CheckRequest { compat_tlc: true, action_composition:
-Some(ActionComposition::Tlc), fp: Some(0), ..request }`. Intermediate states
-keep their generated-state charges and the run is sequential. A holding result
-on a complete graph needs no replay, but a violation whose counterexample
-needs composed `Next` or a composed closing edge refuses. Composed `ENABLED`
-and fairness atoms follow TLC's composed `ENABLED`, and a violation that needs
-them also refuses at replay.
-
-With `--compat=tlc --action-composition=tlc --lncheck=final --lasso=short`,
-runtime string constructors and TLC composition keep their single-worker
-encounter order and intermediate-state counts; a larger worker request reports
-the sequential fallback. Register and counter access, randomness, I/O and
-cached lazy effects refuse. Checkpoints and DFID do not support this.
+This reports success with 2 distinct states and depth 2; TLC's 5 generated
+states include its composition's intermediate states, which dive does not
+count. The Rust form is `CheckRequest { compat_tlc: true, action_composition:
+Some(ActionComposition::Tlc), fp: Some(0), ..request }`. With `fail.cfg` the
+property is violated, with an independently validated counterexample.
 
 ## Final checking in the TLC profile
 

@@ -247,7 +247,7 @@ fn prepare_inner(
         crate::Store::Exact => dive_store::StoreMode::Exact,
     };
     if let Some(composition) = request.action_composition {
-        options.eval.action_composition = composition;
+        options.eval.action_composition = crate::core_engine::core_composition(composition);
     }
     if let Some(policy) = request.symmetry_liveness {
         options.symmetry_liveness = policy;
