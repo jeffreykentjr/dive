@@ -660,7 +660,11 @@ Prop == {prop}
 ====
 "
         );
-        let s = spec(tag, &module, "SPECIFICATION Spec\nVIEW View\nPROPERTY Prop\n");
+        let s = spec(
+            tag,
+            &module,
+            "SPECIFICATION Spec\nVIEW View\nPROPERTY Prop\n",
+        );
         for compat_tlc in [false, true] {
             let d = run(&s, compat_tlc, 1);
             if !view_closed && d["verdict"] == "unsupported" {
