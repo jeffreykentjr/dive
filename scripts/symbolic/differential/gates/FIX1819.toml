@@ -13,5 +13,10 @@ through = "end"
 # The bounded path agrees through its last layer; its row's query is the v2
 # receipt Python cannot write (normalize/T1.toml, `path-receipt-v2`).
 [[gate]]
-entries = ["record-init-coordinator-path"]
+entries = [
+    "record-init-coordinator-path",
+    "record-init-spare-path",
+    "record-init-spare-violation-path",
+    "record-init-spare-induction-path",
+]
 through = "layer"

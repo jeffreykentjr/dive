@@ -179,3 +179,91 @@ NEXT Next
 INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
+
+# A Boolean whose inferred layout is {TRUE} and a spare code, compared with
+# a Boolean expression: the guard holds at x = 0 and not at x = 1.
+[[entry]]
+id = "record-init-spare-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [1]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLES b, x
+TypeOK == b \in BOOLEAN /\ x \in {0, 1}
+Init == b \in {TRUE} /\ x \in {0}
+Next == /\ b = (x = 0)
+        /\ x' = 1 - x
+        /\ b' = b
+One == x # 1
+Back == x # 0 \/ b
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+'''
+
+# The same, violated at x = 1 after one step.
+[[entry]]
+id = "record-init-spare-violation-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [1]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLES b, x
+TypeOK == b \in BOOLEAN /\ x \in {0, 1}
+Init == b \in {TRUE} /\ x \in {0}
+Next == /\ b = (x = 0)
+        /\ x' = 1 - x
+        /\ b' = b
+One == x # 1
+Back == x # 0 \/ b
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+INVARIANT One
+'''
+
+# The same with a one-step induction over the states that hold no spare code.
+[[entry]]
+id = "record-init-spare-induction-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [1]
+k_induction = 1
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLES b, x
+TypeOK == b \in BOOLEAN /\ x \in {0, 1}
+Init == b \in {TRUE} /\ x \in {0}
+Next == /\ b = (x = 0)
+        /\ x' = 1 - x
+        /\ b' = b
+One == x # 1
+Back == x # 0 \/ b
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+INVARIANT Back
+'''

@@ -76,6 +76,16 @@ impl Folder {
         self.run(request)
     }
 
+    /// A symbolic path of up to `bound` steps with a `k`-step induction.
+    fn induction(&self, bound: u32, k: u32) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let request = CheckRequest::new(
+            self.file("Model.tla"),
+            self.file("Model.cfg"),
+            Strategy::symbolic_path(vec![bound], Some(k), PathReceipt::default()),
+        );
+        self.run(request)
+    }
+
     /// Core's report at one worker.
     fn core(&self) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
         let request = dive_api::CheckRequest {
@@ -221,6 +231,37 @@ fn single_member_field_sets_agree_with_core() -> Checked {
         &format!("{CFG}INVARIANT Sent\n"),
     )?
     .agrees_with_core(3)
+}
+
+/// A Boolean whose inferred path layout is `{TRUE}` and a spare code,
+/// compared with a Boolean expression that is TRUE at `x = 0` and FALSE at
+/// `x = 1`: the sides differ only where one has the spare code and the other
+/// FALSE, so the guard holds at `x = 0` and blocks the step at `x = 1`.
+const SPARE: &str = r"---- MODULE Model ----
+VARIABLES b, x
+TypeOK == b \in BOOLEAN /\ x \in {0, 1}
+Init == b \in {TRUE} /\ x \in {0}
+Next == /\ b = (x = 0)
+        /\ x' = 1 - x
+        /\ b' = b
+One == x # 1
+Back == x # 0 \/ b
+====
+";
+
+#[test]
+fn a_boolean_with_a_spare_code_compares_as_core_does() -> Checked {
+    Folder::new("spare", SPARE, CFG)?.agrees_with_core(1)?;
+    Folder::new("spare-violation", SPARE, &format!("{CFG}INVARIANT One\n"))?.agrees_with_core(1)?;
+    Folder::new("spare-back", SPARE, &format!("{CFG}INVARIANT Back\n"))?.agrees_with_core(1)?;
+    // Induction reasons about states that are not reachable; it starts from
+    // the states that hold no spare code, so Core's success is proved.
+    let folder = Folder::new("spare-induction", SPARE, &format!("{CFG}INVARIANT Back\n"))?;
+    assert_eq!(folder.core()?["verdict"], "success");
+    let (status, row) = folder.induction(1, 1)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "inductive-safety", "{row:?}");
+    Ok(())
 }
 
 /// 10^6 initial records: refused rather than expanded.
