@@ -248,3 +248,53 @@ fn other_domains_and_state_dependent_tests_are_refused_by_name() -> Checked {
     }
     Ok(())
 }
+
+/// The partial read of an index outside a finite function domain (#1773)
+/// never fires for `s[i]` with `i` bound by `DOMAIN s`, even in reached
+/// states where `s` is shorter than its longest alternative: the holding
+/// reads stay safe and the failing one finds Core's violation. An index
+/// that `DOMAIN` does not bound is read outside the sequence in a reached
+/// state and is refused by name, as Core stops there with an error.
+#[test]
+fn a_domain_bound_index_never_reads_outside_the_sequence() -> Checked {
+    for (name, inv) in [
+        (
+            "bound-all",
+            r"Inv == \A x \in {q[i] : i \in DOMAIN q} : x \in 1..2",
+        ),
+        (
+            "bound-selected",
+            r"Inv == LET s == SelectSeq(q, IsOdd) IN \A x \in {s[i] : i \in DOMAIN s} : x = 1",
+        ),
+    ] {
+        let folder = Folder::new(name)?;
+        std::fs::write(folder.file("Model.tla"), queue("v", inv))?;
+        std::fs::write(folder.file("Model.cfg"), CFG)?;
+        assert_eq!(core(&folder)?["verdict"], "success", "{name}");
+        let (status, row) = folder.check(&queue("v", inv), CFG, 3)?;
+        assert_eq!(status, Status::Success, "{name}: {row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe", "{name}: {row:?}");
+    }
+    let folder = Folder::new("bound-violation")?;
+    agrees_on_violation(
+        &folder,
+        &queue("v", r"Inv == {q[i] : i \in DOMAIN q} \subseteq {1}"),
+        CFG,
+        5,
+    )?;
+    let folder = Folder::new("unbound")?;
+    let unbound = queue(
+        "v",
+        r"Inv == Len(q) = 0 \/ {q[i] : i \in 1..2} \subseteq 1..2",
+    );
+    std::fs::write(folder.file("Model.tla"), &unbound)?;
+    std::fs::write(folder.file("Model.cfg"), CFG)?;
+    assert_eq!(core(&folder)?["verdict"], "evaluation-error");
+    let (status, row) = folder.check(&unbound, CFG, 3)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert!(
+        text(&row, "reason").contains("index outside finite function domain"),
+        "{row:?}"
+    );
+    Ok(())
+}
