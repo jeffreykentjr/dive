@@ -125,12 +125,12 @@ const CONDITIONS: &[Case] = &[
         r"CASE x < 4 -> x' = (x + 1) % 4 /\ UNCHANGED f [] 4 % x = 0 -> x' = 0 /\ UNCHANGED f",
         Expect::Agree,
     ),
-    // Both conjuncts are evaluated on every state, so `4 % x` at `x = 0`
-    // refuses where TLC short-circuits: a safe refusal, not IF-specific.
+    // The second conjunct is evaluated only where the first holds, so
+    // `4 % x` is never taken at `x = 0`, as in TLC.
     case(
         "if-guarded-partial",
         r"IF x # 0 /\ 4 % x = 0 THEN x' = 0 /\ UNCHANGED f ELSE x' = (x + 1) % 4 /\ UNCHANGED f",
-        refused("success", "modulus must be a positive integer"),
+        Expect::Agree,
     ),
 ];
 
