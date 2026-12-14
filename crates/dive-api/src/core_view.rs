@@ -168,7 +168,7 @@ pub(crate) fn certify_safety(
             message: format!("could not control the VIEW certificate: {error}"),
         })
     })?;
-    let quotient = {
+    let mut quotient = {
         let _scope = control.enter(&model.evaluator).map_err(|error| {
             Err(Verdict::InternalError {
                 message: format!("could not control the VIEW certificate: {error}"),
@@ -186,7 +186,6 @@ pub(crate) fn certify_safety(
             Failure::Stopped(verdict) => Err(verdict),
         })?
     };
-    let mut quotient = quotient;
     certify_quotient(model, atoms, &mut quotient, options, &control)
 }
 
@@ -225,35 +224,6 @@ impl ExplicitQuotient {
             ev.eval_scoped(&view.pred.scope, view.pred.expr, &st)
                 .map_err(Failure::Error)
         };
-        let holds = |pred: &dive_model::Pred, st: &dive_eval::St| -> Result<bool, Failure> {
-            match ev.eval_scoped(&pred.scope, pred.expr, st) {
-                Ok(Value::Bool(b)) => Ok(b),
-                Ok(_) => Err(Failure::Uncertified(
-                    "a constraint that is not a Boolean".into(),
-                )),
-                Err(error) => Err(Failure::Error(error)),
-            }
-        };
-        let in_model = |s0: Option<&[Value]>, s1: &[Value]| -> Result<bool, Failure> {
-            let st = dive_eval::St::state(s1.iter().cloned().map(Some).collect());
-            for c in &model.constraints {
-                if !holds(&c.pred, &st)? {
-                    return Ok(false);
-                }
-            }
-            if let Some(s0) = s0 {
-                let st = dive_eval::St::action(
-                    s0.iter().cloned().map(Some).collect(),
-                    s1.iter().cloned().map(Some).collect(),
-                );
-                for c in &model.action_constraints {
-                    if !holds(&c.pred, &st)? {
-                        return Ok(false);
-                    }
-                }
-            }
-            Ok(true)
-        };
         #[allow(
             clippy::mutable_key_type,
             reason = "values are immutable; their cached hashes preserve semantic equality"
@@ -279,31 +249,10 @@ impl ExplicitQuotient {
             out.reps.push(state);
             Ok(out.reps.len() - 1)
         };
-        let mut initial = Vec::new();
-        let mut incomplete = false;
-        ev.init_states(&model.init_actions, &mut |s: &dive_eval::next::Successor<'_>| {
-            match s.state.iter().cloned().collect::<Option<Vec<Value>>>() {
-                Some(state) => {
-                    initial.push(state);
-                    dive_eval::next::Flow::Continue
-                }
-                None => {
-                    incomplete = true;
-                    dive_eval::next::Flow::Stop
-                }
-            }
-        })
-        .map_err(|e| poll().err().unwrap_or_else(|| {
-            Failure::Uncertified(format!("rebuilding the VIEW classes: {e:?}"))
-        }))?;
-        if incomplete {
-            return Err(Failure::Uncertified(
-                "an initial state with an unassigned variable".into(),
-            ));
-        }
+        let initial = complete(|sink| ev.init_states(&model.init_actions, sink), &poll)?;
         for state in initial {
             poll()?;
-            if !in_model(None, &state)? {
+            if !in_model(model, None, &state)? {
                 continue;
             }
             let c = class_of(&mut out, state)?;
@@ -319,32 +268,9 @@ impl ExplicitQuotient {
                 s0.iter().cloned().map(Some).collect::<Vec<_>>().into();
             let mut found = Vec::new();
             for (i, action) in model.actions.iter().enumerate() {
-                let mut states = Vec::new();
-                let mut incomplete = false;
-                ev.next_states(action, &vals, 0, &mut |s: &dive_eval::next::Successor<'_>| {
-                    match s.state.iter().cloned().collect::<Option<Vec<Value>>>() {
-                        Some(state) => {
-                            states.push(state);
-                            dive_eval::next::Flow::Continue
-                        }
-                        None => {
-                            incomplete = true;
-                            dive_eval::next::Flow::Stop
-                        }
-                    }
-                })
-                .map_err(|e| {
-                    poll().err().unwrap_or_else(|| {
-                        Failure::Uncertified(format!("rebuilding the VIEW classes: {e:?}"))
-                    })
-                })?;
-                if incomplete {
-                    return Err(Failure::Uncertified(
-                        "a successor with an unassigned variable".into(),
-                    ));
-                }
+                let states = complete(|sink| ev.next_states(action, &vals, 0, sink), &poll)?;
                 for state in states {
-                    if in_model(Some(&s0), &state)? {
+                    if in_model(model, Some(&s0), &state)? {
                         let target = class_of(&mut out, state.clone())?;
                         found.push(Original {
                             action: Some(i),
@@ -359,6 +285,73 @@ impl ExplicitQuotient {
         }
         Ok(out)
     }
+}
+
+/// Whether `s1`, reached from `s0` (none for an initial state), satisfies
+/// the state and action constraints.
+fn in_model(
+    model: &dive_model::Model,
+    s0: Option<&[Value]>,
+    s1: &[Value],
+) -> Result<bool, Failure> {
+    let holds = |pred: &dive_model::Pred, st: &dive_eval::St| -> Result<bool, Failure> {
+        match model.evaluator.eval_scoped(&pred.scope, pred.expr, st) {
+            Ok(Value::Bool(b)) => Ok(b),
+            Ok(_) => Err(Failure::Uncertified(
+                "a constraint that is not a Boolean".into(),
+            )),
+            Err(error) => Err(Failure::Error(error)),
+        }
+    };
+    let st = dive_eval::St::state(s1.iter().cloned().map(Some).collect());
+    for c in &model.constraints {
+        if !holds(&c.pred, &st)? {
+            return Ok(false);
+        }
+    }
+    if let Some(s0) = s0 {
+        let st = dive_eval::St::action(
+            s0.iter().cloned().map(Some).collect(),
+            s1.iter().cloned().map(Some).collect(),
+        );
+        for c in &model.action_constraints {
+            if !holds(&c.pred, &st)? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// The complete states a generator emits; a stop is the run budget's.
+fn complete(
+    generate: impl FnOnce(
+        &mut dyn FnMut(&dive_eval::next::Successor<'_>) -> dive_eval::next::Flow,
+    ) -> Result<dive_eval::next::Outcome, dive_eval::next::NextError>,
+    poll: &dyn Fn() -> Result<(), Failure>,
+) -> Result<Vec<Vec<Value>>, Failure> {
+    let mut states = Vec::new();
+    let mut incomplete = false;
+    generate(&mut |s: &dive_eval::next::Successor<'_>| {
+        if let Some(state) = s.state.iter().cloned().collect::<Option<Vec<Value>>>() {
+            states.push(state);
+            dive_eval::next::Flow::Continue
+        } else {
+            incomplete = true;
+            dive_eval::next::Flow::Stop
+        }
+    })
+    .map_err(|e| {
+        poll().err().unwrap_or_else(|| {
+            Failure::Uncertified(format!("rebuilding the VIEW classes: {e:?}"))
+        })
+    })?;
+    if incomplete {
+        return Err(Failure::Uncertified(
+            "a state with an unassigned variable".into(),
+        ));
+    }
+    Ok(states)
 }
 
 impl Quotient for ExplicitQuotient {
