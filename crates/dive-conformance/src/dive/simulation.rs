@@ -247,7 +247,7 @@ fn simulation_result(
     if kind == "stopped" && outcome.exit_code == Some(5) {
         let mut result = unclassified(
             outcome.exit_code,
-            format!("finite simulation budget stop: {}", value["message"]),
+            format!("finite simulation stop: {}", value["message"]),
         );
         if let CheckMapping::Result(result) = &mut result {
             result.verdict = Verdict::ResourceLimit;

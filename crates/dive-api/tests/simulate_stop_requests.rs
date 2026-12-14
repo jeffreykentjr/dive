@@ -140,8 +140,9 @@ fn exit_is_a_reported_stop() -> Result {
         "INIT Init\nNEXT Next\nCONSTRAINT Stop\n",
         10,
     )? {
-        assert_eq!(report["result"], "resource-limit", "{report}");
-        assert_eq!(report["exit_code"], 3, "{report}");
+        assert_eq!(report["result"], "stopped", "{report}");
+        assert_eq!(report["termination"], "stop-request", "{report}");
+        assert_eq!(report["exit_code"], 5, "{report}");
         assert_eq!(report["statistics"]["traces_started"], 3, "{report}");
         let message = report["message"].as_str().unwrap_or_default();
         assert!(

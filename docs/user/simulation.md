@@ -68,8 +68,8 @@ run it.
 
 `TLCGet("diameter")` is the 1-based number of the trace being sampled, and 0
 in `Init` and the initial states' checks. `TLCSet("exit", TRUE)` stops the
-run after the position that requested it and reports `resource-limit` with
-the trace number, never success. `TLCGet("duration")` is allowed only as an
+run after the position that requested it and reports `stopped` (exit 5,
+like `--time-limit`) with the trace number, never success. `TLCGet("duration")` is allowed only as an
 operand of the comparison that is the condition of `TLCSet("exit", ...)`, such
 as `TLCSet("exit", TLCGet("duration") > 1)`, where it only chooses when to
 stop; elsewhere it refuses by name. TLC counts `"diameter"` per worker and

@@ -440,7 +440,7 @@ impl Native {
             report.outcome = Outcome::Limit(reason.into());
         }
         if self.machine.take_exit_request() && matches!(report.outcome, Outcome::Sampled) {
-            report.outcome = Outcome::Limit(exit_reason(0));
+            report.outcome = Outcome::Exit(exit_reason(0));
         }
         report
             .runtime_output
@@ -1106,7 +1106,7 @@ impl Commit {
                     self.rows.push(kept);
                 }
                 if exit {
-                    self.end(Outcome::Limit(exit_reason(id + 1)));
+                    self.end(Outcome::Exit(exit_reason(id + 1)));
                 }
             }
             Some(mut outcome) => {

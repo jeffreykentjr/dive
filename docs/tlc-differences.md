@@ -1780,7 +1780,7 @@ a simulation after about a second or after 100 traces. Under `dive simulate`:
   the trace; dive's does not, and the seed reproduces it.
 - `TLCSet("exit", TRUE)` ends the run once the position that requested it has
   been expanded and checked; no successor of that position is added. The
-  report is `resource-limit` with the reason, for example
+  report is `stopped` (exit 5, like a `--time-limit` stop) with the reason, for example
   `TLCSet("exit", TRUE) stopped the run in trace 101`, and never a success:
   the traces it did not sample were not checked. A violation found before
   the stop decides the run with its validated trace. TLC reports success.

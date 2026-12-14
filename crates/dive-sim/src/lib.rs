@@ -347,6 +347,9 @@ pub enum Outcome {
     Unsupported(String),
     /// A configured resource bound was reached; no conclusion.
     Limit(String),
+    /// The specification requested a stop (`TLCSet("exit", TRUE)`); no
+    /// conclusion. Reported as a stop, like a run budget, never as success.
+    Exit(String),
     /// The caller's cancellation checkpoint stopped execution; no conclusion.
     /// The caller must separately establish its actual resource/stop reason.
     Cancelled,

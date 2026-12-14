@@ -196,6 +196,7 @@ pub fn check_file(request: &Request) -> Result<Report, ApiError> {
             ("unsupported", Some(message), 3)
         }
         ResultKind::Failed(Outcome::Cancelled) => ("stopped", None, 5),
+        ResultKind::Failed(Outcome::Exit(message)) => ("stopped", Some(message), 5),
         ResultKind::Failed(Outcome::Internal(message)) => ("internal-error", Some(message), 4),
         ResultKind::Failed(Outcome::Sampled) => (
             "internal-error",
