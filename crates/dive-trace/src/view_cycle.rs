@@ -156,13 +156,13 @@ impl Cycle {
         sub: ExprId,
         same: bool,
     ) -> Result<(), TemporalError> {
-        let Some((m, s)) = self.at(i) else {
+        let Some((from, to)) = self.at(i) else {
             return Ok(());
         };
         let decided = (|| {
-            let a = self.session.eval(scope, sub, m, None)?;
-            let b = self.session.eval(scope, sub, s, None)?;
-            self.session.equal(&a, &b)
+            let before = self.session.eval(scope, sub, from, None)?;
+            let after = self.session.eval(scope, sub, to, None)?;
+            self.session.equal(&before, &after)
         })()
         .map_err(|f| undecided(model, &f))?;
         match decided {

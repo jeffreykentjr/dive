@@ -488,7 +488,7 @@ impl Word<'_> {
                         if let Some(cycle) = self.cycle {
                             cycle.enabled(self.model, i, scope, *action, None, on)?;
                         }
-                        Ok(on)
+                        Ok::<bool, TemporalError>(on)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(Truth::pack(&values))
