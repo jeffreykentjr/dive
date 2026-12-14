@@ -174,12 +174,65 @@ fn builtin_term(op: BuiltinOp, args: &[Abs]) -> Abs {
     }
 }
 
-/// A standard-module operator applied to values, hidden.
-fn std_term(op: StdOp, args: &[Abs]) -> Abs {
-    if !op.impure() && op.support() == dive_ir::StdSupport::Core {
+/// A standard-module operator applied to values, hidden. An operator that
+/// may fail for some values of its operands, such as `\div` by zero or
+/// `Head` of the empty sequence, is not computed: a state the term stands
+/// for could raise the error ([`total_std`]).
+fn std_term(op: StdOp, args: &[Abs], e: ExprId) -> R<Abs> {
+    if !total_std(op) {
+        return Err(partial(e));
+    }
+    Ok(if !op.impure() && op.support() == dive_ir::StdSupport::Core {
         Term::op(TermOp::Std(op), args.to_vec())
     } else {
         Abs::Hidden(Term::fresh())
+    })
+}
+
+/// Whether a standard-module operator is defined for every value of the
+/// type its operands have: arithmetic other than division, comparisons,
+/// intervals and the sequence and set operators that cannot fail on a
+/// sequence or a set. A type error is the same for every state of a class
+/// (the hidden parts are its representative's scalars), so the
+/// representative's own evaluation finds it.
+const fn total_std(op: StdOp) -> bool {
+    use StdOp as S;
+    matches!(
+        op,
+        S::IntegersPlus
+            | S::IntegersMinus
+            | S::IntegersTimes
+            | S::IntegersNeg
+            | S::IntegersLt
+            | S::IntegersLeq
+            | S::IntegersGt
+            | S::IntegersGeq
+            | S::IntegersDotDot
+            | S::IntegersInt
+            | S::IntegersNat
+            | S::NaturalsPlus
+            | S::NaturalsMinus
+            | S::NaturalsTimes
+            | S::NaturalsLt
+            | S::NaturalsLeq
+            | S::NaturalsGt
+            | S::NaturalsGeq
+            | S::NaturalsDotDot
+            | S::NaturalsNat
+            | S::SequencesLen
+            | S::SequencesAppend
+            | S::SequencesConcat
+            | S::SequencesSeq
+            | S::FiniteSetsIsFiniteSet
+            | S::StringsSTRING
+    )
+}
+
+/// A partial operator reached by data the VIEW drops.
+fn partial(e: ExprId) -> Fail {
+    Fail::Unsupported {
+        expr: e,
+        what: "a partial operator (one that can fail, such as division or function application) on data the VIEW drops",
     }
 }
 
@@ -648,6 +701,8 @@ pub struct Session {
     work: std::cell::Cell<u64>,
     /// `work` when the current public call began; `WORK` bounds one call.
     began: std::cell::Cell<u64>,
+    /// [`Session::may_fail`] by expression.
+    may_fail: std::cell::RefCell<HashMap<ExprId, bool>>,
 }
 
 impl Evaluator {
@@ -658,6 +713,7 @@ impl Evaluator {
             core: self.core.clone(),
             work: std::cell::Cell::new(0),
             began: std::cell::Cell::new(0),
+            may_fail: std::cell::RefCell::new(HashMap::new()),
         }
     }
 }
@@ -957,7 +1013,8 @@ impl Session {
                 let mut pending = Pending::default();
                 for item in items {
                     let r = self.decide(env, st, *item, "a junction operand");
-                    if pending.decides(r, decides)? {
+                    let may_fail = self.undecided_may_fail(&r, *item);
+                    if pending.decides(r, decides, may_fail)? {
                         return Ok(Abs::Known(Value::Bool(decides)));
                     }
                 }
@@ -1036,7 +1093,8 @@ impl Session {
                         // data does not matter once another decides.
                         let decides = *kind == QuantKind::Exists;
                         let r = this.decide(env, st, *body, "a quantifier body");
-                        if pending.decides(r, decides)? {
+                        let may_fail = this.undecided_may_fail(&r, *body);
+                        if pending.decides(r, decides, may_fail)? {
                             result = decides;
                             return Ok(false);
                         }
@@ -1850,7 +1908,7 @@ impl Session {
             }
             return Ok(Abs::Known(r?));
         }
-        let opaque = || Ok(std_term(s, &vals));
+        let opaque = || std_term(s, &vals, e);
         let seq = |v: &Abs| -> Option<Vec<Abs>> {
             let p = v.entries()?;
             if p.shape != Shape::Tuple && !p.entries.is_empty() {
@@ -2097,8 +2155,10 @@ impl Session {
 
     /// `f[a]` for abstract `f` and `a`.
     fn apply_value(&self, f: &Abs, a: &Abs, e: ExprId) -> R<Abs> {
+        // An argument or a function the VIEW drops may be outside the
+        // domain in some state of the class.
         let Abs::Known(key) = a else {
-            return Ok(Term::op(TermOp::Apply, vec![f.clone(), a.clone()]));
+            return Err(partial(e));
         };
         match f {
             Abs::Known(Value::Fcn(fcn)) => Ok(Abs::Known(self.core.apply_fcn(fcn, key)?)),
@@ -2106,7 +2166,7 @@ impl Session {
                 expr: e,
                 what: "application of a non-function",
             }),
-            Abs::Hidden(_) => Ok(Term::op(TermOp::Apply, vec![f.clone(), a.clone()])),
+            Abs::Hidden(_) => Err(partial(e)),
             Abs::Fcn(p) => p
                 .entries
                 .iter()
@@ -2546,8 +2606,10 @@ impl Session {
                 let mut pending = Pending::default();
                 let mut found = false;
                 self.for_each_binding(&mut env.clone(), &st, bounds, e, &mut |this, env1| {
+                    // The rest of the action runs too: an undecided result
+                    // may hide a failure there.
                     let r = this.en(*body, acts, env1, s0, s1.clone());
-                    if pending.decides(r, true)? {
+                    if pending.decides(r, true, true)? {
                         found = true;
                         return Ok(false);
                     }
@@ -2610,7 +2672,7 @@ impl Session {
                     let mut pending = Pending::default();
                     for &i in items {
                         let r = self.en(i, acts, env, s0, s1.clone());
-                        if pending.decides(r, true)? {
+                        if pending.decides(r, true, true)? {
                             return Ok(true);
                         }
                     }
@@ -2630,9 +2692,11 @@ impl Session {
             Expr::StepBox { action, sub } => match self.en(*action, acts, env, s0, s1.clone()) {
                 Ok(true) => Ok(true),
                 Ok(false) => self.en_unchanged(*sub, acts, env, s0, s1),
+                // The action, with the rest of the conjunction, is evaluated
+                // first: undecided, it may hide a failure, so it is never
+                // dropped for the unchanged subscript.
                 Err(f @ Fail::Undecided { .. }) => {
                     match self.en_unchanged(*sub, acts, env, s0, s1) {
-                        Ok(true) => Ok(true),
                         Err(g) if g.ends_evaluation() => Err(g),
                         _ => Err(f),
                     }
@@ -2751,7 +2815,7 @@ impl Session {
             let mut s2 = s1.clone();
             s2[var] = Some(Abs::Known(x.clone()));
             let r = self.econt(acts, s0, s2);
-            if pending.decides(r, true)? {
+            if pending.decides(r, true, true)? {
                 return Ok(true);
             }
         }
@@ -3109,10 +3173,86 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Whether `r`, the result of evaluating `e`, is undecided and `e` may
+    /// fail in some state ([`Session::may_fail`]).
+    fn undecided_may_fail(&self, r: &R<bool>, e: ExprId) -> bool {
+        matches!(r, Err(Fail::Undecided { .. })) && self.may_fail(e)
+    }
+
+    /// Whether evaluating `root` may raise an error for some values: it
+    /// reaches, through its subexpressions and the definitions it calls, a
+    /// function application, a record field, a `CHOOSE`, a `CASE` without
+    /// `OTHER`, an operator parameter or a standard operator that is not
+    /// [`total_std`]. An undecided evaluation stops at the decision, so
+    /// what follows it was never evaluated; this tells whether it could
+    /// fail.
+    fn may_fail(&self, root: ExprId) -> bool {
+        if let Some(&b) = self.may_fail.borrow().get(&root) {
+            return b;
+        }
+        let ir = &self.core.ir;
+        let mut stack = vec![root];
+        let mut defs = std::collections::HashSet::new();
+        let mut def = |d: dive_ir::DefId, stack: &mut Vec<ExprId>| {
+            let d = self.core.redirect(d);
+            if defs.insert(d) {
+                stack.push(ir.def(d).body);
+            }
+        };
+        let mut fails = false;
+        while let Some(e) = stack.pop() {
+            let expr = &ir.node(e).expr;
+            match expr {
+                Expr::FcnApply { .. }
+                | Expr::RecordSelect { .. }
+                | Expr::Case { other: None, .. }
+                | Expr::Quant {
+                    kind: QuantKind::Choose,
+                    ..
+                }
+                | Expr::Unbound(_)
+                | Expr::Unevaluable(_) => fails = true,
+                Expr::Def(d) => def(*d, &mut stack),
+                Expr::Let { defs: local, .. } => {
+                    for d in local {
+                        def(*d, &mut stack);
+                    }
+                }
+                Expr::Apply { callee, args } => {
+                    match callee {
+                        OpRef::Def(d) => def(*d, &mut stack),
+                        OpRef::Std(s) => fails |= !total_std(*s),
+                        OpRef::Builtin(_) => {}
+                        _ => fails = true,
+                    }
+                    for a in args {
+                        match a {
+                            Arg::Op { op: OpRef::Def(d), .. } => def(*d, &mut stack),
+                            Arg::Op { op: OpRef::Std(s), .. } => fails |= !total_std(*s),
+                            Arg::Op { op: OpRef::Builtin(_), .. } | Arg::Expr { .. } => {}
+                            Arg::Op { .. } => fails = true,
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if fails {
+                break;
+            }
+            expr.for_each_child(|c| stack.push(c));
+        }
+        self.may_fail.borrow_mut().insert(root, fails);
+        fails
+    }
+}
+
 /// The first operand of a junction or a quantifier that depends on hidden
-/// data, while no other operand has decided it.
+/// data, while no other operand has decided it, and whether any undecided
+/// operand so far may fail: evaluated before the deciding operand, it
+/// would raise its error in some state, so it is never dropped.
 #[derive(Default)]
-struct Pending(Option<Fail>);
+struct Pending(Option<Fail>, bool);
 
 impl Fail {
     /// A host interruption (time limit, cancellation) or a resource limit
@@ -3128,13 +3268,19 @@ impl Fail {
 
 impl Pending {
     /// Whether the operand `r` decides the junction, whose deciding value is
-    /// `decides`. An undecided operand is kept; any other failure fails the
-    /// junction, as undecided if an operand before it was.
-    fn decides(&mut self, r: R<bool>, decides: bool) -> R<bool> {
+    /// `decides`. An undecided operand is kept, with `may_fail` telling
+    /// whether its evaluation could raise an error in some state; any other
+    /// failure fails the junction, as undecided if an operand before it was.
+    /// An operand that decides after one that may fail is no decision.
+    fn decides(&mut self, r: R<bool>, decides: bool, may_fail: bool) -> R<bool> {
         match r {
+            Ok(b) if b == decides && self.1 => Err(self.0.take().unwrap_or_else(|| {
+                Fail::Eval(EvalError::bug("a pending operand without its failure"))
+            })),
             Ok(b) => Ok(b == decides),
             Err(f @ Fail::Undecided { .. }) => {
                 self.0.get_or_insert(f);
+                self.1 |= may_fail;
                 Ok(false)
             }
             // A spent budget or a stopped run is never hidden behind an

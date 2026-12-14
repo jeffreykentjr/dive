@@ -732,6 +732,60 @@ fn checks_outside_the_kept_steps_are_certified_or_checked_concretely() {
     }
 }
 
+/// Errors that only a merged state raises: `h` is 1 in the kept state and
+/// 5 in the merged one, where `1 \div (h - 5)` divides by zero. The VIEW
+/// certificate does not compute a partial operator on dropped data, and a
+/// junction does not drop an undecided operand that may fail before the
+/// deciding one, so each run checks the graph without the VIEW and reports
+/// the error.
+const HIDDEN_ERRORS: &str = "---- MODULE ViewLive ----
+EXTENDS Naturals, Sequences
+VARIABLES x, h
+View == x
+Init == x = 0 /\\ h = 1
+Next == x = 0 /\\ x' = 1 /\\ h' \\in {1, 5}
+NextErr == \\/ x = 0 /\\ x' = 1 /\\ h' \\in {1, 5}
+           \\/ x = 1 /\\ x' = 2 /\\ h' = h /\\ <<1 \\div (h - 5)>> # <<>>
+           \\/ x = 2 /\\ x' = 2 /\\ h' = h
+InitLet == x = 0 /\\ (h = 1 \\/ h = 0)
+NextLet == x' = 1 - x /\\ h' = h
+ErrLen == Len(<<1 \\div (h - 5)>>) = 1
+InvLet == LET y == x \\div h IN y = y
+Pend == (h = 5 => 1 \\div (h - 5) = 0) \\/ x >= 0
+====
+";
+
+const HIDDEN_ERROR_CASES: [(&str, &str); 4] = [
+    (
+        "err-len",
+        "INIT Init\nNEXT Next\nINVARIANT ErrLen\nCHECK_DEADLOCK FALSE\n",
+    ),
+    ("err-next", "INIT Init\nNEXT NextErr\n"),
+    ("inv-let", "INIT InitLet\nNEXT NextLet\nINVARIANT InvLet\n"),
+    (
+        "pending",
+        "INIT Init\nNEXT Next\nINVARIANT Pend\nCHECK_DEADLOCK FALSE\n",
+    ),
+];
+
+#[test]
+fn an_error_only_a_merged_state_raises_is_reported() {
+    for (tag, cfg) in HIDDEN_ERROR_CASES {
+        let plain = spec(&format!("{tag}-plain"), HIDDEN_ERRORS, cfg);
+        let viewed = spec(tag, HIDDEN_ERRORS, &format!("{cfg}VIEW View\n"));
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let at = format!("{tag} {compat_tlc}/W{workers}");
+                let want = run(&plain, compat_tlc, workers);
+                assert_ne!(want["verdict"], "success", "{at}: {want}");
+                let d = run(&viewed, compat_tlc, workers);
+                assert_eq!(d["verdict"], want["verdict"], "{at}: {d}");
+                assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}: {d}");
+            }
+        }
+    }
+}
+
 /// Runs `s` in the default profile with a time limit; the result and how
 /// long the run took.
 fn timed(s: &Spec, limit: Option<Duration>) -> (Value, Duration) {

@@ -154,17 +154,16 @@ fn certify_quotient<'a>(
     }
 }
 
-/// The most `VIEW` classes [`certify_safety`] explores before it gives up.
-const SAFETY_QUOTIENT_CLASSES: usize = 1_000_000;
-
 /// Why checking `atoms` on the states a `VIEW` keeps is not exact, or `Ok`
 /// when every class is certified for them (see [`dive_liveness::view`]).
 /// The safety route captures no graph, so the quotient is rebuilt here, as
 /// the certificate reads it: a breadth-first search over the `VIEW` classes
 /// with the bound model's evaluator, keeping the first state found in each
 /// class. A class is expanded only when the certificate reaches it, so a
-/// check that reads dropped data fails at the first class that shows it. A
-/// stop is the run budget's.
+/// check that reads dropped data fails at the first class that shows it,
+/// and its successors are dropped once read. The classes are the ones the
+/// search already found, so the run's budget bounds them. A stop is the run
+/// budget's.
 ///
 /// The certificate holds for any choice of representatives: it proves that
 /// every reachable state of a class gives each atom the value its
@@ -204,8 +203,11 @@ struct ExplicitQuotient<'m> {
     classes: std::collections::HashMap<Value, usize>,
     roots: Vec<usize>,
     reps: Vec<Vec<Value>>,
-    /// Each expanded class's successors, in class order.
-    successors: Vec<Vec<Original>>,
+    /// The classes expanded so far, in class order.
+    expanded: usize,
+    /// The successors of the expanded classes not read yet, the first of
+    /// them class `expanded - unread.len()`.
+    unread: std::collections::VecDeque<Vec<Original>>,
 }
 
 impl<'m> ExplicitQuotient<'m> {
@@ -224,7 +226,8 @@ impl<'m> ExplicitQuotient<'m> {
             classes: std::collections::HashMap::new(),
             roots: Vec::new(),
             reps: Vec::new(),
-            successors: Vec::new(),
+            expanded: 0,
+            unread: std::collections::VecDeque::new(),
         };
         let initial = complete(|sink| model.evaluator.init_states(&model.init_actions, sink))?;
         for state in initial {
@@ -250,11 +253,6 @@ impl<'m> ExplicitQuotient<'m> {
         if let Some(&c) = self.classes.get(&key) {
             return Ok(c);
         }
-        if self.reps.len() >= SAFETY_QUOTIENT_CLASSES {
-            return Err(dive_eval::EvalError::bug(format!(
-                "the VIEW has more than {SAFETY_QUOTIENT_CLASSES} classes to rebuild"
-            )));
-        }
         self.classes.insert(key, self.reps.len());
         self.reps.push(state);
         Ok(self.reps.len() - 1)
@@ -262,8 +260,8 @@ impl<'m> ExplicitQuotient<'m> {
 
     /// Expands the classes up to `vertex`, in order.
     fn expand_to(&mut self, vertex: usize) -> Result<(), dive_eval::EvalError> {
-        while self.successors.len() <= vertex && self.successors.len() < self.reps.len() {
-            let s0 = self.reps[self.successors.len()].clone();
+        while self.expanded <= vertex && self.expanded < self.reps.len() {
+            let s0 = self.reps[self.expanded].clone();
             let vals: dive_eval::next::StateVals =
                 s0.iter().cloned().map(Some).collect::<Vec<_>>().into();
             let mut found = Vec::new();
@@ -281,7 +279,8 @@ impl<'m> ExplicitQuotient<'m> {
                     }
                 }
             }
-            self.successors.push(found);
+            self.unread.push_back(found);
+            self.expanded += 1;
         }
         Ok(())
     }
@@ -369,9 +368,16 @@ impl Quotient for ExplicitQuotient<'_> {
     fn successors(&mut self, vertex: usize) -> Result<Vec<Original>, String> {
         self.expand_to(vertex)
             .map_err(|e| format!("rebuilding the VIEW classes: {}", e.message()))?;
-        self.successors
-            .get(vertex)
-            .cloned()
+        // The certificate reads each class's successors once, in order.
+        let first = self.expanded - self.unread.len();
+        if vertex < first || vertex >= self.expanded {
+            return Err(format!("class {vertex} has no successors to read"));
+        }
+        for _ in first..vertex {
+            self.unread.pop_front();
+        }
+        self.unread
+            .pop_front()
             .ok_or_else(|| format!("class {vertex} has no successors"))
     }
 }
