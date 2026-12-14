@@ -249,6 +249,8 @@ def parse(argv: Sequence[str]) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse(sys.argv[1:] if argv is None else argv)
+    # The helper smokes write straight to our stdout; keep our lines in order.
+    sys.stdout.reconfigure(line_buffering=True)
     minimum = os.environ.get("MACOSX_DEPLOYMENT_TARGET") or "11.0"
     with tempfile.TemporaryDirectory() as work:
         try:
