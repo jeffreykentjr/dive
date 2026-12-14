@@ -21,17 +21,17 @@ is `docs/developer/performance.md#r2-measurement-procedure`. Read both first.
 
 ## Environment
 
-The operator side needs the AWS CLI (SSO login), `jq`, `zsh`, Python 3 with
+The operator side needs the AWS CLI (SSO login), `jq`, Python 3 with
 `boto3` for `presign.py`, and:
 
 | Variable | Used by | Meaning |
 |---|---|---|
 | `AWS_PROFILE` | `ops/*`, `scripts/aws/*` | SSO profile for the dive account |
 | `AWS_REGION` | same | defaults to `us-east-1` |
-| `DIVE_PERF_STATE` | `scripts/aws/remote-run.py`, `vol`, `watch` | a private file of `name=instance-id` lines (`small=...`, `shard1=...`, `spot1=...`); keep it outside the repository |
+| `DIVE_PERF_STATE` | `scripts/aws/remote-run.py`, `ops/nodes.py` | a private file of `name=instance-id` lines (`small=...`, `shard1=...`, `spot1=...`); keep it outside the repository |
 | `DIVE_EVIDENCE_BUCKET`, `DIVE_PERF_PREFIX` | `ops/presign.py` | evidence bucket name and the campaign prefix, for example `release-perf/2026-11-18/` |
 | `DIVE_AWS_AMI`, `DIVE_AWS_INSTANCE_PROFILE`, `DIVE_AWS_GH_TOKEN_PARAM` | `scripts/aws/bench-node.sh` | as documented in `bench-node.sh` |
-| `DIVE_REV` | `node/chain-*.sh`, `node/d4x.sh`, `node/d7-mac.sh` | revision passed to `dive-bench --dive-revision`; defaults to the checkout's `HEAD` |
+| `DIVE_REV` | `node/chains.py` | revision passed to `dive-bench --dive-revision`; defaults to the checkout's `HEAD` |
 | `DIVE_REPO` | `records/d4record.py` | dive checkout holding `conformance/expected-divergences.toml`; defaults to this repository |
 
 Never put instance ids, account numbers or addresses in a file under the
@@ -50,7 +50,7 @@ D7, and one c7i.8xlarge for S7.
 DIVE_BENCH_LINGER_MINUTES=none DIVE_BENCH_HOURS=<campaign hours> \
   scripts/aws/bench-node.sh <rev> --list    # once per node; prints the instance id
 echo "small=<instance-id>" >> "$DIVE_PERF_STATE"   # and shard1..shard4
-scripts/perf/release/ops/vol small modify   # 16000 IOPS, 1000 MiB/s; repeat per node
+scripts/perf/release/ops/nodes.py vol small --modify   # 16000 IOPS, 1000 MiB/s; repeat per node
 ```
 
 `bench-node.sh` turns SMT and turbo off, fixes 2.4 GHz and the `performance`
@@ -78,12 +78,12 @@ Independent builds of one source on different nodes were not byte-identical,
 so the release binary is built on one node and copied:
 
 ```sh
-scripts/aws/remote-run.py small --raw 'sudo -iu bench bash ~/tools/node-prep.sh <rev>'
+scripts/aws/remote-run.py small --raw 'sudo -iu bench python3 ~/tools/chains.py prep <rev>'
 # writes ~/bins/{dive,dive-bench,dive-conformance} and ~/hostinfo.txt; then upload:
 URL=$(scripts/perf/release/ops/presign.py put bins/dive)
 scripts/aws/remote-run.py small --raw "curl -sS -T /home/bench/bins/dive '$URL'"
-# on every other node (spot-prep.sh downloads, checks <rev>, records host facts):
-scripts/aws/remote-run.py spot1 --raw "sudo -iu bench bash ~/tools/spot-prep.sh '<dive-get-url>' '<bench-get-url>' <rev>"
+# on every other node (chains.py spot-prep downloads, checks <rev>, records host facts):
+scripts/aws/remote-run.py spot1 --raw "sudo -iu bench python3 ~/tools/chains.py spot-prep '<dive-get-url>' '<bench-get-url>' <rev>"
 ```
 
 Check `sha256sum ~/bins/dive` on every node against the first node's.
@@ -108,36 +108,38 @@ N shard1 "systemd-run --unit=r2-large --uid=bench ... $R2 large --classes /home/
 
 `--shard K/N` splits the large class by longest processing time on the golden
 TLC times, so the split is fixed before any timing. The shard's model list,
-which `node/chain-shard.sh` reads as `~/tools/shard.txt`, is
+which `chains.py shard` reads as `~/tools/shard.txt`, is
 `jq -r '.models | keys[]' ~/r2/r2-large-shardKofN.json`.
 
 ### 4. Chains
 
 Each chain waits for the node's D1 unit to finish and then runs the next
-measurements back to back, one process at a time, logging to `~/chain.log`:
+measurements back to back, one process at a time, logging to `~/chain.log`.
+Each is a subcommand of `node/chains.py` (`python3 ~/tools/chains.py <subcommand>`):
 
-- `node/chain-small.sh` (small node): D5, D3, D6 through `dmeasure.py`, then the
+- `small` (small node): D5, D3, D6 through `dmeasure.py`, then the
   D2 benchmark set through `dive-bench --profile both --workers 1,8 --reps 5
   --tlc --xmx 3g`, then touches `~/m/CHAIN_DONE`.
-- `node/chain-shard.sh` (each shard node): writes a `dive-bench` set file from
+- `shard` (each shard node): writes a `dive-bench` set file from
   `~/tools/shard.txt` (less `MCCheckpointCoordinationFailure`, whose golden is a
   violation) and runs D4: `--profile default --workers 1,4,8 --reps 3
   --timeout 3600 --xmx 24g`.
-- `node/d2-chain.sh <models.json> <out-dir> [<wait-file>]`: the D2 liveness
+- `d2 <models.json> <out-dir> [<wait-file>]`: the D2 liveness
   part. It waits for `<wait-file>` (default `~/m/CHAIN_DONE`), probes each model
   once, keeps those whose report says `check_kind: temporal`, and runs three
   repetitions. Build `<models.json>` locally with `records/d2probe.py` from the
   D1 parts (budget `max(60 s, 2.5 x D1 TLC time)`) for the `PROPERTY` models that
   `node/propmodels.py <selection.txt>` lists on a node.
 
-Start each chain with `systemd-run` as in step 3. `ops/watch` prints new
-progress lines from every node every five minutes.
+Start each chain with `systemd-run` as in step 3. `ops/nodes.py watch` prints new
+progress lines from every node every five minutes (`--small`, `--shards` and
+`--mac` name another campaign's nodes).
 
 ### 5. Rebalancing
 
 To finish sooner, later D4 repetitions moved to spot nodes:
-`node/d4-trim.sh <rows>` stops a shard's D4 once `runs.jsonl` has `<rows>` lines
-(the run in progress is discarded, never recorded), and `node/d4x.sh
+`chains.py d4-trim <rows>` stops a shard's D4 once `runs.jsonl` has `<rows>` lines
+(the run in progress is discarded, never recorded), and `chains.py d4x
 <chunk-file>` runs the remaining repetitions on a spot node, one `dive-bench
 --reps 1` call per line of `<tag> <workers-csv> <cfg>...`, for example
 `s2r3-nano 1,4,8 specifications/NanoBlockchain/MCNanoLarge.cfg`. The chunk tags
@@ -172,7 +174,7 @@ golden directory `conformance/golden/tlc-2026.10.06.014338/examples`, and
 | D4 | `records/d4record.py d4.json raw.json setsha.json od-4:1,2,3:<runs.jsonl> spot-3:rep=2:<runs.jsonl> ...` (one `node:selection:file` per input); `records/d4spec.py d4.json spec.json`; `records/mkrecord.py D4 spec.json <out.json>`; `records/d4table.py <out.json>` prints the results-page table |
 | D5 | `records/d5spec.py a/rows.jsonl b/rows.jsonl <golden> <raw-sha> spec.json`; `records/mkrecord.py D5 spec.json <out.json>` |
 | D6 | `records/d6spec.py rows.jsonl <raw-sha> spec.json`; `records/mkrecord.py D6 spec.json <out.json>` |
-| D7 | `node/d7-mac.sh <out-dir>` on the mac, from the repository root; then `records/d7record.py runs.jsonl startup.json sha.txt <raw-sha> <out.json>` |
+| D7 | `python3 scripts/perf/release/node/chains.py d7-mac <out-dir>` on the mac, from the repository root; then `records/d7record.py runs.jsonl startup.json sha.txt <raw-sha> <out.json>` |
 
 `records/mktables.py <records-dir> <source8>` prints the D1, D2 and D3 tables
 of the results page (its D4 branch predates the D4 record's shape; use
@@ -208,8 +210,8 @@ worker that `scripts/symbolic/package-worker.py` puts in `libexec/dive-symbolic`
 beside it):
 
 ```sh
-scripts/perf/release/node/y2-chain.sh --engine python ~/m/y2-python          # short tier, one thread
-scripts/perf/release/node/y2-chain.sh --engine rust --tier all ~/m/y2-rust   # 1, 4 and 8 threads
+scripts/perf/release/node/chains.py y2 --engine python ~/m/y2-python          # short tier, one thread
+scripts/perf/release/node/chains.py y2 --engine rust --tier all ~/m/y2-rust   # 1, 4 and 8 threads
 DIVE_CAMPAIGN=0.3 scripts/perf/release/records/y2record.py \
   --out conformance/reports/perf/<date>-y2-<engine>-<source8>.json ~/m/y2-<engine>
 scripts/perf/release/records/gains.py y2 <rust-record> --python <python-record>
@@ -247,7 +249,7 @@ file. Copy `sail/*` to `~/tools/` on the node.
 
 - For S1 to S6, `sail/sail-build.sh` (in commit 44235db35) built one Sail checkout,
   the staged worker, the `temporal_bench` example, and the dive CLI at the
-  revision Sail pinned. `sail/s7-build.sh <label> <sail-ref>` builds one Sail revision into
+  revision Sail pinned. `sail/s7build.py <label> <sail-ref>` builds one Sail revision into
   `~/inst-<label>`; S7 used the labels `before`, `cache`, `mimalloc`, `final`
   and `lto` (commits in the S7 record's `sources`).
 - `sail/temporal_bench.rs` is copied into Sail's `crates/sail-dive/examples/`
@@ -266,21 +268,22 @@ file. Copy `sail/*` to `~/tools/` on the node.
   For 0.1.0, `sail/s7-chain.sh` ran the `before`, `cache` and `mimalloc`
   parts, and `sail/s7-chain2.sh` built `final` and `lto` and ran the rest;
   commit 44235db35 holds both.
-  For 0.2.0, `sail/s7-chain-0.2.sh <sail-ref> <dive-rev>` builds `rc`,
-  records that Sail links `<dive-rev>`, and runs every part fresh (`rc`) and
-  then latency, loop and throughput as built (`rcreplay`). `sail/s7-env.sh`
-  points them at the pinned oracle's JRE and jar.
+  For 0.2.0, `sail/s7-chain-0.2.sh <sail-ref> <dive-rev>` built `rc`,
+  recorded that Sail links `<dive-rev>`, and ran every part fresh (`rc`) and
+  then latency, loop and throughput as built (`rcreplay`), with `sail/s7-env.sh`
+  pointing them at the pinned oracle's JRE and jar; commit f4806af73 holds both.
 - `sail/s7record.py <raw-dir> <meta.json> <out.json> <tables.md>` builds the S7
   record and its tables; `sail/s7agg.py <raw-dir>` is a quick look while a
   chain runs.
 
-`s7.py`, `sail_temporal.py`, `temporal_bench.rs` and `s7-chain-0.2.sh` are
-byte-identical to the files whose SHA-256 the 0.2.0 S7 record lists under
-`harness_sha256`; the 0.1.0 record's `s7.py` is in git history.
+`s7.py`, `sail_temporal.py` and `temporal_bench.rs` are byte-identical to the
+files whose SHA-256 the 0.2.0 S7 record lists under `harness_sha256`; that
+record's `s7-chain-0.2.sh` is in commit f4806af73, and the 0.1.0 record's `s7.py` is
+in git history.
 
 ## Simulation throughput (S4)
 
-`node/sim-chain.sh [--reps 3] [--workers 1,4,8] [--only BENCH]` runs
+`node/chains.py sim [--reps 3] [--workers 1,4,8] [--only BENCH]` runs
 `node/simbench.py` as user `bench` on one bootstrapped node: each bench samples
 the same number of traces of depth 100 at seed 0 in dive and TLC `-simulate`
 (TLC gets `num=N/W`), alternating the tools, plus ten one-trace startups per

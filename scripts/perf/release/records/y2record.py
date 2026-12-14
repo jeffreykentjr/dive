@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Compact Y2 record from one y2-chain.sh output directory (or several, for runs split across nodes).
+"""Compact Y2 record from one `chains.py y2` output directory (or several, for runs split across nodes).
 
   DIVE_CAMPAIGN=<version|file> y2record.py --out conformance/reports/perf/<date>-y2-<engine>-<source8>.json
       [--standing directional|release] [--note TEXT]... DIR...
 
-Each DIR holds runs.jsonl and hostinfo.json from one node/y2-chain.sh run, all
+Each DIR holds runs.jsonl and hostinfo.json from one node/chains.py y2 run, all
 on the same engine and source. The record keeps, per row and thread count, the
 status, wall seconds, peak RSS and the observed values of every expected key,
 beside the manifest's Python baseline. Node paths and argv are dropped.
@@ -86,7 +86,7 @@ def main():
         "host": c.get("host") if args.standing == "release" else
         {k: info["host"][k] for k in ("cpu", "machine", "kernel")},
         "y2": c.data.get("y2", {}),
-        "command": "scripts/perf/release/node/y2-chain.sh --engine {} --tier {}{}{} OUT".format(
+        "command": "scripts/perf/release/node/chains.py y2 --engine {} --tier {}{}{} OUT".format(
             info["engine"], info["tier"], f" --only {info['only']}" if info["only"] else "",
             f" --threads {','.join(map(str, info['threads']))}"),
         "timeout_factor": info["timeout_factor"],

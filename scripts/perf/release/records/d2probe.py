@@ -6,7 +6,7 @@ d2probe.py <relperf-dir> <r2-part.json> ...
 <relperf-dir> holds lists/propmodels.txt (node/propmodels.py output); each part
 is a `dive-conformance r2 small` or `r2 large` output (its models' `tlc_ms` is
 the median TLC time of the small repetitions, or the large first pass). Writes
-lists/d2probe.json for node/d2-chain.sh.
+lists/d2probe.json for `node/chains.py d2`.
 """
 import json
 import os
