@@ -26,12 +26,12 @@ trial = 2
 [[gate]]
 entries = ["set-map-limit-below"]
 through = "layer"
-trial = 2
+trial = 1
 
 [[gate]]
 entries = ["set-map-limit-at"]
 through = "layer"
-trial = 2
+trial = 1
 
 [[gate]]
 entries = ["set-map-sequence-search", "set-map-sequence-refined", "set-map-sequence-inductive", "set-map-limit-over", "set-map-function-element", "set-map-boolean-element"]

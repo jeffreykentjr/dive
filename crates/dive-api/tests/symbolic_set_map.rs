@@ -208,7 +208,7 @@ Init ==",
 fn a_successor_chosen_from_a_set_map_of_sequences_agrees_with_core() -> Checked {
     let folder = Folder::new("queue", QUEUE, KEPT)?;
     let core = folder.core()?;
-    for (key, expected) in [("distinct", 15), ("generated", 15), ("depth", 4)] {
+    for (key, expected) in [("distinct", 15_i64), ("generated", 15), ("depth", 4)] {
         assert_eq!(number(&core, key)?, Json::from(expected), "{key}: {core}");
     }
     folder.path_agrees(3)?;
