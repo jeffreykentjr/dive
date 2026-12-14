@@ -1,4 +1,4 @@
-# 0172: One exit-code table for every `dive check` strategy
+# 0173: One exit-code table for every `dive check` strategy
 
 - **Status:** accepted
 - **Date:** 2026-12-14
