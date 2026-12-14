@@ -132,15 +132,8 @@ fn certify_quotient<'a>(
     // cancellation stops them too.
     let certified = match control.enter(&model.evaluator) {
         Ok(_scope) => {
-            dive_liveness::view::certify_steps(
-                model,
-                atoms,
-                steps,
-                &initial,
-                quotient,
-                &mut stop,
-            )
-        },
+            dive_liveness::view::certify_steps(model, atoms, steps, &initial, quotient, &mut stop)
+        }
         Err(error) => {
             return Err(Err(Verdict::InternalError {
                 message: format!("could not control the VIEW certificate: {error}"),

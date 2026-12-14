@@ -140,11 +140,11 @@ pub fn certify<'a>(
 ///
 /// # Errors
 /// [`Uncertified`].
-pub fn certify_steps<'a>(
+pub fn certify_steps<'a, 'b>(
     model: &Model,
     atoms: impl IntoIterator<Item = &'a PredicateAtom>,
     steps: impl IntoIterator<Item = &'a PredicateAtom>,
-    initial: impl IntoIterator<Item = &'a PredicateAtom>,
+    initial: impl IntoIterator<Item = &'b PredicateAtom>,
     graph: &mut dyn Quotient,
     stop: &mut dyn FnMut() -> bool,
 ) -> Result<(), Uncertified> {

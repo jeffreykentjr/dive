@@ -1209,7 +1209,8 @@ pub(crate) fn view_safety_refusal(
     // With deadlock checking, a state the search does not keep may have
     // no successor where its class's representative has one: the
     // certificate's matching successors cover that too.
-    let nothing = atoms.is_empty() && model.implied_inits.is_empty() && !model.check_deadlock;
+    let nothing =
+        atoms.is_empty() && model.implied_inits.is_empty() && !model.settings.check_deadlock;
     if nothing || model.view.is_none() {
         return None;
     }
