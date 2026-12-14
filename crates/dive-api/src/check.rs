@@ -887,10 +887,8 @@ fn check_file_on_stack(
             // The VIEW is TLC's reduction, not part of the specification:
             // its quotient is not certified, so the property is checked on
             // the concrete graph, within the run's budget and a state cap.
-            let concrete = dive_config::ModelConfig {
-                view: None,
-                ..model.clone()
-            };
+            let mut concrete = model.clone();
+            concrete.view = None;
             let capped = CheckOptions {
                 max_states: Some(armed.max_states.unwrap_or(VIEW_FALLBACK_STATES)),
                 ..armed.clone()
