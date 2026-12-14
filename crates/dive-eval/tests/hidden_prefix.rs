@@ -86,6 +86,9 @@ LcpMixed == Len(LongestCommonPrefix({logs[1], <<>>})) - Len(logs[1]) = -2
 GroupsLen == Len(logs[1]) - Len(logs2[1]) = 0
 GroupsEq == logs[1] = logs2[1]
 GroupsPrefix == IsPrefix(logs[1], logs2[1])
+LenMinus == Len(logs[2]) - 1 = Len(logs[1])
+AppendHead == Append(logs[1], Head(logs[1])) = Append(logs[1], 5)
+SubPast == SubSeq(logs[2], Len(logs[2]), Len(logs[2]) + 1)
 ====
 ";
 
@@ -108,6 +111,7 @@ const DECIDED: &[&str] = &[
     "Lcp",
     "LcpLen",
     "Drop",
+    "LenMinus",
 ];
 
 const UNDECIDED: &[&str] = &[
@@ -124,6 +128,7 @@ const UNDECIDED: &[&str] = &[
     "GroupsLen",
     "GroupsEq",
     "GroupsPrefix",
+    "AppendHead",
 ];
 
 fn cfg(names: &[&str]) -> String {
@@ -375,6 +380,29 @@ fn a_successor_lands_when_its_moved_elements_agree() {
                 .expect("rebuilt")
                 .is_none()
         );
+    })
+    .expect("the test thread");
+}
+
+/// `SubSeq` past the end of the rest: concretely out of range, and never
+/// decided from the rest alone.
+#[test]
+fn a_subseq_past_the_end_of_the_rest_stays_undecided() {
+    on_big_stack(|| {
+        let m = model("past", &cfg(&["SubPast"]));
+        let b = &m.b;
+        let session = b.ev.hidden_session();
+        let pred = &b.invariants[0].pred;
+        for state in init(b) {
+            let st = St::state(state.iter().cloned().map(Some).collect());
+            assert!(b.ev.eval_scoped(&pred.scope(), pred.expr(), &st).is_err());
+            let ms = masked(b, &session, &state);
+            let got = session.eval(&pred.scope(), pred.expr(), &ms, None);
+            assert!(
+                matches!(got, Err(Fail::Undecided { .. })),
+                "SubPast must stay undecided: {got:?}"
+            );
+        }
     })
     .expect("the test thread");
 }

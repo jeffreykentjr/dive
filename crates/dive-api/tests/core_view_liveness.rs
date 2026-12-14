@@ -324,6 +324,74 @@ fn a_length_compared_with_a_constant_reads_the_dropped_prefix() {
     }
 }
 
+/// Two groups of logs, `a` and `b`, each under a VIEW that drops its own
+/// common prefix. Each group starts as two equal logs, `<<>>` or `<<1>>`.
+const GROUPS: &str = "---- MODULE ViewLive ----
+EXTENDS Naturals, Sequences, SequencesExt, Functions
+VARIABLES a, b, c
+vars == <<a, b, c>>
+S == {1, 2}
+DropF(f) == LET n == Len(LongestCommonPrefix(Range(f))) IN [s \\in S |-> SubSeq(f[s], n + 1, Len(f[s]))]
+V == <<c, DropF(a), DropF(b)>>
+Init == c = 0 /\\ \\E p, q \\in {<<>>, <<1>>} : a = [s \\in S |-> p] /\\ b = [s \\in S |-> q]
+Mix == c = 0 /\\ c' = 1 /\\ a' = [a EXCEPT ![1] = b[1]] /\\ UNCHANGED b
+Tick == c > 0 /\\ c' = 3 - c /\\ UNCHANGED <<a, b>>
+Spec == Init /\\ [][Mix \\/ Tick]_vars /\\ WF_vars(Mix \\/ Tick)
+Same == <>[](a[1] = a[2])
+Cross == []<>(Len(a[1]) = Len(b[1]))
+====
+";
+
+/// Runs `property` on [`GROUPS`] with and without its VIEW: without it the
+/// property is violated, so under the VIEW the quotient's success must not
+/// stand.
+fn assert_groups_not_certified(tag: &str, property: &str, next: Option<&str>) {
+    let module = match next {
+        Some(next) => GROUPS.replace(
+            "Spec == Init /\\ [][Mix \\/ Tick]_vars /\\ WF_vars(Mix \\/ Tick)",
+            &format!("Step == {next}\nSpec == Init /\\ [][Step]_vars /\\ WF_vars(Step)"),
+        ),
+        None => GROUPS.to_owned(),
+    };
+    let with = spec(
+        &format!("{tag}-view"),
+        &module,
+        &format!("SPECIFICATION Spec\nVIEW V\nPROPERTY {property}\nCHECK_DEADLOCK FALSE\n"),
+    );
+    let without = spec(
+        &format!("{tag}-plain"),
+        &module,
+        &format!("SPECIFICATION Spec\nPROPERTY {property}\nCHECK_DEADLOCK FALSE\n"),
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let at = format!("{tag} {compat_tlc}/W{workers}");
+            let d = run(&without, compat_tlc, workers);
+            assert_eq!(d["verdict"], "liveness-violation", "{at}: {d}");
+            let d = run(&with, compat_tlc, workers);
+            let message = d["message"].as_str().unwrap_or_default();
+            let refused = d["verdict"] == "unsupported"
+                && message.starts_with("temporal properties with a VIEW whose classes may differ");
+            let concrete = d["view_liveness"]["effective"] == "concrete"
+                && d["verdict"] == "liveness-violation";
+            assert!(refused || concrete, "{at}: {d}");
+        }
+    }
+}
+
+/// `Mix` copies `b[1]` into `a[1]`: the logs of `a` then have the prefixes
+/// of two groups, which the VIEW cannot drop as one.
+#[test]
+fn a_step_mixing_two_groups_prefixes_is_not_certified() {
+    assert_groups_not_certified("hs", "Same", None);
+}
+
+/// The lengths of logs in two groups depend on both dropped prefixes.
+#[test]
+fn lengths_in_two_groups_are_not_compared_through_their_prefixes() {
+    assert_groups_not_certified("le", "Cross", Some("c' = 1 - c /\\ UNCHANGED <<a, b>>"));
+}
+
 /// Runs `s` in the default profile with a time limit; the result and how
 /// long the run took.
 fn timed(s: &Spec, limit: Option<Duration>) -> (Value, Duration) {
