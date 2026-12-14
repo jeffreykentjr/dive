@@ -103,6 +103,9 @@ enum Node {
         mask: u64,
         var: usize,
         path: Vec<Value>,
+        /// The kind of the representative's value there, which every state
+        /// of the class has there too (`dive_liveness::view` checks it).
+        kind: Option<Kind>,
     },
     /// A deterministic operator applied to values.
     Op { op: TermOp, args: Vec<Abs> },
@@ -125,6 +128,51 @@ enum TermOp {
     Set,
 }
 
+/// The kind of a value: an operator defined for operands of one kind fails
+/// on another, and equality fails between scalars of different kinds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A Boolean.
+    Bool,
+    /// An integer.
+    Int,
+    /// A string.
+    Str,
+    /// A model value.
+    Model,
+    /// A set.
+    Set,
+    /// A function, tuple or record.
+    Fcn,
+}
+
+impl Kind {
+    /// The kind of `v`.
+    #[must_use]
+    pub const fn of(v: &Value) -> Self {
+        match v {
+            Value::Bool(_) => Self::Bool,
+            Value::Int(_) | Value::BigInt(_) => Self::Int,
+            Value::Str(_) => Self::Str,
+            Value::Model(_) => Self::Model,
+            Value::Set(_) => Self::Set,
+            Value::Fcn(_) => Self::Fcn,
+        }
+    }
+}
+
+/// The part of `v` at `path`.
+#[must_use]
+pub fn value_at<'v>(v: &'v Value, path: &[Value]) -> Option<&'v Value> {
+    let Some((first, rest)) = path.split_first() else {
+        return Some(v);
+    };
+    match v {
+        Value::Fcn(f) => value_at(f.apply(first)?, rest),
+        _ => None,
+    }
+}
+
 /// The next mask or fresh term number.
 static NEXT_TERM: AtomicU64 = AtomicU64::new(0);
 
@@ -138,6 +186,74 @@ impl Term {
     fn op(op: TermOp, args: Vec<Abs>) -> Abs {
         Abs::Hidden(Self(Arc::new(Node::Op { op, args })))
     }
+
+    /// The kind every value the term stands for has, when it is known.
+    fn kind(&self) -> Option<Kind> {
+        use BuiltinOp as B;
+        match &*self.0 {
+            Node::Leaf { kind, .. } => *kind,
+            Node::Fresh(_) => None,
+            Node::Op { op, args } => match op {
+                TermOp::Std(s) if int_std(*s) => Some(Kind::Int),
+                TermOp::Std(s) if comparison_std(*s) => Some(Kind::Bool),
+                TermOp::Std(StdOp::IntegersDotDot | StdOp::NaturalsDotDot) | TermOp::Set => {
+                    Some(Kind::Set)
+                }
+                TermOp::Builtin(
+                    B::Eq
+                    | B::Neq
+                    | B::In
+                    | B::NotIn
+                    | B::Subseteq
+                    | B::Not
+                    | B::And
+                    | B::Or
+                    | B::Implies
+                    | B::Equiv,
+                ) => Some(Kind::Bool),
+                TermOp::Cond => match args.as_slice() {
+                    [_, a, b] if a.kind() == b.kind() => a.kind(),
+                    _ => None,
+                },
+                _ => None,
+            },
+        }
+    }
+}
+
+/// Integer arithmetic that is defined on all integers.
+const fn int_std(op: StdOp) -> bool {
+    use StdOp as S;
+    matches!(
+        op,
+        S::IntegersPlus
+            | S::IntegersMinus
+            | S::IntegersTimes
+            | S::IntegersNeg
+            | S::NaturalsPlus
+            | S::NaturalsMinus
+            | S::NaturalsTimes
+            | S::IntegersDiv
+            | S::NaturalsDiv
+            | S::IntegersMod
+            | S::NaturalsMod
+    )
+}
+
+/// Integer comparisons.
+const fn comparison_std(op: StdOp) -> bool {
+    use StdOp as S;
+    matches!(
+        op,
+        S::IntegersLt
+            | S::IntegersLeq
+            | S::IntegersGt
+            | S::IntegersGeq
+            | S::NaturalsLt
+            | S::NaturalsLeq
+            | S::NaturalsGt
+            | S::NaturalsGeq
+    )
 }
 
 /// Whether a built-in operator is a function of its operands' values.
@@ -165,13 +281,39 @@ const fn pure_builtin(op: BuiltinOp) -> bool {
     )
 }
 
-/// A built-in operator applied to values, hidden.
-fn builtin_term(op: BuiltinOp, args: &[Abs]) -> Abs {
-    if pure_builtin(op) {
+/// A built-in operator applied to values, hidden. It is computed only when
+/// it is defined for every value of the hidden parts: equality of two values
+/// of one kind (not model values, which TLC may refuse to compare),
+/// membership of a value in an enumerated set whose elements all have its
+/// kind, and the Boolean operators on Booleans. Anything else may fail in a
+/// state the term stands for ([`partial`]).
+fn builtin_term(op: BuiltinOp, args: &[Abs], e: ExprId) -> R<Abs> {
+    use BuiltinOp as B;
+    let total = match (op, args) {
+        (B::Eq | B::Neq, [a, b]) => {
+            let k = a.kind();
+            k.is_some() && k == b.kind() && k != Some(Kind::Model)
+        }
+        (B::In | B::NotIn, [x, Abs::Known(Value::Set(s))]) => {
+            let k = x.kind();
+            k.is_some()
+                && k != Some(Kind::Model)
+                && s.stored_elements()
+                    .is_some_and(|items| items.iter().all(|y| Some(Kind::of(y)) == k))
+        }
+        (B::Not | B::And | B::Or | B::Implies | B::Equiv, _) => {
+            args.iter().all(|a| a.kind() == Some(Kind::Bool))
+        }
+        _ => false,
+    };
+    if !total {
+        return Err(partial(e));
+    }
+    Ok(if pure_builtin(op) {
         Term::op(TermOp::Builtin(op), args.to_vec())
     } else {
         Abs::Hidden(Term::fresh())
-    }
+    })
 }
 
 /// A standard-module operator applied to values, hidden. An operator that
@@ -179,7 +321,15 @@ fn builtin_term(op: BuiltinOp, args: &[Abs]) -> Abs {
 /// `Head` of the empty sequence, is not computed: a state the term stands
 /// for could raise the error ([`total_std`]).
 fn std_term(op: StdOp, args: &[Abs], e: ExprId) -> R<Abs> {
-    if !total_std(op) && !total_division(op, args.get(1).and_then(Abs::known)) {
+    let ints = args.iter().all(|a| a.kind() == Some(Kind::Int));
+    let total = ints
+        && match op {
+            StdOp::IntegersDiv | StdOp::NaturalsDiv | StdOp::IntegersMod | StdOp::NaturalsMod => {
+                total_division(op, args.get(1).and_then(Abs::known))
+            }
+            _ => total_std(op),
+        };
+    if !total {
         return Err(partial(e));
     }
     Ok(
@@ -191,41 +341,16 @@ fn std_term(op: StdOp, args: &[Abs], e: ExprId) -> R<Abs> {
     )
 }
 
-/// Whether a standard-module operator is defined for every operand of the
-/// type it expects: arithmetic other than division, comparisons, intervals
-/// and the sequence and set operators that cannot fail on a sequence or a
-/// set. TLC's 32-bit overflow is not counted (D-058).
+/// Whether a standard-module operator on integer operands is defined for
+/// all of them: arithmetic other than division, the comparisons and
+/// intervals. Every other standard operator over data the VIEW drops is not
+/// computed. TLC's 32-bit overflow is not counted (D-058).
 const fn total_std(op: StdOp) -> bool {
-    use StdOp as S;
-    matches!(
+    (int_std(op) && !matches!(
         op,
-        S::IntegersPlus
-            | S::IntegersMinus
-            | S::IntegersTimes
-            | S::IntegersNeg
-            | S::NaturalsPlus
-            | S::NaturalsMinus
-            | S::NaturalsTimes
-            | S::IntegersLt
-            | S::IntegersLeq
-            | S::IntegersGt
-            | S::IntegersGeq
-            | S::IntegersDotDot
-            | S::IntegersInt
-            | S::IntegersNat
-            | S::NaturalsLt
-            | S::NaturalsLeq
-            | S::NaturalsGt
-            | S::NaturalsGeq
-            | S::NaturalsDotDot
-            | S::NaturalsNat
-            | S::SequencesLen
-            | S::SequencesAppend
-            | S::SequencesConcat
-            | S::SequencesSeq
-            | S::FiniteSetsIsFiniteSet
-            | S::StringsSTRING
-    )
+        StdOp::IntegersDiv | StdOp::NaturalsDiv | StdOp::IntegersMod | StdOp::NaturalsMod
+    )) || comparison_std(op)
+        || matches!(op, StdOp::IntegersDotDot | StdOp::NaturalsDotDot)
 }
 
 /// Whether `op` is `\div` or `%` with a positive divisor `d`, for which it
@@ -243,8 +368,8 @@ fn total_division(op: StdOp, d: Option<&Value>) -> bool {
 }
 
 /// A partial operator reached by data the VIEW drops: undecided, as a
-/// state the operands stand for may make it fail. [`Session::may_fail`]
-/// finds the same constructs, so a junction never drops it.
+/// state the operands stand for may make it fail. A junction never sets
+/// it aside ([`complete`]).
 fn partial(e: ExprId) -> Fail {
     Fail::Undecided {
         expr: e,
@@ -279,6 +404,33 @@ impl Abs {
         match self {
             Self::Known(v) => Some(v),
             _ => None,
+        }
+    }
+
+    /// The kind every value this stands for has, when it is known.
+    #[must_use]
+    pub fn kind(&self) -> Option<Kind> {
+        match self {
+            Self::Known(v) => Some(Kind::of(v)),
+            Self::Fcn(_) => Some(Kind::Fcn),
+            Self::Hidden(t) => t.kind(),
+        }
+    }
+
+    /// The part at `path`, when the value has one there.
+    #[must_use]
+    pub fn at(&self, path: &[Value]) -> Option<Self> {
+        let Some((first, rest)) = path.split_first() else {
+            return Some(self.clone());
+        };
+        match self {
+            Self::Known(v) => value_at(v, path).map(|v| Self::Known(v.clone())),
+            Self::Fcn(p) => p
+                .entries
+                .iter()
+                .find(|(k, _)| k == first)
+                .and_then(|(_, v)| v.at(rest)),
+            Self::Hidden(_) => None,
         }
     }
 
@@ -331,6 +483,7 @@ impl Abs {
                 mask,
                 var,
                 path: at.clone(),
+                kind: self.kind(),
             }))));
         }
         let Some(mut partial) = self.entries() else {
@@ -717,8 +870,6 @@ pub struct Session {
     work: std::cell::Cell<u64>,
     /// `work` when the current public call began; `WORK` bounds one call.
     began: std::cell::Cell<u64>,
-    /// [`Session::may_fail`] by expression.
-    may_fail: std::cell::RefCell<HashMap<ExprId, bool>>,
 }
 
 impl Evaluator {
@@ -729,7 +880,6 @@ impl Evaluator {
             core: self.core.clone(),
             work: std::cell::Cell::new(0),
             began: std::cell::Cell::new(0),
-            may_fail: std::cell::RefCell::new(HashMap::new()),
         }
     }
 }
@@ -971,13 +1121,19 @@ impl Session {
         self.structural(env, st, e)
     }
 
+    /// The Boolean `e`; a Boolean term of hidden data is undecided as
+    /// [`complete`], any other hidden value as [`partial`].
     fn decide(&self, env: &mut AEnv, st: &ASt, e: ExprId, what: &'static str) -> R<bool> {
         match self.eval_in(env, st, e)? {
             Abs::Known(Value::Bool(b)) => Ok(b),
             Abs::Known(_) => Err(Fail::Eval(EvalError::general(format!(
                 "{what} is not a Boolean"
             )))),
-            _ => Err(Fail::Undecided { expr: e, what }),
+            a if a.kind() == Some(Kind::Bool) => Err(Fail::Undecided {
+                expr: e,
+                what: COMPLETE,
+            }),
+            _ => Err(partial(e)),
         }
     }
 
@@ -1029,12 +1185,12 @@ impl Session {
                 let mut pending = Pending::default();
                 for item in items {
                     let r = self.decide(env, st, *item, "a junction operand");
-                    let may_fail = self.undecided_may_fail(&r, *item);
+                    let may_fail = !complete(&r, *item);
                     if pending.decides(r, decides, may_fail)? {
                         return Ok(Abs::Known(Value::Bool(decides)));
                     }
                 }
-                pending.finish(Abs::Known(Value::Bool(!decides)))
+                pending.finish_at(Abs::Known(Value::Bool(!decides)), e)
             }
             Expr::Not(a) => Ok(Abs::Known(Value::Bool(!self.decide(
                 env,
@@ -1064,6 +1220,7 @@ impl Session {
                 Abs::Known(_) => Err(Fail::Eval(EvalError::general(
                     "an IF test is not a Boolean",
                 ))),
+                c if c.kind() != Some(Kind::Bool) => Err(partial(e)),
                 c => {
                     // A value chosen by hidden data: both branches, each of
                     // which must evaluate for every value of that data.
@@ -1109,7 +1266,7 @@ impl Session {
                         // data does not matter once another decides.
                         let decides = *kind == QuantKind::Exists;
                         let r = this.decide(env, st, *body, "a quantifier body");
-                        let may_fail = this.undecided_may_fail(&r, *body);
+                        let may_fail = !complete(&r, *body);
                         if pending.decides(r, decides, may_fail)? {
                             result = decides;
                             return Ok(false);
@@ -1132,7 +1289,7 @@ impl Session {
                 if result != (*kind == QuantKind::Forall) {
                     return Ok(Abs::Known(Value::Bool(result)));
                 }
-                pending.finish(Abs::Known(Value::Bool(result)))
+                pending.finish_at(Abs::Known(Value::Bool(result)), e)
             }
             Expr::SetFilter { bound, pred } => {
                 let mut kept = Vec::new();
@@ -2037,7 +2194,7 @@ impl Session {
         match (op, vals) {
             (BuiltinOp::Eq | BuiltinOp::Neq, [a, b]) => match self.equal(a, b)? {
                 Some(eq) => Ok(Abs::Known(Value::Bool(eq == (op == BuiltinOp::Eq)))),
-                None => Ok(builtin_term(op, vals)),
+                None => Ok(builtin_term(op, vals, e)?),
             },
             (BuiltinOp::In | BuiltinOp::NotIn, [Abs::Known(x), Abs::Known(set)]) => {
                 let m = self.core.member(x, set)?;
@@ -2053,7 +2210,7 @@ impl Session {
                 // enumerated first, which can be far larger than any answer
                 // it could give for a value with hidden parts.
                 if s.stored_elements().is_none() && !s.has_cached_elements() {
-                    return Ok(builtin_term(op, vals));
+                    return Ok(builtin_term(op, vals, e)?);
                 }
                 let mut any = false;
                 for y in s.elements(self.core.ctx).map_err(EvalError::from)?.iter() {
@@ -2063,7 +2220,7 @@ impl Session {
                             break;
                         }
                         Some(false) => {}
-                        None => return Ok(builtin_term(op, vals)),
+                        None => return Ok(builtin_term(op, vals, e)?),
                     }
                 }
                 Ok(Abs::Known(Value::Bool(any == (op == BuiltinOp::In))))
@@ -2076,13 +2233,13 @@ impl Session {
                     )
                     .map_err(EvalError::from)?,
                 )),
-                None => Ok(builtin_term(op, vals)),
+                None => Ok(builtin_term(op, vals, e)?),
             },
             _ if vals.iter().all(Abs::is_known) => Err(Fail::Unsupported {
                 expr: e,
                 what: "a built-in operator over values computed from hidden data",
             }),
-            _ => Ok(builtin_term(op, vals)),
+            _ => Ok(builtin_term(op, vals, e)?),
         }
     }
 
@@ -2146,11 +2303,14 @@ impl Session {
         }
         match (&*s.0, &*t.0) {
             (
-                Node::Leaf { mask, var, path },
+                Node::Leaf {
+                    mask, var, path, ..
+                },
                 Node::Leaf {
                     mask: m,
                     var: v,
                     path: p,
+                    ..
                 },
             ) => Ok(mask == m && var == v && path == p),
             (Node::Op { op, args }, Node::Op { op: o, args: a }) => {
@@ -3189,116 +3349,15 @@ impl Session {
     }
 }
 
-impl Session {
-    /// Whether `r`, the result of evaluating `e`, is undecided and `e` may
-    /// fail in some state ([`Session::may_fail`]).
-    fn undecided_may_fail(&self, r: &R<bool>, e: ExprId) -> bool {
-        matches!(r, Err(Fail::Undecided { .. })) && self.may_fail(e)
-    }
+/// What a fully evaluated Boolean of hidden data is undecided as.
+const COMPLETE: &str = "a Boolean of data the VIEW drops";
 
-    /// Whether evaluating `root` may raise an error for some values: it
-    /// reaches, through its subexpressions and the definitions it calls, a
-    /// function application, a record field, a `CHOOSE`, a `CASE` without
-    /// `OTHER`, an operator parameter or a standard operator that is not
-    /// [`total_std`]. An undecided evaluation stops at the decision, so
-    /// what follows it was never evaluated; this tells whether it could
-    /// fail.
-    fn may_fail(&self, root: ExprId) -> bool {
-        if let Some(&b) = self.may_fail.borrow().get(&root) {
-            return b;
-        }
-        let ir = &self.core.ir;
-        let mut stack = vec![root];
-        let mut defs = std::collections::HashSet::new();
-        let mut def = |d: dive_ir::DefId, stack: &mut Vec<ExprId>| {
-            let d = self.core.redirect(d);
-            if defs.insert(d) {
-                stack.push(ir.def(d).body);
-            }
-        };
-        let mut fails = false;
-        while let Some(e) = stack.pop() {
-            let expr = &ir.node(e).expr;
-            match expr {
-                Expr::FcnApply { .. }
-                | Expr::RecordSelect { .. }
-                | Expr::Case { other: None, .. }
-                | Expr::Quant {
-                    kind: QuantKind::Choose,
-                    ..
-                }
-                | Expr::Unbound(_)
-                | Expr::Unevaluable(_) => fails = true,
-                Expr::Def(d) => def(*d, &mut stack),
-                Expr::Let { defs: local, .. } => {
-                    for d in local {
-                        def(*d, &mut stack);
-                    }
-                }
-                Expr::Subst { bindings, .. } => {
-                    for b in bindings {
-                        match &b.value {
-                            Arg::Op {
-                                op: OpRef::Def(d), ..
-                            } => def(*d, &mut stack),
-                            Arg::Op { .. } => fails = true,
-                            Arg::Expr { .. } => {}
-                        }
-                    }
-                }
-                Expr::Apply { callee, args } => {
-                    match callee {
-                        OpRef::Def(d) => def(*d, &mut stack),
-                        // `\div` or `%` by a positive numeral is total.
-                        OpRef::Std(s) => {
-                            let numeral = match args.get(1) {
-                                Some(Arg::Expr { expr, .. }) => match &ir.node(*expr).expr {
-                                    Expr::Num(n) => n.bytes().any(|b| b != b'0'),
-                                    _ => false,
-                                },
-                                _ => false,
-                            };
-                            let division = matches!(
-                                s,
-                                StdOp::IntegersDiv
-                                    | StdOp::NaturalsDiv
-                                    | StdOp::IntegersMod
-                                    | StdOp::NaturalsMod
-                            );
-                            fails |= !(total_std(*s) || division && numeral);
-                        }
-                        OpRef::Builtin(_) => {}
-                        _ => fails = true,
-                    }
-                    for a in args {
-                        match a {
-                            Arg::Op {
-                                op: OpRef::Def(d), ..
-                            } => def(*d, &mut stack),
-                            Arg::Op {
-                                op: OpRef::Std(s), ..
-                            } => {
-                                fails |= !total_std(*s);
-                            }
-                            Arg::Op {
-                                op: OpRef::Builtin(_),
-                                ..
-                            }
-                            | Arg::Expr { .. } => {}
-                            Arg::Op { .. } => fails = true,
-                        }
-                    }
-                }
-                _ => {}
-            }
-            if fails {
-                break;
-            }
-            expr.for_each_child(|c| stack.push(c));
-        }
-        self.may_fail.borrow_mut().insert(root, fails);
-        fails
-    }
+/// Whether `r`, the result of deciding the operand `e`, is a Boolean term
+/// evaluated to the end: no part of `e` was left unevaluated, and every
+/// operator in it is defined for every value of the hidden data, so it is
+/// the same Boolean in every state of the class without raising an error.
+fn complete(r: &R<bool>, e: ExprId) -> bool {
+    matches!(r, Err(Fail::Undecided { expr, what }) if *expr == e && *what == COMPLETE)
 }
 
 /// The first operand of a junction or a quantifier that depends on hidden
@@ -3323,7 +3382,8 @@ impl Fail {
 impl Pending {
     /// Whether the operand `r` decides the junction, whose deciding value is
     /// `decides`. An undecided operand is kept, with `may_fail` telling
-    /// whether its evaluation could raise an error in some state; any other
+    /// whether it was left unevaluated or may raise an error in some state
+    /// (it is not [`complete`]); any other
     /// failure fails the junction, as undecided if an operand before it was.
     /// An operand that decides after one that may fail is no decision.
     fn decides(&mut self, r: R<bool>, decides: bool, may_fail: bool) -> R<bool> {
@@ -3333,7 +3393,12 @@ impl Pending {
             })),
             Ok(b) => Ok(b == decides),
             Err(f @ Fail::Undecided { .. }) => {
-                self.0.get_or_insert(f);
+                // The failure kept is one that may fail, when there is one.
+                if may_fail && !self.1 {
+                    self.0 = Some(f);
+                } else {
+                    self.0.get_or_insert(f);
+                }
                 self.1 |= may_fail;
                 Ok(false)
             }
@@ -3341,6 +3406,20 @@ impl Pending {
             // earlier undecided operand: the junction must not go on.
             Err(f) if f.ends_evaluation() => Err(f),
             Err(f) => Err(self.0.take().unwrap_or(f)),
+        }
+    }
+
+    /// The value of the junction or quantifier `e` when no operand decided
+    /// it: undecided as a complete Boolean when every undecided operand was
+    /// one ([`complete`]).
+    fn finish_at(self, value: Abs, e: ExprId) -> R<Abs> {
+        match self.0 {
+            Some(_) if !self.1 => Err(Fail::Undecided {
+                expr: e,
+                what: COMPLETE,
+            }),
+            Some(f) => Err(f),
+            None => Ok(value),
         }
     }
 

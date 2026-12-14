@@ -1552,13 +1552,18 @@ initial class (`core_engine::view_initial_atoms`). With deadlock checking
 on, the safety route certifies even without atoms: the masked successors,
 matched one for one, show that every state of a class has a successor
 exactly when its representative has.
-The certificate does not compute an operator that can fail on data the
-`VIEW` drops (`\div` or `%` without a positive divisor, `^`, function
-application, `Head`, `Tail`, `SubSeq` and the like): such an operand is
-undecided, and a junction or quantifier does not drop an undecided operand
-that may fail ahead of the one that decides it, so an error only a merged
-state raises sends the run to the concrete graph, which reports it. TLC's
-32-bit overflow on dropped data is not counted.
+Every state of a class has, at each dropped part, the kind (Boolean,
+integer, string, model value, set) its representative has there; the
+certificate checks this for the initial states and every matched step. On
+dropped data it computes only integer arithmetic and comparisons on
+integers (`\div` and `%` only by a known positive divisor), equality of
+two values of one kind, membership in an enumerated set of that kind and
+the Boolean operators on Booleans. Any other operator (function
+application, `Head`, `Tail`, `SubSeq`, `^` and the like) is undecided, and
+a junction or quantifier sets aside only an undecided operand evaluated to
+the end as a Boolean. So an error only a merged state raises sends the run
+to the concrete graph, which reports it. TLC's 32-bit overflow on dropped
+data is not counted.
 Otherwise the success is refused
 the same way and checked on the concrete graph. A violation the search
 finds is a real step and stands with TLC's counts. Checkpointed and

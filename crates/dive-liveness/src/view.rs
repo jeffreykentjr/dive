@@ -27,6 +27,13 @@
 //!    representative, each with the atoms every member's matching step has.
 //! 5. *Initial states.* Every initial state in the model agrees with its
 //!    class's representative outside that class's mask.
+//! 6. *Kinds.* Each hidden part has, in every initial state of its class and
+//!    in every matched masked successor, the kind (Boolean, integer, string,
+//!    model value, set) its class representative has there. An operator on
+//!    hidden data is computed only when it is defined for every value of
+//!    the operands' kinds; otherwise the certificate fails, as it does when
+//!    a junction would set aside an operand that was not evaluated to the
+//!    end ([`dive_eval::hidden`]).
 //!
 //! **Why it suffices.** By induction on the length of a behavior, every
 //! reachable state `s` of class `D` agrees with `D`'s representative outside
@@ -37,16 +44,15 @@
 //! have the same behaviors up to the atoms the properties read, and a
 //! property holds on one exactly when it holds on the other.
 //!
-//! Hidden values are computed without checking that the operation is
-//! defined, so the certificate does not show that a dropped part never
-//! causes an evaluation error in a state the search did not visit; TLC
-//! visits only representatives as well.
+//! By 6, every evaluation the certificate decides is free of errors in every
+//! state of the class, so an error only a merged state raises fails the
+//! certificate and the run is checked on the concrete graph.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use dive_eval::St;
-use dive_eval::hidden::{Abs, Fail, Masked, Session};
+use dive_eval::hidden::{Abs, Fail, Kind, Masked, Session, value_at};
 use dive_eval::next::{Flow, Successor};
 use dive_model::Model;
 use dive_value::Value;
@@ -402,6 +408,12 @@ impl Certifier<'_> {
             };
             let mut a = a.clone();
             for (_, p) in target.mask.iter().filter(|(w, _)| *w == var) {
+                let kind = a.at(p).and_then(|x| x.kind());
+                if kind.is_none() || kind != value_at(r, p).map(Kind::of) {
+                    return Err(self.kind_differs(v, var));
+                }
+            }
+            for (_, p) in target.mask.iter().filter(|(w, _)| *w == var) {
                 a = a.hide(p, ctx).map_err(|e| self.failed(v, &Fail::Eval(e)))?;
             }
             if !a
@@ -435,6 +447,16 @@ impl Certifier<'_> {
             v,
             format!(
                 "a step sets `{}` in a way that depends on data the VIEW drops",
+                self.var_name(var)
+            ),
+        )
+    }
+
+    fn kind_differs(&self, v: usize, var: usize) -> Uncertified {
+        Self::uncertified(
+            v,
+            format!(
+                "a step may set data the VIEW drops in `{}` to a value of another kind than its class representative has",
                 self.var_name(var)
             ),
         )
@@ -629,6 +651,18 @@ impl Certifier<'_> {
                 .session
                 .mask(&class.rep, &class.mask)
                 .map_err(|e| self.failed(r, &Fail::Eval(e)))?;
+            for (var, p) in &class.mask {
+                let kind = |state: &[Value]| state.get(*var).and_then(|x| value_at(x, p)).map(Kind::of);
+                if kind(&s) != kind(&class.rep) {
+                    return Err(Self::uncertified(
+                        r,
+                        format!(
+                            "two initial states of one VIEW class have data the VIEW drops in `{}` of different kinds",
+                            self.var_name(*var)
+                        ),
+                    ));
+                }
+            }
             for (var, (a, v)) in m.iter().zip(&s).enumerate() {
                 let covered = match a {
                     Some(a) => a.covers(v, ev).map_err(|e| unread(&e))?,

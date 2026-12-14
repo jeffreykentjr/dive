@@ -752,10 +752,15 @@ NextLet == x' = 1 - x /\\ h' = h
 ErrLen == Len(<<1 \\div (h - 5)>>) = 1
 InvLet == LET y == x \\div h IN y = y
 Pend == (h = 5 => 1 \\div (h - 5) = 0) \\/ x >= 0
+InitS == x = 0 /\\ h = \"a\"
+NextS == x = 0 /\\ x' = 1 /\\ h' \\in {\"a\", \"b\"}
+StrPlus == IF h = \"b\" THEN h + 1 = 0 ELSE TRUE
+NextK == x = 0 /\\ x' = 1 /\\ (h' = 1 \\/ h' = \"a\")
+MixEq == h # 2
 ====
 ";
 
-const HIDDEN_ERROR_CASES: [(&str, &str); 4] = [
+const HIDDEN_ERROR_CASES: [(&str, &str); 6] = [
     (
         "err-len",
         "INIT Init\nNEXT Next\nINVARIANT ErrLen\nCHECK_DEADLOCK FALSE\n",
@@ -765,6 +770,16 @@ const HIDDEN_ERROR_CASES: [(&str, &str); 4] = [
     (
         "pending",
         "INIT Init\nNEXT Next\nINVARIANT Pend\nCHECK_DEADLOCK FALSE\n",
+    ),
+    // A string under `+`: `h` is a string in every state of the class.
+    (
+        "str-plus",
+        "INIT InitS\nNEXT NextS\nINVARIANT StrPlus\nCHECK_DEADLOCK FALSE\n",
+    ),
+    // `h` is 1 in the kept state and a string in the merged one.
+    (
+        "mixed-eq",
+        "INIT Init\nNEXT NextK\nINVARIANT MixEq\nCHECK_DEADLOCK FALSE\n",
     ),
 ];
 
