@@ -21,7 +21,7 @@
 //! **Soundness.** The concrete evaluator never sees hidden data. A
 //! subexpression is evaluated concretely only in a state whose masked
 //! variables are absent and an environment whose masked slots are unset. A
-//! read of either is recorded ([`note_missing`]), whatever the evaluator then
+//! read of either is recorded (`note_missing`), whatever the evaluator then
 //! does with the error, and the subexpression is evaluated structurally
 //! instead. So every value this module reports as known was computed from
 //! known data alone, and every decision it takes reads known data alone.
