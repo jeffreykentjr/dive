@@ -341,7 +341,8 @@ enum Closure {
 /// representative to some state of the next class. Starting from the
 /// initial representative, each step takes the first successor in the model
 /// whose `VIEW` is the next class's; the certified quotient
-/// (`crate::core_view`) guarantees one exists, with the same temporal atoms.
+/// (`crate::core_view`) guarantees one exists, and independent validation
+/// decides the properties on the steps taken.
 /// The loop closes on a successor with the loop target's `VIEW`, which is
 /// appended unless it is the target itself.
 fn lift_view(

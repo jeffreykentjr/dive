@@ -1010,7 +1010,8 @@ closes on the `VIEW`: the last state steps to a state with the `VIEW` of the
 state the loop goes back to, which the trace lists after the loop
 (`"closure": "view"`). Core builds it from actual states, one step at a time,
 and the trace validator proves independently that the loop repeats forever
-([trace validation](traces.md#what-validation-checks)).
+([trace validation](traces.md#what-validation-checks)). A violation whose
+steps into one class differ on a temporal action is still refused by name.
 
 The certificate covers temporal properties only. An `INVARIANT` is checked
 only on the kept states, as in TLC, so a state the `VIEW` merges into an

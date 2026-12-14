@@ -234,8 +234,8 @@ fn steps_into_one_class_that_differ_on_a_temporal_action_keep_their_own_truth() 
                         assert_eq!(d["statistics"]["distinct"], 2, "{at}");
                     } else {
                         // A fair behavior takes A infinitely often, in
-                        // either order; its word is a word of class
-                        // representatives, which is not reported yet.
+                        // either order; its word's steps into one class
+                        // differ on A, which is not reported yet.
                         let message = d["message"].as_str().unwrap_or_default();
                         assert_eq!(d["verdict"], "unsupported", "{at}");
                         assert!(

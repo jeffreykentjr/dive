@@ -176,6 +176,11 @@ pub(crate) const VIEW_UNCERTIFIED: &str =
 const VIEW_FAILURE: &str =
     "a temporal check under a VIEW that ends before its analysis completes (core)";
 
+/// The refusal of a temporal violation under a certified `VIEW` whose word
+/// takes steps into one class that differ on a temporal action: naming its
+/// violated properties needs a lift that matches each step's atoms.
+const VIEW_TWIN_STEPS: &str = "a temporal violation under a VIEW whose steps into one class differ on a temporal action, which Core does not report yet (core)";
+
 /// An evaluation error in the temporal analysis under a certified VIEW.
 const VIEW_ERROR: &str =
     "a temporal evaluation error under a VIEW, which Core does not report yet (core)";
@@ -1008,12 +1013,18 @@ fn check_configured_inner(
         }
         // A failure while naming the violated properties comes after the
         // product found an accepting word on the quotient: the certificate
-        // makes that a real violation, whose naming on class representatives
-        // needs the VIEW's concrete closure.
-        if analysis.as_ref().is_err_and(|failure| {
-            failure.failure.failure().stage != dive_liveness::analyze::Stage::Attribution
-        }) {
-            return refused(VIEW_ERROR, options, ir);
+        // makes that a real violation, but its labelled steps are not those
+        // between the class representatives the word lists.
+        if let Err(failure) = &analysis {
+            return refused(
+                if failure.failure.failure().stage == dive_liveness::analyze::Stage::Attribution {
+                    VIEW_TWIN_STEPS
+                } else {
+                    VIEW_ERROR
+                },
+                options,
+                ir,
+            );
         }
         return refused(VIEW_FAILURE, options, ir);
     }
