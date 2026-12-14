@@ -3,10 +3,10 @@
 //!
 //! A *shifted* state stands for `σ_p(r)`: the concrete state `r` with an
 //! opaque sequence `p` prepended to every value of one function-valued
-//! variable `f`. Each `f[d]` is the hidden value `p \o r.f[d]`, a
-//! [`Node::Shifted`], and every shifted value of one state shares its `p`.
-//! A length that depends on `p` is a linear form `c + k * Len(p)`, a
-//! [`Node::Lin`], and a form with `k = 0` is an ordinary known integer.
+//! variable `f`. Each `f[d]` is the hidden value `p \o r.f[d]`, and every
+//! shifted value of one state shares its `p`. A length that depends on `p`
+//! is a hidden linear form `c + k * Len(p)`, and a form with `k = 0` is an
+//! ordinary known integer.
 //!
 //! [`Session::successors`], [`Session::eval`] and [`Session::enabled`] work
 //! as for a masked state, and every rule below is an identity that holds
