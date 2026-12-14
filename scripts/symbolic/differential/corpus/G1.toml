@@ -1,0 +1,503 @@
+# Slice G1: state-level guards TLC follows along one path (=>, <=>, \A over
+# a conjunction, conjunctions inside a disjunction, Boolean function
+# applications, nested disjunctions), after the German, EWD840 and
+# SyncTerminationDetection protocols. An implication that could branch is
+# refused by name.
+
+[[entry]]
+id = "guard-implies"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ cmd = "ReqE" => shared = {}
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-disjunction-conjunction"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ (cmd = "ReqE" \/ (cmd = "ReqS" /\ flag = 0))
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-forall-conjunction"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ \A j \in Node : (j \in shared => owner # j) /\ flag \in 0..1
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-not-conjunction"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ ~(cmd = "ReqS" /\ flag = 1)
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-equiv"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ ((cmd = "ReqE") <=> (shared = {}))
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-overlapping-arms"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ (flag = 0 \/ (flag = 0 /\ cmd = "ReqS"))
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+id = "guard-equiv-invariant-violation"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ cmd = "ReqE" => shared = {}
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT Directory
+'''
+
+[[entry]]
+id = "guard-implies-branching-refused"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+Init == cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag>>
+Grant(i) == /\ cmd # "Empty"
+            /\ cmd = "ReqE" => (shared = {} \/ flag = 1)
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+# A Boolean function application (SyncTerminationDetection's active[i]).
+id = "guard-function-application"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag, up, busy
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+          /\ up \in [Node -> BOOLEAN]
+          /\ busy \in BOOLEAN
+Init == /\ cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+        /\ up = [n \in Node |-> TRUE] /\ busy = FALSE
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag, up, busy>>
+Grant(i) == /\ cmd # "Empty"
+            /\ up[i]
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ up' = [up EXCEPT ![i] = FALSE]
+            /\ busy' = (cmd = "ReqE")
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ up' = [up EXCEPT ![i] = TRUE]
+              /\ busy' = FALSE
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+# A \/ B \/ C, parsed as (A \/ B) \/ C (EWD840's PassToken).
+id = "guard-three-arm-disjunction"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag, up, busy
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+          /\ up \in [Node -> BOOLEAN]
+          /\ busy \in BOOLEAN
+Init == /\ cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+        /\ up = [n \in Node |-> TRUE] /\ busy = FALSE
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag, up, busy>>
+Grant(i) == /\ cmd # "Empty"
+            /\ ~ up[i] \/ flag = 0 \/ cmd = "ReqS"
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ up' = [up EXCEPT ![i] = FALSE]
+            /\ busy' = (cmd = "ReqE")
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ up' = [up EXCEPT ![i] = TRUE]
+              /\ busy' = FALSE
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+[[entry]]
+# A Boolean variable as the conclusion of =>.
+id = "guard-implies-boolean-variable"
+kind = "source"
+revisions = [["Guards.tla", "Guards.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."Guards.tla"]
+text = '''
+---- MODULE Guards ----
+EXTENDS Naturals
+VARIABLES cmd, owner, shared, flag, up, busy
+Node == {1, 2}
+TypeOK == /\ cmd \in {"Empty", "ReqS", "ReqE"}
+          /\ owner \in 0..2
+          /\ shared \subseteq Node
+          /\ flag \in 0..1
+          /\ up \in [Node -> BOOLEAN]
+          /\ busy \in BOOLEAN
+Init == /\ cmd = "Empty" /\ owner = 0 /\ shared = {} /\ flag = 0
+        /\ up = [n \in Node |-> TRUE] /\ busy = FALSE
+Request == /\ cmd = "Empty"
+           /\ \E c \in {"ReqS", "ReqE"} : cmd' = c
+           /\ UNCHANGED <<owner, shared, flag, up, busy>>
+Grant(i) == /\ cmd # "Empty"
+            /\ owner # 0 => busy
+            /\ shared' = shared \cup {i}
+            /\ owner' = i
+            /\ flag' = IF cmd = "ReqE" THEN 1 ELSE 0
+            /\ up' = [up EXCEPT ![i] = FALSE]
+            /\ busy' = (cmd = "ReqE")
+            /\ cmd' = "Empty"
+Release(i) == /\ i \in shared
+              /\ shared' = shared \ {i}
+              /\ owner' = 0
+              /\ flag' = 0
+              /\ up' = [up EXCEPT ![i] = TRUE]
+              /\ busy' = FALSE
+              /\ UNCHANGED cmd
+Next == Request \/ \E i \in Node : Grant(i) \/ Release(i)
+Exclusive == (flag = 1) => (shared = {owner})
+Directory == (owner = 0) <=> (shared = {})
+====
+'''
+[entry.files."Guards.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''

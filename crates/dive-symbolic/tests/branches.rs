@@ -273,6 +273,7 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
             "choice without assignment in action guard",
         ),
         (
+            // TLC walks the body of a function constructor as an action.
             format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"),
             "unsupported action guard: FcnApply",
         ),
@@ -299,7 +300,8 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
             "unsupported action guard: Local",
         ),
         (
-            format!(r"(x = A \/ (TRUE /\ TRUE)) /\ {KEEP}"),
+            // An arm that may branch is not one path.
+            format!(r"(x = A \/ (TRUE /\ {GUARD})) /\ {KEEP}"),
             "unsupported action guard: Junction",
         ),
     ];
