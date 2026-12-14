@@ -1,0 +1,10 @@
+# Slice FIX1806: declared differences between bounded_path.py and the Rust
+# symbolic path, as in slice T2 (normalize/T2.toml).
+
+[[probe]]
+id = "seq-domain-receipt-v2"
+entries = ["seq-domain-kept", "seq-domain-kept-head", "seq-domain-domain", "seq-domain-to-set", "seq-domain-bound-map", "seq-domain-bound-filter", "seq-domain-kept-short", "seq-domain-domain-short", "seq-domain-function"]
+stage = "result"
+field = "row.query.format"
+python = "query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary"
+rust = "query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest"

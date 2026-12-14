@@ -1,0 +1,75 @@
+# DOMAIN of a function, a record and a value that is not a function (#1665).
+
+# A function's ground domain drives the action, and an invariant compares it.
+[[entry]]
+id = "domain-function"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE f
+TypeInvariant == f \in [{1, 2} -> {0, 1}]
+Init == f = [i \in {1, 2} |-> 0]
+Next == \E i \in DOMAIN f : f' = [f EXCEPT ![i] = 1 - f[i]]
+Whole == DOMAIN f = {1, 2}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Whole
+'''
+
+# A record's field names.
+[[entry]]
+id = "domain-record"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE r
+TypeInvariant == r \in [a : {0, 1}, b : {0, 1}]
+Init == r = [a |-> 0, b |-> 0]
+Next == r' = [a |-> r.b, b |-> 1 - r.a]
+Fields == DOMAIN r = {"a", "b"} /\ "c" \notin DOMAIN r
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Fields
+'''
+
+# DOMAIN of an integer is refused by name.
+[[entry]]
+id = "domain-refused"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+order_by_path = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in {0, 1}
+Init == x = 0
+Next == x' = 1 - x
+Bad == DOMAIN x = {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Bad
+'''

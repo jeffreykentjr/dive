@@ -1327,6 +1327,33 @@ class SourceModel(FiniteRelation):
                 slots[index][item] = slots[index].get(item, self.b.false) | guard
         return Sequence(length, slots)
 
+    def domain(self, value):
+        """DOMAIN of a function, record or tuple: a function's indices, or each
+        field name or index 1..Len under the alternatives that have it. A
+        structural sequence gives each index where its length reaches it."""
+        if isinstance(value, Function):
+            return Members(((k, self.b.true) for k in value), enumeration=Enumeration.UNIQUE)
+        if isinstance(value, Sequence):
+            lengths = self.sequence_lengths(value)
+            out = Members(enumeration=Enumeration.UNIQUE)
+            for index in range(1, max((length for length, _ in lengths), default=0) + 1):
+                out[self.integer(index)] = self.any(guard for length, guard in lengths if length >= index)
+            return out
+        require(isinstance(value, Atom), "DOMAIN of a value that is not a function")
+        result = Members(enumeration=Enumeration.UNIQUE)
+        for key, guard in value.items():
+            if self.padding(key) or guard == self.b.false:
+                continue
+            if isinstance(key, tuple) and key[0] == "record":
+                indices = [("string", name) for name, _ in key[1]]
+            elif isinstance(key, tuple) and key[0] == "tuple":
+                indices = [self.integer(i) for i in range(1, len(key[1]) + 1)]
+            else:
+                raise Unsupported("DOMAIN of a value that is not a function")
+            for index in indices:
+                result[index] = result.get(index, self.b.false) | guard
+        return result
+
     def sequence_scalar(self, value):
         if isinstance(value, cudd.Function):
             value = self.boolean_atom(value)
@@ -1540,10 +1567,13 @@ class SourceModel(FiniteRelation):
             for key, active, scope in self.bindings(q, env, assigned, known_domains=domains):
                 if active == self.b.false:
                     continue
+                # The body counts only for members, as in every binder
+                # (dialect::bindings in the Rust port).
                 if tag == "SetFilter":
-                    result[key] = active & self.boolean(self.eval(x["pred"], scope, assigned))
+                    result[key] = active & self.boolean(
+                        self.narrowed(active, lambda scope=scope: self.eval(x["pred"], scope, assigned)))
                 else:
-                    elem = self.element(self.eval(x["expr"], scope, assigned))
+                    elem = self.element(self.narrowed(active, lambda scope=scope: self.eval(x["expr"], scope, assigned)))
                     require(isinstance(elem, Atom), "set map of compound values")
                     for k, g in elem.items():
                         result[k] = result.get(k, self.b.false) | (active & g)
@@ -1798,6 +1828,8 @@ class SourceModel(FiniteRelation):
             a = sub(x["args"][0])
             if op == "PowerSet":
                 return PowerSet(a)
+            if op == "Domain" and len(x["args"]) == 1:
+                return self.domain(a)
             require(len(x["args"]) == 2, "unsupported builtin " + op)
             kind, set_expr = self.node(x["args"][1])
             if op in ("In", "NotIn") and (signed := self.integer_set(x["args"][1])) is not None:
