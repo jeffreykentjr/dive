@@ -75,7 +75,11 @@ fn logs(value: &Value) -> Option<Vec<(Value, Vec<Value>)>> {
 /// # Errors
 /// The variable is not a function of sequences, or a value cannot be
 /// rebuilt.
-pub fn reduce(model: &Model, state: &[Value], var: usize) -> Result<(Vec<Value>, Vec<Value>), String> {
+pub fn reduce(
+    model: &Model,
+    state: &[Value],
+    var: usize,
+) -> Result<(Vec<Value>, Vec<Value>), String> {
     let logs = state
         .get(var)
         .and_then(logs)
@@ -107,7 +111,12 @@ pub fn reduce(model: &Model, state: &[Value], var: usize) -> Result<(Vec<Value>,
 ///
 /// # Errors
 /// The variable is not a function of sequences.
-pub fn prepend(model: &Model, state: &[Value], var: usize, prefix: &[Value]) -> Result<Vec<Value>, String> {
+pub fn prepend(
+    model: &Model,
+    state: &[Value],
+    var: usize,
+    prefix: &[Value],
+) -> Result<Vec<Value>, String> {
     let logs = state
         .get(var)
         .and_then(logs)
@@ -148,7 +157,9 @@ pub fn certify_shift<'a, 'b>(
     stop: &mut dyn FnMut() -> bool,
 ) -> Result<Shifted, Uncertified> {
     let Some(view) = &model.view else {
-        return Err(Uncertified::Read("a shifted VIEW certificate without a VIEW".into()));
+        return Err(Uncertified::Read(
+            "a shifted VIEW certificate without a VIEW".into(),
+        ));
     };
     let outside: Vec<&PredicateAtom> = steps.into_iter().collect();
     let atoms: Vec<&PredicateAtom> = atoms.into_iter().chain(outside.iter().copied()).collect();
@@ -186,20 +197,19 @@ fn generated(model: &Model, state: &[Value]) -> Result<Vec<Generated>, Uncertifi
         model
             .evaluator
             .next_states(action, &s0, 0, &mut |s: &Successor<'_>| {
-                match s.state.iter().cloned().collect::<Option<Vec<Value>>>() {
-                    Some(t) => {
-                        states.push(t);
-                        Flow::Continue
-                    }
-                    None => {
-                        incomplete = true;
-                        Flow::Stop
-                    }
+                if let Some(t) = s.state.iter().cloned().collect::<Option<Vec<Value>>>() {
+                    states.push(t);
+                    Flow::Continue
+                } else {
+                    incomplete = true;
+                    Flow::Stop
                 }
             })
             .map_err(|e| unread(&e.error))?;
         if incomplete {
-            return Err(Uncertified::Read("a successor with an unassigned variable".into()));
+            return Err(Uncertified::Read(
+                "a successor with an unassigned variable".into(),
+            ));
         }
         for t in states {
             let in_model = concrete_in_model(model, Some(state), &t)?;
@@ -213,8 +223,16 @@ fn generated(model: &Model, state: &[Value]) -> Result<Vec<Generated>, Uncertifi
     Ok(out)
 }
 
-fn concrete_in_model(model: &Model, s0: Option<&[Value]>, s1: &[Value]) -> Result<bool, Uncertified> {
-    let holds = |pred: &dive_model::Pred, st: &St| match model.evaluator.eval_scoped(&pred.scope, pred.expr, st) {
+fn concrete_in_model(
+    model: &Model,
+    s0: Option<&[Value]>,
+    s1: &[Value],
+) -> Result<bool, Uncertified> {
+    let holds = |pred: &dive_model::Pred, st: &St| match model.evaluator.eval_scoped(
+        &pred.scope,
+        pred.expr,
+        st,
+    ) {
         Ok(Value::Bool(b)) => Ok(b),
         Ok(_) => Err(Uncertified::Read("a constraint is not a Boolean".into())),
         Err(e) => Err(unread(&e)),
@@ -261,15 +279,12 @@ fn initial_states(c: &Certifier<'_>) -> Result<Vec<Vec<Value>>, Uncertified> {
                 halted = true;
                 return Flow::Stop;
             }
-            match s.state.iter().cloned().collect::<Option<Vec<Value>>>() {
-                Some(t) => {
-                    states.push(t);
-                    Flow::Continue
-                }
-                None => {
-                    incomplete = true;
-                    Flow::Stop
-                }
+            if let Some(t) = s.state.iter().cloned().collect::<Option<Vec<Value>>>() {
+                states.push(t);
+                Flow::Continue
+            } else {
+                incomplete = true;
+                Flow::Stop
             }
         })
         .map_err(|e| unread(&e.error))?;
@@ -277,7 +292,9 @@ fn initial_states(c: &Certifier<'_>) -> Result<Vec<Vec<Value>>, Uncertified> {
         return Err(Uncertified::Stopped);
     }
     if incomplete {
-        return Err(Uncertified::Read("an initial state with an unassigned variable".into()));
+        return Err(Uncertified::Read(
+            "an initial state with an unassigned variable".into(),
+        ));
     }
     let mut out = Vec::new();
     for s in states {
@@ -288,7 +305,11 @@ fn initial_states(c: &Certifier<'_>) -> Result<Vec<Vec<Value>>, Uncertified> {
     Ok(out)
 }
 
-#[allow(clippy::too_many_lines, reason = "the passes of one certificate")]
+#[allow(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    reason = "the passes of one certificate, in the masked certificate's names"
+)]
 fn run(c: &mut Certifier<'_>, graph: &mut dyn Quotient) -> Result<Shifted, Uncertified> {
     let model = c.model;
     // Pass 1: the representatives, Core's successors checked against the
@@ -310,10 +331,10 @@ fn run(c: &mut Certifier<'_>, graph: &mut dyn Quotient) -> Result<Shifted, Uncer
         ));
     };
     let mut alphabet = Vec::new();
-    let mut reds = Vec::with_capacity(reps.len());
+    let mut reduced = Vec::with_capacity(reps.len());
     for (v, a) in reps.iter().enumerate() {
         letters(a, var, &mut alphabet);
-        reds.push(reduce(model, a, var).map_err(|e| class_error(v, e))?.1);
+        reduced.push(reduce(model, a, var).map_err(|e| class_error(v, e))?.1);
     }
     let mut v = 0;
     while v < graph.vertices() {
@@ -322,7 +343,7 @@ fn run(c: &mut Certifier<'_>, graph: &mut dyn Quotient) -> Result<Shifted, Uncer
             // A quotient that finds classes as it is read.
             let a = graph.representative(v).map_err(Uncertified::Read)?;
             letters(&a, var, &mut alphabet);
-            reds.push(reduce(model, &a, var).map_err(|e| class_error(v, e))?.1);
+            reduced.push(reduce(model, &a, var).map_err(|e| class_error(v, e))?.1);
             reps.push(a);
         }
         let originals = graph.successors(v).map_err(Uncertified::Read)?;
@@ -347,17 +368,22 @@ fn run(c: &mut Certifier<'_>, graph: &mut dyn Quotient) -> Result<Shifted, Uncer
                 !used[j] && o.action.is_none_or(|a| a == g.action) && g.state == o.state
             });
             let Some(j) = found else {
-                return Err(class_error(v, "a successor in Core's graph is not a generated successor"));
+                return Err(class_error(
+                    v,
+                    "a successor in Core's graph is not a generated successor",
+                ));
             };
             used[j] = true;
-            while reds.len() <= o.target && reds.len() < graph.vertices() {
-                let w = reds.len();
+            while reduced.len() <= o.target && reduced.len() < graph.vertices() {
+                let w = reduced.len();
                 let a = graph.representative(w).map_err(Uncertified::Read)?;
                 letters(&a, var, &mut alphabet);
-                reds.push(reduce(model, &a, var).map_err(|e| class_error(w, e))?.1);
+                reduced.push(reduce(model, &a, var).map_err(|e| class_error(w, e))?.1);
                 reps.push(a);
             }
-            let target = reds.get(o.target).ok_or_else(|| Uncertified::Read("a class out of range".into()))?;
+            let target = reduced
+                .get(o.target)
+                .ok_or_else(|| Uncertified::Read("a class out of range".into()))?;
             let (_, red) = reduce(model, &o.state, var).map_err(|e| class_error(v, e))?;
             if red != *target {
                 return Err(class_error(
@@ -386,10 +412,12 @@ fn run(c: &mut Certifier<'_>, graph: &mut dyn Quotient) -> Result<Shifted, Uncer
         letters(&s, var, &mut alphabet);
         let key = view(&s)?;
         let Some(&(_, r)) = root_views.iter().find(|(k, _)| *k == key) else {
-            return Err(Uncertified::Read("an initial state outside every initial VIEW class".into()));
+            return Err(Uncertified::Read(
+                "an initial state outside every initial VIEW class".into(),
+            ));
         };
         let (_, red) = reduce(model, &s, var).map_err(|e| class_error(r, e))?;
-        if red != reds[r] {
+        if red != reduced[r] {
             return Err(class_error(
                 r,
                 "two initial states of one VIEW class differ beyond the dropped prefix",
@@ -421,9 +449,9 @@ fn run(c: &mut Certifier<'_>, graph: &mut dyn Quotient) -> Result<Shifted, Uncer
                 .successors(&action.scope(), action.expr(), &m)
                 .map_err(|f| c.failed(v, &f))?;
             for t in next {
-                let concrete = session.unshift(&m, &t, var).ok_or_else(|| {
-                    class_error(v, "a step changes the prefix the VIEW drops")
-                })?;
+                let concrete = session
+                    .unshift(&m, &t, var)
+                    .ok_or_else(|| class_error(v, "a step changes the prefix the VIEW drops"))?;
                 let inside = c.in_model(&m, &t).map_err(|f| c.failed(v, &f))?;
                 if inside {
                     c.step_atoms(&m, &t).map_err(|f| c.failed(v, &f))?;
@@ -448,12 +476,15 @@ fn run(c: &mut Certifier<'_>, graph: &mut dyn Quotient) -> Result<Shifted, Uncer
         }
         let mut used = vec![false; derived.len()];
         for g in &mine {
-            let found = derived.iter().enumerate().position(|(j, (action, t, inside, _))| {
-                !used[j]
-                    && *action == g.action
-                    && *inside == g.in_model
-                    && prepend(model, t, var, &prefix).is_ok_and(|s| s == g.state)
-            });
+            let found = derived
+                .iter()
+                .enumerate()
+                .position(|(j, (action, t, inside, _))| {
+                    !used[j]
+                        && *action == g.action
+                        && *inside == g.in_model
+                        && prepend(model, t, var, &prefix).is_ok_and(|s| s == g.state)
+                });
             let Some(j) = found else {
                 return Err(class_error(
                     v,
@@ -471,7 +502,11 @@ fn run(c: &mut Certifier<'_>, graph: &mut dyn Quotient) -> Result<Shifted, Uncer
 ///
 /// # Errors
 /// The variable is not a function of sequences.
-pub fn split(model: &Model, state: &[Value], shifted: Shifted) -> Result<(Vec<Value>, Vec<Value>), String> {
+pub fn split(
+    model: &Model,
+    state: &[Value],
+    shifted: Shifted,
+) -> Result<(Vec<Value>, Vec<Value>), String> {
     reduce(model, state, shifted.var)
 }
 
@@ -534,7 +569,9 @@ pub fn lift(
     // `x` is x_{n+1}: `σ_{q w}(u_k)`.
     let closing = states.pop().ok_or("an empty word")?;
     let (close_prefix, close_red) = reduce(model, &closing, var)?;
-    let back = states.get(back_to).ok_or("the loop start is past the word")?;
+    let back = states
+        .get(back_to)
+        .ok_or("the loop start is past the word")?;
     let (_, back_red) = reduce(model, back, var)?;
     if close_red != back_red {
         return Err("the lasso's last step does not reach its loop start's class".into());
@@ -545,7 +582,12 @@ pub fn lift(
         let (p, _) = reduce(model, s, var)?;
         q = Some(match q {
             None => p,
-            Some(q) => q.into_iter().zip(&p).take_while(|(a, b)| a == *b).map(|(a, _)| a).collect(),
+            Some(q) => q
+                .into_iter()
+                .zip(&p)
+                .take_while(|(a, b)| a == *b)
+                .map(|(a, _)| a)
+                .collect(),
         });
     }
     let q = q.unwrap_or_default();
