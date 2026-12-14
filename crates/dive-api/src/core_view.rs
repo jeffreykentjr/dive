@@ -289,12 +289,15 @@ fn in_model(
     s0: Option<&[Value]>,
     s1: &[Value],
 ) -> Result<bool, dive_eval::EvalError> {
-    let holds = |pred: &dive_model::Pred, st: &dive_eval::St| match model
-        .evaluator
-        .eval_scoped(&pred.scope, pred.expr, st)?
-    {
+    let holds = |pred: &dive_model::Pred, st: &dive_eval::St| match model.evaluator.eval_scoped(
+        &pred.scope,
+        pred.expr,
+        st,
+    )? {
         Value::Bool(b) => Ok(b),
-        _ => Err(dive_eval::EvalError::bug("a constraint that is not a Boolean")),
+        _ => Err(dive_eval::EvalError::bug(
+            "a constraint that is not a Boolean",
+        )),
     };
     let st = dive_eval::St::state(s1.iter().cloned().map(Some).collect());
     for c in &model.constraints {

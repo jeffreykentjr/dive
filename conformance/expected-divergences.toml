@@ -972,6 +972,15 @@ justification = "D-058: the VIEW certificate fails for the property Prop == [](c
 link = "docs/divergences.md#d-058-liveness-under-an-uncertified-view"
 
 [[divergence]]
+id = "d058-mcnanomedium-dive"
+pattern = "specifications/NanoBlockchain/MCNanoMedium.cfg"
+profile = "dive"
+expected_verdict = "success"
+fields = ["counts.*"]
+justification = "D-058: TypeInvariant reads hashFunction, which the VIEW drops, so the certificate fails and the invariants are checked on the concrete graph: they hold on its 552991 distinct states (1728895 generated); TLC checks only the 530587 states its VIEW keeps. No trace validation is excused."
+link = "docs/divergences.md#d-058-liveness-under-an-uncertified-view"
+
+[[divergence]]
 id = "d058-atomreadsdropped-tlc"
 pattern = "specifications/AtomReadsDropped/Unsound.cfg"
 profile = "tlc"
@@ -1048,6 +1057,15 @@ expected_verdict = "safety-violation"
 exit_code_pair = { expected = 0, actual = 12 }
 fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
 justification = "Nominal compat gap (ADR 0153), D-058: the VIEW certificate fails for the property Prop == [](c # 2), so the check runs on the concrete graph: the state with c = 2 violates Prop; TLC keeps only the states with c = 0 and c = 1 and reports success. No trace validation is excused."
+link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
+
+[[divergence]]
+id = "d058-mcnanomedium-tlc"
+pattern = "specifications/NanoBlockchain/MCNanoMedium.cfg"
+profile = "tlc"
+expected_verdict = "success"
+fields = ["counts.*"]
+justification = "Nominal compat gap (ADR 0153), D-058: TypeInvariant reads hashFunction, which the VIEW drops, so the certificate fails and the invariants are checked on the concrete graph: they hold on its 552991 distinct states (1728895 generated); TLC checks only the 530587 states its VIEW keeps. No trace validation is excused."
 link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
 
 # D-059: under a certified VIEW, each step between two classes keeps its own
