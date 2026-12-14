@@ -636,3 +636,58 @@ fn a_loop_through_a_step_into_its_own_class_closes_on_its_first_state() {
         }
     }
 }
+
+/// The VIEW drops `h`. `<<B>>_h` with `B` false on every step is false
+/// without reading `h`, so the loop still closes on the VIEW. In the control,
+/// `[B]_h` with `B` false needs `h`: the loop must not close on the VIEW.
+#[test]
+fn an_action_that_decides_its_subscripted_form_skips_the_subscript_on_a_view_loop() {
+    for (tag, prop, view_closed) in [
+        ("subfalse", "[]<>(x = 2) \\/ []<><<B>>_h", true),
+        ("subboxed", "[]<>(x = 2) \\/ <>[][B]_h", false),
+    ] {
+        let module = format!(
+            "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, h
+vars == <<x, h>>
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+B == x = 5 /\\ x' = x
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+View == x
+Prop == {prop}
+====
+"
+        );
+        let s = spec(
+            tag,
+            &module,
+            "SPECIFICATION Spec\nVIEW View\nPROPERTY Prop\n",
+        );
+        for compat_tlc in [false, true] {
+            let d = run(&s, compat_tlc, 1);
+            if !view_closed && d["verdict"] == "unsupported" {
+                continue;
+            }
+            assert_eq!(d["verdict"], "liveness-violation", "{tag}: {d}");
+            assert_eq!(d["property"], "Prop", "{tag}: {d}");
+            let trace = &d["counterexample"]["trace"];
+            let closure = if view_closed { "view" } else { "concrete" };
+            assert_eq!(trace["closure"], closure, "{tag}: {d}");
+            let opts = dive_api::trace::TraceOptions {
+                compat_tlc,
+                ..dive_api::trace::TraceOptions::default()
+            };
+            let model =
+                dive_api::trace::SpecModel::load(&s.file, &s.file.with_extension("cfg"), &opts)
+                    .expect("binds");
+            let doc = dive_api::trace::TraceDoc::from_json(trace).expect("reads");
+            assert_eq!(
+                model.validate(&doc).validation,
+                dive_api::trace::Validation::Valid,
+                "{tag}: {d}"
+            );
+        }
+    }
+}

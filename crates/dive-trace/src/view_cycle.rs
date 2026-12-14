@@ -146,6 +146,19 @@ impl Cycle {
         agree(model, &Abs::Known(Value::Bool(value)), action, truth)
     }
 
+    /// Whether `action` is known to be `value` on the masked step from
+    /// position `i`. Outside the loop, or when the masked value depends on
+    /// dropped data or fails, it is not.
+    pub(crate) fn decides(&self, i: usize, scope: &Scope, action: ExprId, value: bool) -> bool {
+        let Some((m, s)) = self.at(i) else {
+            return false;
+        };
+        matches!(
+            self.session.eval(scope, action, m, Some(s)),
+            Ok(Abs::Known(Value::Bool(b))) if b == value
+        )
+    }
+
     /// Step 3 for a stuttering test: whether `sub` is unchanged by the step
     /// from position `i`.
     pub(crate) fn stutters(
