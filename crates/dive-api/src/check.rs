@@ -2348,6 +2348,16 @@ impl CheckReport {
                 doc["core"]["sample"] = core.sample.clone();
             }
         }
+        // A temporal check that fell back to the concrete graph closed its
+        // loop on concrete state equality, which the validator then checks
+        // under the configuration's VIEW as without it (D-058).
+        if self.view_liveness.is_some()
+            && let Some(trace) = doc
+                .pointer_mut("/counterexample/trace")
+                .and_then(Value::as_object_mut)
+        {
+            trace.insert("closure".to_owned(), json!("concrete"));
+        }
         // Every exported trace document records the run's JavaTime, so the
         // independent validator replays it without `--java-time` (D-054).
         if let Some(time) = self.recorded_java_time {

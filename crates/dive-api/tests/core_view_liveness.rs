@@ -107,10 +107,33 @@ fn a_property_of_dropped_data_on_an_unbounded_concrete_graph_is_refused_by_name(
     }
 }
 
+/// Validates `d`'s counterexample independently, against the configuration
+/// with its `VIEW`.
+fn assert_validated(file: &std::path::Path, cfg: &std::path::Path, compat_tlc: bool, d: &Value) {
+    use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+    assert_eq!(d["counterexample"]["trace"]["closure"], "concrete", "{d}");
+    let trace = TraceDoc::from_json(&d["counterexample"]["trace"]).expect("trace document");
+    let model = SpecModel::load(
+        file,
+        cfg,
+        &TraceOptions {
+            compat_tlc,
+            ..TraceOptions::default()
+        },
+    )
+    .expect("independent model");
+    assert_eq!(
+        model.try_validate(&trace).expect("validation").validation,
+        Validation::Valid,
+        "{d}"
+    );
+}
+
 #[test]
 fn copying_dropped_data_into_kept_data_is_checked_on_the_concrete_graph() {
-    // `x' = h` copies dropped data, so the quotient is not certified; the
-    // concrete graph has two states, where Toggles holds.
+    // `x' = h` copies dropped data, so the quotient is not certified. On the
+    // concrete graph's two states CopySpec may stutter forever, so Toggles
+    // is violated.
     let s = spec(
         "copied",
         MODULE,
@@ -119,13 +142,15 @@ fn copying_dropped_data_into_kept_data_is_checked_on_the_concrete_graph() {
     for compat_tlc in [false, true] {
         for workers in [1, 4] {
             let d = run(&s, compat_tlc, workers);
-            assert_eq!(d["verdict"], "success", "{d}");
+            assert_eq!(d["verdict"], "liveness-violation", "{d}");
+            assert_eq!(d["property"], "Toggles", "{d}");
             assert_eq!(d["statistics"]["distinct"], 2, "{d}");
             assert_eq!(d["view_liveness"]["effective"], "concrete", "{d}");
             let reason = d["view_liveness"]["uncertified"]
                 .as_str()
                 .unwrap_or_default();
             assert!(reason.contains("copies data the VIEW drops"), "{d}");
+            assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
         }
     }
 }
@@ -201,10 +226,14 @@ fn steps_into_one_class_that_differ_on_a_temporal_action_keep_their_own_truth() 
 /// The controls of `conformance/corpus/view-liveness-certificate`: each
 /// `Unsound.cfg` keeps a VIEW under which TLC's quotient answer is wrong, and
 /// its `Sound.cfg` twin drops only `w`, which nothing reads.
-fn control(name: &str, cfg: &str, compat_tlc: bool, workers: usize) -> Value {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+fn control_dir(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../conformance/corpus/view-liveness-certificate/specifications")
-        .join(name);
+        .join(name)
+}
+
+fn control(name: &str, cfg: &str, compat_tlc: bool, workers: usize) -> Value {
+    let dir = control_dir(name);
     let req = CheckRequest {
         config: Some(dir.join(format!("{cfg}.cfg"))),
         file: dir.join(format!("{name}.tla")),
@@ -255,7 +284,13 @@ fn an_unsound_view_is_checked_on_the_concrete_graph() {
                 } else {
                     assert_eq!(d["verdict"], "liveness-violation", "{at}");
                     assert_eq!(d["property"], "Prop", "{at}");
-                    assert!(!d["counterexample"].is_null(), "{at}");
+                    let dir = control_dir(name);
+                    assert_validated(
+                        &dir.join(format!("{name}.tla")),
+                        &dir.join("Unsound.cfg"),
+                        compat_tlc,
+                        &d,
+                    );
                 }
             }
         }

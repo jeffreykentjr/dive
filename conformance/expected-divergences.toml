@@ -883,3 +883,106 @@ expected_verdict = "evaluation-error"
 fields = ["counts.states_left_on_queue", "trace.length"]
 justification = "D-053: TLC names the division by zero of <>(1 \\div x = 1) on the successor of x = 3 before it expands x = 0; Core reports Next's division by zero at x = 0 with the 2-state behavior and an empty queue. Error class 2179, exit 255, 2 generated/2 distinct/depth 2 and independent trace validation are unchanged."
 link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+# D-058: liveness under an uncertified VIEW is checked on the concrete graph
+# (owner-approved default via the coordinator, 2026-12-14). TLC checks the
+# states its VIEW keeps; on these controls that answer is wrong by construction.
+# Counts are the concrete graph's. Violations are concrete lassos the validator checks.
+
+[[divergence]]
+id = "d058-atomreadsdropped-dive"
+pattern = "specifications/AtomReadsDropped/Unsound.cfg"
+profile = "dive"
+expected_verdict = "success"
+fields = ["counts.*"]
+justification = "D-058: the VIEW certificate fails, so the property is checked on the concrete graph: Prop holds; TLC keeps 2 of the 4 concrete states (c = 2 is never kept). No trace validation is excused."
+link = "docs/divergences.md#d-058-liveness-under-an-uncertified-view"
+
+[[divergence]]
+id = "d058-countersomemembers-dive"
+pattern = "specifications/CounterSomeMembers/Unsound.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 13, actual = 0 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-058: the VIEW certificate fails, so the property is checked on the concrete graph: Prop holds on the 9 concrete states; TLC merges the state with c = 2 into the initial class and reports a violation the specification does not have. No trace validation is excused."
+link = "docs/divergences.md#d-058-liveness-under-an-uncertified-view"
+
+[[divergence]]
+id = "d058-enabledreadsdropped-dive"
+pattern = "specifications/EnabledReadsDropped/Unsound.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-058: the VIEW certificate fails, so the property is checked on the concrete graph: from the initial state with c = 1, Go2 is never enabled and x never becomes 1; TLC keeps only c = 0 and reports success. No trace validation is excused."
+link = "docs/divergences.md#d-058-liveness-under-an-uncertified-view"
+
+[[divergence]]
+id = "d058-guardreadsdropped-dive"
+pattern = "specifications/GuardReadsDropped/Unsound.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 13, actual = 0 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-058: the VIEW certificate fails, so the property is checked on the concrete graph: Prop holds: every behavior reaches x = 2; TLC merges x = 0, c = 1 into the initial class and reports a violation the specification does not have. No trace validation is excused."
+link = "docs/divergences.md#d-058-liveness-under-an-uncertified-view"
+
+[[divergence]]
+id = "d058-successordepends-dive"
+pattern = "specifications/SuccessorDepends/Unsound.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-058: the VIEW certificate fails, so the property is checked on the concrete graph: from the initial state with c = 1, x never moves; TLC expands only c = 0 and reports success. No trace validation is excused."
+link = "docs/divergences.md#d-058-liveness-under-an-uncertified-view"
+
+[[divergence]]
+id = "d058-atomreadsdropped-tlc"
+pattern = "specifications/AtomReadsDropped/Unsound.cfg"
+profile = "tlc"
+expected_verdict = "success"
+fields = ["counts.*"]
+justification = "Nominal compat gap (ADR 0153), D-058: the VIEW certificate fails, so the property is checked on the concrete graph: Prop holds; TLC keeps 2 of the 4 concrete states (c = 2 is never kept). No trace validation is excused."
+link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
+
+[[divergence]]
+id = "d058-countersomemembers-tlc"
+pattern = "specifications/CounterSomeMembers/Unsound.cfg"
+profile = "tlc"
+expected_verdict = "success"
+exit_code_pair = { expected = 13, actual = 0 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "Nominal compat gap (ADR 0153), D-058: the VIEW certificate fails, so the property is checked on the concrete graph: Prop holds on the 9 concrete states; TLC merges the state with c = 2 into the initial class and reports a violation the specification does not have. No trace validation is excused."
+link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
+
+[[divergence]]
+id = "d058-enabledreadsdropped-tlc"
+pattern = "specifications/EnabledReadsDropped/Unsound.cfg"
+profile = "tlc"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "Nominal compat gap (ADR 0153), D-058: the VIEW certificate fails, so the property is checked on the concrete graph: from the initial state with c = 1, Go2 is never enabled and x never becomes 1; TLC keeps only c = 0 and reports success. No trace validation is excused."
+link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
+
+[[divergence]]
+id = "d058-guardreadsdropped-tlc"
+pattern = "specifications/GuardReadsDropped/Unsound.cfg"
+profile = "tlc"
+expected_verdict = "success"
+exit_code_pair = { expected = 13, actual = 0 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "Nominal compat gap (ADR 0153), D-058: the VIEW certificate fails, so the property is checked on the concrete graph: Prop holds: every behavior reaches x = 2; TLC merges x = 0, c = 1 into the initial class and reports a violation the specification does not have. No trace validation is excused."
+link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
+
+[[divergence]]
+id = "d058-successordepends-tlc"
+pattern = "specifications/SuccessorDepends/Unsound.cfg"
+profile = "tlc"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "Nominal compat gap (ADR 0153), D-058: the VIEW certificate fails, so the property is checked on the concrete graph: from the initial state with c = 1, x never moves; TLC expands only c = 0 and reports success. No trace validation is excused."
+link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
