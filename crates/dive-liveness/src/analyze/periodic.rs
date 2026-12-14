@@ -92,6 +92,9 @@ pub struct PrefixCandidate {
     pub back_to: usize,
     /// Actual transitions, including the closing edge.
     pub edges: Vec<capture::Edge>,
+    /// Under a `VIEW`, the state the last one steps to when it is not
+    /// `states[back_to]` but another state of its class.
+    pub view_closing: Option<StateVals>,
     /// Producer-owned prefix; never complete exploration.
     pub exploration: capture::Prefix,
 }
@@ -129,6 +132,7 @@ impl PeriodicAnalysis {
                     states: candidate.states,
                     back_to: candidate.back_to,
                     edges: candidate.edges,
+                    view_closing: candidate.view_closing,
                 },
                 exploration: candidate.exploration.into_evidence(),
             }),

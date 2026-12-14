@@ -72,6 +72,7 @@ fn attribution_helper_retains_its_distinct_final_and_periodic_site() {
             &plans,
             &states,
             0,
+            None,
             Limits::default().atom_cells,
             (&control, &mut errors),
         )

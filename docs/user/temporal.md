@@ -1010,8 +1010,11 @@ closes on the `VIEW`: the last state steps to a state with the `VIEW` of the
 state the loop goes back to, which the trace lists after the loop
 (`"closure": "view"`). Core builds it from actual states, one step at a time,
 and the trace validator proves independently that the loop repeats forever
-([trace validation](traces.md#what-validation-checks)). A violation whose
-steps into one class differ on a temporal action is still refused by name.
+([trace validation](traces.md#what-validation-checks)). Each of its steps agrees
+on every temporal action with the step the check took between the two
+classes. TLC instead labels two classes by the first step it generates
+between them, so its answer can depend on generation order
+([D-059](../tlc-differences.md#d-059-liveness-under-a-view-whose-steps-into-one-class-differ)).
 
 The certificate covers temporal properties only. An `INVARIANT` is checked
 only on the kept states, as in TLC, so a state the `VIEW` merges into an

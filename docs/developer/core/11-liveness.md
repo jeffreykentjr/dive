@@ -947,6 +947,9 @@ budgets capped at 900 s; harness reports kept outside the repository):
   class exact: each class's first state is expanded with the data the `VIEW`
   drops hidden (`dive_eval::hidden`), and every successor, constraint and
   atom must be decided on known data. A violation's word of class
-  representatives is lifted to actual states (`temporal::native::lift_view`)
-  and closes on a successor with the loop target's `VIEW`; `dive-trace`
+  representatives is lifted to actual states before attribution
+  (`dive_liveness::analyze::view_lift`): each step takes a successor in the
+  original step's class that agrees with it on every action atom, since
+  edges are labeled per original step (D-059). The loop closes on a
+  successor with the loop target's `VIEW`; `dive-trace`
   proves the loop repeats from it on its own (`view_cycle`, ADR 0174).

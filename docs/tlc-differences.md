@@ -41,6 +41,10 @@ reproduce TLC:
   property's answer is checked on the full state space, with its counts, not
   on the states TLC's `VIEW` keeps
   ([D-058](#d-058-liveness-under-a-view-that-merges-states-that-behave-differently)).
+- Under a certified `VIEW`, each step between two classes keeps its own truth
+  values, so a fairness action taken by only some of them is not decided by
+  generation order
+  ([D-059](#d-059-liveness-under-a-view-whose-steps-into-one-class-differ)).
 - Temporal checking uses dive's own schedule and validated counterexamples;
   TLC's `-lncheck off` and `-lncheck final` behavior is not reproduced.
 - A property such as `~(\A i \in {} : []TRUE)` is checked, where TLC stops at
@@ -1143,7 +1147,7 @@ dive refuses by name where it cannot match TLC. These are the refusals.
   - every random draw made while checking the trace, even with the run's `-seed` and `-fp`: only the successor generator determines its stream position.
 
   A step label that names an operator with parameters is noted and not checked.
-- **`VIEW` combined with liveness, in two cases.** Core checks a temporal property on the `VIEW`'s classes, as TLC does, once it has proved that every state of a class behaves like the class's first state, with the data the `VIEW` drops never decided on ([temporal checking](user/temporal.md#temporal-properties-with-a-view)). `ewd998/EWD998ChanID` is checked this way in both profiles, with TLC's counts. A violation on a certified quotient is reported with TLC's verdict, counts and property; its counterexample lists the closing successor after the loop (`"closure": "view"`) where TLC repeats the loop's first state, and every step in it is an actual step. When the proof fails, the property is checked on the full state space instead ([D-058](#d-058-liveness-under-a-view-that-merges-states-that-behave-differently)). Two cases are refused by name: a violation on the classes whose steps into one class differ on a temporal action, and an uncertified `VIEW` whose full state space does not finish within the run's budget or state bound.
+- **`VIEW` combined with liveness, beyond the state bound.** Core checks a temporal property on the `VIEW`'s classes, as TLC does, once it has proved that every state of a class behaves like the class's first state, with the data the `VIEW` drops never decided on ([temporal checking](user/temporal.md#temporal-properties-with-a-view)); `ewd998/EWD998ChanID` is checked this way in both profiles, with TLC's counts. A violation is reported with a counterexample of actual steps; it lists the closing successor after the loop (`"closure": "view"`) where TLC repeats the loop's first state. When the proof fails, the property is checked on the full state space instead ([D-058](#d-058-liveness-under-a-view-that-merges-states-that-behave-differently)), and the check is refused by name when that does not finish within the run's budget or state bound.
 - **TLC's exact liveness counterexample.** TLC picks its lasso through hash-table and SCC visiting order, which depends on the fingerprint polynomial. dive reports a deterministic short lasso that the validator accepts, with the same verdict and state-space facts. Each report names every property proved false on its own counterexample, so different valid lassos can name different sets. `--lasso tlc` is a usage error ([D-013](#d-013-a-deterministic-short-liveness-counterexample)).
 - **Configurations embedded in a `.tla` file.** TLC can read a configuration from a `---- CONFIG Name ----` section of a `.tla` file. `dive parse --config X.tla` refuses this as `unsupported`.
 - **Binding refusals.** Binding a specification to its configuration refuses, naming the feature:
@@ -1797,6 +1801,35 @@ names the case. A binding used once, before any such conjunct, runs
 with TLC's draws. The same rules apply to `Print` and `PrintT`, and to an
 operator argument, except that TLC keeps an argument's value for a second use
 in the same conjunct, so that use runs.
+
+## D-059: Liveness under a VIEW whose steps into one class differ
+
+| | |
+|---|---|
+| **Kind** | Different answer |
+| **Default** | In both profiles: each step between two `VIEW` classes keeps its own truth values |
+| **TLC behavior** | None: TLC labels a pair of kept states by the first step it generates between them |
+| **Status** | default |
+
+**What TLC does.** With a `VIEW`, TLC keeps one state per `VIEW` value and one truth value per action formula for each pair of kept states, taken from the first step it generates between them. When two steps lead into the same class and only one of them is a fairness action's step, TLC's answer depends on which one `Next` generates first:
+
+```tla
+VARIABLES x, y
+Jump(v) == x' = 1 - x /\ y' = v
+Next == IF Reverse THEN Jump(1) \/ Jump(0) ELSE Jump(0) \/ Jump(1)
+A == x = 1 /\ Jump(1)
+Spec == Init /\ [][Next]_<<x, y>> /\ WF_<<x, y>>(Next) /\ SF_<<x, y>>(A)
+Bad == []<>(x = 9)
+View == x
+```
+
+`Bad` is false on every fair behavior. With `Reverse = TRUE`, TLC reports the violation. With `Reverse = FALSE`, it records the step into `x = 0` as one that is not an `A` step, finds no fair cycle, and reports success.
+
+**What dive does.** dive checks the `VIEW`'s classes once it has proved that every state of a class behaves like the state kept for it (see [temporal properties with a VIEW](user/temporal.md#temporal-properties-with-a-view)), and gives each step its own truth values. It reports the violation in both orders, with TLC's counts. The counterexample is made of actual steps, which the trace validator checks; its loop may close on the `VIEW` (`"closure": "view"`). Under `--compat=tlc` dive does the same, a [compat gap](#compat-gaps).
+
+**Reproduce.** `liveness-quotient-primary` `ViewTwinTargets/Forward.cfg`.
+
+---
 
 ## D-058: Liveness under a VIEW that merges states that behave differently
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_run_id": "20261214T124854518-dive-small",
+  "source_run_id": "20261214T131855488-dive-small",
   "implementation": "dive",
   "profile": "dive",
   "engine": "core",
@@ -224,8 +224,8 @@
     "liveness-atom-error-timing:specifications/TableauInitAtomError/TableauInitAtomError.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
     "liveness-quotient-primary:specifications/P4Unreduced/P4SymLive.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":2,"states_generated":3,"depth":2}]},
     "liveness-quotient-primary:specifications/SymmetricPropertyUnreduced/SymLiveSymProp.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":2,"states_generated":3,"depth":2}]},
-    "liveness-quotient-primary:specifications/ViewTwinTargets/Forward.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
-    "liveness-quotient-primary:specifications/ViewTwinTargets/Reverse.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
+    "liveness-quotient-primary:specifications/ViewTwinTargets/Forward.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"liveness-violation","verdict_code":2116,"error_class":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_code":13,"violated_property":"Bad","distinct_states":2,"states_generated":5,"depth":2}]},
+    "liveness-quotient-primary:specifications/ViewTwinTargets/Reverse.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"liveness-violation","verdict_code":2116,"error_class":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_code":13,"violated_property":"Bad","distinct_states":2,"states_generated":5,"depth":2}]},
     "naturals-division:specifications/NatDivPinned/NatDivPinned.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2107,"error_class":"TLC_INVARIANT_VIOLATED_INITIAL","exit_code":12,"violated_property":"ConstantValues"}]},
     "naturals-division:specifications/NatDivTrace/NatDivTrace.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2110,"error_class":"TLC_INVARIANT_VIOLATED_BEHAVIOR","exit_code":12,"violated_property":"Inv","distinct_states":2,"states_generated":2,"depth":2}]},
     "nested-powerset-primary:specifications/ExplicitOuterPowersetCardinality/ExplicitOuterPowersetCardinality.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":1,"states_generated":2,"depth":1}]},

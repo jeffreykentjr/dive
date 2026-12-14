@@ -986,3 +986,27 @@ exit_code_pair = { expected = 0, actual = 13 }
 fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
 justification = "Nominal compat gap (ADR 0153), D-058: the VIEW certificate fails, so the property is checked on the concrete graph: from the initial state with c = 1, x never moves; TLC expands only c = 0 and reports success. No trace validation is excused."
 link = "docs/tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently"
+
+# D-059: under a certified VIEW, each step between two classes keeps its own
+# truth values (standing correct-by-default ruling). TLC labels a pair of kept
+# states by the first step it generates, so its answer depends on Next's order.
+
+[[divergence]]
+id = "d059-viewtwintargets-forward-dive"
+pattern = "specifications/ViewTwinTargets/Forward.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
+justification = "D-059: Bad is false on every behavior, and the fair ones take the A step into x = 0 infinitely often; TLC labels the step into x = 0 by the non-A Jump(0) it generates first, finds no fair cycle and reports success. Counts are TLC's. No trace validation is excused."
+link = "docs/divergences.md#d-059-liveness-under-a-view-whose-steps-into-one-class-differ"
+
+[[divergence]]
+id = "d059-viewtwintargets-forward-tlc"
+pattern = "specifications/ViewTwinTargets/Forward.cfg"
+profile = "tlc"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
+justification = "Nominal compat gap (ADR 0153), D-059: Bad is false on every behavior, and the fair ones take the A step into x = 0 infinitely often; TLC labels the step into x = 0 by the non-A Jump(0) it generates first, finds no fair cycle and reports success. Counts are TLC's. No trace validation is excused."
+link = "docs/tlc-differences.md#d-059-liveness-under-a-view-whose-steps-into-one-class-differ"

@@ -74,6 +74,7 @@ fn word(state: dive_eval::next::StateVals) -> CandidateWord {
             ordinal: None,
             label: None,
         }],
+        view_closing: None,
     }
 }
 

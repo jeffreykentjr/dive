@@ -38,7 +38,8 @@ validator's own; it does not read the checker's certificate. A word it cannot
 prove is `unsupported`, naming the construct that reads the dropped data.
 
 The checker builds such words by lifting the representatives' word to actual
-states, choosing at each step a successor in the next class. It writes
+states, choosing at each step a successor in the next class that agrees
+with the quotient edge's own step on every action atom. It writes
 `"closure": "concrete"` when the loop happens to close on the target itself.
 
 ## Consequences

@@ -25,6 +25,10 @@ pub struct NativeWord {
     pub back_to: usize,
     /// Original transitions, including the closing edge and stutters.
     pub edges: Vec<capture::Edge>,
+    /// Under a `VIEW`, the state the last one steps to when it is not
+    /// `states[back_to]` but another state of its class: the loop closes on
+    /// the `VIEW`. `states` are then actual states, not class representatives.
+    pub view_closing: Option<dive_eval::next::StateVals>,
 }
 
 /// A final decision paired with actual completed exploration, never a prefix.
@@ -84,6 +88,7 @@ impl Completed {
                     states: word.states,
                     back_to: word.back_to,
                     edges: word.edges,
+                    view_closing: word.view_closing,
                     exploration: captured,
                 })
             }
@@ -102,6 +107,7 @@ impl Prefix {
             states: word.states,
             back_to: word.back_to,
             edges: word.edges,
+            view_closing: word.view_closing,
             exploration: captured,
         }
     }

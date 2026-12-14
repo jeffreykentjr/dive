@@ -234,12 +234,33 @@ fn steps_into_one_class_that_differ_on_a_temporal_action_keep_their_own_truth() 
                         assert_eq!(d["statistics"]["distinct"], 2, "{at}");
                     } else {
                         // A fair behavior takes A infinitely often, in
-                        // either order; its word's steps into one class
-                        // differ on A, which is not reported yet.
-                        let message = d["message"].as_str().unwrap_or_default();
-                        assert_eq!(d["verdict"], "unsupported", "{at}");
-                        assert!(
-                            message.starts_with("a temporal violation under a VIEW"),
+                        // either order: its counterexample takes the A step
+                        // into x = 0, whichever step represents the class.
+                        assert_eq!(d["verdict"], "liveness-violation", "{at}");
+                        assert_eq!(d["property"], property, "{at}");
+                        assert_eq!(d["statistics"]["distinct"], 2, "{at}");
+                        let trace = &d["counterexample"]["trace"];
+                        let ys: Vec<_> = trace["states"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|state| state["values"]["y"].clone())
+                            .collect();
+                        assert!(ys.contains(&serde_json::json!(1)), "{at}");
+                        let opts = dive_api::trace::TraceOptions {
+                            compat_tlc,
+                            ..dive_api::trace::TraceOptions::default()
+                        };
+                        let model = dive_api::trace::SpecModel::load(
+                            &s.file,
+                            &s.file.with_extension("cfg"),
+                            &opts,
+                        )
+                        .expect("binds");
+                        let doc = dive_api::trace::TraceDoc::from_json(trace).expect("reads");
+                        assert_eq!(
+                            model.validate(&doc).validation,
+                            dive_api::trace::Validation::Valid,
                             "{at}"
                         );
                     }
@@ -578,6 +599,40 @@ Never == []<>(x = 2)
                 dive_api::trace::Validation::Valid,
                 "{tag}: {d}"
             );
+        }
+    }
+}
+
+/// From the class `x = 0`, `Stay` changes only the dropped `y`, so the
+/// quotient word loops on that class through a step into itself. The lasso
+/// closes on its own first state, by a stutter with `Stay`'s atoms, and stays
+/// concrete rather than closing on the VIEW.
+const TWIN_STUTTER: &str = "---- MODULE ViewLive ----
+VARIABLES x, y
+vars == <<x, y>>
+Init == x = 0 /\\ y = 0
+Stay == x' = x /\\ y' = 1
+Go == x = 0 /\\ x' = 1 /\\ y' = 0
+Next == Stay \\/ Go
+Spec == Init /\\ [][Next]_vars
+P == []<><<Go>>_vars
+View == x
+====
+";
+
+#[test]
+fn a_loop_through_a_step_into_its_own_class_closes_on_its_first_state() {
+    let s = spec(
+        "twin-stutter",
+        TWIN_STUTTER,
+        "SPECIFICATION Spec\nPROPERTY P\nVIEW View\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "liveness-violation", "{d}");
+            assert_eq!(d["property"], "P", "{d}");
+            assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
         }
     }
 }
