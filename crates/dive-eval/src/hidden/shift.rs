@@ -264,7 +264,7 @@ impl Session {
                 let Some((mask, x)) = as_shifted(a) else {
                     return Ok(None);
                 };
-                let n = int(self.concrete(env, st, op, &[x.clone()], e)?)?;
+                let n = int(self.concrete(env, st, op, std::slice::from_ref(x), e)?)?;
                 self.lin(mask, n, Int::from(1_i64), e).map(Some)
             }
             (StdOp::SequencesConcat | StdOp::SequencesAppend, [a, Abs::Known(y)]) => {
