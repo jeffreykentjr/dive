@@ -205,6 +205,9 @@ impl Term {
         match &*self.0 {
             Node::Leaf { kind, .. } => *kind,
             Node::Fresh(_) => None,
+            // A shifted sequence and a length of the dropped prefix.
+            Node::Shifted { .. } => Some(Kind::Fcn),
+            Node::Lin { .. } => Some(Kind::Int),
             Node::Op { op, args } => match op {
                 TermOp::Std(s) if int_std(*s) => Some(Kind::Int),
                 TermOp::Std(s) if comparison_std(*s) => Some(Kind::Bool),
@@ -2253,7 +2256,7 @@ impl Session {
             (BuiltinOp::In | BuiltinOp::NotIn, [x, Abs::Known(set)]) if self.shift.is_some() => {
                 match self.shift_member(x, set, e)? {
                     Some(m) => Ok(Abs::Known(Value::Bool(m == (op == BuiltinOp::In)))),
-                    None => Ok(builtin_term(op, vals)),
+                    None => builtin_term(op, vals, e, self.tlc_comparisons()),
                 }
             }
             (BuiltinOp::In | BuiltinOp::NotIn, [x, Abs::Known(Value::Set(s))]) => {
