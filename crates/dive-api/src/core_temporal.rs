@@ -1014,7 +1014,13 @@ fn check_configured_inner(
                 checks,
             )));
         }
-        if analysis.is_err() {
+        // A failure while naming the violated properties comes after the
+        // product found an accepting word on the quotient: the certificate
+        // makes that a real violation, whose naming on class representatives
+        // needs the VIEW's concrete closure.
+        if analysis.as_ref().is_err_and(|failure| {
+            failure.failure.failure().stage != dive_liveness::analyze::Stage::Attribution
+        }) {
             return refused(VIEW_ERROR, options, ir);
         }
         return refused(VIEW_FAILURE, options, ir);

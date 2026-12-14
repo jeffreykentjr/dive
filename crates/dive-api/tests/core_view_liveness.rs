@@ -157,8 +157,7 @@ fn steps_into_one_class_that_differ_on_a_temporal_action_keep_their_own_truth() 
                         let message = d["message"].as_str().unwrap_or_default();
                         assert_eq!(d["verdict"], "unsupported", "{at}");
                         assert!(
-                            message.starts_with("a temporal violation under a VIEW")
-                                || message.starts_with("a temporal evaluation error under a VIEW"),
+                            message.starts_with("a temporal violation under a VIEW"),
                             "{at}"
                         );
                     }
