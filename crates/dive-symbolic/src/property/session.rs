@@ -23,7 +23,7 @@
 //! The proved set contains `Init` and every successor of its admitted
 //! states, those a `CONSTRAINT` excludes included, so it holds every state
 //! Core checks. Each other configured invariant is checked on it
-//! ([`others`]): one it implies is proved; one it does not, or whose
+//! (`others`): one it implies is proved; one it does not, or whose
 //! reading refuses (a partial operator that can fail there included), is
 //! unchecked, and the revision ends unsupported naming it.
 //!
