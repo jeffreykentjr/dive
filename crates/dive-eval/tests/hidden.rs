@@ -431,3 +431,60 @@ fn a_state_with_nothing_hidden_has_the_concrete_successors() {
     })
     .expect("the test thread");
 }
+
+/// Masking many paths of one variable at once hides the same parts as
+/// hiding them one at a time: a part hides everything below it, and a path
+/// to a key the value lacks changes nothing.
+#[test]
+fn a_mask_of_many_paths_hides_what_hiding_each_in_turn_hides() {
+    on_big_stack(|| {
+        let fixture = model(
+            "mask-batch",
+            "---- MODULE MaskBatch ----
+EXTENDS Integers
+VARIABLES f, y
+Init == f = [i \\in 1..4 |-> [j \\in 1..3 |-> i * j]] /\\ y = 7
+Next == UNCHANGED <<f, y>>
+====
+",
+            "INIT Init\nNEXT Next\n",
+        );
+        let b = &fixture.b;
+        let s0 = values(&init(b)[0]);
+        let (fv, yv) = (var(b, "f"), var(b, "y"));
+        let int = |i: i64| Value::from(i);
+        let paths = vec![
+            (fv, vec![int(1), int(2)]),
+            (fv, vec![int(1)]),
+            (fv, vec![int(2), int(3)]),
+            (fv, vec![int(2), int(1)]),
+            (fv, vec![int(3), int(9)]),
+            (fv, vec![int(9)]),
+            (fv, vec![int(4), int(1)]),
+            (fv, vec![int(4), int(1)]),
+        ];
+        let session = b.ev.hidden_session();
+        let masked = session.mask(&s0, &paths).expect("mask");
+        let mut one_by_one = Abs::Known(s0[fv].clone());
+        for (_, path) in &paths {
+            one_by_one = one_by_one.hide(path, b.ev.options().ctx).expect("hide");
+        }
+        let got = masked[fv].as_ref().expect("f");
+        let mut want = one_by_one.hidden_paths();
+        let mut have = got.hidden_paths();
+        want.sort_by_key(|p| format!("{p:?}"));
+        have.sort_by_key(|p| format!("{p:?}"));
+        assert_eq!(have, want);
+        let mut expected = vec![
+            vec![int(1)],
+            vec![int(2), int(1)],
+            vec![int(2), int(3)],
+            vec![int(4), int(1)],
+        ];
+        expected.sort_by_key(|p| format!("{p:?}"));
+        assert_eq!(have, expected);
+        assert!(got.covers(&s0[fv], &b.ev).expect("covers"));
+        assert_eq!(masked[yv].as_ref().and_then(Abs::known), Some(&s0[yv]));
+    })
+    .expect("big stack");
+}

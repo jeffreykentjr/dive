@@ -245,6 +245,49 @@ impl Abs {
         close(partial.shape, partial.entries, ctx)
     }
 
+    /// `value`, at `at` in variable `var`, with the parts at each of `paths`
+    /// (relative to `at`) hidden as leaves of `mask`: the same value as
+    /// hiding them one at a time with [`Self::hide_as`], in one pass.
+    fn hide_all(
+        &self,
+        paths: &[&[Value]],
+        ctx: Ctx,
+        mask: u64,
+        var: usize,
+        at: &mut Vec<Value>,
+    ) -> Result<Self, EvalError> {
+        // Hiding a part hides everything below it, whatever else is hidden.
+        if paths.iter().any(|p| p.is_empty()) {
+            return Ok(Self::Hidden(Term(Arc::new(Node::Leaf {
+                mask,
+                var,
+                path: at.clone(),
+            }))));
+        }
+        let Some(mut partial) = self.entries() else {
+            return Ok(self.clone());
+        };
+        #[allow(
+            clippy::mutable_key_type,
+            reason = "a value's hash cache is its only interior mutability and never changes its hash"
+        )]
+        let mut below: std::collections::HashMap<&Value, Vec<&[Value]>> =
+            std::collections::HashMap::new();
+        for path in paths {
+            if let Some((first, rest)) = path.split_first() {
+                below.entry(first).or_default().push(rest);
+            }
+        }
+        for (key, value) in &mut partial.entries {
+            if let Some(rests) = below.get(&*key) {
+                at.push(key.clone());
+                *value = value.hide_all(rests, ctx, mask, var, at)?;
+                at.pop();
+            }
+        }
+        close(partial.shape, partial.entries, ctx)
+    }
+
     /// The parts of a function as entries, for a known function or a partial
     /// one.
     fn entries(&self) -> Option<Partial> {
@@ -640,17 +683,23 @@ impl Session {
         state: &[Value],
         paths: &[(usize, Vec<Value>)],
     ) -> Result<Masked, EvalError> {
-        let mut out: Vec<Option<Abs>> = state.iter().map(|v| Some(Abs::Known(v.clone()))).collect();
         let mask = NEXT_TERM.fetch_add(1, Ordering::Relaxed);
+        // All of a variable's paths are hidden in one pass over its value,
+        // so a mask of many parts of one function rebuilds it once.
+        let mut by_var: Vec<Vec<&[Value]>> = vec![Vec::new(); state.len()];
         for (var, path) in paths {
-            if let Some(Some(v)) = out.get_mut(*var) {
-                let leaf = Term(Arc::new(Node::Leaf {
-                    mask,
-                    var: *var,
-                    path: path.clone(),
-                }));
-                *v = v.hide_as(path, self.core.ctx, &leaf)?;
+            if let Some(group) = by_var.get_mut(*var) {
+                group.push(path);
             }
+        }
+        let mut out: Vec<Option<Abs>> = Vec::with_capacity(state.len());
+        for (var, (value, group)) in state.iter().zip(&by_var).enumerate() {
+            let known = Abs::Known(value.clone());
+            out.push(Some(if group.is_empty() {
+                known
+            } else {
+                known.hide_all(group, self.core.ctx, mask, var, &mut Vec::new())?
+            }));
         }
         Ok(out.into())
     }

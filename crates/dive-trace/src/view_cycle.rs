@@ -180,58 +180,138 @@ impl Cycle {
 
 /// The scalar parts of `state` the VIEW does not read: whole variables and
 /// subtrees first, then their parts.
+///
+/// Hiding fewer parts never makes the proof unsound, only stricter (step 2
+/// then needs more parts to agree), so the search may stop early. It stops
+/// descending into a subtree whose hidden leaves all reach the VIEW's value,
+/// and it tests a function's arguments in halves, so a VIEW that reads a large
+/// function whole costs a few evaluations, not one per leaf.
 fn mask(
     session: &Session,
     view: &dive_model::Pred,
     state: &[Value],
 ) -> Result<Mask, dive_eval::EvalError> {
-    let mut paths = Vec::new();
-    for (var, value) in state.iter().enumerate() {
-        hide(
-            session,
-            view,
-            state,
-            &mut paths,
-            var,
-            &mut Vec::new(),
-            value,
-        )?;
-    }
-    Ok(paths)
+    search(session, view, state).map(|(paths, _)| paths)
 }
 
-fn hide(
+/// [`mask`], with the number of `VIEW` evaluations it took.
+fn search(
     session: &Session,
     view: &dive_model::Pred,
     state: &[Value],
-    paths: &mut Mask,
-    var: usize,
-    at: &mut Vec<Value>,
-    value: &Value,
-) -> Result<(), dive_eval::EvalError> {
-    let mut leaves = Vec::new();
-    scalars(value, at, &mut leaves);
-    if leaves.is_empty() {
-        return Ok(());
+) -> Result<(Mask, usize), dive_eval::EvalError> {
+    let mut search = Search {
+        session,
+        view,
+        state,
+        paths: Vec::new(),
+        tries: 0,
+    };
+    for (var, value) in state.iter().enumerate() {
+        search.subtree(var, &mut Vec::new(), value)?;
     }
-    let before = paths.len();
-    paths.extend(leaves.into_iter().map(|p| (var, p)));
-    let m = session.mask(state, paths)?;
-    if matches!(
-        session.eval(&view.scope, view.expr, &m, None),
-        Ok(Abs::Known(_))
-    ) {
-        return Ok(());
+    Ok((search.paths, search.tries))
+}
+
+/// The hidden parts found so far, and the number of `VIEW` evaluations.
+struct Search<'a> {
+    session: &'a Session,
+    view: &'a dive_model::Pred,
+    state: &'a [Value],
+    paths: Mask,
+    tries: usize,
+}
+
+/// What hiding a group of leaves does to the `VIEW`.
+enum Hidden {
+    /// The `VIEW` stays known: the leaves stay hidden.
+    Kept,
+    /// The `VIEW`'s value has at least as many hidden parts as leaves were
+    /// hidden, so each is taken to reach it, and none is hidden.
+    Read,
+    /// Some of the leaves may still be hidden alone.
+    Mixed,
+}
+
+impl Search<'_> {
+    /// Hides the leaves at `group` of `var` if the `VIEW` stays known.
+    fn try_hide(
+        &mut self,
+        var: usize,
+        group: Vec<Vec<Value>>,
+    ) -> Result<Hidden, dive_eval::EvalError> {
+        if group.is_empty() {
+            return Ok(Hidden::Kept);
+        }
+        let count = group.len();
+        let before = self.paths.len();
+        self.paths.extend(group.into_iter().map(|p| (var, p)));
+        self.tries += 1;
+        let m = self.session.mask(self.state, &self.paths)?;
+        let outcome = match self
+            .session
+            .eval(&self.view.scope, self.view.expr, &m, None)
+        {
+            Ok(Abs::Known(_)) => return Ok(Hidden::Kept),
+            Ok(value) if value.hidden_paths().len() >= count => Hidden::Read,
+            _ => Hidden::Mixed,
+        };
+        self.paths.truncate(before);
+        Ok(outcome)
     }
-    paths.truncate(before);
-    if let Value::Fcn(f) = value {
-        for (k, v) in f.iter() {
-            at.push(k);
-            hide(session, view, state, paths, var, at, v)?;
-            at.pop();
+
+    /// Hides `value`, at `at` in `var`, whole or in parts.
+    fn subtree(
+        &mut self,
+        var: usize,
+        at: &mut Vec<Value>,
+        value: &Value,
+    ) -> Result<(), dive_eval::EvalError> {
+        let mut leaves = Vec::new();
+        scalars(value, at, &mut leaves);
+        if !matches!(self.try_hide(var, leaves)?, Hidden::Mixed) {
+            return Ok(());
+        }
+        if let Value::Fcn(f) = value {
+            let children: Vec<(Value, Value)> =
+                f.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            self.children(var, at, &children)?;
+        }
+        Ok(())
+    }
+
+    /// Hides the arguments `children` of the function at `at`: together if
+    /// the `VIEW` allows it, otherwise each half, down to one argument.
+    fn children(
+        &mut self,
+        var: usize,
+        at: &mut Vec<Value>,
+        children: &[(Value, Value)],
+    ) -> Result<(), dive_eval::EvalError> {
+        match children {
+            [] => Ok(()),
+            [(k, v)] => {
+                at.push(k.clone());
+                let done = self.subtree(var, at, v);
+                at.pop();
+                done
+            }
+            _ => {
+                let mut leaves = Vec::new();
+                for (k, v) in children {
+                    at.push(k.clone());
+                    scalars(v, at, &mut leaves);
+                    at.pop();
+                }
+                if !matches!(self.try_hide(var, leaves)?, Hidden::Mixed) {
+                    return Ok(());
+                }
+                let (left, right) = children.split_at(children.len() / 2);
+                self.children(var, at, left)?;
+                self.children(var, at, right)
+            }
         }
     }
-    Ok(())
 }
 
 fn scalars(value: &Value, at: &mut Vec<Value>, out: &mut Vec<Vec<Value>>) {
@@ -409,4 +489,97 @@ fn undecided(model: &Model, f: &Fail) -> TemporalError {
         "the loop closes on the VIEW, and {}",
         located(model, f)
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "test fixtures")]
+
+    use std::sync::Arc;
+
+    use dive_value::Value;
+
+    const N: i64 = 256;
+
+    /// The model of `view` over `x`, a counter `h` the VIEW drops and a
+    /// function `f` of `N` arguments.
+    fn model(view: &str) -> dive_model::Model {
+        let module = format!(
+            "---- MODULE ViewMask ----
+EXTENDS Integers
+VARIABLES x, h, f
+vars == <<x, h, f>>
+Init == x = 0 /\\ h = 0 /\\ f = [i \\in 1..{N} |-> 0]
+Next == x' = 1 - x /\\ h' = (h + 1) % 3 /\\ f' = f
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+View == {view}
+Never == []<>(x = 2)
+====
+"
+        );
+        let dir = std::env::temp_dir().join(format!(
+            "dive-trace-view-mask-{}-{}",
+            view.len(),
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("ViewMask.tla");
+        std::fs::write(&file, module).expect("module");
+        let analysis =
+            dive_sema::analyze_file(&file, &dive_sema::Options::default()).expect("parse");
+        assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+        let config = dive_config::parse("SPECIFICATION Spec\nVIEW View\nPROPERTY Never\n")
+            .into_config()
+            .expect("config");
+        let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+        let _ = std::fs::remove_dir_all(&dir);
+        dive_model::bind(ir, &config, &dive_model::BindOptions::dive()).expect("model")
+    }
+
+    /// The paths hidden in the initial state, by variable name, and the
+    /// number of VIEW evaluations.
+    fn hidden(view: &str) -> (Vec<(String, usize)>, usize) {
+        let model = model(view);
+        let ctx = model.evaluator.options().ctx;
+        let names = crate::variables(&model);
+        let f = Value::fcn(
+            (1..=N).map(|i| (Value::from(i), Value::from(0))).collect(),
+            ctx,
+        )
+        .expect("function");
+        let state: Vec<Value> = names
+            .iter()
+            .map(|n| if n == "f" { f.clone() } else { Value::from(0) })
+            .collect();
+        let session = model.evaluator.hidden_session();
+        let view = &model.view.as_ref().expect("VIEW").pred;
+        let (paths, tries) = super::search(&session, view, &state).expect("mask");
+        let mut by_var: Vec<(String, usize)> = Vec::new();
+        for (var, _) in paths {
+            let name = names[var].clone();
+            match by_var.iter_mut().find(|(n, _)| *n == name) {
+                Some((_, count)) => *count += 1,
+                None => by_var.push((name, 1)),
+            }
+        }
+        (by_var, tries)
+    }
+
+    #[test]
+    fn a_view_that_reads_a_function_whole_takes_a_few_evaluations() {
+        let (paths, tries) = hidden("<<x, f>>");
+        assert_eq!(paths, vec![("h".to_owned(), 1)]);
+        // One per variable, and one for f's arguments together: not one per
+        // argument.
+        assert!(tries <= 4, "{tries} VIEW evaluations");
+    }
+
+    #[test]
+    fn a_view_that_reads_one_argument_hides_the_others_in_halves() {
+        let (paths, tries) = hidden("<<x, f[1]>>");
+        let n = usize::try_from(N).expect("small");
+        assert_eq!(paths, vec![("h".to_owned(), 1), ("f".to_owned(), n - 1)]);
+        // About two per halving of f's arguments.
+        assert!(tries <= 3 + 2 * 9, "{tries} VIEW evaluations");
+    }
 }
