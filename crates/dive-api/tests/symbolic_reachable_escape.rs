@@ -52,11 +52,8 @@ impl Folder {
     }
 
     fn request(&self, strategy: Strategy) -> CheckRequest {
-        let mut request = CheckRequest::new(
-            self.file("Model.tla"),
-            self.file("Model.cfg"),
-            strategy,
-        );
+        let mut request =
+            CheckRequest::new(self.file("Model.tla"), self.file("Model.cfg"), strategy);
         request.proof_key = ProofKey::None;
         request.trace = Some(self.file("word.json"));
         request

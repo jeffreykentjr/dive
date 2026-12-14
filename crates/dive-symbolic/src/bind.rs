@@ -59,6 +59,10 @@ pub const WITNESS_LIMIT: usize = 100_000;
 
 /// What to bind.
 #[derive(Clone, Copy, Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of one bind, each named by its caller"
+)]
 pub struct Request<'a> {
     /// The document.
     pub input: &'a SymbolicInput,
