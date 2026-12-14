@@ -679,3 +679,11 @@ id = "init-error-order"
 path = "conformance/corpus/init-error-order"
 license = "MIT"
 layout = "examples-manifest"
+
+# The order of a string-domain function's domain, with and without
+# EXTENDS TLC (#1783), pinned from TLC.
+[[corpus]]
+id = "string-domain-order"
+path = "conformance/corpus/string-domain-order"
+license = "MIT"
+layout = "examples-manifest"
