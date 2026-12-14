@@ -439,8 +439,31 @@ agreement. Like `unported`, it ends the port's agreement, so the entry's gate
 is held exactly to the events before it and the run passes when the gate
 stops there. A declaration without `entries` documents a difference that no
 corpus entry shows (a Rust test grades it instead) and matches nothing on the
-ladder. The `[[rule]]` tables of the same files are `rowdiff.py`'s; any other
-table is a harness failure. The two types of declarations and the port notes
+ladder.
+
+A difference confined to a few keys of one field, where the rest of the
+event and every later event still agree, is masked instead of ending
+agreement there:
+
+```toml
+[[mask]]
+id = "path-receipt-v2"
+entries = ["literal-kinds"]          # exact corpus entry ids, at least one
+stage = "result"                     # the stage of the events masked: result or later
+field = "row.query"                  # the dotted path of exact names holding the keys
+keys = ["format"]                    # exact keys directly inside it
+python = "the v1 receipt format"
+rust = "the v2 receipt format"
+```
+
+For the entries it names, the port comparison leaves those keys out, present
+on one side or both, as it leaves out `volatile.toml`'s, and compares every
+other field; the report
+names the mask. `digest.py write` records the masked keys as the entry's
+`drop`, and `digest.py check` fails when they differ from the masks. A key
+that carries an event's outcome (`exit`, `verdict`, `reason`, `class`,
+`row`, `values`, `value`, `trace`) cannot be masked. The `[[rule]]` tables of
+the same files are `rowdiff.py`'s; any other table is a harness failure. The two types of declarations and the port notes
 are published together in the [symbolic port differences](../../../docs/developer/symbolic-port-differences.md).
 
 ## Frozen digests
