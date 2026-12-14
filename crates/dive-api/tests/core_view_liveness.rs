@@ -1,5 +1,6 @@
 //! Temporal properties under a `VIEW` on Core (issue #1695): checked on the
-//! quotient when every class is certified, refused by name otherwise.
+//! quotient when every class is certified, otherwise on the concrete graph
+//! when it finishes within the budget, and refused by name when it does not.
 #![allow(clippy::expect_used, reason = "test fixtures")]
 
 use std::path::PathBuf;
@@ -74,29 +75,84 @@ fn a_property_of_the_kept_data_holds_on_the_certified_quotient() {
 }
 
 #[test]
-fn a_property_of_dropped_data_is_refused_by_name() {
+fn a_property_of_dropped_data_on_an_unbounded_concrete_graph_is_refused_by_name() {
+    // The quotient is not certified, and the concrete graph (h grows) does
+    // not finish within the state bound.
     let s = spec(
         "dropped",
         MODULE,
         "SPECIFICATION Spec\nVIEW View\nPROPERTY Grows\n",
     );
-    let d = run(&s, false, 1);
-    let text = d.to_string();
-    assert_ne!(d["verdict"], "success", "{d}");
-    assert!(text.contains("reads data the VIEW drops"), "{d}");
+    for compat_tlc in [false, true] {
+        let req = CheckRequest {
+            config: Some(s.file.with_extension("cfg")),
+            file: s.file.clone(),
+            compat_tlc,
+            workers: Some(1),
+            seed: Some(0),
+            max_states: Some(1000),
+            ..CheckRequest::default()
+        };
+        let d = check_file(&req).expect("check runs").to_json();
+        let message = d["message"].as_str().unwrap_or_default();
+        assert_eq!(d["verdict"], "unsupported", "{d}");
+        assert!(message.contains("reads data the VIEW drops"), "{d}");
+        assert!(
+            message.ends_with(
+                "; the concrete graph did not finish within the run's budget or 1000 states"
+            ),
+            "{d}"
+        );
+        assert!(d["view_liveness"].is_null(), "{d}");
+    }
+}
+
+/// Validates `d`'s counterexample independently, against the configuration
+/// with its `VIEW`.
+fn assert_validated(file: &std::path::Path, cfg: &std::path::Path, compat_tlc: bool, d: &Value) {
+    use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+    assert_eq!(d["counterexample"]["trace"]["closure"], "concrete", "{d}");
+    let trace = TraceDoc::from_json(&d["counterexample"]["trace"]).expect("trace document");
+    let model = SpecModel::load(
+        file,
+        cfg,
+        &TraceOptions {
+            compat_tlc,
+            ..TraceOptions::default()
+        },
+    )
+    .expect("independent model");
+    assert_eq!(
+        model.try_validate(&trace).expect("validation").validation,
+        Validation::Valid,
+        "{d}"
+    );
 }
 
 #[test]
-fn copying_dropped_data_into_kept_data_is_refused_by_name() {
+fn copying_dropped_data_into_kept_data_is_checked_on_the_concrete_graph() {
+    // `x' = h` copies dropped data, so the quotient is not certified. On the
+    // concrete graph's two states CopySpec may stutter forever, so Toggles
+    // is violated.
     let s = spec(
         "copied",
         MODULE,
         "SPECIFICATION CopySpec\nVIEW View\nPROPERTY Toggles\n",
     );
-    let d = run(&s, false, 1);
-    let text = d.to_string();
-    assert_ne!(d["verdict"], "success", "{d}");
-    assert!(text.contains("copies data the VIEW drops"), "{d}");
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "liveness-violation", "{d}");
+            assert_eq!(d["property"], "Toggles", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 2, "{d}");
+            assert_eq!(d["view_liveness"]["effective"], "concrete", "{d}");
+            let reason = d["view_liveness"]["uncertified"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(reason.contains("copies data the VIEW drops"), "{d}");
+            assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
+        }
+    }
 }
 
 #[test]
@@ -170,10 +226,14 @@ fn steps_into_one_class_that_differ_on_a_temporal_action_keep_their_own_truth() 
 /// The controls of `conformance/corpus/view-liveness-certificate`: each
 /// `Unsound.cfg` keeps a VIEW under which TLC's quotient answer is wrong, and
 /// its `Sound.cfg` twin drops only `w`, which nothing reads.
-fn control(name: &str, cfg: &str, compat_tlc: bool, workers: usize) -> Value {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+fn control_dir(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../conformance/corpus/view-liveness-certificate/specifications")
-        .join(name);
+        .join(name)
+}
+
+fn control(name: &str, cfg: &str, compat_tlc: bool, workers: usize) -> Value {
+    let dir = control_dir(name);
     let req = CheckRequest {
         config: Some(dir.join(format!("{cfg}.cfg"))),
         file: dir.join(format!("{name}.tla")),
@@ -185,33 +245,61 @@ fn control(name: &str, cfg: &str, compat_tlc: bool, workers: usize) -> Value {
     check_file(&req).expect("check runs").to_json()
 }
 
-const CONTROLS: [(&str, &str, u64); 5] = [
-    ("AtomReadsDropped", "reads data the VIEW drops", 4),
-    ("EnabledReadsDropped", "reads data the VIEW drops", 4),
-    ("GuardReadsDropped", "reads data the VIEW drops", 4),
-    ("SuccessorDepends", "into a part of `x` the VIEW keeps", 4),
-    ("CounterSomeMembers", "into a part of `x` the VIEW keeps", 9),
+/// Each control's uncertified reason, its truth on the concrete graph and
+/// that graph's distinct states (`None` for a violation, whose counts are
+/// the counterexample's search).
+const CONTROLS: [(&str, &str, Option<u64>, u64); 5] = [
+    ("AtomReadsDropped", "reads data the VIEW drops", Some(4), 4),
+    ("EnabledReadsDropped", "reads data the VIEW drops", None, 4),
+    ("GuardReadsDropped", "reads data the VIEW drops", Some(4), 4),
+    (
+        "SuccessorDepends",
+        "into a part of `x` the VIEW keeps",
+        None,
+        4,
+    ),
+    (
+        "CounterSomeMembers",
+        "into a part of `x` the VIEW keeps",
+        Some(9),
+        9,
+    ),
 ];
 
 #[test]
-fn an_unsound_view_is_refused_by_name() {
-    for (name, reason, _) in CONTROLS {
+fn an_unsound_view_is_checked_on_the_concrete_graph() {
+    for (name, reason, holds, _) in CONTROLS {
         for compat_tlc in [false, true] {
-            let d = control(name, "Unsound", compat_tlc, 1);
-            let message = d["message"].as_str().unwrap_or_default();
-            assert_eq!(d["verdict"], "unsupported", "{name}: {message}");
-            assert!(
-                message.starts_with("temporal properties with a VIEW whose classes may differ")
-                    && message.contains(reason),
-                "{name}: {message}"
-            );
+            for workers in [1, 4] {
+                let d = control(name, "Unsound", compat_tlc, workers);
+                let at = format!("{name}/{compat_tlc}/W{workers}: {d}");
+                assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}");
+                let uncertified = d["view_liveness"]["uncertified"]
+                    .as_str()
+                    .unwrap_or_default();
+                assert!(uncertified.contains(reason), "{at}");
+                if let Some(distinct) = holds {
+                    assert_eq!(d["verdict"], "success", "{at}");
+                    assert_eq!(d["statistics"]["distinct"], distinct, "{at}");
+                } else {
+                    assert_eq!(d["verdict"], "liveness-violation", "{at}");
+                    assert_eq!(d["property"], "Prop", "{at}");
+                    let dir = control_dir(name);
+                    assert_validated(
+                        &dir.join(format!("{name}.tla")),
+                        &dir.join("Unsound.cfg"),
+                        compat_tlc,
+                        &d,
+                    );
+                }
+            }
         }
     }
 }
 
 #[test]
 fn the_sound_twin_of_each_control_is_checked_on_its_quotient() {
-    for (name, _, distinct) in CONTROLS {
+    for (name, _, _, distinct) in CONTROLS {
         for compat_tlc in [false, true] {
             for workers in [1, 4] {
                 let d = control(name, "Sound", compat_tlc, workers);

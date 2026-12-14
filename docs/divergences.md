@@ -14,6 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behaviour (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| Liveness under an uncertified VIEW (D-058) | Temporal properties are checked on the states the `VIEW` keeps, so a `VIEW` that drops data a formula, fairness condition or action reads can miss or invent a violation | When the VIEW certificate fails, check the property on the concrete graph, within the run's budget and `--max-states` (1,000,000 by default), reporting `view_liveness: concrete` and the uncertified reason; refuse by name when it does not finish | Nominal compat gap: `--compat=tlc` does the same | changing | default (owner-approved via the coordinator, 2026-12-14) | `view-liveness-certificate` `Unsound.cfg` models; `crates/dive-api/tests/core_view_liveness.rs`; D-058 |
 | Stop requests in simulation (D-057) | In `-simulate`, `TLCGet("diameter")` is the number of the trace the current worker is generating, counted per worker; `TLCSet("exit", TRUE)` stops the workers and the run reports success; `TLCGet("duration")` reads the wall clock anywhere | `TLCGet("diameter")` is the 1-based number of the trace in the run's seeded sequence, 0 in Init and the initial states' checks, equal to TLC's at 1 worker; `TLCSet("exit", TRUE)` ends the run after the position that requested it, reported as `stopped` (exit 5) with the trace number, never as success; `TLCGet("duration")` (whole seconds) only as an operand of the comparison that is the condition of `TLCSet("exit", ...)`, refused by name elsewhere | Same rules under `--compat=tlc`; documented gap | changing | default on Core (`dive simulate`) | `StopDiameterInv`, `StopDurationExit` (`simulation-stops`); `crates/dive-api/tests/simulate_stop_requests.rs` |
 | Counts at an initial invariant error (D-056) | After an invariant fails to evaluate on an initial state, TLC resets its generated counter and generates the initial states again to report the error; when that diagnostic run raises `TLC_FINGERPRINT_EXCEPTION` (2147), its catch-all handler lets generation run to the end, so TLC reports every initial state as generated | The counts at the stop: the initial states generated up to and including the one whose invariant failed | `--compat=tlc` reports the same counts; a documented gap | changing | default on Core; both profiles refuse these models today because Core does not prove the 2147 class | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | Early stop on a safety-only property (D-055) | TLC's tableau checker ends with a finite trace only when its bookkeeping records an accepting tableau node on an already expanded state; it can print a longer trace | Once `dive-trace` refutes the shortest prefix no extension can satisfy, finish expanding the states at its depth, then report it as a `bad-prefix` word, 2116, exit 12 | `--compat=tlc` takes the same stop; the trace length and counts are a documented gap. Changed fields: trace length and counts; past 4096 states also the verdict, error class, property and exit code when a safety error comes between TLC's stop and dive's | changing | default on Core | `TfpSafetyTableau`, `TfpSafetyBounded` (`temporal-finite-prefix`); `crates/dive-api/tests/temporal_finite_prefix.rs` |
@@ -1462,6 +1463,28 @@ a bound variable, and a use after a conjunct with several successors
 (`x' \in S`, a disjunction, `\E`, `[A]_v` or action composition). Operator
 arguments follow the same rules, except that a second use in one conjunct
 runs. A binding used once before any of these runs with TLC's draws. See [the user explanation](tlc-differences.md#d-050-one-value-per-let-bound-draw).
+
+## D-058: Liveness under an uncertified VIEW
+
+The `VIEW` certificate (`dive_liveness::view`) proves, after the search,
+that every state of a `VIEW` class behaves like its representative for the
+run's temporal properties. When it fails, Core refuses with
+`temporal properties with a VIEW whose classes may differ: <reason>`
+(`core_temporal::VIEW_UNCERTIFIED`). `dive_api::check` then runs the check
+again with the configuration's `VIEW` removed, sharing the armed run budget
+and with `max_states` set to `--max-states` or `VIEW_FALLBACK_STATES`
+(1,000,000). A run that reaches a verdict replaces the refusal and records
+the reason as `view_liveness.uncertified`, with `view_liveness.effective`
+set to `concrete`. A refusal, a stop or an error keeps the original refusal,
+extended with the bound. The concrete run is an ordinary temporal check, so its counts
+are the concrete graph's and a violation is a concrete word that the trace
+validator checks without the `VIEW`. The `VIEW` is TLC's reduction and
+not part of the specification's meaning, so the concrete answer is the
+canonical one; TLC's quotient answer is not reproduced in either profile.
+The receipts are the five `Unsound.cfg` controls of
+`view-liveness-certificate`, each registered as an expected divergence in
+both profiles. See
+[the user explanation](tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently).
 
 ## D-057: Stop requests in simulation
 

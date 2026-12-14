@@ -989,12 +989,21 @@ each step keeps its own truth values, so the result does not depend on which
 step the search generated first. `ewd998/EWD998ChanID` is an example: its `VIEW` drops
 the vector clocks, which the actions only update and copy.
 
-When the proof fails, the check is refused by name, with the construct that
-reads the dropped data and its location, for example:
+When the proof fails, the property is checked on the full state space
+instead, as if there were no `VIEW`, and the report's `view_liveness` gives
+`effective` as `concrete` and the reason the proof failed as `uncertified`,
+for example:
 
-```text
-temporal properties with a VIEW whose classes may differ: a predicate at line 12, col 9 to line 12, col 14 of module M reads data the VIEW drops (core)
+```json
+"view_liveness": {"effective": "concrete", "uncertified": "a predicate at line 12, col 9 to line 12, col 14 of module M reads data the VIEW drops"}
 ```
+
+The counts are then the full state space's, and a violation has an ordinary
+counterexample. TLC checks such a `VIEW`'s kept states and can miss or invent
+a violation ([D-058](../tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently)).
+When the full state space does not finish within the run's budget or its
+state bound (`--max-states`, or 1,000,000 distinct states), the check is
+refused by name, with the reason the proof failed and the bound.
 
 A violation found on the classes is refused for now: its counterexample's
 cycle closes only up to the `VIEW`, and Core does not report such traces yet.
