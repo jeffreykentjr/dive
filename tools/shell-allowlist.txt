@@ -6,8 +6,5 @@ scripts/aws/remote-gate.sh  # waits for #1588
 scripts/aws/review-node.sh  # waits for #1588
 scripts/conformance-gate.sh  # waits for #1588
 scripts/perf/release/sail/s7-node-ud.sh  # not yet ported (#1720)
-scripts/perf/scale/kvs-large-cell.sh  # not yet ported (#1720)
-scripts/perf/scale/replay-fixtures.sh  # not yet ported (#1720)
-scripts/perf/scale/replay-race.sh  # not yet ported (#1720)
 scripts/symbolic/run-differential.sh  # waits for #1588
 scripts/test-rust-consumer.sh  # waits for #1588

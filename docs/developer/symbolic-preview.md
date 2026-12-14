@@ -978,7 +978,7 @@ layer schedule and the engine's results, so a harness with no TLA+ knowledge
 can redo the search. `scripts/symbolic/replay_reference.py fixture.json` is
 that harness on CUDD. It imports nothing from the engine, checks every
 expected number and reports wall time and peak RSS.
-`scripts/perf/scale/replay-fixtures.sh RUNG NEW-DIRECTORY` does both for the
+`scripts/perf/scale/replay-fixtures.py RUNG NEW-DIRECTORY` does both for the
 KeyValueStore, transaction-commit, EmergencyCall and EWD998 ladders. A `.gz`
 output suffix compresses the fixture. `scripts/symbolic/fixtures/` holds a
 small symmetric, constrained example.
@@ -1080,7 +1080,7 @@ Options that change the operations but no result:
 | `--layers retain\|export\|drop` | Keep each frontier as a handle, as a node list outside the manager, or not at all. The default follows `schedule.retain_layers`. |
 | `--memory-estimate BYTES` | Plan for another amount of memory; 0 keeps the manager's small defaults. |
 
-`scripts/perf/scale/replay-race.sh FIXTURE-DIRECTORY SUMMARY.json` races
+`scripts/perf/scale/replay-race.py FIXTURE-DIRECTORY SUMMARY.json` races
 `replay_reference.py` against the Rust replay over a ladder of fixtures, one
 pinned process at a time, and writes a compact summary with each engine's
-ratio to CUDD. Its header lists the engine names and environment variables.
+ratio to CUDD. Its `--help` lists the engine names and environment variables.

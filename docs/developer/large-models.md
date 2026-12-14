@@ -255,7 +255,7 @@ about 543 seconds. [Reference-host cells, CPU controls and tool identities](../.
 
 All processes used CPU affinity 0–15 on NUMA node 0 with SMT and turbo
 disabled, the performance governor fixed at 2.4 GHz, a 24 GiB cgroup and
-swap disabled. One cell ran at a time. The [cell runner](../../scripts/perf/scale/kvs-large-cell.sh)
+swap disabled. One cell ran at a time. The [cell runner](../../scripts/perf/scale/kvs-large-cell.py)
 records exit codes, process measurements and checker output in a new
 directory. The source checker spent 132.889 s binding and checking. The
 eight-worker explicit result shows that adding workers alone could not
@@ -1791,9 +1791,9 @@ jar layout used for the KVS reference comparison. Run cells individually from
 a 24 GiB cgroup on the reference hardware. Each requires a new result directory.
 
 ```sh
-scripts/perf/scale/kvs-large-cell.sh core 8 "$INPUT" "$OUT/f3-core-8" \
+scripts/perf/scale/kvs-large-cell.py core 8 "$INPUT" "$OUT/f3-core-8" \
     "$MODEL/EmergencyCall_Model_auto.tla" "$MODEL/config/f3.cfg"
-scripts/perf/scale/kvs-large-cell.sh tlc 8 "$INPUT" "$OUT/f3-tlc-8" \
+scripts/perf/scale/kvs-large-cell.py tlc 8 "$INPUT" "$OUT/f3-tlc-8" \
     "$MODEL/EmergencyCall_Model_auto.tla" "$MODEL/config/f3.cfg"
 ```
 
@@ -2270,7 +2270,7 @@ Build the native checker and ring example. The KVS cell runner expects
 ```sh
 cargo build --release --locked -p dive-cli --bin dive
 cargo build --release --locked -p dive-symbolic --example ewd998_ring
-scripts/perf/scale/kvs-large-cell.sh symbolic 1 "$INPUT" "$OUT/kvs-symbolic"
+scripts/perf/scale/kvs-large-cell.py symbolic 1 "$INPUT" "$OUT/kvs-symbolic"
 python3 scripts/perf/scale/test_ewd998_probe.py
 python3 scripts/perf/scale/ewd998_graph.py ewd2.dot
 ```
@@ -2331,9 +2331,9 @@ directory.
 cargo build --release --locked -p dive-api --example export_replay --example named_induction
 cargo build --release --locked -p dive-bdd --example replay
 cargo build --release --locked -p dive-symbolic --example ewd998_ring
-scripts/perf/scale/replay-fixtures.sh kvs-small "$OUT/kvs-small"
+scripts/perf/scale/replay-fixtures.py kvs-small "$OUT/kvs-small"
 ln -s kvs-small/fixture.json "$OUT/kvs-small.json"
-RUNGS=kvs-small scripts/perf/scale/replay-race.sh "$OUT" "$OUT/kvs-race.json"
+RUNGS=kvs-small scripts/perf/scale/replay-race.py "$OUT" "$OUT/kvs-race.json"
 ~~~
 
 Set PY to a Python interpreter with dd 0.6.0 to replay the fixture with
