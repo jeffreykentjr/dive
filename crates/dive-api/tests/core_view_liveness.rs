@@ -691,3 +691,68 @@ Prop == {prop}
         }
     }
 }
+
+/// Under a `VIEW`, the search checks invariants only on a successor whose
+/// `VIEW` value is new. The step from (x=0, h=0) to (x=0, h=1) falsifies the
+/// action property, and its successor's `VIEW` value is the first state's, so
+/// `Inv`, false there, is never checked (issue #1892). The validator must
+/// accept that trace, also when a temporal property sends the check through
+/// the liveness route.
+#[test]
+fn an_action_violation_into_a_seen_view_value_validates() {
+    for (tag, extra, properties) in [
+        ("asi", "", "PROPERTY ActP\n"),
+        (
+            "asi-live",
+            "Live == <>(x = 0)\n",
+            "PROPERTY ActP\nPROPERTY Live\n",
+        ),
+        (
+            "asi-both",
+            "P == [](h = 0) /\\ [][h' = h]_vars\n",
+            "PROPERTY P\n",
+        ),
+    ] {
+        let module = format!(
+            "---- MODULE ViewLive ----
+EXTENDS Naturals
+VARIABLES x, h
+vars == <<x, h>>
+View == x
+Init == x = 0 /\\ h = 0
+Next == x' = x /\\ h' = 1 - h
+Spec == Init /\\ [][Next]_vars
+Inv == h = 0
+ActP == [][h' = h]_vars
+{extra}====
+"
+        );
+        let s = spec(
+            tag,
+            &module,
+            &format!("SPECIFICATION Spec\nINVARIANT Inv\n{properties}VIEW View\n"),
+        );
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let d = run(&s, compat_tlc, workers);
+                assert_eq!(d["verdict"], "action-property-violation", "{tag}: {d}");
+                let trace = dive_api::trace::TraceDoc::from_json(&d["counterexample"]["trace"])
+                    .expect("trace document");
+                let model = dive_api::trace::SpecModel::load(
+                    &s.file,
+                    &s.file.with_extension("cfg"),
+                    &dive_api::trace::TraceOptions {
+                        compat_tlc,
+                        ..dive_api::trace::TraceOptions::default()
+                    },
+                )
+                .expect("independent model");
+                assert_eq!(
+                    model.try_validate(&trace).expect("validation").validation,
+                    dive_api::trace::Validation::Valid,
+                    "{tag}: {d}"
+                );
+            }
+        }
+    }
+}

@@ -776,9 +776,29 @@ impl<'a> Run<'a> {
                 k,
                 is_last && terminal_before_exclusion,
             )?;
+            // Under a VIEW, the search checks invariants only on a successor
+            // whose VIEW value it has not recorded. An earlier state of the
+            // trace with the same VIEW value was recorded before this step.
+            let view_seen = is_last
+                && matches!(goal, Goal::ImpliedAction(_))
+                && self.view_recorded(trace, k)?;
             match (&goal, is_last) {
                 (Goal::Invariant(i), true) => {
                     self.claimed(&m.invariants, *i, &here, k, Check::Invariant, "invariant")?;
+                }
+                (Goal::ImpliedAction(_), true) if view_seen => {}
+                (Goal::ImpliedAction(_), true) if m.view.is_some() => {
+                    // The VIEW value may have been recorded off the trace,
+                    // which the validator cannot regenerate (see `bfs_level`).
+                    for inv in &m.invariants {
+                        if !self.holds(&inv.pred, &here, k, Check::Invariant)? {
+                            return Err(Stop::Unsupported(format!(
+                                "invariant {} is false on the last state, whose VIEW value no earlier state of the trace has; whether the search recorded it before is not decided",
+                                inv.name
+                            )));
+                        }
+                        self.passed += 1;
+                    }
                 }
                 (Goal::InvariantError(i, ec), true) => {
                     self.invariant_error(*i, ec, &here, k)?;
@@ -1132,6 +1152,27 @@ impl<'a> Run<'a> {
             })?;
         }
         self.periodic_properties(trace, back, None)
+    }
+
+    /// Whether an earlier state of `trace` than state `k` has state `k`'s
+    /// `VIEW` value. Without a `VIEW`, none does.
+    fn view_recorded(&self, trace: &Trace, k: usize) -> Result<bool, Stop> {
+        let Some(view) = &self.model.view else {
+            return Ok(false);
+        };
+        let ev = &self.model.evaluator;
+        let key =
+            |s: &State| ev.eval_scoped(&view.pred.scope, view.pred.expr, &St::state(s.clone()));
+        let undecided =
+            |e: dive_eval::EvalError| Stop::Unsupported(format!("evaluating the VIEW: {e}"));
+        let here = key(&trace.states[k]).map_err(undecided)?;
+        for earlier in &trace.states[..k] {
+            let value = key(earlier).map_err(undecided)?;
+            if ev.equal_values(&value, &here).map_err(undecided)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The end of a word whose loop closes on the VIEW: its last state is
