@@ -1619,7 +1619,14 @@ fn attributed_word<S: StateSource + ?Sized>(
     let back_to = lasso.prefix.len();
     let (word_states, view_closing) = if model.view.is_some() {
         let afters = original_afters(captured, states, lasso, &reps)?;
-        let lifted = view_lift::lift(model, plans, &reps, &afters, back_to, (control, evaluations))?;
+        let lifted = view_lift::lift(
+            model,
+            plans,
+            &reps,
+            &afters,
+            back_to,
+            (control, evaluations),
+        )?;
         (lifted.states, lifted.closing)
     } else {
         (reps, None)
