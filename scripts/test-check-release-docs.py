@@ -164,10 +164,13 @@ class ReleaseDocsTests(Trees):
     def test_archive_targets_match_the_release_workflow(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/release.yml").read_text()
-        packager = (root / "scripts/package-release.sh").read_text()
+        spec = importlib.util.spec_from_file_location("package_release", root / "scripts/package-release.py")
+        assert spec and spec.loader
+        packager = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(packager)
         targets = tuple(line.split()[-1] for line in workflow.splitlines() if "- runner:" not in line and line.strip().startswith("target: "))
         self.assertEqual(targets, CHECK.ARCHIVE_TARGETS)
-        self.assertIn("|".join(CHECK.ARCHIVE_TARGETS) + ")", packager)
+        self.assertEqual(packager.TARGETS, CHECK.ARCHIVE_TARGETS)
 
     def test_patch_release(self):
         # 0.2.1 after 0.2.0: version-bearing lines move to the patch, while the
