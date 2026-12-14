@@ -52,6 +52,9 @@ use crate::env::{Dyn, Env, Frame, OpVal, StateRef, Sv, control};
 use crate::error::{ErrorClass, EvalError};
 use crate::{Evaluator, Scope, St};
 
+mod prefix;
+pub use prefix::{Prefix, Prefixed, items as sequence_items};
+
 thread_local! {
     /// Whether a masked evaluation is running on this thread.
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
@@ -88,6 +91,9 @@ pub enum Abs {
     /// A function (a record, a tuple or a sequence included) with a known
     /// domain, at least one of whose values is not known.
     Fcn(Arc<Partial>),
+    /// A sequence whose first elements are a prefix the `VIEW` drops
+    /// ([`Prefix`]).
+    Prefixed(Arc<Prefixed>),
 }
 
 /// How a hidden value is computed. Two values with the same term are equal
@@ -108,6 +114,10 @@ enum Node {
     Op { op: TermOp, args: Vec<Abs> },
     /// A value about which nothing is known, the same only as itself.
     Fresh(u64),
+    /// The shared prefix of group `group` of the masked state `mask`.
+    Prefix { mask: u64, group: usize },
+    /// `Len(prefix) + k`.
+    Len { prefix: Term, k: i64 },
 }
 
 /// The operators of [`Node::Op`]: each is a function of its arguments.
@@ -278,7 +288,9 @@ impl Abs {
     fn collect_hidden(&self, at: &mut Vec<Value>, out: &mut Vec<Vec<Value>>) {
         match self {
             Self::Known(_) => {}
-            Self::Hidden(_) => out.push(at.clone()),
+            // The hidden prefix, and any hidden part of the rest, at the
+            // sequence's own path.
+            Self::Hidden(_) | Self::Prefixed(_) => out.push(at.clone()),
             Self::Fcn(p) => {
                 for (k, v) in &p.entries {
                     at.push(k.clone());
@@ -293,9 +305,20 @@ impl Abs {
     ///
     /// # Errors
     /// An evaluation error comparing two known parts.
+    /// The sequences of one hidden prefix must have one concrete prefix.
     pub fn covers(&self, concrete: &Value, ev: &Evaluator) -> Result<bool, EvalError> {
+        self.covers_in(concrete, ev, &mut Vec::new())
+    }
+
+    fn covers_in(
+        &self,
+        concrete: &Value,
+        ev: &Evaluator,
+        seen: &mut Vec<(Term, Value)>,
+    ) -> Result<bool, EvalError> {
         match self {
             Self::Hidden(_) => Ok(true),
+            Self::Prefixed(p) => Self::covers_prefixed(p, concrete, ev, seen),
             Self::Known(v) => ev.equal_values(v, concrete),
             Self::Fcn(p) => {
                 let Value::Fcn(f) = concrete else {
@@ -306,7 +329,7 @@ impl Abs {
                 }
                 for (k, v) in &p.entries {
                     match f.apply(k) {
-                        Some(c) if v.covers(c, ev)? => {}
+                        Some(c) if v.covers_in(c, ev, seen)? => {}
                         _ => return Ok(false),
                     }
                 }
@@ -1773,6 +1796,9 @@ impl Session {
             }
             return Ok(Abs::Known(r?));
         }
+        if let Some(r) = self.prefix_std(s, &vals, e) {
+            return r;
+        }
         let opaque = || Ok(std_term(s, &vals));
         let seq = |v: &Abs| -> Option<Vec<Abs>> {
             let p = v.entries()?;
@@ -1920,6 +1946,14 @@ impl Session {
                 )),
                 None => Ok(builtin_term(op, vals)),
             },
+            // Known operands computed from hidden data, such as a set built
+            // from a length whose hidden prefix cancelled.
+            (BuiltinOp::PowerSet, [Abs::Known(a)]) => {
+                Ok(Abs::Known(Value::subset(a.clone(), self.core.ctx)))
+            }
+            (BuiltinOp::BigUnion, [Abs::Known(a)]) => {
+                Ok(Abs::Known(self.core.big_union(a.clone())?))
+            }
             _ if vals.iter().all(Abs::is_known) => Err(Fail::Unsupported {
                 expr: e,
                 what: "a built-in operator over values computed from hidden data",
@@ -1934,6 +1968,9 @@ impl Session {
     /// # Errors
     /// An evaluation error comparing two known parts.
     pub fn equal(&self, a: &Abs, b: &Abs) -> R<Option<bool>> {
+        if (prefix::involves(a) || prefix::involves(b)) && !self.same(a, b)? {
+            return self.prefix_equal(a, b);
+        }
         match (a, b) {
             (Abs::Known(x), Abs::Known(y)) => Ok(Some(self.core.equals(x, y)?)),
             _ if self.same(a, b)? => Ok(Some(true)),
@@ -1964,6 +2001,9 @@ impl Session {
     /// Whether `a` and `b` are computed alike: the same known values and the
     /// same terms, so equal for every value of the hidden data.
     fn same(&self, a: &Abs, b: &Abs) -> R<bool> {
+        if let Some(same) = self.prefix_same(a, b)? {
+            return Ok(same);
+        }
         match (a, b) {
             (Abs::Known(x), Abs::Known(y)) => Ok(self.core.equals(x, y)?),
             (Abs::Hidden(s), Abs::Hidden(t)) => self.same_term(s, t),
@@ -2007,12 +2047,21 @@ impl Session {
                 Ok(true)
             }
             (Node::Fresh(i), Node::Fresh(j)) => Ok(i == j),
+            (Node::Prefix { mask, group }, Node::Prefix { mask: m, group: g }) => {
+                Ok(mask == m && group == g)
+            }
+            (Node::Len { prefix, k }, Node::Len { prefix: p, k: j }) => {
+                Ok(k == j && self.same_term(prefix, p)?)
+            }
             _ => Ok(false),
         }
     }
 
     /// `f[a]` for abstract `f` and `a`.
     fn apply_value(&self, f: &Abs, a: &Abs, e: ExprId) -> R<Abs> {
+        if let Abs::Prefixed(p) = f {
+            return Self::prefix_apply(p, a, e);
+        }
         let Abs::Known(key) = a else {
             return Ok(Term::op(TermOp::Apply, vec![f.clone(), a.clone()]));
         };
@@ -2023,6 +2072,7 @@ impl Session {
                 what: "application of a non-function",
             }),
             Abs::Hidden(_) => Ok(Term::op(TermOp::Apply, vec![f.clone(), a.clone()])),
+            Abs::Prefixed(p) => Self::prefix_apply(p, a, e),
             Abs::Fcn(p) => p
                 .entries
                 .iter()

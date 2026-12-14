@@ -10,8 +10,13 @@
 //!
 //! 1. *Mask.* The parts of `r` the `VIEW` does not read are hidden: each
 //!    scalar part (a value that is not a function) whose hiding leaves the
-//!    `VIEW` known. Function domains stay known. Call the hidden paths
-//!    `mask(C)` and the masked state `m`.
+//!    `VIEW` known. Function domains stay known. Where the certificate
+//!    with these masks fails, it is tried again with a second kind of
+//!    hidden part: in a variable that is a function of sequences, their
+//!    longest common prefix `P`, content and length, when the `VIEW` is
+//!    known with it hidden ([`dive_eval::hidden::Prefix`]; a `VIEW` that
+//!    drops a common prefix, issue #1848). Call the hidden parts `mask(C)`
+//!    and the masked state `m`.
 //! 2. *Successors.* Each action's successors of `m` are enumerated with the
 //!    hidden parts unknown ([`dive_eval::hidden`]); every decision must read
 //!    known data, as must the state and action constraints. The masked
@@ -19,7 +24,11 @@
 //!    action by action.
 //! 3. *Landing.* A masked successor `t` matched to a successor in class `D`
 //!    agrees with `D`'s representative outside `mask(D)`, and hides nothing
-//!    outside `mask(D)`.
+//!    outside `mask(D)`. For a hidden prefix, `t`'s sequences are
+//!    `P \o L \o r_i` for one known `L` and the rests `r_i` of `D`'s
+//!    representative, and `P \o L` is hidden as `D`'s prefix
+//!    ([`dive_eval::hidden::Abs::hide_prefix`]); the sequences of a group
+//!    always share one prefix.
 //! 4. *Atoms.* Every state atom is known at `m`, every action atom on each
 //!    `(m, t)` and on the stutter `(m, m)`. Steps from `C` into one class
 //!    may differ on an action atom: the analysis labels each edge by its own
@@ -42,11 +51,11 @@
 //! causes an evaluation error in a state the search did not visit; TLC
 //! visits only representatives as well.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use dive_eval::St;
-use dive_eval::hidden::{Abs, Fail, Masked, Session};
+use dive_eval::hidden::{Abs, Fail, Masked, Prefix, Session};
 use dive_eval::next::{Flow, Successor};
 use dive_model::Model;
 use dive_value::Value;
@@ -134,9 +143,26 @@ pub fn certify<'a>(
         view: &view.pred,
         atoms,
         stop: RefCell::new(stop),
+        prefixes: Cell::new(false),
     };
     let mut classes: Vec<Option<Class>> = vec![None; graph.vertices()];
-    match c.run(graph, &mut classes) {
+    let first = c.run(graph, &mut classes);
+    // A certificate with hidden prefixes is tried only where the one
+    // without them fails, so a quotient certified without them keeps its
+    // masks. Its own failure leaves the first reason.
+    let outcome = match first {
+        Err(Uncertified::Class { .. }) => {
+            c.prefixes.set(true);
+            let mut classes: Vec<Option<Class>> = vec![None; graph.vertices()];
+            match c.run(graph, &mut classes) {
+                Ok(()) => Ok(()),
+                Err(Uncertified::Class { .. }) => first,
+                Err(other) => Err(other),
+            }
+        }
+        other => other,
+    };
+    match outcome {
         Err(Uncertified::Stopped) => Err(Uncertified::Stopped),
         Err(_) if c.halt().is_err() => Err(Uncertified::Stopped),
         other => other,
@@ -158,6 +184,8 @@ fn unread(e: &dive_eval::EvalError) -> Uncertified {
 struct Class {
     rep: Vec<Value>,
     mask: Vec<(usize, Vec<Value>)>,
+    /// The groups of sequences whose shared prefix is hidden.
+    prefixes: Vec<Prefix>,
 }
 
 struct Certifier<'m> {
@@ -167,6 +195,8 @@ struct Certifier<'m> {
     atoms: Vec<&'m PredicateAtom>,
     /// The run budget's stop, polled inside every loop.
     stop: RefCell<&'m mut dyn FnMut() -> bool>,
+    /// Whether masks may hide a common prefix of a group of sequences.
+    prefixes: Cell<bool>,
 }
 
 impl Certifier<'_> {
@@ -240,10 +270,17 @@ impl Certifier<'_> {
         if classes[v].is_none() {
             self.halt()?;
             let rep = graph.representative(v).map_err(Uncertified::Read)?;
-            let mask = self
-                .mask(&rep)
+            let prefixes = self
+                .prefix_groups(&rep)
                 .map_err(|e| self.failed(v, &Fail::Eval(e)))?;
-            classes[v] = Some(Class { rep, mask });
+            let mask = self
+                .mask(&rep, &prefixes)
+                .map_err(|e| self.failed(v, &Fail::Eval(e)))?;
+            classes[v] = Some(Class {
+                rep,
+                mask,
+                prefixes,
+            });
         }
         classes[v]
             .as_ref()
@@ -251,18 +288,66 @@ impl Certifier<'_> {
     }
 
     /// The scalar parts of `rep` the VIEW does not read: whole variables and
-    /// subtrees first, then their parts.
-    fn mask(&self, rep: &[Value]) -> Result<Vec<(usize, Vec<Value>)>, dive_eval::EvalError> {
+    /// subtrees first, then their parts. A variable with a hidden prefix
+    /// keeps its other parts.
+    fn mask(
+        &self,
+        rep: &[Value],
+        prefixes: &[Prefix],
+    ) -> Result<Vec<(usize, Vec<Value>)>, dive_eval::EvalError> {
         let mut paths = Vec::new();
         for (var, value) in rep.iter().enumerate() {
-            self.hide_subtree(rep, &mut paths, var, &mut Vec::new(), value)?;
+            if prefixes.iter().any(|g| g.var == var) {
+                continue;
+            }
+            self.hide_subtree(rep, prefixes, &mut paths, var, &mut Vec::new(), value)?;
         }
         Ok(paths)
+    }
+
+    /// With prefixes allowed, each variable that is a function of sequences
+    /// whose longest common prefix the VIEW does not read: the VIEW is known
+    /// with that prefix hidden.
+    fn prefix_groups(&self, rep: &[Value]) -> Result<Vec<Prefix>, dive_eval::EvalError> {
+        let mut groups = Vec::new();
+        if !self.prefixes.get() {
+            return Ok(groups);
+        }
+        for (var, value) in rep.iter().enumerate() {
+            let Some(group) = sequences(var, value) else {
+                continue;
+            };
+            let m = self
+                .session
+                .mask_with(rep, &[], std::slice::from_ref(&group))?;
+            if self.view_known(&m)? {
+                groups.push(group);
+            }
+        }
+        Ok(groups)
+    }
+
+    /// Whether the VIEW is known at `m`. A spent budget or a stopped run
+    /// ends the search rather than reading as a part the VIEW keeps.
+    fn view_known(&self, m: &Masked) -> Result<bool, dive_eval::EvalError> {
+        match self.session.eval(&self.view.scope, self.view.expr, m, None) {
+            Ok(Abs::Known(_)) => Ok(true),
+            Err(Fail::Eval(e))
+                if matches!(
+                    e.class(),
+                    dive_eval::ErrorClass::Interrupted | dive_eval::ErrorClass::ResourceLimit
+                ) =>
+            {
+                Err(e)
+            }
+            _ => Ok(false),
+        }
     }
 
     fn hide_subtree(
         &self,
         rep: &[Value],
+        prefixes: &[Prefix],
         paths: &mut Vec<(usize, Vec<Value>)>,
         var: usize,
         at: &mut Vec<Value>,
@@ -275,29 +360,15 @@ impl Certifier<'_> {
         }
         let before = paths.len();
         paths.extend(leaves.into_iter().map(|p| (var, p)));
-        let m = self.session.mask(rep, paths)?;
-        match self
-            .session
-            .eval(&self.view.scope, self.view.expr, &m, None)
-        {
-            Ok(Abs::Known(_)) => return Ok(()),
-            // A spent budget or a stopped run ends the search rather than
-            // reading as a part the VIEW keeps.
-            Err(Fail::Eval(e))
-                if matches!(
-                    e.class(),
-                    dive_eval::ErrorClass::Interrupted | dive_eval::ErrorClass::ResourceLimit
-                ) =>
-            {
-                return Err(e);
-            }
-            _ => {}
+        let m = self.session.mask_with(rep, paths, prefixes)?;
+        if self.view_known(&m)? {
+            return Ok(());
         }
         paths.truncate(before);
         if let Value::Fcn(f) = value {
             for (k, v) in f.iter() {
                 at.push(k);
-                self.hide_subtree(rep, paths, var, at, v)?;
+                self.hide_subtree(rep, prefixes, paths, var, at, v)?;
                 at.pop();
             }
         }
@@ -314,7 +385,7 @@ impl Certifier<'_> {
         let class = self.class(graph, classes, v)?.clone();
         let m = self
             .session
-            .mask(&class.rep, &class.mask)
+            .mask_with(&class.rep, &class.mask, &class.prefixes)
             .map_err(|e| self.failed(v, &Fail::Eval(e)))?;
         for atom in self.atoms.iter().filter(|a| a.kind == AtomKind::State) {
             self.state_atom(atom, &m).map_err(|f| self.failed(v, &f))?;
@@ -384,6 +455,20 @@ impl Certifier<'_> {
                 ));
             };
             let mut a = a.clone();
+            for g in target.prefixes.iter().filter(|g| g.var == var) {
+                let mut rest = Vec::with_capacity(g.paths.len());
+                for path in &g.paths {
+                    let len = part(r, path)
+                        .and_then(dive_eval::hidden::sequence_items)
+                        .map(|items| items.len())
+                        .ok_or_else(|| Uncertified::Read("a prefix group member".into()))?;
+                    rest.push(len.saturating_sub(g.len));
+                }
+                a = a
+                    .hide_prefix(&g.paths, &rest, ctx)
+                    .map_err(|e| self.failed(v, &Fail::Eval(e)))?
+                    .ok_or_else(|| self.differs(v, var))?;
+            }
             for (_, p) in target.mask.iter().filter(|(w, _)| *w == var) {
                 a = a.hide(p, ctx).map_err(|e| self.failed(v, &Fail::Eval(e)))?;
             }
@@ -394,11 +479,19 @@ impl Certifier<'_> {
                 return Err(self.differs(v, var));
             }
             for q in a.hidden_paths() {
-                if !target
+                let in_parts = target
                     .mask
                     .iter()
-                    .any(|(w, p)| *w == var && q.starts_with(p))
-                {
+                    .any(|(w, p)| *w == var && q.starts_with(p));
+                // A hidden prefix of the group, whose rest is known.
+                let in_prefix = target
+                    .prefixes
+                    .iter()
+                    .any(|g| g.var == var && g.paths.contains(&q))
+                    && a.part(&q)
+                        .and_then(Abs::prefixed)
+                        .is_some_and(|p| p.rest().iter().all(Abs::is_known));
+                if !in_parts && !in_prefix {
                     return Err(self.kept(v, var));
                 }
             }
@@ -580,7 +673,7 @@ impl Certifier<'_> {
             let class = self.class(graph, classes, r)?.clone();
             let m = self
                 .session
-                .mask(&class.rep, &class.mask)
+                .mask_with(&class.rep, &class.mask, &class.prefixes)
                 .map_err(|e| self.failed(r, &Fail::Eval(e)))?;
             for (var, (a, v)) in m.iter().zip(&s).enumerate() {
                 let covered = match a {
@@ -620,6 +713,45 @@ impl Certifier<'_> {
             }
         }
         Ok(true)
+    }
+}
+
+/// The group of sequences of a variable that is a nonempty function of
+/// sequences, with their longest common prefix.
+fn sequences(var: usize, value: &Value) -> Option<Prefix> {
+    let Value::Fcn(f) = value else {
+        return None;
+    };
+    let mut paths = Vec::with_capacity(f.len());
+    let mut lcp: Option<Vec<Value>> = None;
+    for (k, v) in f.iter() {
+        let items = dive_eval::hidden::sequence_items(v)?;
+        lcp = Some(match lcp {
+            None => items,
+            Some(l) => l
+                .into_iter()
+                .zip(items)
+                .take_while(|(a, b)| a == b)
+                .map(|(a, _)| a)
+                .collect(),
+        });
+        paths.push(vec![k]);
+    }
+    Some(Prefix {
+        var,
+        paths,
+        len: lcp?.len(),
+    })
+}
+
+/// The part of `value` at `path`.
+fn part<'v>(value: &'v Value, path: &[Value]) -> Option<&'v Value> {
+    let Some((first, rest)) = path.split_first() else {
+        return Some(value);
+    };
+    match value {
+        Value::Fcn(f) => part(f.apply(first)?, rest),
+        _ => None,
     }
 }
 

@@ -222,6 +222,86 @@ fn the_sound_twin_of_each_control_is_checked_on_its_quotient() {
     }
 }
 
+/// `DistributedReplicatedLog` (tlaplus/Examples, FiniteMonotonic) for two
+/// servers, under the `VIEW` that drops the logs' longest common prefix: the
+/// concrete graph is infinite, the quotient finite (issue #1848).
+const LOGS: &str = "---- MODULE ViewLive ----
+EXTENDS Integers, Sequences, SequencesExt, FiniteSetsExt, Functions
+VARIABLE cLogs
+vars == <<cLogs>>
+Servers == {1, 2}
+Values == {\"v\"}
+Lag == 2
+Init == cLogs \\in [Servers -> {<< >>}]
+Copy(i) ==
+    \\E j \\in Servers :
+        /\\ Len(cLogs[j]) > Len(cLogs[i])
+        /\\ LET L == Len(cLogs[j]) - Len(cLogs[i])
+           IN \\E l \\in L - 1 .. L :
+                cLogs' = [cLogs EXCEPT ![i] = @ \\o SubSeq(cLogs[j], Len(@) + 1, Len(@) + l)]
+Extend(i) ==
+    /\\ \\A j \\in Servers : Len(cLogs[j]) \\leq Len(cLogs[i])
+    /\\ \\E s \\in BoundedSeq(Values, Lag - Max({Len(cLogs[i]) - Len(cLogs[j]) : j \\in Servers})) :
+            cLogs' = [cLogs EXCEPT ![i] = @ \\o s]
+Next == \\E i \\in Servers : Copy(i) \\/ Extend(i)
+Spec == Init /\\ [][Next]_vars /\\ \\A s \\in Servers : WF_vars(Extend(s)) /\\ WF_vars(Copy(s))
+AllExtending == \\A s \\in Servers : []<><<IsStrictPrefix(cLogs[s], cLogs'[s])>>_cLogs
+InSync == \\A i, j \\in Servers : []<>(cLogs[i] = cLogs[j])
+DropCommonPrefix ==
+    LET commonPrefixBound == Len(LongestCommonPrefix(Range(cLogs)))
+        Drop(seq, idx) == SubSeq(seq, idx + 1, Len(seq))
+    IN [s \\in Servers |-> Drop(cLogs[s], commonPrefixBound)]
+====
+";
+
+#[test]
+fn a_view_that_drops_a_common_prefix_is_certified() {
+    let plain = spec(
+        "prefix-safety",
+        LOGS,
+        "SPECIFICATION Spec\nVIEW DropCommonPrefix\n",
+    );
+    let holds = spec(
+        "prefix-holds",
+        LOGS,
+        "SPECIFICATION Spec\nVIEW DropCommonPrefix\nPROPERTY AllExtending\n",
+    );
+    let violated = spec(
+        "prefix-violated",
+        LOGS,
+        "SPECIFICATION Spec\nVIEW DropCommonPrefix\nPROPERTY InSync\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let at = format!("{compat_tlc}/W{workers}");
+            let base = run(&plain, compat_tlc, workers);
+            assert_eq!(base["verdict"], "success", "{at}: {base}");
+            // TLC (the pinned oracle) finds no error with 5 distinct and
+            // 21 generated states.
+            let d = run(&holds, compat_tlc, workers);
+            assert_eq!(d["verdict"], "success", "{at}: {d}");
+            assert_eq!(d["statistics"]["distinct"], 5, "{at}");
+            assert_eq!(
+                d["statistics"]["distinct"], base["statistics"]["distinct"],
+                "{at}"
+            );
+            if workers == 1 {
+                assert_eq!(d["statistics"]["generated"], 21, "{at}");
+            }
+            // TLC reports InSync violated; on the quotient it is a
+            // violation whose trace is not reported yet.
+            let d = run(&violated, compat_tlc, workers);
+            let message = d["message"].as_str().unwrap_or_default();
+            assert_eq!(d["verdict"], "unsupported", "{at}: {d}");
+            assert!(message.contains("under a VIEW"), "{at}: {message}");
+            assert!(
+                !message.starts_with("temporal properties with a VIEW whose classes may differ"),
+                "{at}: {message}"
+            );
+        }
+    }
+}
+
 /// Runs `s` in the default profile with a time limit; the result and how
 /// long the run took.
 fn timed(s: &Spec, limit: Option<Duration>) -> (Value, Duration) {

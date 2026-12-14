@@ -989,6 +989,21 @@ each step keeps its own truth values, so the result does not depend on which
 step the search generated first. `ewd998/EWD998ChanID` is an example: its `VIEW` drops
 the vector clocks, which the actions only update and copy.
 
+A `VIEW` may also drop the longest common prefix of a group of sequences, as
+`FiniteMonotonic/MCDistributedReplicatedLog`'s `DropCommonPrefix` does with
+the servers' logs. When the proof above fails, Core tries it again with that
+prefix, its elements and its length, treated as unknown. Only the forms in
+which the prefix cancels are decided:
+
+- lengths compared with or subtracted from each other;
+- `SubSeq` and indexing past the prefix;
+- appending to such a sequence;
+- equality and `IsPrefix` of two of them;
+- their `LongestCommonPrefix`.
+
+Anything else that reads the prefix, such as a length compared with a
+constant or `Head`, fails the proof.
+
 When the proof fails, the check is refused by name, with the construct that
 reads the dropped data and its location, for example:
 

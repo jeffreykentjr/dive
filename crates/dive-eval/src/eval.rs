@@ -3150,7 +3150,7 @@ impl Core {
     }
 
     /// `UnionValue.union`.
-    fn big_union(self: &Arc<Self>, a: Value) -> Result<Value> {
+    pub(crate) fn big_union(self: &Arc<Self>, a: Value) -> Result<Value> {
         let combinable = |v: &Value| matches!(v, Value::Set(s) if matches!(s.kind(), dive_value::SetKind::Enum | dive_value::SetKind::Raw));
         if let Value::Set(s) = &a
             && combinable(&a)
