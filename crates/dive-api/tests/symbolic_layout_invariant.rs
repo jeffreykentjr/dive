@@ -158,9 +158,9 @@ fn a_receipt_of_a_chosen_layout_rechecks() -> Checked {
         &format!("{CFG}INVARIANT Safe TypeOK\n"),
     )?;
     let file = folder.file("receipt.json");
-    let (status, row) = folder.path(12, PathReceipt::new(None, Some(file.clone())))?;
+    let (status, row) = folder.path(12, PathReceipt::new(Some(file.clone()), None))?;
     assert_eq!(status, Status::Success, "{row:?}");
-    let (status, row) = folder.path(12, PathReceipt::new(Some(file), None))?;
+    let (status, row) = folder.path(12, PathReceipt::new(None, Some(file)))?;
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(row.get("receipt_rechecked"), Some(&Json::Bool(true)));
     assert_eq!(text(&row, "layout"), "invariant:TypeOK", "{row:?}");
