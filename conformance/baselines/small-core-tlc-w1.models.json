@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_run_id": "20261214T072336249-dive-small",
+  "source_run_id": "20261214T080722109-dive-small",
   "implementation": "dive",
   "profile": "tlc",
   "engine": "core",
@@ -245,7 +245,7 @@
     "probes:specifications/P2Choose/P2Choose_str.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2107,"error_class":"TLC_INVARIANT_VIOLATED_INITIAL","exit_code":12,"violated_property":"SLex"}]},
     "probes:specifications/P3ActionConstraint/P3ActionConstraint.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":5,"states_generated":6,"depth":5}]},
     "probes:specifications/P3JavaOverride/P3JavaOverride.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":1,"states_generated":2,"depth":1}]},
-    "probes:specifications/P4SymLive/P4SymLive.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
+    "probes:specifications/P4SymLive/P4SymLive.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":2,"states_generated":3,"depth":2}]},
     "probes:specifications/P5TLCGetSet/P5TLCGetSet.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2110,"error_class":"TLC_INVARIANT_VIOLATED_BEHAVIOR","exit_code":12,"violated_property":"Inv","distinct_states":4,"states_generated":4,"depth":4}]},
     "probes:specifications/P6IntDiv/P6IntDiv.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":1,"states_generated":2,"depth":1}]},
     "probes:specifications/P7ChooseIntern/P7ChooseIntern.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":1,"states_generated":2,"depth":1}]},

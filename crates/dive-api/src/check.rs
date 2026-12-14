@@ -215,8 +215,8 @@ pub struct CheckRequest {
     pub module_paths: Vec<PathBuf>,
     /// `--compat=tlc`.
     pub compat_tlc: bool,
-    /// Whole-run symmetry/liveness policy; profile default when omitted.
-    /// TLC-equivalent: `Tlc`, currently refused for quotient temporal checking.
+    /// Whole-run symmetry/liveness policy; `Unreduced` in both profiles when
+    /// omitted. TLC-equivalent: `Tlc`, refused for quotient temporal checking.
     pub symmetry_liveness: Option<dive_model::SymmetryLiveness>,
     /// `--action-composition off|tlc|tla`; `None` is the profile's
     /// setting: `tla` by default, `off` under `--compat=tlc` (TLC without
@@ -1547,7 +1547,7 @@ impl CheckReport {
                     // `-Xmx` counterpart, a host resource.
                     || self.budget_sources.0 == "explicit"
                     || self.opts.max_states.is_some() || self.opts.max_depth.is_some()
-                    || self.opts.symmetry_liveness != dive_model::SymmetryLiveness::Tlc =>
+                    || self.opts.symmetry_liveness != dive_model::SymmetryLiveness::Unreduced =>
             {
                 "tlc+overrides"
             }

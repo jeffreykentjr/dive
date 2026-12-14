@@ -15,7 +15,7 @@ Where dive cannot reproduce TLC, the case is listed with a reproducer under
 | Structural comparisons | TLA+ comparisons, including ones TLC refuses | TLC's comparison/error behavior |
 | Safety workers | Automatic parallel width | One by default; an explicit width is reported |
 | Fingerprints | Native combination | TLC polynomial scheme, selectable with `--fp` |
-| Symmetry with temporal properties | Unreduced checking over the whole run ([symmetry with liveness](../tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space)) | `--symmetry-liveness=tlc` asks for TLC's reduced liveness checking, which refuses by name; `unreduced` is labeled `tlc+overrides` |
+| Symmetry with temporal properties | Unreduced checking over the whole run ([symmetry with liveness](../tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space)) | The same unreduced checking, a [compat gap](../tlc-differences.md#compat-gaps); an explicit `--symmetry-liveness=tlc` asks for TLC's reduced liveness checking, which refuses by name |
 | Temporal checking | Deterministic checks at completed levels | One final check after exhaustion; TLC's wall-clock schedule is not reproduced |
 | `--lncheck final --lasso short` | Refuses by name (exit 3) when the model has temporal properties | Same |
 | Wall-clock budget (`--time-limit`) | None unless set; a set limit ends in `stopped`, exit 5 | None, as in TLC |

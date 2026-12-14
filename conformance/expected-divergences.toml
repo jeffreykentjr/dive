@@ -538,6 +538,26 @@ unreduced_symmetry_counts = { expected = [32293, 63082, 13], actual = [189664, 3
 justification = "D-005: approved whole-run unreduced symmetry for Termination. The pinned TLC on MCKVsnap.cfg with only SYMMETRY removed gives exactly 189664 distinct, 365596 generated, depth 13; the reduced TLC original is 32293/63082/13. The actual native unreduced mode and every tuple fact are required."
 link = "docs/divergences.md#symmetry-with-liveness"
 
+[[divergence]]
+id = "symmetry-liveness-unreduced-p4-tlc"
+pattern = "specifications/P4SymLive/P4SymLive.cfg"
+profile = "tlc"
+expected_verdict = "success"
+fields = []
+unreduced_symmetry_counts = { expected = [1, 2, 1], actual = [2, 3, 2] }
+justification = "Nominal compat gap (ADR 0153): --compat=tlc checks the temporal property with SYMMETRY unreduced (D-005), with the exact no-SYMMETRY primary reference (2 distinct, 3 generated, depth 2). The reduced TLC original is 1/2/1. The actual unreduced mode and every tuple fact are required."
+link = "docs/tlc-differences.md#compat-gaps"
+
+[[divergence]]
+id = "symmetry-liveness-unreduced-mckvsnap-tlc"
+pattern = "specifications/KeyValueStore/MCKVsnap.cfg"
+profile = "tlc"
+expected_verdict = "success"
+fields = []
+unreduced_symmetry_counts = { expected = [32293, 63082, 13], actual = [189664, 365596, 13] }
+justification = "Nominal compat gap (ADR 0153): --compat=tlc checks Termination with SYMMETRY unreduced (D-005) instead of TLC's symmetry-reduced liveness. The pinned TLC on MCKVsnap.cfg with only SYMMETRY removed gives exactly 189664 distinct, 365596 generated, depth 13; the reduced TLC original is 32293/63082/13. The actual unreduced mode and every tuple fact are required."
+link = "docs/tlc-differences.md#compat-gaps"
+
 # D-009: existing default behavior of the receiver-provenance controls.
 # Each exact path, exit and generated pair is measured; no TLC or trace-validation waiver.
 

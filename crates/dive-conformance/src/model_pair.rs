@@ -348,9 +348,18 @@ mod tests {
     fn recorded_temporal_error(
         key: &str,
     ) -> std::result::Result<(Value, ProcessOutcome), Box<dyn std::error::Error>> {
-        let all: Value = serde_json::from_str(include_str!(
-            "../tests/fixtures/retired-reference/temporal-error-envelopes.json"
-        ))?;
+        let all: Value = serde_json::from_str(
+        // Recorded before the TLC profile's symmetry-liveness default became
+        // `unreduced` (D-005); the current producer reports that default.
+        &include_str!("../tests/fixtures/retired-reference/temporal-error-envelopes.json").replace(
+            r#""symmetry_liveness":"tlc","symmetry_liveness_source":"profile-default""#,
+            r#""symmetry_liveness":"unreduced","symmetry_liveness_source":"profile-default""#,
+        )
+        .replace(
+            r#""requested":"tlc","scope":null}"#,
+            r#""requested":"unreduced","scope":null}"#,
+        ),
+    )?;
         let value = all.get(key).ok_or("no recorded report")?.clone();
         let run = ProcessOutcome {
             exit_code: Some(i32::try_from(

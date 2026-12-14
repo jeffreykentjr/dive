@@ -66,6 +66,14 @@ reproduce TLC:
   where TLC generates 1,350,001, and `MCReplicatedLog` 11,617 where TLC
   generates 17,425, with the same verdict, distinct states and depth.
   Compositions TLC's algorithm distorts refuse by name.
+- A temporal property with `SYMMETRY` is checked on the unreduced state
+  space, as in the default profile
+  ([D-005](#d-005-symmetry-with-liveness-uses-the-full-state-space)), where TLC
+  checks the symmetry-reduced graph, which can miss or invent liveness
+  violations. The verdict is exact; the counts are those of TLC run without
+  `SYMMETRY`, so `KeyValueStore/MCKVsnap` reports 189,664 distinct and 365,596
+  generated states where TLC reports 32,293 and 63,082, both at depth 13.
+  `--symmetry-liveness=tlc` refuses by name.
 - `JavaTime` is one value for the whole run, as in the default profile;
   TLC reads the clock at every evaluation
   ([D-054](#d-054-one-javatime-per-run)).
@@ -393,8 +401,8 @@ name.
 | | |
 |---|---|
 | **Kind** | Different answer |
-| **Default** | `--symmetry-liveness=unreduced`: disable symmetry for the whole temporal run and report it |
-| **TLC behavior** | `--symmetry-liveness=tlc` (selected by `--compat=tlc`) asks for TLC's reduced liveness checking, which dive refuses by name |
+| **Default** | `--symmetry-liveness=unreduced`, in both profiles: disable symmetry for the whole temporal run and report it |
+| **TLC behavior** | `--symmetry-liveness=tlc` asks for TLC's reduced liveness checking, which dive refuses by name |
 | **Status** | default (`unreduced`); `refuse` implemented; `tlc` refuses |
 
 **What TLC does.** Symmetry reduction lets TLC explore only one representative of each group of states that differ only by a permutation of interchangeable values, such as process ids. Combined with liveness checking ("something good eventually happens"), symmetry can make TLC miss real violations. TLC knows this. It prints a warning ("Declaring symmetry during liveness checking is dangerous. It might cause TLC to miss violations…", `EC.TLC_FEATURE_UNSUPPORTED_LIVENESS_SYMMETRY`), but then carries on and can report success.
@@ -415,11 +423,10 @@ Measured on the pinned TLC, it goes wrong in both directions:
 ignores `SYMMETRY` for the entire run, including its safety checks, reports the
 unreduced counts, and says that reduction was disabled. Safety-only runs keep
 symmetry reduction. `--symmetry-liveness=refuse` refuses the combination
-instead. `--compat=tlc` selects `tlc`, which refuses instead of reproducing
-TLC's missed and false violations; it never silently switches to the
-unreduced mode. `--compat=tlc --symmetry-liveness=unreduced` gives TLC value
-semantics with sound checking and reports `tlc+overrides`. Compare that mode
-with TLC run without symmetry. The declared symmetry and the whole-run choice
+instead. `--compat=tlc` checks unreduced too, a [compat gap](#compat-gaps),
+and reports `options.symmetry_liveness` as `unreduced`; compare its counts
+with TLC run without symmetry. An explicit `--symmetry-liveness=tlc` refuses
+instead of reproducing TLC's missed and false violations. The declared symmetry and the whole-run choice
 are reported separately. Reduced checking with `VIEW` is not supported. See
 [symmetry with temporal properties](user/temporal.md#symmetry-with-temporal-properties).
 
@@ -1098,7 +1105,7 @@ dive refuses by name where it cannot match TLC. These are the refusals.
   - applying, as an action, a lazily evaluated function that has pending `EXCEPT`s or an argument outside its domain;
   - a built-in operator passed as an operator argument and applied as an action (`Op(\/)`);
   - `x' \subseteq S` where `S` is not a set.
-- **`dive check` refusals.** dive checks invariants, deadlock, temporal properties with fairness, and `SYMMETRY`. With a temporal property, `SYMMETRY` is checked on the unreduced state space in the default profile ([D-005](#d-005-symmetry-with-liveness-uses-the-full-state-space)). TLC's reduced liveness checking (`--symmetry-liveness=tlc`) is refused, and it is the `--compat=tlc` default, so under `--compat=tlc` a temporal property with `SYMMETRY` is refused unless `--symmetry-liveness=unreduced` is passed. dive also refuses, naming the feature:
+- **`dive check` refusals.** dive checks invariants, deadlock, temporal properties with fairness, and `SYMMETRY`. With a temporal property, `SYMMETRY` is checked on the unreduced state space in both profiles ([D-005](#d-005-symmetry-with-liveness-uses-the-full-state-space)). TLC's reduced liveness checking (`--symmetry-liveness=tlc`) is refused. dive also refuses, naming the feature:
   - `POSTCONDITION`;
   - `--chaos`, and action composition (`\cdot`) with conjuncts after it or variables assigned before it ([D-022](#d-022-action-composition-works-by-default-with-its-tla-meaning));
   - with temporal properties: the explicit bounded final mode (`--lncheck final --lasso short`);

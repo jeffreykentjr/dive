@@ -97,7 +97,7 @@ Supported distributed options (pure safety; see\n\
     Requires --seed and --fp; temporal properties, SYMMETRY, VIEW and runtime\n\
     effects refuse by name. Worker loss past the retries stops with exit 3.\n\n\
 Core refuses unsupported options and combinations by name (exit 3), including\n\
---symmetry-liveness tlc (the --compat=tlc default) with SYMMETRY and temporal properties.\n\
+--symmetry-liveness tlc with SYMMETRY and temporal properties.\n\
 There is no default time limit, as in TLC; the default memory\n\
 limit is half of physical memory. Native process statuses are 0 success,\n\
 1 rejected input, 10 property violation, 11 deadlock, 12 assumption failure,\n\

@@ -23,9 +23,19 @@ fn recorded_after_core_refusal(
     assert_eq!(core["verdict"], "unsupported", "{core}");
     assert_eq!(core["exit_code"], 3, "{core}");
     assert!(core["counterexample"].is_null() && core["property"].is_null());
-    let recorded: Value = serde_json::from_str(include_str!(
-        "fixtures/retired-reference/ordinary-temporal-refusals.json"
-    ))?;
+    let recorded: Value = serde_json::from_str(
+        // Recorded before the TLC profile's symmetry-liveness default became
+        // `unreduced` (D-005); the current producer reports that default.
+        &include_str!("fixtures/retired-reference/ordinary-temporal-refusals.json")
+            .replace(
+                r#""symmetry_liveness":"tlc","symmetry_liveness_source":"profile-default""#,
+                r#""symmetry_liveness":"unreduced","symmetry_liveness_source":"profile-default""#,
+            )
+            .replace(
+                r#""requested":"tlc","scope":null}"#,
+                r#""requested":"unreduced","scope":null}"#,
+            ),
+    )?;
     Ok(recorded
         .get(key)
         .ok_or_else(|| format!("no recorded report for {key}"))?

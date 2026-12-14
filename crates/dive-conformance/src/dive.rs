@@ -748,8 +748,8 @@ fn symmetry_metadata(value: &Value) -> std::result::Result<SymmetryMetadata<'_>,
     ) {
         return Err("unknown symmetry-liveness option source".into());
     }
-    if value["options"]["profile"] == "tlc" && requested != "tlc" {
-        return Err("a plain TLC profile cannot select a non-TLC symmetry policy".into());
+    if value["options"]["profile"] == "tlc" && requested != "unreduced" {
+        return Err("a plain TLC profile checks symmetry with liveness unreduced".into());
     }
     if value["symmetry_liveness"].is_null() {
         return Ok(SymmetryMetadata {
@@ -786,8 +786,8 @@ fn symmetry_metadata(value: &Value) -> std::result::Result<SymmetryMetadata<'_>,
     {
         return Err("contradictory symmetry-liveness bound metadata".into());
     }
-    if matches!(value["options"]["profile"].as_str(), Some("tlc")) && requested != "tlc" {
-        return Err("a plain TLC profile cannot select a non-TLC symmetry policy".into());
+    if matches!(value["options"]["profile"].as_str(), Some("tlc")) && requested != "unreduced" {
+        return Err("a plain TLC profile checks symmetry with liveness unreduced".into());
     }
     Ok(SymmetryMetadata {
         requested: Some(requested),
@@ -817,7 +817,7 @@ fn override_profile(options: &Value, time_limit: Option<Duration>, policy: Optio
         }
         None => options
             .get("symmetry_liveness")
-            .is_none_or(|mode| mode == "tlc"),
+            .is_none_or(|mode| mode == "unreduced"),
     };
     options["profile"] == "tlc+overrides"
         && options["semantic_profile"] == "tlc"
@@ -980,7 +980,8 @@ fn check_result_with_source(
         Ok(fields) => fields,
         Err(error) => return unclassified(outcome.exit_code, error),
     };
-    let expected_policy = requested_policy.unwrap_or(if tlc_profile { "tlc" } else { "unreduced" });
+    // Both profiles check symmetry with liveness unreduced by default (D-005).
+    let expected_policy = requested_policy.unwrap_or("unreduced");
     if !["unreduced", "refuse", "tlc"].contains(&expected_policy)
         || symmetry
             .requested
@@ -992,7 +993,7 @@ fn check_result_with_source(
             "report contradicts requested symmetry-liveness policy".into(),
         );
     }
-    let policy_override = tlc_profile && expected_policy != "tlc";
+    let policy_override = tlc_profile && expected_policy != "unreduced";
     let budget_override = tlc_profile && time_limit.is_some();
     if (budget_override || policy_override)
         && !(if policy_override {
@@ -2236,30 +2237,38 @@ mod symmetry_policy_transport_tests {
         );
     }
     #[test]
-    fn compat_override_requires_the_exact_requested_mode_and_all_existing_semantics() {
-        let report = actual(true);
-        assert!(
-            matches!(check_result(&outcome(&report),true),CheckMapping::Result(result) if result.verdict==Verdict::Unclassified)
-        );
-        assert!(
-            matches!(check_result_with_policy(&outcome(&report),true,None,Some("unreduced")),CheckMapping::Result(result)
-            if result.verdict==Verdict::Success && result.native_unreduced_symmetry)
-        );
+    fn compat_checks_unreduced_by_default_and_rejects_a_reduced_claim() {
+        // `unreduced` is the TLC profile's default (D-005); the explicit
+        // flag selects the same plain profile.
+        let explicit = actual(true);
+        let mut default = explicit.clone();
+        default["options"]["symmetry_liveness_source"] = json!("profile-default");
+        for report in [&explicit, &default] {
+            assert_eq!(report["options"]["profile"], "tlc");
+            assert!(
+                matches!(check_result(&outcome(report),true),CheckMapping::Result(result)
+                if result.verdict==Verdict::Success && result.native_unreduced_symmetry)
+            );
+            assert!(
+                matches!(check_result_with_policy(&outcome(report),true,None,Some("unreduced")),CheckMapping::Result(result)
+                if result.verdict==Verdict::Success && result.native_unreduced_symmetry)
+            );
+            assert!(
+                matches!(check_result_with_policy(&outcome(report),true,None,Some("refuse")),CheckMapping::Result(result)
+                if result.verdict==Verdict::Unclassified)
+            );
+        }
         for (pointer, value) in [
-            ("/options/profile", json!("tlc")),
-            ("/options/int", json!("big")),
-            ("/options/comparisons", json!("tla")),
-            ("/options/fingerprint/polynomial_index", json!(1)),
-            ("/options/budget/max_states", json!(3)),
-            (
-                "/options/symmetry_liveness_source",
-                json!("profile-default"),
-            ),
+            ("/options/symmetry_liveness", json!("tlc")),
+            ("/options/symmetry_liveness", json!("refuse")),
+            ("/symmetry_liveness/requested", json!("tlc")),
+            ("/symmetry_liveness/effective", json!("refused")),
+            ("/options/symmetry_liveness_source", json!("invented")),
         ] {
-            let mut forged = report.clone();
+            let mut forged = explicit.clone();
             *forged.pointer_mut(pointer).expect("actual producer field") = value;
             assert!(
-                matches!(check_result_with_policy(&outcome(&forged),true,None,Some("unreduced")),CheckMapping::Result(result) if result.verdict==Verdict::Unclassified),
+                matches!(check_result(&outcome(&forged),true),CheckMapping::Result(result) if result.verdict==Verdict::Unclassified),
                 "{pointer}"
             );
         }

@@ -54,7 +54,7 @@
     "examples:specifications/Huang/Huang.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":81256,"states_generated":1165101,"depth":21}]},
     "examples:specifications/KeyValueStore/MCKVSSafetyLarge.cfg": {"outcome":"oracle-error","runs":[]},
     "examples:specifications/KeyValueStore/MCKVSSafetySmall.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":3409605,"states_generated":56349379,"depth":23}]},
-    "examples:specifications/KeyValueStore/MCKVsnap.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
+    "examples:specifications/KeyValueStore/MCKVsnap.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":189664,"states_generated":365596,"depth":13}]},
     "examples:specifications/KnuthYao/SimKnuthYao.cfg": {"outcome":"out-of-scope","runs":[]},
     "examples:specifications/LearnProofs/MCFindHighest.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":742,"states_generated":1523,"depth":5}]},
     "examples:specifications/LeastCircularSubstring/MCLeastCircularSubstringMedium.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":1007232,"states_generated":1017073,"depth":131}]},

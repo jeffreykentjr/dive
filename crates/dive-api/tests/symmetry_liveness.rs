@@ -66,9 +66,14 @@ fn declared_symmetry_true_temporal_runs_match_both_unreduced_primary_references(
         let primary: Value=serde_json::from_slice(&std::fs::read(root().join(format!(
             "conformance/golden/tlc-2026.10.06.014338/liveness-quotient-primary/specifications/{reference}.cfg.json"
         ))).expect("generated primary")).expect("primary JSON");
-        for tlc in [false, true] {
+        // Both profiles check unreduced by default (D-005); the explicit
+        // flag gives the same result and records its source.
+        for (tlc, policy) in [
+            (false, None),
+            (true, None),
+            (true, Some(SymmetryLiveness::Unreduced)),
+        ] {
             for workers in [1, 4, 8] {
-                let policy = tlc.then_some(SymmetryLiveness::Unreduced);
                 let report = check(&request(file.clone(), policy, tlc, workers));
                 assert_eq!(report["verdict"], primary["result"]["verdict"]);
                 assert_eq!(tuple(&report), (2, 3, 2));
@@ -79,11 +84,15 @@ fn declared_symmetry_true_temporal_runs_match_both_unreduced_primary_references(
                 );
                 assert_eq!(
                     report["options"]["profile"],
-                    if tlc { "tlc+overrides" } else { "dive" }
+                    if tlc { "tlc" } else { "dive" }
                 );
                 assert_eq!(
                     report["options"]["symmetry_liveness_source"],
-                    if tlc { "explicit" } else { "profile-default" }
+                    if policy.is_some() {
+                        "explicit"
+                    } else {
+                        "profile-default"
+                    }
                 );
                 assert_eq!(report["options"]["workers"]["requested"], workers);
                 assert_eq!(report["options"]["workers"]["used"], workers);
@@ -108,20 +117,29 @@ fn assert_symmetry_refused(report: &Value) {
 }
 
 #[test]
-fn explicit_refusal_tlc_default_and_view_never_silently_use_unreduced_symmetry() {
+fn explicit_refusal_and_tlc_modes_and_view_never_silently_use_unreduced_symmetry() {
     for tlc in [false, true] {
         for mode in [SymmetryLiveness::Refuse, SymmetryLiveness::Tlc] {
             let report = check(&request(p4(), Some(mode), tlc, 4));
-            // Core refuses symmetry with temporal properties by name; the
-            // retired reference engine's `symmetry_liveness` policy block
-            // (#791, #910) is not part of Core's report.
+            // Core refuses an explicit `refuse` or `tlc` with temporal
+            // properties by name, in either profile.
             assert_symmetry_refused(&report);
+            assert_eq!(report["options"]["symmetry_liveness_source"], "explicit");
+            if tlc {
+                assert_eq!(report["options"]["profile"], "tlc+overrides");
+            }
         }
     }
+    // The TLC profile's default is unreduced, never TLC's reduced check.
     let report = check(&request(p4(), None, true, 1));
-    assert_symmetry_refused(&report);
-    assert_eq!(report["options"]["symmetry_liveness"], "tlc");
+    assert_eq!(report["verdict"], "success", "{report}");
+    assert_eq!(report["options"]["symmetry_liveness"], "unreduced");
+    assert_eq!(
+        report["options"]["symmetry_liveness_source"],
+        "profile-default"
+    );
     assert_eq!(report["options"]["profile"], "tlc");
+    assert_eq!(report["symmetry_liveness"]["effective"], "unreduced");
     for mode in [
         SymmetryLiveness::Unreduced,
         SymmetryLiveness::Refuse,
@@ -179,11 +197,25 @@ fn concrete_violations_keep_literal_closure_fairness_and_private_fresh_replay() 
             public.symmetry = None;
             assert!(!public.unreduced_symmetry_liveness());
             assert_eq!(fresh.validate(&document).validation, Validation::Valid);
+            // Without a policy the validator binds unreduced, both
+            // profiles' default; an explicit `tlc` policy refuses.
+            let default = SpecModel::load(
+                &file,
+                &file.with_extension("cfg"),
+                &TraceOptions {
+                    compat_tlc: true,
+                    run: Some((0, 0)),
+                    ..Default::default()
+                },
+            )
+            .expect("ordinary binder");
+            assert_eq!(default.validate(&document).validation, Validation::Valid);
             let refused = SpecModel::load(
                 &file,
                 &file.with_extension("cfg"),
                 &TraceOptions {
                     compat_tlc: true,
+                    symmetry_liveness: Some(SymmetryLiveness::Tlc),
                     run: Some((0, 0)),
                     ..Default::default()
                 },

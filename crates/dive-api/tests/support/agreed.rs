@@ -99,8 +99,40 @@ fn remove_unread_java_time(text: &str) -> String {
     )
 }
 
+/// The TLC profile's former symmetry-liveness default, `tlc`, in place of
+/// its current default, `unreduced` (D-005), so records agreed before the
+/// change still apply. Only a TLC-profile report's default moves.
+fn restore_tlc_symmetry_default(text: &str) -> String {
+    const CURRENT: &str = "\"symmetry_liveness\": String(\"unreduced\"), \"symmetry_liveness_source\": String(\"profile-default\")";
+    const FORMER: &str = "\"symmetry_liveness\": String(\"tlc\"), \"symmetry_liveness_source\": String(\"profile-default\")";
+    const SUMMARY: &str = "\"effective\": String(\"not-applicable\"), \"genuine_temporal\": Bool(";
+    if text.contains("\"profile\": String(\"tlc") && text.contains(CURRENT) {
+        let text = text.replace(CURRENT, FORMER);
+        // The bound summary repeats the requested mode where it did not apply.
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(SUMMARY) {
+            let (head, tail) = rest.split_at(at + SUMMARY.len());
+            out.push_str(head);
+            let close = tail.find(')').map_or(tail.len(), |i| i + 1);
+            out.push_str(&tail[..close]);
+            rest = tail[close..]
+                .strip_prefix(", \"requested\": String(\"unreduced\")")
+                .map_or(&tail[close..], |after| {
+                    out.push_str(", \"requested\": String(\"tlc\")");
+                    after
+                });
+        }
+        out.push_str(rest);
+        out
+    } else {
+        text.to_owned()
+    }
+}
+
 /// A rendering without machine-specific paths, the machine's default memory
-/// budget, the current report schema version or an unread `JavaTime`.
+/// budget, the current report schema version, an unread `JavaTime` or the
+/// TLC profile's current symmetry-liveness default.
 #[must_use]
 pub fn normalize(rendering: &str) -> String {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -125,7 +157,9 @@ pub fn normalize(rendering: &str) -> String {
             text = replace_component(&text, &format!("{temp}/"), "<tmp>");
         }
     }
-    remove_unread_java_time(&replace_report_version(&replace_default_memory(&text)))
+    restore_tlc_symmetry_default(&remove_unread_java_time(&replace_report_version(
+        &replace_default_memory(&text),
+    )))
 }
 
 /// The recorded form of a rendering: itself when short, else its digest.

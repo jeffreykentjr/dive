@@ -2523,8 +2523,10 @@ mod symmetry_liveness_tests {
                     String::from_utf8_lossy(&err)
                 );
                 let report: serde_json::Value = serde_json::from_slice(&out).expect("actual JSON");
-                assert_eq!(report["options"]["profile"], "tlc+overrides");
+                // `unreduced` is the TLC profile's default too (D-005).
+                assert_eq!(report["options"]["profile"], "tlc");
                 assert_eq!(report["options"]["symmetry_liveness"], "unreduced");
+                assert_eq!(report["options"]["symmetry_liveness_source"], "explicit");
                 assert_eq!(report["symmetry_liveness"]["scope"], "whole-run");
                 assert_eq!(report["statistics"]["distinct"], 2);
             }

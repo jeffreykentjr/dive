@@ -49,7 +49,8 @@ pub struct CheckOptions {
     pub profile: Profile,
     /// Whole-run symmetry policy for genuine temporal properties. TLC checks a
     /// symmetry-reduced graph, which can miss or invent liveness violations.
-    /// TLC-equivalent: `Tlc`; unsupported quotient checking still refuses.
+    /// TLC-equivalent: `Tlc`, refused by name; both profiles default to
+    /// `Unreduced` (D-005).
     pub symmetry_liveness: dive_model::SymmetryLiveness,
     /// Evaluation options (`Options::tlc()` under `--compat=tlc`).
     pub eval: Options,
@@ -126,7 +127,9 @@ impl CheckOptions {
             predecessor_memory_bytes: None,
             predecessor_directory: None,
             profile: Profile::Tlc,
-            symmetry_liveness: dive_model::SymmetryLiveness::Tlc,
+            // TLC's symmetry-reduced liveness is unsound in general and
+            // refused by name; the profile checks it unreduced (D-005).
+            symmetry_liveness: dive_model::SymmetryLiveness::Unreduced,
             eval: Options::tlc(),
             store: StoreMode::Fingerprint,
             fp_index,
