@@ -165,7 +165,7 @@ def run(command, row, folder, argv):
 
 
 def installed_exit(result):
-    """The installed CLI's status for the outcome the Python worker reports: Core's table (ADR 0172).
+    """The installed CLI's status for the outcome the Python worker reports: Core's table (ADR 0173).
 
     The worker keeps its own statuses (1 violation, 2 refused or inconclusive, 3 error, 4 stopped);
     `dive check` exits 12 or 11 for the first counterexample's invariant or deadlock, 3, 4 and 5.

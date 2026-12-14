@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the packaged compiled CLI through success, refusal, replay and budget stops.
 
-The compiled strategy exits as Core does for each outcome (ADR 0172): 12 for an
+The compiled strategy exits as Core does for each outcome (ADR 0173): 12 for an
 invariant violation, 11 for a deadlock, 3 for a refusal and 5 for a stop.
 """
 

@@ -284,7 +284,7 @@ fn d030_order_is_expected_divergence() -> Checked {
             "json",
         ],
     )?;
-    // A deadlock exits 11, as Core does (ADR 0172).
+    // A deadlock exits 11, as Core does (ADR 0173).
     assert_eq!(status, 11, "{stdout}\n{stderr}");
     let symbolic: Value = serde_json::from_str(&stdout)?;
     assert_eq!(symbolic["verdict"], "deadlock");

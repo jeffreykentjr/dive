@@ -11,7 +11,7 @@ An installation that ships the companion worker (`libexec/dive-symbolic`
 beside the binary) is refused with exit 1. Usage errors exit 2.
 
 Every run asserts its exact exit status, Core's for the same outcome under
-the default TLC convention (ADR 0172): 0 for a result, 12 for a validated
+the default TLC convention (ADR 0173): 0 for a result, 12 for a validated
 invariant violation, 13 for a liveness violation, 2 for a usage error, 3 for a
 refusal, an inconclusive proof or a resource limit, and 5 for a budget stop.
 `test-installed-smoke.py` holds its offline tests.

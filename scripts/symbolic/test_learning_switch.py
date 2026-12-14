@@ -85,7 +85,7 @@ def check(dive, case, root):
     cfg = mutant.with_suffix(".cfg")
     mutant.write_text(edited)
     cfg.write_bytes(original_cfg.read_bytes())
-    # An inconclusive proof exits 3, as Core does for no verdict (ADR 0172).
+    # An inconclusive proof exits 3, as Core does for no verdict (ADR 0173).
     failed = run(dive, "check", mutant, cfg, 3, *symbolic, "--property-proof", "Safety",
                  "--verify-predicate", predicate)
     assert failed["proof"] == "inconclusive" and failed["failed_obligation"] == "Next closure"

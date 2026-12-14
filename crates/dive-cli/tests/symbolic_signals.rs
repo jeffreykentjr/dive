@@ -1,7 +1,7 @@
 //! `dive check --strategy symbolic` on the Rust engine under a signal and a
 //! time limit: SIGTERM, SIGINT and SIGHUP during the check print the
 //! `interrupted` row, as `check.py`'s supervisor does, and exit 5, Core's
-//! status for a stopped check (ADR 0172).
+//! status for a stopped check (ADR 0173).
 
 #![cfg(unix)]
 

@@ -48,7 +48,7 @@ def run(dive, sail, root, native):
     predicate = root / "predicate.json"
     base = [dive, "check", module, "--config", cfg, "--strategy", "symbolic", "--output", "json"]
 
-    # The symbolic strategy exits as Core does (ADR 0172): 3 for an inconclusive
+    # The symbolic strategy exits as Core does (ADR 0173): 3 for an inconclusive
     # proof or a refusal and 5 for a stop.
     def verify(status, sign=True):
         return checked([*base, "--verify-predicate", predicate], status, key if sign else None)

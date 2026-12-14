@@ -38,7 +38,7 @@ Sym == Permutations(CrewIds)
 
 
 def installed_code(worker, row):
-    """`dive check`'s status for the outcome the worker reports as `worker` (ADR 0172)."""
+    """`dive check`'s status for the outcome the worker reports as `worker` (ADR 0173)."""
     if worker == 1:
         return 11 if row.get("verdict") == "deadlock" else 12
     return {0: 0, 2: 3, 3: 4, 4: 5}[worker]
@@ -67,7 +67,7 @@ def main():
         proc = subprocess.run(cmd, capture_output=True, text=True)
         row = json.loads(proc.stdout)
         # `code` is the worker's status; the installed CLI exits as Core does
-        # for the same outcome (ADR 0172).
+        # for the same outcome (ADR 0173).
         want = installed_code(code, row) if args.installed else code
         assert proc.returncode == want, (cmd, proc.returncode, proc.stdout, proc.stderr)
         return row

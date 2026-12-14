@@ -296,7 +296,7 @@ pub(super) fn run(
     let mut request = request;
     request.budget.cancel = Some(super::signals::flag());
     // One table for every strategy: the exit code is Core's for the same
-    // outcome (ADR 0172).
+    // outcome (ADR 0173).
     let mut exit = symbolic::ExitStatus::default();
     let checked = symbolic::check(&request, &mut |row| {
         exit.observe(row);

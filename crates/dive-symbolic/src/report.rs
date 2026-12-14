@@ -23,7 +23,7 @@ use crate::pyjson::{self, Json};
 /// How a run ended, with the worker protocol's status code, which the
 /// Python oracle and the probe share. `dive check --strategy ...` exits with
 /// Core's code for the same outcome instead (`dive_api::symbolic::ExitStatus`,
-/// ADR 0172).
+/// ADR 0173).
 ///
 /// ```
 /// use dive_symbolic::Status;

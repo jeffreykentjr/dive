@@ -1,6 +1,6 @@
 //! The process status of a symbolic check, in the table Core uses.
 //!
-//! `dive check` has one exit-code table for every strategy (ADR 0172): the
+//! `dive check` has one exit-code table for every strategy (ADR 0173): the
 //! finite strategies and proofs exit as Core does for the same outcome, under
 //! the same `--exit-codes` convention. The engine's [`Status`] stays the
 //! worker protocol's status, which the Python oracle shares; this module maps

@@ -31,7 +31,7 @@ BadPattern == \A <<i,j,k>> \in seen : i = j
 """
 
 
-# The symbolic strategies exit as Core does (ADR 0172): 12 for an invariant
+# The symbolic strategies exit as Core does (ADR 0173): 12 for an invariant
 # violation under the default TLC convention and 3 for a refusal.
 def check(cmd, expected):
     run = subprocess.run(cmd, text=True, capture_output=True, timeout=20)

@@ -23,7 +23,7 @@ EXACT = ("--store", "exact", "--workers", "1", "--exit-codes", "native", "--seed
 
 
 def compare(dive, source, config, prop, depth, directory):
-    # The symbolic proof exits as Core does for the same outcome (ADR 0172).
+    # The symbolic proof exits as Core does for the same outcome (ADR 0173).
     status = 10 if depth else 0
     symbolic = run(dive, source, config, status, "--exit-codes", "native", *SYMBOLIC, prop)
     explicit = run(dive, source, config, status, *EXACT)

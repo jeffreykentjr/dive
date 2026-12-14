@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check boundary revalidation and the owned deadline through an installed CLI.
 
-finite-induction exits as Core does (ADR 0172): 3 for a refusal or an
+finite-induction exits as Core does (ADR 0173): 3 for a refusal or an
 inconclusive proof and 5 for a stop.
 """
 
