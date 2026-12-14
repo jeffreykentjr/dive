@@ -104,6 +104,7 @@ fn capture(args: &Args, started: Instant) -> Result<Json, Error> {
         single_partition: args.single_partition,
         learned: None,
         direct_induction: false,
+        defer_escapes: false,
     };
     let limits = Limits::default().with_memory_estimate(BIT_MEMORY);
     let mut manager = Manager::new(&limits)?;

@@ -78,6 +78,7 @@ pub fn bind(
         single_partition: false,
         learned: None,
         direct_induction: false,
+        defer_escapes: false,
     };
     bind::source_model(
         manager,

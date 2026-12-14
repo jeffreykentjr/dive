@@ -1320,6 +1320,7 @@ fn a_false_assumption_is_refused_by_name_or_position() -> Outcome<()> {
             single_partition: false,
             learned: None,
             direct_induction: false,
+            defer_escapes: false,
         };
         refusal(bind::step(&mut manager, &request, &limits, &mut Silent).map(|_| ()))
     };

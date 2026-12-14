@@ -141,6 +141,7 @@ fn bind_limited(
         single_partition: false,
         learned: None,
         direct_induction: false,
+        defer_escapes: false,
     };
     bind::step(&mut manager, &request, &limits, probe)
 }
@@ -560,6 +561,7 @@ Next == UNCHANGED x
         single_partition: false,
         learned: None,
         direct_induction: false,
+        defer_escapes: false,
     };
     let plan = Plan {
         order_by_path: false,

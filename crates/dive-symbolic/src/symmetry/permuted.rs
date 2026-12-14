@@ -233,9 +233,11 @@ fn bind_permuted(
     // that each generator preserves initial states, obligations and edges.
     let mut unlabeled = request.input.clone();
     unlabeled.symmetry = None;
+    // The generator proofs read the effects as exact: an escape refuses.
     let inner = Request {
         input: &unlabeled,
         learned: learned.as_deref(),
+        defer_escapes: false,
         ..*request
     };
     let plan = Plan {

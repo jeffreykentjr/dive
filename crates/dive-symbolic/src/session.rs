@@ -364,9 +364,36 @@ impl Session {
             single_partition: options.single_partition,
             learned,
             direct_induction: inductive && options.verify_predicate.is_none(),
+            // Every check below conjoins `invalid_sources`: the search
+            // and induction through `search::first_violation`.
+            defer_escapes: true,
         };
         let mut cached = None;
-        let mut current = match bind::step(manager, &request, &self.limits, probe) {
+        let eligible = !(options.refine_domains
+            || options.order_by_path
+            || options.single_partition
+            || inductive);
+        let bits = match bind::step(manager, &request, &self.limits, probe) {
+            // A bind that deferred an escape takes the whole-values route
+            // where that route took the refused bind before.
+            Ok(bound)
+                if !bound.model.refining && !manager.is_false(&bound.model.invalid_sources) =>
+            {
+                match whole_layout(input, type_invariant, eligible)? {
+                    Some(layout) => Err(layout),
+                    None => Ok(bound),
+                }
+            }
+            Ok(bound) => Ok(bound),
+            Err(error) if error.is_unsupported() => {
+                match whole_layout(input, type_invariant, eligible)? {
+                    Some(layout) => Err(layout),
+                    None => return Err(error),
+                }
+            }
+            Err(error) => return Err(error),
+        };
+        let mut current = match bits {
             Ok(bound) => {
                 // A revision laid out by another invariant starts afresh.
                 if bound.model.layout_name != self.layout_name {
@@ -376,39 +403,7 @@ impl Session {
                 self.previous_whole = None;
                 Current::Bits(Box::new(bound))
             }
-            Err(error) if error.is_unsupported() => {
-                let eligible = !(options.refine_domains
-                    || options.order_by_path
-                    || options.single_partition
-                    || inductive);
-                let (layout, chosen) = if let Some(name) = type_invariant {
-                    let layouts: Vec<ExprId> = input
-                        .invariants
-                        .iter()
-                        .filter(|invariant| invariant.name == name)
-                        .map(|invariant| invariant.expr)
-                        .collect();
-                    let &[layout] = layouts.as_slice() else {
-                        return Err(error);
-                    };
-                    if !eligible || !whole::whole_record_layout(input, layout)? {
-                        return Err(error);
-                    }
-                    (layout, None)
-                } else {
-                    // The first configured invariant with a record layout.
-                    let mut found = None;
-                    for invariant in &input.invariants {
-                        if eligible && whole::whole_record_layout(input, invariant.expr)? {
-                            found = Some((invariant.expr, Some(invariant.name.clone())));
-                            break;
-                        }
-                    }
-                    let Some(found) = found else {
-                        return Err(error);
-                    };
-                    found
-                };
+            Err((layout, chosen)) => {
                 if chosen != self.layout_name {
                     self.previous_whole = None;
                 }
@@ -423,7 +418,6 @@ impl Session {
                 };
                 Current::Whole(model)
             }
-            Err(error) => return Err(error),
         };
 
         if options.verify_predicate.is_some() || inductive {
@@ -567,6 +561,43 @@ impl Session {
             flow,
         })
     }
+}
+
+/// The layout of the whole-values route when the bit-level bind refuses
+/// or defers an escape: the named layout invariant if it has a record
+/// layout, or else the first configured invariant with one, and the chosen
+/// name when none was named. `None` when the route does not apply.
+///
+/// # Errors
+///
+/// An error while reading a layout.
+fn whole_layout(
+    input: &SymbolicInput,
+    type_invariant: Option<&str>,
+    eligible: bool,
+) -> Result<Option<(ExprId, Option<String>)>, Error> {
+    if !eligible {
+        return Ok(None);
+    }
+    if let Some(name) = type_invariant {
+        let layouts: Vec<ExprId> = input
+            .invariants
+            .iter()
+            .filter(|invariant| invariant.name == name)
+            .map(|invariant| invariant.expr)
+            .collect();
+        let &[layout] = layouts.as_slice() else {
+            return Ok(None);
+        };
+        return Ok(whole::whole_record_layout(input, layout)?.then_some((layout, None)));
+    }
+    // The first configured invariant with a record layout.
+    for invariant in &input.invariants {
+        if whole::whole_record_layout(input, invariant.expr)? {
+            return Ok(Some((invariant.expr, Some(invariant.name.clone()))));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

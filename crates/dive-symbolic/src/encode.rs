@@ -8,9 +8,9 @@
 //! assigned the very value the layout holds for it is skipped.
 //!
 //! An assignment that leaves the layout is refused, except while wide set
-//! fields are narrowed: then the sources that emit it are recorded, as
-//! `invalid_sources` or, for a member of the field's full domain, as a
-//! missing coordinate.
+//! fields are narrowed or the checker defers escapes: then the sources
+//! that emit it are recorded, as `invalid_sources` or, for a member of the
+//! field's full domain, as a missing coordinate.
 //!
 //! Ported from `scripts/symbolic/engine.py` (`encode`, `layout_escape`,
 //! `build_initial`, `record_initial`).
@@ -400,7 +400,7 @@ fn first_bit(cx: &Cx<'_>, path: &Path) -> Result<Bit, Error> {
 }
 
 /// Refuses an assignment that leaves the layout, or records its sources
-/// while refining. Base body of the
+/// while refining or deferring escapes. Base body of the
 /// [`layout_escape`](crate::dialect::Dialect::layout_escape) hook.
 ///
 /// # Errors
@@ -421,7 +421,8 @@ pub fn layout_escape(
     }
     let invalid = cx.manager.any(outside.values())?;
     match guard {
-        Some(guard) if cx.model.refining => {
+        // Recorded, the sources are refused only once one is reached.
+        Some(guard) if cx.model.refining || cx.model.defer_escapes => {
             let emitted = cx.manager.and(guard, &invalid)?;
             cx.model.invalid_sources = cx.manager.or(&cx.model.invalid_sources, &emitted)?;
             Ok(())

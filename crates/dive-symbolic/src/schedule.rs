@@ -165,6 +165,7 @@ Next == \E i \in 0..4 :
             single_partition: false,
             learned: None,
             direct_induction: false,
+            defer_escapes: false,
         };
         let mut bound = bind::step(&mut manager, &request, &limits, &mut probe)?;
         let ir = Arc::clone(&input.ir);

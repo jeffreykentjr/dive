@@ -90,6 +90,17 @@ every variable finitely, such as `TypeOK`. The checker verifies that every initi
 state and every successor fits the layout. A bound never silently drops a
 state: a value outside the layout is a named refusal.
 
+`--strategy symbolic` also accepts an action that leaves the layout only
+from states the search never reaches, as CoffeeCan's
+`[can EXCEPT !.black = @ + 1, !.white = @ - 2]` does from `black = 5,
+white = 2` while every reachable can holds at most `MaxBeanCount` beans. It
+records the states the step leaves from and refuses with `reachable source
+emits an assignment outside finite layout` only when it reaches one that its
+`CONSTRAINT` admits. `--prove-inductive` and `--verify-predicate` refuse the
+same way when the predicate holds such a state. The compiled, occupancy and
+property-proof routes, and any check under `SYMMETRY`, still refuse such an
+action with `scalar assignment outside finite layout`.
+
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
 refusal. Without one, `--strategy symbolic-path` and a property proof infer

@@ -1,0 +1,12 @@
+# Deferred layout escapes: the whole stream of both engines, through the
+# refusal or the result.
+[[gate]]
+entries = [
+    "deferred-escape-unreached",
+    "deferred-escape-reached",
+    "deferred-escape-constraint",
+    "deferred-escape-processes",
+    "deferred-escape-symmetric",
+    "deferred-escape-record",
+]
+through = "end"

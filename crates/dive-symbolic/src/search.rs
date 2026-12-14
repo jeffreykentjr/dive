@@ -546,6 +546,7 @@ mod tests {
             single_partition: false,
             learned: None,
             direct_induction: false,
+            defer_escapes: false,
         };
         let mut bound = bind::step(&mut manager, &request, &limits, &mut probe)?;
         let mut cx = Cx::new(

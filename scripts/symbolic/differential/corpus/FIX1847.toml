@@ -1,0 +1,155 @@
+# An action that leaves the finite layout only from states the search
+# never reaches (#1847): its sources are recorded and refused only when
+# a reached, constraint-admitted state is one of them.
+
+# The guard also holds at 3, which the counter never reaches: the search agrees with Core.
+[[entry]]
+id = "deferred-escape-unreached"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x # 2 /\ x' = x + 1
+Safe == x <= 2
+TypeOK == x \in 0..3
+Bound == x < 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+CHECK_DEADLOCK FALSE
+INVARIANT TypeOK
+'''
+
+# The counter reaches 3 and leaves the layout: refused once 3 is reached.
+[[entry]]
+id = "deferred-escape-reached"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x' = x + 1
+Safe == x <= 2
+TypeOK == x \in 0..3
+Bound == x < 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+CHECK_DEADLOCK FALSE
+INVARIANT TypeOK
+'''
+
+# 3 is generated but excluded by the constraint: neither expanded nor refused.
+[[entry]]
+id = "deferred-escape-constraint"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x' = x + 1
+Safe == x <= 2
+TypeOK == x \in 0..3
+Bound == x < 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+CHECK_DEADLOCK FALSE
+INVARIANT TypeOK
+CONSTRAINT Bound
+'''
+
+# A function field whose unreached count 2 would step to 3.
+[[entry]]
+id = "deferred-escape-processes"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, TLC
+CONSTANT Procs
+VARIABLE c
+TypeOK == c \in [Procs -> 0..2]
+Init == c = [p \in Procs |-> 0]
+Next == \E p \in Procs : c[p] # 1 /\ c' = [c EXCEPT ![p] = @ + 1]
+Sym == Permutations(Procs)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT Procs = {p1, p2}
+INIT Init
+NEXT Next
+CHECK_DEADLOCK FALSE
+INVARIANT TypeOK
+'''
+
+# Under symmetry the bind still refuses the escape.
+[[entry]]
+id = "deferred-escape-symmetric"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, TLC
+CONSTANT Procs
+VARIABLE c
+TypeOK == c \in [Procs -> 0..2]
+Init == c = [p \in Procs |-> 0]
+Next == \E p \in Procs : c[p] # 1 /\ c' = [c EXCEPT ![p] = @ + 1]
+Sym == Permutations(Procs)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT Procs = {p1, p2}
+INIT Init
+NEXT Next
+CHECK_DEADLOCK FALSE
+INVARIANT TypeOK
+SYMMETRY Sym
+'''
+
+# A record layout keeps the whole-values route it took before.
+[[entry]]
+id = "deferred-escape-record"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE r
+Init == r = [a |-> 0]
+Next == r.a # 2 /\ r' = [r EXCEPT !.a = @ + 1]
+TypeOK == r \in [a : 0..3]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+CHECK_DEADLOCK FALSE
+INVARIANT TypeOK
+'''

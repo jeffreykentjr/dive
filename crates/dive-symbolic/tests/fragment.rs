@@ -607,6 +607,7 @@ fn replay_tiny_binds_to_the_python_fixture() -> Result<(), String> {
         single_partition: false,
         learned: None,
         direct_induction: false,
+        defer_escapes: false,
     };
     let mut bound = bind::step(&mut manager, &request, &limits, &mut Silent).map_err(text)?;
     let ir = Arc::clone(&bound.model.doc.ir);

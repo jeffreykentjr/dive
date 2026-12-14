@@ -159,3 +159,15 @@ fn refuses_an_asymmetric_step_property_after_the_safety_roles_agree() -> Test<()
     );
     Ok(())
 }
+
+/// The conjugacy proof reads the bound effects as exact: an escape from the
+/// layout is refused at the bind, never recorded (#1847).
+#[test]
+fn refuses_an_escape_from_the_layout() -> Test<()> {
+    let input = BODY.replace(r"x' = a", r"(x' = a \/ (x = First /\ x' = 1))");
+    assert_eq!(
+        prove(&input)?,
+        Err(Error::refusal("scalar assignment outside finite layout"))
+    );
+    Ok(())
+}
