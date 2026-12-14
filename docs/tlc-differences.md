@@ -37,6 +37,10 @@ reproduce TLC:
   evaluates there and on each initial state; otherwise it refuses by name,
   because TLC may report another error first
   ([D-053](#d-053-a-later-next-error-under-a-temporal-property)).
+- A temporal property under a `VIEW` that dive cannot prove keeps the
+  property's answer is checked on the full state space, with its counts, not
+  on the states TLC's `VIEW` keeps
+  ([D-058](#d-058-liveness-under-a-view-that-merges-states-that-behave-differently)).
 - Temporal checking uses dive's own schedule and validated counterexamples;
   TLC's `-lncheck off` and `-lncheck final` behavior is not reproduced.
 - A property such as `~(\A i \in {} : []TRUE)` is checked, where TLC stops at
@@ -1778,6 +1782,35 @@ names the case. A binding used once, before any such conjunct, runs
 with TLC's draws. The same rules apply to `Print` and `PrintT`, and to an
 operator argument, except that TLC keeps an argument's value for a second use
 in the same conjunct, so that use runs.
+
+## D-058: Liveness under a VIEW that merges states that behave differently
+
+| | |
+|---|---|
+| **Kind** | Different answer |
+| **Default** | In both profiles: when dive cannot prove that a `VIEW` keeps a temporal property's answer, check the property on the full state space and report `view_liveness` as `concrete` |
+| **TLC behavior** | None: TLC always checks the property on the states its `VIEW` keeps |
+| **Status** | default |
+
+**What TLC does.** With a `VIEW`, TLC keeps one state per `VIEW` value, the first it finds, and checks temporal properties on those states only. When the `VIEW` drops data that a temporal formula, a fairness condition or an action reads, the kept states do not behave like the states they stand for, and TLC can miss a violation or report one that the specification does not have:
+
+```tla
+VARIABLES x, c, z, w
+Init == x = 0 /\ c \in {0, 1} /\ z = 0 /\ w = 0
+Next == /\ x' = (IF x = 2 THEN 2 ELSE x + 1 - c)
+        /\ c' = c /\ z' = 1 - z /\ w' = 1 - w
+Spec == Init /\ [][Next]_<<x, c, z, w>> /\ WF_<<x, c, z, w>>(Next)
+Prop == <>(x = 2)
+DropC == <<x, z>>
+```
+
+With `VIEW DropC`, both initial states have the same `VIEW` value. TLC keeps the one with `c = 0`, which reaches `x = 2`, and reports success. From `c = 1`, `x` never moves, so `Prop` is false.
+
+**What dive does.** dive first tries to prove that every state behaves like the state kept for its `VIEW` value (see [temporal properties with a VIEW](user/temporal.md#temporal-properties-with-a-view)). When the proof holds, the property is checked on the kept states, with TLC's counts. When it fails, dive checks the property on the full state space, as if there were no `VIEW`. It reports the result with the full state space's counts, `view_liveness` set to `concrete`, and the reason the proof failed. A violation has an ordinary counterexample, which the trace validator checks. If the full state space does not finish within the run's budget or its state bound, the check is refused by name, with the reason the proof failed. The state bound is `--max-states`, or 1,000,000 distinct states when it is not given. Under `--compat=tlc` dive does the same, a [compat gap](#compat-gaps): TLC's answer on such a `VIEW` is not reproduced.
+
+**Reproduce.** The `Unsound.cfg` models of `view-liveness-certificate`: `AtomReadsDropped`, `CounterSomeMembers`, `EnabledReadsDropped`, `GuardReadsDropped` and `SuccessorDepends`.
+
+---
 
 ## D-057: Stop requests in simulation
 
