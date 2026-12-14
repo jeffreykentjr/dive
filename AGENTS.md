@@ -146,8 +146,8 @@ AI co-authorship trailers, "Generated with" lines, or links to AI sessions.
 This is enforced by `.githooks/commit-msg` (installed with
 `cargo xtask install-hooks`, once per clone; it runs the shared `ai-markers`
 binary from PATH or `~/.local/bin` and exits 2 without it), by the CI job
-`No AI authorship markers` (the pinned `tools/bin/ai-markers`, through
-`scripts/check-ai-markers.sh`), and by `.claude/settings.json`. Never bypass
+`No AI authorship markers` (the pinned `tools/bin/ai-markers`, checked against
+its sha256), and by `.claude/settings.json`. Never bypass
 hooks with `--no-verify`.
 
 No new shell scripts: port shell to Python or Rust with tests that pin its
