@@ -2291,7 +2291,8 @@ impl Session {
                 // A shifted session computes a set operator whose operands
                 // it evaluated itself, as the concrete evaluator would.
                 if self.shift.is_some() {
-                    let known: Vec<Value> = vals.iter().filter_map(|v| v.known().cloned()).collect();
+                    let known: Vec<Value> =
+                        vals.iter().filter_map(|v| v.known().cloned()).collect();
                     if let Some(r) = self.core.builtin_on_values(op, &known, e) {
                         return Ok(Abs::Known(r?));
                     }

@@ -2854,10 +2854,6 @@ impl Core {
         }
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one arm per built-in, as in Tool.evalAppl"
-    )]
     /// A built-in set operator applied to values its operands already
     /// evaluated to, as [`Self::eval_builtin`] applies it; `None` for an
     /// operator this does not cover. `UNION {S}` under TLA+ comparisons is
@@ -2896,6 +2892,10 @@ impl Core {
         })
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one arm per built-in, as in Tool.evalAppl"
+    )]
     pub(crate) fn eval_builtin(
         self: &Arc<Self>,
         env: &mut Env,
