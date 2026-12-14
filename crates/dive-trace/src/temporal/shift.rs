@@ -118,9 +118,9 @@ pub struct Closing {
     /// `u_k … u_n`: the loop's states without their common prefix `q`.
     u: Vec<State>,
     /// `w \o u_k`: the closing state without `q`.
-    u_closing: State,
+    u_end: State,
     /// `x_{n+1} = σ_{q w}(u_k)`.
-    closing: State,
+    end: State,
     /// Every letter of every sequence in the word and its closing.
     alphabet: Vec<Value>,
 }
@@ -178,14 +178,14 @@ impl Closing {
         let first = all
             .first()
             .ok_or_else(|| ShiftError::Invalid("an empty loop".into()))?;
-        let closing = with_logs(model, &states[back_to], var, cut(first, &qw))?;
-        let u_closing = with_logs(model, &states[back_to], var, cut(first, &w))?;
+        let end = with_logs(model, &states[back_to], var, cut(first, &qw))?;
+        let u_end = with_logs(model, &states[back_to], var, cut(first, &w))?;
 
         // The letters any repetition of the prefix is built from.
         let mut alphabet: Vec<Value> = Vec::new();
         for (j, s) in states[back_to..]
             .iter()
-            .chain(std::iter::once(&closing))
+            .chain(std::iter::once(&end))
             .enumerate()
         {
             for (_, log) in logs(s, var, back_to + j)? {
@@ -200,8 +200,8 @@ impl Closing {
             back_to,
             var,
             u,
-            u_closing,
-            closing,
+            u_end,
+            end,
             alphabet,
         })
     }
@@ -209,7 +209,7 @@ impl Closing {
     /// The closing state `x_{n+1}`.
     #[must_use]
     pub fn state(&self) -> &State {
-        &self.closing
+        &self.end
     }
 
     /// Proves the loop's steps and safety checks for every repetition of
@@ -222,8 +222,8 @@ impl Closing {
             back_to,
             var,
             u,
-            u_closing,
-            closing,
+            u_end,
+            end,
             alphabet,
         } = self;
         let session = model.evaluator.shift_session(alphabet);
@@ -236,7 +236,7 @@ impl Closing {
             let at = back_to + j;
             let step = format!("the step from state {} (numbered from 1)", at + 1);
             let concrete: Vec<Value> = r.iter().flatten().cloned().collect();
-            let target: &State = u.get(j + 1).unwrap_or(&u_closing);
+            let target: &State = u.get(j + 1).unwrap_or(&u_end);
             let target: Vec<Value> = target.iter().flatten().cloned().collect();
             let sr = session
                 .shift(&concrete, var)
@@ -279,7 +279,7 @@ impl Closing {
         Ok(ShiftWord {
             session,
             back_to,
-            closing,
+            closing: end,
             pairs,
         })
     }

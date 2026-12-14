@@ -1060,13 +1060,7 @@ impl TraceDoc {
             Some(e) => Some(Ending::from_json(e)?),
         };
         check_ending_version(version, ending.as_ref())?;
-        let shift = shift_claim(j)?;
-        if shift.is_some() != (version == Some(SHIFT_VERSION)) {
-            return Err("a shifted lasso requires exactly dive-trace version 10".into());
-        }
-        if shift.is_some() && !matches!(ending, Some(Ending::Lasso { .. })) {
-            return Err("`shift` needs a `lasso` ending".into());
-        }
+        let shift = shift_claim(j, version, ending.as_ref())?;
         let length = match j.get("length") {
             None | Some(J::Null) => None,
             Some(l) => Some(
@@ -1321,7 +1315,20 @@ fn property_names(j: &J) -> Result<Vec<String>, String> {
     }
 }
 
-fn shift_claim(j: &J) -> Result<Option<Shift>, String> {
+/// The document's shift claim, which needs exactly version
+/// [`SHIFT_VERSION`] and a `lasso` ending.
+fn shift_claim(j: &J, version: Option<u64>, ending: Option<&Ending>) -> Result<Option<Shift>, String> {
+    let shift = shift_field(j)?;
+    if shift.is_some() != (version == Some(SHIFT_VERSION)) {
+        return Err("a shifted lasso requires exactly dive-trace version 10".into());
+    }
+    if shift.is_some() && !matches!(ending, Some(Ending::Lasso { .. })) {
+        return Err("`shift` needs a `lasso` ending".into());
+    }
+    Ok(shift)
+}
+
+fn shift_field(j: &J) -> Result<Option<Shift>, String> {
     match j.get("shift") {
         None | Some(J::Null) => Ok(None),
         Some(shift) => {
