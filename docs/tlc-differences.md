@@ -1888,6 +1888,8 @@ An action property `[][A]_v` is a temporal property too. TLC checks `A` only on 
 
 Invariants and `[]P` properties are treated the same way. With `INVARIANT Inv`, `Inv == c # 2` and `VIEW DropC`, TLC never keeps the state with `c = 2` and reports success; dive cannot prove the `VIEW` for `Inv`, checks the full state space, and reports the violation with its full-state-space counts.
 
+An evaluation error that only a merged state raises is reported too. With `Inv == Len(<<1 \div (h - 5)>>) = 1`, a `VIEW` that drops `h`, and `h` equal to 1 in the kept state and 5 in a merged one, TLC reports success; dive cannot prove the `VIEW`, checks the full state space and reports the division by zero. The proof computes an operator on dropped data only when it is defined for every value of the kinds that data has in the class. A gap remains under `--compat=tlc`: integer overflow of 32-bit arithmetic on dropped data is not counted, so a merged state that would overflow is not detected.
+
 **Reproduce.** The `Unsound.cfg` models of `view-liveness-certificate`: `ActionReadsDropped`, `AtomReadsDropped`, `BoxReadsDropped`, `InvariantReadsDropped`, `CounterSomeMembers`, `EnabledReadsDropped`, `GuardReadsDropped` and `SuccessorDepends`.
 
 ---
