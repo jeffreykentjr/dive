@@ -68,10 +68,18 @@ const REFERENCE_ONLY: &[&str] = &[
     "FpRecordSet",
     "FpSeqSet",
     "FpSubsetNat",
-    "LazyCup",
-    "LazyCupDup",
-    "LazyUnionDup",
-    "NxInLazyCup",
+];
+
+/// `x' \in S` over a lazily represented `S` whose TLC enumeration may list
+/// an element twice or out of normalized order: under `--compat=tlc` Core
+/// enumerates the normalized set, a documented gap in the states generated
+/// (`docs/tlc-differences.md`). `(fixture, generated, distinct)` as Core
+/// counts them, and TLC's generated count where its transcript records it.
+const GENERATED_GAP: &[(&str, u64, u64, Option<u64>)] = &[
+    ("LazyCup", 39, 9, None),
+    ("LazyCupDup", 7, 3, None),
+    ("LazyUnionDup", 5, 2, None),
+    ("NxInLazyCup", 7, 3, Some(10)),
 ];
 
 fn repo() -> PathBuf {
@@ -201,6 +209,30 @@ fn check_all(fixtures: Vec<(String, PathBuf, Option<PathBuf>)>) -> (usize, Vec<S
         }
         assert_eq!(core["engine"], "core", "{name}");
         let reference = run(&spec, true);
+        if let Some(&(_, generated, distinct, tlc)) =
+            GENERATED_GAP.iter().find(|(gap, ..)| *gap == name.as_str())
+        {
+            assert_eq!(core["verdict"], "success", "{name}: {core:#}");
+            assert_eq!(
+                (
+                    core["statistics"]["generated"].as_u64(),
+                    core["statistics"]["distinct"].as_u64()
+                ),
+                (Some(generated), Some(distinct)),
+                "{name}: the canonical enumeration's counts"
+            );
+            if let Some(tlc) = tlc {
+                let recorded = transcript.as_deref().and_then(tlc_counts);
+                assert_eq!(
+                    recorded.map(|(g, d, _)| (g, d)),
+                    Some((tlc, distinct)),
+                    "{name}: TLC's transcript"
+                );
+                assert_ne!(tlc, generated, "{name}: the gap is a real difference");
+            }
+            agreed += 1;
+            continue;
+        }
         if REFERENCE_ONLY.contains(&name.as_str()) {
             assert_eq!(core["verdict"], "unsupported", "{name}: {core:#}");
             let m = core["message"].as_str().unwrap_or("");

@@ -22,6 +22,27 @@ enum Class {
     Raw(Raw),
 }
 
+/// Why TLC's `elements()` multiplicity or order of a set cannot be proved:
+/// it depends on a representation, or on a set object's history, that the
+/// core does not see. Under `--compat=tlc` such an `x' \in S` is compiled
+/// canonically, each element once in normalized order (a documented gap).
+const DEEP_CHAIN: &str = "x' \\in a set behind a definition chain deeper than the core follows";
+const LAZY_APPLICATION: &str =
+    "x' \\in an operator application whose body builds a lazily represented set (core)";
+const LAZY_LET: &str = "x' \\in a LET whose body builds a lazily represented set (core)";
+const LAZY_DEFINITION: &str =
+    "x' \\in a definition whose body builds a lazily represented set (core)";
+const LAZY_UNION: &str = "x' \\in UNION of a set whose members TLC may represent lazily (core)";
+const LAZY_STARTUP: &str = "x' \\in a startup value TLC represents lazily, whose enumeration depends on its history (core)";
+const UNPROVED: [&str; 6] = [
+    DEEP_CHAIN,
+    LAZY_APPLICATION,
+    LAZY_LET,
+    LAZY_DEFINITION,
+    LAZY_UNION,
+    LAZY_STARTUP,
+];
+
 /// The deepest definition chain followed while classifying a set.
 const MAX_DEPTH: u32 = 64;
 
@@ -52,16 +73,25 @@ impl Compiler<'_> {
     /// elements, or `None` when it cannot (the common case, compiled as a
     /// plain `x' \in S`).
     ///
+    /// Where the multiplicity cannot be proved ([`UNPROVED`]), `None`: the
+    /// set is enumerated canonically, as in the default profile.
+    ///
     /// # Errors
-    /// Unsupported when the multiplicity depends on a representation the
-    /// core cannot see.
+    /// An error compiling a part of the set.
     pub(super) fn raw_plan(&mut self, e: ExprId, env: usize) -> Result<Option<Raw>, Error> {
         if !self.m.heap.store().semantics().tlc_comparisons {
             return Ok(None);
         }
-        match self.class(e, env, 0)? {
-            Class::Raw(r) => Ok(Some(r)),
-            Class::Reducible { .. } | Class::Plain => Ok(None),
+        match self.class(e, env, 0) {
+            Ok(Class::Raw(r)) => Ok(Some(r)),
+            Ok(Class::Reducible { .. } | Class::Plain) => Ok(None),
+            Err(error)
+                if error.kind() == crate::ErrorKind::Unsupported
+                    && UNPROVED.contains(&error.message()) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
         }
     }
 
@@ -79,9 +109,7 @@ impl Compiler<'_> {
     #[allow(clippy::too_many_lines, reason = "one arm per set constructor")]
     fn class(&mut self, e: ExprId, env: usize, depth: u32) -> Result<Class, Error> {
         if depth > MAX_DEPTH {
-            return Err(Error::unsupported(
-                "x' \\in a set behind a definition chain deeper than the core follows",
-            ));
+            return Err(Error::unsupported(DEEP_CHAIN));
         }
         let expr = self.ir.node(e).expr.clone();
         match expr {
@@ -106,9 +134,7 @@ impl Compiler<'_> {
                     return self.def_class(d, e, env, depth);
                 }
                 if def.std.is_none() && risky(self.ir, def.body, 0) {
-                    return Err(Error::unsupported(
-                        "x' \\in an operator application whose body builds a lazily represented set (core)",
-                    ));
+                    return Err(Error::unsupported(LAZY_APPLICATION));
                 }
                 Ok(Class::Plain)
             }
@@ -212,9 +238,7 @@ impl Compiler<'_> {
             }
             Expr::Let { body, .. } => {
                 if risky(self.ir, body, 0) {
-                    return Err(Error::unsupported(
-                        "x' \\in a LET whose body builds a lazily represented set (core)",
-                    ));
+                    return Err(Error::unsupported(LAZY_LET));
                 }
                 Ok(Class::Plain)
             }
@@ -242,9 +266,7 @@ impl Compiler<'_> {
         }
         if def.recursive || matches!(def.scope, DefScope::LetValue { .. }) {
             if risky(self.ir, def.body, 0) {
-                return Err(Error::unsupported(
-                    "x' \\in a definition whose body builds a lazily represented set (core)",
-                ));
+                return Err(Error::unsupported(LAZY_DEFINITION));
             }
             return Ok(Class::Plain);
         }
@@ -270,9 +292,7 @@ impl Compiler<'_> {
             return Ok(Class::Raw(Raw::Union(raws.into())));
         }
         if risky(self.ir, a, 0) {
-            return Err(Error::unsupported(
-                "x' \\in UNION of a set whose members TLC may represent lazily (core)",
-            ));
+            return Err(Error::unsupported(LAZY_UNION));
         }
         let p = self.p(a, env, Mode::Plain)?;
         Ok(Class::Raw(Raw::UnionOf(p)))
@@ -535,9 +555,7 @@ fn startup(v: &Value) -> Result<Class, Error> {
     if value_class(v)? {
         Ok(Class::Plain)
     } else {
-        Err(Error::unsupported(
-            "x' \\in a startup value TLC represents lazily, whose enumeration depends on its history (core)",
-        ))
+        Err(Error::unsupported(LAZY_STARTUP))
     }
 }
 

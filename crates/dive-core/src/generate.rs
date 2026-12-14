@@ -1032,10 +1032,12 @@ impl Machine {
     }
 
     /// `x' \in S` over a set whose TLC `elements()` may repeat elements
-    /// (§6): TLC's multiplicity is computed, and the run refuses when it
-    /// differs from the normalized set's, because which one TLC walks
-    /// depends on the set object's history. Otherwise the normalized set
-    /// is enumerated, in the run's value order.
+    /// (§6). The normalized set is enumerated, in the run's value order.
+    /// TLC walks either its unnormalized enumeration or the normalized one,
+    /// depending on the set object's history, so where the two may differ
+    /// in length or order (or TLC's cannot be computed) the canonical
+    /// enumeration stands: a documented `--compat=tlc` gap in the states
+    /// generated and in which successor comes first.
     fn assign_in_raw(
         &mut self,
         code: &Code,
@@ -1064,24 +1066,12 @@ impl Machine {
         if !self.heap.is_finite(s) {
             return self.assign_sampled(code, var, s, acts, sink);
         }
-        let elems = self.raw_elems(code, raw)?;
-        let listed = elems.len() as u64;
-        let distinct = self.work_cardinality(s)?;
-        if listed != distinct {
-            return Err(Error::unsupported(format!(
-                "x' \\in a lazily represented set: TLC's unnormalized enumeration of it ({listed} elements) differs from its normalized one ({distinct} elements), and which one TLC uses depends on whether it has already compared, sized or fingerprinted the same set object"
-            )));
-        }
-        // Under TLC's exploration order the order is observable too (A6):
-        // the parts' sequence must be the normalized order.
-        if self.heap.store().semantics().tlc_exploration
-            && elems
-                .windows(2)
-                .any(|w| self.heap.cmp(w[0], w[1]) != std::cmp::Ordering::Less)
-        {
-            return Err(Error::unsupported(
-                "x' \\in a lazily represented set under --compat=tlc: TLC's unnormalized enumeration of it lists the elements in another order than its normalized one, and which one TLC uses depends on the set object's history (A6)",
-            ));
+        // TLC's sequence is computed only to raise the errors TLC raises
+        // while walking it; its length and order are not reproduced.
+        match self.raw_elems(code, raw) {
+            Ok(_) => {}
+            Err(error) if error.kind() == crate::ErrorKind::Unsupported => {}
+            Err(error) => return Err(error),
         }
         let mut c = self.work_cursor(s)?;
         self.each_in(&mut c, code, var, acts, sink)
