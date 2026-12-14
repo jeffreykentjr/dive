@@ -487,10 +487,12 @@ pub fn route_exclusion(
         dive_eval::Profile::Dive => CheckOptions::dive(opts.seed),
         dive_eval::Profile::Tlc => CheckOptions::tlc(0, opts.seed),
     };
+    // Composition enabled under `--compat=tlc`: TLC's accounting, or the
+    // TLA+ meaning the default profile also runs (D-022).
     if opts.profile == dive_eval::Profile::Tlc
-        && opts.eval.action_composition == dive_eval::ActionComposition::Tlc
+        && opts.eval.action_composition != dive_eval::ActionComposition::Off
     {
-        baseline.eval.action_composition = dive_eval::ActionComposition::Tlc;
+        baseline.eval.action_composition = opts.eval.action_composition;
     }
     // The seen-state store, fingerprint polynomial, deadlock switch and
     // sequential request are honored by both continuations: the safety engine

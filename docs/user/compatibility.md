@@ -62,8 +62,10 @@ intermediate states.
 `--compat=tlc` turns composition off. Add `--action-composition=tla` to keep
 composition with the profile's other switches. `--action-composition=tlc` and
 its `-Dtlc2.tool.impl.Tool.cdot=true` spelling ask for TLC's intermediate
-accounting and refuse by name, except in the TLC-profile case described in
-[temporal checking](temporal.md#ordinary-checking-in-the-tlc-profile). An
+accounting; dive runs them with the TLA+ meaning instead, so the states
+generated leave out TLC's intermediate states, and reports
+`options.action_composition` as `tla` with
+`options.action_composition_requested` as `tlc`. An
 explicit composition option takes precedence over the profile regardless of
 flag order, and `options.action_composition` reports the resolved setting. See
 [how composition differs from TLC](../tlc-differences.md#d-022-action-composition-works-by-default-with-its-tla-meaning).

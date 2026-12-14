@@ -1251,15 +1251,18 @@ link = "docs/divergences.md#registry"
     fn repository_d022_entries_authorize_only_the_documented_generated_pair() -> Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let registry = Registry::load(&root)?;
-        for (model, expected, actual) in [
-            ("MCCRDT", 1_350_001_u64, 900_001_u64),
-            ("MCReplicatedLog", 17_425, 11_617),
+        // The default profile and Core's compat gap register the same pair.
+        for (model, expected, actual, registered) in [
+            ("MCCRDT", 1_350_001_u64, 900_001_u64, Profile::Dive),
+            ("MCReplicatedLog", 17_425, 11_617, Profile::Dive),
+            ("MCCRDT", 1_350_001_u64, 900_001_u64, Profile::Tlc),
+            ("MCReplicatedLog", 17_425, 11_617, Profile::Tlc),
         ] {
             let path = format!("specifications/FiniteMonotonic/{model}.cfg");
             let pair = generated_diff(expected.into(), actual.into());
             let entry = registry
                 .excuse(
-                    Some(&Profile::Dive),
+                    Some(&registered),
                     &[],
                     &path,
                     Verdict::Success,
@@ -1280,13 +1283,7 @@ link = "docs/divergences.md#registry"
             ] {
                 assert!(
                     registry
-                        .excuse(
-                            Some(&Profile::Dive),
-                            &[],
-                            &path,
-                            Verdict::Success,
-                            &[invalid]
-                        )
+                        .excuse(Some(&registered), &[], &path, Verdict::Success, &[invalid])
                         .is_none()
                 );
             }
@@ -1294,12 +1291,11 @@ link = "docs/divergences.md#registry"
             mixed.extend(diff("counts.distinct_states"));
             assert!(
                 registry
-                    .excuse(Some(&Profile::Dive), &[], &path, Verdict::Success, &mixed)
+                    .excuse(Some(&registered), &[], &path, Verdict::Success, &mixed)
                     .is_none()
             );
             for profile in [
                 None,
-                Some(&Profile::Tlc),
                 Some(&Profile::TlcWithOverrides(vec![
                     "action-composition=tla".into(),
                 ])),

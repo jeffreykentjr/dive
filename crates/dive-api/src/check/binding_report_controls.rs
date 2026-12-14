@@ -18,6 +18,7 @@ fn report(tlc: bool, capture: Option<bool>) -> CheckReport {
         java_time_source: "clock",
         recorded_java_time: None,
         symmetry_liveness_explicit: false,
+        composition_requested: None,
         seed_given: true,
         fp_given: true,
         workers_requested: 1,

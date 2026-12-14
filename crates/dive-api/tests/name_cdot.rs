@@ -30,14 +30,26 @@ fn check_primary_cases(temporal: refused::Mode) -> TestResult {
             if temporal == refused::Mode::FinalShort {
                 request.temporal_refusal = Some(refused::FINAL_SHORT.into());
             }
-            // Only the retired reference engine ran TLC action composition
-            // (#791, #910). Pinned TLC holds `hold` with the oracle's counts
-            // and primary values; the other case was a named refusal.
+            // Core runs TLC composition with its TLA+ meaning (D-022), so
+            // the request has the `tla` request's result: a named refusal of
+            // the runtime name. Pinned TLC holds `hold` with the oracle's
+            // counts and violates `fail`.
             let report = dive_api::check_file(&request)?;
+            let mut canonical = request.clone();
+            canonical.action_composition = Some(ActionComposition::Tla);
+            let expected = dive_api::check_file(&canonical)?.to_json();
+            let json = report.to_json();
+            assert_eq!(json["message"], expected["message"]);
+            assert_eq!(json["options"]["action_composition"], "tla");
+            assert_eq!(json["options"]["action_composition_requested"], "tlc");
             refused::assert_refused(
-                &report.to_json(),
+                &json,
                 report.exit_code(),
-                refused::ACTION_COMPOSITION,
+                if temporal == refused::Mode::FinalShort {
+                    refused::FINAL_SHORT
+                } else {
+                    "outside the proved startup domain"
+                },
             );
         }
     }
@@ -145,12 +157,8 @@ fn original_short_fragment_matches_the_pinned_success() -> TestResult {
         workers: Some(1),
         ..Default::default()
     })?;
-    // Only the retired reference engine ran TLC action composition (#791,
-    // #910); Core refuses it by name.
-    refused::assert_refused(
-        &report.to_json(),
-        report.exit_code(),
-        refused::ACTION_COMPOSITION,
-    );
+    // Core runs TLC composition with its TLA+ meaning (D-022); the
+    // explicit bounded final mode is refused by name.
+    refused::assert_refused(&report.to_json(), report.exit_code(), refused::FINAL_SHORT);
     Ok(())
 }

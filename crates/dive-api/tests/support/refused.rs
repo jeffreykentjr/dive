@@ -53,8 +53,6 @@ impl Mode {
 /// Spilled or reclaimed storage with temporal properties (ADR 0158).
 pub const TEMPORAL_SPILLED_STORE: &str =
     "spilled or reclaimed native temporal storage under the core engine";
-/// TLC action composition (`--action-composition=tlc`, TLC's `cdot`).
-pub const ACTION_COMPOSITION: &str = "--action-composition=tlc under the core engine";
 /// A configured `POSTCONDITION`.
 pub const POSTCONDITION: &str = "POSTCONDITION (M0 core engine)";
 /// A temporal validation failure (an error while checking temporal

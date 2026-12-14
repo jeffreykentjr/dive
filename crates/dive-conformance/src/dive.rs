@@ -835,8 +835,22 @@ fn override_profile(options: &Value, time_limit: Option<Duration>, policy: Optio
         && options["seed"] == 0
         && options["deadlock_flag"] == false
         && options["warnings"] == true
-        && matches!(options["action_composition"].as_str(), Some("off" | "tlc"))
+        && composition_profile(options)
         && options["checkpoint"].is_null()
+}
+
+/// TLC's composition settings: off, TLC's accounting, or (Core) the TLA+
+/// meaning reported as run for a requested `--action-composition=tlc`
+/// (D-022). Any other combination is an unrequested override.
+fn composition_profile(options: &Value) -> bool {
+    match (
+        options["action_composition"].as_str(),
+        options.get("action_composition_requested"),
+    ) {
+        (Some("off" | "tlc"), None) => true,
+        (Some("tla"), Some(requested)) => requested == "tlc",
+        _ => false,
+    }
 }
 
 /// Maps a `dive check --output json` run into the oracle vocabulary.
@@ -1730,6 +1744,24 @@ mod tests {
                 assert!(
                     matches!(mapped(&bad), CheckMapping::Result(r) if r.verdict == Verdict::Unclassified),
                     "{pointer}"
+                );
+            }
+            // Core's TLA+ composition for a requested `tlc` accounting is
+            // the one admitted composition override (D-022), and only with
+            // that exact request recorded.
+            let mut composed = value.clone();
+            composed["options"]["action_composition"] = json!("tla");
+            composed["options"]["action_composition_requested"] = json!("tlc");
+            assert!(
+                matches!(mapped(&composed), CheckMapping::Result(r) if r.verdict != Verdict::Unclassified)
+            );
+            for (effective, requested) in [("tla", "tla"), ("off", "tlc"), ("tlc", "tlc")] {
+                let mut forged = value.clone();
+                forged["options"]["action_composition"] = json!(effective);
+                forged["options"]["action_composition_requested"] = json!(requested);
+                assert!(
+                    matches!(mapped(&forged), CheckMapping::Result(r) if r.verdict == Verdict::Unclassified),
+                    "{effective}/{requested}"
                 );
             }
             reject_unrequested_search_ceilings(&value, status);

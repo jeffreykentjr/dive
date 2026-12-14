@@ -399,6 +399,26 @@ generated_count_pair = { expected = 1350001, actual = 900001 }
 justification = "Action composition with its TLA+ meaning (D-022) generates 900001 states without TLC's 450000 composition intermediates (TLC: 1350001); success, physical exit 0, 25000 distinct states and depth 16 agree; issue #413 records the original full-gate finding"
 link = "docs/divergences.md#registry"
 
+[[divergence]]
+id = "d022-finitemonotonic-mcreplicatedlog-tlc"
+pattern = "specifications/FiniteMonotonic/MCReplicatedLog.cfg"
+profile = "tlc"
+expected_verdict = "success"
+fields = []
+generated_count_pair = { expected = 17425, actual = 11617 }
+justification = "Nominal compat gap (ADR 0153): Core runs --action-composition=tlc with the TLA+ meaning (D-022) and generates 11617 states without TLC's composition intermediates (TLC: 17425); Convergence holds and the 1363 distinct states and depth 13 agree"
+link = "docs/tlc-differences.md#compat-gaps"
+
+[[divergence]]
+id = "d022-finitemonotonic-mccrdt-tlc"
+pattern = "specifications/FiniteMonotonic/MCCRDT.cfg"
+profile = "tlc"
+expected_verdict = "success"
+fields = []
+generated_count_pair = { expected = 1350001, actual = 900001 }
+justification = "Nominal compat gap (ADR 0153): Core runs --action-composition=tlc with the TLA+ meaning (D-022) and generates 900001 states without TLC's 450000 composition intermediates (TLC: 1350001); success, 25000 distinct states and depth 16 agree"
+link = "docs/tlc-differences.md#compat-gaps"
+
 # D-002: dive's own random streams. A start-up-fixed RandomElement graph
 # draws differently from TLC's java.util.Random in the default profile; under
 # --compat=tlc the counts agree (79550 distinct, 1357252 generated, depth 6).
