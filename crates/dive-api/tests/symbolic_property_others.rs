@@ -262,7 +262,11 @@ fn a_state_outside_the_constraint_does_not_deadlock() -> Checked {
 fn an_unreachable_stuck_state_in_the_proved_set_leaves_deadlock_unchecked() -> Checked {
     let dir = folder("deadlock-coarse")?;
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\nINVARIANT Low\n";
-    write(&dir.0, &module(r"x < 3 /\ x' = (x + 1) % 3", "Low == x < 3"), cfg)?;
+    write(
+        &dir.0,
+        &module(r"x < 3 /\ x' = (x + 1) % 3", "Low == x < 3"),
+        cfg,
+    )?;
     assert_eq!(core(&dir.0)?["verdict"], "success");
     let (status, row) = proof(&dir.0, "Safe")?;
     assert_eq!(status, Status::Unsupported, "{row:?}");

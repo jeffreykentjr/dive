@@ -51,8 +51,8 @@ use crate::predicate;
 use crate::probe::{self, Probe};
 use crate::pyjson::Json;
 use crate::report::{Row, Status};
-use crate::search;
 use crate::seal::{self, Receipt};
+use crate::search;
 use crate::session::{Finding, Flow, Options, Session, Step};
 
 use super::certify::{self, Certified, Checked, Obligation};
@@ -389,10 +389,7 @@ pub fn step(
                 (Some(_), Some(proved)) => Some(others(&mut cx, input, property, proved)?),
                 _ => None,
             };
-            let proved = actions.is_some()
-                && found
-                    .as_ref()
-                    .is_none_or(Others::complete);
+            let proved = actions.is_some() && found.as_ref().is_none_or(Others::complete);
             row.insert(
                 "proof",
                 if proved {
