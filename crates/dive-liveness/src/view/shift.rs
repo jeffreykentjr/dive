@@ -497,89 +497,28 @@ fn run(c: &mut Certifier<'_>, graph: &mut dyn Quotient) -> Result<Shifted, Uncer
     Ok(Shifted { var })
 }
 
-/// The class representatives' prefix and reduced state, for building a
-/// witness ([`lift`]).
-///
-/// # Errors
-/// The variable is not a function of sequences.
-pub fn split(
-    model: &Model,
-    state: &[Value],
-    shifted: Shifted,
-) -> Result<(Vec<Value>, Vec<Value>), String> {
-    reduce(model, state, shifted.var)
-}
-
-/// A concrete behavior for a lasso Core found on the quotient.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Lifted {
-    /// The states `x_0 … x_n`.
-    pub states: Vec<Vec<Value>>,
-    /// The loop start `k`.
-    pub back_to: usize,
-    /// The sequence each pass inserts after the loop's common prefix.
-    pub prefix: Vec<Value>,
-}
-
-/// Lifts Core's lasso to a concrete behavior: `steps[j]` is the original
-/// successor Core labeled the `j`-th edge with (`None` for a stutter), from
-/// the representative of the class the word is in. The word starts at an
-/// initial state that is its class's representative, `x_{j+1} =
-/// σ_{q_j}(red(steps[j]))` with `q_j = cp(x_j)` minus the class
-/// representative's prefix, and the loop closes at `back_to` once the last
-/// state's successor reduces to `x_{back_to}`'s `red`.
-///
-/// # Errors
-/// A step whose state does not reduce as the certificate proved.
-pub fn lift(
+/// The sequence `w` a lasso's loop inserts on each pass, for the trace
+/// format's shifted closing (`dive_trace::format::Shift`): `closing` is the
+/// last state's successor and `loop_states` the loop, from its first state.
+/// With `q` the loop's common prefix and `x_k = σ_q(u_k)` its first state,
+/// `closing = σ_{q w}(u_k)`. `None` when `closing` is not of that form.
+#[must_use]
+pub fn inserted(
     model: &Model,
     shifted: Shifted,
-    start: &[Value],
-    steps: &[(Vec<Value>, Option<Vec<Value>>)],
-    back_to: usize,
-) -> Result<Lifted, String> {
+    loop_states: &[Vec<Value>],
+    closing: &[Value],
+) -> Option<Vec<Value>> {
     let var = shifted.var;
-    let mut states = vec![start.to_vec()];
-    let mut x = start.to_vec();
-    // `steps[j]` is (representative of x_j's class, its original successor).
-    for (rep, step) in steps {
-        let (rep_prefix, rep_red) = reduce(model, rep, var)?;
-        let (x_prefix, x_red) = reduce(model, &x, var)?;
-        if x_red != rep_red {
-            return Err("a word state is not in its class's shifted family".into());
-        }
-        let next = match step {
-            None => x.clone(),
-            Some(t) => {
-                let (t_prefix, t_red) = reduce(model, t, var)?;
-                // `t = σ_{t_prefix}(t_red)` and the step from the
-                // representative is `σ_{rep_prefix}` of the shifted step,
-                // so the same step from `x` is `σ_{x_prefix}` of it.
-                let rest = t_prefix
-                    .strip_prefix(rep_prefix.as_slice())
-                    .ok_or("an original step changes the representative's common prefix")?;
-                let mut p = x_prefix.clone();
-                p.extend_from_slice(rest);
-                prepend(model, &t_red, var, &p)?
-            }
-        };
-        states.push(next.clone());
-        x = next;
+    let first = loop_states.first()?;
+    let (first_prefix, first_red) = reduce(model, first, var).ok()?;
+    let (close_prefix, close_red) = reduce(model, closing, var).ok()?;
+    if close_red != first_red {
+        return None;
     }
-    // `x` is x_{n+1}: `σ_{q w}(u_k)`.
-    let closing = states.pop().ok_or("an empty word")?;
-    let (close_prefix, close_red) = reduce(model, &closing, var)?;
-    let back = states
-        .get(back_to)
-        .ok_or("the loop start is past the word")?;
-    let (_, back_red) = reduce(model, back, var)?;
-    if close_red != back_red {
-        return Err("the lasso's last step does not reach its loop start's class".into());
-    }
-    // q: the loop's common prefix; the closing is σ_{q w}(u_k).
     let mut q: Option<Vec<Value>> = None;
-    for s in &states[back_to..] {
-        let (p, _) = reduce(model, s, var)?;
+    for s in loop_states {
+        let (p, _) = reduce(model, s, var).ok()?;
         q = Some(match q {
             None => p,
             Some(q) => q
@@ -590,21 +529,10 @@ pub fn lift(
                 .collect(),
         });
     }
-    let q = q.unwrap_or_default();
-    // The loop's states share `q` as a common prefix only if each starts
-    // with it: true, as `q` is a prefix of every one's `cp`. Each u_j keeps
-    // the rest of its own cp, so x_{back_to}'s is `q \o b`.
-    let (back_prefix, _) = reduce(model, back, var)?;
-    let b = &back_prefix[q.len()..];
-    let w_and_b = close_prefix
-        .strip_prefix(q.as_slice())
-        .ok_or("the closing state does not extend the loop's common prefix")?;
-    let w = w_and_b
-        .strip_suffix(b)
-        .ok_or("the closing state's prefix does not end with the loop start's")?;
-    Ok(Lifted {
-        states,
-        back_to,
-        prefix: w.to_vec(),
-    })
+    let q = q?;
+    // `u_k` keeps the rest of `x_k`'s prefix: `σ_{q w}(u_k)` has prefix
+    // `q w b` where `x_k`'s is `q b`.
+    let b = first_prefix.get(q.len()..)?;
+    let w = close_prefix.strip_prefix(q.as_slice())?.strip_suffix(b)?;
+    Some(w.to_vec())
 }
