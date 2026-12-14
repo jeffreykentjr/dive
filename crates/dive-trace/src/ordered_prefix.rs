@@ -353,7 +353,7 @@ fn replay(
         }
         other => return Ok((event_validation(other), None)),
     };
-    if error.value_method().is_some() {
+    if error.value_method().is_some() || diagnostic_tuple_apply(model, &error) {
         return Ok(refuse(
             "ordered prefix diagnostic receiver lifetime is unproved".into(),
         ));
@@ -369,6 +369,20 @@ fn replay(
         }
     };
     Ok((Validation::Valid, Some(deciding)))
+}
+
+/// Whether a diagnostic error was raised applying a tuple literal.
+///
+/// TLC's diagnostic replay gives the tuples it builds a source, and
+/// `TupleValue.apply` rethrows a failure on a sourced tuple as
+/// `TLC_FINGERPRINT_EXCEPTION`: `<<a, b, c>>[9]` decides 2147, not 2103. The
+/// evaluator does not tag that catch, so this replay cannot prove the class.
+fn diagnostic_tuple_apply(model: &Model, error: &EvalError) -> bool {
+    use dive_ir::Expr;
+    error.origin().is_some_and(|origin| {
+        matches!(model.ir.expr(origin), Expr::FcnApply { fcn, .. }
+            if matches!(model.ir.expr(*fcn), Expr::Tuple(_)))
+    })
 }
 
 fn reported(error: &EvalError, site: Site) -> Option<u32> {
