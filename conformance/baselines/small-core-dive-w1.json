@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_run_id": "20261214T103714905-dive-small",
+  "source_run_id": "20261214T124854518-dive-small",
   "implementation": "dive",
   "profile": "dive",
   "engine": "core",
@@ -339,6 +339,8 @@
     "view-liveness-certificate:specifications/EnabledReadsDropped/Unsound.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"liveness-violation","verdict_code":2116,"error_class":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_code":13,"violated_property":"Prop","distinct_states":8,"states_generated":14,"depth":3}]},
     "view-liveness-certificate:specifications/GuardReadsDropped/Sound.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":4,"states_generated":5,"depth":4}]},
     "view-liveness-certificate:specifications/GuardReadsDropped/Unsound.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":4,"states_generated":5,"depth":4}]},
+    "view-liveness-certificate:specifications/QuotientViolation/Loop.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"liveness-violation","verdict_code":2116,"error_class":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_code":13,"violated_property":"Never","distinct_states":2,"states_generated":3,"depth":2}]},
+    "view-liveness-certificate:specifications/QuotientViolation/Stutter.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"liveness-violation","verdict_code":2116,"error_class":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_code":13,"violated_property":"Toggles","distinct_states":2,"states_generated":3,"depth":2}]},
     "view-liveness-certificate:specifications/SuccessorDepends/Sound.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":4,"states_generated":5,"depth":4}]},
     "view-liveness-certificate:specifications/SuccessorDepends/Unsound.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"liveness-violation","verdict_code":2116,"error_class":"TLC_TEMPORAL_PROPERTY_VIOLATED","exit_code":13,"violated_property":"Prop","distinct_states":6,"states_generated":8,"depth":4}]}
   },
