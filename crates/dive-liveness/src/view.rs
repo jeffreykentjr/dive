@@ -21,9 +21,10 @@
 //!    agrees with `D`'s representative outside `mask(D)`, and hides nothing
 //!    outside `mask(D)`.
 //! 4. *Atoms.* Every state atom is known at `m`, every action atom on each
-//!    `(m, t)` and on the stutter `(m, m)`. The analysis evaluates one step
-//!    per pair of classes, so all steps from `C` to one class `D` must agree
-//!    on every action atom.
+//!    `(m, t)` and on the stutter `(m, m)`. Steps from `C` into one class
+//!    may differ on an action atom: the analysis labels each edge by its own
+//!    original step, so the quotient keeps one edge per step of the
+//!    representative, each with the atoms every member's matching step has.
 //! 5. *Initial states.* Every initial state in the model agrees with its
 //!    class's representative outside that class's mask.
 //!
@@ -42,7 +43,7 @@
 //! visits only representatives as well.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use dive_eval::St;
 use dive_eval::hidden::{Abs, Fail, Masked, Session};
@@ -343,7 +344,6 @@ impl Certifier<'_> {
             ));
         }
         let mut used = vec![false; masked.len()];
-        let mut steps: BTreeMap<usize, Vec<bool>> = BTreeMap::new();
         for o in &originals {
             self.halt()?;
             let mut found = None;
@@ -366,31 +366,10 @@ impl Certifier<'_> {
             let t = &masked[j].1;
             let target = self.class(graph, classes, o.target)?.clone();
             self.lands(v, t, &target)?;
-            let truth = self.step_atoms(&m, t).map_err(|f| self.failed(v, &f))?;
-            Self::one_step(v, &mut steps, o.target, truth)?;
+            self.step_atoms(&m, t).map_err(|f| self.failed(v, &f))?;
         }
-        let truth = self.step_atoms(&m, &m).map_err(|f| self.failed(v, &f))?;
-        Self::one_step(v, &mut steps, v, truth)
-    }
-
-    /// Every step from one class to another must agree on the action atoms.
-    fn one_step(
-        v: usize,
-        steps: &mut BTreeMap<usize, Vec<bool>>,
-        target: usize,
-        truth: Vec<bool>,
-    ) -> Result<(), Uncertified> {
-        match steps.get(&target) {
-            Some(seen) if *seen != truth => Err(Self::uncertified(
-                v,
-                "two steps between the same VIEW classes differ in a temporal action".into(),
-            )),
-            Some(_) => Ok(()),
-            None => {
-                steps.insert(target, truth);
-                Ok(())
-            }
-        }
+        self.step_atoms(&m, &m).map_err(|f| self.failed(v, &f))?;
+        Ok(())
     }
 
     /// Step 3: `t` agrees with `target`'s representative outside its mask

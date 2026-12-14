@@ -1092,6 +1092,13 @@ fn labels_with_reuse<'a>(
                 None
             };
             let mut evaluated = std::collections::BTreeMap::new();
+            // Under a VIEW, originals into one class are different concrete
+            // steps and may differ on an action atom, so each edge is
+            // labelled by its own original (the certificate decided every
+            // one). Elsewhere a destination is one state, and its first
+            // original stands for every edge into it.
+            let per_edge = model.view.is_some();
+            let mut generated = 0;
             for position in 0..graph
                 .len(v)
                 .ok_or(AnalysisError::Inconsistent("original edge row"))?
@@ -1099,8 +1106,18 @@ fn labels_with_reuse<'a>(
                 let edge = graph
                     .edge(v, position)
                     .ok_or(AnalysisError::Inconsistent("original edge reference"))?;
-                let value = if let Some(target) = targets.get(&edge.to) {
-                    if let Some(value) = evaluated.get(&edge.to) {
+                let own = per_edge.then(|| SelectedOriginal {
+                    values: None,
+                    original: if edge.ordinal.is_some() {
+                        generated += 1;
+                        OriginalTarget::Generated(generated - 1)
+                    } else {
+                        OriginalTarget::Stuttering
+                    },
+                });
+                let key = if per_edge { position } else { edge.to };
+                let value = if let Some(target) = own.as_ref().or_else(|| targets.get(&edge.to)) {
+                    if let Some(value) = evaluated.get(&key) {
                         *value
                     } else {
                         let flat = labels
@@ -1138,7 +1155,7 @@ fn labels_with_reuse<'a>(
                                     )
                                 })?
                         };
-                        evaluated.insert(edge.to, value);
+                        evaluated.insert(key, value);
                         value
                     }
                 } else {
