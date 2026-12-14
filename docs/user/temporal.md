@@ -1018,9 +1018,11 @@ between them, so its answer can depend on generation order
 
 An action property `[][A]_v` alone, with no other temporal property, is
 checked during the search on the steps out of the kept states. A violation
-found there is reported with TLC's counts. A success is not proved, since
-the merged states' steps were never taken, so it is checked on the full
-state space as above, with `view_liveness` naming the action property.
+found there is reported with TLC's counts. A success holds only once Core
+has proved, in the same way, that `A` reads no data the `VIEW` drops on any
+step; otherwise the property is checked on the full state space as above.
+With `--checkpoint` or `--recover`, such an unproved success is refused by
+name instead.
 
 The certificate covers temporal properties only. An `INVARIANT` is checked
 only on the kept states, as in TLC, so a state the `VIEW` merges into an

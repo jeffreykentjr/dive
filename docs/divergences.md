@@ -1502,10 +1502,14 @@ not part of the specification's meaning, so the concrete answer is the
 canonical one; TLC's quotient answer is not reproduced in either profile.
 An action property `[][A]_v` with no other temporal property runs on the
 safety route, which checks `A` only on steps from the states the search
-keeps and has no certificate: a success there is refused the same way
-(`core_engine::uncertified_view_action`) and checked on the concrete graph,
-while a violation the search finds is a real step and stands with TLC's
-counts.
+keeps. A success there stands only when the certificate holds for the
+action atoms (`core_engine::uncertified_view_action`). The safety route
+captures no graph, so `core_view::certify_safety` rebuilds the quotient by
+a breadth-first search with the bound model's evaluator; the certificate
+holds for any choice of representatives. Otherwise the success is refused
+the same way and checked on the concrete graph. A violation the search
+finds is a real step and stands with TLC's counts. Checkpointed and
+recovered runs refuse instead of falling back.
 The receipts are the six `Unsound.cfg` controls of
 `view-liveness-certificate`, each registered as an expected divergence in
 both profiles. See

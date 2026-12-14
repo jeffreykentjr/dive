@@ -374,7 +374,7 @@ fn an_action_property_of_dropped_data_is_checked_on_the_concrete_graph() {
             let reason = d["view_liveness"]["uncertified"]
                 .as_str()
                 .unwrap_or_default();
-            assert!(reason.contains("the action property Prop"), "{at}");
+            assert!(reason.contains("reads data the VIEW drops"), "{at}");
             let dir = control_dir("ActionReadsDropped");
             assert_validated(
                 &dir.join("ActionReadsDropped.tla"),
@@ -415,38 +415,48 @@ View == x
     }
 }
 
-/// An action property whose VIEW drops nothing it reads still has no
-/// certificate on the safety route: a success is checked on the concrete
-/// graph, and refused by name when that graph is unbounded.
+/// An action property that reads only data the VIEW keeps is certified on
+/// the quotient: its success stands with TLC's counts, although the
+/// concrete graph (`h` grows) is unbounded.
 #[test]
-fn an_action_property_success_under_a_view_is_checked_on_the_concrete_graph() {
+fn an_action_property_of_kept_data_holds_on_the_certified_quotient() {
     let s = spec(
-        "action-unbounded",
-        MODULE,
+        "action-kept-data",
+        &MODULE.replace("====", "Kept == [][x' # x]_vars\n===="),
         "SPECIFICATION Spec\nVIEW View\nPROPERTY Kept\n",
     );
-    let module = MODULE.replace("====", "Kept == [][x' # x]_x\n====");
-    std::fs::write(&s.file, module).expect("module");
     for compat_tlc in [false, true] {
-        let req = CheckRequest {
-            config: Some(s.file.with_extension("cfg")),
-            file: s.file.clone(),
-            compat_tlc,
-            workers: Some(1),
-            seed: Some(0),
-            max_states: Some(1000),
-            ..CheckRequest::default()
-        };
-        let d = check_file(&req).expect("check runs").to_json();
-        let message = d["message"].as_str().unwrap_or_default();
-        assert_eq!(d["verdict"], "unsupported", "{d}");
-        assert!(message.contains("the action property Kept"), "{d}");
-        assert!(
-            message.ends_with(
-                "; the concrete graph did not finish within the run's budget or 1000 states"
-            ),
-            "{d}"
-        );
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "success", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 2, "{d}");
+            assert!(d["view_liveness"].is_null(), "{d}");
+        }
+    }
+}
+
+/// An action property that reads data the VIEW drops is not certified, so
+/// its success under the VIEW is checked on the concrete graph, which finds
+/// the step to `h = 3` the search under the VIEW never takes.
+#[test]
+fn an_action_property_of_dropped_data_falls_back_to_the_concrete_graph() {
+    let s = spec(
+        "action-dropped-data",
+        &MODULE.replace("====", "NotThree == [][h' # 3]_vars\n===="),
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY NotThree\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "action-property-violation", "{d}");
+            assert_eq!(d["property"], "NotThree", "{d}");
+            assert_eq!(d["view_liveness"]["effective"], "concrete", "{d}");
+            let reason = d["view_liveness"]["uncertified"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(reason.contains("reads data the VIEW drops"), "{d}");
+            assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
+        }
     }
 }
 
