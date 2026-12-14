@@ -900,6 +900,9 @@ fn inferred(
             }
         }
     }
+    // `bounded_path.py` gives up after the last trial's layers, as its
+    // probe reports the stage in progress then.
+    probe.stage("result");
     let error = infer::gave_up(&escaped);
     probe.failed(&error);
     Err(error)
