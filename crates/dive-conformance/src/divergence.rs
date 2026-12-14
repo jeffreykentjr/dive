@@ -19,8 +19,8 @@
 //! option entries) under `dive`, `tlc` entries under `tlc`. There, a
 //! disagreement that matches an entry, with the entry's expected verdict and
 //! with every differing field among the entry's `fields` or its exact
-//! `exit_code_pair` or `generated_count_pair`, is reported as
-//! `expected-divergence`. It is never counted as `agree`. Any other
+//! `exit_code_pair`, `generated_count_pair` or `error_class_pair`, is
+//! reported as `expected-divergence`. It is never counted as `agree`. Any other
 //! disagreement, and every difference under `tlc+overrides`, is `disagree`.
 //! TLC oracles and external adapters have no profile, and the registry never
 //! applies to them.
@@ -157,6 +157,36 @@ impl GeneratedCountPair {
     ) -> bool {
         expected.states_generated == Some(self.expected)
             && actual.states_generated == Some(self.actual)
+    }
+}
+
+/// One declared error-class difference: TLC's class name and the native
+/// one. Only an entry with this pair can score a native result whose TLC
+/// class the reader marked unproved (see
+/// [`crate::tlc::result::OracleResult::native_unverified_class`]).
+///
+/// ```
+/// use dive_conformance::divergence::ErrorClassPair;
+/// let general = ErrorClassPair {
+///     expected: "TLC_FINGERPRINT_EXCEPTION".into(),
+///     actual: "TLC_NESTED_EXPRESSION".into(),
+/// };
+/// assert_ne!(general.expected, general.actual);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ErrorClassPair {
+    /// The pinned TLC error class name.
+    pub expected: String,
+    /// The documented native error class name.
+    pub actual: String,
+}
+
+impl ErrorClassPair {
+    fn matches(&self, diff: &FieldDiff) -> bool {
+        diff.field == "error_class"
+            && diff.expected.as_str() == Some(self.expected.as_str())
+            && diff.actual.as_str() == Some(self.actual.as_str())
     }
 }
 
@@ -303,6 +333,12 @@ pub struct ExpectedDivergence {
     /// its own declared field or exact exit pair. Never strict agreement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generated_count_pair: Option<GeneratedCountPair>,
+    /// Optional exact pinned-TLC/native error-class pair. When present, that
+    /// exact difference must occur; `fields` may not cover `error_class`.
+    /// It is the only authority that scores a native result whose TLC class
+    /// is unproved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_class_pair: Option<ErrorClassPair>,
     /// Exact D-005 counts, bound to default profile and actual whole-run
     /// unreduced symmetry metadata. No field glob may share count authority.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -345,6 +381,8 @@ impl Registry {
     ///   `trace.invalid`), which no divergence may excuse.
     /// - a field glob covering `counts.states_generated` alongside an exact
     ///   generated-count pair (the pair must be the sole authority for it).
+    /// - an error-class pair with equal or empty names, or a field glob
+    ///   covering `error_class` alongside it.
     pub fn parse(text: &str) -> Result<Self> {
         let reg: Self = toml::from_str(text)
             .map_err(|e| Error::Config(format!("expected-divergences.toml: {e}")))?;
@@ -388,8 +426,14 @@ impl Registry {
                 && d.exit_code_pair.is_none()
                 && d.generated_count_pair.is_none()
                 && d.unreduced_symmetry_counts.is_none()
+                && d.error_class_pair.is_none()
             {
                 return bad("lists no fields, exit_code_pair or generated_count_pair");
+            }
+            if d.error_class_pair.as_ref().is_some_and(|p| {
+                p.expected == p.actual || p.expected.trim().is_empty() || p.actual.trim().is_empty()
+            }) {
+                return bad("error_class_pair must declare two different class names");
             }
             if d.exit_code_pair.is_some_and(|p| p.expected == p.actual) {
                 return bad("exit_code_pair must declare different physical codes");
@@ -428,6 +472,9 @@ impl Registry {
                 }
                 if d.generated_count_pair.is_some() && glob_match(f, "counts.states_generated") {
                     return bad("generated_count_pair cannot share authority with a field glob");
+                }
+                if d.error_class_pair.is_some() && glob_match(f, "error_class") {
+                    return bad("error_class_pair cannot share authority with a field glob");
                 }
                 if !COMPARED_FIELDS.iter().any(|k| glob_match(f, k)) {
                     return bad(&format!("field `{f}` matches no compared field"));
@@ -565,6 +612,22 @@ impl Registry {
         )
     }
 
+    /// Whether an entry for `path` under the run's profile pins an exact
+    /// error-class pair. A native result with an unproved TLC class on such
+    /// a model is compared (and is a disagreement unless the pair matches);
+    /// on any other model it stays unsupported.
+    #[must_use]
+    pub fn pins_error_class(&self, profile: Option<&Profile>, options: &[String], path: &str) -> bool {
+        let Some(name) = profile_name(profile) else {
+            return false;
+        };
+        self.divergence.iter().any(|d| {
+            d.error_class_pair.is_some()
+                && glob_match(&d.pattern, path)
+                && applies(d, name, options)
+        })
+    }
+
     fn excuse_with_facts(
         &self,
         profile: Option<&Profile>,
@@ -574,11 +637,7 @@ impl Registry {
         diffs: &[FieldDiff],
         facts: Option<ResultFacts<'_>>,
     ) -> Option<&ExpectedDivergence> {
-        let name = match profile {
-            Some(Profile::Dive) => "dive",
-            Some(Profile::Tlc) => "tlc",
-            _ => return None,
-        };
+        let name = profile_name(profile)?;
         if diffs.is_empty() {
             return None;
         }
@@ -598,6 +657,9 @@ impl Registry {
                 })
                 && d.exit_code_pair
                     .is_none_or(|p| diffs.iter().any(|x| p.matches(x)))
+                && d.error_class_pair
+                    .as_ref()
+                    .is_none_or(|p| diffs.iter().any(|x| p.matches(x)))
                 && d.generated_count_pair.is_none_or(|pair| {
                     facts.map_or_else(
                         || diffs.iter().any(|diff| pair.matches(diff)),
@@ -607,6 +669,8 @@ impl Registry {
                 && diffs.iter().all(|x| {
                     if x.field == "exit_code" {
                         d.exit_code_pair.is_some_and(|p| p.matches(x))
+                    } else if x.field == "error_class" && d.error_class_pair.is_some() {
+                        d.error_class_pair.as_ref().is_some_and(|p| p.matches(x))
                     } else if d.unreduced_symmetry_counts.is_some()
                         && [
                             "counts.distinct_states",
@@ -625,12 +689,27 @@ impl Registry {
                         d.fields.iter().any(|g| glob_match(g, &x.field))
                     }
                 })
-                && match (&d.profile, &d.option) {
-                    (Some(p), None) => p == name,
-                    (None, Some(o)) => name == "dive" && options.iter().any(|a| a == o),
-                    _ => false,
-                }
+                && applies(d, name, options)
         })
+    }
+}
+
+/// The registry's name for the run's profile; `None` where it never applies.
+fn profile_name(profile: Option<&Profile>) -> Option<&'static str> {
+    match profile {
+        Some(Profile::Dive) => Some("dive"),
+        Some(Profile::Tlc) => Some("tlc"),
+        _ => None,
+    }
+}
+
+/// Whether `d` names the run's profile (an option entry: `dive` with that
+/// active option).
+fn applies(d: &ExpectedDivergence, name: &str, options: &[String]) -> bool {
+    match (&d.profile, &d.option) {
+        (Some(p), None) => p == name,
+        (None, Some(o)) => name == "dive" && options.iter().any(|a| a == o),
+        _ => false,
     }
 }
 
@@ -826,6 +905,97 @@ exit_code_pair = { expected = 12, actual = 10 }
 justification = "established native property status"
 link = "docs/divergences.md#d-023-truthful-default-numeric-exit-accounting"
 "#;
+
+    const CLASS_ENTRY: &str = r#"
+[[divergence]]
+id = "general-class"
+pattern = "specifications/x/X.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+generated_count_pair = { expected = 2, actual = 1 }
+justification = "the general class, not the fingerprint-exception class"
+link = "docs/divergences.md#d-060"
+"#;
+
+    fn class(expected: &str, actual: &str) -> FieldDiff {
+        FieldDiff {
+            field: "error_class".into(),
+            expected: expected.into(),
+            actual: actual.into(),
+        }
+    }
+
+    #[test]
+    fn class_pair_registry_rejects_shared_authority_and_malformed_pairs() -> Result<()> {
+        Registry::parse(CLASS_ENTRY)?;
+        for fields in ["error_class", "error*", "*"] {
+            assert!(
+                Registry::parse(
+                    &CLASS_ENTRY.replace("fields = []", &format!("fields = [\"{fields}\"]"))
+                )
+                .is_err(),
+                "{fields}"
+            );
+        }
+        let pinned = r#"{ expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }"#;
+        for pair in [
+            r#"{ expected = "A", actual = "A" }"#,
+            r#"{ expected = "A", actual = " " }"#,
+            r#"{ expected = "A" }"#,
+            r#"{ expected = "A", actual = 1 }"#,
+            r#"{ expected = "A", actual = "B", other = "C" }"#,
+        ] {
+            assert!(Registry::parse(&CLASS_ENTRY.replace(pinned, pair)).is_err(), "{pair}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn exact_class_pair_excuses_only_its_own_class_and_profile() -> Result<()> {
+        let r = Registry::parse(CLASS_ENTRY)?;
+        let p = "specifications/x/X.cfg";
+        let dive = Some(&Profile::Dive);
+        let ev = Verdict::EvaluationError;
+        let pinned = class("TLC_FINGERPRINT_EXCEPTION", "TLC_NESTED_EXPRESSION");
+        let both = [pinned.clone(), generated(2, 1)[0].clone()];
+        assert!(r.excuse(dive, &[], p, ev, &both).is_some());
+        assert!(r.pins_error_class(dive, &[], p));
+        // The pair must occur, alongside the other pinned pair.
+        assert!(r.excuse(dive, &[], p, ev, &generated(2, 1)).is_none());
+        assert!(r.excuse(dive, &[], p, ev, std::slice::from_ref(&pinned)).is_none());
+        // Any other class, or the pair reversed, is not covered.
+        for other in [
+            class("TLC_FINGERPRINT_EXCEPTION", "TLC_INVARIANT_EVALUATION_FAILED"),
+            class("TLC_NESTED_EXPRESSION", "TLC_FINGERPRINT_EXCEPTION"),
+            class("TLC_INVARIANT_EVALUATION_FAILED", "TLC_NESTED_EXPRESSION"),
+        ] {
+            assert!(r.excuse(dive, &[], p, ev, &[other, generated(2, 1)[0].clone()]).is_none());
+        }
+        let absent = FieldDiff {
+            field: "error_class".into(),
+            expected: "TLC_FINGERPRINT_EXCEPTION".into(),
+            actual: serde_json::Value::Null,
+        };
+        assert!(r.excuse(dive, &[], p, ev, &[absent, generated(2, 1)[0].clone()]).is_none());
+        // An exit difference needs its own exact pair.
+        let exit = FieldDiff {
+            field: "exit_code".into(),
+            expected: 75.into(),
+            actual: 13.into(),
+        };
+        let mut with_exit = both.to_vec();
+        with_exit.push(exit);
+        assert!(r.excuse(dive, &[], p, ev, &with_exit).is_none());
+        // Other profiles, models and verdicts.
+        assert!(r.excuse(Some(&Profile::Tlc), &[], p, ev, &both).is_none());
+        assert!(!r.pins_error_class(Some(&Profile::Tlc), &[], p));
+        assert!(!r.pins_error_class(None, &[], p));
+        assert!(!r.pins_error_class(dive, &[], "specifications/y/Y.cfg"));
+        assert!(r.excuse(dive, &[], p, Verdict::SafetyViolation, &both).is_none());
+        Ok(())
+    }
 
     #[test]
     fn exit_pair_registry_rejects_wildcards_and_malformed_pairs() -> Result<()> {

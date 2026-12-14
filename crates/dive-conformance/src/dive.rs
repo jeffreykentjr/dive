@@ -693,6 +693,7 @@ fn observed_counts(stats: &Value) -> Counts {
 fn bare(verdict: Verdict, exit_code: Option<i32>, note: String) -> OracleResult {
     OracleResult {
         native_unreduced_symmetry: false,
+        native_unverified_class: None,
         engine: None,
         verdict,
         verdict_code: None,
@@ -708,6 +709,22 @@ fn bare(verdict: Verdict, exit_code: Option<i32>, note: String) -> OracleResult 
         unresolved_modules: Vec::new(),
         note: Some(note),
     }
+}
+
+/// The one unproved class the reader admits: an invariant that fails to
+/// evaluate on an initial state, reported as TLC's 2102 with Core's general
+/// class 2103, with no word and no diagnostic witness.
+fn unproved_initial_invariant(v: &Value, code: i32) -> bool {
+    let tlc = &v["tlc"];
+    code == 2103
+        && tlc["verified"] == false
+        && tlc["reported"] == 2102
+        && v["verdict"] == "evaluation-error"
+        && v["error_site"] == "invariant"
+        && v["check_kind"] == "safety"
+        && v["counterexample"].is_null()
+        && v["diagnostic_witness"].is_null()
+        && v["error_witness"].is_null()
 }
 
 fn unclassified(exit_code: Option<i32>, note: String) -> CheckMapping {
@@ -1244,12 +1261,22 @@ fn map_check_document(
             format!("dive check reported {verdict} without TLC's classification"),
         );
     };
-    if tlc.get("verified").and_then(Value::as_bool) != Some(true) {
+    let unverified_class = if tlc.get("verified").and_then(Value::as_bool) == Some(true) {
+        None
+    } else {
         let site = s("error_site").map_or_else(String::new, |x| format!(" at {x}"));
-        return CheckMapping::Refused(format!(
+        let refusal = format!(
             "TLC's error class for this result{site} is not reproduced yet (WP-C4); dive found {verdict} ({code}): {message}"
-        ));
-    }
+        );
+        // Only an initial invariant's runtime error is read with its own
+        // class; the pipeline scores it only where the registry pins the
+        // exact class pair (D-060), and refuses it with this reason
+        // everywhere else.
+        if !unproved_initial_invariant(v, code) {
+            return CheckMapping::Refused(refusal);
+        }
+        Some(refusal)
+    };
     if let Err(reason) = initial_invariant::read(v, code, outcome.exit_code, source) {
         return CheckMapping::Refused(reason);
     }
@@ -1333,6 +1360,7 @@ fn map_check_document(
         engine: engine_run(v),
         native_unreduced_symmetry: temporal.is_some()
             && symmetry_metadata(v).is_ok_and(|fields| fields.unreduced),
+        native_unverified_class: unverified_class,
         verdict: oracle_verdict,
         verdict_code: Some(code),
         error_class: ec_name(code).map(str::to_owned),

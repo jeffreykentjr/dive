@@ -217,6 +217,7 @@ fn empty_selection_is_a_usage_error() -> TestResult {
 fn success() -> OracleResult {
     OracleResult {
         native_unreduced_symmetry: false,
+        native_unverified_class: None,
         engine: None,
         verdict: Verdict::Success,
         verdict_code: Some(2193),
