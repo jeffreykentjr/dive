@@ -331,6 +331,44 @@ Scalar == [1 EXCEPT ![1] = 2]
     )
 }
 
+/// The `Sequences` operators on tuples. A partial operator refuses when an
+/// alternative it cannot apply to is live.
+#[test]
+fn sequence_operators_work_on_tuples() -> Outcome<()> {
+    let source = module(
+        r"
+Odd(v) == v % 2 = 1
+T1 == Append(<<1>>, 2) = <<1, 2>>
+T2 == Len(<<1, 2>>) = 2 /\ Len(<<>>) = 0
+T3 == Head(<<3, 4>>) = 3 /\ Tail(<<3, 4>>) = <<4>>
+T4 == <<1>> \o <<2>> = <<1, 2>>
+T5 == SubSeq(<<1, 2, 3>>, 2, 3) = <<2, 3>> /\ SubSeq(<<1>>, 3, 2) = <<>>
+T6 == SelectSeq(<<1, 2, 3>>, Odd) = <<1, 3>>
+T7 == \A s \in {<<1>>, <<1, 2>>} : Head(s) = 1
+Empty == Head(<<>>)
+Rest == Tail(<<>>)
+Outside == SubSeq(<<1>>, 1, 3)
+Scalar == Len(1)
+",
+    )
+    .replace("EXTENDS Naturals", "EXTENDS Naturals, Sequences");
+    let doc = document(lower(&source)?)?;
+    with_doc(&doc, &Base, &Limits::default(), |cx| {
+        for index in 1..=7 {
+            assert!(truth(cx, &format!("T{index}"))?, "T{index}");
+        }
+        for (name, reason) in [
+            ("Empty", "SequencesHead of the empty sequence"),
+            ("Rest", "SequencesTail of the empty sequence"),
+            ("Outside", "SubSeq index outside the sequence"),
+            ("Scalar", "sequence operand for SequencesLen"),
+        ] {
+            assert_eq!(refusal(value(cx, name))?, reason, "{name}");
+        }
+        Ok(())
+    })
+}
+
 #[test]
 fn functions_sets_and_spaces_keep_python_order() -> Outcome<()> {
     let defs = r#"

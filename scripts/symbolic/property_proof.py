@@ -182,7 +182,15 @@ class PropertyModel(SourceModel):
         if not self.reading_init and not env and not assigned and i in self.closed_state_predicates:
             if i in self.closed_guard_values:
                 return self.closed_guard_values[i]
-            value = super().eval(i, env, assigned)
+            # The retained value is read under every context and in action
+            # position too, so it is computed under none, exploring every
+            # disjunct: a partial operator refuses wherever it can fail.
+            saved, self.context = self.context, None
+            action, self.action_formula = self.action_formula, True
+            try:
+                value = super().eval(i, env, assigned)
+            finally:
+                self.context, self.action_formula = saved, action
             if isinstance(value, cudd.Function):
                 self.closed_guard_values[i] = value
             return value
@@ -332,7 +340,7 @@ class PropertyModel(SourceModel):
                 name = self.names[var["var"]]
                 bound = self.types[name]
                 if name not in assigned and isinstance(bound, FunctionSpace) and isinstance(bound.codomain, Members):
-                    domain = self.member_domain(right, env, assigned)
+                    domain = self.narrowed(guard, lambda: self.member_domain(right, env, assigned))
                     if bound == domain:
                         # These bits range over every function in the bound.
                         # Membership rules out padding and the remaining Init
@@ -364,10 +372,10 @@ class PropertyModel(SourceModel):
         state_formula = self.ir["exprs"][i]["level"] in ("Constant", "State")
         if state_formula and ((tag == "Quant" and (not init or x["kind"] == "Forall"))
                               or (not init and tag == "Junction" and x["kind"] == "Or")):
-            yield guard & self.boolean(self.eval(i, env, assigned)), assigned
+            yield guard & self.boolean(self.formula(guard, i, env, assigned)), assigned
             return
         if not init and tag in ("Var", "FcnApply"):
-            yield guard & self.boolean(self.eval(i, env, assigned)), assigned
+            yield guard & self.boolean(self.formula(guard, i, env, assigned)), assigned
             return
         yield from super().branches(i, env, init, guard, assigned, action_conjunct=action_conjunct)
 
