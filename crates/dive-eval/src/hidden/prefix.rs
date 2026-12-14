@@ -213,7 +213,7 @@ impl Abs {
 
     /// This value with a fresh hidden prefix for the group at `paths`, so
     /// that the sequence at `paths[i]` keeps only its last `rest[i]`
-    /// elements: the same generalisation for a successor that
+    /// elements: the same generalization for a successor that
     /// [`Abs::hide`] is for a part. `None` unless every sequence of the
     /// group is over one hidden prefix with known elements, at least
     /// `rest[i]` of them, and the elements moved into the prefix are the

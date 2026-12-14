@@ -1947,7 +1947,7 @@ impl Session {
                 None => Ok(builtin_term(op, vals)),
             },
             // Known operands computed from hidden data, such as a set built
-            // from a length whose hidden prefix cancelled.
+            // from a length whose hidden prefix canceled.
             (BuiltinOp::PowerSet, [Abs::Known(a)]) => {
                 Ok(Abs::Known(Value::subset(a.clone(), self.core.ctx)))
             }

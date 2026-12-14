@@ -200,7 +200,7 @@ fn concrete(b: &Bound, i: usize, state: &[Value]) -> Value {
 }
 
 #[test]
-fn each_cancelling_rule_agrees_with_every_prefix() {
+fn each_canceling_rule_agrees_with_every_prefix() {
     on_big_stack(|| {
         let m = model("decided", &cfg(DECIDED));
         let b = &m.b;
