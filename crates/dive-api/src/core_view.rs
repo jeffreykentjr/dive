@@ -198,6 +198,46 @@ pub(crate) fn certify<'a>(
     certify_quotient(model, atoms, steps, &mut quotient, options, control)
 }
 
+/// [`certify`] by shifting ([`dive_liveness::view::shift`]): for a `VIEW`
+/// that drops the common prefix of a function of sequences, which masking
+/// cannot certify. `Ok` names the shifted variable.
+pub(crate) fn certify_shift<'a>(
+    model: &dive_model::Model,
+    atoms: impl IntoIterator<Item = &'a dive_liveness::plan::PredicateAtom>,
+    steps: &'a [dive_liveness::plan::PredicateAtom],
+    graph: &NativeGraph,
+    values: &mut NativeValues<'_>,
+    options: &CheckOptions,
+    control: &std::sync::Arc<EvaluationControl>,
+) -> Result<dive_liveness::view::shift::Shifted, Result<String, Verdict>> {
+    let csr = CsrCapture::checked_targets(graph.input(), graph.limits(), control).map_err(Err)?;
+    let mut quotient = NativeQuotient {
+        graph,
+        values,
+        csr,
+        control,
+    };
+    let mut shifted = None;
+    let initial = crate::core_engine::view_initial_atoms(model);
+    let mut atoms = Some(atoms);
+    certify_with(model, options, control, &mut |stop| {
+        let out = dive_liveness::view::shift::certify_shift(
+            model,
+            atoms.take().into_iter().flatten(),
+            steps.iter(),
+            &initial,
+            &mut quotient,
+            stop,
+        );
+        out.map(|s| shifted = Some(s))
+    })?;
+    shifted.ok_or_else(|| {
+        Err(Verdict::InternalError {
+            message: "a shifted VIEW certificate without its variable".into(),
+        })
+    })
+}
+
 /// Certifies `quotient` for `atoms`, and for `steps` on every generated
 /// step ([`dive_liveness::view::certify_steps`]), under the run's budget
 /// and control.
@@ -208,6 +248,25 @@ fn certify_quotient<'a>(
     quotient: &mut dyn Quotient,
     options: &CheckOptions,
     control: &std::sync::Arc<EvaluationControl>,
+) -> Result<(), Result<String, Verdict>> {
+    // The search checks a `PROPERTY`'s initial predicates only on the
+    // initial states it keeps.
+    let initial = crate::core_engine::view_initial_atoms(model);
+    let mut atoms = Some(atoms);
+    certify_with(model, options, control, &mut |stop| {
+        let atoms = atoms.take().into_iter().flatten();
+        dive_liveness::view::certify_steps(model, atoms, steps, &initial, quotient, stop)
+    })
+}
+
+/// Runs `certify` under the run's budget and control.
+fn certify_with(
+    model: &dive_model::Model,
+    options: &CheckOptions,
+    control: &std::sync::Arc<EvaluationControl>,
+    certify: &mut dyn FnMut(
+        &mut dyn FnMut() -> bool,
+    ) -> Result<(), dive_liveness::view::Uncertified>,
 ) -> Result<(), Result<String, Verdict>> {
     let budget = &options.budget;
     let mut stopped = None;
@@ -224,15 +283,10 @@ fn certify_quotient<'a>(
             true
         }
     };
-    // The search checks a `PROPERTY`'s initial predicates only on the
-    // initial states it keeps.
-    let initial = crate::core_engine::view_initial_atoms(model);
     // The run's control reaches the hidden evaluations, so a time limit or
     // cancellation stops them too.
     let certified = match control.enter(&model.evaluator) {
-        Ok(_scope) => {
-            dive_liveness::view::certify_steps(model, atoms, steps, &initial, quotient, &mut stop)
-        }
+        Ok(_scope) => certify(&mut stop),
         Err(error) => {
             return Err(Err(Verdict::InternalError {
                 message: format!("could not control the VIEW certificate: {error}"),

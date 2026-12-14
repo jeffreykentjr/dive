@@ -183,6 +183,10 @@ const VIEW_FAILURE: &str =
 /// could not be lifted to actual steps with its labels, or named on them.
 const VIEW_UNLIFTED: &str = "a temporal violation under a VIEW whose counterexample Core cannot build from actual steps (core)";
 
+/// The refusal of a temporal violation under a `VIEW` certified by
+/// shifting (#1848): its lasso closes on a shifted state.
+const VIEW_SHIFT_FAILURE: &str = "a temporal violation under a VIEW that drops a common prefix: its lasso closes on a longer state, which Core does not report yet (core)";
+
 /// An evaluation error in the temporal analysis under a certified VIEW.
 const VIEW_ERROR: &str =
     "a temporal evaluation error under a VIEW, which Core does not report yet (core)";
@@ -927,6 +931,8 @@ fn check_configured_inner(
         safety.symmetry_liveness = Some(model.symmetry_liveness().clone());
         return CoreOutcome::Checked(Box::new(safety));
     }
+    // The variable a shifted VIEW certificate grows (#1848).
+    let mut shifted: Option<dive_liveness::view::shift::Shifted> = None;
     if model.view.is_some() {
         if prefix.is_some() {
             record_metrics(run, &graph, &values, &atoms);
@@ -936,7 +942,7 @@ fn check_configured_inner(
         // generated state and step, also on one that leaves the model, so
         // the quotient is certified for them there too (D-058).
         let safety_atoms = crate::core_engine::view_safety_atoms(&model);
-        if let Err(stop) = crate::core_view::certify(
+        let mut certified = crate::core_view::certify(
             &model,
             graph_check.native_predicates(),
             &safety_atoms,
@@ -944,7 +950,30 @@ fn check_configured_inner(
             &mut values,
             options,
             &control,
-        ) {
+        );
+        // A VIEW that drops the common prefix of a function of sequences
+        // is certified by shifting instead (#1848).
+        if let Err(Ok(masked)) = &certified {
+            certified = match crate::core_view::certify_shift(
+                &model,
+                graph_check.native_predicates(),
+                &safety_atoms,
+                &graph,
+                &mut values,
+                options,
+                &control,
+            ) {
+                Ok(shift) => {
+                    shifted = Some(shift);
+                    Ok(())
+                }
+                // The masked certificate's reason names the construct; the
+                // shifted one's, the shape it needs.
+                Err(Ok(why)) => Err(Ok(format!("{masked}; {why}"))),
+                Err(stop) => Err(stop),
+            };
+        }
+        if let Err(stop) = certified {
             record_metrics(run, &graph, &values, &atoms);
             return match stop {
                 Ok(reason) => refused(
@@ -1038,6 +1067,9 @@ fn check_configured_inner(
                 options,
                 ir,
             );
+        }
+        if shifted.is_some() {
+            return refused(VIEW_SHIFT_FAILURE, options, ir);
         }
         return refused(VIEW_FAILURE, options, ir);
     }
