@@ -423,3 +423,116 @@ fn shift_needs_a_function_of_sequences() {
     })
     .expect("the test thread");
 }
+
+/// The review's sweep (#1889): every expression the shift session decides
+/// must have that value, and no evaluation error, at `σ_p(r)` for every
+/// prefix `p`. A junction must not set aside an operand that can fail for
+/// some `p`, and two equal terms that can fail are not equal values.
+const MIX: &str = "---- MODULE Mix ----
+EXTENDS Naturals, Integers, Sequences
+VARIABLES f, x
+D == {1, 2}
+Init == x \\in {0, 1} /\\ f \\in {[d \\in D |-> <<5>>], [d \\in D |-> << >>], [d \\in D |-> IF d = 1 THEN <<5>> ELSE << >>]}
+Next == UNCHANGED <<f, x>>
+K1 == 10 \\div f[1][1] = 2 \\/ x = 0
+K2 == \\E d \\in D : 10 \\div f[d][1] = 2 \\/ Len(f[d]) - Len(f[1]) = 0
+K3 == x = 1 => (10 \\div f[1][1] = 2 \\/ x = 1)
+J1 == f[1][2] = 0 \\/ x = 0
+J2 == Head(f[1]) = 0 \\/ x = 0
+J3 == \\A d \\in D : f[d][1] = 9 \\/ x = 0
+J5 == ~(f[1][2] = 0) /\\ x = 0
+X5 == \\E i \\in 1..3 : f[1][i] = 1 \\/ TRUE
+T1 == Tail(f[1]) = Tail(f[2])
+L1 == Len(f[1]) - Len(f[2]) = 0
+L2 == f[1] = f[2]
+L3 == f \\in [D -> Seq({0, 1, 5})]
+L4 == f \\in [1..50000000 -> Seq({0, 1, 5})]
+====
+";
+
+const MIX_NAMES: [&str; 13] = [
+    "K1", "K2", "K3", "J1", "J2", "J3", "J5", "X5", "T1", "L1", "L2", "L3", "L4",
+];
+
+/// `state` with `p` prepended to every sequence of `f`.
+fn prepend(b: &Bound, state: &[Value], f: usize, p: &[Value]) -> Vec<Value> {
+    let Value::Fcn(logs) = &state[f] else {
+        panic!("a function")
+    };
+    let pairs = logs
+        .iter()
+        .map(|(k, v)| {
+            let Value::Fcn(seq) = v else {
+                panic!("a sequence")
+            };
+            let mut out = p.to_vec();
+            out.extend(seq.iter().map(|(_, x)| x.clone()));
+            (k, Value::tuple(out))
+        })
+        .collect();
+    let mut out = state.to_vec();
+    out[f] = Value::fcn(pairs, b.ev.options().ctx).expect("a function");
+    out
+}
+
+#[test]
+fn decided_values_hold_for_every_prefix() {
+    on_big_stack(|| {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {}\n", MIX_NAMES.join(" "));
+        let m = model("Mix", MIX, &cfg);
+        let b = &m.b;
+        let f = var(b, "f");
+        let letters: Vec<Value> = [0_i64, 1, 5].into_iter().map(Value::from).collect();
+        let prefixes: Vec<Vec<Value>> = vec![
+            vec![],
+            vec![letters[0].clone()],
+            vec![letters[1].clone()],
+            vec![letters[2].clone(), letters[2].clone()],
+            vec![letters[0].clone(), letters[1].clone(), letters[2].clone()],
+        ];
+        let session = b.ev.shift_session(letters.clone());
+        let plain = b.ev.hidden_session();
+        let mut decided = 0;
+        for r in init(b) {
+            let sr = shifted(&session, b, &r, "f");
+            for name in MIX_NAMES {
+                let Ok(Abs::Known(v)) = eval_at(&session, b, name, &sr) else {
+                    continue;
+                };
+                decided += 1;
+                for p in &prefixes {
+                    let q = prepend(b, &r, f, p);
+                    let mq = plain.mask(&q, &[]).expect("mask");
+                    match eval_at(&plain, b, name, &mq) {
+                        Ok(Abs::Known(w)) => assert_eq!(w, v, "{name} at {r:?} with prefix {p:?}"),
+                        other => panic!("{name} decided {v:?} at {r:?}, but with prefix {p:?}: {other:?}"),
+                    }
+                }
+            }
+        }
+        assert!(decided > 0, "no expression was decided");
+    })
+    .expect("the test thread");
+}
+
+#[test]
+fn function_set_membership_does_not_enumerate_the_domain() {
+    on_big_stack(|| {
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT L3 L4\n";
+        let m = model("MixSet", MIX, cfg);
+        let b = &m.b;
+        let session = b.ev.shift_session([0_i64, 1, 5].into_iter().map(Value::from).collect());
+        let sr = shifted(&session, b, &init(b)[0], "f");
+        let started = std::time::Instant::now();
+        assert_eq!(
+            eval_at(&session, b, "L4", &sr).expect("decided").known(),
+            Some(&Value::Bool(false))
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(
+            eval_at(&session, b, "L3", &sr).expect("decided").known(),
+            Some(&Value::Bool(true))
+        );
+    })
+    .expect("the test thread");
+}

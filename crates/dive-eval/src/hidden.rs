@@ -2251,7 +2251,7 @@ impl Session {
             // A shifted session decides membership structurally
             // (`shift::member`) and never enumerates the set.
             (BuiltinOp::In | BuiltinOp::NotIn, [x, Abs::Known(set)]) if self.shift.is_some() => {
-                match self.shift_member(x, set)? {
+                match self.shift_member(x, set, e)? {
                     Some(m) => Ok(Abs::Known(Value::Bool(m == (op == BuiltinOp::In)))),
                     None => Ok(builtin_term(op, vals)),
                 }

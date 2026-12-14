@@ -415,7 +415,7 @@ impl Session {
     }
 
     /// Membership that the shifted rules decide: `None` when they do not.
-    pub(super) fn shift_member(&self, x: &Abs, set: &Value) -> R<Option<bool>> {
+    pub(super) fn shift_member(&self, x: &Abs, set: &Value, e: ExprId) -> R<Option<bool>> {
         let Some(alphabet) = &self.shift else {
             return Ok(None);
         };
@@ -450,25 +450,29 @@ impl Session {
                 let Value::Set(d) = domain else {
                     return Ok(None);
                 };
-                let keys = d.elements(self.core.ctx).map_err(EvalError::from)?;
-                if keys.len() != p.entries.len() {
-                    return Ok(Some(false));
+                // The keys are distinct, so the domain is `D` iff every key
+                // is in `D` and `D` has as many elements. The size is read
+                // only where it is already at hand, so a large `D` costs
+                // nothing; a lazily built `D` is left undecided.
+                if !matches!(
+                    d.kind(),
+                    dive_value::SetKind::Enum | dive_value::SetKind::Raw | dive_value::SetKind::Interval
+                ) {
+                    return Ok(None);
                 }
-                for k in keys.iter() {
-                    let mut found = false;
-                    for (j, _) in &p.entries {
-                        if self.core.equals(j, k)? {
-                            found = true;
-                            break;
-                        }
-                    }
-                    if !found {
+                for (k, _) in &p.entries {
+                    self.charge(e)?;
+                    if !self.core.member(k, domain)? {
                         return Ok(Some(false));
                     }
                 }
+                let size = d.size(self.core.ctx).map_err(EvalError::from)?;
+                if usize::try_from(size).ok() != Some(p.entries.len()) {
+                    return Ok(Some(false));
+                }
                 let mut unknown = false;
                 for (_, v) in &p.entries {
-                    match self.shift_member(v, range)? {
+                    match self.shift_member(v, range, e)? {
                         Some(false) => return Ok(Some(false)),
                         Some(true) => {}
                         None => unknown = true,
