@@ -1,0 +1,170 @@
+# Property proofs check deadlock on the proved set (#1873).
+
+# The issue's repro: Core finds x = 2 deadlocked.
+[[entry]]
+id = "deadlock-possible"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Safe"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 2 /\ x' = x + 1
+Safe == x \in 0..3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+'''
+
+# CHECK_DEADLOCK FALSE: nothing is checked.
+[[entry]]
+id = "deadlock-disabled"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Safe"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 2 /\ x' = x + 1
+Safe == x \in 0..3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# Every state enables an action.
+[[entry]]
+id = "deadlock-free"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Safe"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Safe == x \in 0..3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+'''
+
+# The stuck states lie outside CONSTRAINT.
+[[entry]]
+id = "deadlock-excluded"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Safe"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 2 /\ x' = x + 1
+Safe == x \in 0..3
+Cons == x < 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+CONSTRAINT Cons
+'''
+
+# x = 3 is stuck but unreachable; the set proved for Low leaves it out.
+[[entry]]
+id = "deadlock-coarse"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Low"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 3 /\ x' = (x + 1) % 3
+Safe == x \in 0..3
+Low == x < 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+INVARIANT Low
+'''
+
+# The set proved for Safe holds the unreachable stuck x = 3.
+[[entry]]
+id = "deadlock-coarse-safe"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Safe"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 3 /\ x' = (x + 1) % 3
+Safe == x \in 0..3
+Low == x < 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Safe
+INVARIANT Low
+'''

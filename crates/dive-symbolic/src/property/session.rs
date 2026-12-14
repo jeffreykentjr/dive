@@ -25,7 +25,9 @@
 //! Core checks. Each other configured invariant is checked on it
 //! (`others`): one it implies is proved; one it does not, or whose
 //! reading refuses (a partial operator that can fail there included), is
-//! unchecked, and the revision ends unsupported naming it.
+//! unchecked, and the revision ends unsupported naming it. With deadlock
+//! checking on, a state of the set that satisfies the constraint and
+//! enables no action leaves deadlock unchecked in the same way.
 //!
 //! Ported from `scripts/symbolic/property_proof.py` (`check_revisions`).
 
@@ -49,6 +51,7 @@ use crate::predicate;
 use crate::probe::{self, Probe};
 use crate::pyjson::Json;
 use crate::report::{Row, Status};
+use crate::search;
 use crate::seal::{self, Receipt};
 use crate::session::{Finding, Flow, Options, Session, Step};
 
@@ -105,21 +108,59 @@ fn certified(cx: &mut Cx<'_>, states: &Bdd, checked: &Checked) -> Result<Certifi
 }
 
 /// What [`others`] found: the other configured invariants the proved set
-/// implies, and each one it does not with the reason.
+/// implies, each one it does not with the reason, and the deadlock check.
 struct Others {
     implied: Vec<String>,
     unchecked: Vec<(String, String)>,
+    deadlock: Deadlock,
+}
+
+/// The deadlock check on the proved set.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Deadlock {
+    /// The configuration turns deadlock checking off.
+    Disabled,
+    /// No state of the set that satisfies the constraint disables every
+    /// action.
+    Proved,
+    /// Some state of the set satisfies the constraint and enables no
+    /// action: a deadlock the proof does not rule out.
+    Unchecked,
+}
+
+impl Deadlock {
+    /// The row's `deadlock` value.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Disabled => "disabled",
+            Self::Proved => "proved",
+            Self::Unchecked => "unchecked",
+        }
+    }
 }
 
 impl Others {
+    /// Whether every other configured check holds on the proved set.
+    fn complete(&self) -> bool {
+        self.unchecked.is_empty() && self.deadlock != Deadlock::Unchecked
+    }
+
     /// Records the outcome in `row` and returns the revision's status:
-    /// unsupported, with the first unchecked invariant as the reason, when
-    /// any is unchecked.
-    fn record(self, row: &mut Row) -> Option<Status> {
+    /// unsupported, with the first unchecked invariant, or else the
+    /// deadlock, as the reason, when any check is unchecked.
+    fn record(self, row: &mut Row, property: &str) -> Option<Status> {
         let first = self
             .unchecked
             .first()
-            .map(|(name, reason)| format!("invariant {name} not proved: {reason}"));
+            .map(|(name, reason)| format!("invariant {name} not proved: {reason}"))
+            .or_else(|| {
+                (self.deadlock == Deadlock::Unchecked).then(|| {
+                    format!(
+                        "deadlock not proved: a state of the proved set of {property} \
+                         enables no action"
+                    )
+                })
+            });
         let unchecked: Vec<Json> = self
             .unchecked
             .into_iter()
@@ -128,7 +169,8 @@ impl Others {
             })
             .collect();
         row.insert("implied_invariants", self.implied)
-            .insert("unchecked_invariants", Json::Array(unchecked));
+            .insert("unchecked_invariants", Json::Array(unchecked))
+            .insert("deadlock", self.deadlock.label());
         let reason = first?;
         row.insert("reason", reason);
         Some(Status::Unsupported)
@@ -140,6 +182,11 @@ impl Others {
 /// when no state of the set fails it. A reading that refuses, as a partial
 /// operator that can fail on the set does, leaves it unchecked with the
 /// refusal as the reason.
+///
+/// With deadlock checking on, the set's states that satisfy the constraint
+/// and enable no action are possible deadlocks: none proves deadlock
+/// freedom, any leaves deadlock unchecked. A projected counter is never
+/// read, so the guards are exact on the layout.
 ///
 /// # Errors
 ///
@@ -155,6 +202,7 @@ fn others(
     let mut found = Others {
         implied: Vec::new(),
         unchecked: Vec::new(),
+        deadlock: Deadlock::Disabled,
     };
     for invariant in input
         .invariants
@@ -185,6 +233,19 @@ fn others(
             }
             Err(error) => return Err(error),
         }
+    }
+    if input.check_deadlock {
+        let guards = search::actions(cx)?;
+        let enabled = cx.manager.any(guards.iter().map(|(guard, _)| guard))?;
+        let disabled = cx.manager.not(&enabled)?;
+        let constraint = cx.model.constraint.clone();
+        let admitted = cx.manager.and(&states, &constraint)?;
+        let stuck = cx.manager.and(&admitted, &disabled)?;
+        found.deadlock = if cx.manager.is_false(&stuck) {
+            Deadlock::Proved
+        } else {
+            Deadlock::Unchecked
+        };
     }
     Ok(found)
 }
@@ -331,7 +392,7 @@ pub fn step(
             let proved = actions.is_some()
                 && found
                     .as_ref()
-                    .is_none_or(|found| found.unchecked.is_empty());
+                    .is_none_or(Others::complete);
             row.insert(
                 "proof",
                 if proved {
@@ -349,7 +410,7 @@ pub fn step(
                     .map_or(0, |actions| reused(actions, &checked)),
             )
             .insert("transition_obligations", actions.as_ref().map(Vec::len));
-            let refused = found.and_then(|found| found.record(&mut row));
+            let refused = found.and_then(|found| found.record(&mut row, property));
             row.reserve("seconds");
             let verdict = if actions.is_none() {
                 Status::Unsupported
@@ -450,7 +511,7 @@ pub fn step(
         None
     };
     let found = others(&mut cx, input, property, &states)?;
-    let unproved = !found.unchecked.is_empty();
+    let unproved = !found.complete();
     row.insert(
         "proof",
         if unproved {
@@ -462,7 +523,7 @@ pub fn step(
     .insert("failed_obligation", Json::Null)
     .insert("transition_obligations", proved.len())
     .insert("reused_obligations", reused_obligations);
-    let refused = found.record(&mut row);
+    let refused = found.record(&mut row, property);
     row.reserve("seconds");
     state.previous = Some(Previous {
         bound,

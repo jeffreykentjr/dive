@@ -210,7 +210,10 @@ fn counters_are_refused_in_the_tlc_profile_and_proved_in_the_default_one() -> Ou
 #[test]
 fn an_inductive_property_is_proved_and_written_then_verified() -> Outcome<()> {
     let doc = document(COUNTER_TRACE, &["Safe", "WithinLayout"])?;
-    let alone = document(COUNTER_TRACE, &["WithinLayout"])?;
+    // `x = 2` enables no action, a deadlock `dive check` reports, so the
+    // proof that stands alone turns deadlock checking off (#1873).
+    let mut alone = document(COUNTER_TRACE, &["WithinLayout"])?;
+    alone.check_deadlock = false;
     let mut writing = options("WithinLayout");
     writing.write_predicate = true;
     let proved = step(&mut Session::new(Limits::default()), &alone, &writing)?;
@@ -232,6 +235,7 @@ fn an_inductive_property_is_proved_and_written_then_verified() -> Outcome<()> {
             "reused_obligations",
             "implied_invariants",
             "unchecked_invariants",
+            "deadlock",
             "seconds"
         ]
     );

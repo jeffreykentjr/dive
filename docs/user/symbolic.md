@@ -329,8 +329,15 @@ fail on the set), is listed in `unchecked_invariants` with its reason; the
 proof is then `inconclusive` and the run ends `unsupported` (exit code 3),
 naming the first. The check is conservative: an invariant that holds on every
 reachable state but not on the whole proved set is unchecked. Run
-`--property-proof` for it, or a search, to decide it. Deadlock is not
-checked by this mode.
+`--property-proof` for it, or a search, to decide it.
+
+With deadlock checking on (the default), the proved set is also checked for
+deadlock: `deadlock` is `proved` when every state of the set that satisfies
+the `CONSTRAINT` enables an action, and `unchecked` when one does not; the
+proof is then `inconclusive` and the run ends `unsupported` (exit code 3),
+naming the deadlock when no invariant is unchecked. This is conservative in
+the same way: a stuck state the set holds but no behavior reaches leaves
+deadlock unchecked. With `CHECK_DEADLOCK FALSE`, `deadlock` is `disabled`.
 
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of

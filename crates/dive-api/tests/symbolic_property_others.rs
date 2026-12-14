@@ -4,7 +4,9 @@
 //! admitted states, so it holds every state Core checks. Each other
 //! configured invariant it implies is proved; one it does not imply, or
 //! whose reading refuses, is unchecked, and the run is unsupported instead
-//! of reporting `inductive-safety`.
+//! of reporting `inductive-safety`. With deadlock checking on, a state of
+//! the set that satisfies the constraint and enables no action leaves
+//! deadlock unchecked the same way (#1873).
 
 use std::path::{Path, PathBuf};
 
@@ -192,5 +194,81 @@ fn an_invariant_failing_on_an_excluded_successor_is_unchecked() -> Checked {
     assert_eq!(core(&dir.0)?["verdict"], "success");
     let (status, row) = proof(&dir.0, "Low")?;
     assert_eq!(status, Status::Success, "{row:?}");
+    Ok(())
+}
+
+const STOPS: &str = r"x < 2 /\ x' = x + 1";
+
+/// #1873: Core finds `x = 2` deadlocked. The set proved for `Safe` holds
+/// states that enable no action, so deadlock is unchecked; with
+/// `CHECK_DEADLOCK FALSE` the proof succeeds as Core does.
+#[test]
+fn a_possible_deadlock_is_unchecked() -> Checked {
+    let dir = folder("deadlock")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n";
+    write(&dir.0, &module(STOPS, ""), cfg)?;
+    let found = core(&dir.0)?;
+    assert_eq!(found["verdict"], "deadlock", "{found}");
+    let (status, row) = proof(&dir.0, "Safe")?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "proof"), Some("inconclusive"), "{row:?}");
+    assert_eq!(text(&row, "deadlock"), Some("unchecked"), "{row:?}");
+    assert!(names(&row, "unchecked_invariants").is_empty(), "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        Some("deadlock not proved: a state of the proved set of Safe enables no action")
+    );
+    let off = format!("{cfg}CHECK_DEADLOCK FALSE\n");
+    write(&dir.0, &module(STOPS, ""), &off)?;
+    assert_eq!(core(&dir.0)?["verdict"], "success");
+    let (status, row) = proof(&dir.0, "Safe")?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "deadlock"), Some("disabled"), "{row:?}");
+    Ok(())
+}
+
+/// A model where every state enables an action proves deadlock freedom.
+#[test]
+fn deadlock_freedom_is_proved_on_the_set() -> Checked {
+    let dir = folder("no-deadlock")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n";
+    write(&dir.0, &module(AROUND, ""), cfg)?;
+    assert_eq!(core(&dir.0)?["verdict"], "success");
+    let (status, row) = proof(&dir.0, "Safe")?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "deadlock"), Some("proved"), "{row:?}");
+    Ok(())
+}
+
+/// Only states inside `CONSTRAINT` can deadlock: `x = 2` and `x = 3` enable
+/// no action but `Cons` excludes them, so Core succeeds and the proof
+/// proves deadlock freedom.
+#[test]
+fn a_state_outside_the_constraint_does_not_deadlock() -> Checked {
+    let dir = folder("deadlock-constraint")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\nCONSTRAINT Cons\n";
+    write(&dir.0, &module(STOPS, "Cons == x < 2"), cfg)?;
+    assert_eq!(core(&dir.0)?["verdict"], "success");
+    let (status, row) = proof(&dir.0, "Safe")?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "deadlock"), Some("proved"), "{row:?}");
+    Ok(())
+}
+
+/// The check is conservative: `x = 3` is never reached but enables no
+/// action, and the set proved for `Safe` holds it. The set proved for
+/// `Low`, `0..2`, does not, so proving `Low` proves deadlock freedom.
+#[test]
+fn an_unreachable_stuck_state_in_the_proved_set_leaves_deadlock_unchecked() -> Checked {
+    let dir = folder("deadlock-coarse")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\nINVARIANT Low\n";
+    write(&dir.0, &module(r"x < 3 /\ x' = (x + 1) % 3", "Low == x < 3"), cfg)?;
+    assert_eq!(core(&dir.0)?["verdict"], "success");
+    let (status, row) = proof(&dir.0, "Safe")?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "deadlock"), Some("unchecked"), "{row:?}");
+    let (status, row) = proof(&dir.0, "Low")?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "deadlock"), Some("proved"), "{row:?}");
     Ok(())
 }
