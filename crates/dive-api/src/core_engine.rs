@@ -1148,10 +1148,7 @@ pub(crate) fn uncertified_view_action(
     model: &dive_model::Model,
     verdict: &Verdict,
 ) -> Option<Verdict> {
-    if *verdict != Verdict::Success
-        || model.view.is_none()
-        || !model.implied_temporals.is_empty()
-    {
+    if *verdict != Verdict::Success || model.view.is_none() || !model.implied_temporals.is_empty() {
         return None;
     }
     let action = model.implied_actions.first()?;
