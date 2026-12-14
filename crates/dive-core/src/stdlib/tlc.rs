@@ -91,7 +91,10 @@ fn register(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
     match m.checker_access {
         CheckerAccess::Full => {}
         CheckerAccess::Level if op == StdOp::TlcTLCGet => {}
-        CheckerAccess::Level | CheckerAccess::Denied => return Err(finite_refusal()),
+        CheckerAccess::Simulation if matches!(op, StdOp::TlcTLCGet | StdOp::TlcTLCSet) => {}
+        CheckerAccess::Level | CheckerAccess::Denied | CheckerAccess::Simulation => {
+            return Err(finite_refusal());
+        }
     }
 
     let Some(p) = m.heap.store().printer().cloned() else {
@@ -116,6 +119,9 @@ fn register(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
         return Handle::int(m.level)
             .ok_or_else(|| Error::unsupported("a level beyond the core's integers (M1 core)"));
     }
+    if m.checker_access == CheckerAccess::Simulation {
+        return simulation_register(m, op, &vals, p.ctx);
+    }
     if m.checker_access != CheckerAccess::Full {
         return Err(finite_refusal());
     }
@@ -130,6 +136,62 @@ fn register(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
     }
     let out = registers.call(op, &vals)?;
     crate::convert::from_value(&mut m.heap, &out, p.ctx)
+}
+
+/// Simulation's `TLCGet` and `TLCSet` (D-057), on converted arguments:
+/// `"diameter"` is [`Machine::trace_number`], `"duration"` the whole
+/// seconds since the run started when the plan reads it only to choose when
+/// to stop, `"config"` the run's, and `TLCSet("exit", TRUE)` a stop request
+/// that the driver reports as a stop. `TLCSet` returns `TRUE`, as TLC's does.
+fn simulation_register(
+    m: &mut Machine,
+    op: StdOp,
+    vals: &[dive_value::Value],
+    ctx: dive_value::Ctx,
+) -> Result<Handle, Error> {
+    use dive_value::Value;
+    let refusal = |key: &str| {
+        Error::unsupported(format!(
+            "simulation TLC{}({key:?}) host access",
+            if op == StdOp::TlcTLCSet { "Set" } else { "Get" }
+        ))
+    };
+    let Some(Value::Str(key)) = vals.first() else {
+        return Err(Error::unsupported(
+            "simulation TLCGet/TLCSet of an integer register",
+        ));
+    };
+    let key = key.as_str();
+    match (op, key) {
+        (StdOp::TlcTLCGet, "diameter") => Handle::int(m.trace_number)
+            .ok_or_else(|| Error::unsupported("a trace number beyond the core's integers")),
+        (StdOp::TlcTLCGet, "duration") => {
+            let Some(access) = m.simulation.filter(|access| access.duration) else {
+                return Err(Error::unsupported(
+                    "TLCGet(\"duration\") outside the comparison that is the condition of TLCSet(\"exit\", ...), where elapsed time would change a result",
+                ));
+            };
+            let seconds = i64::try_from(access.started.elapsed().as_secs()).unwrap_or(i64::MAX);
+            // TLC's `(int) (millis / 1000)`; beyond 2^31 - 1 seconds TLC
+            // overflows, which no run reaches.
+            Handle::int(seconds.min(i64::from(i32::MAX)))
+                .ok_or_else(|| Error::internal("elapsed seconds outside the inline integers"))
+        }
+        (StdOp::TlcTLCGet, "config") => {
+            let Some(registers) = m.heap.store().registers().cloned() else {
+                return Err(refusal(key));
+            };
+            let out = registers.call(op, vals)?;
+            crate::convert::from_value(&mut m.heap, &out, ctx)
+        }
+        (StdOp::TlcTLCSet, "exit") => {
+            if matches!(vals.get(1), Some(Value::Bool(true))) {
+                m.request_exit();
+            }
+            Ok(Handle::TRUE)
+        }
+        _ => Err(refusal(key)),
+    }
 }
 
 /// `RandomElement(S)`, drawn by `dive-stdlib`'s operator from the

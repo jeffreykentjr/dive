@@ -335,6 +335,8 @@ pub(crate) struct Run<'a> {
     assumption_control: AssumptionControl,
     /// Trusted operation selection, never read from a serialized document.
     finite_scope: FiniteScope,
+    /// The simulation trace's number, or -1 ([`Trace::trace_number`]).
+    trace_number: i64,
 }
 
 impl<'a> Run<'a> {
@@ -362,6 +364,7 @@ impl<'a> Run<'a> {
             witnesses: Mutex::new(None),
             inputs: None,
             java_time: inner.as_ref().and_then(|host| host.java_time()),
+            stops: SimulationStops::default(),
         });
         model.evaluator.set_host(host.clone());
         Self {
@@ -377,6 +380,7 @@ impl<'a> Run<'a> {
             control: None,
             assumption_control: AssumptionControl::Unit,
             finite_scope: FiniteScope::Behavior,
+            trace_number: -1,
         }
     }
 
@@ -400,6 +404,7 @@ impl<'a> Run<'a> {
             control: None,
             assumption_control: AssumptionControl::Unit,
             finite_scope: FiniteScope::Behavior,
+            trace_number: -1,
         }
     }
 
@@ -499,6 +504,19 @@ impl<'a> Run<'a> {
     fn run(&mut self, trace: &Trace) -> Result<Option<String>, Stop> {
         self.poll(None, None)?;
         let m = self.model;
+        self.trace_number = trace
+            .trace_number
+            .filter(|_| trace.simulation)
+            .and_then(|n| i64::try_from(n).ok())
+            .unwrap_or(-1);
+        self.host
+            .stops
+            .simulation
+            .store(trace.simulation, Ordering::Relaxed);
+        self.host.stops.duration.store(
+            trace.simulation && duration_only_chooses_stop(&m.ir),
+            Ordering::Relaxed,
+        );
         if matches!(
             trace.ending,
             Ending::TemporalStateError { .. }
@@ -1921,7 +1939,15 @@ impl<'a> Run<'a> {
         self.host
             .level
             .store(i64::try_from(level).unwrap_or(i64::MAX), Ordering::Relaxed);
-        match m.eval(pred, st) {
+        // TLC's simulator generates and checks the initial states before
+        // any trace starts (`TLCGet("diameter")` is 0 there); a step and the
+        // checks of a later state run in the trace's worker.
+        let first_state = check == Check::Init || (k == 0 && !matches!(st.s1, StateRef::Vals(_)));
+        let diameter = if first_state { 0 } else { self.trace_number };
+        self.host.stops.diameter.store(diameter, Ordering::Relaxed);
+        let result = m.eval(pred, st);
+        self.host.stops.diameter.store(-1, Ordering::Relaxed);
+        match result {
             Ok(Value::Bool(b)) => Ok(b),
             Ok(v) => Err(invalid(
                 k,
@@ -2092,6 +2118,34 @@ pub(crate) struct TraceHost {
     /// The producing run's `JavaTime` (D-054): the bound model's host's, or
     /// the one the session was given; `None` refuses `JavaTime`.
     java_time: Option<u32>,
+    /// What a simulation trace's `TLCGet`/`TLCSet` read (D-057).
+    stops: SimulationStops,
+}
+
+/// Simulation's `TLCGet("diameter")`, `TLCGet("duration")` and
+/// `TLCSet("exit", ...)` while a simulation trace is validated (D-057).
+#[derive(Debug)]
+struct SimulationStops {
+    /// The trace is a simulation's: `TLCSet("exit", TRUE)` only asks its run
+    /// to stop, which changes no step of the trace.
+    simulation: AtomicBool,
+    /// `TLCGet("diameter")` in the check being evaluated, or -1 where the
+    /// check does not know it, which refuses the read.
+    diameter: AtomicI64,
+    /// `TLCGet("duration")` is read only in the comparison that is the
+    /// condition of `TLCSet("exit", ...)` ([`duration_only_chooses_stop`]),
+    /// so any value of it leaves every result of the trace unchanged.
+    duration: AtomicBool,
+}
+
+impl Default for SimulationStops {
+    fn default() -> Self {
+        Self {
+            simulation: AtomicBool::new(false),
+            diameter: AtomicI64::new(-1),
+            duration: AtomicBool::new(false),
+        }
+    }
 }
 
 /// Records whether the evaluations made while it lives read
@@ -2175,6 +2229,7 @@ impl TraceHost {
             predicate_next: AtomicBool::new(false),
             witnesses: Mutex::new(None),
             java_time,
+            stops: SimulationStops::default(),
         })
     }
 
@@ -2306,6 +2361,13 @@ impl Host for TraceHost {
     }
 
     fn check_tlc_access(&self, key: &str, write: bool) -> Result<(), HostError> {
+        // A simulation trace's stop requests ([`SimulationStops`]); the
+        // counters refuse what the check being evaluated does not know.
+        if self.stops.simulation.load(Ordering::Relaxed)
+            && (write && key == "exit" || !write && matches!(key, "diameter" | "duration"))
+        {
+            return Ok(());
+        }
         if self.private_host()
             && !(key.starts_with("s:")
                 || !write
@@ -2430,6 +2492,30 @@ impl Host for TraceHost {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .or_else(|| self.inner.as_ref().and_then(|h| h.config()))
+    }
+
+    /// A simulation trace's `TLCGet("diameter")`, its trace number or 0 in
+    /// the first state's checks, and `TLCGet("duration")` where it can only
+    /// choose when the run stops, as 0 (D-057). Anything else is refused.
+    fn counter(&self, counter: dive_eval::Counter) -> Option<i64> {
+        if !self.stops.simulation.load(Ordering::Relaxed) {
+            return None;
+        }
+        match counter {
+            dive_eval::Counter::Diameter => {
+                Some(self.stops.diameter.load(Ordering::Relaxed)).filter(|&d| d >= 0)
+            }
+            dive_eval::Counter::DurationSecs => {
+                self.stops.duration.load(Ordering::Relaxed).then_some(0)
+            }
+            _ => None,
+        }
+    }
+
+    /// A simulation's `TLCSet("exit", TRUE)` asks the run to stop after the
+    /// position being expanded; it changes no state or step of the trace.
+    fn request_exit(&self) -> bool {
+        self.stops.simulation.load(Ordering::Relaxed)
     }
 }
 
@@ -3184,6 +3270,107 @@ pub(crate) fn guard_runtime_names(model: &Model, mut report: Report) -> Report {
         report.validation = Validation::Unsupported(RUNTIME_NAMES_UNSUPPORTED.to_owned());
     }
     report
+}
+
+/// Whether every `TLCGet("duration")` is an operand of a comparison (`<`,
+/// `<=`, `>`, `>=`, `=`, `/=`) whose other operand does not read it, and
+/// that comparison, used nowhere else, is the condition of a
+/// `TLCSet("exit", ...)`. Both operands are always evaluated and `TLCSet`
+/// returns `TRUE`, so the elapsed time then decides only whether the run
+/// stops (D-057). Every `TLCGet` must also have a literal key.
+pub(crate) fn duration_only_chooses_stop(ir: &dive_ir::Ir) -> bool {
+    use dive_ir::{Arg, BuiltinOp, Expr, ExprId, OpRef};
+    let std_of = |callee: &OpRef| match callee {
+        OpRef::Std(op) => Some(*op),
+        OpRef::Def(d) => ir.def(*d).std,
+        _ => None,
+    };
+    let nodes = ir.nodes();
+    let id = |i: usize| ExprId(u32::try_from(i).unwrap_or(u32::MAX));
+    let mut parents: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    for (i, node) in nodes.iter().enumerate() {
+        node.expr.for_each_child(|c| {
+            if let Some(list) = parents.get_mut(c.index()) {
+                list.push(i);
+            }
+        });
+    }
+    let read_key = |e: ExprId| match &ir.node(e).expr {
+        Expr::Apply { callee, args } if std_of(callee) == Some(StdOp::TlcTLCGet) => {
+            match args.as_ref() {
+                [Arg::Expr { expr, .. }] => Some(*expr),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let is_duration = |e: ExprId| {
+        read_key(e).is_some_and(
+            |k| matches!(&ir.node(k).expr, Expr::Str(key) if key.as_ref() == "duration"),
+        )
+    };
+    let operands = |e: ExprId| -> Option<(ExprId, ExprId)> {
+        match &ir.node(e).expr {
+            Expr::Apply { callee, args } => {
+                let comparison = matches!(
+                    std_of(callee),
+                    Some(
+                        StdOp::NaturalsLt
+                            | StdOp::IntegersLt
+                            | StdOp::NaturalsLeq
+                            | StdOp::IntegersLeq
+                            | StdOp::NaturalsGt
+                            | StdOp::IntegersGt
+                            | StdOp::NaturalsGeq
+                            | StdOp::IntegersGeq
+                    )
+                );
+                match args.as_ref() {
+                    [Arg::Expr { expr: a, .. }, Arg::Expr { expr: b, .. }] if comparison => {
+                        Some((*a, *b))
+                    }
+                    _ => None,
+                }
+            }
+            Expr::Builtin {
+                op: BuiltinOp::Eq | BuiltinOp::Neq,
+                args,
+            } => match args.as_ref() {
+                [a, b] => Some((*a, *b)),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let exit_condition = |c: usize| -> bool {
+        let [parent] = parents[c].as_slice() else {
+            return false;
+        };
+        let Expr::Apply { callee, args } = &nodes[*parent].expr else {
+            return false;
+        };
+        std_of(callee) == Some(StdOp::TlcTLCSet)
+            && matches!(args.as_ref(), [Arg::Expr { expr: key, .. }, Arg::Expr { expr: cond, .. }]
+                if cond.index() == c
+                    && matches!(&ir.node(*key).expr, Expr::Str(k) if k.as_ref() == "exit"))
+    };
+    (0..nodes.len()).all(|i| {
+        let e = id(i);
+        let Some(key) = read_key(e) else {
+            return true;
+        };
+        if !matches!(&ir.node(key).expr, Expr::Str(_) | Expr::Num(_)) {
+            return false;
+        }
+        if !is_duration(e) {
+            return true;
+        }
+        let [cmp] = parents[i].as_slice() else {
+            return false;
+        };
+        operands(id(*cmp)).is_some_and(|(a, b)| is_duration(a) != is_duration(b))
+            && exit_condition(*cmp)
+    })
 }
 
 /// Negative controls: by-construction invalid edits of a valid

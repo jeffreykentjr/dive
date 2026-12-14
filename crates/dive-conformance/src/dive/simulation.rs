@@ -352,7 +352,14 @@ fn simulation_result(
             || index.checked_add(1) != Some(words.len())
             || outcome.exit_code != Some(status)
             || value["observed_tlc_code"] != code
-            || (initial_violation != matches!(code, 2107 | 2108))
+            || (initial_violation && !matches!(code, 2107 | 2108))
+            // A trace that enumerates Init with its own draws checks its
+            // initial state in the sampling stage, ending a one-state word.
+            || (!initial_violation
+                && matches!(code, 2107 | 2108)
+                && words[index]["document"]["states"]
+                    .as_array()
+                    .is_none_or(|states| states.len() != 1))
             || (verdict != Verdict::Deadlock && name.as_ref().is_none_or(String::is_empty))
             || !value["pending_violation"].is_null()
             || statistics["scope"] != "completed-prefix"
@@ -780,7 +787,12 @@ impl DiveImplementation {
 /// run at depth 100 (`--depth 100`, TLC's default), derived from the request
 /// and not from dive's report. Under TLC's profile the total is narrowed to
 /// TLC's 32-bit `IntValue`, as dive's driver narrows it.
-fn expected_run(generate: bool, traces: u64, workers: usize, tlc: bool) -> SimulationRun {
+pub(super) fn expected_run(
+    generate: bool,
+    traces: u64,
+    workers: usize,
+    tlc: bool,
+) -> SimulationRun {
     let total = i64::try_from(traces).unwrap_or(i64::MAX);
     SimulationRun {
         simulation: SimulationConfig {

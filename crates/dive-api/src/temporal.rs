@@ -874,6 +874,7 @@ fn validate_row(
         ending: Ending::Behavior,
         properties: Vec::new(),
         concrete_closure: false,
+        trace_number: None,
         simulation: false,
         witnesses: Vec::new(),
         draws: Vec::new(),

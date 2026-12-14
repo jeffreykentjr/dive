@@ -204,7 +204,7 @@
     "examples:specifications/ewd998/EWD998ChanTrace.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
     "examples:specifications/ewd998/EWD998PCal.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":321370,"states_generated":2808396,"depth":47}]},
     "examples:specifications/ewd998/EWD998Small.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"success","verdict_code":2193,"error_class":"TLC_SUCCESS","exit_code":0,"distinct_states":1520618,"states_generated":11238019,"depth":59}]},
-    "examples:specifications/ewd998/SmokeEWD998.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
+    "examples:specifications/ewd998/SmokeEWD998.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"action-property-violation","verdict_code":2108,"error_class":"TLC_PROPERTY_VIOLATED_INITIAL","exit_code":13,"violated_property":"line 36, col 6 to line 36, col 33 of module AsyncTerminationDetection","states_generated":578}]},
     "examples:specifications/ewd998/SmokeEWD998_SC.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
     "examples:specifications/glowingRaccoon/APclean.cfg": {"outcome":"out-of-scope","runs":[]},
     "examples:specifications/glowingRaccoon/APstages.cfg": {"outcome":"out-of-scope","runs":[]},

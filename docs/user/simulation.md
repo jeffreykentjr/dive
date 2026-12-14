@@ -66,6 +66,16 @@ another unsupported host effect refuses
 by name when the simulation reaches it; a branch that is never taken does not
 run it.
 
+`TLCGet("diameter")` is the 1-based number of the trace being sampled, and 0
+in `Init` and the initial states' checks. `TLCSet("exit", TRUE)` stops the
+run after the position that requested it and reports `resource-limit` with
+the trace number, never success. `TLCGet("duration")` is allowed only as an
+operand of the comparison that is the condition of `TLCSet("exit", ...)`, such
+as `TLCSet("exit", TLCGet("duration") > 1)`, where it only chooses when to
+stop; elsewhere it refuses by name. TLC counts `"diameter"` per worker and
+reports success on a stop
+([D-057](../tlc-differences.md#d-057-stop-requests-in-simulation)).
+
 `TLCGet("level")` returns what the pinned TLC simulator returns: 0 in `Init`,
 the state's 1-based position in its trace in invariants and `CONSTRAINT`s, and
 the position of the step's source state in `Next`, `ACTION_CONSTRAINT`s and

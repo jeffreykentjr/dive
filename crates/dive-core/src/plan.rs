@@ -759,6 +759,10 @@ pub struct Effects {
     pub register_changes: bool,
     /// `TLCGet("level")`: the engine sets `Machine::level`.
     pub level: bool,
+    /// `TLCGet("duration")` outside the comparison that is the condition of
+    /// `TLCSet("exit", ...)`, where the elapsed time could change a result
+    /// and not only when the run stops. Simulation refuses to read it then.
+    pub duration_outside_exit: bool,
 }
 
 /// What the compiler did.
