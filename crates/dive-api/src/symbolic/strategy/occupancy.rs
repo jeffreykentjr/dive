@@ -135,6 +135,9 @@ fn admit(request: &CheckRequest, input: &SymbolicInput) -> Result<source::Source
         match source::admit(input, &invariant.name) {
             Ok(model) => return Ok(model),
             Err(error) if error.is_unsupported() => {}
+            // Python's choice passes over a candidate that raises
+            // `RecursionError`; a named table type still stops.
+            Err(Error::Stopped(StopReason::Budget(reason))) if reason == source::NESTING_LIMIT => {}
             Err(error) => return Err(error),
         }
     }

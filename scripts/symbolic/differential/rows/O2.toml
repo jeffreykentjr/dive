@@ -202,6 +202,14 @@ entry = "crew"
 argv = ["Crew.tla", "Crew.cfg", "--occupancy"]
 exit = 0
 
+# Without a named table type, a candidate that stops on the nesting limit
+# is passed over in the choice, and none is left (#1820).
+[[row]]
+id = "occupancy-crew-deep-choice"
+entry = "crew-deep"
+argv = ["Crew.tla", "Crew.cfg", "--occupancy"]
+exit = 2
+
 [[row]]
 id = "occupancy-crew-max-orbits"
 entry = "crew"

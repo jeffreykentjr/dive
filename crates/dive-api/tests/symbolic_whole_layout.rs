@@ -254,3 +254,35 @@ fn the_occupancy_table_type_is_chosen_in_configuration_order() -> Checked {
     assert_eq!(status, Status::Violation, "{row:?}");
     folder.core_or_refusal(Strategy::occupancy(None))
 }
+
+/// Every candidate table type stops on `Deep`'s nesting while its
+/// invariants are read: the choice passes over each, as the Python engine's
+/// `RecursionError` does, and none is left. A named table type still stops.
+#[test]
+fn a_candidate_past_the_nesting_limit_is_passed_over() -> Checked {
+    let deep = format!(
+        "Deep == {}(\\E i \\in Ids : mode[i] = \"off\")\n====",
+        "~".repeat(600)
+    );
+    let module = MACHINES
+        .replace(r#"IF @ = "on" THEN "broken" ELSE "on""#, r#""on""#)
+        .replace("====", &deep);
+    let cfg = "CONSTANT Ids = {a, b}\nINIT Init\nNEXT Next\nINVARIANTS Kinds SomeOff Deep\nCHECK_DEADLOCK FALSE\n";
+    let folder = Folder::new("machines-deep", &module, cfg)?;
+    let (status, row) = folder.check(Strategy::occupancy(None))?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "expected a configured table type invariant named TypeInvariant",
+        "{row:?}"
+    );
+    let mut named = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::occupancy(None),
+    );
+    named.type_invariant = Some("Kinds".to_owned());
+    let (status, row) = folder.run(named)?;
+    assert_eq!(status, Status::Stopped, "{row:?}");
+    Ok(())
+}
