@@ -126,7 +126,14 @@ pub fn certify<'a>(
     graph: &mut dyn Quotient,
     stop: &mut dyn FnMut() -> bool,
 ) -> Result<(), Uncertified> {
-    certify_steps(model, atoms, std::iter::empty(), std::iter::empty(), graph, stop)
+    certify_steps(
+        model,
+        atoms,
+        std::iter::empty(),
+        std::iter::empty(),
+        graph,
+        stop,
+    )
 }
 
 /// [`certify`] for `atoms`, and for `steps`: atoms checked on every

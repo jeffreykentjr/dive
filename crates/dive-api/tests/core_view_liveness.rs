@@ -675,10 +675,22 @@ Live == <>(x >= 0)
 
 /// Each case: a name and its configuration without the VIEW.
 const SAFETY_EDGE_CASES: [(&str, &str); 8] = [
-    ("inv-state", "SPECIFICATION Spec\nCONSTRAINT SC\nINVARIANT Inv\n"),
-    ("inv-action", "SPECIFICATION Spec\nACTION_CONSTRAINT AC\nINVARIANT Inv\n"),
-    ("inv-if", "SPECIFICATION Spec\nCONSTRAINT SC\nINVARIANT InvIf\n"),
-    ("inv-c2", "SPECIFICATION Spec\nCONSTRAINT C2\nINVARIANT Inv2\n"),
+    (
+        "inv-state",
+        "SPECIFICATION Spec\nCONSTRAINT SC\nINVARIANT Inv\n",
+    ),
+    (
+        "inv-action",
+        "SPECIFICATION Spec\nACTION_CONSTRAINT AC\nINVARIANT Inv\n",
+    ),
+    (
+        "inv-if",
+        "SPECIFICATION Spec\nCONSTRAINT SC\nINVARIANT InvIf\n",
+    ),
+    (
+        "inv-c2",
+        "SPECIFICATION Spec\nCONSTRAINT C2\nINVARIANT Inv2\n",
+    ),
     ("box", "SPECIFICATION Spec\nCONSTRAINT SC\nPROPERTY BoxP\n"),
     ("init", "SPECIFICATION Spec\nPROPERTY P0\n"),
     ("deadlock", "SPECIFICATION DlSpec\n"),
@@ -690,7 +702,11 @@ fn checks_outside_the_kept_steps_are_certified_or_checked_concretely() {
     for (name, cfg) in SAFETY_EDGE_CASES {
         for (suffix, live) in [("", ""), ("-live", "PROPERTY Live\n")] {
             let tag = format!("edge-{name}{suffix}");
-            let plain = spec(&format!("{tag}-plain"), SAFETY_EDGES, &format!("{cfg}{live}"));
+            let plain = spec(
+                &format!("{tag}-plain"),
+                SAFETY_EDGES,
+                &format!("{cfg}{live}"),
+            );
             let viewed = spec(&tag, SAFETY_EDGES, &format!("{cfg}{live}VIEW View\n"));
             for compat_tlc in [false, true] {
                 for workers in [1, 4] {
@@ -701,7 +717,12 @@ fn checks_outside_the_kept_steps_are_certified_or_checked_concretely() {
                     assert_eq!(d["verdict"], want["verdict"], "{at}: {d}");
                     assert_eq!(d["property"], want["property"], "{at}: {d}");
                     assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}: {d}");
-                    assert_validated(&viewed.file, &viewed.file.with_extension("cfg"), compat_tlc, &d);
+                    assert_validated(
+                        &viewed.file,
+                        &viewed.file.with_extension("cfg"),
+                        compat_tlc,
+                        &d,
+                    );
                 }
             }
         }
