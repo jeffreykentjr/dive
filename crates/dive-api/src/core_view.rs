@@ -125,10 +125,22 @@ fn certify_quotient<'a>(
             true
         }
     };
+    // The search checks a `PROPERTY`'s initial predicates only on the
+    // initial states it keeps.
+    let initial = crate::core_engine::view_initial_atoms(model);
     // The run's control reaches the hidden evaluations, so a time limit or
     // cancellation stops them too.
     let certified = match control.enter(&model.evaluator) {
-        Ok(_scope) => dive_liveness::view::certify_steps(model, atoms, steps, quotient, &mut stop),
+        Ok(_scope) => {
+            dive_liveness::view::certify_steps(
+                model,
+                atoms,
+                steps,
+                &initial,
+                quotient,
+                &mut stop,
+            )
+        },
         Err(error) => {
             return Err(Err(Verdict::InternalError {
                 message: format!("could not control the VIEW certificate: {error}"),

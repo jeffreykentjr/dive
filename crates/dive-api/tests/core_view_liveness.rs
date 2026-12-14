@@ -646,6 +646,68 @@ fn an_invariant_on_a_state_leaving_the_model_is_certified_or_checked_concretely(
     }
 }
 
+/// The checks the search makes outside the steps between kept states, each
+/// reading `h`, which `View` drops: its invariants and `[]P` on states that
+/// leave the model, a `PROPERTY`'s initial predicate on every initial state,
+/// and deadlock on every state. Under the VIEW each must give the result of
+/// the run without it, alone and beside a temporal property.
+const SAFETY_EDGES: &str = "---- MODULE ViewLive ----
+EXTENDS Naturals
+VARIABLES x, h
+vars == <<x, h>>
+Init == x = 0 /\\ h \\in {0, 1}
+Next == x < 3 /\\ x' = x + 1 /\\ h' = h
+Spec == Init /\\ [][Next]_vars
+Dl == x' = 1 - x /\\ h' = h /\\ h = 0
+DlSpec == Init /\\ [][Dl]_vars
+View == x
+AC == x' < 1
+SC == x < 1
+C2 == x < 2
+Inv == x < 1 \\/ h = 0
+InvIf == IF x < 1 THEN TRUE ELSE h = 0
+Inv2 == ~(x = 2 /\\ h = 1)
+BoxP == [](x < 1 \\/ h = 0)
+P0 == h = 0
+Live == <>(x >= 0)
+====
+";
+
+/// Each case: a name and its configuration without the VIEW.
+const SAFETY_EDGE_CASES: [(&str, &str); 8] = [
+    ("inv-state", "SPECIFICATION Spec\nCONSTRAINT SC\nINVARIANT Inv\n"),
+    ("inv-action", "SPECIFICATION Spec\nACTION_CONSTRAINT AC\nINVARIANT Inv\n"),
+    ("inv-if", "SPECIFICATION Spec\nCONSTRAINT SC\nINVARIANT InvIf\n"),
+    ("inv-c2", "SPECIFICATION Spec\nCONSTRAINT C2\nINVARIANT Inv2\n"),
+    ("box", "SPECIFICATION Spec\nCONSTRAINT SC\nPROPERTY BoxP\n"),
+    ("init", "SPECIFICATION Spec\nPROPERTY P0\n"),
+    ("deadlock", "SPECIFICATION DlSpec\n"),
+    ("deadlock-true", "SPECIFICATION DlSpec\nINVARIANT TRUE\n"),
+];
+
+#[test]
+fn checks_outside_the_kept_steps_are_certified_or_checked_concretely() {
+    for (name, cfg) in SAFETY_EDGE_CASES {
+        for (suffix, live) in [("", ""), ("-live", "PROPERTY Live\n")] {
+            let tag = format!("edge-{name}{suffix}");
+            let plain = spec(&format!("{tag}-plain"), SAFETY_EDGES, &format!("{cfg}{live}"));
+            let viewed = spec(&tag, SAFETY_EDGES, &format!("{cfg}{live}VIEW View\n"));
+            for compat_tlc in [false, true] {
+                for workers in [1, 4] {
+                    let at = format!("{tag} {compat_tlc}/W{workers}");
+                    let want = run(&plain, compat_tlc, workers);
+                    assert_ne!(want["verdict"], "success", "{at}: {want}");
+                    let d = run(&viewed, compat_tlc, workers);
+                    assert_eq!(d["verdict"], want["verdict"], "{at}: {d}");
+                    assert_eq!(d["property"], want["property"], "{at}: {d}");
+                    assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}: {d}");
+                    assert_validated(&viewed.file, &viewed.file.with_extension("cfg"), compat_tlc, &d);
+                }
+            }
+        }
+    }
+}
+
 /// Runs `s` in the default profile with a time limit; the result and how
 /// long the run took.
 fn timed(s: &Spec, limit: Option<Duration>) -> (Value, Duration) {

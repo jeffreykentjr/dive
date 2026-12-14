@@ -1162,6 +1162,22 @@ pub(crate) fn view_safety_atoms(
         .collect()
 }
 
+/// The initial predicates of `PROPERTY`s as state atoms, which the search
+/// checks only on the initial states it keeps (D-058).
+pub(crate) fn view_initial_atoms(
+    model: &dive_model::Model,
+) -> Vec<dive_liveness::plan::PredicateAtom> {
+    model
+        .implied_inits
+        .iter()
+        .map(|n| dive_liveness::plan::PredicateAtom {
+            pred: n.pred.clone(),
+            kind: dive_liveness::formula::AtomKind::State,
+            test: dive_liveness::plan::AtomTest::Predicate,
+        })
+        .collect()
+}
+
 /// What replaces a safety success under a `VIEW` (D-058). The search checks
 /// invariants and action properties only on the states it keeps and the
 /// steps out of them, so the success holds only when the `VIEW` is
@@ -1190,7 +1206,11 @@ pub(crate) fn view_safety_refusal(
     atoms: &[dive_liveness::plan::PredicateAtom],
     options: &CheckOptions,
 ) -> Option<Verdict> {
-    if atoms.is_empty() || model.view.is_none() {
+    // With deadlock checking, a state the search does not keep may have
+    // no successor where its class's representative has one: the
+    // certificate's matching successors cover that too.
+    let nothing = atoms.is_empty() && model.implied_inits.is_empty() && !model.check_deadlock;
+    if nothing || model.view.is_none() {
         return None;
     }
     let reason = if model.symmetry.is_some() {

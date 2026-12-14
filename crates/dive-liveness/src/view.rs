@@ -126,7 +126,7 @@ pub fn certify<'a>(
     graph: &mut dyn Quotient,
     stop: &mut dyn FnMut() -> bool,
 ) -> Result<(), Uncertified> {
-    certify_steps(model, atoms, std::iter::empty(), graph, stop)
+    certify_steps(model, atoms, std::iter::empty(), std::iter::empty(), graph, stop)
 }
 
 /// [`certify`] for `atoms`, and for `steps`: atoms checked on every
@@ -134,7 +134,9 @@ pub fn certify<'a>(
 /// actions, so also on a step to a successor outside the model (one that
 /// fails a `CONSTRAINT` or `ACTION_CONSTRAINT`). Such a step is not an
 /// edge of `graph`; `steps` must be decided on it from the class
-/// representative's masked state alone.
+/// representative's masked state alone. `initial` are state atoms the
+/// search checks on initial states only, such as a `PROPERTY`'s
+/// initial-state predicate: they must be decided on each initial class.
 ///
 /// # Errors
 /// [`Uncertified`].
@@ -142,6 +144,7 @@ pub fn certify_steps<'a>(
     model: &Model,
     atoms: impl IntoIterator<Item = &'a PredicateAtom>,
     steps: impl IntoIterator<Item = &'a PredicateAtom>,
+    initial: impl IntoIterator<Item = &'a PredicateAtom>,
     graph: &mut dyn Quotient,
     stop: &mut dyn FnMut() -> bool,
 ) -> Result<(), Uncertified> {
@@ -156,6 +159,7 @@ pub fn certify_steps<'a>(
         view: &view.pred,
         atoms,
         outside,
+        initial: initial.into_iter().collect(),
         stop: RefCell::new(stop),
     };
     let mut classes: Vec<Option<Class>> = Vec::new();
@@ -193,6 +197,8 @@ struct Certifier<'m> {
     atoms: Vec<&'m PredicateAtom>,
     /// The atoms also decided on steps that leave the model.
     outside: Vec<&'m PredicateAtom>,
+    /// The state atoms decided on the initial classes only.
+    initial: Vec<&'m PredicateAtom>,
     /// The run budget's stop, polled inside every loop.
     stop: RefCell<&'m mut dyn FnMut() -> bool>,
 }
@@ -564,7 +570,16 @@ impl Certifier<'_> {
         let mut roots: HashMap<Value, usize> = HashMap::new();
         for r in graph.roots() {
             self.halt()?;
-            let class = self.class(graph, classes, r)?;
+            let class = self.class(graph, classes, r)?.clone();
+            if !self.initial.is_empty() {
+                let m = self
+                    .session
+                    .mask(&class.rep, &class.mask)
+                    .map_err(|e| self.failed(r, &Fail::Eval(e)))?;
+                for atom in &self.initial {
+                    self.state_atom(atom, &m).map_err(|f| self.failed(r, &f))?;
+                }
+            }
             let key = view(&class.rep)?;
             roots.entry(key).or_insert(r);
         }
