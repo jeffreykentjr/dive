@@ -554,6 +554,9 @@ impl<'a> Run<'a> {
                 format!("the trace claims {len} states but has {n}"),
             ));
         }
+        if let Some(claim) = self.trace_number_beyond_run(trace) {
+            return Err(invalid(0, Check::Shape, claim));
+        }
         let vars = m.ir.vars().len();
         for (k, s) in trace.states.iter().enumerate() {
             if k.is_multiple_of(1024) {
@@ -893,6 +896,11 @@ impl<'a> Run<'a> {
         } else {
             "deadlock"
         };
+        // The search out of the last state runs in the trace's worker, where
+        // `TLCGet("diameter")` is the trace number: in `ENABLED`, the
+        // successor's constraints and `ACTION_CONSTRAINT`s alike.
+        let _diameter = matches!(goal, Goal::Deadlock | Goal::Terminal)
+            .then(|| DiameterScope::enter(&self.host, self.trace_number));
         Ok(match goal {
             Goal::Deadlock | Goal::Terminal
                 if self.finite_scope == FiniteScope::SampledDeadlock
@@ -1927,6 +1935,19 @@ impl<'a> Run<'a> {
         refused(error).at(state, check)
     }
 
+    /// Why `trace`'s recorded simulation trace number cannot be one of its
+    /// run's: the bound run config names fewer traces. `None` when it fits,
+    /// or when no bound trace count is known.
+    fn trace_number_beyond_run(&self, trace: &Trace) -> Option<String> {
+        let number = trace.trace_number.filter(|_| trace.simulation)?;
+        let dive_eval::RunMode::Simulate(simulation) = self.host.config()?.mode else {
+            return None;
+        };
+        let traces = simulation.traces.filter(|&traces| traces >= 0)?;
+        (!i64::try_from(number).is_ok_and(|number| number <= traces))
+            .then(|| format!("the trace claims to be trace {number} of a run of {traces} traces"))
+    }
+
     fn holds(&mut self, pred: &Pred, st: &St, k: usize, check: Check) -> Result<bool, Stop> {
         let m = self.model;
         // TLC's level of `s0`: state k (numbered from 0) is at level k + 1;
@@ -1944,9 +1965,9 @@ impl<'a> Run<'a> {
         // checks of a later state run in the trace's worker.
         let first_state = check == Check::Init || (k == 0 && !matches!(st.s1, StateRef::Vals(_)));
         let diameter = if first_state { 0 } else { self.trace_number };
-        self.host.stops.diameter.store(diameter, Ordering::Relaxed);
+        let before = self.host.stops.diameter.swap(diameter, Ordering::Relaxed);
         let result = m.eval(pred, st);
-        self.host.stops.diameter.store(-1, Ordering::Relaxed);
+        self.host.stops.diameter.store(before, Ordering::Relaxed);
         match result {
             Ok(Value::Bool(b)) => Ok(b),
             Ok(v) => Err(invalid(
@@ -2136,6 +2157,32 @@ struct SimulationStops {
     /// condition of `TLCSet("exit", ...)` ([`duration_only_chooses_stop`]),
     /// so any value of it leaves every result of the trace unchanged.
     duration: AtomicBool,
+}
+
+/// Sets `TLCGet("diameter")` for the evaluations of one scope and restores
+/// the value before it when dropped.
+struct DiameterScope {
+    host: Arc<TraceHost>,
+    before: i64,
+}
+
+impl DiameterScope {
+    fn enter(host: &Arc<TraceHost>, diameter: i64) -> Self {
+        let before = host.stops.diameter.swap(diameter, Ordering::Relaxed);
+        Self {
+            host: Arc::clone(host),
+            before,
+        }
+    }
+}
+
+impl Drop for DiameterScope {
+    fn drop(&mut self) {
+        self.host
+            .stops
+            .diameter
+            .store(self.before, Ordering::Relaxed);
+    }
 }
 
 impl Default for SimulationStops {

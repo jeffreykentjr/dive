@@ -426,7 +426,16 @@ fn validated(
             doc.ending
         ));
     }
-    let (report, trace) = match spec.try_read(&doc) {
+    // A simulation's deadlock is the simulator's: no successor of the last
+    // state that every constraint admits.
+    let read = if simulated && doc.ending == Some(Ending::Deadlock) {
+        spec.try_validate_sample(&doc)
+            .map(|report| (report, None))
+            .map_err(|error| error.to_string())
+    } else {
+        spec.try_read(&doc).map_err(|error| error.to_string())
+    };
+    let (report, trace) = match read {
         Ok(read) => read,
         Err(error) => {
             return TraceCheck::no(format!("independent validation did not complete: {error}"));

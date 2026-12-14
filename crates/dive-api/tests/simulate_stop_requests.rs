@@ -131,6 +131,61 @@ fn the_validator_reads_the_recorded_trace_number() -> Result {
     Ok(())
 }
 
+/// The document records its run's trace count with the trace number, and a
+/// number beyond it is rejected: as unreadable while the document records
+/// the run, and as invalid by a validator bound to the run without it.
+#[test]
+fn a_trace_number_beyond_the_run_is_rejected() -> Result {
+    use dive_api::trace::{RunMode, SpecModel, TraceDoc, TraceOptions, Validation};
+    let (_scratch, file) = written(
+        "Inv == TLCGet(\"diameter\") < 3",
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    )?;
+    for compat_tlc in [false, true] {
+        let report = run(&file, compat_tlc, 1, 10)?;
+        let index = report["observed_violation"]["trace"].as_u64().unwrap_or(0);
+        let mut document = report["traces"][usize::try_from(index)?]["document"].clone();
+        let recorded = TraceDoc::from_json(&document)?;
+        let simulation = recorded.run.clone().ok_or("the document records its run")?;
+        assert_eq!(simulation.simulation.traces, Some(10), "{document}");
+        let spec = SpecModel::load(
+            &file,
+            &file.with_extension("cfg"),
+            &TraceOptions {
+                compat_tlc,
+                run: Some((1, usize::from(compat_tlc))),
+                run_mode: RunMode::Simulate(simulation.simulation.clone()),
+                run_workers: Some(simulation.workers),
+                ..TraceOptions::default()
+            },
+        )?;
+        assert_eq!(
+            spec.validate(&recorded).validation,
+            Validation::Valid,
+            "{document}"
+        );
+        for forged in [11_u64, 1000] {
+            document["trace_number"] = forged.into();
+            let unreadable = TraceDoc::from_json(&document).err().unwrap_or_default();
+            assert!(
+                unreadable.contains("beyond the run's 10 traces"),
+                "{forged}: {unreadable}"
+            );
+            let mut unrecorded = document.clone();
+            if let Some(fields) = unrecorded.as_object_mut() {
+                fields.remove("run");
+            }
+            let beyond = spec.validate(&TraceDoc::from_json(&unrecorded)?);
+            assert!(
+                matches!(&beyond.validation, Validation::Invalid(why) if format!("{why:?}").contains("of a run of 10 traces")),
+                "{forged}: {:?}",
+                beyond.validation
+            );
+        }
+    }
+    Ok(())
+}
+
 /// `TLCSet("exit", TRUE)` stops the run after the trace that requested it,
 /// reported as a stop and never as success.
 #[test]

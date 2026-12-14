@@ -1475,9 +1475,13 @@ of a comparison that is the condition of `TLCSet("exit", ...)`
 (`Effects::duration_outside_exit`): both operands are always evaluated and
 `TLCSet` returns `TRUE`, so the elapsed time decides only when the run stops.
 Elsewhere it refuses by name. The trace validator reads the trace number
-from the document's `trace_number`, applies the same shape rule to
-`"duration"` on its own, and treats a stop request as changing no step. The
-receipts are `StopDiameterInv` and `StopDurationExit` (`simulation-stops`),
+from the document's `trace_number`, also in `ENABLED` and the successor
+constraints of a deadlock, rejects a number beyond the run's recorded trace
+count, applies the same shape rule to `"duration"` on its own, and treats a
+stop request as changing no step; the harness requires each word's number
+to be its position in the run. The receipts are `StopDiameterInv`,
+`StopDiameterNext`, `StopDiameterActionConstraint` and `StopDurationExit`
+(`simulation-stops`),
 which agree with TLC at 1 and 4 workers, and
 `crates/dive-api/tests/simulate_stop_requests.rs`. See
 [the user explanation](tlc-differences.md#d-057-stop-requests-in-simulation).

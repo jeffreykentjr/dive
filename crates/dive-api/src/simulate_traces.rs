@@ -77,10 +77,11 @@ impl<'a> SimStates<'a> {
         if names_diameter(self.model) {
             header = header.with_trace_number(self.trace.id.saturating_add(1));
         }
-        // The record `TLCGet("config")` read, for the validator's `ASSUME`s.
+        // The record `TLCGet("config")` read, for the validator's `ASSUME`s,
+        // and the run's trace count, which bounds a recorded trace number.
         // Recorded only when read: a trace independent of it stays the same
         // whatever the run's trace count or worker count.
-        if self.model.evaluator.config_read()
+        if (self.model.evaluator.config_read() || names_diameter(self.model))
             && let Some(config) = self.model.evaluator.host().and_then(|host| host.config())
             && let dive_eval::RunMode::Simulate(simulation) = config.mode
         {

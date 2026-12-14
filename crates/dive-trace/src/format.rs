@@ -1026,6 +1026,8 @@ impl TraceDoc {
                     .ok_or("`length` must be a count")?,
             ),
         };
+        let trace_number = trace_number_claim(j)?;
+        let run = run_claim(j, trace_number)?;
         Ok(Self {
             variables,
             states,
@@ -1035,16 +1037,13 @@ impl TraceDoc {
             source: Source::Dive,
             properties: property_names(j)?,
             concrete_closure: closure_claim(j)?,
-            trace_number: trace_number_claim(j)?,
+            trace_number,
             simulation: search_claim(j)?,
             witnesses,
             draws,
             startup_draws,
             ending_draws,
-            run: match j.get("run") {
-                None | Some(J::Null) => None,
-                Some(run) => Some(SimulationRun::from_json(run)?),
-            },
+            run,
             java_time: java_time_claim(j)?,
         })
     }
@@ -1299,6 +1298,25 @@ fn java_time_claim(j: &J) -> Result<Option<u32>, String> {
             .map(Some)
             .ok_or_else(|| "`java_time` must be an integer in 0..=2147483647".to_owned()),
     }
+}
+
+/// The `"run"` record of a sampled trace, which a recorded trace number
+/// must fit: it names one of the run's traces.
+fn run_claim(j: &J, trace_number: Option<u64>) -> Result<Option<SimulationRun>, String> {
+    let run = match j.get("run") {
+        None | Some(J::Null) => return Ok(None),
+        Some(run) => SimulationRun::from_json(run)?,
+    };
+    if let (Some(number), Some(traces)) = (
+        trace_number,
+        run.simulation.traces.filter(|&traces| traces >= 0),
+    ) && !i64::try_from(number).is_ok_and(|number| number <= traces)
+    {
+        return Err(format!(
+            "`trace_number` {number} is beyond the run's {traces} traces"
+        ));
+    }
+    Ok(Some(run))
 }
 
 /// The `"trace_number"` of a simulation trace ([`TraceDoc::trace_number`]).

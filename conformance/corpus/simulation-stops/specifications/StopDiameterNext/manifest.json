@@ -1,0 +1,30 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/1657"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "simulation"
+  ],
+  "modules": [
+    {
+      "path": "specifications/StopDiameterNext/StopDiameterNext.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/StopDiameterNext/StopDiameterNext.cfg",
+          "runtime": "00:00:01",
+          "mode": {
+            "simulate": {
+              "traceCount": 5
+            }
+          },
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}
