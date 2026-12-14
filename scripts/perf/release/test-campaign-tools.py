@@ -293,7 +293,8 @@ class Prep(Case):
             self.assertEqual(chains.prep(host, "abc123"), 0)
         commands = [argv for argv, _ in host.commands]
         self.assertEqual(commands[:2], [["git", "fetch", "-q", "origin"], ["git", "checkout", "-q", "abc123"]])
-        self.assertEqual([c[6] for c in commands[2:]], ["dive-cli", "dive-conformance", "dive-bench"])
+        self.assertEqual([c[6] for c in commands[2:5]], ["dive-cli", "dive-conformance", "dive-bench"])
+        self.assertEqual(commands[5], [str(self.home / "bins/dive"), "--version"])
         self.assertEqual(commands[2][-1], "--bins")
         self.assertNotIn("RUSTFLAGS", host.envs[2])
         self.assertTrue(host.envs[2]["PATH"].startswith(f"{self.home}/.cargo/bin:"))
@@ -342,7 +343,7 @@ class Sim(Case):
         tlaps.parent.mkdir(parents=True)
         tlaps.write_text("")
         host = FakeHost(self.home, outputs={"-version": 'openjdk version "17.0.20.1"\nmore\n', "uname -sr": "Linux 7.0\n"})
-        self.assertEqual(chains.sim(host, ["--reps", "3"]), 0)
+        self.assertEqual(chains.main(["sim", "--reps", "3"], host), 0)
         (argv, _), = [c for c in host.commands if "simbench.py" in " ".join(c[0])]
         self.assertEqual(argv[argv.index("--java") + 1], str(java))
         self.assertEqual(argv[argv.index("--examples") + 1], str(cache / "git/examples/6a7b") + "/")
@@ -353,6 +354,12 @@ class Sim(Case):
         self.assertEqual(facts[0], "Linux 7.0")
         self.assertEqual(facts[-1], 'openjdk version "17.0.20.1"')
         self.assertTrue((self.home / "sim/DONE").exists())
+
+    def test_a_dive_that_does_not_start_stops_prep(self):
+        host = FakeHost(self.home, rc={"--version": 126}, outputs={"rev-parse HEAD": "abc123\n"})
+        with unittest.mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(chains.spot_prep(host, "https://u/dive", "https://u/bench", "abc123"), 1)
+        self.assertFalse((self.home / "PREP_DONE").exists())
 
     def test_missing_cache_is_an_error(self):
         host = FakeHost(self.home)

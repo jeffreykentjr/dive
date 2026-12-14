@@ -179,6 +179,14 @@ def dive_bench(host: Host, *args: str, console: Path) -> int:
         return host.run(argv, cwd=host.home / "dive", stdout=out, stderr=subprocess.STDOUT)
 
 
+def runs(host: Host, dive: Path) -> bool:
+    """Whether the installed dive starts; the shell drivers stopped when it did not."""
+    if host.run([str(dive), "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+        return True
+    print(f"{dive} --version failed", file=sys.stderr)
+    return False
+
+
 def host_facts(host: Host, source: str, binaries: Sequence[Path]) -> str:
     """The ~/hostinfo.txt lines node-prep.sh and spot-prep.sh wrote."""
     cpu = "/sys/devices/system/cpu"
@@ -229,6 +237,8 @@ def prep(host: Host, sha: str) -> int:
             return 1
         shutil.copy2(dive / "target/release" / binary, home / "bins" / binary)
     bins = [home / "bins" / b for b in ("dive", "dive-bench", "dive-conformance")]
+    if not runs(host, bins[0]):
+        return 1
     (home / "hostinfo.txt").write_text(host_facts(host, sha, bins), encoding="utf-8")
     warm([home / ".cache/dive", home / "bins"])
     (home / "PREP_DONE").touch()
@@ -249,6 +259,8 @@ def spot_prep(host: Host, dive_url: str, bench_url: str, rev: str) -> int:
     head = host.output(["git", "rev-parse", "HEAD"], cwd=home / "dive").strip()
     if head != rev:
         print(f"spot-prep: {home / 'dive'} is at {head}, not {rev}", file=sys.stderr)
+        return 1
+    if not runs(host, bins / "dive"):
         return 1
     (home / "hostinfo.txt").write_text(host_facts(host, head, [bins / "dive", bins / "dive-bench"]), encoding="utf-8")
     warm([home / ".cache/dive", bins, home / "dive/conformance/golden"])
@@ -488,8 +500,7 @@ def parse(argv: Sequence[str]) -> argparse.Namespace:
     p.add_argument("rows", type=int)
     p = sub.add_parser("d4x", help="run D4 chunks")
     p.add_argument("chunks", type=Path)
-    p = sub.add_parser("sim", help="S4 simulation throughput")
-    p.add_argument("extra", nargs=argparse.REMAINDER)
+    sub.add_parser("sim", help="S4 simulation throughput; the remaining arguments go to simbench.py")
     p = sub.add_parser("d7-mac", help="D7 macOS spot check")
     p.add_argument("out", type=Path)
     p = sub.add_parser("y2", help="Gate Y2 scale ladder")
@@ -507,14 +518,17 @@ COMMANDS: dict[str, Callable[[Host, argparse.Namespace], int]] = {
     "d2": lambda host, a: d2(host, a.models, a.out, a.wait),
     "d4-trim": lambda host, a: d4_trim(host, a.rows),
     "d4x": lambda host, a: d4x(host, a.chunks),
-    "sim": lambda host, a: sim(host, a.extra),
     "d7-mac": lambda host, a: d7_mac(host, a.out),
     "y2": y2,
 }
 
 
 def main(argv: Sequence[str] | None = None, host: Host | None = None) -> int:
-    args = parse(sys.argv[1:] if argv is None else argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["sim"]:
+        # simbench.py's own options pass through untouched, leading dashes included.
+        return sim(host or Host(), argv[1:])
+    args = parse(argv)
     try:
         return COMMANDS[args.command](host or Host(), args)
     except Usage as error:
