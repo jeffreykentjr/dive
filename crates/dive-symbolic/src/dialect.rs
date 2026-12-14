@@ -116,8 +116,11 @@ pub trait Dialect {
     /// Whether a partial operator that fails while the constraints, the
     /// invariants or `Next` are read is recorded on its states, for a check against every state
     /// the search reaches, instead of refused at once
-    /// ([`crate::ops::reached`]). Only the symbolic path, which checks each
-    /// exact layer and each induction frontier, says yes.
+    /// ([`crate::ops::reached`]). The source, property, induction and path
+    /// models say yes: every route over them checks the recorded states
+    /// against the states it reasons about ([`crate::model::Model::check_partials`])
+    /// or refuses a model that has any. A symmetry proof, which compares the
+    /// relation on every legal state, says no.
     fn defers_partials(&self) -> bool {
         false
     }
@@ -396,6 +399,10 @@ pub trait Dialect {
 pub struct Base;
 
 impl Dialect for Base {
+    fn defers_partials(&self) -> bool {
+        true
+    }
+
     fn kind(&self) -> &'static str {
         "source"
     }

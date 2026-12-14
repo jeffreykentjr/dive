@@ -105,7 +105,13 @@ fn check(
                 )?;
                 return Ok(Checked::Finite("compiled", row, status));
             }
-            let (row, trace) = search::step(&mut cx)?;
+            // A recorded partial operator that a reached state meets is
+            // Core's evaluation error, which Core reports.
+            let deferred = !cx.model.no_partials(cx.manager);
+            let (row, trace) = match search::step(&mut cx) {
+                Err(Error::Refusal(reason)) if deferred => return Ok(Checked::Core(reason)),
+                checked => checked?,
+            };
             symbolic_finding(revision, replay, row, trace)
         }
         _ => Err(Error::Bug("unknown automatic representation".to_owned())),

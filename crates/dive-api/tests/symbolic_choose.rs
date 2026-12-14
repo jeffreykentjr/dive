@@ -3,10 +3,10 @@
 //! Core takes the first member of `S`, in its value order, that satisfies
 //! `P`, and stops with an error where none does. The symbolic engines take
 //! the same member in every state, so their verdicts, counts, depths and
-//! replayed counterexamples are Core's. A state without a witness is refused
-//! unless Core never evaluates the choice there: the conjuncts to the left of
-//! its assignment, the enclosing `IF` arm and `\E` binding rule it out, a
-//! sibling disjunct does not. The Python engine (`scripts/symbolic/engine.py`)
+//! replayed counterexamples are Core's. A reached state without a witness is
+//! refused unless Core never evaluates the choice there: the conjuncts to the
+//! left of its assignment, the enclosing `IF` arm and `\E` binding rule it
+//! out, a sibling disjunct does not. The Python engine (`scripts/symbolic/engine.py`)
 //! reads them the same way.
 
 use std::path::PathBuf;
@@ -402,21 +402,12 @@ Next == Start \/ Stop
 
 #[test]
 fn a_choice_in_a_let_after_its_guard_agrees_with_core() -> Checked {
+    // The legal state `~d` with every value 0 has no witness and is never
+    // reached (#1816).
     let folder = Folder::new("let-guarded", LET_GUARDED, CFG)?;
     let core = folder.core()?;
     assert_eq!(core["verdict"], "success", "{core}");
-    let (status, row) = folder.path(4)?;
-    assert_eq!(status, Status::Success, "{row:?}");
-    assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
-    // The whole-model route still refuses the unreached state `~d` with
-    // every value 0 (#1816).
-    let (status, row) = folder.whole(false)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        text(&row, "reason"),
-        "CHOOSE with no element satisfying its predicate"
-    );
-    Ok(())
+    folder.agrees_with_core(4)
 }
 
 /// The `LET` stands before the disjuncts whose guards rule the failure

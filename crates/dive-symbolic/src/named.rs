@@ -198,6 +198,10 @@ impl Induction {
 }
 
 impl Dialect for Induction {
+    fn defers_partials(&self) -> bool {
+        true
+    }
+
     fn kind(&self) -> &'static str {
         "induction"
     }

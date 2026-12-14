@@ -118,8 +118,10 @@ of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
 of `=>`, the disjuncts to its left and the binding. Where its error is
-possible there, it is refused by name: `Head(s) = 1 /\ s # <<>>` is refused,
-and `s # <<>> /\ Head(s) = 1` is not. A disjunction in an action, including
+possible there in a state the check reaches, it is refused by name:
+`Head(s) = 1 /\ s # <<>>` is refused when an empty `s` is reached, and
+`s # <<>> /\ Head(s) = 1` is not. A failure only in unreached states does
+not refuse the model; see [reached states](#partial-operators-in-reached-states). A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
 TLC explores each when it computes successors. A tuple
 compared with a function or record that equals it in TLA+, such as
@@ -197,6 +199,34 @@ invariant, possibly at a smaller depth. See
 [symbolic evidence and TLC](../tlc-differences.md#d-030-finite-symbolic-safety-evidence). A violation row has no explicit-search
 prefix counts. `--trace FILE` writes the validated trace to a file instead of
 the row; `dive validate-trace` reads it.
+
+### Partial operators in reached states
+
+A partial operator in an invariant or in `Next`, such as a `CHOOSE` with no
+witness or `%` by zero, stops `dive check` only in a state it reaches. The
+symbolic search does the same: it refuses with the operator's reason, such
+as `CHOOSE with no element satisfying its predicate`, only when a reached
+state meets the operator's failing states, and otherwise reports Core's
+counts. A successor that a `CONSTRAINT` excludes counts as reached here:
+`dive check` reads its invariants without expanding it. A choice of the one
+lit flag, which fails only where no flag is lit,
+is answered when no execution turns every flag off. When a layer has a
+deadlock and a successor of the layer reaches a failing invariant, `dive
+check` reports whichever its search meets first, so the search refuses. The
+refusal says only that a reached state hits the operator; `dive check`
+reports the evaluation error, and `auto` hands such a model to Core, which
+reports it. When the model is refused for another reason while it is read,
+and an initial state already meets a partial operator's failure, the
+refusal names the operator, which is what `dive check` reports.
+
+The other exact routes check the states they reason about: a recheck its
+reused layers too, `--prove-inductive` its candidate, named induction its
+candidate's states and every legal state for the invariants, and
+`--property-proof` its closure. `--strategy compiled` keeps no diagrams of
+the reached states, so it refuses such a model with `compiled search with a
+partial operator that can fail:` and the operator's reason, and `auto` takes
+the diagram search instead. Symmetry and replay fixtures refuse it the same
+way.
 
 ### Records and sets as whole values
 
@@ -415,14 +445,8 @@ A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a `CHOOSE`
 witness or `%` by zero, refuses the path query only where a state it checks
 meets the operator's failing states: a state of an exact layer, the last one
 included, or of the induction chain, which starts from every legal state
-that satisfies the invariants. A choice of the one lit flag, which fails
-only where no flag is lit, is answered when no execution reaches such a
-state. When a layer has a deadlock and a successor of the layer reaches a
-failing invariant, `dive check` reports whichever its search meets first, so
-the path query refuses. The refusal names the operator and states only that
-a checked state reaches it; `dive check` reports the evaluation error. The
-other symbolic strategies still refuse such an operator wherever it can fail
-in a legal state.
+that satisfies the invariants, as the [search](#partial-operators-in-reached-states)
+does.
 
 `--write-path-receipt FILE` records the query and its answer.
 `--verify-path-receipt FILE` repeats the query on the current files and fails
@@ -603,8 +627,8 @@ feature:
   all strings or all model values, a choice between strings or model values
   under `DIVE_COMPAT=tlc`, where TLC's order is its intern order, and one
   that can find no witness in a state where `dive check` would evaluate it
-  and stop with an error (`symbolic-path` checks only the states it reaches;
-  see [bounded paths](#bounded-paths-and-k-induction)). The conjuncts to the left of an assignment
+  and stop with an error, checked against the states it reaches (see
+  [reached states](#partial-operators-in-reached-states)). The conjuncts to the left of an assignment
   `x' = e`, the enclosing `IF` and `CASE` arms and `\E` bindings count;
   a sibling disjunct does not. A `LET` value is read where the `LET`
   stands, so only the conditions before the `LET` count for it, not those

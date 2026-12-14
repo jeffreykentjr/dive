@@ -1,21 +1,25 @@
-//! Partial operators checked against the states the symbolic path reaches
-//! (#1815).
+//! Partial operators checked against the states the symbolic routes reach
+//! (#1815, #1816).
 //!
 //! `CHOOSE` without a witness, `%` by zero and the other partial operators
 //! of #1659 stop Core with an evaluation error only in a state it reaches.
-//! The symbolic path records the current states in which a constraint, an
+//! The symbolic engine records the current states in which a constraint, an
 //! invariant or an action reaches one, projected onto the current state,
-//! and refuses by name when an exact layer, the last one too, or a
-//! k-induction frontier meets them. A failure TLC never reaches does not refuse the model. A refusal
-//! says only that a reached state hits the operator; Core's evaluation
-//! error is never reported as a verdict. The whole-model route is unchanged.
-//! The Python engine (`scripts/symbolic/bounded_path.py`) reads them the
-//! same way.
+//! and refuses by name when the states a route reasons about meet them:
+//! the reached layers of a search or a path, a recheck's reused layers, a
+//! k-induction frontier, a direct induction's candidate or a property
+//! proof's closure.
+//! A failure TLC never reaches does not refuse the model. A refusal says
+//! only that such a state hits the operator; Core's evaluation error is
+//! never reported as a verdict. The compiled search keeps no diagrams of
+//! the reached states, so it refuses a model with a recorded partial
+//! operator and `auto` takes the diagram search. The Python engine
+//! (`scripts/symbolic/engine.py`) reads them the same way.
 
 use std::path::PathBuf;
 
 use dive_api::symbolic::{
-    self, CheckRequest, Json, Outcome, PathReceipt, ProofKey, Replay, Revision, Row, Status,
+    self, CheckRequest, Json, Mode, Outcome, PathReceipt, ProofKey, Replay, Revision, Row, Status,
     Strategy,
 };
 
@@ -62,15 +66,79 @@ impl Folder {
         Ok((status, rows.pop().ok_or("no row")?))
     }
 
-    /// The whole-model symbolic check.
-    fn whole(&self) -> Result<(Status, Row), Box<dyn std::error::Error>> {
-        let mut request = CheckRequest::new(
-            self.file("Model.tla"),
-            self.file("Model.cfg"),
-            Strategy::Symbolic,
-        );
+    /// A request for `strategy` in `mode`, without a proof key.
+    fn request(&self, strategy: Strategy, mode: Mode) -> CheckRequest {
+        let mut request =
+            CheckRequest::new(self.file("Model.tla"), self.file("Model.cfg"), strategy);
         request.proof_key = ProofKey::None;
-        self.run(request)
+        request.mode = mode;
+        request
+    }
+
+    /// The whole-model check with `strategy`.
+    fn exact(&self, strategy: Strategy) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let _ = std::fs::remove_file(self.file("word.json"));
+        self.run(self.request(strategy, Mode::Search))
+    }
+
+    /// The symbolic check in `mode`: a direct induction or a property
+    /// proof.
+    fn prove(&self, mode: Mode) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        self.run(self.request(Strategy::Symbolic, mode))
+    }
+
+    /// The symbolic search and `auto` give Core's answer: its counts where
+    /// it succeeds, its depth and a replayed word where it finds a
+    /// violation.
+    fn search_agrees_with_core(&self) -> Checked {
+        let core = self.core()?;
+        for auto in [false, true] {
+            let (status, row) = if auto {
+                // `auto` keeps a validated word in its row.
+                let request = self.request(Strategy::auto(1), Mode::Search);
+                let mut rows = Vec::new();
+                let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+                let Outcome::Done(status) = outcome else {
+                    return Err(format!("auto: {outcome:?}").into());
+                };
+                (status, rows.pop().ok_or("no auto row")?)
+            } else {
+                self.exact(Strategy::Symbolic)?
+            };
+            match core["verdict"].as_str() {
+                Some("success") => {
+                    assert_eq!(status, Status::Success, "auto {auto}: {row:?}");
+                    for key in ["distinct", "generated", "depth"] {
+                        assert_eq!(row.get(key), Some(&number(&core, key)?), "{key}: {core}");
+                    }
+                }
+                Some("invariant-violation") => {
+                    assert_eq!(status, Status::Violation, "auto {auto}: {row:?}");
+                    assert_eq!(row.get("depth"), Some(&number(&core, "depth")?), "{core}");
+                    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                    if !auto {
+                        self.replay()?;
+                    }
+                }
+                other => return Err(format!("Core answered {other:?}: {core}").into()),
+            }
+        }
+        Ok(())
+    }
+
+    /// The symbolic search refuses `reason`, and `auto` hands the model to
+    /// Core with it, which reports the evaluation error.
+    fn search_refuses(&self, reason: &str) -> Checked {
+        let (status, row) = self.exact(Strategy::Symbolic)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), reason, "{row:?}");
+        let request = self.request(Strategy::auto(1), Mode::Search);
+        let outcome = symbolic::check(&request, &mut |_| {})?;
+        assert!(
+            matches!(&outcome, Outcome::UseCore { reason: core, .. } if core == reason),
+            "{outcome:?}"
+        );
+        Ok(())
     }
 
     /// Symbolic paths of up to `bound` steps, then a k-induction step of
@@ -163,6 +231,14 @@ impl Folder {
     }
 }
 
+/// Core's `statistics` member `key`.
+fn number(report: &serde_json::Value, key: &str) -> Result<Json, String> {
+    report["statistics"][key]
+        .as_u64()
+        .map(Json::from)
+        .ok_or_else(|| format!("no {key} in {report}"))
+}
+
 /// `value` as the engine's JSON.
 fn json(value: &serde_json::Value) -> Json {
     match value {
@@ -218,17 +294,14 @@ OneOn == \E i \in 1..3 : on[i]
 fn a_choice_without_a_witness_only_in_unreached_states_agrees_with_core() -> Checked {
     let folder = Folder::new("smokers", &smokers(""), CFG)?;
     folder.agrees_with_core(5)?;
-    // The whole-model route still refuses every legal state without a
-    // witness.
-    let (status, row) = folder.whole()?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(text(&row, "reason"), NO_WITNESS, "{row:?}");
-    Folder::new(
+    folder.search_agrees_with_core()?;
+    let violation = Folder::new(
         "smokers-violation",
         &smokers(""),
         &format!("{CFG}INVARIANT NotThree\n"),
-    )?
-    .agrees_with_core(5)
+    )?;
+    violation.agrees_with_core(5)?;
+    violation.search_agrees_with_core()
 }
 
 /// `Clear` turns every flag off after a step, so the state without a
@@ -239,6 +312,7 @@ const CLEAR: &str = r"Clear == busy /\ busy' = FALSE /\ on' = [i \in 1..3 |-> FA
 fn a_reached_state_without_a_witness_is_refused() -> Checked {
     let folder = Folder::new("smokers-reached", &smokers(CLEAR), CFG)?;
     folder.refuses(5, NO_WITNESS)?;
+    folder.search_refuses(NO_WITNESS)?;
     // Reached only in the last layer: Core evaluates the choice there.
     folder.path_refuses(2, None, NO_WITNESS)?;
     // Paths of one step reach no such state.
@@ -286,12 +360,17 @@ Safe == 6 % (2 - x) # 5
 
 const CYCLE: &str = r"x' = 1 - x";
 
+/// [`CYCLE`] within the layout from every legal state, as the exhaustive
+/// routes bind each one.
+const TOGGLE: &str = r"x' = IF x = 1 THEN 0 ELSE 1";
+
 const CLIMB: &str = r"x < 3 /\ x' = x + 1";
 
 #[test]
 fn an_invariant_partial_operator_in_unreached_states_agrees_with_core() -> Checked {
     let cfg = format!("{CFG}INVARIANT Safe\n");
-    Folder::new("cycle", &modulus(CYCLE), &cfg)?.agrees_with_core(4)
+    Folder::new("cycle", &modulus(CYCLE), &cfg)?.agrees_with_core(4)?;
+    Folder::new("toggle", &modulus(TOGGLE), &cfg)?.search_agrees_with_core()
 }
 
 #[test]
@@ -310,6 +389,7 @@ fn an_invariant_violation_beside_a_reached_partial_operator_is_refused() -> Chec
         let core = folder.core()?;
         assert_ne!(core["verdict"], "success", "{core}");
         folder.path_refuses(4, None, MODULUS)?;
+        folder.search_refuses(MODULUS)?;
     }
     Ok(())
 }
@@ -424,6 +504,250 @@ fn a_deadlock_before_a_failing_invariant_agrees_with_core() -> Checked {
     assert_eq!(depth, Some(i64::try_from(length)? - 1), "{core}");
     assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
     folder.replay()
+}
+
+/// The compiled search keeps no diagrams of the reached states to check a
+/// recorded partial operator against, so it refuses one by name.
+#[test]
+fn the_compiled_search_refuses_a_recorded_partial_operator() -> Checked {
+    for (name, module, cfg) in [
+        ("compiled-smokers", smokers(""), CFG.to_owned()),
+        (
+            "compiled-toggle",
+            modulus(TOGGLE),
+            format!("{CFG}INVARIANT Safe\n"),
+        ),
+    ] {
+        let folder = Folder::new(name, &module, &cfg)?;
+        let (status, row) = folder.exact(Strategy::compiled(1))?;
+        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        assert!(
+            text(&row, "reason")
+                .starts_with("compiled search with a partial operator that can fail: "),
+            "{name}: {row:?}"
+        );
+    }
+    Ok(())
+}
+
+/// A direct induction checks every state of its candidate, the
+/// conjunction of the invariants: the state without a witness is in
+/// `TypeInvariant` and out of `OneOn`.
+#[test]
+fn a_direct_induction_refuses_a_candidate_that_meets_a_partial_operator() -> Checked {
+    let folder = Folder::new("direct-smokers", &smokers(""), CFG)?;
+    let (status, row) = folder.prove(Mode::ProveInductive)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), NO_WITNESS, "{row:?}");
+    let strengthened = Folder::new(
+        "direct-strengthened",
+        &smokers(""),
+        &format!("{CFG}INVARIANT OneOn\n"),
+    )?;
+    let (status, row) = strengthened.prove(Mode::ProveInductive)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "proof"), "inductive-safety", "{row:?}");
+    Ok(())
+}
+
+/// A property proof closes the initial states over the property's
+/// support. `OneOn` reads every variable, so its closure is the reached
+/// states and the unreached failure leaves the proof standing. The
+/// support of `TypeInvariant`, which every legal state satisfies, is
+/// empty: its closure is every legal state, which meets the failure.
+#[test]
+fn a_property_proof_refuses_a_closure_that_meets_a_partial_operator() -> Checked {
+    let mode = |property: &str| Mode::PropertyProof {
+        property: property.to_owned(),
+    };
+    let folder = Folder::new(
+        "proof-smokers",
+        &smokers(""),
+        &format!("{CFG}INVARIANT OneOn\n"),
+    )?;
+    let (status, row) = folder.prove(mode("OneOn"))?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "proof"), "inductive-safety", "{row:?}");
+    let (status, row) = folder.prove(mode("TypeInvariant"))?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), NO_WITNESS, "{row:?}");
+    let reached = Folder::new("proof-reached", &smokers(CLEAR), CFG)?;
+    let (status, row) = reached.prove(mode("TypeInvariant"))?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), NO_WITNESS, "{row:?}");
+    Ok(())
+}
+
+/// A recheck whose edit makes the failing state reachable refuses, though
+/// the recorded partial operator and the encoding are the previous
+/// revision's and its layers are reused.
+#[test]
+fn a_recheck_that_reaches_a_partial_operator_refuses() -> Checked {
+    let safe = format!("{CFG}INVARIANT Safe\n");
+    for (name, (before, after), cfg, reason) in [
+        (
+            "recheck-smokers",
+            (smokers(""), smokers(CLEAR)),
+            CFG.to_owned(),
+            NO_WITNESS,
+        ),
+        (
+            "recheck-modulus",
+            (modulus(TOGGLE), modulus(CLIMB)),
+            safe,
+            MODULUS,
+        ),
+    ] {
+        let first = Folder::new(&format!("{name}-before"), &before, &cfg)?;
+        let second = Folder::new(&format!("{name}-after"), &after, &cfg)?;
+        let core = first.core()?;
+        assert_eq!(core["verdict"], "success", "{name}: {core}");
+        let mut request = first.request(Strategy::Symbolic, Mode::Search);
+        request.revisions.push(Revision::new(
+            second.file("Model.tla"),
+            second.file("Model.cfg"),
+        ));
+        let mut rows = Vec::new();
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        assert_eq!(
+            outcome,
+            Outcome::Done(Status::Unsupported),
+            "{name}: {rows:?}"
+        );
+        let [answered, refused] = rows.as_slice() else {
+            return Err(format!("{name}: {rows:?}").into());
+        };
+        assert_eq!(text(answered, "verdict"), "success", "{answered:?}");
+        for key in ["distinct", "generated", "depth"] {
+            let expected = number(&core, key)?;
+            assert_eq!(answered.get(key), Some(&expected), "{name} {key}: {core}");
+        }
+        assert_eq!(text(refused, "verdict"), "unsupported", "{refused:?}");
+        assert_eq!(text(refused, "reason"), reason, "{name}: {refused:?}");
+    }
+    Ok(())
+}
+
+/// `Cons` admits `x \in 0..1`; the step from `x = 1` emits `x = 2`, which
+/// Core does not expand but whose invariants it reads. `safe` fails at
+/// `x = 2` or `x = 3`.
+fn constrained(next: &str, safe: &str) -> String {
+    format!(
+        r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == {next}
+Cons == x < 2
+Safe == {safe}
+====
+"
+    )
+}
+
+const CONSTRAINED_CFG: &str =
+    "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\nCONSTRAINT Cons\n";
+
+const AROUND: &str = r"x' = (x + 1) % 4";
+
+const STEP: &str = r"x < 2 /\ x' = x + 1";
+
+/// The symbolic search, with and without `--refine-domains`, in one
+/// session of `revisions` folders.
+fn searched(
+    folders: &[&Folder],
+    refine: bool,
+) -> Result<(Outcome, Vec<Row>), Box<dyn std::error::Error>> {
+    let mut request = folders[0].request(Strategy::Symbolic, Mode::Search);
+    request.refine_domains = refine;
+    for folder in &folders[1..] {
+        request.revisions.push(Revision::new(
+            folder.file("Model.tla"),
+            folder.file("Model.cfg"),
+        ));
+    }
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    Ok((outcome, rows))
+}
+
+/// Core reads the invariants of a successor the constraint excludes, so
+/// a partial operator failing there stops it; every symbolic search
+/// refuses by the operator's name.
+#[test]
+fn a_constraint_excluded_successor_that_meets_a_partial_operator_is_refused() -> Checked {
+    for (name, next, safe, reason) in [
+        ("excluded-modulus", AROUND, r"6 % (2 - x) # 5", MODULUS),
+        (
+            "excluded-div",
+            AROUND,
+            r"6 \div (2 - x) # 5",
+            "division by zero",
+        ),
+        ("excluded-step", STEP, r"6 % (2 - x) # 5", MODULUS),
+    ] {
+        let folder = Folder::new(name, &constrained(next, safe), CONSTRAINED_CFG)?;
+        let core = folder.core()?;
+        assert_eq!(core["verdict"], "evaluation-error", "{name}: {core}");
+        for refine in [false, true] {
+            let (outcome, rows) = searched(&[&folder], refine)?;
+            assert_eq!(
+                outcome,
+                Outcome::Done(Status::Unsupported),
+                "{name} {refine}: {rows:?}"
+            );
+            let row = rows.last().ok_or("no row")?;
+            assert_eq!(text(row, "reason"), reason, "{name} {refine}: {row:?}");
+        }
+        folder.path_refuses(3, None, reason)?;
+    }
+    Ok(())
+}
+
+/// The control: `x = 3` fails and is never emitted, so Core succeeds with
+/// the counts the searches give. A recheck whose edit emits `x = 3` from
+/// an admitted state refuses.
+#[test]
+fn a_partial_operator_past_the_excluded_successors_agrees_with_core() -> Checked {
+    let safe = r"6 % (3 - x) # 5";
+    let folder = Folder::new(
+        "excluded-control",
+        &constrained(AROUND, safe),
+        CONSTRAINED_CFG,
+    )?;
+    let core = folder.core()?;
+    assert_eq!(core["verdict"], "success", "{core}");
+    for refine in [false, true] {
+        let (outcome, rows) = searched(&[&folder], refine)?;
+        assert_eq!(
+            outcome,
+            Outcome::Done(Status::Success),
+            "{refine}: {rows:?}"
+        );
+        let row = rows.last().ok_or("no row")?;
+        for key in ["distinct", "generated", "depth"] {
+            assert_eq!(
+                row.get(key),
+                Some(&number(&core, key)?),
+                "{refine} {key}: {core}"
+            );
+        }
+    }
+    let jump = r"x' = IF x = 1 THEN 3 ELSE (x + 1) % 4";
+    let edited = Folder::new("excluded-jump", &constrained(jump, safe), CONSTRAINED_CFG)?;
+    assert_eq!(edited.core()?["verdict"], "evaluation-error");
+    for refine in [false, true] {
+        let (outcome, rows) = searched(&[&folder, &edited], refine)?;
+        assert_eq!(
+            outcome,
+            Outcome::Done(Status::Unsupported),
+            "{refine}: {rows:?}"
+        );
+        let row = rows.last().ok_or("no row")?;
+        assert_eq!(text(row, "reason"), MODULUS, "{refine}: {row:?}");
+    }
+    Ok(())
 }
 
 const CONSTRAINED: &str = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTRAINT Con\n";

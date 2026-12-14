@@ -13,7 +13,7 @@ class Rust:
     def __init__(self, model):
         # A recorded partial operator is checked on the reached diagrams,
         # which a compiled search does not keep.
-        require(model.no_partials(), "compiled search with a partial operator that can fail")
+        model.require_no_partials("compiled search")
         roles = set(itertools.chain.from_iterable(model.roles))
         fields = [field for field in model.variables if field not in roles]
         self.fixed = len(fields)

@@ -297,6 +297,46 @@ impl Model {
             .all(|bad| manager.is_false(bad))
     }
 
+    /// Whether `states` meet a recorded invariant partial operator: the
+    /// states the refusal of [`Model::check_invariant_partials`] covers.
+    ///
+    /// # Errors
+    ///
+    /// A stop.
+    pub fn meets_invariant_partials(
+        &self,
+        manager: &mut Manager,
+        states: &Bdd,
+    ) -> Result<bool, Error> {
+        for bad in self.invariant_partials.values() {
+            let met = manager.and(states, bad)?;
+            if !manager.is_false(&met) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Refuses `<route> with a partial operator that can fail: <reason>`
+    /// for the first recorded partial operator, the invariants' first: for
+    /// a route that cannot check them against the states it reaches.
+    ///
+    /// # Errors
+    ///
+    /// That refusal.
+    pub fn require_no_partials(&self, manager: &Manager, route: &str) -> Result<(), Error> {
+        let mut recorded = self
+            .invariant_partials
+            .iter()
+            .chain(self.action_partials.iter());
+        let Some((reason, _)) = recorded.find(|(_, bad)| !manager.is_false(bad)) else {
+            return Ok(());
+        };
+        Err(Error::refusal(format!(
+            "{route} with a partial operator that can fail: {reason}"
+        )))
+    }
+
     /// The state bits in allocation order: the Python engine's `variables`.
     pub fn variables(&self) -> impl ExactSizeIterator<Item = Bit> + use<> {
         (0..self.width).map(Bit)

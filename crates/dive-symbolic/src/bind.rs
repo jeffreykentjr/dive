@@ -188,6 +188,38 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     }
     cx.model.reading_init = false;
 
+    // A refusal while the formulas are read names a recorded partial
+    // operator that Init already meets instead: Core's evaluation error.
+    let updates = match formulas(cx, doc, &env, &unassigned) {
+        Err(Error::Refusal(reason)) => {
+            let initial = cx.model.initial.clone();
+            let admitted = cx.manager.and(&initial, &cx.model.constraint)?;
+            cx.model.check_partials(cx.manager, &initial, &admitted)?;
+            return Err(Error::Refusal(reason));
+        }
+        read => read?,
+    };
+    cx.model.deferring = None;
+    cx.probe.stage("effects");
+    if cx.model.symmetry {
+        symmetry::index::check_equivariance(cx, &updates)?;
+    }
+    // Disjoint witnesses with the same effect share an image and keep the
+    // exact generated multiplicity on every concrete source.
+    partition::merge(cx, updates)?;
+    cx.model.single_partition = request.single_partition;
+    Ok(())
+}
+
+/// Reads the constraints, the invariants, then `Next`, recording the
+/// partial operators of a deferring dialect: the constraint, property and
+/// witness stages of [`construct`]. Returns the guarded updates.
+fn formulas(
+    cx: &mut Cx<'_>,
+    doc: &SymbolicInput,
+    env: &Env,
+    unassigned: &Assigned,
+) -> Result<Vec<(Bdd, Bits)>, Error> {
     // TLC reads the constraints of every state it reaches, before its
     // invariants: their partial operators are recorded with the
     // invariants', ahead of them, and checked against the same states.
@@ -195,14 +227,14 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     cx.model.deferring = defers.then_some(Deferred::Invariants);
     let mut terms = Vec::with_capacity(doc.constraints.len());
     for &constraint in &doc.constraints {
-        let value = eval::eval(cx, constraint, &env, &unassigned)?;
+        let value = eval::eval(cx, constraint, env, unassigned)?;
         terms.push(dialect::boolean(cx, &value)?);
     }
     cx.model.constraint = cx.manager.conjunction(&terms)?;
     probe::bind::constraint(cx)?;
     cx.probe.stage("property");
     for invariant in &doc.invariants {
-        let value = eval::eval(cx, invariant.expr, &env, &unassigned)?;
+        let value = eval::eval(cx, invariant.expr, env, unassigned)?;
         let predicate = dialect::boolean(cx, &value)?;
         cx.model
             .properties
@@ -216,10 +248,10 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     let mut expanded = 0_usize;
     let next = branches::Call {
         expr: doc.next,
-        env: &env,
+        env,
         init: false,
         guard: cx.manager.constant(true),
-        assigned: &unassigned,
+        assigned: unassigned,
         action_conjunct: false,
     };
     dialect::branches(cx, &next, &mut |cx, guard, assigned| {
@@ -241,16 +273,7 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
         }
         Ok(())
     })?;
-    cx.model.deferring = None;
-    cx.probe.stage("effects");
-    if cx.model.symmetry {
-        symmetry::index::check_equivariance(cx, &updates)?;
-    }
-    // Disjoint witnesses with the same effect share an image and keep the
-    // exact generated multiplicity on every concrete source.
-    partition::merge(cx, updates)?;
-    cx.model.single_partition = request.single_partition;
-    Ok(())
+    Ok(updates)
 }
 
 /// Binds `request` with `dialect`: the pipeline of `SourceModel.__init__`.

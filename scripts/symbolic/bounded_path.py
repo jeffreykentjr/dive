@@ -31,8 +31,6 @@ class PathModel(SourceModel):
     infers it.
     """
 
-    defers_partials = True
-
     def __init__(self, doc, type_invariant, manager, inferred=None):
         self.infer_layout = type_invariant is None
         self.inferred = inferred
