@@ -1158,7 +1158,9 @@ pub(crate) fn uncertified_view_action(
 /// The implied actions `[][A]_v` as action atoms, for the `VIEW`
 /// certificate, which decides them on every generated step as the search
 /// checks them.
-pub(crate) fn view_action_atoms(model: &dive_model::Model) -> Vec<dive_liveness::plan::PredicateAtom> {
+pub(crate) fn view_action_atoms(
+    model: &dive_model::Model,
+) -> Vec<dive_liveness::plan::PredicateAtom> {
     model
         .implied_actions
         .iter()
