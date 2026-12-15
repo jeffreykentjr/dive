@@ -929,7 +929,10 @@ Toggles == []<>(x = 1)
         assert_eq!(d["verdict"], "success", "{compat_tlc}: {d}");
         assert_eq!(d["statistics"]["distinct"], 2, "{compat_tlc}: {d}");
         assert!(d["view_liveness"].is_null(), "{compat_tlc}: {d}");
-        assert!(elapsed < Duration::from_secs(10), "{compat_tlc}: {elapsed:?}");
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "{compat_tlc}: {elapsed:?}"
+        );
     }
 }
 
@@ -964,7 +967,10 @@ Next == x' = x + 1
         let d = check_file(&req).expect("check runs").to_json();
         let message = d["message"].as_str().unwrap_or_default();
         assert_eq!(d["verdict"], "unsupported", "{d}");
-        assert!(message.starts_with("a VIEW whose classes may differ: "), "{d}");
+        assert!(
+            message.starts_with("a VIEW whose classes may differ: "),
+            "{d}"
+        );
         assert!(!message.contains("temporal"), "{d}");
         assert!(
             message.ends_with(
