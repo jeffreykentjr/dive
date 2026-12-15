@@ -156,8 +156,10 @@ fn certify_quotient<'a>(
 
 /// Why checking `atoms` on the states a `VIEW` keeps is not exact, or `Ok`
 /// when every class is certified for them (see [`dive_liveness::view`]).
-/// The safety route captures no graph, so the quotient is rebuilt here, as
-/// the certificate reads it: a breadth-first search over the `VIEW` classes
+/// When the safety search captured its graph
+/// ([`crate::core_engine::view_safety_capture`]), its classes are certified
+/// as they are, as on the temporal route. Otherwise the quotient is rebuilt
+/// here, as the certificate reads it: a breadth-first search over the `VIEW` classes
 /// with the bound model's evaluator, keeping the first state found in each
 /// class. A class is expanded only when the certificate reaches it, so a
 /// check that reads dropped data fails at the first class that shows it,
@@ -173,12 +175,18 @@ pub(crate) fn certify_safety(
     model: &dive_model::Model,
     atoms: &[dive_liveness::plan::PredicateAtom],
     options: &CheckOptions,
+    captured: Option<(&NativeGraph, &mut NativeValues<'_>)>,
 ) -> Result<(), Result<String, Verdict>> {
     let control = EvaluationControl::new(&options.budget, Phase::Temporal).map_err(|error| {
         Err(Verdict::InternalError {
             message: format!("could not control the VIEW certificate: {error}"),
         })
     })?;
+    // Core checks safety atoms on every generated step, also on a step
+    // that leaves the model (`dive_explore`'s `accept`).
+    if let Some((graph, values)) = captured {
+        return certify(model, [], atoms, graph, values, options, &control);
+    }
     let mut quotient = {
         let _scope = control.enter(&model.evaluator).map_err(|error| {
             Err(Verdict::InternalError {
@@ -190,8 +198,6 @@ pub(crate) fn certify_safety(
             None => Ok(format!("rebuilding the VIEW classes: {}", error.message())),
         })?
     };
-    // Core checks safety atoms on every generated step, also on a step
-    // that leaves the model (`dive_explore`'s `accept`).
     certify_quotient(model, &[], atoms, &mut quotient, options, &control)
 }
 
