@@ -23,7 +23,7 @@
 //! error: reads return an empty poison view and set [`Store::poisoned`], which
 //! the engine reports as a bug, never as a verdict.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use crate::handle::{CLASSES, Handle, LAZY_CLASS, MAX_CLASS_INDEX, mix2};
@@ -236,15 +236,18 @@ impl<T: Slot> Column<T> {
     }
 
     /// Writes slot `index`. Called under the shard's lock, in index order.
-    fn put(&self, index: u64, node: T) -> bool {
+    /// A chunk it allocates is added to `grown`.
+    fn put(&self, index: u64, node: T, grown: &AtomicUsize) -> bool {
         let (c, off) = locate(index, BASE);
         let Some(chunk) = self.chunks.get(c) else {
             return false;
         };
         let chunk = chunk.get_or_init(|| {
-            (0..(1usize << (BASE as usize + c)))
+            let chunk: Box<[OnceLock<T>]> = (0..(1usize << (BASE as usize + c)))
                 .map(|_| OnceLock::new())
-                .collect()
+                .collect();
+            grown.fetch_add(std::mem::size_of_val(chunk.as_ref()), Ordering::Relaxed);
+            chunk
         });
         chunk.get(off).is_some_and(|s| s.set(node).is_ok())
     }
@@ -334,12 +337,12 @@ impl Columns {
         }
     }
 
-    fn put(&self, class: u8, index: u64, h: Head, d: &[Handle]) -> bool {
+    fn put(&self, class: u8, index: u64, h: Head, d: &[Handle], grown: &AtomicUsize) -> bool {
         match class {
-            0 => self.c4.put(index, Slot::make(h, d)),
-            1 => self.c8.put(index, Slot::make(h, d)),
-            2 => self.boxed.put(index, Slot::make(h, d)),
-            3 => self.lazy.put(index, Slot::make(h, d)),
+            0 => self.c4.put(index, Slot::make(h, d), grown),
+            1 => self.c8.put(index, Slot::make(h, d), grown),
+            2 => self.boxed.put(index, Slot::make(h, d), grown),
+            3 => self.lazy.put(index, Slot::make(h, d), grown),
             _ => false,
         }
     }
@@ -360,6 +363,9 @@ struct Index {
     handles: u64,
     boxed_payload_bytes: usize,
     retired: Vec<RetiredTable>,
+    /// The bytes of the retired tables last seen alive, or retired since:
+    /// what [`Store::retained_bytes_bound`] counts for them.
+    retired_bound: usize,
     rehash_scratch_bytes: usize,
     largest_rehash_scratch_bytes: usize,
 }
@@ -391,6 +397,7 @@ impl Default for Index {
             handles: 0,
             boxed_payload_bytes: 0,
             retired: Vec::new(),
+            retired_bound: 0,
             rehash_scratch_bytes: 0,
             largest_rehash_scratch_bytes: 0,
         }
@@ -399,8 +406,9 @@ impl Default for Index {
 
 impl Index {
     /// Doubles the table into a new one; the old one stays valid for the
-    /// readers that hold it.
-    fn grow(&mut self) {
+    /// readers that hold it. The change in the bytes
+    /// [`Store::retained_bytes_bound`] counts is applied to `bound`.
+    fn grow(&mut self, bound: &AtomicUsize) {
         let cap = (self.table.len() * 2).max(64);
         let t: Vec<u64> = {
             let mut t = vec![0u64; cap];
@@ -420,28 +428,45 @@ impl Index {
         let scratch = t.capacity() * std::mem::size_of::<u64>();
         self.rehash_scratch_bytes += scratch;
         self.largest_rehash_scratch_bytes = self.largest_rehash_scratch_bytes.max(scratch);
-        if !self.table.is_empty() && Arc::strong_count(&self.table) > 1 {
+        let old = std::mem::size_of_val(self.table.as_ref());
+        let tracking = self.retired.capacity();
+        let retired = !self.table.is_empty() && Arc::strong_count(&self.table) > 1;
+        if retired {
             self.retired.push(RetiredTable {
                 table: Arc::downgrade(&self.table),
             });
+            self.retired_bound += old;
         }
         self.table = t.into_iter().map(AtomicU64::new).collect();
+        // The old table's bytes move to the retired ones, or are released.
+        let added = std::mem::size_of_val(self.table.as_ref())
+            + self.retired.capacity().saturating_sub(tracking) * std::mem::size_of::<RetiredTable>();
+        bound.fetch_add(added, Ordering::Relaxed);
+        if !retired {
+            bound.fetch_sub(old, Ordering::Relaxed);
+        }
     }
 
-    fn memory_usage(&mut self, out: &mut StoreMemory) {
+    /// Adds this shard's measures to `out`, and lowers `bound` by the bytes
+    /// of retired tables found released since they were last counted.
+    fn memory_usage(&mut self, out: &mut StoreMemory, bound: &AtomicUsize) {
         out.boxed_payload_bytes += self.boxed_payload_bytes;
         out.current_table_bytes += std::mem::size_of_val(self.table.as_ref());
         // Upgrading pins the payload while it is measured; a second reader does
         // not multiply its allocation. Dead records release their Weak metadata.
+        let mut alive = 0;
         self.retired.retain(|retired| {
             if let Some(table) = retired.table.upgrade() {
-                out.retired_table_bytes += std::mem::size_of_val(table.as_ref());
+                alive += std::mem::size_of_val(table.as_ref());
                 out.retired_tables += 1;
                 true
             } else {
                 false
             }
         });
+        out.retired_table_bytes += alive;
+        bound.fetch_sub(self.retired_bound.saturating_sub(alive), Ordering::Relaxed);
+        self.retired_bound = alive;
         out.retirement_tracking_bytes +=
             self.retired.capacity() * std::mem::size_of::<RetiredTable>();
         out.rehash_scratch_bytes += self.rehash_scratch_bytes;
@@ -529,6 +554,10 @@ pub struct StoreStats {
 
 /// The persistent store.
 pub struct Store {
+    /// An upper bound on the slab, boxed payload, table and retirement
+    /// record bytes of [`Store::memory_usage`]: exact but for retired tables
+    /// released since the last measurement ([`Store::retained_bytes_bound`]).
+    dynamic_bound: AtomicUsize,
     cols: Box<[Columns]>,
     shards: Box<[Shard]>,
     generations: Box<[Generation]>,
@@ -625,6 +654,7 @@ impl Store {
     #[must_use]
     pub fn with_semantics(hashcons: bool, semantics: Semantics) -> Self {
         Self {
+            dynamic_bound: AtomicUsize::new(0),
             cols: (0..SHARDS).map(|_| Columns::new()).collect(),
             shards: (0..SHARDS)
                 .map(|_| Shard {
@@ -837,7 +867,7 @@ impl Store {
         let mut slot = None;
         if self.hashcons {
             if (index.used + 1) * 4 > index.table.len() * 3 {
-                index.grow();
+                index.grow(&self.dynamic_bound);
                 generation.0.fetch_add(1, Ordering::Release);
             }
             let mask = index.table.len() - 1;
@@ -873,6 +903,7 @@ impl Store {
                     sum,
                 },
                 data,
+                &self.dynamic_bound,
             )
         {
             self.poisoned.store(true, Ordering::Relaxed);
@@ -882,7 +913,9 @@ impl Store {
         index.misses += 1;
         cache.added += (std::mem::size_of::<Head>() + std::mem::size_of_val(data)) as u64;
         index.handles += data.len() as u64;
-        index.boxed_payload_bytes += usize::from(class >= 2) * std::mem::size_of_val(data);
+        let boxed = usize::from(class >= 2) * std::mem::size_of_val(data);
+        index.boxed_payload_bytes += boxed;
+        self.dynamic_bound.fetch_add(boxed, Ordering::Relaxed);
         if let Some(p) = slot {
             #[allow(
                 clippy::cast_possible_truncation,
@@ -947,11 +980,7 @@ impl Store {
     #[must_use]
     pub fn memory_usage(&self) -> StoreMemory {
         let mut out = StoreMemory {
-            fixed_bytes: std::mem::size_of::<Self>()
-                + std::mem::size_of_val(self.cols.as_ref())
-                + std::mem::size_of_val(self.shards.as_ref())
-                + std::mem::size_of_val(self.generations.as_ref())
-                + std::mem::size_of_val(self.hits.as_ref()),
+            fixed_bytes: self.fixed_bytes(),
             strings: self.strings.memory_usage(),
             has_printer: self.printer.get().is_some(),
             has_draws: self.draws.get().is_some(),
@@ -964,9 +993,53 @@ impl Store {
                 + cols.c8.allocated_bytes()
                 + cols.boxed.allocated_bytes()
                 + cols.lazy.allocated_bytes();
-            index.memory_usage(&mut out);
+            index.memory_usage(&mut out, &self.dynamic_bound);
         }
         out
+    }
+
+    fn fixed_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + std::mem::size_of_val(self.cols.as_ref())
+            + std::mem::size_of_val(self.shards.as_ref())
+            + std::mem::size_of_val(self.generations.as_ref())
+            + std::mem::size_of_val(self.hits.as_ref())
+    }
+
+    /// An upper bound on [`StoreMemory::known_retained_bytes`] of
+    /// [`Store::memory_usage`], read without scanning the shards: exact but
+    /// for tables retired by index growth whose last reader has dropped them
+    /// since the last [`Store::memory_usage`], which still count. `None`
+    /// when the sum overflows.
+    ///
+    /// A caller that acts only above a threshold may skip the full
+    /// measurement while this bound is at or below it.
+    ///
+    /// ```
+    /// let store = dive_core::Store::default();
+    /// let bound = store.retained_bytes_bound();
+    /// assert_eq!(bound, store.memory_usage().known_retained_bytes());
+    /// ```
+    #[must_use]
+    pub fn retained_bytes_bound(&self) -> Option<usize> {
+        self.fixed_bytes()
+            .checked_add(self.strings.memory_usage().known_retained_bytes()?)?
+            .checked_add(self.dynamic_bound.load(Ordering::Relaxed))
+    }
+
+    /// Sets the bound of [`Store::retained_bytes_bound`] from a full
+    /// measurement, for a store whose shards were written directly (a
+    /// restored snapshot) and that no other thread uses yet.
+    pub(crate) fn recount_bound(&self) {
+        let m = self.memory_usage();
+        self.dynamic_bound.store(
+            m.slab_bytes
+                + m.boxed_payload_bytes
+                + m.current_table_bytes
+                + m.retired_table_bytes
+                + m.retirement_tracking_bytes,
+            Ordering::Relaxed,
+        );
     }
 }
 
@@ -1045,6 +1118,60 @@ mod tests {
         assert_eq!(all.retired_tables, 0);
         assert_eq!(all.rehash_scratch_bytes, 0);
         assert!(all.known_retained_bytes() > inline.known_retained_bytes());
+    }
+
+    /// The bound [`Store::retained_bytes_bound`] reads, checked against the
+    /// full measurement: never below it, and equal to it once a measurement
+    /// has seen the retired tables that were released.
+    fn assert_bound(store: &Store, stale: bool) {
+        let bound = store.retained_bytes_bound();
+        let exact = store.memory_usage().known_retained_bytes();
+        if stale {
+            assert!(bound >= exact, "{bound:?} >= {exact:?}");
+        } else {
+            assert_eq!(bound, exact);
+        }
+        assert_eq!(store.retained_bytes_bound(), exact, "after a measurement");
+    }
+
+    #[test]
+    fn the_retained_bytes_bound_follows_inserts_growth_and_released_tables() {
+        for hashcons in [false, true] {
+            let store = Store::new(hashcons);
+            assert_bound(&store, false);
+            let mut readers: Vec<InternCache> = (0..3).map(|_| InternCache::default()).collect();
+            let mut writer = InternCache::default();
+            for i in 0..3000u64 {
+                let hash = i.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                let len = [1usize, 3, 6, 9, 20][usize::try_from(i % 5).unwrap_or(0)];
+                #[allow(clippy::cast_possible_wrap, reason = "small")]
+                let data: Vec<Handle> = (0..len).map(|j| int(i as i64 + j as i64)).collect();
+                let cache = match i % 7 {
+                    0..=2 => &mut readers[usize::try_from(i % 3).unwrap_or(0)],
+                    _ => &mut writer,
+                };
+                let _ = store.intern(cache, Kind::Set, 0, 0, hash, 0, &data);
+                if i % 500 == 0 {
+                    // Readers that hold old tables keep them retired.
+                    assert_bound(&store, false);
+                }
+            }
+            assert_bound(&store, false);
+            let before = store.memory_usage();
+            readers.truncate(1);
+            // Released retired tables still count until a measurement sees
+            // them gone; then the bound is exact again.
+            assert_bound(&store, true);
+            drop(readers);
+            drop(writer);
+            assert_bound(&store, true);
+            let after = store.memory_usage();
+            if hashcons {
+                assert!(before.retired_table_bytes > 0, "{before:?}");
+            }
+            assert_eq!(after.retired_table_bytes, 0);
+            assert_bound(&store, false);
+        }
     }
 
     #[test]

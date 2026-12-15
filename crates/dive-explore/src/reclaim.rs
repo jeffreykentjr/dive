@@ -105,6 +105,12 @@ fn collect(
     let Some(trigger) = ex.candidate_storage.store_compact_bytes else {
         return Ok(());
     };
+    // The bound is never below the measurement, so at or below the trigger
+    // the measurement is too, and the full scan of the shards is skipped
+    // (#1907).
+    if trigger > 0 && store.retained_bytes_bound().is_some_and(|b| b <= trigger) {
+        return Ok(());
+    }
     let before = store
         .memory_usage()
         .known_retained_bytes()
