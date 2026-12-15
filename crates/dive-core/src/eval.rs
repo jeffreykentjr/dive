@@ -3097,20 +3097,20 @@ impl Machine {
     /// (ADR 0172) stands for every size `S` may have: the comparison is
     /// decided when they all give the same answer, and is otherwise the
     /// size's error.
-    fn sized_cmp(&mut self, code: &Code, op: Cmp, a: P, b: P) -> Result<Handle, Error> {
+    fn sized_cmp(&mut self, code: &Code, op: Cmp, lhs: P, rhs: P) -> Result<Handle, Error> {
         let mut ends = [(0i128, 0i128); 2];
         let mut open = None;
-        for (k, p) in [a, b].into_iter().enumerate() {
+        for (k, p) in [lhs, rhs].into_iter().enumerate() {
             match self.eval(code, p) {
-                Ok(h) => {
-                    if let Some(i) = h.as_int() {
-                        ends[k] = (i128::from(i), i128::from(i));
+                Ok(value) => {
+                    if let Some(n) = value.as_int() {
+                        ends[k] = (i128::from(n), i128::from(n));
                         continue;
                     }
                     if open.is_none() {
                         // Not an inline integer: the ordinary comparison.
-                        let x = if k == 0 { h } else { self.eval(code, a)? };
-                        let y = if k == 1 { h } else { self.eval(code, b)? };
+                        let x = if k == 0 { value } else { self.eval(code, lhs)? };
+                        let y = if k == 1 { value } else { self.eval(code, rhs)? };
                         let o = self
                             .heap
                             .int_cmp(x, y)
@@ -3119,26 +3119,26 @@ impl Machine {
                     }
                     return Err(open.unwrap_or_else(|| Error::internal("an open size")));
                 }
-                Err(e) if crate::eq3::is_open(&e) => {
+                Err(err) if crate::eq3::is_open(&err) => {
                     let Some(Node::Std(StdFn::Cardinality, args)) = code.nodes.get(p as usize)
                     else {
-                        return Err(e);
+                        return Err(err);
                     };
                     let Some(&set) = args.first() else {
-                        return Err(e);
+                        return Err(err);
                     };
-                    let s = self.eval(code, set)?;
-                    let Some((lo, hi)) = self.size_bounds(s, 0) else {
-                        return Err(e);
+                    let set = self.eval(code, set)?;
+                    let Some((lo, hi)) = self.size_bounds(set, 0) else {
+                        return Err(err);
                     };
                     ends[k] = (i128::from(lo), i128::from(hi));
-                    open.get_or_insert(e);
+                    open.get_or_insert(err);
                 }
-                Err(e) => return Err(e),
+                Err(err) => return Err(err),
             }
         }
         let ((xl, xh), (yl, yh)) = (ends[0], ends[1]);
-        let Some(e) = open else {
+        let Some(err) = open else {
             return Ok(Handle::bool(cmp_holds(op, xl.cmp(&yl))));
         };
         let decided = match op {
@@ -3147,7 +3147,7 @@ impl Machine {
             Cmp::Gt => decide(xl > yh, xh <= yl),
             Cmp::Ge => decide(xl >= yh, xh < yl),
         };
-        decided.map(Handle::bool).ok_or(e)
+        decided.map(Handle::bool).ok_or(err)
     }
 
     /// The least and greatest sizes a finite set may have whatever TLA+
