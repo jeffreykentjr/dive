@@ -762,9 +762,10 @@ ApplyOut == F[h] = F[h]
 Op(a, b) == a \\/ b
 OpTwice == Op(Op(h = 1, 1 \\div (x - x) = 0), x >= 0)
 LetTwice == LET J(a, b) == a \\/ b IN J(J(h = 1, 1 \\div (x - x) = 0), x >= 0)
-RECURSIVE RecOr(_, _, _)
-RecOr(a, b, n) == IF n = 0 THEN a \\/ b ELSE RecOr(RecOr(a, b, 0), x >= 0, 0)
-RecTwice == RecOr(h = 1, 1 \\div (x - x) = 0, 1)
+RECURSIVE RecOr(_)
+RecOr(n) == \\/ IF n = 0 THEN h = 1 ELSE RecOr(n - 1)
+            \\/ IF n = 0 THEN 1 \\div (x - x) = 0 ELSE x >= 0
+RecTwice == RecOr(1)
 ====
 ";
 
@@ -776,7 +777,10 @@ const HIDDEN_ERROR_CASES: [(&str, &str); 11] = [
     ("err-next", "INIT Init\nNEXT NextErr\n"),
     // Nothing configured to check: the success still says that `Next`
     // raises no error.
-    ("err-next-only", "INIT Init\nNEXT NextErr\nCHECK_DEADLOCK FALSE\n"),
+    (
+        "err-next-only",
+        "INIT Init\nNEXT NextErr\nCHECK_DEADLOCK FALSE\n",
+    ),
     // An error after an undecided operand, in a junction reached again
     // through the same expression: by an operator called twice, a `LET`
     // operator and a `RECURSIVE` one.
@@ -836,8 +840,9 @@ fn an_error_only_a_merged_state_raises_is_reported() {
 
 /// Under `--compat=tlc` a set's kind says nothing of its elements, and TLC
 /// refuses to compare `{1}` with `{"a"}`: the merged state's `h # {2}`
-/// fails there, so the run checks the graph without the VIEW. The default
-/// profile answers as it does without the VIEW.
+/// fails there, so the certificate does not compute it and the run checks
+/// the graph without the VIEW. The default profile answers as it does
+/// without the VIEW.
 #[test]
 fn comparing_sets_of_different_elements_is_not_computed_under_tlc_comparisons() {
     let module = "---- MODULE ViewLive ----
@@ -853,8 +858,14 @@ NeqT == h # <<{2}>> \\/ x >= 0
 ====
 ";
     for (tag, cfg) in [
-        ("set", "INIT Init\nNEXT Next\nINVARIANT Neq\nCHECK_DEADLOCK FALSE\n"),
-        ("tuple", "INIT InitT\nNEXT NextT\nINVARIANT NeqT\nCHECK_DEADLOCK FALSE\n"),
+        (
+            "set",
+            "INIT Init\nNEXT Next\nINVARIANT Neq\nCHECK_DEADLOCK FALSE\n",
+        ),
+        (
+            "tuple",
+            "INIT InitT\nNEXT NextT\nINVARIANT NeqT\nCHECK_DEADLOCK FALSE\n",
+        ),
     ] {
         let plain = spec(&format!("set-kinds-{tag}-plain"), module, cfg);
         let viewed = spec(
@@ -869,8 +880,11 @@ NeqT == h # <<{2}>> \\/ x >= 0
                 let d = run(&viewed, compat_tlc, workers);
                 assert_eq!(d["verdict"], want["verdict"], "{at}: {want} / {d}");
                 if compat_tlc {
+                    // The run without the VIEW refuses the comparison, and
+                    // so does the one that falls back to it.
                     assert_ne!(want["verdict"], "success", "{at}: {want}");
-                    assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}: {d}");
+                    let message = d["message"].as_str().unwrap_or_default();
+                    assert!(message.contains("a partial operator"), "{at}: {d}");
                 }
             }
         }
