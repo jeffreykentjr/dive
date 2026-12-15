@@ -155,7 +155,7 @@ pub(crate) fn mv_type(heap: &Heap, h: Handle) -> Option<u16> {
 
 /// Whether TLC can compare `a` and `b` when either is a model value
 /// (`ModelValue.compareTo`/`equals`): `None` when neither is one.
-fn mv_comparable(heap: &Heap, a: Handle, b: Handle) -> Option<bool> {
+pub(crate) fn mv_comparable(heap: &Heap, a: Handle, b: Handle) -> Option<bool> {
     let (ma, mb) = (a.as_model_id().is_some(), b.as_model_id().is_some());
     if !ma && !mb {
         return None;
@@ -168,7 +168,7 @@ fn mv_comparable(heap: &Heap, a: Handle, b: Handle) -> Option<bool> {
     })
 }
 
-fn mv_error(heap: &Heap, a: Handle, b: Handle) -> Error {
+pub(crate) fn mv_error(heap: &Heap, a: Handle, b: Handle) -> Error {
     let both = a.as_model_id().is_some() && b.as_model_id().is_some();
     let name = |h: Handle| {
         h.as_model_id()
@@ -200,6 +200,9 @@ pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
     if a == b {
         return Ok(true);
     }
+    if !heap.store().semantics().tlc_comparisons {
+        return equals3(heap, a, b);
+    }
     match mv_comparable(heap, a, b) {
         Some(true) => return Ok(false),
         Some(false) => return Err(mv_error(heap, a, b)),
@@ -222,8 +225,281 @@ pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
 /// Elements are sorted by class (booleans, integers, strings, then
 /// compounds), so the first and last elements decide.
 pub(crate) fn miss(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<(), Error> {
+    if !heap.store().semantics().tlc_comparisons {
+        if member3(heap, x, elems)? {
+            return Err(identified(heap, x));
+        }
+        return Ok(());
+    }
     guard_member(heap, x, elems)?;
     miss_scalars(heap, x, elems)
+}
+
+/// The refusal for a value TLA+ proves equal to a stored value of another
+/// representation (`""` and `<<>>`, until they share one).
+fn identified(heap: &Heap, x: Handle) -> Error {
+    Error::unsupported(format!(
+        "a lookup of {} where TLA+ identifies it with a differently represented value",
+        crate::eq3::show(heap, x)
+    ))
+}
+
+/// Settles a kernel formula about `what` into a Boolean, or the
+/// `unspecified-value` error in TLC's class `tlc`.
+pub(crate) fn settle(
+    kernel: &mut crate::eq3::Kernel<'_>,
+    form: &crate::eq3::Form,
+    what: &dyn Fn() -> String,
+    tlc: crate::TlcClass,
+) -> Result<bool, Error> {
+    use crate::eq3::Resolved;
+    if let Some(b) = form.constant() {
+        return Ok(b);
+    }
+    let text = what();
+    match kernel.resolve(form, &text)? {
+        Resolved::Bool(b) => Ok(b),
+        Resolved::Unspecified { yes, no } => Err(crate::eq3::unspecified(
+            tlc,
+            &kernel.explain(&text, yes, no, "TRUE", "FALSE"),
+        )),
+    }
+}
+
+/// `a = b` in the default profile, through the three-valued kernel
+/// (ADR 0172): TRUE or FALSE where TLA+ decides it, otherwise the
+/// `unspecified-value` error or a named refusal.
+fn equals3(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
+    if heap.eq(a, b) {
+        return Ok(true);
+    }
+    if a.as_model_id().is_none() && b.as_model_id().is_none() {
+        let (ca, cb) = (class(heap, a), class(heap, b));
+        if ca == cb && ca.is_scalar() {
+            return Ok(false);
+        }
+    }
+    let mut kernel = crate::eq3::Kernel::new(heap);
+    let form = kernel.eq(a, b)?;
+    settle(
+        &mut kernel,
+        &form,
+        &|| {
+            format!(
+                "{} = {}",
+                crate::eq3::show(heap, a),
+                crate::eq3::show(heap, b)
+            )
+        },
+        crate::TlcClass::GENERAL,
+    )
+}
+
+/// Whether `x` is equal to one of `elems` (a canonical set's sorted
+/// elements or a function's sorted keys) that is not its identical value,
+/// in the default profile: FALSE when TLA+ proves it different from all of
+/// them, otherwise through the kernel. The caller has already looked `x` up
+/// by identity.
+///
+/// # Errors
+/// `unspecified-value` when membership depends on an equality TLA+ leaves
+/// open, a named refusal when the kernel cannot decide, or TLC's error for
+/// a typed model value outside its type.
+pub(crate) fn member3(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<bool, Error> {
+    if let Some(answer) = scalar_miss(heap, x, elems) {
+        return Ok(answer);
+    }
+    let mut kernel = crate::eq3::Kernel::new(heap);
+    let form = kernel.member(x, elems)?;
+    settle(
+        &mut kernel,
+        &form,
+        &|| {
+            format!(
+                "{} \\in {}",
+                crate::eq3::show(heap, x),
+                show_set(heap, elems)
+            )
+        },
+        crate::TlcClass::GENERAL,
+    )
+}
+
+/// `x \in S` for an integer set `S` and a value `x` that is not an
+/// integer, in the default profile. `x` may be any of the integers in
+/// `candidates` (a prefix of `S`, all of it when `complete`) unless
+/// foundation separates them, so the answer is `unspecified-value` as soon
+/// as one candidate is open, and FALSE when every one of a complete list is
+/// separated.
+///
+/// # Errors
+/// `unspecified-value` in TLC's class `tlc`, or a named refusal.
+pub(crate) fn int_member3(
+    heap: &Heap,
+    x: Handle,
+    candidates: impl Iterator<Item = Handle>,
+    set: &str,
+    complete: bool,
+    tlc: crate::TlcClass,
+) -> Result<bool, Error> {
+    require_materialized(heap, &[x])?;
+    let mut kernel = crate::eq3::Kernel::new(heap);
+    for k in candidates {
+        if let crate::eq3::Form::Atom(_) = kernel.eq(x, k)? {
+            let shown = crate::eq3::show(heap, x);
+            return Err(crate::eq3::unspecified(
+                tlc,
+                &format!(
+                    "{shown} \\in {set} is TRUE if {shown} = {} and FALSE if {shown} is no integer; TLA+ does not say which",
+                    crate::eq3::show(heap, k)
+                ),
+            ));
+        }
+    }
+    if complete {
+        return Ok(false);
+    }
+    Err(crate::eq3::undecided(&format!(
+        "{} \\in {set}",
+        crate::eq3::show(heap, x)
+    )))
+}
+
+/// A miss the sorted order alone settles: an untyped model value, or a
+/// scalar among elements of its own kind and untyped model values only.
+fn scalar_miss(heap: &Heap, x: Handle, elems: &[Handle]) -> Option<bool> {
+    if x.as_model_id().is_some() {
+        return mv_type(heap, x).is_none().then_some(false);
+    }
+    let k = elems.partition_point(|e| e.as_model_id().is_some());
+    let (mvs, rest) = elems.split_at(k);
+    if mvs.iter().any(|&m| mv_type(heap, m).is_some()) {
+        return None;
+    }
+    let cx = class(heap, x);
+    if !cx.is_scalar() {
+        return None;
+    }
+    match (rest.first(), rest.last()) {
+        (None, _) | (_, None) => Some(false),
+        (Some(&f), Some(&l)) => (class(heap, f) == cx && class(heap, l) == cx).then_some(false),
+    }
+}
+
+fn show_set(heap: &Heap, elems: &[Handle]) -> String {
+    let mut out = String::from("{");
+    for (i, &e) in elems.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        if i == 8 {
+            out.push_str("...");
+            break;
+        }
+        out.push_str(&crate::eq3::show(heap, e));
+    }
+    out.push('}');
+    out
+}
+
+/// The fail-closed canonical builder check of the default profile
+/// (ADR 0172 rule 1): refuses a set whose element identity depends on an
+/// equality TLA+ leaves open, such as `{TRUE, 1}` (one element if
+/// `TRUE = 1`, two otherwise). `elems` are the sorted, distinct elements.
+///
+/// # Errors
+/// `unspecified-value` naming the pair, a named refusal when the kernel
+/// cannot decide or two representations are equal in TLA+, or TLC's error
+/// for a typed model value outside its type.
+pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<(), Error> {
+    if elems.len() < 2 {
+        return Ok(());
+    }
+    let k = elems.partition_point(|e| e.as_model_id().is_some());
+    let (mvs, rest) = elems.split_at(k);
+    let typed = mvs.iter().any(|&m| mv_type(heap, m).is_some());
+    if !typed {
+        // Untyped model values differ from everything; one scalar kind
+        // settles every pair by value.
+        match (rest.first(), rest.last()) {
+            (None, _) | (_, None) => return Ok(()),
+            (Some(&f), Some(&l)) => {
+                let cf = class(heap, f);
+                if cf.is_scalar() && class(heap, l) == cf {
+                    return Ok(());
+                }
+            }
+        }
+        // Elements whose comparison shapes unify are compared within one
+        // kind at every position, so no pair is open.
+        if scalar_function_shapes(heap, rest[0], &rest[1..]) {
+            return Ok(());
+        }
+        let unified = (|| {
+            let mut acc = Shape::Hole;
+            for &e in rest {
+                include_shape(heap, &mut acc, e)?;
+            }
+            Some(acc)
+        })()
+        .is_some();
+        if unified {
+            return Ok(());
+        }
+    }
+    let probe = crate::eq3::Kernel::new(heap);
+    for (i, &a) in elems.iter().enumerate() {
+        for &b in &elems[i + 1..] {
+            heap.work_poll()?;
+            // A model value is unequal to every other value; a typed one is
+            // TLC's error only where the spec compares it outside its type,
+            // which building a set does not (TLC builds `{A_x, 1}`).
+            if a.as_model_id().is_some() || b.as_model_id().is_some() {
+                continue;
+            }
+            if probe.quick_unequal(a, b) {
+                continue;
+            }
+            let mut kernel = crate::eq3::Kernel::new(heap);
+            let form = kernel.eq(a, b)?;
+            let what = || {
+                format!(
+                    "whether the set {} has one element or two for {} and {}",
+                    show_set(heap, elems),
+                    crate::eq3::show(heap, a),
+                    crate::eq3::show(heap, b)
+                )
+            };
+            if let Some(false) = form.constant() {
+                continue;
+            }
+            let text = what();
+            match kernel.resolve(&form, &text)? {
+                crate::eq3::Resolved::Bool(false) => {}
+                crate::eq3::Resolved::Bool(true) => {
+                    return Err(Error::unsupported(format!(
+                        "a set holding {} and {}, which TLA+ proves equal but dive represents apart",
+                        crate::eq3::show(heap, a),
+                        crate::eq3::show(heap, b)
+                    )));
+                }
+                crate::eq3::Resolved::Unspecified { yes, no } => {
+                    return Err(crate::eq3::unspecified(
+                        crate::TlcClass::GENERAL,
+                        &format!(
+                            "the set {} has no determined size: {} and {} are one element if {} and two if {}; TLA+ does not say which",
+                            show_set(heap, elems),
+                            crate::eq3::show(heap, a),
+                            crate::eq3::show(heap, b),
+                            kernel.describe(yes),
+                            kernel.describe(no)
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A demanded explicit-set miss. A certificate replaces the complete shape
@@ -1349,7 +1625,8 @@ mod tests {
         let s = h.set_from(&mut vec![one]);
         let t = h.tuple(&[one]);
         assert!(equals(&h, one, a).is_err());
-        assert!(equals(&h, s, one).is_err());
+        // Foundation (ADR 0172, owner ruling 3): `{1} = 1` is FALSE.
+        assert!(!equals(&h, s, one).unwrap());
         assert!(equals(&h, t, s).is_err());
         assert_eq!(
             equals(&h, one, a).unwrap_err().tlc(),
@@ -1358,7 +1635,12 @@ mod tests {
         assert!(equals(&h, Handle::TRUE, one).is_err());
         assert!(equals(&h, one, one).unwrap());
         let sa = h.set_from(&mut vec![a]);
-        assert!(!equals(&h, s, sa).unwrap(), "nested classes are unequal");
+        // `{1} = {"a"}` holds iff `1 = "a"`, which TLA+ leaves open.
+        let open = equals(&h, s, sa).unwrap_err();
+        assert!(
+            open.message().starts_with("unspecified-value: "),
+            "{open:?}"
+        );
     }
 
     #[test]
@@ -1370,15 +1652,11 @@ mod tests {
         assert!(miss(&h, a, &[one, two]).is_err());
         assert!(miss(&h, s, &[one, two]).is_err());
         assert!(miss(&h, Handle::int(3).unwrap(), &[one, two]).is_ok());
-        assert!(
-            miss(&h, one, &[s]).is_err(),
-            "TLC compares the integer with the set"
-        );
+        // Foundation: 1 is not `{1}`.
+        assert!(miss(&h, one, &[s]).is_ok());
         let t = h.tuple(&[one]);
-        assert!(
-            miss(&h, t, &[s]).is_ok(),
-            "a function is unequal to a set element"
-        );
+        // Whether `<<1>>` is `{1}` is left open by TLA+.
+        assert!(miss(&h, t, &[s]).is_err());
         assert!(miss(&h, a, &[]).is_ok());
     }
 
@@ -1419,10 +1697,18 @@ mod tests {
         let a = d.string("a").unwrap();
         let t = d.tuple(&[one]);
         let r = d.fcn_sorted(&[a], &[one]);
-        assert!(!equals(&d, t, r).unwrap(), "D-009: a tuple is not a record");
+        // ADR 0172: `<<1>> = [a |-> 1]` holds iff `1 = "a"`.
+        let open = equals(&d, t, r).unwrap_err();
+        assert!(
+            open.message().starts_with("unspecified-value: "),
+            "{open:?}"
+        );
         let s1 = d.set_from(&mut vec![one]);
         let sa = d.set_from(&mut vec![a]);
-        assert!(!equals(&d, s1, sa).unwrap());
+        assert!(equals(&d, s1, sa).is_err());
+        let b = d.string("b").unwrap();
+        let r2 = d.fcn_sorted(&[a, b], &[one, one]);
+        assert!(!equals(&d, t, r2).unwrap(), "domain sizes differ");
     }
 
     #[test]

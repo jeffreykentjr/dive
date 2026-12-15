@@ -129,10 +129,19 @@ fn sizing_keeps_product_membership_receiver_and_demands_nonempty_axis_sizes() {
         let req = request("DemandedRawProductSize", compat);
         assert!(!root().join("conformance/golden/tlc-2026.10.06.014338/product-operations/specifications/DemandedRawProductSize/DemandedRawProductSize.cfg.json").exists());
         if !compat {
-            let expected = json!({"verdict":"success", "code":2193, "exit":0, "distinct":3, "generated":3, "depth":3});
+            // The size of `{x, TRUE} \X {x}` depends on whether TRUE = 0,
+            // which TLA+ leaves open (ADR 0172, owner ruling 1): dive stops
+            // where TLC does, with unspecified-value.
+            let expected = json!({"verdict":"evaluation-error", "code":2103, "exit":75, "distinct":1, "generated":1, "depth":1});
             for switches in ["", "-fold", "-memo", "-hashcons", "-symbolic-member"] {
                 let core = check_file_core_opts(&req, switches).expect("canonical Core check");
                 assert_eq!(facts(&core), expected, "{switches}");
+                assert!(
+                    core.to_json()["message"]
+                        .as_str()
+                        .is_some_and(|m| m.contains("unspecified-value: ")),
+                    "{switches}"
+                );
             }
             continue;
         }

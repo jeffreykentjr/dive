@@ -5,19 +5,21 @@
 //! The rules:
 //! - Two scalars of the same kind (booleans, integers, strings, model values)
 //!   compare by value.
-//! - Where TLA+ leaves the answer unspecified, TLC's error is kept: a direct
-//!   comparison of scalars of different kinds (`1 = "a"`), or of a set, a
-//!   function or a scalar with a value of another of those three kinds
-//!   (`{1} = 1`). TLC's own answer is used when TLC gives one (an untyped model
-//!   value is unequal to everything else).
-//! - Inside sets and functions, values of different kinds are unequal, so
-//!   `[a |-> 1, b |-> 1] = <<1>>` and `<<1>> \in [a : {1}]` are `FALSE`.
+//! - Comparisons go through the three-valued kernel of ADR 0172
+//!   ([`crate::eq3`]): an answer every model of TLA+ agrees on stands
+//!   (`[a |-> 1, b |-> 1] = <<1>>` and `{1} = 1` are `FALSE`), and an answer
+//!   that depends on an equality TLA+ leaves open (`1 = "a"`,
+//!   `<<1>> \in [a : {1}]`, which holds iff `1 = "a"`) is the
+//!   `unspecified-value` error. Model values keep TLC's rules: an untyped one
+//!   is unequal to everything else, a typed one outside its type is TLC's
+//!   error.
 //! - Canonical identity demands a materialized value tree. Symbolic operator
 //!   membership stays lazy; unproved symbolic equality refuses explicitly.
 
-use dive_value::{ErrorKind, SetKind, Value, tlc};
+use dive_value::{SetKind, Value, tlc};
 
 use crate::core::Core;
+use crate::eq3::{Kernel, settle, show};
 use crate::error::Result;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,15 +53,334 @@ fn equality_operand(core: &Core, value: &Value) -> Result<Value> {
 /// `a = b`.
 pub(crate) fn equals(core: &Core, a: &Value, b: &Value) -> Result<bool> {
     let (ca, cb) = (class(a), class(b));
-    if ca == cb && ca != Class::Scalar(3) {
-        let a = equality_operand(core, a)?;
-        let b = equality_operand(core, b)?;
-        // Same kind: TLA+'s extensional equality, which `Value`'s total
-        // equality implements (values of different kinds inside are unequal).
-        return Ok(a == b);
+    if ca == Class::Scalar(3) || cb == Class::Scalar(3) {
+        // Model values: TLC's answer or TLC's error.
+        return Ok(tlc::equals(a, b, core.ctx)?);
     }
-    // Unspecified in TLA+, or model values: TLC's answer or TLC's error.
-    Ok(tlc::equals(a, b, core.ctx)?)
+    let (a, b) = (equality_operand(core, a)?, equality_operand(core, b)?);
+    if a == b {
+        return Ok(true);
+    }
+    if ca == cb && matches!(ca, Class::Scalar(_)) {
+        return Ok(false);
+    }
+    let poll = || core.host.check_control();
+    let mut kernel = Kernel::with_poll(core.ctx, &poll);
+    let form = kernel.eq(&a, &b)?;
+    settle(&mut kernel, &form, &|| {
+        format!("{} = {}", show(&a, core.ctx), show(&b, core.ctx))
+    })
+}
+
+/// `x \in` the explicit elements `elems`, through the kernel.
+pub(crate) fn member_of(core: &Core, x: &Value, elems: &[Value]) -> Result<bool> {
+    if elems.iter().any(|e| e == x) {
+        return Ok(true);
+    }
+    let poll = || core.host.check_control();
+    let mut kernel = Kernel::with_poll(core.ctx, &poll);
+    let form = kernel.member(x, elems)?;
+    settle(&mut kernel, &form, &|| {
+        let shown: Vec<String> = elems.iter().take(8).map(|e| show(e, core.ctx)).collect();
+        format!("{} \\in {{{}}}", show(x, core.ctx), shown.join(", "))
+    })
+}
+
+/// A set built canonically from `values`, refused when its identity
+/// depends on an equality TLA+ leaves open (ADR 0172 rule 1).
+pub(crate) fn checked_set(values: Vec<Value>, ctx: dive_value::Ctx) -> Result<Value> {
+    let set = Value::set_canonical(values, ctx)?;
+    if let Value::Set(s) = &set
+        && let Some(elems) = s.stored_elements()
+    {
+        crate::eq3::check_identity(elems, ctx)?;
+    }
+    Ok(set)
+}
+
+/// A set literal `{e1, ..., en}`: built as [`checked_set`] does, or, when its
+/// identity depends on an equality TLA+ leaves open or the user's typing
+/// forbids, left unbuilt (ADR 0172 rule 1).
+pub(crate) fn literal_set(values: Vec<Value>, ctx: dive_value::Ctx) -> Result<Value> {
+    let set = Value::set_canonical(values, ctx)?;
+    let Value::Set(s) = &set else {
+        return Ok(set);
+    };
+    let Some(elems) = s.stored_elements() else {
+        return Ok(set);
+    };
+    if crate::eq3::check_identity(elems, ctx).is_ok() {
+        return Ok(set);
+    }
+    Ok(Value::deferred(
+        std::sync::Arc::new(Unbuilt {
+            elems: elems.into(),
+        }),
+        ctx,
+    ))
+}
+
+/// A set literal whose element identity TLA+ leaves open (ADR 0172 rule 1).
+/// Membership and `\A`/`\E` use its elements as written, which needs no
+/// identity between them; any other use asks for its elements, which fails
+/// with the identity's error.
+pub(crate) struct Unbuilt {
+    /// The written elements, distinct as values, in canonical order.
+    pub(crate) elems: Box<[Value]>,
+}
+
+impl std::fmt::Debug for Unbuilt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Unbuilt")
+            .field("len", &self.elems.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl dive_value::DeferredSet for Unbuilt {
+    fn kind(&self) -> dive_value::DeferredKind {
+        dive_value::DeferredKind::Map
+    }
+
+    fn elements(&self, ctx: dive_value::Ctx) -> dive_value::Result<Vec<Value>> {
+        match crate::eq3::check_identity(&self.elems, ctx) {
+            Err(error) => Err(crate::lazy::to_value_error(error)),
+            Ok(()) => Ok(self.elems.to_vec()),
+        }
+    }
+
+    fn member(&self, elem: &Value, ctx: dive_value::Ctx) -> Option<dive_value::Result<bool>> {
+        if self.elems.iter().any(|e| e == elem) {
+            return Some(Ok(true));
+        }
+        let mut kernel = Kernel::new(ctx);
+        let answer = kernel.member(elem, &self.elems).and_then(|form| {
+            settle(&mut kernel, &form, &|| {
+                let shown: Vec<String> = self.elems.iter().take(8).map(|e| show(e, ctx)).collect();
+                format!("{} \\in {{{}}}", show(elem, ctx), shown.join(", "))
+            })
+        });
+        Some(answer.map_err(crate::lazy::to_value_error))
+    }
+
+    fn key(&self) -> Vec<Value> {
+        self.elems.to_vec()
+    }
+
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+}
+
+/// The unbuilt literal `set` ([`Unbuilt`]) built canonically, where a use
+/// needs its identity: the `unspecified-value` error or a named refusal when
+/// that identity depends on an equality TLA+ leaves open.
+pub(crate) fn built(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Value> {
+    let Some(elems) = unbuilt_elements(set) else {
+        return Ok(Value::Set(set.clone()));
+    };
+    crate::eq3::check_identity(elems, ctx)?;
+    Ok(Value::set_canonical(elems.to_vec(), ctx)?)
+}
+
+/// The axes of a product, record set or function set whose value is empty
+/// whatever an unbuilt axis's identity (ADR 0172 rule 1), with each unbuilt
+/// axis built as written: the lazy set's enumeration and size then need no
+/// identity. `{1, TRUE} \X {}` and `[a : {1, TRUE}, b : {}]` are empty, and
+/// `[{} -> {1, TRUE}]` is `{<<>>}`; an unbuilt literal is never empty.
+pub(crate) fn settle_empty_axes(
+    axes: &mut [&mut Value],
+    function_set: bool,
+    ctx: dive_value::Ctx,
+) -> Result<()> {
+    let unbuilt = |v: &Value| matches!(v, Value::Set(s) if unbuilt_elements(s).is_some());
+    if !axes.iter().any(|v| unbuilt(v)) {
+        return Ok(());
+    }
+    let known_empty = |v: &Value| match v {
+        Value::Set(s) if s.stored_elements().is_some_and(<[Value]>::is_empty) => true,
+        Value::Set(s) if s.kind() == SetKind::Interval => tlc::is_empty(v, ctx).unwrap_or(false),
+        _ => false,
+    };
+    let empty = if function_set {
+        // Only the domain's emptiness, or the range's under a nonempty domain.
+        axes.first().is_some_and(|d| known_empty(d))
+            || (axes.get(1).is_some_and(|r| known_empty(r))
+                && axes.first().is_some_and(|d| unbuilt(d)))
+    } else {
+        axes.iter().any(|v| known_empty(v))
+    };
+    if !empty {
+        return Ok(());
+    }
+    for axis in axes.iter_mut() {
+        if let Value::Set(s) = &**axis
+            && let Some(elems) = unbuilt_elements(s)
+        {
+            **axis = Value::set_canonical(elems.to_vec(), ctx)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether any value built since the process started holds an unbuilt
+/// literal ([`Unbuilt`]) below its top level: a record field or a lazy
+/// set's axis. Until one does, storing a state needs no identity walk.
+static NESTED_UNBUILT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Records that a value now holds an unbuilt literal below its top level.
+pub(crate) fn note_nested_unbuilt(v: &Value) {
+    if matches!(v, Value::Set(s) if unbuilt_elements(s).is_some()) {
+        NESTED_UNBUILT.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// A record field: as [`Core::embed`] builds it, except that a literal
+/// whose identity TLA+ leaves open stays unbuilt (ADR 0172 rule 1), so
+/// field access and membership still answer.
+pub(crate) fn field_value(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Value> {
+    match built(set, ctx) {
+        Err(error) if crate::eq3::is_open(&error) => {
+            NESTED_UNBUILT.store(true, std::sync::atomic::Ordering::Relaxed);
+            Ok(Value::Set(set.clone()))
+        }
+        other => other,
+    }
+}
+
+/// Requires the identity of every value a state stores: an unbuilt literal
+/// anywhere inside it fails with the identity's error, as building it does.
+/// Free until some value has held an unbuilt literal below its top level.
+pub(crate) fn require_stored_identity(
+    values: &[Option<Value>],
+    ctx: dive_value::Ctx,
+) -> Result<()> {
+    if !NESTED_UNBUILT.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(());
+    }
+    for v in values.iter().flatten() {
+        require_identity(v, ctx, 0)?;
+    }
+    Ok(())
+}
+
+fn require_identity(v: &Value, ctx: dive_value::Ctx, depth: u32) -> Result<()> {
+    if depth > 256 {
+        return Ok(());
+    }
+    match v {
+        Value::Set(s) => {
+            if unbuilt_elements(s).is_some() {
+                built(s, ctx)?;
+                return Ok(());
+            }
+            if let Some(elems) = s.stored_elements().or_else(|| s.raw_elements()) {
+                for e in elems {
+                    require_identity(e, ctx, depth + 1)?;
+                }
+                return Ok(());
+            }
+            if s.as_deferred().is_none() {
+                for (_, c) in s.components() {
+                    require_identity(&c, ctx, depth + 1)?;
+                }
+            }
+            Ok(())
+        }
+        Value::Fcn(f) => {
+            for (k, x) in f.iter() {
+                require_identity(&k, ctx, depth + 1)?;
+                require_identity(x, ctx, depth + 1)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `Cardinality` of a function, record or product set whose size the
+/// function-set rule settles without an unbuilt domain's identity:
+/// `|[S -> T]|` is 1 when `|T| = 1` and 0 when `T` is empty, for an unbuilt
+/// (so nonempty) `S`. `None` when no unbuilt literal is involved or the
+/// size needs one's identity.
+pub(crate) fn unbuilt_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>> {
+    if !involves_unbuilt(set) {
+        return Ok(None);
+    }
+    rule_size(set, ctx)
+}
+
+/// Whether `v` is a function, record or product set with an unbuilt literal
+/// ([`Unbuilt`]) among its axes, at any depth.
+pub(crate) fn holds_unbuilt(v: &Value) -> bool {
+    matches!(v, Value::Set(s) if unbuilt_elements(s).is_none() && involves_unbuilt(s))
+}
+
+fn involves_unbuilt(set: &dive_value::Set) -> bool {
+    if unbuilt_elements(set).is_some() {
+        return true;
+    }
+    if !matches!(
+        set.kind(),
+        SetKind::FcnSet | SetKind::RcdSet | SetKind::Product
+    ) {
+        return false;
+    }
+    set.components()
+        .iter()
+        .any(|(_, c)| matches!(c, Value::Set(s) if involves_unbuilt(s)))
+}
+
+fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>> {
+    if unbuilt_elements(set).is_some() {
+        return Ok(None);
+    }
+    if !involves_unbuilt(set) {
+        return Ok(Some(set.size(ctx)?));
+    }
+    if let Some((domain, Value::Set(range))) = set.as_fcn_set() {
+        let Value::Set(d) = domain else {
+            return Ok(None);
+        };
+        if unbuilt_elements(d).is_none() {
+            return Ok(None);
+        }
+        return Ok(match rule_size(range, ctx)? {
+            Some(0) => Some(0),
+            Some(1) => Some(1),
+            _ => None,
+        });
+    }
+    if !matches!(set.kind(), SetKind::RcdSet | SetKind::Product) {
+        return Ok(None);
+    }
+    let mut size = 1u64;
+    for (_, c) in set.components() {
+        let Value::Set(cs) = &c else {
+            return Ok(None);
+        };
+        let Some(n) = rule_size(cs, ctx)? else {
+            return Ok(None);
+        };
+        let Some(product) = size.checked_mul(n) else {
+            return Ok(None);
+        };
+        size = product;
+    }
+    Ok(Some(size))
+}
+
+/// The written elements of an unbuilt set literal ([`Unbuilt`]).
+pub(crate) fn unbuilt_elements(set: &dive_value::Set) -> Option<&[Value]> {
+    // The blanket `Any` identity first, so an unknown provider's
+    // overridable `as_any` is never called.
+    set.as_deferred()
+        .filter(|source| {
+            std::any::Any::type_id(source.as_ref()) == std::any::TypeId::of::<Unbuilt>()
+        })
+        .and_then(|source| source.as_any())
+        .and_then(|any| any.downcast_ref::<Unbuilt>())
+        .map(|unbuilt| &*unbuilt.elems)
 }
 
 /// `elem \in set`.
@@ -95,52 +416,119 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
         SetKind::Enum | SetKind::Raw => {
             let elem = equality_operand(core, elem)?;
             set.require_materialized(core.ctx)?;
-            // Inspection admits explicit raw children, but those children still
-            // need canonical identity before Value equality can compare them.
-            // Providers were rejected by the read-only inspection above.
             let materialized = set.materialized_for_equality(core.ctx)?;
             let Value::Set(materialized_set) = &materialized else {
                 return Err(crate::EvalError::bug("materialized set changed value kind"));
             };
             let elems = materialized_set.elements(core.ctx)?;
-            let ce = class(&elem);
-            let mut unspecified = false;
-            for x in elems.iter() {
-                let cx = class(x);
-                if ce == cx && ce != Class::Scalar(3) {
-                    if &elem == x {
-                        return Ok(true);
-                    }
-                } else if matches!(ce, Class::Scalar(_))
-                    || matches!(cx, Class::Scalar(_))
-                    || ce == Class::Scalar(3)
-                    || cx == Class::Scalar(3)
-                {
-                    // A comparison TLA+ leaves unspecified (or a model value):
-                    // TLC's answer decides it, or the membership is unspecified.
-                    match tlc::equals(&elem, x, core.ctx) {
-                        Ok(true) => return Ok(true),
-                        Ok(false) => {}
-                        Err(error) if matches!(error.kind(), ErrorKind::Interrupted { .. }) => {
-                            return Err(error.into());
-                        }
-                        Err(_) => unspecified = true,
-                    }
-                }
-            }
-            if unspecified {
-                return Ok(tlc::member(&elem, &materialized, core.ctx)?);
-            }
-            Ok(false)
+            member_of(core, &elem, &elems)
+        }
+        SetKind::Interval | SetKind::Nat | SetKind::Int
+            if !matches!(elem, Value::Int(_) | Value::BigInt(_) | Value::Model(_)) =>
+        {
+            int_member(core, elem, set, s)
         }
         SetKind::Deferred => {
+            if let Some(elems) = unbuilt_elements(s) {
+                let elem = equality_operand(core, elem)?;
+                return member_of(core, &elem, elems);
+            }
             if let Some(answer) = scalar_record_union(core, elem, s) {
                 return Ok(answer);
+            }
+            if let Some(answer) = set_op_member(core, elem, s) {
+                return answer;
             }
             Ok(tlc::member(elem, set, core.ctx)?)
         }
         _ => Ok(tlc::member(elem, set, core.ctx)?),
     }
+}
+
+/// `x \in S` for an integer set `S` and a value `x` that is not an integer:
+/// `unspecified-value` when `x` may be one of the integers in `S`, FALSE
+/// when foundation separates it from all of them.
+fn int_member(core: &Core, x: &Value, set: &Value, s: &dive_value::Set) -> Result<bool> {
+    let (lo, hi) = match s.kind() {
+        SetKind::Interval => {
+            let Some((lo, hi)) = s.as_interval() else {
+                return Ok(tlc::member(x, set, core.ctx)?);
+            };
+            if lo > hi {
+                return Ok(false);
+            }
+            (lo.to_i64(), hi.to_i64())
+        }
+        _ => (Some(0), None),
+    };
+    let Some(lo) = lo else {
+        return Err(crate::eq3::undecided(&format!(
+            "{} \\in {}",
+            show(x, core.ctx),
+            show(set, core.ctx)
+        )));
+    };
+    let last = lo.saturating_add(63);
+    let top = hi.map_or(last, |hi| hi.min(last));
+    let mut kernel = Kernel::new(core.ctx);
+    for k in lo..=top {
+        let candidate = Value::Int(k);
+        if let crate::eq3::Form::Atom(_) = kernel.eq(x, &candidate)? {
+            let shown = show(x, core.ctx);
+            return Err(crate::eq3::unspecified(&format!(
+                "{shown} \\in {} is TRUE if {shown} = {k} and FALSE if {shown} is no integer; TLA+ does not say which",
+                show(set, core.ctx)
+            )));
+        }
+    }
+    if hi.is_some_and(|hi| hi <= last) {
+        return Ok(false);
+    }
+    Err(crate::eq3::undecided(&format!(
+        "{} \\in {}",
+        show(x, core.ctx),
+        show(set, core.ctx)
+    )))
+}
+
+/// `x \in A \cup B`, `x \in A \cap B` or `x \in A \ B` for one of this
+/// evaluator's lazy set operations, with each operand's membership through
+/// the kernel and combined as a strong-Kleene OR or AND (ADR 0172): a
+/// determined side decides where it can, and an open side's error stands
+/// only where it matters. `None` for other sets.
+fn set_op_member(core: &Core, elem: &Value, set: &dive_value::Set) -> Option<Result<bool>> {
+    use dive_value::DeferredKind as K;
+    let provider: &dyn std::any::Any = set.as_deferred()?.as_ref();
+    let op = provider.downcast_ref::<crate::lazy::SetOp>()?;
+    if !std::ptr::eq(core, op.core.as_ref()) || !matches!(op.kind, K::Cup | K::Cap | K::Diff) {
+        return None;
+    }
+    // A side's answer, or its open error; any other error is final.
+    let side = |s: &Value| -> Result<Result<bool>> {
+        match member(core, elem, s) {
+            Ok(b) => Ok(Ok(b)),
+            Err(error) if crate::eq3::is_open(&error) => Ok(Err(error)),
+            Err(error) => Err(error),
+        }
+    };
+    // `or`: TRUE on either side decides; otherwise FALSE on either side.
+    let combine = |a: Result<bool>, b: Result<bool>, or: bool| -> Result<bool> {
+        match (a, b) {
+            (Ok(x), _) | (_, Ok(x)) if x == or => Ok(or),
+            (Ok(_), Ok(_)) => Ok(!or),
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        }
+    };
+    let answer = (|| {
+        let a = side(&op.a)?;
+        let b = side(&op.b)?;
+        match op.kind {
+            K::Cup => combine(a, b, true),
+            K::Cap => combine(a, b, false),
+            _ => combine(a, b.map(|n| !n), false),
+        }
+    })();
+    Some(answer)
 }
 
 /// Inside a concrete record, values of different scalar kinds are unequal.
@@ -174,13 +562,25 @@ fn scalar_record_union(core: &Core, elem: &Value, set: &dive_value::Set) -> Opti
         for (name, ty) in shape {
             let Value::Set(ty) = ty else { return None };
             let field = fields.iter().find(|(n, _)| n == name).map(|(_, v)| v);
+            // A field of another kind than the field's set leaves the
+            // membership to the kernel.
             if let Some((lo, hi)) = ty.as_interval() {
+                if field.is_some_and(|v| v.as_int().is_none()) {
+                    return None;
+                }
                 fits &= field
                     .and_then(Value::as_int)
                     .is_some_and(|n| lo <= &n && &n <= hi);
             } else {
                 let allowed = ty.stored_elements()?;
                 if !allowed.iter().all(scalar) {
+                    return None;
+                }
+                if let Some(v) = field
+                    && allowed
+                        .iter()
+                        .any(|a| std::mem::discriminant(a) != std::mem::discriminant(v))
+                {
                     return None;
                 }
                 fits &= field.is_some_and(|v| allowed.contains(v));
@@ -194,56 +594,78 @@ fn scalar_record_union(core: &Core, elem: &Value, set: &dive_value::Set) -> Opti
 
 /// Membership of a function in `[S -> T]`, `[a : S, ...]`, `S1 \X ... \X Sn`
 /// or `Seq(S)`: the domain must be the set's, and each value a member.
+/// Whether every `x` is in its `set`, as a Kleene AND: a FALSE point
+/// decides FALSE even when another point is `unspecified-value`, whose
+/// error stands only when no point is FALSE (ADR 0172).
+fn all_members<'v>(
+    core: &Core,
+    points: impl IntoIterator<Item = (&'v Value, &'v Value)>,
+) -> Result<bool> {
+    let mut open = None;
+    for (x, set) in points {
+        match member(core, x, set) {
+            Ok(true) => {}
+            Ok(false) => return Ok(false),
+            Err(error) if open.is_none() && crate::eq3::is_open(&error) => open = Some(error),
+            Err(error) if crate::eq3::is_open(&error) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    open.map_or(Ok(true), Err)
+}
+
 fn structural_member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
     let (Value::Fcn(f), Value::Set(s)) = (elem, set) else {
         return Ok(false);
     };
     match s.kind() {
         SetKind::RcdSet => {
-            let (Some(fields), Some(comps)) = (f.as_record(), s.as_rcd_set()) else {
+            let Some(comps) = s.as_rcd_set() else {
                 return Ok(false);
+            };
+            let Some(fields) = f.as_record() else {
+                let names: Vec<Value> = comps.iter().map(|(n, _)| Value::Str(n.clone())).collect();
+                return open_member(core, f, &names, &|i| comps[i].1.clone(), "a set of records");
             };
             if fields.len() != comps.len() {
                 return Ok(false);
             }
+            let mut pairs = Vec::with_capacity(comps.len());
             for (name, sub) in comps {
                 let Some((_, v)) = fields.iter().find(|(a, _)| a == name) else {
                     return Ok(false);
                 };
-                if !member(core, v, sub)? {
-                    return Ok(false);
-                }
+                pairs.push((v, sub));
             }
-            Ok(true)
+            all_members(core, pairs)
         }
         SetKind::Product => {
-            let (Some(t), Some(comps)) = (f.as_tuple(), s.as_product()) else {
+            let Some(comps) = s.as_product() else {
                 return Ok(false);
+            };
+            let Some(t) = f.as_tuple() else {
+                return open_member(
+                    core,
+                    f,
+                    &ints(comps.len()),
+                    &|i| comps[i].clone(),
+                    "a set of tuples",
+                );
             };
             if t.len() != comps.len() {
                 return Ok(false);
             }
-            for (x, sub) in t.iter().zip(comps) {
-                if !member(core, x, sub)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
+            all_members(core, t.iter().zip(comps))
         }
         SetKind::Seq => {
-            let Some(t) = f.as_tuple() else {
-                return Ok(false);
-            };
             let comps = s.components();
             let Some((_, range)) = comps.first() else {
                 return Ok(false);
             };
-            for x in t {
-                if !member(core, x, range)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
+            let Some(t) = f.as_tuple() else {
+                return open_member(core, f, &ints(f.len()), &|_| range.clone(), "Seq");
+            };
+            all_members(core, t.iter().map(|x| (x, range)))
         }
         SetKind::FcnSet => {
             let Some((dom, range)) = s.as_fcn_set() else {
@@ -251,10 +673,20 @@ fn structural_member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             };
             // `DOMAIN f = dom` without building the domain set where the
             // answer is certain; otherwise as TLA+ defines it, through the set.
-            let same = if let Some(same) = dom.as_set().and_then(|d| f.domain_equals(d)) {
+            let certain = dom.as_set().and_then(|d| f.domain_equals(d));
+            let same = if certain == Some(true) {
+                true
+            } else if let Value::Set(d) = dom
+                && matches!(d.kind(), SetKind::Enum | SetKind::Raw)
+            {
+                // The domains may be one set only under an identification
+                // TLA+ leaves open (`<<1>> \in [{"a"} -> {1}]`).
+                let names = d.elements(core.ctx)?.to_vec();
+                return open_member(core, f, &names, &|_| range.clone(), "a set of functions");
+            } else if let Some(same) = certain {
                 same
             } else {
-                let fdom = Value::set(f.iter().map(|(d, _)| d).collect(), core.ctx)?;
+                let fdom = Value::set_canonical(f.iter().map(|(d, _)| d).collect(), core.ctx)?;
                 equals(core, &fdom, dom)?
             };
             if !same {
@@ -269,4 +701,66 @@ fn structural_member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
         }
         _ => Ok(false),
     }
+}
+
+/// `1..n` as values.
+fn ints(n: usize) -> Vec<Value> {
+    (1..=n)
+        .filter_map(|i| i64::try_from(i).ok().map(Value::Int))
+        .collect()
+}
+
+/// `f \in S` for a set `S` of functions on the domain `names` whose value
+/// at `names[i]` lies in `set_at(i)`: the domains are equal, and wherever a
+/// key of `f` is one of the names its value lies in that name's set. The
+/// domains may be equal only under an identification TLA+ leaves open
+/// (`<<1>> \in [a : {1}]` holds iff `1 = "a"`), which the kernel settles.
+fn open_member(
+    core: &Core,
+    f: &dive_value::Fcn,
+    names: &[Value],
+    set_at: &dyn Fn(usize) -> Value,
+    what: &str,
+) -> Result<bool> {
+    use crate::eq3::Form;
+    let entries: Vec<(Value, Value)> = f.iter().map(|(k, v)| (k, v.clone())).collect();
+    if entries.len() != names.len() {
+        return Ok(false);
+    }
+    let poll = || core.host.check_control();
+    let mut kernel = Kernel::with_poll(core.ctx, &poll);
+    let mut matrix = vec![vec![Form::F; names.len()]; entries.len()];
+    for (j, (k, _)) in entries.iter().enumerate() {
+        for (i, n) in names.iter().enumerate() {
+            if !Kernel::quick_unequal(k, n) {
+                matrix[j][i] = kernel.eq(k, n)?;
+            }
+        }
+    }
+    let mut parts = Vec::new();
+    for row in &matrix {
+        parts.push(Form::or(row.clone()));
+    }
+    for i in 0..names.len() {
+        parts.push(Form::or(matrix.iter().map(|row| row[i].clone()).collect()));
+    }
+    let domain = Form::and(parts);
+    if domain == Form::F {
+        return Ok(false);
+    }
+    let mut parts = vec![domain];
+    for (j, row) in matrix.into_iter().enumerate() {
+        for (i, k) in row.into_iter().enumerate() {
+            if k == Form::F {
+                continue;
+            }
+            let inside = member(core, &entries[j].1, &set_at(i))?;
+            parts.push(Form::or(vec![k.negate(), Form::of(inside)]));
+        }
+    }
+    let form = Form::and(parts);
+    let shown = Value::Fcn(f.clone());
+    settle(&mut kernel, &form, &|| {
+        format!("{} \\in {what}", show(&shown, core.ctx))
+    })
 }

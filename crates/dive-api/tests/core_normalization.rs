@@ -1,4 +1,5 @@
-//! Canonical default construction and nominal compat against unchanged TLC facts.
+//! Canonical default construction (ADR 0172) and nominal compat against
+//! unchanged TLC facts.
 #![allow(clippy::expect_used, reason = "test fixtures")]
 
 use std::path::PathBuf;
@@ -65,10 +66,29 @@ fn canonical_default_accepts_shapes_while_nominal_compat_names_its_gaps() {
                         );
                     }
                 }
-                if !compat_tlc {
-                    // Every invariant in this matrix is a true mathematical
-                    // cardinality/equality statement over exactly three states.
-                    assert_eq!(reference_observed["verdict"], "success");
+                // Under ADR 0172 an invariant whose truth depends on an
+                // equality TLA+ leaves open (`TRUE = 1`, `1 = "a"`) is the
+                // `unspecified-value` error; every other invariant here is a
+                // true statement over exactly three states.
+                let open = matches!(
+                    name.as_str(),
+                    "DefaultEqualityControl"
+                        | "NestedSetClash"
+                        | "RecordClash"
+                        | "ScalarClash"
+                        | "TupleLaterClash"
+                );
+                if !compat_tlc && open {
+                    assert_eq!(reference_observed["verdict"], "evaluation-error", "{name}");
+                    let doc = reference.to_json();
+                    assert!(
+                        doc["message"]
+                            .as_str()
+                            .is_some_and(|m| m.contains("unspecified-value: ")),
+                        "{name}: {doc:#}"
+                    );
+                } else if !compat_tlc {
+                    assert_eq!(reference_observed["verdict"], "success", "{name}");
                     assert_eq!(reference_observed["distinct"], 3);
                     assert_eq!(reference_observed["generated"], 3);
                     assert_eq!(reference_observed["depth"], 3);
@@ -91,7 +111,10 @@ fn canonical_default_accepts_shapes_while_nominal_compat_names_its_gaps() {
                             "{name}: {doc:#}"
                         );
                     } else {
-                        assert_eq!(doc["verdict"], "success", "{name}: {doc:#}");
+                        assert_eq!(
+                            doc["verdict"], reference_observed["verdict"],
+                            "{name}: {doc:#}"
+                        );
                         assert_eq!(
                             observed(&core),
                             reference_observed,

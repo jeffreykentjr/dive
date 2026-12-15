@@ -1,0 +1,347 @@
+{
+ "about": "The comparison kernel's case table (ADR 0172). Core (crates/dive-api/tests/eq3_cases.rs) and the validator's evaluator (crates/dive-eval/tests/eq3_cases.rs) evaluate every expression in the default profile. Each must give `expect`, unless `now` (both engines), `core_now` or `validator_now` records the current outcome while a later step of the ADR's plan is due (`due` names it). Outcomes: TRUE, FALSE, unspecified-value (the named error), unsupported (a named refusal).",
+ "cases": [
+  {
+   "expr": "1 = \"a\"",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "TRUE = 1",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{1} = 1",
+   "expect": "FALSE",
+   "level": 0,
+   "why": "foundation"
+  },
+  {
+   "expr": "1 = {1}",
+   "expect": "FALSE",
+   "level": 0,
+   "why": "foundation"
+  },
+  {
+   "expr": "{{TRUE}} = TRUE",
+   "expect": "FALSE",
+   "level": 0,
+   "why": "foundation through a chain"
+  },
+  {
+   "expr": "[a |-> {1}] = [a |-> 1]",
+   "expect": "FALSE",
+   "level": 0,
+   "why": "foundation at a point"
+  },
+  {
+   "expr": "{2} = 1",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{1} = {TRUE}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{1, 2} = {TRUE}",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "sizes differ"
+  },
+  {
+   "expr": "[a |-> 1, b |-> 1] = <<1>>",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "domain sizes differ"
+  },
+  {
+   "expr": "<<1>> = [a |-> 1, b |-> 1]",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "expr": "[a |-> 1] = [x \\in {\"a\"} |-> 1]",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "[a |-> 1] = <<1>>",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "holds iff 1 = \"a\""
+  },
+  {
+   "expr": "[a |-> TRUE] = <<1>>",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "<<1>> \\in [a : {1}]",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "holds iff 1 = \"a\""
+  },
+  {
+   "expr": "<<1>> \\in [a : {2}]",
+   "expect": "FALSE",
+   "level": 3,
+   "why": "1 is not in {2} under any identification"
+  },
+  {
+   "expr": "<<1>> \\in [{\"a\"} -> {1}]",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "<<1>> \\in [{\"a\"} -> {2}]",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "expr": "[a |-> 1] \\in {1} \\X {2}",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "expr": "<<1, TRUE>> = <<1, 3>>",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "holds iff TRUE = 3"
+  },
+  {
+   "expr": "<<1, TRUE>> = <<2, 3>>",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "expr": "<<TRUE, 1>> = <<3, 2>>",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "expr": "<<TRUE, TRUE>> = <<1, 2>>",
+   "expect": "FALSE",
+   "level": 3,
+   "why": "TRUE cannot equal both 1 and 2"
+  },
+  {
+   "expr": "<<{1}, {1}>> = <<2, 3>>",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "expr": "Cardinality({TRUE, 1}) = 2",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "owner ruling 1"
+  },
+  {
+   "expr": "Cardinality({<<1, TRUE>>, <<1, 3>>}) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "Cardinality({<<1, TRUE>>, <<2, 3>>}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality({<<TRUE, TRUE>>, <<1, 2>>}) = 2",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "expr": "Cardinality({[a |-> 1, b |-> 2], <<1>>}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality({1, {1}}) = 2",
+   "expect": "TRUE",
+   "level": 0
+  },
+  {
+   "expr": "Cardinality({\"a\", 1} \\cup {2}) = 3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "Cardinality({1} \\cup {TRUE}) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "1 \\in {1, \"a\"}",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "reflexive hit, lazy path"
+  },
+  {
+   "expr": "TRUE \\in {1, TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "<<TRUE>> \\in {<<1>>, <<TRUE>>}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "\"a\" \\in {1, 2}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{TRUE} \\ {1} = {TRUE}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "\"a\" \\in Nat",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "TRUE \\in 1..3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "\"ab\" = <<\"a\", \"b\">>",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "strings against functions of equal length"
+  },
+  {
+   "expr": "\"ab\" = <<1>>",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "lengths differ"
+  },
+  {
+   "expr": "\"\" = <<>>",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality({\"\", <<>>}) = 1",
+   "expect": "TRUE",
+   "level": 1,
+   "now": "unsupported",
+   "due": "one canonical value for \"\" and <<>>"
+  },
+  {
+   "expr": "(CHOOSE x \\in {1, 2} : TRUE) = 1",
+   "expect": "TRUE",
+   "level": 4
+  },
+  {
+   "expr": "ToString(TRUE) = ToString(1)",
+   "expect": "FALSE",
+   "level": 4,
+   "why": "the declared chooser"
+  },
+  {
+   "expr": "Cardinality(SUBSET {1, \"a\"}) = 4",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{1} \\in SUBSET {1, \"a\"}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "(TRUE = \"a\") \\/ TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "now": "unspecified-value",
+   "due": "Kleene propagation through connectives"
+  },
+  {
+   "expr": "\\A x \\in {TRUE, 1} : x = x",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "\\E x \\in {TRUE, 1} : x = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "LET s == {v, TRUE} IN v \\in s",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "LET s == {v, TRUE} IN Cardinality(s) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "LET s == {TRUE, 1} IN {x \\in s : TRUE} = s",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "Cardinality({1, 2} \\cup {TRUE}) = 3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{{1}, <<1>>} = {{1}, <<1>>}",
+   "expect": "TRUE",
+   "level": 1,
+   "now": "unspecified-value",
+   "due": "identity of unbuilt enumerations under equality"
+  },
+  {
+   "expr": "Cardinality({[a |-> 1], [b |-> 1]}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality({[type |-> \"1a\", bal |-> 1], [type |-> \"2a\", bal |-> 1, val |-> 2]}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality([e |-> {TRUE, 1}].e) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "LET G == [node |-> {TRUE, 1}, edge |-> {}] IN Cardinality(G.node) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "Cardinality([{TRUE, 1} -> {0, 1}]) = 4",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "Cardinality([{TRUE, 1} -> {0}]) = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality([{TRUE, 1} -> {}]) = 0",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "LET s == {v, TRUE} IN Cardinality([s -> {v}] \\X {v}) = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "TRUE \\in [e |-> {TRUE, 1}].e /\\ 1 \\in [e |-> {TRUE, 1}].e",
+   "expect": "TRUE",
+   "level": 1
+  }
+ ]
+}

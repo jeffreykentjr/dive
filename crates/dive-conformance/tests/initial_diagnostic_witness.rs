@@ -13,18 +13,6 @@ use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn canonical_initial_success(value: &Value, exit: Option<i32>) {
-    assert_eq!(value["verdict"], "success", "{value:#}");
-    assert_eq!(exit, Some(0));
-    for field in ["distinct", "generated", "depth"] {
-        assert_eq!(value["statistics"][field], 3, "{field}/{value:#}");
-    }
-    assert_eq!(value["statistics"]["left_on_queue"], 0);
-    for field in ["counterexample", "error_witness", "diagnostic_witness"] {
-        assert!(value[field].is_null(), "{field}/{value:#}");
-    }
-}
-
 fn context_only_oracle(pinned: &str, sha256: &str) {
     use dive_conformance::tlc::{messages, result};
     assert_eq!(
@@ -90,13 +78,17 @@ fn context_only_initial_errors_keep_unclassified_oracles_and_refuse_native_class
                     report.exit_code_for(dive_api::ExitConvention::Tlc),
                 ));
                 if name == "InitialOverride" && !compat {
-                    // Canonical construction (D-028) avoids the legacy sorting
-                    // error. The pinned primary observation above remains
-                    // unclassified; it supplies no oracle agreement credit.
-                    canonical_initial_success(&value, actual_outcome.exit_code);
-                    continue;
+                    // The default profile never builds `{<<0>>, <<TRUE>>}`,
+                    // whose size TLA+ leaves open (ADR 0172), and stops where
+                    // TLC does, with the same unclassified initial context.
+                    assert!(
+                        value["message"]
+                            .as_str()
+                            .is_some_and(|m| m.contains("unspecified-value: ")),
+                        "{value:#}"
+                    );
                 }
-                if name == "InitialOverride" {
+                if name == "InitialOverride" && compat {
                     assert_eq!(value["verdict"], "unsupported");
                     assert_eq!(report.exit_code_for(dive_api::ExitConvention::Tlc), 3);
                     assert!(matches!(
@@ -113,6 +105,9 @@ fn context_only_initial_errors_keep_unclassified_oracles_and_refuse_native_class
                 assert!(value["counterexample"].is_null());
                 assert!(value["error_witness"].is_null());
                 assert!(value["diagnostic_witness"].is_null());
+                // The public readers refuse an unproved class; only the
+                // harness pipeline scores dive's own unspecified-value class,
+                // where the registry pins its exact pair (D-062).
                 assert!(matches!(
                     check_result(&actual_outcome, compat),
                     CheckMapping::Refused(_)

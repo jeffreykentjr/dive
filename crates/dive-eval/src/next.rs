@@ -819,7 +819,7 @@ impl Gen<'_, '_, '_> {
         self.s1.iter().all(Option::is_some)
     }
 
-    fn emit(&mut self) -> Flow {
+    fn emit(&mut self) -> Result<Flow> {
         let succ = Successor {
             state: &self.s1,
             action: self.action,
@@ -828,7 +828,10 @@ impl Gen<'_, '_, '_> {
         let flow = (self.sink)(&succ);
         self.ordinal += 1;
         self.emitted += 1;
-        flow
+        // Storing the state needs the identity of every value it holds. It
+        // is generated, as Core generates it, before that fails.
+        crate::tla_cmp::require_stored_identity(&self.s1, self.core.ctx)?;
+        Ok(flow)
     }
 
     fn eval(&self, env: &Env, e: ExprId) -> Result<Ev> {
@@ -843,7 +846,7 @@ impl Gen<'_, '_, '_> {
     /// ...)`: the continuation.
     fn cont(&mut self, acts: &Acts) -> Result<Flow> {
         let Some(item) = acts else {
-            return Ok(self.emit());
+            return self.emit();
         };
         if self.init {
             if self.all_assigned() {
@@ -899,7 +902,7 @@ impl Gen<'_, '_, '_> {
             }
             cur.clone_from(&item.next);
         }
-        Ok(self.emit())
+        self.emit()
     }
 
     /// `getNextStatesAllAssigned` (`Tool.java:1047-1082`).
@@ -924,7 +927,7 @@ impl Gen<'_, '_, '_> {
             }
             cur.clone_from(&item.next);
         }
-        Ok(self.emit())
+        self.emit()
     }
 
     /// `TLC_EXPECTED_EXPRESSION_IN_COMPUTING` for a non-boolean.
@@ -1043,19 +1046,23 @@ impl Gen<'_, '_, '_> {
                 let mut flow = Flow::Continue;
                 let mut err: Option<EvalError> = None;
                 let body = *body;
-                core.for_each_context(&mut env.clone(), &st, bounds, e, &mut |_, env1| match self
-                    .step(body, acts, env1)
-                {
-                    Ok(Flow::Continue) => Ok(true),
-                    Ok(Flow::Stop) => {
-                        flow = Flow::Stop;
-                        Ok(false)
-                    }
-                    Err(x) => {
-                        err = Some(x);
-                        Ok(false)
-                    }
-                })?;
+                core.for_each_quantified_context(
+                    &mut env.clone(),
+                    &st,
+                    bounds,
+                    e,
+                    &mut |_, env1| match self.step(body, acts, env1) {
+                        Ok(Flow::Continue) => Ok(true),
+                        Ok(Flow::Stop) => {
+                            flow = Flow::Stop;
+                            Ok(false)
+                        }
+                        Err(x) => {
+                            err = Some(x);
+                            Ok(false)
+                        }
+                    },
+                )?;
                 match err {
                     Some(x) => Err(x),
                     None => Ok(flow),
@@ -1069,10 +1076,16 @@ impl Gen<'_, '_, '_> {
                 // OPCODE_bf
                 let st = self.st();
                 let mut envs: Vec<Env> = Vec::new();
-                core.for_each_context(&mut env.clone(), &st, bounds, e, &mut |_, env1| {
-                    envs.push(env1.clone());
-                    Ok(true)
-                })?;
+                core.for_each_quantified_context(
+                    &mut env.clone(),
+                    &st,
+                    bounds,
+                    e,
+                    &mut |_, env1| {
+                        envs.push(env1.clone());
+                        Ok(true)
+                    },
+                )?;
                 let Some((first, rest)) = envs.split_first() else {
                     return self.cont(acts);
                 };
@@ -2100,8 +2113,12 @@ impl Expander<'_> {
                 };
                 let mut calls = 0usize;
                 let mut failed: Option<Split1> = None;
-                let r =
-                    core.for_each_context(&mut env.clone(), &st, bounds, *expr, &mut |_, env1| {
+                let r = core.for_each_quantified_context(
+                    &mut env.clone(),
+                    &st,
+                    bounds,
+                    *expr,
+                    &mut |_, env1| {
                         calls += 1;
                         match self.expand(body, env1) {
                             Ok(()) => Ok(true),
@@ -2110,7 +2127,8 @@ impl Expander<'_> {
                                 Ok(false)
                             }
                         }
-                    });
+                    },
+                );
                 let outcome = match (r, failed) {
                     (Err(e), _) => Split1::from(e),
                     (Ok(()), Some(x)) => x,
@@ -2468,19 +2486,23 @@ impl Enab {
                 let st = self.st(&s1);
                 let mut found = None;
                 let mut err = None;
-                core.for_each_context(&mut env.clone(), &st, bounds, e, &mut |_, env1| match self
-                    .enabled(*body, acts, env1, s1.clone())
-                {
-                    Ok(Some(s)) => {
-                        found = Some(s);
-                        Ok(false)
-                    }
-                    Ok(None) => Ok(true),
-                    Err(x) => {
-                        err = Some(x);
-                        Ok(false)
-                    }
-                })?;
+                core.for_each_quantified_context(
+                    &mut env.clone(),
+                    &st,
+                    bounds,
+                    e,
+                    &mut |_, env1| match self.enabled(*body, acts, env1, s1.clone()) {
+                        Ok(Some(s)) => {
+                            found = Some(s);
+                            Ok(false)
+                        }
+                        Ok(None) => Ok(true),
+                        Err(x) => {
+                            err = Some(x);
+                            Ok(false)
+                        }
+                    },
+                )?;
                 match err {
                     Some(x) => Err(x),
                     None => Ok(found),
@@ -2493,10 +2515,16 @@ impl Enab {
             } if bounds.iter().all(|b| b.domain.is_some()) => {
                 let st = self.st(&s1);
                 let mut envs: Vec<Env> = Vec::new();
-                core.for_each_context(&mut env.clone(), &st, bounds, e, &mut |_, env1| {
-                    envs.push(env1.clone());
-                    Ok(true)
-                })?;
+                core.for_each_quantified_context(
+                    &mut env.clone(),
+                    &st,
+                    bounds,
+                    e,
+                    &mut |_, env1| {
+                        envs.push(env1.clone());
+                        Ok(true)
+                    },
+                )?;
                 let Some((first, rest)) = envs.split_first() else {
                     return self.cont(acts, s1);
                 };

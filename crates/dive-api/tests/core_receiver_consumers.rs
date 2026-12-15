@@ -93,34 +93,27 @@ fn product_non_tuple_errors_and_demanded_mixed_query_refusals_remain()
         let reference = check_file(&request)?;
         // Under --compat=tlc the retired reference engine reported TLC's
         // evaluation error (#791, #910); Core refuses the mixed-shape set.
+        // The default profile never builds `{0, TRUE}`, whose size TLA+
+        // leaves open (ADR 0172 rule 1, owner ruling 1).
         assert_eq!(
             reference.verdict(),
             if compat_tlc {
                 "unsupported"
             } else {
-                "invariant-violation"
+                "evaluation-error"
             }
         );
         for switches in ["", "-fold", "-memo", "-hashcons"] {
             let core = check_file_core_opts(&request, switches)?;
             let doc = core.to_json();
             if !compat_tlc {
-                agreed::check_eq(
-                    AGREED,
-                    "product_non_tuple_errors_and_demanded_mixed_query_refusals_remain/2",
-                    &(facts(&core)),
-                    &(facts(&reference)),
+                assert_eq!(facts(&core), facts(&reference), "{switches}");
+                assert!(
+                    doc["message"]
+                        .as_str()
+                        .is_some_and(|message| message.contains("unspecified-value: ")),
+                    "{doc}"
                 );
-                let model = SpecModel::load(
-                    &request.file,
-                    &request.file.with_extension("cfg"),
-                    &TraceOptions::default(),
-                )?;
-                let word = TraceDoc::from_json(&doc["counterexample"]["trace"])?;
-                assert!(matches!(
-                    model.validate(&word).validation,
-                    Validation::Valid
-                ));
                 continue;
             }
             assert_eq!(doc["verdict"], "unsupported", "{doc}");
@@ -361,19 +354,26 @@ fn sequence_finiteness_uses_original_range_methods_and_preserves_alias_demand()
             let canonical = !compat_tlc && name == "SeqProductFiniteDemandRaw";
             // The retired reference engine reported TLC's evaluation error for
             // the others (#791, #910); Core refuses them by name, checked below.
+            // The default profile demands `Cardinality({0, TRUE})`, which TLA+
+            // leaves open (ADR 0172, owner ruling 1).
             assert_eq!(
                 reference.verdict(),
-                if canonical { "success" } else { "unsupported" }
+                if canonical {
+                    "evaluation-error"
+                } else {
+                    "unsupported"
+                }
             );
             for switches in ["", "-fold,-memo,-hashcons,-symbolic-member"] {
                 let core = check_file_core_opts(&request, switches)?;
                 let doc = core.to_json();
                 if canonical {
-                    agreed::check_eq(
-                        AGREED,
-                        "sequence_finiteness_uses_original_range_methods_and_preserves_alias_demand/1",
-                        &(facts(&core)),
-                        &(facts(&reference)),
+                    assert_eq!(facts(&core), facts(&reference), "{switches}");
+                    assert!(
+                        doc["message"]
+                            .as_str()
+                            .is_some_and(|message| message.contains("unspecified-value: ")),
+                        "{doc}"
                     );
                     continue;
                 }

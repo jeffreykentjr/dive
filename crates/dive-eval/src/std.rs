@@ -392,6 +392,9 @@ impl Core {
                 let Value::Set(set) = s else {
                     return Err(EvalError::bug("enumerable non-set"));
                 };
+                if let Some(n) = crate::tla_cmp::unbuilt_size(set, self.ctx)? {
+                    return Ok(Value::int(Int::from(n)));
+                }
                 self.size_guard(set)?;
                 if self.ctx.int_mode == IntMode::Big
                     && let Some((lo, hi)) = set.as_interval()
@@ -1029,7 +1032,7 @@ impl Core {
             }
         }
         if self.opts.comparisons == crate::options::Comparisons::Tla {
-            Ok(Value::set_canonical(fcns, self.ctx)?)
+            crate::tla_cmp::checked_set(fcns, self.ctx)
         } else {
             Ok(Value::set_raw(fcns, self.ctx))
         }

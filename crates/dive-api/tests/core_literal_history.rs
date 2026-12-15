@@ -122,8 +122,8 @@ fn raw_prefix_failures_stay_unclaimed_and_default_d009_is_unchanged() {
                     assert_eq!(doc["verdict"], "unsupported", "{name}/{opts}: {doc}");
                     assert!(doc["message"].as_str().expect("reason").contains("shapes"));
                 } else {
-                    // D-009 may find the later structural hit. This is an
-                    // approved default outcome, not parity with TLC's error.
+                    // The element is a member whatever `TRUE = 1` means
+                    // (ADR 0172 Level 1), where TLC's raw search fails first.
                     assert_eq!(doc["verdict"], "success", "{name}/{opts}: {doc}");
                     assert_eq!(doc["statistics"]["distinct"], 3);
                     assert_eq!(doc["statistics"]["generated"], 3);
@@ -131,26 +131,51 @@ fn raw_prefix_failures_stay_unclaimed_and_default_d009_is_unchanged() {
             }
         }
     }
-    for name in [
-        "LiteralNormalizationError",
-        "TupleLaterFieldError",
-        "UncoveredRecordProducer",
-    ] {
+    // ADR 0172, owner ruling 1: the cardinality depends on whether
+    // `TRUE = 1` (or `TRUE = 3`), which TLA+ leaves open, so the default
+    // profile reports `unspecified-value` in TLC's evaluation-error class.
+    for name in ["LiteralNormalizationError", "TupleLaterFieldError"] {
+        let oracle = primary(name);
+        assert_eq!(oracle["verdict"], "evaluation-error");
         for compat in [false, true] {
-            for opts in OPTS {
-                let report =
-                    check_file_core_opts(&request(name, compat, 1), opts).expect("core invocation");
-                let doc = report.to_json();
-                assert_eq!(
-                    doc["verdict"],
-                    if compat { "unsupported" } else { "success" },
-                    "{name}/{compat}/{opts}"
-                );
-                if !compat {
-                    assert_eq!(doc["statistics"]["distinct"], 3);
-                    assert_eq!(doc["statistics"]["generated"], 3);
-                    assert_eq!(doc["statistics"]["depth"], 3);
+            for workers in [1, 4] {
+                for opts in OPTS {
+                    let report = check_file_core_opts(&request(name, compat, workers), opts)
+                        .expect("core invocation");
+                    let doc = report.to_json();
+                    if compat {
+                        assert_eq!(doc["verdict"], "unsupported", "{name}/{opts}: {doc}");
+                        continue;
+                    }
+                    assert_eq!(doc["verdict"], "evaluation-error", "{name}/{opts}: {doc}");
+                    assert!(
+                        doc["message"]
+                            .as_str()
+                            .expect("message")
+                            .contains("unspecified-value: "),
+                        "{name}/{opts}: {doc}"
+                    );
+                    assert_primary(&report, &oracle);
                 }
+            }
+        }
+    }
+    // A record with two fields and a 1-tuple differ in every model of TLA+.
+    let name = "UncoveredRecordProducer";
+    for compat in [false, true] {
+        for opts in OPTS {
+            let report =
+                check_file_core_opts(&request(name, compat, 1), opts).expect("core invocation");
+            let doc = report.to_json();
+            assert_eq!(
+                doc["verdict"],
+                if compat { "unsupported" } else { "success" },
+                "{name}/{compat}/{opts}"
+            );
+            if !compat {
+                assert_eq!(doc["statistics"]["distinct"], 3);
+                assert_eq!(doc["statistics"]["generated"], 3);
+                assert_eq!(doc["statistics"]["depth"], 3);
             }
         }
     }

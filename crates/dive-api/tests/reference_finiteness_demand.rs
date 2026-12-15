@@ -121,10 +121,19 @@ fn original_finite_and_empty_method_order_keeps_demanded_errors_and_receivers() 
                 continue;
             }
             if !compat && name == "AliasSizeAfterFiniteness" {
+                // The size of `{x, TRUE}` depends on whether TRUE = 0, which
+                // TLA+ leaves open (ADR 0172, owner ruling 1): dive stops
+                // where TLC does, with unspecified-value.
                 assert_eq!(
                     facts(&report),
-                    json!({"verdict":"success", "code":2193, "verified":true,
-                    "distinct":3, "generated":3, "depth":3, "property":null, "exit":0})
+                    json!({"verdict":"evaluation-error", "code":2103, "verified":false,
+                    "distinct":1, "generated":1, "depth":1, "property":null, "exit":75})
+                );
+                assert!(
+                    d["message"]
+                        .as_str()
+                        .is_some_and(|m| m.contains("unspecified-value: ")),
+                    "{d}"
                 );
                 continue;
             }

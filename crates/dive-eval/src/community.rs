@@ -323,7 +323,7 @@ impl Core {
                         out.push(Value::tuple(sub));
                     }
                     if self.opts.comparisons == crate::options::Comparisons::Tla {
-                        Ok(Value::set_canonical(out, self.ctx)?)
+                        crate::tla_cmp::checked_set(out, self.ctx)
                     } else {
                         Ok(Value::set_raw(out, self.ctx))
                     }
@@ -661,8 +661,20 @@ impl Core {
                 "Cannot read field \"values\" because \"fcn\" is null",
             ));
         };
-        let known = Self::domain_order_known(f);
-        for (d, c) in f.iter() {
+        // TLA+ comparisons (ADR 0172) do not depend on the order the bag is
+        // held in: an identical key decides, and otherwise every key is
+        // compared through the kernel, whose errors stand.
+        let tla = self.opts.comparisons == crate::options::Comparisons::Tla;
+        let known = tla || Self::domain_order_known(f);
+        let identical = if tla {
+            f.iter().position(|(d, _)| &d == x)
+        } else {
+            None
+        };
+        for (i, (d, c)) in f.iter().enumerate() {
+            if identical.is_some_and(|k| k != i) {
+                continue;
+            }
             let eq = match self.equals(x, &d) {
                 Ok(eq) => eq,
                 Err(err) if known || !err.is_eval() => return Err(err),
@@ -1018,7 +1030,7 @@ impl Core {
             }
         }
         if self.opts.comparisons == crate::options::Comparisons::Tla {
-            Ok(Value::set_canonical(out, self.ctx)?)
+            crate::tla_cmp::checked_set(out, self.ctx)
         } else {
             Ok(Value::set_raw(out, self.ctx))
         }
@@ -1447,7 +1459,10 @@ impl Core {
             };
             return Ok(Some(empty));
         }
-        if set.stored_elements().is_none() {
+        // A literal TLA+ leaves unbuilt (ADR 0172 rule 1) is an explicit
+        // collection: `toSetEnum` leaves it as written, and only a use that
+        // needs its identity demands it.
+        if set.stored_elements().is_none() && crate::tla_cmp::unbuilt_elements(set).is_none() {
             self.to_set_enum(value)?;
         }
         Ok(Some(set.clone()))
@@ -1586,7 +1601,7 @@ impl Core {
             extend_path(start, &adj, &mut path, &mut visited, &mut paths);
         }
         if self.opts.comparisons == crate::options::Comparisons::Tla {
-            Ok(Value::set_canonical(paths, self.ctx)?)
+            crate::tla_cmp::checked_set(paths, self.ctx)
         } else {
             Ok(Value::set_raw(paths, self.ctx))
         }

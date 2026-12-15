@@ -138,7 +138,11 @@ fn a_partial_guard_preserves_the_empty_subset_counterexample() {
 }
 
 /// Heterogeneous payloads are ordinary TLA+ values. Reconstructing the
-/// eligible set during independent replay must use the active comparison profile.
+/// eligible set during independent replay must use the active comparison
+/// profile. The payloads `1`, `{1}` and `{{1}}` are of different kinds but
+/// pairwise unequal in every model of TLA+ (foundation, ADR 0172), so the
+/// set's size is determined; payloads such as `1` and `"a"` would leave it
+/// open.
 #[test]
 fn replay_accepts_a_guarded_subset_of_records_with_mixed_payloads() {
     use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};

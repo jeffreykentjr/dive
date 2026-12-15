@@ -290,15 +290,17 @@ impl Machine {
                 if empty_range {
                     return Ok(Some(BigInt::zero()));
                 }
-                let Some(domain) = self.exact_composite_size(data[0], depth + 1)? else {
-                    return Ok(None);
-                };
+                // A one-element range answers 1 without sizing the domain,
+                // which may be an enumeration of undetermined size.
                 let Some(range) = self.exact_composite_size(data[1], depth + 1)? else {
                     return Ok(None);
                 };
                 if range.is_one() {
                     BigInt::one()
                 } else {
+                    let Some(domain) = self.exact_composite_size(data[0], depth + 1)? else {
+                        return Ok(None);
+                    };
                     let power = domain
                         .to_u64()
                         .filter(|&d| d.saturating_mul(range.bits()) <= MAX_SIZE_BITS)
@@ -357,6 +359,9 @@ impl Machine {
         let data: Vec<Handle> = view.data.to_vec();
         Ok(match kind {
             Kind::Set => crate::compare::materialized(&self.heap, h, 0)?.then_some(data.is_empty()),
+            // An enumeration is empty exactly when it lists no element,
+            // whatever its elements' identity.
+            Kind::SetEnum => Some(data.is_empty()),
             Kind::Interval => data.first().and_then(|v| v.as_int()).map(|hi| hi < lo),
             Kind::Subset if data.len() == 1 => self.exact_empty(data[0], depth + 1)?.map(|_| false),
             Kind::FcnSet if data.len() == 2 => {

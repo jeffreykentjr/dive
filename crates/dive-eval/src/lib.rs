@@ -48,6 +48,7 @@ mod core;
 pub use context::{ContextError, ContextErrorKind, validate_ir};
 mod concrete_update;
 mod env;
+mod eq3;
 mod error;
 mod eval;
 mod finite;
