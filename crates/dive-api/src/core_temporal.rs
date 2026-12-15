@@ -165,11 +165,14 @@ pub(crate) fn static_refusal(
     None
 }
 
-/// The start of the refusal of temporal properties under a `VIEW` whose
-/// quotient is not certified; the reason and ` (core)` follow. The check
-/// then falls back to the concrete graph (`crate::check`).
-pub(crate) const VIEW_UNCERTIFIED: &str =
-    "temporal properties with a VIEW whose classes may differ: ";
+/// The start of the refusal of a check under a `VIEW` whose quotient is not
+/// certified, after [`VIEW_TEMPORAL`] when the check has temporal
+/// properties; the reason and ` (core)` follow. The check then falls back
+/// to the concrete graph (`crate::check`).
+pub(crate) const VIEW_UNCERTIFIED: &str = "a VIEW whose classes may differ: ";
+
+/// What precedes [`VIEW_UNCERTIFIED`] in the refusal of a temporal check.
+pub(crate) const VIEW_TEMPORAL: &str = "temporal properties with ";
 
 /// The refusal of a temporal check under a certified `VIEW` that ends
 /// without a completed analysis.
@@ -944,7 +947,11 @@ fn check_configured_inner(
         ) {
             record_metrics(run, &graph, &values, &atoms);
             return match stop {
-                Ok(reason) => refused(format!("{VIEW_UNCERTIFIED}{reason} (core)"), options, ir),
+                Ok(reason) => refused(
+                    format!("{VIEW_TEMPORAL}{VIEW_UNCERTIFIED}{reason} (core)"),
+                    options,
+                    ir,
+                ),
                 Err(verdict @ (Verdict::Stopped(_) | Verdict::BudgetMeasurement { .. })) => {
                     CoreOutcome::TemporalFailure(Box::new(crate::temporal::core_capture_stop(
                         verdict,

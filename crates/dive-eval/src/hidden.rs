@@ -2276,25 +2276,32 @@ impl Session {
                 let (Some(p), Some(q)) = (a.entries(), b.entries()) else {
                     return Ok(None);
                 };
-                // TLC's comparison refuses values of different shapes, and
-                // a hidden set or function, whose kind says nothing of its
-                // parts, may hold such values in some state of the class:
-                // no component decides then, whatever the others give.
-                if self.tlc_comparisons() && (p.shape != q.shape || tlc_risky(&p, &q)) {
+                // TLC's comparison refuses values of different shapes. It
+                // compares the components in order and stops at the first
+                // that differs, so a component it may refuse to compare (a
+                // hidden set, say, whose kind says nothing of its parts)
+                // keeps a later difference from deciding.
+                let tlc = self.tlc_comparisons();
+                if tlc && p.shape != q.shape {
                     return Ok(None);
                 }
                 if p.entries.len() != q.entries.len() {
                     return Ok(Some(false));
                 }
                 let mut unknown = false;
+                let mut risky = false;
                 for (k, v) in &p.entries {
-                    let Some((_, w)) = q.entries.iter().find(|(j, _)| j == k) else {
+                    let Some(w) = entry(&q, k) else {
                         return Ok(Some(false));
                     };
                     match self.equal(v, w)? {
+                        Some(false) if risky => return Ok(None),
                         Some(false) => return Ok(Some(false)),
                         Some(true) => {}
-                        None => unknown = true,
+                        None => {
+                            unknown = true;
+                            risky |= tlc && tlc_may_refuse(v, w);
+                        }
                     }
                 }
                 Ok(if unknown { None } else { Some(true) })
@@ -3474,17 +3481,22 @@ fn may_fail_as(f: Fail) -> Fail {
     }
 }
 
-/// Whether a component of `p` or `q` that is not known pairs with the other
-/// side's component (or with nothing) in a way TLC's comparison may refuse:
-/// a hidden part whose kind is not a Boolean, an integer or a string, or
-/// two parts of different kinds.
-fn tlc_risky(p: &Partial, q: &Partial) -> bool {
-    let scalar = |k: Option<Kind>| matches!(k, Some(Kind::Bool | Kind::Int | Kind::Str));
-    let risky = |v: &Abs, w: Option<&Abs>| {
-        !v.is_known() && (!scalar(v.kind()) || w.is_some_and(|w| w.kind() != v.kind()))
-    };
-    p.entries.iter().any(|(k, v)| risky(v, entry(q, k)))
-        || q.entries.iter().any(|(k, w)| risky(w, entry(p, k)))
+/// Whether TLC's comparison of `v` with `w`, which [`Session::equal`] left
+/// undecided, may refuse in some state of the class: unless both are
+/// Booleans, integers or strings of one kind, or functions of one shape
+/// whose components are, key by key.
+fn tlc_may_refuse(v: &Abs, w: &Abs) -> bool {
+    if v.is_known() && w.is_known() {
+        return false;
+    }
+    if let (Some(p), Some(q)) = (v.entries(), w.entries()) {
+        return p.shape != q.shape
+            || p.entries
+                .iter()
+                .any(|(k, x)| entry(&q, k).is_some_and(|y| tlc_may_refuse(x, y)));
+    }
+    let k = v.kind();
+    !(k == w.kind() && matches!(k, Some(Kind::Bool | Kind::Int | Kind::Str)))
 }
 
 /// The value of `p` at the key `k`, when it has one.

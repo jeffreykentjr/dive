@@ -1523,7 +1523,8 @@ The `VIEW` certificate (`dive_liveness::view`) proves, after the search,
 that every state of a `VIEW` class behaves like its representative for the
 run's temporal properties. When it fails, Core refuses with
 `temporal properties with a VIEW whose classes may differ: <reason>`
-(`core_temporal::VIEW_UNCERTIFIED`). `dive_api::check` then runs the check
+(`core_temporal::VIEW_TEMPORAL` and `VIEW_UNCERTIFIED`; without a temporal
+property the refusal starts `a VIEW whose classes may differ:`). `dive_api::check` then runs the check
 again with the configuration's `VIEW` removed, sharing the armed run budget
 and with `max_states` set to `--max-states` or `VIEW_FALLBACK_STATES`
 (1,000,000). A run that reaches a verdict replaces the refusal and records
@@ -1569,7 +1570,12 @@ to the concrete graph, which reports it. TLC's 32-bit overflow on dropped
 data is not counted.
 Otherwise the success is refused
 the same way and checked on the concrete graph. A violation the search
-finds is a real step and stands with TLC's counts. Only a success is
+finds is a real step and stands with TLC's counts. A `VIEW` that is an abstraction, such as `View == x % 2` over a counter
+that grows forever, merges states whose steps differ, so the certificate
+fails; its success then holds only when the concrete graph finishes within
+the bound, and the run is otherwise refused by name, also with nothing
+configured to check, since a merged state's step could raise an error.
+Only a success is
 certified: a run that ends otherwise under a `VIEW` reports what its
 search found first, as TLC does, so its verdict can differ from the run
 without the `VIEW` when a merged initial state, which the search never

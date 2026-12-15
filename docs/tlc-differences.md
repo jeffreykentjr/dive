@@ -1890,6 +1890,8 @@ Invariants and `[]P` properties are treated the same way. With `INVARIANT Inv`, 
 
 An evaluation error that only a merged state raises is reported too. With `Inv == Len(<<1 \div (h - 5)>>) = 1`, a `VIEW` that drops `h`, and `h` equal to 1 in the kept state and 5 in a merged one, TLC reports success; dive cannot prove the `VIEW`, checks the full state space and reports the division by zero. The proof computes an operator on dropped data only when it is defined for every value of the kinds that data has in the class. A gap remains under `--compat=tlc`: integer overflow of 32-bit arithmetic on dropped data is not counted, so a merged state that would overflow is not detected.
 
+A `VIEW` used as an abstraction, such as `View == x % 2` over a counter `x` that grows without bound, keeps states whose steps differ, so dive cannot prove it. Such a run is checked only when the proof holds or the full state space finishes within the bound; otherwise it is refused by name, also when nothing is configured to check, because a state the `VIEW` merges could raise an error in `Next`. TLC reports success on the kept states.
+
 Only a success is proved this way. A run that ends otherwise under a `VIEW`, with a violation or an error, reports what its search found first, as TLC does, so its result can differ from the run without the `VIEW` when an initial state the `VIEW` merges would raise an error that the search never evaluates.
 
 **Reproduce.** The `Unsound.cfg` models of `view-liveness-certificate`: `ActionReadsDropped`, `AtomReadsDropped`, `BoxReadsDropped`, `InvariantReadsDropped`, `CounterSomeMembers`, `EnabledReadsDropped`, `GuardReadsDropped` and `SuccessorDepends`.

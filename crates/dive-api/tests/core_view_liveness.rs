@@ -901,6 +901,80 @@ Mem == [a |-> h, b |-> 1] \\notin {[a |-> {1}, b |-> 2], [a |-> {2}, b |-> 3]}
     }
 }
 
+/// A fairness subscript `<<x, h>>` with a dropped set `h`: TLC compares the
+/// tuples' components in order and `x`, which every step changes, decides
+/// before the sets are compared, so the VIEW is certified under
+/// `--compat=tlc` too and the run keeps the quotient's two classes.
+#[test]
+fn a_known_component_before_a_dropped_set_decides_under_tlc_comparisons() {
+    let s = spec(
+        "fair-subscript",
+        "---- MODULE ViewLive ----
+EXTENDS Integers, FiniteSets
+VARIABLES x, h
+vars == <<x, h>>
+View == x
+Init == x = 0 /\\ h = {}
+Next == x' = 1 - x /\\ h' \\in SUBSET (1..11)
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+Toggles == []<>(x = 1)
+====
+",
+        "SPECIFICATION Spec\nPROPERTY Toggles\nVIEW View\n",
+    );
+    for compat_tlc in [false, true] {
+        let start = Instant::now();
+        let d = run(&s, compat_tlc, 1);
+        let elapsed = start.elapsed();
+        assert_eq!(d["verdict"], "success", "{compat_tlc}: {d}");
+        assert_eq!(d["statistics"]["distinct"], 2, "{compat_tlc}: {d}");
+        assert!(d["view_liveness"].is_null(), "{compat_tlc}: {d}");
+        assert!(elapsed < Duration::from_secs(10), "{compat_tlc}: {elapsed:?}");
+    }
+}
+
+/// A VIEW used as an abstraction, `x % 2` over a counter that grows forever,
+/// with nothing configured to check: a merged state's step is not proved
+/// alike, and the concrete graph does not finish, so the run is refused by
+/// name, without blaming temporal properties it does not have.
+#[test]
+fn an_abstracting_view_without_properties_is_refused_for_what_it_is() {
+    let s = spec(
+        "abstraction",
+        "---- MODULE ViewLive ----
+EXTENDS Naturals
+VARIABLE x
+View == x % 2
+Init == x = 0
+Next == x' = x + 1
+====
+",
+        "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\nVIEW View\n",
+    );
+    for compat_tlc in [false, true] {
+        let req = CheckRequest {
+            config: Some(s.file.with_extension("cfg")),
+            file: s.file.clone(),
+            compat_tlc,
+            workers: Some(1),
+            seed: Some(0),
+            max_states: Some(1000),
+            ..CheckRequest::default()
+        };
+        let d = check_file(&req).expect("check runs").to_json();
+        let message = d["message"].as_str().unwrap_or_default();
+        assert_eq!(d["verdict"], "unsupported", "{d}");
+        assert!(message.starts_with("a VIEW whose classes may differ: "), "{d}");
+        assert!(!message.contains("temporal"), "{d}");
+        assert!(
+            message.ends_with(
+                "; the concrete graph did not finish within the run's budget or 1000 states"
+            ),
+            "{d}"
+        );
+    }
+}
+
 /// `[f EXCEPT ![h] = 1 \\div h]` with a dropped `h`: the update runs, and
 /// fails, in the merged state where `h` is 0, so the certificate does not
 /// compute the `EXCEPT`, whether a known component of a tuple or a set

@@ -1238,7 +1238,7 @@ fn core_route(
 /// sets the bound.
 pub(crate) const VIEW_FALLBACK_STATES: u64 = 1_000_000;
 
-/// Why a temporal check under `model`'s `VIEW` refused: its quotient is not
+/// Why a check under `model`'s `VIEW` refused: its quotient is not
 /// certified.
 fn uncertified_view(
     model: &dive_config::ModelConfig,
@@ -1252,6 +1252,8 @@ fn uncertified_view(
     };
     model.view.as_ref()?;
     feature
+        .strip_prefix(crate::core_temporal::VIEW_TEMPORAL)
+        .unwrap_or(feature)
         .strip_prefix(crate::core_temporal::VIEW_UNCERTIFIED)
         .and_then(|reason| reason.strip_suffix(" (core)"))
         .map(str::to_owned)
