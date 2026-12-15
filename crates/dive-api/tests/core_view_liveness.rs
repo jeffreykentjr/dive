@@ -1113,26 +1113,22 @@ fn an_update_at_a_dropped_key_is_not_computed() {
 }
 
 /// The safety route certifies a `VIEW` on the graph its search captured,
-/// and, when the search runs with effects such as `PrintT`, on classes it
-/// rebuilds. Both give the same answers: a success for an invariant of the
-/// kept data and for deadlock, and the concrete graph's violation for an
-/// invariant of the dropped data.
+/// and, with an explicit store reclamation trigger, which a capture does
+/// not run with, on classes it rebuilds. Both give the same answers: a
+/// success for an invariant of the kept data and for deadlock, and the
+/// concrete graph's violation for an invariant of the dropped data.
 #[test]
 fn the_captured_and_rebuilt_view_classes_give_the_same_answers() {
-    let module = |init: &str| {
-        format!(
-            "---- MODULE ViewLive ----
-EXTENDS Naturals, TLC
+    let module = "---- MODULE ViewLive ----
+EXTENDS Naturals
 VARIABLES x, h
 View == x
-Init == x = 0 /\\ h = 0{init}
+Init == x = 0 /\\ h = 0
 Next == x' = 1 - x /\\ h' = (h + 1) % 3
-Kept == x \\in {{0, 1}}
+Kept == x \\in {0, 1}
 Dropped == h # 2
 ====
-"
-        )
-    };
+";
     let cases = [
         ("kept", "INVARIANT Kept\n", "success", None),
         ("deadlock", "", "success", None),
@@ -1144,13 +1140,25 @@ Dropped == h # 2
         ),
     ];
     for (name, inv, verdict, effective) in cases {
-        let cfg = format!("INIT Init\nNEXT Next\n{inv}VIEW View\n");
-        for (route, init) in [("captured", ""), ("rebuilt", " /\\ PrintT(\"init\")")] {
-            let s = spec(&format!("routes-{name}-{route}"), &module(init), &cfg);
+        let s = spec(
+            &format!("routes-{name}"),
+            module,
+            &format!("INIT Init\nNEXT Next\n{inv}VIEW View\n"),
+        );
+        for (route, compact) in [("captured", None), ("rebuilt", Some(64 << 20))] {
             for compat_tlc in [false, true] {
                 for workers in [1, 4] {
                     let at = format!("{name}/{route} {compat_tlc}/W{workers}");
-                    let d = run(&s, compat_tlc, workers);
+                    let req = CheckRequest {
+                        config: Some(s.file.with_extension("cfg")),
+                        file: s.file.clone(),
+                        compat_tlc,
+                        workers: Some(workers),
+                        seed: Some(0),
+                        store_compact_bytes: compact,
+                        ..CheckRequest::default()
+                    };
+                    let d = check_file(&req).expect("check runs").to_json();
                     assert_eq!(d["verdict"], verdict, "{at}: {d}");
                     match effective {
                         None => assert!(d["view_liveness"].is_null(), "{at}: {d}"),

@@ -2013,7 +2013,7 @@ pub(crate) fn check(
                 if storage.exact {
                     sink.use_exact_identities();
                 }
-                Some(sink)
+                Some(crate::core_view::ViewCapture::new(sink))
             }
             Err(verdict) => return (finish(result(verdict, options, ir)), run),
         }
@@ -2099,29 +2099,18 @@ pub(crate) fn check(
     observed_output.extend(out.printed.iter().cloned());
     let disk_print_replay =
         disk_usage.is_some() && out.replayed.is_some() && !observed_output.is_empty();
-    // A stop of the capture is the run budget's, or the capture's own
-    // limit, which ends the run as it would end a temporal capture.
-    let mut capture_stop = None;
-    let mut captured = capture.map(|mut sink| {
-        let error = sink.take_error();
-        if out.verdict == dive_explore::Verdict::GraphStop {
-            match error {
-                Some(Verdict::Stopped(_) | Verdict::BudgetMeasurement { .. }) => {
-                    out.verdict = dive_explore::Verdict::Budget;
-                }
-                other => {
-                    capture_stop = Some(other.unwrap_or_else(|| Verdict::InternalError {
-                        message: "the VIEW graph capture stopped without a reason".into(),
-                    }));
-                }
-            }
+    // The capture stops the search only at the run budget, which the
+    // ordinary budget report then reads.
+    let mut captured = match capture.map(crate::core_view::ViewCapture::finish) {
+        Some(Err(_)) if out.verdict == dive_explore::Verdict::GraphStop => {
+            out.verdict = dive_explore::Verdict::Budget;
+            None
         }
-        sink.finish()
-    });
+        Some(Ok(captured)) => captured,
+        Some(Err(_)) | None => None,
+    };
     let mut r = safety_result(&search, &model, &store, &plan, start, out);
-    if let Some(verdict) = capture_stop {
-        r.verdict = verdict;
-    } else if let Some(refused) = uncertified_view_safety(
+    if let Some(refused) = uncertified_view_safety(
         &model,
         &r.verdict,
         options,

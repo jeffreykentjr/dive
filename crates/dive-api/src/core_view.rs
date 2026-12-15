@@ -2,14 +2,113 @@
 //! behavior graph on the temporal route, and an explicit quotient for the
 //! safety route's action properties.
 
+use dive_core::Heap;
+use dive_explore::graph::{GraphSink, SourceRow, Step, Stopped};
 use dive_liveness::view::{Original, Quotient};
 use dive_runtime::budget::{EvaluationControl, Phase};
 use dive_runtime::capture::CsrCapture;
 use dive_runtime::{CheckOptions, Verdict};
 use dive_value::Value;
 
-use crate::core_native_graph::NativeGraph;
+use crate::core_native_graph::{NativeGraph, NativeSink};
 use crate::core_native_values::NativeValues;
+
+/// The safety search's behavior graph, captured for its `VIEW` certificate
+/// ([`certify_safety`]). A stop of the run budget ends the search, as on
+/// the temporal route. Any other failure of the capture, such as a state
+/// value the native values do not represent, only drops the graph: the
+/// search goes on, and the certificate rebuilds the classes instead.
+pub(crate) struct ViewCapture<'m, 'c> {
+    sink: NativeSink<'m, 'c>,
+    /// The budget stop the capture reported.
+    stop: Option<Verdict>,
+    dropped: bool,
+}
+
+impl<'m, 'c> ViewCapture<'m, 'c> {
+    pub(crate) fn new(sink: NativeSink<'m, 'c>) -> Self {
+        Self {
+            sink,
+            stop: None,
+            dropped: false,
+        }
+    }
+
+    /// The result of a capture event: a budget stop ends the search, and
+    /// any other failure drops the graph from then on.
+    fn event<T>(&mut self, result: Result<T, Stopped>, dropped: T) -> Result<T, Stopped> {
+        let Err(stopped) = result else {
+            return result;
+        };
+        if let Some(verdict @ (Verdict::Stopped(_) | Verdict::BudgetMeasurement { .. })) =
+            self.sink.take_error()
+        {
+            self.stop = Some(verdict);
+            return Err(stopped);
+        }
+        self.dropped = true;
+        Ok(dropped)
+    }
+
+    /// The captured graph and its values, `None` when the capture was
+    /// dropped, or the budget stop that ended the search.
+    pub(crate) fn finish(self) -> Result<Option<(NativeGraph, NativeValues<'m>)>, Verdict> {
+        if let Some(verdict) = self.stop {
+            return Err(verdict);
+        }
+        Ok((!self.dropped).then(|| self.sink.finish()))
+    }
+}
+
+impl GraphSink for ViewCapture<'_, '_> {
+    fn max_expansion_units(&self) -> usize {
+        self.sink.max_expansion_units()
+    }
+
+    fn max_successors_per_unit(&self) -> u64 {
+        self.sink.max_successors_per_unit()
+    }
+
+    fn emitted(&mut self, generated: u64, ordinal: Option<u64>) -> Result<(), Stopped> {
+        if self.dropped {
+            return Ok(());
+        }
+        let result = self.sink.emitted(generated, ordinal);
+        self.event(result, ())
+    }
+
+    fn state(&mut self, heap: &mut Heap, step: Step<'_>) -> Result<(), Stopped> {
+        if self.dropped {
+            return Ok(());
+        }
+        let result = self.sink.state(heap, step);
+        self.event(result, ())
+    }
+
+    fn stutter(&mut self, source: u64) -> Result<(), Stopped> {
+        if self.dropped {
+            return Ok(());
+        }
+        let result = self.sink.stutter(source);
+        self.event(result, ())
+    }
+
+    fn source_row(&mut self, heap: &mut Heap, row: SourceRow<'_>) -> Result<(), Stopped> {
+        if self.dropped {
+            return Ok(());
+        }
+        let result = self.sink.source_row(heap, row);
+        self.event(result, ())
+    }
+
+    fn level_done(&mut self, level: u64, stats: dive_explore::Stats) -> Result<bool, Stopped> {
+        if self.dropped {
+            return Ok(false);
+        }
+        let result = self.sink.level_done(level, stats);
+        self.event(result, false)
+    }
+}
 
 /// The classes of Core's captured graph, read through its native values.
 struct NativeQuotient<'g, 'm> {
