@@ -1554,7 +1554,7 @@ impl Core {
         transpose: bool,
         nodes_set: &Value,
         edges: &[Value],
-    ) -> Result<(HashMap<Value, Vec<Value>>, Option<EvalError>)> {
+    ) -> Result<Adjacency> {
         let tla = self.opts.comparisons == crate::options::Comparisons::Tla;
         let mut adj: HashMap<Value, Vec<Value>> = HashMap::new();
         let mut uncertain = None;
@@ -2085,3 +2085,7 @@ enum GraphEdge {
     NotPair,
     Uncertain(EvalError),
 }
+
+/// A graph's arcs by source node, and the error of an edge whose shape TLA+
+/// leaves open.
+type Adjacency = (HashMap<Value, Vec<Value>>, Option<EvalError>);

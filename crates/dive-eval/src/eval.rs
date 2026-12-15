@@ -1572,7 +1572,7 @@ impl Core {
             ))
         })?;
         match (p, q) {
-            (_, Some(q)) if q == !and => Ok(Ev::V(Value::Bool(q))),
+            (_, Some(q)) if q != and => Ok(Ev::V(Value::Bool(q))),
             (Some(_), Some(q)) => Ok(Ev::V(Value::Bool(q))),
             _ => Err(open
                 .error()

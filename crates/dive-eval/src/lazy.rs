@@ -318,10 +318,17 @@ fn kleene(
     absorbing: bool,
 ) -> crate::error::Result<bool> {
     match (a, b) {
-        (Err(e), _) if !crate::eq3::is_open(&e) => Err(e),
-        (_, Err(e)) if !crate::eq3::is_open(&e) => Err(e),
+        (Err(e), _) | (_, Err(e)) if !crate::eq3::is_open(&e) => Err(e),
         (Ok(x), _) | (_, Ok(x)) if x == absorbing => Ok(absorbing),
         (Ok(_), Ok(_)) => Ok(!absorbing),
+        (Err(e), Err(f)) => {
+            let mut open = crate::eq3::Open::default();
+            open.note(e);
+            open.note(f);
+            Err(open
+                .error()
+                .unwrap_or_else(|| crate::eq3::undecided("a membership")))
+        }
         (Err(e), _) | (_, Err(e)) => Err(e),
     }
 }
