@@ -2074,8 +2074,8 @@ impl Core {
             match self.eval(&mut fresh, &St::constant(), def.body) {
                 Ok(Ev::V(v)) => {
                     if !crate::eq3::forced_active() {
-let _ = self.def_cache[d.index()].set(v.clone());
-}
+                        let _ = self.def_cache[d.index()].set(v.clone());
+                    }
                     return Ok(OpTarget::Value(Ev::V(v)));
                 }
                 Ok(ev) => return Ok(OpTarget::Value(ev)),

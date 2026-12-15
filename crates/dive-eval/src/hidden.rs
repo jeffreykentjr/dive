@@ -3084,8 +3084,8 @@ impl Session {
             match self.core.eval(&mut fresh, &St::constant(), def.body) {
                 Ok(crate::env::Ev::V(v)) => {
                     if !crate::eq3::forced_active() {
-let _ = self.core.def_cache[d.index()].set(v.clone());
-}
+                        let _ = self.core.def_cache[d.index()].set(v.clone());
+                    }
                     return Ok(ETarget::Value(Abs::Known(v)));
                 }
                 Ok(_) => {

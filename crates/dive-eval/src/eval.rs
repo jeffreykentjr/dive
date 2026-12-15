@@ -191,10 +191,18 @@ impl Core {
     /// every identification of those scalars TLA+ allows. A common scalar
     /// value is the result; two different ones are the `unspecified-value`
     /// error; anything else keeps the refusal. Core settles the same nodes.
-    fn settle_node(self: &Arc<Self>, env: &Env, st: &St, e: ExprId, error: EvalError) -> Result<Value> {
-        self.settle_jointly(error, || match self.eval_inner(&mut env.clone(), st, e)? {
-            Ev::V(v @ (Value::Bool(_) | Value::Int(_) | Value::Str(_))) => Ok(v),
-            _ => Err(EvalError::bug("a compound value under a joint settlement")),
+    fn settle_node(
+        self: &Arc<Self>,
+        env: &Env,
+        st: &St,
+        e: ExprId,
+        error: EvalError,
+    ) -> Result<Value> {
+        self.settle_jointly(error, || {
+            match self.eval_inner(&mut env.clone(), st, e)? {
+                Ev::V(v @ (Value::Bool(_) | Value::Int(_) | Value::Str(_))) => Ok(v),
+                _ => Err(EvalError::bug("a compound value under a joint settlement")),
+            }
         })
     }
 
@@ -1117,10 +1125,9 @@ impl Core {
                     // limit. Keep its intermediate values local to that attempt.
                     if let Ev::V(value) = &value
                         && self.permutation_work_limit().is_none()
+                        && !crate::eq3::forced_active()
                     {
-                        if !crate::eq3::forced_active() {
-                            let _ = self.def_cache[d.index()].set(value.clone());
-                        }
+                        let _ = self.def_cache[d.index()].set(value.clone());
                     }
                     return Ok(value);
                 }

@@ -621,6 +621,7 @@ impl<'h> Kernel<'h> {
     /// true is a model of TLA+: equality is an equivalence, values a
     /// determined comparison separates stay apart, and no set reaches
     /// itself through memberships.
+    #[allow(clippy::too_many_lines, reason = "one check per axiom a model must satisfy")]
     fn consistency(&mut self, assign: u64) -> Result<Consistency, Error> {
         let heap = self.heap;
         // The atoms' end points, up to identity.
@@ -653,7 +654,9 @@ impl<'h> Kernel<'h> {
                 return Ok(Consistency::Inconsistent);
             }
         }
-        if forced_conflict(&nodes, &mut parent, |h| (!h.is_compound()).then(|| show(heap, h))) {
+        if forced_conflict(&nodes, &mut parent, |h| {
+            (!h.is_compound()).then(|| show(heap, h))
+        }) {
             return Ok(Consistency::Inconsistent);
         }
         // Two values in one class must not be separated by the kernel.
@@ -940,12 +943,6 @@ fn scalar_kind(shown: &str) -> Option<u8> {
 /// block of every scalar. `None` past [`JOINT_BOUND`] scalars or for a
 /// value that is no boolean, integer or string.
 pub(crate) fn partitions(atoms: &[String]) -> Option<Vec<Vec<(String, usize)>>> {
-    if atoms.len() > JOINT_BOUND {
-        return None;
-    }
-    let kinds: Vec<u8> = atoms.iter().map(|a| scalar_kind(a)).collect::<Option<_>>()?;
-    let mut out = Vec::new();
-    let mut blocks: Vec<usize> = Vec::with_capacity(atoms.len());
     fn go(kinds: &[u8], blocks: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
         let i = blocks.len();
         if i == kinds.len() {
@@ -962,6 +959,15 @@ pub(crate) fn partitions(atoms: &[String]) -> Option<Vec<Vec<(String, usize)>>> 
             blocks.pop();
         }
     }
+    if atoms.len() > JOINT_BOUND {
+        return None;
+    }
+    let kinds: Vec<u8> = atoms
+        .iter()
+        .map(|a| scalar_kind(a))
+        .collect::<Option<_>>()?;
+    let mut out = Vec::new();
+    let mut blocks: Vec<usize> = Vec::with_capacity(atoms.len());
     go(&kinds, &mut blocks, &mut out);
     Some(
         out.into_iter()

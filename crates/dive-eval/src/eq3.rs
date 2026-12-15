@@ -617,6 +617,7 @@ impl<'a> Kernel<'a> {
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "one check per axiom a model must satisfy")]
     fn consistency(&mut self, assign: u64) -> Result<Consistency> {
         let mut nodes: Vec<Value> = Vec::new();
         let index = |v: &Value, nodes: &mut Vec<Value>| {
@@ -646,8 +647,11 @@ impl<'a> Kernel<'a> {
         }
         let ctx = self.ctx;
         if forced_conflict(&nodes, &mut parent, |v| {
-            matches!(v, Value::Bool(_) | Value::Int(_) | Value::BigInt(_) | Value::Str(_))
-                .then(|| show(v, ctx))
+            matches!(
+                v,
+                Value::Bool(_) | Value::Int(_) | Value::BigInt(_) | Value::Str(_)
+            )
+            .then(|| show(v, ctx))
         }) {
             return Ok(Consistency::Inconsistent);
         }
@@ -974,7 +978,10 @@ pub(crate) fn partitions(atoms: &[String]) -> Option<Vec<Vec<(String, usize)>>> 
     if atoms.len() > JOINT_BOUND {
         return None;
     }
-    let kinds: Vec<u8> = atoms.iter().map(|a| scalar_kind(a)).collect::<Option<_>>()?;
+    let kinds: Vec<u8> = atoms
+        .iter()
+        .map(|a| scalar_kind(a))
+        .collect::<Option<_>>()?;
     let mut out = Vec::new();
     go(&kinds, &mut Vec::with_capacity(atoms.len()), &mut out);
     Some(
