@@ -375,8 +375,11 @@ fn involves_unbuilt(set: &dive_value::Set) -> bool {
 }
 
 fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>> {
-    if unbuilt_elements(set).is_some() {
-        return Ok(None);
+    if let Some(elems) = unbuilt_elements(set) {
+        // Written elements whose identity is determined are distinct, so
+        // they count as written; an open identity is the literal's error.
+        crate::eq3::check_identity(elems, ctx)?;
+        return Ok(u64::try_from(elems.len()).ok());
     }
     if !involves_unbuilt(set) {
         return Ok(Some(set.size(ctx)?));

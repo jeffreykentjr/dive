@@ -1314,7 +1314,7 @@ impl Machine {
                     }
                 }
                 for value in &mut v {
-                    *value = self.work_norm(*value)?;
+                    *value = self.norm_operand(*value)?;
                 }
                 if let Err(error) = compare::require_comparable(&self.heap, &v) {
                     self.give_scratch(v);

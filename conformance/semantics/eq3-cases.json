@@ -737,6 +737,42 @@
    "expect": "FALSE",
    "level": 1,
    "context": "next"
+  },
+  {
+   "id": "c-fcnset-singleton-codomain",
+   "expr": "Cardinality([{1, 2} -> {{TRUE, 1}}]) = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-set-of-unbuilt-pair-size",
+   "expr": "Cardinality({{TRUE, 1}, {2}}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "d-graph-demanded-edges",
+   "expr": "G!AreConnectedIn(v, v + 1, [node |-> {v, v + 1}, edge |-> {<<1>>, <<TRUE>>}])",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "d-graph-simple-empty",
+   "expr": "G!SimplePath([node |-> {}, edge |-> {<<v>>, <<TRUE>>}]) = {}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "d-graph-lazy-product",
+   "expr": "G!IsStronglyConnected([node |-> {}, edge |-> ({v} \\X {v, TRUE})])",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "d-raw-product-size",
+   "expr": "Cardinality({v, TRUE} \\X {v}) > 0",
+   "expect": "TRUE",
+   "level": 1
   }
  ]
 }
