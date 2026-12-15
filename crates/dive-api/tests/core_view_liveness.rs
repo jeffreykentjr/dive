@@ -1535,8 +1535,36 @@ ActP == [][h' = h]_vars
     }
 }
 
-/// A small deterministic generator of comparison operands for
+/// A comparison operand for
 /// [`generated_comparisons_under_a_view_answer_as_without_it`].
+#[derive(Clone)]
+enum Operand {
+    Leaf(&'static str),
+    Tuple(Vec<Operand>),
+    Record(Vec<(&'static str, Operand)>),
+    /// A function of domain `{"a", "b"}`.
+    Strings(Box<Operand>, Box<Operand>),
+}
+
+impl std::fmt::Display for Operand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let join = |parts: Vec<String>| parts.join(", ");
+        match self {
+            Self::Leaf(l) => f.write_str(l),
+            Self::Tuple(t) => write!(f, "<<{}>>", join(t.iter().map(ToString::to_string).collect())),
+            Self::Record(r) => write!(
+                f,
+                "[{}]",
+                join(r.iter().map(|(k, v)| format!("{k} |-> {v}")).collect())
+            ),
+            Self::Strings(a, b) => {
+                write!(f, "[s \\in {{\"a\", \"b\"}} |-> IF s = \"a\" THEN {a} ELSE {b}]")
+            }
+        }
+    }
+}
+
+/// A small deterministic generator of [`Operand`]s.
 struct Operands(u64);
 
 impl Operands {
@@ -1547,37 +1575,81 @@ impl Operands {
         usize::try_from(self.0 % n as u64).unwrap_or(0)
     }
 
-    /// An operand of at most `depth` levels: kept, dropped (`h` a set of
-    /// strings or of integers, `k` an integer)
-    /// or known scalars and sets, in tuples, records with overlapping or
-    /// disjoint fields, and string-domain functions.
-    fn operand(&mut self, depth: usize) -> String {
-        const LEAVES: [&str; 11] = [
-            "x", "x + 2", "h", "k", "x - 1", "0", "1", "\"s\"", "{\"s\"}", "{1}", "<<\"s\">>",
+    /// A leaf: kept (`x`), dropped (`h`, a set of strings or of integers,
+    /// and `k`, an integer) or known.
+    fn leaf(&mut self) -> Operand {
+        const LEAVES: [&str; 10] = [
+            "x", "x + 2", "h", "h", "k", "0", "\"s\"", "{\"s\"}", "{1}", "<<\"s\">>",
         ];
+        Operand::Leaf(LEAVES[self.next(LEAVES.len())])
+    }
+
+    /// An operand of at most `depth` levels: tuples, records and
+    /// string-domain functions over leaves.
+    fn operand(&mut self, depth: usize) -> Operand {
         match if depth == 0 { 0 } else { self.next(4) } {
-            1 => {
-                let parts: Vec<String> = (0..=self.next(3)).map(|_| self.operand(depth - 1)).collect();
-                format!("<<{}>>", parts.join(", "))
-            }
+            1 => Operand::Tuple((0..=self.next(3)).map(|_| self.operand(depth - 1)).collect()),
             2 => {
                 let mut fields = Vec::new();
-                for f in ["a", "b", "c"] {
+                for k in ["a", "b", "c"] {
                     if self.next(3) > 0 {
-                        fields.push(format!("{f} |-> {}", self.operand(depth - 1)));
+                        fields.push((k, self.operand(depth - 1)));
                     }
                 }
                 if fields.is_empty() {
-                    fields.push(format!("a |-> {}", self.operand(depth - 1)));
+                    fields.push(("a", self.operand(depth - 1)));
                 }
-                format!("[{}]", fields.join(", "))
+                Operand::Record(fields)
             }
-            3 => format!(
-                "[s \\in {{\"a\", \"b\"}} |-> IF s = \"a\" THEN {} ELSE {}]",
-                self.operand(depth - 1),
-                self.operand(depth - 1)
+            3 => Operand::Strings(
+                Box::new(self.operand(depth - 1)),
+                Box::new(self.operand(depth - 1)),
             ),
-            _ => LEAVES[self.next(LEAVES.len())].to_owned(),
+            _ => self.leaf(),
+        }
+    }
+
+    /// `o` perturbed: leaves replaced, tuples lengthened or shortened, and
+    /// record fields dropped, added or renamed, so that the two sides of a
+    /// comparison share most of their structure.
+    fn perturb(&mut self, o: &Operand) -> Operand {
+        match o {
+            _ if self.next(8) == 0 => self.operand(1),
+            Operand::Leaf(_) if self.next(2) == 0 => self.leaf(),
+            Operand::Leaf(_) => o.clone(),
+            Operand::Tuple(t) => {
+                let mut t: Vec<Operand> = t.iter().map(|v| self.perturb(v)).collect();
+                match self.next(4) {
+                    0 => t.push(self.leaf()),
+                    1 if t.len() > 1 => {
+                        t.pop();
+                    }
+                    _ => {}
+                }
+                Operand::Tuple(t)
+            }
+            Operand::Record(r) => {
+                let mut r: Vec<(&'static str, Operand)> =
+                    r.iter().map(|(k, v)| (*k, self.perturb(v))).collect();
+                match self.next(4) {
+                    0 if r.len() > 1 => {
+                        r.pop();
+                    }
+                    1 if !r.iter().any(|(k, _)| *k == "d") => r.push(("d", self.leaf())),
+                    2 => {
+                        if let Some(last) = r.last_mut()
+                            && !matches!(last.0, "d" | "e")
+                        {
+                            last.0 = "e";
+                        }
+                    }
+                    _ => {}
+                }
+                Operand::Record(r)
+            }
+            Operand::Strings(a, b) => {
+                Operand::Strings(Box::new(self.perturb(a)), Box::new(self.perturb(b)))
+            }
         }
     }
 }
@@ -1596,8 +1668,9 @@ fn generated_comparisons_under_a_view_answer_as_without_it() {
     let mut g = Operands(0x9e37_79b9_7f4a_7c15);
     let mut certified = [0usize; 2];
     let mut refused = [0usize; 2];
-    for i in 0..240 {
-        let (l, r) = (g.operand(2), g.operand(2));
+    for i in 0..300 {
+        let l = g.operand(2);
+        let r = g.perturb(&l);
         let inv = match g.next(3) {
             0 => format!("{l} # {r}"),
             1 => format!("~({l} = {r})"),
