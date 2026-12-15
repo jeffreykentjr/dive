@@ -990,51 +990,87 @@ impl Gen<'_, '_, '_> {
         }
     }
 
-    /// Whether a test that assigns nothing holds, evaluated in the order
-    /// TLC's rules evaluate it (conjuncts in order, a `\A`'s first binding
-    /// and then the others from the last), strong-Kleene in its open
-    /// operands (ADR 0172).
+    /// Whether a test that assigns nothing holds. It follows the rules
+    /// [`Self::step`] applies to it, in TLC's order and with TLC's errors
+    /// (conjuncts in order, a `\A`'s first binding and then the others from
+    /// the last, an operator's body), strong-Kleene in its open operands
+    /// (ADR 0172). Only [`Self::plain`] tests reach it: each continues at
+    /// most once, so the test decides whether its rule continues.
     fn test(&mut self, e: ExprId, env: &Env) -> Result<bool> {
+        self.test_inner(e, env).map_err(|error| error.at(e))
+    }
+
+    /// A value of a test's condition, with an open error kept in `open`.
+    fn kleene_value(&mut self, e: ExprId, env: &Env, open: &mut crate::eq3::Open) -> Result<Option<Ev>> {
+        match self.eval(env, e) {
+            Ok(v) => Ok(Some(v)),
+            Err(error) if crate::eq3::is_open(&error) => {
+                open.note(error);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    #[allow(clippy::too_many_lines, reason = "one arm per rule of `step`")]
+    fn test_inner(&mut self, e: ExprId, env: &Env) -> Result<bool> {
         let core = self.core;
+        let _g = core.enter(e)?;
         let node = core.ir.node(e);
         match &node.expr {
-            Expr::Junction { kind, items, .. } => {
-                let and = *kind == JunctionKind::And;
+            Expr::Junction {
+                kind: JunctionKind::And,
+                items,
+                ..
+            } => {
                 let mut open = crate::eq3::Open::default();
                 for &i in items {
-                    if self.kleene_test(i, env, &mut open)? == Some(!and) {
-                        return Ok(!and);
+                    if self.kleene_test(i, env, &mut open)? == Some(false) {
+                        return Ok(false);
                     }
                 }
-                open.error().map_or(Ok(and), Err)
+                open.error().map_or(Ok(true), Err)
             }
             Expr::Quant {
-                kind: kind @ (QuantKind::Exists | QuantKind::Forall),
+                kind: QuantKind::Forall,
                 bounds,
                 body,
             } if bounds.iter().all(|b| b.domain.is_some()) => {
-                let exists = *kind == QuantKind::Exists;
                 let st = self.st();
                 let mut envs: Vec<Env> = Vec::new();
                 core.for_each_quantified_context(&mut env.clone(), &st, bounds, e, &mut |_, env1| {
                     envs.push(env1.clone());
                     Ok(true)
                 })?;
-                if !exists && envs.len() > 1 {
+                if envs.len() > 1 {
                     envs[1..].reverse();
                 }
                 let mut open = crate::eq3::Open::default();
                 for env1 in &envs {
-                    if self.kleene_test(*body, env1, &mut open)? == Some(exists) {
-                        return Ok(exists);
+                    if self.kleene_test(*body, env1, &mut open)? == Some(false) {
+                        return Ok(false);
                     }
                 }
-                open.error().map_or(Ok(!exists), Err)
+                open.error().map_or(Ok(true), Err)
             }
             Expr::If { cond, then, other } => {
                 let mut open = crate::eq3::Open::default();
-                match self.kleene_test(*cond, env, &mut open)? {
-                    Some(c) => self.test(if c { *then } else { *other }, env),
+                match self.kleene_value(*cond, env, &mut open)? {
+                    Some(Ev::V(Value::Bool(c))) => self.test(if c { *then } else { *other }, env),
+                    Some(other) => {
+                        let kind = core.kind_of(&other);
+                        Err(EvalError::general(if self.init {
+                            format!(
+                                "In computing initial states, a non-boolean expression ({kind}) was used as the condition of an IF.\n{}",
+                                core.loc(e)
+                            )
+                        } else {
+                            format!(
+                                "In computing next states, a non-boolean expression ({kind}) was used as the condition of an IF.{}",
+                                core.loc(e)
+                            )
+                        }))
+                    }
                     None => {
                         let mut branches = crate::eq3::Open::default();
                         let t = self.kleene_test(*then, env, &mut branches)?;
@@ -1053,9 +1089,23 @@ impl Gen<'_, '_, '_> {
             }
             Expr::Implies(a, b) => {
                 let mut open = crate::eq3::Open::default();
-                match self.kleene_test(*a, env, &mut open)? {
-                    Some(true) => self.test(*b, env),
-                    Some(false) => Ok(true),
+                match self.kleene_value(*a, env, &mut open)? {
+                    Some(Ev::V(Value::Bool(true))) => self.test(*b, env),
+                    Some(Ev::V(Value::Bool(false))) => Ok(true),
+                    Some(other) => {
+                        let kind = core.kind_of(&other);
+                        Err(EvalError::general(if self.init {
+                            format!(
+                                "In computing initial states of a predicate of form P => Q, P was {kind}\n.{}",
+                                core.loc(e)
+                            )
+                        } else {
+                            format!(
+                                "In computing next states of a predicate of the form P => Q, P was\n{kind}.\n{}",
+                                core.loc(e)
+                            )
+                        }))
+                    }
                     None => match self.kleene_test(*b, env, &mut open)? {
                         Some(true) => Ok(true),
                         _ => Err(open.error().unwrap_or_else(|| {
@@ -1064,10 +1114,138 @@ impl Gen<'_, '_, '_> {
                     },
                 }
             }
+            Expr::Case { arms, other } => {
+                for arm in arms {
+                    match self.eval(env, arm.guard)? {
+                        Ev::V(Value::Bool(true)) => return self.test(arm.value, env),
+                        Ev::V(Value::Bool(false)) => {}
+                        other => {
+                            return Err(EvalError::general(format!(
+                                "In computing {}, a non-boolean expression ({}) was used as a guard condition of a CASE.\n{}",
+                                self.what(),
+                                core.kind_of(&other),
+                                core.loc(arm.value)
+                            )));
+                        }
+                    }
+                }
+                match other {
+                    Some(o) => self.test(*o, env),
+                    None => Err(EvalError::general(format!(
+                        "In computing {}, TLC encountered a CASE with no conditions true.\n{}",
+                        self.what(),
+                        core.loc(e)
+                    ))),
+                }
+            }
+            Expr::Let { defs, body } => {
+                let env1 = core.bind_let_uncached(env, defs);
+                self.test(*body, &env1)
+            }
+            Expr::Label { body, .. } | Expr::Selected(body) => self.test(*body, env),
+            Expr::Def(_) | Expr::Apply { .. } => {
+                let st = self.st();
+                match core.op_target(env, &st, e)? {
+                    OpTarget::Body(env1, body) => self.test(body, &env1),
+                    OpTarget::Thunk(t) => match t.cached(&self.st_cache(), core.host.cache_domain()) {
+                        Some(v) => self.bool_of(&v, e),
+                        None => self.test(t.expr, &t.env),
+                    },
+                    OpTarget::Value(v) => self.bool_of(&v, e),
+                }
+            }
             _ => match self.eval(env, e)? {
                 Ev::V(Value::Bool(b)) => Ok(b),
+                other if self.init => Err(EvalError::general(format!(
+                    "In computing initial states, TLC expected a boolean expression,\nbut instead found {}.\n{}",
+                    self.core.ev_string(&other),
+                    self.core.loc(e)
+                ))),
+                _ if matches!(node.expr, Expr::Num(_) | Expr::Str(_)) => Err(EvalError::general(format!(
+                    "The next state relation is not a boolean expression.\n{}",
+                    self.core.loc(e)
+                ))),
                 other => Err(self.expected_bool(&other, e)),
             },
+        }
+    }
+
+    /// The boolean an operator's value gives, as [`Self::after_bool`] reads it.
+    fn bool_of(&self, v: &Ev, e: ExprId) -> Result<bool> {
+        match v {
+            Ev::V(Value::Bool(b)) => Ok(*b),
+            other => Err(self.expected_bool(other, e)),
+        }
+    }
+
+    /// Whether the default profile's strong-Kleene rule applies to `e` in
+    /// [`Self::step`]: a disjunction of [`Self::plain`] tests, a `\E` over
+    /// one, or a plain test.
+    fn plain_gate(&self, e: ExprId) -> bool {
+        match &self.core.ir.node(e).expr {
+            Expr::Junction {
+                kind: JunctionKind::Or,
+                items,
+                ..
+            } => items.iter().all(|&i| self.plain(i, 1)),
+            Expr::Quant {
+                kind: QuantKind::Exists,
+                bounds,
+                body,
+            } => bounds.iter().all(|b| b.domain.is_some()) && self.plain(*body, 1),
+            _ => self.plain(e, 0),
+        }
+    }
+
+    /// Whether `e` is a test whose rule in [`Self::step`] continues at most
+    /// once with nothing assigned: a leaf, or a conjunction, `\A`, `IF`,
+    /// `=>`, `CASE`, `LET`, label or user-defined operator of such tests.
+    /// A disjunction, `\E` or function application is not one: its rule
+    /// may continue once for each disjunct, binding or lambda body.
+    fn plain(&self, e: ExprId, depth: u32) -> bool {
+        if depth > 64 {
+            return false;
+        }
+        let ir = &self.core.ir;
+        match &ir.node(e).expr {
+            Expr::Junction {
+                kind: JunctionKind::And,
+                items,
+                ..
+            } => items.iter().all(|&i| self.plain(i, depth + 1)),
+            Expr::Junction { .. }
+            | Expr::Quant { .. }
+            | Expr::FcnApply { .. }
+            | Expr::Subst { .. }
+            | Expr::Local(_)
+            | Expr::Const(_)
+            | Expr::SubstRef { .. }
+            | Expr::Unchanged(_)
+            | Expr::Cdot(..)
+            | Expr::StepBox { .. }
+            | Expr::StepAngle { .. } => matches!(
+                &ir.node(e).expr,
+                Expr::Quant { kind: QuantKind::Forall, bounds, body }
+                    if bounds.iter().all(|b| b.domain.is_some()) && self.plain(*body, depth + 1)
+            ),
+            Expr::If { then, other, .. } => {
+                self.plain(*then, depth + 1) && self.plain(*other, depth + 1)
+            }
+            Expr::Implies(_, b) => self.plain(*b, depth + 1),
+            Expr::Case { arms, other } => {
+                arms.iter().all(|arm| self.plain(arm.value, depth + 1))
+                    && other.is_none_or(|o| self.plain(o, depth + 1))
+            }
+            Expr::Let { body, .. } | Expr::Label { body, .. } | Expr::Selected(body) => {
+                self.plain(*body, depth + 1)
+            }
+            Expr::Def(d)
+            | Expr::Apply {
+                callee: OpRef::Def(d),
+                ..
+            } => self.plain(ir.def(*d).body, depth + 1),
+            Expr::Apply { callee, .. } => matches!(callee, OpRef::Std(_)),
+            _ => true,
         }
     }
 
@@ -1133,6 +1311,7 @@ impl Gen<'_, '_, '_> {
         if core.opts.comparisons == crate::options::Comparisons::Tla
             && self.choices.is_none()
             && self.assigns_nothing(e)
+            && self.plain_gate(e)
         {
             match &node.expr {
                 Expr::Junction {
