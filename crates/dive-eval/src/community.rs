@@ -1461,7 +1461,17 @@ impl Core {
         }
         // A literal TLA+ leaves unbuilt (ADR 0172 rule 1) is an explicit
         // collection: `toSetEnum` leaves it as written, and only a use that
-        // needs its identity demands it.
+        // needs its identity demands it. So is a product of explicit axes
+        // over one: its edges are enumerated only when an answer needs them.
+        let explicit = |axis: &Value| {
+            matches!(axis, Value::Set(s)
+                if s.stored_elements().is_some() || crate::tla_cmp::unbuilt_elements(s).is_some())
+        };
+        if crate::tla_cmp::holds_unbuilt(value)
+            && set.as_product().is_some_and(|axes| axes.iter().all(explicit))
+        {
+            return Ok(Some(set.clone()));
+        }
         if set.stored_elements().is_none() && crate::tla_cmp::unbuilt_elements(set).is_none() {
             self.to_set_enum(value)?;
         }

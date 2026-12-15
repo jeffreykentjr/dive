@@ -38,6 +38,17 @@ fn set_conversion(m: &mut Machine, op: StdOp, value: Handle) -> Result<Option<Ha
         if empty == Some(true) {
             return Ok(Some(m.heap.empty_set()));
         }
+        // A product of explicit axes over an unbuilt literal (ADR 0172
+        // rule 1) stays as written: its edges are enumerated only when an
+        // answer needs them.
+        let axes = &m.heap.view(value).data;
+        let kind = |axis: &Handle| axis.is_compound().then(|| m.heap.view(*axis).kind);
+        if !m.heap.store().semantics().tlc_comparisons
+            && axes.iter().all(|a| matches!(kind(a), Some(Kind::Set | Kind::SetEnum)))
+            && axes.iter().any(|a| kind(a) == Some(Kind::SetEnum))
+        {
+            return Ok(Some(value));
+        }
     }
     Ok(enumerable(m, op, value)?.map(|_| value))
 }
