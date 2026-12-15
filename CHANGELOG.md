@@ -5,7 +5,7 @@ are in git history.
 
 ## Unreleased
 
-- `dive check` with several workers expands a level with fewer states than workers on one thread instead of waking the worker pool for it. A 1,100,000-state counter, one state per level, took 9 seconds at four workers against 0.4 at one.
+- `dive check` with several workers expands a level with fewer states than workers on one thread instead of waking the worker pool for it. A 1,100,000-state counter, one state per level, took 7.8, 9.1 and 13.2 seconds at two, four and eight workers against 0.4 at one, and now takes 0.4 at each.
 - `dive check` no longer measures the whole value store after every breadth-first level to decide whether to reclaim it; it keeps a running bound and measures only when the bound passes the trigger. A 1,100,000-state counter, one state per level, took 8.7 seconds at one worker and now takes 0.4; at four workers it took 21 and now takes 9.
 - `dive check` certifies a safety-only `VIEW` from the search's own graph instead of a second search over the `VIEW` classes. A 1,100,000-state counter with deadlock checking took 13 seconds at one worker and now takes 4.5; at four workers it took 25 and now takes 12.
 - `dive validate-trace` accepts an action-property violation under a `VIEW` whose last state fails an invariant when an earlier state of the trace has the same `VIEW` value: the search does not check invariants on a state whose `VIEW` value it has already recorded. It rejected the trace, which `dive check` reports and TLC agrees with. When no earlier state shares the `VIEW` value, it reports the trace as undecided instead of invalid.
