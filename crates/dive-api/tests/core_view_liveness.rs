@@ -1534,3 +1534,106 @@ ActP == [][h' = h]_vars
         }
     }
 }
+
+/// A small deterministic generator of comparison operands for
+/// [`generated_comparisons_under_a_view_answer_as_without_it`].
+struct Operands(u64);
+
+impl Operands {
+    fn next(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % n as u64).unwrap_or(0)
+    }
+
+    /// An operand of at most `depth` levels: kept, dropped (`h` a set of
+    /// strings or of integers, `g` an integer or a string, `k` an integer)
+    /// or known scalars and sets, in tuples, records with overlapping or
+    /// disjoint fields, and string-domain functions.
+    fn operand(&mut self, depth: usize) -> String {
+        const LEAVES: [&str; 11] = [
+            "x", "x + 2", "h", "g", "k", "0", "1", "\"s\"", "{\"s\"}", "{1}", "{}",
+        ];
+        match if depth == 0 { 0 } else { self.next(4) } {
+            1 => {
+                let parts: Vec<String> = (0..=self.next(3)).map(|_| self.operand(depth - 1)).collect();
+                format!("<<{}>>", parts.join(", "))
+            }
+            2 => {
+                let mut fields = Vec::new();
+                for f in ["a", "b", "c"] {
+                    if self.next(3) > 0 {
+                        fields.push(format!("{f} |-> {}", self.operand(depth - 1)));
+                    }
+                }
+                if fields.is_empty() {
+                    fields.push(format!("a |-> {}", self.operand(depth - 1)));
+                }
+                format!("[{}]", fields.join(", "))
+            }
+            3 => format!(
+                "[s \\in {{\"a\", \"b\"}} |-> IF s = \"a\" THEN {} ELSE {}]",
+                self.operand(depth - 1),
+                self.operand(depth - 1)
+            ),
+            _ => LEAVES[self.next(LEAVES.len())].to_owned(),
+        }
+    }
+}
+
+/// Generated comparisons of kept and dropped data under `View == x`, where
+/// dropped leaves vary in kind across a class: in both profiles a run with
+/// the VIEW succeeds only when the run without it does, and otherwise both
+/// do not succeed (only a success is certified; D-058). Under
+/// `--compat=tlc` Core refuses to compare values of different shapes, in
+/// any component, so this is the convergence check for the certificate's
+/// TLC comparisons.
+#[test]
+fn generated_comparisons_under_a_view_answer_as_without_it() {
+    let mut g = Operands(0x9e37_79b9_7f4a_7c15);
+    let mut certified = [0usize; 2];
+    let mut refused = [0usize; 2];
+    for i in 0..240 {
+        let (l, r) = (g.operand(2), g.operand(2));
+        let inv = match g.next(3) {
+            0 => format!("{l} # {r}"),
+            1 => format!("~({l} = {r})"),
+            _ => format!("{l} \\notin {{{r}}}"),
+        };
+        let module = format!(
+            "---- MODULE ViewLive ----
+EXTENDS Integers, FiniteSets
+VARIABLES x, h, g, k
+View == x
+Init == x = 0 /\\ h = {{\"t\"}} /\\ g = 1 /\\ k = 1
+Next == x' = 1 - x /\\ h' \\in {{{{\"t\"}}, {{1}}}} /\\ g' \\in {{1, \"u\"}} /\\ k' \\in {{1, 2}}
+Inv == {inv}
+====
+"
+        );
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+        let plain = spec(&format!("generated-{i}-plain"), &module, cfg);
+        let viewed = spec(&format!("generated-{i}"), &module, &format!("{cfg}VIEW View\n"));
+        for (p, compat_tlc) in [false, true].into_iter().enumerate() {
+            let want = run(&plain, compat_tlc, 1);
+            let d = run(&viewed, compat_tlc, 1);
+            let at = format!("{i} {compat_tlc} `{inv}`: {want} / {d}");
+            if d["verdict"] == "success" {
+                assert_eq!(want["verdict"], "success", "{at}");
+                if d["view_liveness"].is_null() {
+                    certified[p] += 1;
+                }
+            } else {
+                assert_ne!(want["verdict"], "success", "{at}");
+            }
+            if want["verdict"] == "unsupported" {
+                refused[p] += 1;
+            }
+        }
+    }
+    // The generator reaches both outcomes: certified successes in both
+    // profiles, and comparisons Core refuses under TLC comparisons.
+    assert!(certified[0] > 0 && certified[1] > 0, "{certified:?}");
+    assert!(refused[1] > 0, "{refused:?}");
+}

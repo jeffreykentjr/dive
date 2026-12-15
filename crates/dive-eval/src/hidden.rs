@@ -2278,45 +2278,62 @@ impl Session {
                 };
                 // TLC's comparison refuses values of different shapes, and
                 // Core's TLC-profile comparison refuses them in any component,
-                // in whatever order TLC would walk them. So under TLC
-                // comparisons every component is compared, and one that is
-                // not proved equal and may be of another shape in some state
-                // of the class (a hidden set, say, whose kind says nothing of
-                // its parts) keeps the others from deciding.
-                let tlc = self.tlc_comparisons();
-                if tlc && p.shape != q.shape {
+                // before lengths, keys or the other components decide. So
+                // under TLC comparisons a component pair that may be of
+                // different shapes in some state of the class keeps the whole
+                // comparison undecided; only then may the walk below decide.
+                if self.tlc_comparisons() && self.tlc_may_refuse(a, b)? {
                     return Ok(None);
                 }
                 if p.entries.len() != q.entries.len() {
                     return Ok(Some(false));
                 }
                 let mut unknown = false;
-                let mut differs = false;
-                let mut risky = false;
                 for (k, v) in &p.entries {
                     let Some(w) = entry(&q, k) else {
                         return Ok(Some(false));
                     };
-                    let eq = self.equal(v, w)?;
-                    if tlc && eq != Some(true) && tlc_may_refuse(v, w) {
-                        risky = true;
-                    }
-                    match eq {
-                        Some(false) if !tlc => return Ok(Some(false)),
-                        Some(false) => differs = true,
+                    match self.equal(v, w)? {
+                        Some(false) => return Ok(Some(false)),
                         Some(true) => {}
                         None => unknown = true,
                     }
                 }
-                if risky {
-                    return Ok(None);
-                }
-                if differs {
-                    return Ok(Some(false));
-                }
                 Ok(if unknown { None } else { Some(true) })
             }
         }
+    }
+
+    /// Whether TLC's comparison of `v` with `w` may refuse in some state of
+    /// the class, as Core's TLC-profile comparison does when any component
+    /// pair differs in shape: unless they are computed alike, both known (an
+    /// error comparing them is returned), Booleans, integers or strings of
+    /// one kind, or functions of one shape whose pairs at the keys both have
+    /// are, recursively. A hidden part whose kind differs across the class's
+    /// states has no kind, so it may refuse.
+    fn tlc_may_refuse(&self, v: &Abs, w: &Abs) -> R<bool> {
+        if let (Abs::Known(x), Abs::Known(y)) = (v, w) {
+            self.core.equals(x, y)?;
+            return Ok(false);
+        }
+        if self.same(v, w)? {
+            return Ok(false);
+        }
+        if let (Some(p), Some(q)) = (v.entries(), w.entries()) {
+            if p.shape != q.shape {
+                return Ok(true);
+            }
+            for (k, x) in &p.entries {
+                if let Some(y) = entry(&q, k)
+                    && self.tlc_may_refuse(x, y)?
+                {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+        let k = v.kind();
+        Ok(!(k == w.kind() && matches!(k, Some(Kind::Bool | Kind::Int | Kind::Str))))
     }
 
     /// Whether `a` and `b` are computed alike: the same known values and the
@@ -3489,25 +3506,6 @@ fn may_fail_as(f: Fail) -> Fail {
         Fail::Undecided { expr, .. } => partial(expr),
         other => other,
     }
-}
-
-/// Whether TLC's comparison of `v` with `w`, which [`Session::equal`] left
-/// undecided, may refuse in some state of the class: unless both are
-/// Booleans, integers or strings of one kind, or functions of one shape
-/// whose components are, key by key. A hidden part whose kind differs
-/// across the class's states has no kind, so it may refuse.
-fn tlc_may_refuse(v: &Abs, w: &Abs) -> bool {
-    if v.is_known() && w.is_known() {
-        return false;
-    }
-    if let (Some(p), Some(q)) = (v.entries(), w.entries()) {
-        return p.shape != q.shape
-            || p.entries
-                .iter()
-                .any(|(k, x)| entry(&q, k).is_some_and(|y| tlc_may_refuse(x, y)));
-    }
-    let k = v.kind();
-    !(k == w.kind() && matches!(k, Some(Kind::Bool | Kind::Int | Kind::Str)))
 }
 
 /// The value of `p` at the key `k`, when it has one.
