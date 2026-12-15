@@ -795,6 +795,34 @@ impl<'h> Kernel<'h> {
         }
     }
 
+    /// Records which values the atoms of `error` relate, when all are
+    /// scalars (see [`crate::eval::Open::error`]).
+    pub(crate) fn register_open(&self, error: &Error) {
+        if !self
+            .atoms
+            .iter()
+            .all(|&(a, b)| !a.is_compound() && !b.is_compound())
+        {
+            return;
+        }
+        let mut nodes: Vec<String> = Vec::new();
+        for &(a, b) in &self.atoms {
+            for v in [a, b] {
+                let shown = show(self.heap, v);
+                if !nodes.contains(&shown) {
+                    nodes.push(shown);
+                }
+            }
+        }
+        OPEN_ATOMS.with(|open| {
+            let mut open = open.borrow_mut();
+            if open.len() == 64 {
+                open.pop_front();
+            }
+            open.push_back((error.message().to_owned(), nodes));
+        });
+    }
+
     /// The identification `assign` in words: its equal atoms, or that the
     /// values are all distinct.
     pub(crate) fn describe(&self, assign: u64) -> String {
@@ -833,6 +861,25 @@ impl<'h> Kernel<'h> {
             self.describe(no)
         )
     }
+}
+
+thread_local! {
+    /// The values the atoms of recent `unspecified-value` errors relate, by
+    /// message, when they are all scalars.
+    static OPEN_ATOMS: std::cell::RefCell<std::collections::VecDeque<(String, Vec<String>)>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+/// The scalar values the atoms of a recorded `unspecified-value` error
+/// relate.
+pub(crate) fn open_atoms(error: &Error) -> Option<Vec<String>> {
+    OPEN_ATOMS.with(|open| {
+        open.borrow()
+            .iter()
+            .rev()
+            .find(|(message, _)| message == error.message())
+            .map(|(_, nodes)| nodes.clone())
+    })
 }
 
 /// The root of `i` in a union-find forest.

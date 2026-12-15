@@ -175,11 +175,24 @@ pub(crate) fn is_open(error: &EvalError) -> bool {
 pub(crate) struct Open {
     first: Option<EvalError>,
     several: bool,
+    /// Each open operand's atom values, while all are known (see
+    /// [`Self::error`]).
+    parts: Option<Vec<Vec<String>>>,
 }
 
 impl Open {
     /// Records an open operand's error.
     pub(crate) fn note(&mut self, e: EvalError) {
+        let atoms = e
+            .message()
+            .starts_with("unspecified-value: ")
+            .then(|| open_atoms(&e))
+            .flatten();
+        match (&mut self.parts, atoms) {
+            (Some(parts), Some(atoms)) => parts.push(atoms),
+            (None, Some(atoms)) if self.first.is_none() => self.parts = Some(vec![atoms]),
+            (parts, _) => *parts = None,
+        }
         if self.first.is_some() {
             self.several = true;
         } else {
@@ -187,11 +200,24 @@ impl Open {
         }
     }
 
-    /// The error of an undecided result, if any operand was open.
+    /// The error of an undecided result, if any operand was open. With
+    /// several open operands the first one's error stands only when their
+    /// atoms relate disjoint sets of scalars: each operand then varies on
+    /// its own, so the combination does too. Otherwise the result is the
+    /// undecided refusal.
     pub(crate) fn error(self) -> Option<EvalError> {
         let first = self.first?;
         if self.several && first.message().starts_with("unspecified-value: ") {
-            return Some(undecided("a result that combines several comparisons"));
+            let independent = self.parts.is_some_and(|parts| {
+                parts.iter().enumerate().all(|(i, a)| {
+                    parts[i + 1..]
+                        .iter()
+                        .all(|b| a.iter().all(|x| !b.contains(x)))
+                })
+            });
+            if !independent {
+                return Some(undecided("a result that combines several comparisons"));
+            }
         }
         Some(first)
     }
@@ -817,12 +843,59 @@ pub(crate) fn settle(kernel: &mut Kernel, form: &Form, what: &dyn Fn() -> String
     let text = what();
     match kernel.resolve(form, &text)? {
         Resolved::Bool(b) => Ok(b),
-        Resolved::Unspecified { yes, no } => Err(unspecified(&format!(
-            "{text} is TRUE if {} and FALSE if {}; TLA+ does not say which",
-            kernel.describe(yes),
-            kernel.describe(no)
-        ))),
+        Resolved::Unspecified { yes, no } => {
+            let error = unspecified(&format!(
+                "{text} is TRUE if {} and FALSE if {}; TLA+ does not say which",
+                kernel.describe(yes),
+                kernel.describe(no)
+            ));
+            register_open(&error, kernel);
+            Err(error)
+        }
     }
+}
+
+thread_local! {
+    /// The values the atoms of recent `unspecified-value` errors relate, by
+    /// message, when they are all scalars (see [`Open::error`]).
+    static OPEN_ATOMS: std::cell::RefCell<std::collections::VecDeque<(String, Vec<String>)>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+/// Records which values the atoms of `error` relate, when all are scalars.
+fn register_open(error: &EvalError, kernel: &Kernel) {
+    let scalar = |v: &Value| !matches!(v, Value::Set(_) | Value::Fcn(_));
+    if !kernel.atoms.iter().all(|(a, b)| scalar(a) && scalar(b)) {
+        return;
+    }
+    let mut nodes: Vec<String> = Vec::new();
+    for (a, b) in &kernel.atoms {
+        for v in [a, b] {
+            let shown = show(v, kernel.ctx);
+            if !nodes.contains(&shown) {
+                nodes.push(shown);
+            }
+        }
+    }
+    OPEN_ATOMS.with(|open| {
+        let mut open = open.borrow_mut();
+        if open.len() == 64 {
+            open.pop_front();
+        }
+        open.push_back((error.message().to_owned(), nodes));
+    });
+}
+
+/// The scalar values the atoms of a recorded `unspecified-value` error
+/// relate.
+fn open_atoms(error: &EvalError) -> Option<Vec<String>> {
+    OPEN_ATOMS.with(|open| {
+        open.borrow()
+            .iter()
+            .rev()
+            .find(|(message, _)| message == error.message())
+            .map(|(_, nodes)| nodes.clone())
+    })
 }
 
 /// A determined comparison shape (ADR 0172 rule 8): two distinct values of

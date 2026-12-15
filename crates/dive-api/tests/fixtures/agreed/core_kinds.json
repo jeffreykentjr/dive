@@ -12,7 +12,7 @@
   "comparisons_across_kinds_are_never_answered_wrongly/0#17": "Object {\"distinct\": Number(1), \"exit\": Number(13), \"generated\": Number(1), \"verdict\": String(\"evaluation-error\")}",
   "comparisons_across_kinds_are_never_answered_wrongly/0#18": "Object {\"distinct\": Number(1), \"exit\": Number(13), \"generated\": Number(1), \"verdict\": String(\"evaluation-error\")}",
   "comparisons_across_kinds_are_never_answered_wrongly/0#19": "Object {\"distinct\": Number(2), \"exit\": Number(13), \"generated\": Number(2), \"verdict\": String(\"evaluation-error\")}",
-  "comparisons_across_kinds_are_never_answered_wrongly/0#2": "Object {\"distinct\": Number(1), \"exit\": Number(13), \"generated\": Number(1), \"verdict\": String(\"evaluation-error\")}",
+  "comparisons_across_kinds_are_never_answered_wrongly/0#2": "Object {\"distinct\": Number(3), \"exit\": Number(0), \"generated\": Number(3), \"verdict\": String(\"success\")}",
   "comparisons_across_kinds_are_never_answered_wrongly/0#20": "Object {\"distinct\": Number(1), \"exit\": Number(13), \"generated\": Number(1), \"verdict\": String(\"evaluation-error\")}",
   "comparisons_across_kinds_are_never_answered_wrongly/0#21": "Object {\"distinct\": Number(1), \"exit\": Number(13), \"generated\": Number(1), \"verdict\": String(\"evaluation-error\")}",
   "comparisons_across_kinds_are_never_answered_wrongly/0#22": "Object {\"distinct\": Number(1), \"exit\": Number(13), \"generated\": Number(1), \"verdict\": String(\"evaluation-error\")}",

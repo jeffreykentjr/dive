@@ -287,10 +287,12 @@ pub(crate) fn settle(
     let text = what();
     match kernel.resolve(form, &text)? {
         Resolved::Bool(b) => Ok(b),
-        Resolved::Unspecified { yes, no } => Err(crate::eq3::unspecified(
-            tlc,
-            &kernel.explain(&text, yes, no, "TRUE", "FALSE"),
-        )),
+        Resolved::Unspecified { yes, no } => {
+            let error =
+                crate::eq3::unspecified(tlc, &kernel.explain(&text, yes, no, "TRUE", "FALSE"));
+            kernel.register_open(&error);
+            Err(error)
+        }
     }
 }
 

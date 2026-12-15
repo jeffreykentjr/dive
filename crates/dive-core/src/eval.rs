@@ -4026,11 +4026,24 @@ impl Machine {
 pub struct Open {
     first: Option<Error>,
     several: bool,
+    /// Each open operand's atom values, while all are known (see
+    /// [`Self::error`]).
+    parts: Option<Vec<Vec<String>>>,
 }
 
 impl Open {
     /// Records an open operand's error.
     pub fn note(&mut self, e: Error) {
+        let atoms = if e.kind() == crate::ErrorKind::Unsupported {
+            None
+        } else {
+            crate::eq3::open_atoms(&e)
+        };
+        match (&mut self.parts, atoms) {
+            (Some(parts), Some(atoms)) => parts.push(atoms),
+            (None, Some(atoms)) if self.first.is_none() => self.parts = Some(vec![atoms]),
+            (parts, _) => *parts = None,
+        }
         if self.first.is_some() {
             self.several = true;
         } else {
@@ -4038,14 +4051,27 @@ impl Open {
         }
     }
 
-    /// The error of an undecided result, if any operand was open.
+    /// The error of an undecided result, if any operand was open. With
+    /// several open operands the first one's error stands only when their
+    /// atoms relate disjoint sets of scalars: each operand then varies on
+    /// its own, so the combination does too. Otherwise the result is the
+    /// undecided refusal.
     #[must_use]
     pub fn error(self) -> Option<Error> {
         let first = self.first?;
         if self.several && first.kind() != crate::ErrorKind::Unsupported {
-            return Some(crate::eq3::undecided(
-                "a result that combines several comparisons",
-            ));
+            let independent = self.parts.is_some_and(|parts| {
+                parts.iter().enumerate().all(|(i, a)| {
+                    parts[i + 1..]
+                        .iter()
+                        .all(|b| a.iter().all(|x| !b.contains(x)))
+                })
+            });
+            if !independent {
+                return Some(crate::eq3::undecided(
+                    "a result that combines several comparisons",
+                ));
+            }
         }
         Some(first)
     }
