@@ -952,6 +952,125 @@ impl Gen<'_, '_, '_> {
         }
     }
 
+    /// A disjunction of tests, strong-Kleene in its disjuncts: each that
+    /// holds continues, as TLC's rule does; an open one stops the action
+    /// only when none holds.
+    fn kleene_branches(&mut self, items: &[ExprId], acts: &Acts, env: &Env) -> Result<Flow> {
+        let mut open = crate::eq3::Open::default();
+        let mut held = false;
+        for &i in items {
+            if self.kleene_test(i, env, &mut open)? == Some(true) {
+                held = true;
+                if self.cont(acts)? == Flow::Stop {
+                    return Ok(Flow::Stop);
+                }
+            }
+        }
+        match open.error() {
+            Some(error) if !held => Err(error),
+            _ => Ok(Flow::Continue),
+        }
+    }
+
+    /// [`Self::test`], with an error that depends on an equality TLA+ leaves
+    /// open kept in `open` as `None`.
+    fn kleene_test(
+        &mut self,
+        e: ExprId,
+        env: &Env,
+        open: &mut crate::eq3::Open,
+    ) -> Result<Option<bool>> {
+        match self.test(e, env) {
+            Ok(b) => Ok(Some(b)),
+            Err(error) if crate::eq3::is_open(&error) => {
+                open.note(error);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Whether a test that assigns nothing holds, evaluated in the order
+    /// TLC's rules evaluate it (conjuncts in order, a `\A`'s first binding
+    /// and then the others from the last), strong-Kleene in its open
+    /// operands (ADR 0172).
+    fn test(&mut self, e: ExprId, env: &Env) -> Result<bool> {
+        let core = self.core;
+        let node = core.ir.node(e);
+        match &node.expr {
+            Expr::Junction { kind, items, .. } => {
+                let and = *kind == JunctionKind::And;
+                let mut open = crate::eq3::Open::default();
+                for &i in items {
+                    if self.kleene_test(i, env, &mut open)? == Some(!and) {
+                        return Ok(!and);
+                    }
+                }
+                open.error().map_or(Ok(and), Err)
+            }
+            Expr::Quant {
+                kind: kind @ (QuantKind::Exists | QuantKind::Forall),
+                bounds,
+                body,
+            } if bounds.iter().all(|b| b.domain.is_some()) => {
+                let exists = *kind == QuantKind::Exists;
+                let st = self.st();
+                let mut envs: Vec<Env> = Vec::new();
+                core.for_each_quantified_context(&mut env.clone(), &st, bounds, e, &mut |_, env1| {
+                    envs.push(env1.clone());
+                    Ok(true)
+                })?;
+                if !exists && envs.len() > 1 {
+                    envs[1..].reverse();
+                }
+                let mut open = crate::eq3::Open::default();
+                for env1 in &envs {
+                    if self.kleene_test(*body, env1, &mut open)? == Some(exists) {
+                        return Ok(exists);
+                    }
+                }
+                open.error().map_or(Ok(!exists), Err)
+            }
+            Expr::If { cond, then, other } => {
+                let mut open = crate::eq3::Open::default();
+                match self.kleene_test(*cond, env, &mut open)? {
+                    Some(c) => self.test(if c { *then } else { *other }, env),
+                    None => {
+                        let mut branches = crate::eq3::Open::default();
+                        let t = self.kleene_test(*then, env, &mut branches)?;
+                        let o = self.kleene_test(*other, env, &mut branches)?;
+                        match (t, o) {
+                            (Some(t), Some(o)) if t == o => Ok(t),
+                            (Some(_), Some(_)) => Err(open.error().unwrap_or_else(|| {
+                                EvalError::bug("an open condition without an error")
+                            })),
+                            _ => Err(crate::eq3::undecided(
+                                "an IF whose condition and branches are open",
+                            )),
+                        }
+                    }
+                }
+            }
+            Expr::Implies(a, b) => {
+                let mut open = crate::eq3::Open::default();
+                match self.kleene_test(*a, env, &mut open)? {
+                    Some(true) => self.test(*b, env),
+                    Some(false) => Ok(true),
+                    None => match self.kleene_test(*b, env, &mut open)? {
+                        Some(true) => Ok(true),
+                        _ => Err(open.error().unwrap_or_else(|| {
+                            EvalError::bug("an open implication without an error")
+                        })),
+                    },
+                }
+            }
+            _ => match self.eval(env, e)? {
+                Ev::V(Value::Bool(b)) => Ok(b),
+                other => Err(self.expected_bool(&other, e)),
+            },
+        }
+    }
+
     /// Whether an expression of SANY level `level` cannot assign a
     /// variable here: constant level in an initial predicate, at most state
     /// level in an action.
@@ -994,26 +1113,68 @@ impl Gen<'_, '_, '_> {
         let core = self.core;
         let _g = core.enter(e)?;
         let node = core.ir.node(e);
-        // In the default profile a test is strong-Kleene in its open
-        // operands (ADR 0172): a connective, quantifier or IF that assigns
-        // nothing is evaluated as one predicate, so a binding or operand
-        // that depends on an equality TLA+ leaves open stops the action only
-        // when the others do not decide it.
+        // In the default profile a test that assigns nothing is
+        // strong-Kleene in its open operands (ADR 0172): a binding, conjunct
+        // or disjunct that depends on an equality TLA+ leaves open stops the
+        // action only when the others do not decide the test. TLC's order
+        // is kept: a disjunct or `\E` binding that holds continues at once.
         if core.opts.comparisons == crate::options::Comparisons::Tla
             && self.choices.is_none()
             && self.assigns_nothing(node.level)
-            && matches!(
-                node.expr,
-                Expr::Junction { .. }
-                    | Expr::Quant {
-                        kind: QuantKind::Exists | QuantKind::Forall,
-                        ..
-                    }
-                    | Expr::If { .. }
-                    | Expr::Implies(..)
-            )
         {
-            return self.default_rule(e, acts, env);
+            match &node.expr {
+                Expr::Junction {
+                    kind: JunctionKind::Or,
+                    items,
+                    ..
+                } => return self.kleene_branches(items, acts, env),
+                Expr::Quant {
+                    kind: QuantKind::Exists,
+                    bounds,
+                    body,
+                } if bounds.iter().all(|b| b.domain.is_some()) => {
+                    let st = self.st();
+                    let mut envs: Vec<Env> = Vec::new();
+                    core.for_each_quantified_context(
+                        &mut env.clone(),
+                        &st,
+                        bounds,
+                        e,
+                        &mut |_, env1| {
+                            envs.push(env1.clone());
+                            Ok(true)
+                        },
+                    )?;
+                    let mut open = crate::eq3::Open::default();
+                    let mut held = false;
+                    for env1 in &envs {
+                        if self.kleene_test(*body, env1, &mut open)? == Some(true) {
+                            held = true;
+                            if self.cont(acts)? == Flow::Stop {
+                                return Ok(Flow::Stop);
+                            }
+                        }
+                    }
+                    return match open.error() {
+                        Some(error) if !held => Err(error),
+                        _ => Ok(Flow::Continue),
+                    };
+                }
+                Expr::Junction { .. }
+                | Expr::Quant {
+                    kind: QuantKind::Forall,
+                    ..
+                }
+                | Expr::If { .. }
+                | Expr::Implies(..) => {
+                    return if self.test(e, env)? {
+                        self.cont(acts)
+                    } else {
+                        Ok(Flow::Continue)
+                    };
+                }
+                _ => {}
+            }
         }
         match &node.expr {
             Expr::Junction { kind, items, .. } => match kind {

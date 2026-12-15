@@ -52,15 +52,11 @@ fn raw_nested_sets_have_the_same_membership_as_canonical_sets() {
             )
             .expect("canonical set");
             for input in [raw, canonical] {
-                // ADR 0172: `{0, FALSE}` has one element if `FALSE = 0`
-                // and two otherwise, so the literal itself is
-                // `unspecified-value`, whatever the representation of `S`.
-                for name in ["P", "N"] {
-                    let error = evaluate(&evaluator, name, input.clone())
-                        .expect_err("unspecified literal identity");
-                    assert!(
-                        error.message().starts_with("unspecified-value: "),
-                        "{name}/{ctx:?}: {error:?}"
+                for (name, expected) in [("P", Value::TRUE), ("N", Value::FALSE)] {
+                    assert_eq!(
+                        evaluate(&evaluator, name, input.clone()).expect("mathematical membership"),
+                        expected,
+                        "{name}/{ctx:?}"
                     );
                 }
             }
