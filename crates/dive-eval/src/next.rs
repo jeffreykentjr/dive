@@ -1074,12 +1074,24 @@ impl Gen<'_, '_, '_> {
     /// Whether an expression of SANY level `level` cannot assign a
     /// variable here: constant level in an initial predicate, at most state
     /// level in an action.
-    fn assigns_nothing(&self, level: dive_ir::Level) -> bool {
-        if self.init {
-            level == dive_ir::Level::Constant
+    fn assigns_nothing(&self, e: ExprId) -> bool {
+        let node = self.core.ir.node(e);
+        let level_ok = if self.init {
+            node.level == dive_ir::Level::Constant
         } else {
-            matches!(level, dive_ir::Level::Constant | dive_ir::Level::State)
-        }
+            matches!(node.level, dive_ir::Level::Constant | dive_ir::Level::State)
+        };
+        // A constant the configuration binds to a definition (`Set <- Assign`)
+        // has the level of that definition, which the IR level does not see.
+        level_ok
+            && (!node.effects.intersects(dive_ir::Effects::OPEN)
+                || !self.core.consts.iter().flatten().any(|binding| match binding {
+                    ConstBinding::Def(d) => {
+                        let body = self.core.ir.def(*d).body;
+                        self.core.ir.node(body).level != dive_ir::Level::Constant
+                    }
+                    _ => false,
+                }))
     }
 
     /// The default rule: evaluate `e` as a boolean.
@@ -1120,7 +1132,7 @@ impl Gen<'_, '_, '_> {
         // is kept: a disjunct or `\E` binding that holds continues at once.
         if core.opts.comparisons == crate::options::Comparisons::Tla
             && self.choices.is_none()
-            && self.assigns_nothing(node.level)
+            && self.assigns_nothing(e)
         {
             match &node.expr {
                 Expr::Junction {
