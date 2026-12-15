@@ -187,7 +187,7 @@ impl Core {
     }
 
     /// A node whose value combines open comparisons over shared scalars (a
-    /// [`crate::eq3::several`] refusal), settled jointly: its value under
+    /// `eq3::several` refusal), settled jointly: its value under
     /// every identification of those scalars TLA+ allows. A common scalar
     /// value is the result; two different ones are the `unspecified-value`
     /// error; anything else keeps the refusal. Core settles the same nodes.
@@ -206,7 +206,7 @@ impl Core {
         })
     }
 
-    /// Settles `error`, an [`crate::eq3::several`] refusal of the
+    /// Settles `error`, an `eq3::several` refusal of the
     /// computation `run`, by running it under every identification of the
     /// scalars the refusal names, with the kernel assuming it and no cache
     /// written. One answer under all of them is the result; two answers are

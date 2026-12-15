@@ -3317,7 +3317,7 @@ impl Machine {
     }
 
     /// A node whose value combines open comparisons over shared scalars
-    /// (an [`crate::eq3::several`] refusal), settled jointly: its value
+    /// (an `eq3::several` refusal), settled jointly: its value
     /// under every identification of those scalars TLA+ allows. A common
     /// scalar value is the result; two different ones are the
     /// `unspecified-value` error; anything else keeps the refusal.
@@ -3335,7 +3335,7 @@ impl Machine {
         )
     }
 
-    /// Settles `error`, an [`crate::eq3::several`] refusal of the
+    /// Settles `error`, an `eq3::several` refusal of the
     /// computation `run`, by running it under every identification of the
     /// scalars the refusal names, with the kernel assuming it and nothing
     /// it computes kept: the frame's thunks, the heap and the caches are as
