@@ -652,7 +652,8 @@ impl Certifier<'_> {
                 .mask(&class.rep, &class.mask)
                 .map_err(|e| self.failed(r, &Fail::Eval(e)))?;
             for (var, p) in &class.mask {
-                let kind = |state: &[Value]| state.get(*var).and_then(|x| value_at(x, p)).map(Kind::of);
+                let kind =
+                    |state: &[Value]| state.get(*var).and_then(|x| value_at(x, p)).map(Kind::of);
                 if kind(&s) != kind(&class.rep) {
                     return Err(Self::uncertified(
                         r,

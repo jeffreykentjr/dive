@@ -346,10 +346,12 @@ fn std_term(op: StdOp, args: &[Abs], e: ExprId) -> R<Abs> {
 /// intervals. Every other standard operator over data the VIEW drops is not
 /// computed. TLC's 32-bit overflow is not counted (D-058).
 const fn total_std(op: StdOp) -> bool {
-    (int_std(op) && !matches!(
-        op,
-        StdOp::IntegersDiv | StdOp::NaturalsDiv | StdOp::IntegersMod | StdOp::NaturalsMod
-    )) || comparison_std(op)
+    (int_std(op)
+        && !matches!(
+            op,
+            StdOp::IntegersDiv | StdOp::NaturalsDiv | StdOp::IntegersMod | StdOp::NaturalsMod
+        ))
+        || comparison_std(op)
         || matches!(op, StdOp::IntegersDotDot | StdOp::NaturalsDotDot)
 }
 
