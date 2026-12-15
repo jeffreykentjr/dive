@@ -1,0 +1,269 @@
+# Structural sequences on symbolic paths (#1705): each operator that turns
+# a structural sequence back into its whole tuple alternatives, in a model
+# whose answer it decides. dive-api/tests/symbolic_path_sequences.rs checks
+# the same models against Core: Bad is violated after 2 steps, Fine holds
+# on every state, and every execution ends after the entry's bound.
+
+[[entry]]
+id = "seq-concat-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<"a">>
+Next == \/ Len(s) < 3 /\ s' = s \o <<"b">>
+        \/ Len(s) < 3 /\ s' = <<"c">> \o s
+Bad == s # <<"c", "a", "b">>
+Fine == s \o <<>> = s /\ Len(<<"c">> \o s) = Len(s) + 1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "seq-concat-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<"a">>
+Next == \/ Len(s) < 3 /\ s' = s \o <<"b">>
+        \/ Len(s) < 3 /\ s' = <<"c">> \o s
+Bad == s # <<"c", "a", "b">>
+Fine == s \o <<>> = s /\ Len(<<"c">> \o s) = Len(s) + 1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "seq-subseq-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<"a", "b", "c">>
+Next == \/ Len(s) > 0 /\ s' = SubSeq(s, 2, Len(s))
+        \/ Len(s) > 1 /\ s' = SubSeq(s, 1, Len(s) - 1)
+Bad == s # <<"b">>
+Fine == SubSeq(s, 1, Len(s)) = s
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "seq-subseq-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<"a", "b", "c">>
+Next == \/ Len(s) > 0 /\ s' = SubSeq(s, 2, Len(s))
+        \/ Len(s) > 1 /\ s' = SubSeq(s, 1, Len(s) - 1)
+Bad == s # <<"b">>
+Fine == SubSeq(s, 1, Len(s)) = s
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "seq-selectseq-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+IsX(e) == e = "x"
+Init == s = <<>>
+Next == Len(s) < 3 /\ (s' = Append(s, "x") \/ s' = Append(s, "y"))
+Bad == SelectSeq(s, IsX) # <<"x", "x">>
+Fine == Len(SelectSeq(s, IsX)) <= Len(s)
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "seq-selectseq-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+IsX(e) == e = "x"
+Init == s = <<>>
+Next == Len(s) < 3 /\ (s' = Append(s, "x") \/ s' = Append(s, "y"))
+Bad == SelectSeq(s, IsX) # <<"x", "x">>
+Fine == Len(SelectSeq(s, IsX)) <= Len(s)
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "seq-sets-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES s, seen
+Init == s = <<>> /\ seen = {}
+Next == /\ Len(s) < 2
+        /\ seen' = seen \cup {s}
+        /\ (s' = Append(s, "a") \/ s' = Append(s, "b"))
+Bad == ~(<<"a">> \in seen /\ s \in {<<"a", "b">>, <<"b">>})
+Fine == s \notin seen
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "seq-sets-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES s, seen
+Init == s = <<>> /\ seen = {}
+Next == /\ Len(s) < 2
+        /\ seen' = seen \cup {s}
+        /\ (s' = Append(s, "a") \/ s' = Append(s, "b"))
+Bad == ~(<<"a">> \in seen /\ s \in {<<"a", "b">>, <<"b">>})
+Fine == s \notin seen
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "seq-records-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES s, r
+Init == s = <<>> /\ r = [last |-> <<>>, n |-> 0]
+Next == /\ Len(s) < 2
+        /\ s' = Append(s, "a")
+        /\ r' = [last |-> s, n |-> r.n + 1]
+Bad == r # [last |-> <<"a">>, n |-> 2]
+Fine == r.n = 0 \/ Len(r.last) = r.n - 1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "seq-records-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES s, r
+Init == s = <<>> /\ r = [last |-> <<>>, n |-> 0]
+Next == /\ Len(s) < 2
+        /\ s' = Append(s, "a")
+        /\ r' = [last |-> s, n |-> r.n + 1]
+Bad == r # [last |-> <<"a">>, n |-> 2]
+Fine == r.n = 0 \/ Len(r.last) = r.n - 1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
