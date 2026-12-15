@@ -308,8 +308,11 @@ fn the_prefix_alphabet_decides_sequence_membership() {
         // A prefix letter outside Seq's set: membership is not decided.
         let outside = b.ev.shift_session(vec![Value::Bool(true)]);
         let sr = shifted(&outside, b, s, "f");
-        let r = eval_at(&outside, b, "Typed", &sr).expect("evaluated");
-        assert!(!r.is_known(), "{r:?}");
+        match eval_at(&outside, b, "Typed", &sr) {
+            Ok(Abs::Known(v)) => panic!("decided as {v:?}"),
+            Ok(_) | Err(Fail::Undecided { .. }) => {}
+            Err(e) => panic!("{e}"),
+        }
     })
     .expect("the test thread");
 }
