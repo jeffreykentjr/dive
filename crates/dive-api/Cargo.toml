@@ -13,7 +13,7 @@ readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
 # Tests, examples and benchmarks read workspace fixtures; they are not shipped.
-include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE"]
+include = ["/src/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE"]
 
 [dependencies]
 dive-pluscal = { workspace = true }
@@ -43,6 +43,9 @@ serde_json = { workspace = true }
 # (ADR 0112), and a published library must not pass that pin to its users.
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", features = ["fs", "process"] }
+
+[build-dependencies]
+sha2 = { workspace = true }
 
 [lints]
 workspace = true

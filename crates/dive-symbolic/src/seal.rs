@@ -168,6 +168,35 @@ pub fn verify(key: &[u8], context: &Json, signature: &str) -> Result<bool, Error
     Ok(unhex(signature).is_some_and(|tag| mac.verify_slice(&tag).is_ok()))
 }
 
+/// `key` bound to `implementation`: the HMAC-SHA-256 of [`pyjson::pack`] of
+/// `["dive-symbolic-bound-key-v1", implementation]` under `key`, itself a
+/// key of [`KEY_BYTES`]. A caller that covers more sources than
+/// [`formats::IMPLEMENTATION`] signs with the key bound to its own identity,
+/// so an artifact a build with other sources signed does not authenticate.
+///
+/// ```
+/// use dive_symbolic::seal;
+///
+/// let one = seal::bound_key(&[7; 32], "dive 1 sources a")?;
+/// assert_eq!(one.len(), seal::KEY_BYTES);
+/// assert_ne!(one, seal::bound_key(&[7; 32], "dive 1 sources b")?);
+/// # Ok::<(), dive_symbolic::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Bug`] for a key that is not [`KEY_BYTES`] long.
+pub fn bound_key(key: &[u8], implementation: &str) -> Result<Vec<u8>, Error> {
+    let context = Json::Array(vec![
+        Json::from("dive-symbolic-bound-key-v1"),
+        Json::from(implementation),
+    ]);
+    Ok(keyed(key, &pyjson::pack(&context)?)?
+        .finalize()
+        .into_bytes()
+        .to_vec())
+}
+
 /// One effect of a relation: its guard, and the next-state function of each
 /// bit it writes, by bit name.
 pub type Effect = (Bdd, Vec<(String, Bdd)>);
@@ -259,7 +288,7 @@ impl Receipt {
     /// A stop while hashing a diagram, or [`Error::Bug`] for a key that is
     /// not [`KEY_BYTES`] long or a diagram of another manager.
     pub fn new(key: &[u8], manager: &mut Manager, closure: &Closure<'_>) -> Result<Self, Error> {
-        Self::with_implementation(formats::IMPLEMENTATION, key, manager, closure)
+        Self::with_implementation(&formats::IMPLEMENTATION, key, manager, closure)
     }
 
     /// [`new`](Self::new) bound to `implementation` instead. The engine binds
@@ -601,7 +630,7 @@ impl ObligationCache {
     /// [`Error::Bug`] for a key that is not [`KEY_BYTES`] long. A bad file
     /// is a [`CacheStatus`], not an error.
     pub fn open(key: &[u8], namespace: &Json, file: CacheFile<'_>) -> Result<Self, Error> {
-        Self::open_with_implementation(formats::IMPLEMENTATION, key, namespace, file)
+        Self::open_with_implementation(&formats::IMPLEMENTATION, key, namespace, file)
     }
 
     /// [`open`](Self::open) bound to `implementation` instead; see

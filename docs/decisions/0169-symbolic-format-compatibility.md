@@ -70,6 +70,12 @@ identity even when the discharge code differed.
    test that reads its preview file; a slice that versions a format keeps a
    fixture of the version it replaces.
 
+Amendment (2026-12-15): [ADR 0175](0175-symbolic-identity-from-source-digests.md)
+replaces the epoch of points 3 and 4 with digests of the covered sources
+computed at build. The identity is `dive-symbolic <version> sources
+<digest>`, `dive-api` binds the proof key to the full identity, and nothing
+is bumped by hand.
+
 ## Consequences
 
 - `docs/user/symbolic-formats.md` lists every format with its group.

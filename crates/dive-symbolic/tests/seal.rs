@@ -281,7 +281,7 @@ fn a_receipt_is_bound_to_implementation_key_and_candidate() -> Result<(), Error>
 
     // The engine's own identity: another namespace, same action digests.
     let own = model.receipt(None, &key, &candidate);
-    let named = model.receipt(Some(formats::IMPLEMENTATION), &key, &candidate);
+    let named = model.receipt(Some(formats::IMPLEMENTATION.as_str()), &key, &candidate);
     assert_eq!(own.context(), named.context());
     assert_ne!(own.context(), oracle.context());
     assert_eq!(own.actions(), oracle.actions());

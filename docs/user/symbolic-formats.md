@@ -48,13 +48,15 @@ by you), dive signs what it has already discharged so that the next run can
 skip it. These signatures bind the implementation that made them:
 
 ```text
-dive-symbolic <version> epoch <n>
+dive-symbolic <version> sources <digest>
 ```
 
-The epoch changes whenever any code that can change a symbolic verdict
-changes (the engine, the evaluator and the model binding), also between
-releases. A receipt, seal or cache signed under another version,
-another epoch, another key, or by the source-tree preview is read and
+The digest is computed when dive is built, from the sources of every crate
+that can change a symbolic verdict (the engine, the evaluator and the model
+binding), so it changes whenever any of that code changes, also between
+releases; dive also binds the proof key to it. A receipt, seal or cache
+signed under another version, other sources, another key, or by the
+source-tree preview is read and
 authorizes nothing: the row reports `authorized_closure: false`,
 `reused_obligations: 0` or a cache input other than `authenticated`, every
 obligation is discharged again, and the run writes a fresh file. There is no

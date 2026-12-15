@@ -28,8 +28,8 @@ Neither engine authenticates the other's seal."""
 #
 # - seal-context: the Rust seal is the HMAC of pack([format, IMPLEMENTATION,
 #   body]); Python's is pack([format, implementation(exporter), worker
-#   digest, body]). IMPLEMENTATION's epoch covers this strategy's source,
-#   which is the worker digest's role.
+#   digest, body]). IMPLEMENTATION's source digest covers this strategy's
+#   source, which is the worker digest's role.
 # - in-process-question: the finite question runs in process, so its
 #   refusals carry the exporter's message itself. Python quotes the
 #   finite-induction example's stderr with `Error: ` and the outer quotes

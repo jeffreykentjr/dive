@@ -6,7 +6,7 @@
 //! its invariants, and the predicate document without its seal. So a file
 //! written by this engine for this relation authorizes its transition
 //! obligations for any list of invariants, and nothing else does: another
-//! implementation (the Python engine included), another epoch, another key
+//! implementation (the Python engine included), other sources, another key
 //! or any other change to the document.
 //!
 //! The Python engine binds the document's JSON members; this engine binds
@@ -81,7 +81,7 @@ pub fn relation(input: &SymbolicInput) -> Result<String, Error> {
 pub fn context(state: &State, payload: &Json) -> Result<Json, Error> {
     Ok(Json::Array(vec![
         Json::from(formats::WHOLE_PREDICATE),
-        Json::from(formats::IMPLEMENTATION),
+        Json::from(formats::IMPLEMENTATION.as_str()),
         Json::from(relation(&state.doc)?),
         payload.clone(),
     ]))

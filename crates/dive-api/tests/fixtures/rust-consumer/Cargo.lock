@@ -135,6 +135,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -143,6 +144,7 @@ version = "0.2.0"
 dependencies = [
  "num-bigint",
  "num-traits",
+ "sha2",
 ]
 
 [[package]]
@@ -170,6 +172,7 @@ version = "0.2.0"
 dependencies = [
  "dive-ir",
  "dive-value",
+ "sha2",
 ]
 
 [[package]]
@@ -194,6 +197,7 @@ dependencies = [
  "dive-sema",
  "dive-syntax",
  "serde",
+ "sha2",
 ]
 
 [[package]]
@@ -329,6 +333,7 @@ dependencies = [
  "num-bigint",
  "num-integer",
  "num-traits",
+ "sha2",
 ]
 
 [[package]]

@@ -541,7 +541,7 @@ impl<'a> Job<'a> {
 fn sealed(body: &Json) -> Json {
     Json::Array(vec![
         Json::from(formats::FINITE_INDUCTION_CERTIFICATE),
-        Json::from(formats::IMPLEMENTATION),
+        Json::from(formats::IMPLEMENTATION.as_str()),
         body.clone(),
     ])
 }

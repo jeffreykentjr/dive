@@ -13,7 +13,7 @@ readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
 # Tests, examples and benchmarks read workspace fixtures; they are not shipped.
-include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE"]
+include = ["/src/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE"]
 
 [dependencies]
 dive-ir.workspace = true
@@ -26,6 +26,9 @@ serde_json.workspace = true
 # Digests of streamed documents (`stream::Measure`); already a dependency of
 # dive-model.
 sha2.workspace = true
+
+[build-dependencies]
+sha2 = { workspace = true }
 
 [dev-dependencies]
 dive-sema = { path = "../dive-sema" }

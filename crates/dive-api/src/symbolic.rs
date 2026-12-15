@@ -58,6 +58,38 @@ pub use dive_symbolic::input::{
 };
 pub use dive_symbolic::{Json, Row};
 
+/// The SHA-256 of this crate's symbolic sources, `src/symbolic.rs` and
+/// `src/symbolic/`, computed by its build script (ADR 0175). [`IMPLEMENTATION`]
+/// combines it with the other covered crates' digests.
+pub const SOURCE_DIGEST: &str = env!("DIVE_SOURCE_DIGEST");
+
+/// The implementation identity every receipt, seal and obligation cache of
+/// this build is bound to: the crate version and the
+/// [`combined`](dive_symbolic::formats::combined) digest of
+/// [`formats::IMPLEMENTATION`](dive_symbolic::formats::IMPLEMENTATION) (the
+/// decision diagrams, the IR and the symbolic engine) and the evaluator,
+/// model, value, trace and `dive-api` symbolic sources (ADR 0175). The proof key
+/// is bound to it ([`dive_symbolic::seal::bound_key`]) before any use, so an
+/// artifact a build with other sources signed does not authenticate and its
+/// obligations are discharged again.
+pub static IMPLEMENTATION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "dive-api {} sources {}",
+        env!("CARGO_PKG_VERSION"),
+        dive_symbolic::formats::combined(&[
+            (
+                "dive-symbolic",
+                dive_symbolic::formats::IMPLEMENTATION.as_str()
+            ),
+            ("dive-eval", dive_eval::SOURCE_DIGEST),
+            ("dive-model", dive_model::SOURCE_DIGEST),
+            ("dive-value", dive_value::SOURCE_DIGEST),
+            ("dive-trace", dive_trace::SOURCE_DIGEST),
+            ("dive-api", SOURCE_DIGEST),
+        ])
+    )
+});
+
 mod budget;
 mod check;
 mod core_search;

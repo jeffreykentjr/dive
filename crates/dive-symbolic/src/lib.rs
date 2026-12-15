@@ -15,6 +15,12 @@
 //!
 #![forbid(unsafe_code)]
 
+/// The SHA-256 of this crate's covered sources, computed by its build script
+/// (ADR 0175). The symbolic implementation identity combines it with the
+/// other covered crates' digests, so a stored receipt, seal or obligation
+/// cache from a build with other sources authorizes nothing.
+pub const SOURCE_DIGEST: &str = env!("DIVE_SOURCE_DIGEST");
+
 pub mod allocate;
 pub mod bdd;
 pub mod bind;

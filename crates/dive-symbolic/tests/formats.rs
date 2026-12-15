@@ -1,4 +1,4 @@
-//! Format versioning (#1416): the identity epoch, and the previous version
+//! Format versioning (#1416): the source digest, and the previous version
 //! of each stored format as the Python preview wrote it.
 //!
 //! The artifacts under `crates/dive-api/tests/fixtures/symbolic-formats/`
@@ -117,59 +117,95 @@ fn round_trip(document: &Value, bits: u32) -> (PredicateNodes, num_bigint::BigUi
     )
 }
 
+/// The build script that computes [`dive_symbolic::SOURCE_DIGEST`].
+#[path = "../build.rs"]
+#[allow(dead_code, reason = "its `main` runs as the build script")]
+mod build_script;
+
+/// The covered crates and the sources each one's build script digests.
+const COVERED: &[(&str, &str)] = &[
+    ("dive-bdd", r#"["src"]"#),
+    ("dive-symbolic", r#"["src"]"#),
+    ("dive-eval", r#"["src"]"#),
+    ("dive-model", r#"["src"]"#),
+    ("dive-ir", r#"["src"]"#),
+    ("dive-value", r#"["src"]"#),
+    ("dive-trace", r#"["src"]"#),
+    ("dive-api", r#"["src/symbolic.rs", "src/symbolic"]"#),
+];
+
 #[test]
-fn the_epoch_covers_the_discharge_sources() {
-    let root = root();
-    let mut files = Vec::new();
-    for covered in formats::EPOCH_COVERS {
-        let path = root.join(covered);
-        if covered.ends_with('/') {
-            let mut pending = vec![path];
-            while let Some(directory) = pending.pop() {
-                for entry in std::fs::read_dir(&directory).expect("a covered directory") {
-                    let entry = entry.expect("an entry").path();
-                    if entry.is_dir() {
-                        pending.push(entry);
-                    } else {
-                        files.push(entry);
-                    }
-                }
-            }
-        } else {
-            assert!(path.is_file(), "{covered} is covered but missing");
-            files.push(path);
-        }
+fn the_source_digest_follows_paths_and_bytes_in_any_order() {
+    let entry = |path: &str, bytes: &[u8]| (path.to_owned(), bytes.to_vec());
+    let base = build_script::digest(&mut [entry("src/a.rs", b"a"), entry("src/b.rs", b"b")]);
+    assert_eq!(base.len(), 64);
+    assert_eq!(
+        base,
+        build_script::digest(&mut [entry("src/b.rs", b"b"), entry("src/a.rs", b"a")]),
+        "file order does not matter"
+    );
+    for changed in [
+        [entry("src/a.rs", b"a "), entry("src/b.rs", b"b")],
+        [entry("src/c.rs", b"a"), entry("src/b.rs", b"b")],
+        [entry("src/a.rs", b"ab"), entry("src/b.rs", b"")],
+        [entry("src/a.rsb", b""), entry("src/b.rs", b"b")],
+    ] {
+        assert_ne!(
+            base,
+            build_script::digest(&mut changed.clone()),
+            "{changed:?}"
+        );
     }
-    let mut pairs: Vec<(String, String)> = files
-        .into_iter()
+    // Paths are written with `/` whatever the platform's separator.
+    let nested = Path::new("src").join("whole").join("seal.rs");
+    assert_eq!(build_script::relative(&nested), "src/whole/seal.rs");
+}
+
+#[test]
+fn the_source_digest_is_of_this_package() {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for root in build_script::ROOTS {
+        build_script::collect(package, Path::new(root), &mut files).expect("a covered root");
+    }
+    let mut entries: Vec<_> = files
+        .iter()
         .map(|file| {
-            let name = file
-                .strip_prefix(&root)
-                .expect("inside the workspace")
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join("/");
-            let text = std::fs::read_to_string(&file).expect("a UTF-8 source");
-            (name, text)
+            let bytes = std::fs::read(package.join(file)).expect("a covered file");
+            (build_script::relative(file), bytes)
         })
         .collect();
-    pairs.retain(|(name, _)| name != formats::EPOCH_EXCLUDES);
-    pairs.sort();
-    let digest = seal::digest(&Json::Array(
-        pairs
-            .into_iter()
-            .map(|(name, text)| Json::Array(vec![Json::from(name), Json::from(text)]))
-            .collect(),
-    ))
-    .expect("a digest");
+    assert!(entries.iter().any(|(path, _)| path == "src/formats.rs"));
     assert_eq!(
-        digest,
-        formats::EPOCH_SOURCES,
-        "a source the identity epoch covers changed: bump formats::EPOCH to {} and set \
-         formats::EPOCH_SOURCES to \"{digest}\"",
-        formats::EPOCH + 1
+        build_script::digest(&mut entries),
+        dive_symbolic::SOURCE_DIGEST
     );
+}
+
+#[test]
+fn every_covered_crate_ships_the_same_build_script() {
+    let ours = std::fs::read_to_string(root().join("crates/dive-symbolic/build.rs"))
+        .expect("the build script");
+    let shape = |text: &str| -> String {
+        text.lines()
+            .filter(|line| !line.starts_with("pub(crate) const ROOTS"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for (name, roots) in COVERED {
+        let crate_dir = root().join("crates").join(name);
+        let script = std::fs::read_to_string(crate_dir.join("build.rs")).expect("a build script");
+        assert_eq!(shape(&script), shape(&ours), "{name}/build.rs");
+        assert!(
+            script.contains(&format!("pub(crate) const ROOTS: &[&str] = &{roots};")),
+            "{name} covers {roots}"
+        );
+        let manifest = std::fs::read_to_string(crate_dir.join("Cargo.toml")).expect("a manifest");
+        assert!(
+            manifest.contains(r#""/build.rs""#),
+            "{name} ships its build script"
+        );
+    }
 }
 
 #[test]
@@ -336,6 +372,6 @@ fn a_preview_certificate_seal_binds_the_python_implementation() {
     };
     let python = sealed(json(&manifest["implementation"]));
     assert!(seal::verify(&key, &python, seal).expect("a MAC check"));
-    let ours = sealed(Json::from(formats::IMPLEMENTATION));
+    let ours = sealed(Json::from(formats::IMPLEMENTATION.as_str()));
     assert!(!seal::verify(&key, &ours, seal).expect("a MAC check"));
 }
