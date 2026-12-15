@@ -1225,6 +1225,9 @@ impl Machine {
                     }
                     return Ok(Handle::TRUE);
                 }
+                if self.kleene() {
+                    return self.subseteq_kleene(code, x, *b);
+                }
                 let x = self.work_norm(x)?;
                 let y = self.eval(code, *b)?;
                 let elems = self.work_elements(x)?;
@@ -3059,6 +3062,27 @@ impl Machine {
         self.kleene_try(open, |m| m.eval_bool(code, body))
     }
 
+    /// `x \subseteq y` in the default profile: each element of `x`, as
+    /// written for an unbuilt literal (ADR 0172 rule 1), is a Kleene
+    /// operand, and one outside `y` decides FALSE.
+    fn subseteq_kleene(&mut self, code: &Code, x: Handle, b: P) -> Result<Handle, Error> {
+        let elems = if self.heap.kind(x) == Some(Kind::SetEnum) {
+            self.heap.view(x).data.to_vec()
+        } else {
+            let x = self.work_norm(x)?;
+            self.work_elements(x)?
+        };
+        let y = self.eval(code, b)?;
+        self.charge(elems.len())?;
+        let mut open = Open::default();
+        for e in elems {
+            if self.kleene_try(&mut open, |m| m.member(e, y))? == Some(false) {
+                return Ok(Handle::FALSE);
+            }
+        }
+        open.error().map_or(Ok(Handle::TRUE), Err)
+    }
+
     /// `IF c THEN a ELSE b` whose condition is open: the branches' common
     /// value when they are equal whatever TLA+ leaves open, else the
     /// condition's error (the result then differs as the condition does).
@@ -3088,6 +3112,18 @@ impl Machine {
     /// operands (ADR 0172): the default profile, outside folding.
     pub(crate) fn kleene(&self) -> bool {
         self.unbuilt_domains()
+    }
+
+    /// One conjunct of a check whose conjuncts are evaluated in order:
+    /// `None` when, in the default profile, it depends on an equality TLA+
+    /// leaves open (ADR 0172), its error kept in `open`. A later FALSE
+    /// conjunct decides the check; otherwise `open`'s error is its result.
+    ///
+    /// # Errors
+    /// As [`Self::eval_bool`], for any other error.
+    pub fn eval_conjunct(&mut self, code: &Code, p: P, open: &mut Open) -> Result<Option<bool>, Error> {
+        let kleene = self.kleene();
+        self.kleene_bool(code, p, kleene, open)
     }
 
     /// Runs `f`, which decides a boolean: an error that depends on an
@@ -3834,14 +3870,15 @@ impl Machine {
 /// open operand beside determined ones decides the result as it does, so
 /// its proof of dependence carries over; with several, dive has no such
 /// proof, and the result is the undecided refusal.
-#[derive(Default)]
-pub(crate) struct Open {
+#[derive(Debug, Default)]
+pub struct Open {
     first: Option<Error>,
     several: bool,
 }
 
 impl Open {
-    pub(crate) fn note(&mut self, e: Error) {
+    /// Records an open operand's error.
+    pub fn note(&mut self, e: Error) {
         if self.first.is_some() {
             self.several = true;
         } else {
@@ -3850,7 +3887,8 @@ impl Open {
     }
 
     /// The error of an undecided result, if any operand was open.
-    pub(crate) fn error(self) -> Option<Error> {
+    #[must_use]
+    pub fn error(self) -> Option<Error> {
         let first = self.first?;
         if self.several && first.kind() != crate::ErrorKind::Unsupported {
             return Some(crate::eq3::undecided(

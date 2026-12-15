@@ -57,7 +57,13 @@ pub(crate) fn equals(core: &Core, a: &Value, b: &Value) -> Result<bool> {
         // Model values: TLC's answer or TLC's error.
         return Ok(tlc::equals(a, b, core.ctx)?);
     }
-    let (a, b) = (equality_operand(core, a)?, equality_operand(core, b)?);
+    // The kernel compares an unbuilt literal as written (ADR 0172): its
+    // identity, domains, sizes and both inclusions decide what they can.
+    let operand = |v: &Value| match equality_operand(core, v) {
+        Err(error) if crate::eq3::is_open(&error) && has_unbuilt(v, 0) => Ok(v.clone()),
+        other => other,
+    };
+    let (a, b) = (operand(a)?, operand(b)?);
     if a == b {
         return Ok(true);
     }
@@ -70,6 +76,25 @@ pub(crate) fn equals(core: &Core, a: &Value, b: &Value) -> Result<bool> {
     settle(&mut kernel, &form, &|| {
         format!("{} = {}", show(&a, core.ctx), show(&b, core.ctx))
     })
+}
+
+/// Whether `v` holds an unbuilt literal ([`Unbuilt`]) at some depth of
+/// explicit sets and functions.
+fn has_unbuilt(v: &Value, depth: u32) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    match v {
+        Value::Set(s) => {
+            unbuilt_elements(s).is_some()
+                || s.stored_elements()
+                    .is_some_and(|elems| elems.iter().any(|e| has_unbuilt(e, depth + 1)))
+        }
+        Value::Fcn(f) => f
+            .iter()
+            .any(|(k, x)| has_unbuilt(&k, depth + 1) || has_unbuilt(x, depth + 1)),
+        _ => false,
+    }
 }
 
 /// `x \in` the explicit elements `elems`, through the kernel.

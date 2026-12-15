@@ -2,7 +2,7 @@
 //!
 //! This is the independent `dive-eval` implementation of the specification
 //! `dive-core`'s `eq3` module also implements; both are tested against the
-//! case table `conformance/semantics/eq3-cases.toml`. `a = b` is TRUE or
+//! case table `conformance/semantics/eq3-cases.json`. `a = b` is TRUE or
 //! FALSE where every model of TLA+ agrees (with foundation: `{1} = 1` is
 //! FALSE), or a formula over *silly atoms*, the primitive equalities TLA+
 //! leaves open (`TRUE = 1`, `1 = "a"`, `{2} = 1`). [`Kernel::resolve`]
@@ -197,6 +197,23 @@ impl Open {
     }
 }
 
+/// The least and greatest sizes of a set with the distinct, sorted elements
+/// `xs`: exact for a built set; for an unbuilt literal (`unbuilt`), the size
+/// of a greedy family of pairwise certainly distinct elements, and the
+/// number of written ones.
+fn size_bounds(xs: &[Value], unbuilt: bool) -> (usize, usize) {
+    if !unbuilt {
+        return (xs.len(), xs.len());
+    }
+    let mut apart: Vec<&Value> = Vec::new();
+    for x in xs {
+        if apart.iter().all(|y| Kernel::quick_unequal(x, y)) {
+            apart.push(x);
+        }
+    }
+    (apart.len(), xs.len())
+}
+
 /// The `unspecified-value` error.
 pub(crate) fn unspecified(text: &str) -> EvalError {
     EvalError::general(format!("unspecified-value: {text}"))
@@ -263,6 +280,9 @@ impl<'a> Kernel<'a> {
         let Value::Set(s) = v else {
             return Err(EvalError::bug("elements of a non-set"));
         };
+        if let Some(elems) = crate::tla_cmp::unbuilt_elements(s) {
+            return Ok(elems.to_vec());
+        }
         match s.kind() {
             SetKind::Enum | SetKind::Raw => Ok(s.elements(self.ctx)?.to_vec()),
             SetKind::Interval if s.size(self.ctx)? <= 1 << 16 => Ok(s.elements(self.ctx)?.to_vec()),
@@ -278,6 +298,14 @@ impl<'a> Kernel<'a> {
             return Ok(false);
         };
         if depth == 64 {
+            return Ok(false);
+        }
+        if let Some(elems) = crate::tla_cmp::unbuilt_elements(set) {
+            for e in elems {
+                if e == x || self.reaches(e, x, depth + 1)? {
+                    return Ok(true);
+                }
+            }
             return Ok(false);
         }
         match set.kind() {
@@ -406,7 +434,17 @@ impl<'a> Kernel<'a> {
 
     fn set_eq(&mut self, a: &Value, b: &Value) -> Result<Form> {
         let (xs, ys) = (self.elements(a)?, self.elements(b)?);
-        if xs.len() != ys.len() {
+        let unbuilt =
+            |v: &Value| matches!(v, Value::Set(s) if crate::tla_cmp::unbuilt_elements(s).is_some());
+        let (ua, ub) = (unbuilt(a), unbuilt(b));
+        if !ua && !ub && xs.len() != ys.len() {
+            return Ok(Form::F);
+        }
+        // An unbuilt literal's size lies between its certainly distinct
+        // elements and its written ones.
+        let (la, ha) = size_bounds(&xs, ua);
+        let (lb, hb) = size_bounds(&ys, ub);
+        if ha < lb || hb < la {
             return Ok(Form::F);
         }
         let order = self.ctx.order;
@@ -570,12 +608,12 @@ impl<'a> Kernel<'a> {
                 parent[ra] = rb;
             }
         }
+        let mut unknown = self.extensionality(&nodes, &mut parent)?;
         for (i, &(a, b)) in ends.iter().enumerate() {
             if (assign >> i) & 1 == 0 && find(&mut parent, a) == find(&mut parent, b) {
                 return Ok(Consistency::Inconsistent);
             }
         }
-        let mut unknown = false;
         for i in 0..nodes.len() {
             for j in i + 1..nodes.len() {
                 if find(&mut parent, i) != find(&mut parent, j)
@@ -650,6 +688,76 @@ impl<'a> Kernel<'a> {
         } else {
             Consistency::Consistent
         })
+    }
+
+    /// Extensionality: merges the classes of two sets, or two functions,
+    /// that the identification in `parent` makes equal, until none is left
+    /// (`{TRUE} = {1}` once `TRUE = 1`). Returns whether some comparison
+    /// reached a compound outside the atoms, which leaves consistency
+    /// unknown.
+    fn extensionality(&mut self, nodes: &[Value], parent: &mut [usize]) -> Result<bool> {
+        let compound = |v: &Value| matches!(v, Value::Set(_) | Value::Fcn(_));
+        let mut unknown = false;
+        loop {
+            let mut merged = false;
+            for i in 0..nodes.len() {
+                for j in i + 1..nodes.len() {
+                    if find(parent, i) == find(parent, j) {
+                        continue;
+                    }
+                    let (ci, cj) = (class(&nodes[i]), class(&nodes[j]));
+                    if ci != cj || !matches!(ci, Class::Set | Class::Fcn) {
+                        continue;
+                    }
+                    self.step()?;
+                    let mut sub = Kernel {
+                        ctx: self.ctx,
+                        atoms: Vec::new(),
+                        steps: 0,
+                        poll: self.poll,
+                    };
+                    let f = sub.eq(&nodes[i], &nodes[j])?;
+                    let holds = match f.constant() {
+                        Some(b) => b,
+                        None => {
+                            let mut sub_assign = 0u64;
+                            let mut open = sub.atoms.len() > 63;
+                            for (s, (x, y)) in sub.atoms.iter().enumerate() {
+                                let ix = nodes.iter().position(|n| n == x);
+                                let iy = nodes.iter().position(|n| n == y);
+                                match (ix, iy) {
+                                    (Some(ix), Some(iy)) => {
+                                        if s < 64 && find(parent, ix) == find(parent, iy) {
+                                            sub_assign |= 1 << s;
+                                        }
+                                    }
+                                    _ if (ix.is_none() && compound(x))
+                                        || (iy.is_none() && compound(y)) =>
+                                    {
+                                        open = true;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            if open {
+                                unknown = true;
+                                false
+                            } else {
+                                f.holds(sub_assign)
+                            }
+                        }
+                    };
+                    if holds {
+                        let (ri, rj) = (find(parent, i), find(parent, j));
+                        parent[ri] = rj;
+                        merged = true;
+                    }
+                }
+            }
+            if !merged {
+                return Ok(unknown);
+            }
+        }
     }
 
     /// The identification `assign` in words.

@@ -13,7 +13,7 @@
 //!
 //! `dive-eval`'s `eq3` module is the validator's independent implementation
 //! of the same specification. Both are tested against one case table,
-//! `conformance/semantics/eq3-cases.toml`.
+//! `conformance/semantics/eq3-cases.json`.
 //!
 //! The kernel's facts:
 //! - identical values are equal;
@@ -278,7 +278,7 @@ impl<'h> Kernel<'h> {
         }
         let v = self.heap.view(s);
         match v.kind {
-            Kind::Set => {
+            Kind::Set | Kind::SetEnum => {
                 for &e in v.data {
                     if self.heap.eq(e, x) || self.reaches(e, x, depth + 1)? {
                         return Ok(true);
@@ -350,7 +350,7 @@ impl<'h> Kernel<'h> {
         }
         let v = self.heap.view(s);
         match v.kind {
-            Kind::Set => Ok(v.data.to_vec()),
+            Kind::Set | Kind::SetEnum => Ok(v.data.to_vec()),
             Kind::Interval => {
                 let hi = v.data[0].as_int().unwrap_or(v.lo - 1);
                 if hi.saturating_sub(v.lo) >= 1 << 16 {
@@ -428,13 +428,26 @@ impl<'h> Kernel<'h> {
     /// their sizes are exact.
     fn set_eq(&mut self, a: Handle, b: Handle) -> Result<Form, Error> {
         let (xs, ys) = (self.elements(a)?, self.elements(b)?);
-        if xs.len() != ys.len() {
+        let (ua, ub) = (self.unbuilt(a), self.unbuilt(b));
+        if !ua && !ub && xs.len() != ys.len() {
+            return Ok(Form::F);
+        }
+        // An unbuilt literal's size lies between its certainly distinct
+        // elements and its written ones.
+        let (la, ha) = self.size_bounds(&xs, ua);
+        let (lb, hb) = self.size_bounds(&ys, ub);
+        if ha < lb || hb < la {
             return Ok(Form::F);
         }
         let mut parts = Vec::new();
-        for (from, into) in [(&xs, &ys), (&ys, &xs)] {
+        for ((from, into), sorted) in [((&xs, &ys), !ub), ((&ys, &xs), !ua)] {
             for &x in from {
-                if into.binary_search_by(|&e| self.heap.cmp(e, x)).is_ok() {
+                let found = if sorted {
+                    into.binary_search_by(|&e| self.heap.cmp(e, x)).is_ok()
+                } else {
+                    into.iter().any(|&e| self.heap.eq(e, x))
+                };
+                if found {
                     continue;
                 }
                 let f = self.member(x, into)?;
@@ -445,6 +458,33 @@ impl<'h> Kernel<'h> {
             }
         }
         Ok(Form::and(parts))
+    }
+
+    /// Whether `s` is a set literal left unbuilt (ADR 0172 rule 1).
+    fn unbuilt(&self, s: Handle) -> bool {
+        self.heap.kind(s) == Some(Kind::SetEnum)
+    }
+
+    /// The least and greatest sizes of a set with elements `xs`: exact for
+    /// a built set; for an unbuilt one (`unbuilt`), the size of a greedy
+    /// family of pairwise certainly distinct elements, and the number of
+    /// distinct written ones.
+    fn size_bounds(&self, xs: &[Handle], unbuilt: bool) -> (usize, usize) {
+        if !unbuilt {
+            return (xs.len(), xs.len());
+        }
+        let mut written: Vec<Handle> = Vec::new();
+        let mut apart: Vec<Handle> = Vec::new();
+        for &x in xs {
+            if written.iter().any(|&w| self.heap.eq(w, x)) {
+                continue;
+            }
+            written.push(x);
+            if apart.iter().all(|&y| self.quick_unequal(x, y)) {
+                apart.push(x);
+            }
+        }
+        (apart.len(), written.len())
     }
 
     /// The domain of a function as (key, value) pairs.
@@ -607,12 +647,12 @@ impl<'h> Kernel<'h> {
                 parent[ra] = rb;
             }
         }
+        let mut unknown = self.extensionality(&nodes, &mut parent)?;
         for (i, &(a, b)) in ends.iter().enumerate() {
             if (assign >> i) & 1 == 0 && find(&mut parent, a) == find(&mut parent, b) {
                 return Ok(Consistency::Inconsistent);
             }
         }
-        let mut unknown = false;
         // Two values in one class must not be separated by the kernel.
         for i in 0..nodes.len() {
             for j in i + 1..nodes.len() {
@@ -689,6 +729,71 @@ impl<'h> Kernel<'h> {
         } else {
             Consistency::Consistent
         })
+    }
+
+    /// Extensionality: merges the classes of two sets, or two functions,
+    /// that the identification in `parent` makes equal, until none is
+    /// left (`{TRUE} = {1}` once `TRUE = 1`). Returns whether some pair's
+    /// comparison reached a compound outside the atoms, which leaves the
+    /// identification's consistency unknown.
+    fn extensionality(&mut self, nodes: &[Handle], parent: &mut [usize]) -> Result<bool, Error> {
+        let heap = self.heap;
+        let mut unknown = false;
+        loop {
+            let mut merged = false;
+            for i in 0..nodes.len() {
+                for j in i + 1..nodes.len() {
+                    if find(parent, i) == find(parent, j) {
+                        continue;
+                    }
+                    let (ci, cj) = (class(heap, nodes[i]), class(heap, nodes[j]));
+                    if ci != cj || !matches!(ci, Class::Set | Class::Fcn) {
+                        continue;
+                    }
+                    self.step()?;
+                    let mut sub = Kernel::new(heap);
+                    let f = sub.eq(nodes[i], nodes[j])?;
+                    let holds = match f.constant() {
+                        Some(b) => b,
+                        None => {
+                            let mut sub_assign = 0u64;
+                            let mut open = sub.atoms.len() > 63;
+                            for (s, &(x, y)) in sub.atoms.iter().enumerate() {
+                                let ix = nodes.iter().position(|&n| heap.eq(n, x));
+                                let iy = nodes.iter().position(|&n| heap.eq(n, y));
+                                match (ix, iy) {
+                                    (Some(ix), Some(iy)) => {
+                                        if s < 64 && find(parent, ix) == find(parent, iy) {
+                                            sub_assign |= 1 << s;
+                                        }
+                                    }
+                                    _ if (ix.is_none() && x.is_compound())
+                                        || (iy.is_none() && y.is_compound()) =>
+                                    {
+                                        open = true;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            if open {
+                                unknown = true;
+                                false
+                            } else {
+                                f.eval(sub_assign)
+                            }
+                        }
+                    };
+                    if holds {
+                        let (ri, rj) = (find(parent, i), find(parent, j));
+                        parent[ri] = rj;
+                        merged = true;
+                    }
+                }
+            }
+            if !merged {
+                return Ok(unknown);
+            }
+        }
     }
 
     /// The identification `assign` in words: its equal atoms, or that the

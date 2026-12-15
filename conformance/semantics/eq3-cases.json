@@ -608,6 +608,136 @@
    "expect": "FALSE",
    "level": 3,
    "context": "assume"
+  },
+  {
+   "id": "c-eq-record-tuple",
+   "expr": "[e |-> {TRUE, 1}] = <<1, 2>>",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-record-other-field",
+   "expr": "[e |-> {TRUE, 1}] # [f |-> {TRUE, 1}]",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-record-two-fields",
+   "expr": "[e |-> {TRUE, 1}, g |-> 2] = [e |-> {TRUE, 1}, g |-> 3]",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-field-empty",
+   "expr": "[e |-> {TRUE, 1}].e = {}",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-field-three",
+   "expr": "[e |-> {TRUE, 1}].e = {2, 3, 4}",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-record-reflexive",
+   "expr": "[e |-> {TRUE, 1}] = [e |-> {TRUE, 1}]",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-field-reordered",
+   "expr": "[e |-> {TRUE, 1}].e = [e |-> {1, TRUE}].e",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-field-one-inclusion",
+   "expr": "[e |-> {TRUE, 1}].e = [e |-> {2, 3}].e",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-subseteq-field",
+   "expr": "[e |-> {TRUE, 1}].e \\subseteq [e |-> {1, TRUE}].e",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-subseteq-field-false",
+   "expr": "[e |-> {TRUE, 1}].e \\subseteq {2, 3}",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-subseteq-field-open",
+   "expr": "[e |-> {TRUE, 1}].e \\subseteq {1, 2}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-ext-tuple",
+   "expr": "<<TRUE, {TRUE}, {1}>> = <<1, 2, 3>>",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "c-ext-tuple-open",
+   "expr": "<<TRUE, {TRUE}>> = <<1, {1}>>",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-fcnset-domain-size",
+   "expr": "<<0, 0, 0>> \\in [{TRUE, 1} -> {0}]",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-member-record-self",
+   "expr": "[e |-> {TRUE, 1}] \\in {[e |-> {TRUE, 1}]}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-assume-member-record-self",
+   "expr": "[e |-> {TRUE, 1}] \\in {[e |-> {TRUE, 1}]}",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "assume"
+  },
+  {
+   "id": "c-assume-record-field-set",
+   "expr": "[e |-> {TRUE, 1}] \\in [e : {{2}}]",
+   "expect": "FALSE",
+   "level": 1,
+   "context": "assume"
+  },
+  {
+   "id": "c-record-field-set",
+   "expr": "[e |-> {TRUE, 1}] \\in [e : {{2}}]",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-assume-record-pair-size",
+   "expr": "Cardinality({[e |-> {TRUE, 1}], [e |-> {2}]}) = 2",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "assume"
+  },
+  {
+   "id": "c-record-pair-size",
+   "expr": "Cardinality({[e |-> {TRUE, 1}], [e |-> {2}]}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-next-eq-record-tuple",
+   "expr": "[e |-> {TRUE, 1}] = <<1, 2>>",
+   "expect": "FALSE",
+   "level": 1,
+   "context": "next"
   }
  ]
 }

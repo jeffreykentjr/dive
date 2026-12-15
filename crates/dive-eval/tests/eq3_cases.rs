@@ -10,7 +10,7 @@ mod harness;
 use dive_eval::{AssumptionOutcome, ErrorClass, Evaluator, Options};
 
 /// The instances a case's expression names (`G!` for Graphs, `UG!` for
-/// UndirectedGraphs), as module definitions.
+/// `UndirectedGraphs`), as module definitions.
 fn instances(expr: &str) -> String {
     let mut out = String::new();
     if expr.contains("UG!") {

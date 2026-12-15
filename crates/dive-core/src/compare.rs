@@ -28,6 +28,13 @@ use crate::node::Kind;
 
 /// The materialized-tree invariant required by mathematical identity consumers.
 pub(crate) fn materialized(heap: &Heap, value: Handle, depth: u8) -> Result<bool, Error> {
+    materialized_in(heap, value, depth, false)
+}
+
+/// [`materialized`], also accepting (`unbuilt`) a set literal TLA+ leaves
+/// unbuilt ([`Kind::SetEnum`], ADR 0172 rule 1) whose written elements are
+/// materialized: the default profile's kernel compares it as written.
+fn materialized_in(heap: &Heap, value: Handle, depth: u8, unbuilt: bool) -> Result<bool, Error> {
     heap.work_poll()?;
     if depth == 64 || value.is_empty() {
         return Ok(false);
@@ -43,10 +50,10 @@ pub(crate) fn materialized(heap: &Heap, value: Handle, depth: u8) -> Result<bool
         return Ok(true);
     }
     if view.is_lazy()
-        || !matches!(
+        || !(matches!(
             view.kind,
             Kind::Set | Kind::IntFcn | Kind::Fcn | Kind::BigInt
-        )
+        ) || (unbuilt && view.kind == Kind::SetEnum))
     {
         return Ok(false);
     }
@@ -54,7 +61,7 @@ pub(crate) fn materialized(heap: &Heap, value: Handle, depth: u8) -> Result<bool
         return Ok(true);
     }
     for &child in view.data {
-        if !materialized(heap, child, depth + 1)? {
+        if !materialized_in(heap, child, depth + 1, unbuilt)? {
             return Ok(false);
         }
     }
@@ -196,12 +203,24 @@ pub(crate) fn mv_error(heap: &Heap, a: Handle, b: Handle) -> Error {
 /// # Errors
 /// TLC's error for values of different classes.
 pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
+    if !heap.store().semantics().tlc_comparisons {
+        // The kernel compares an unbuilt literal as written: identity,
+        // domains, sizes and both inclusions decide what they can.
+        for &value in &[a, b] {
+            if !materialized_in(heap, value, 0, true)? {
+                return Err(Error::unsupported(
+                    "mathematical identity of a symbolic or unclosed value (including nested set/function children)",
+                ));
+            }
+        }
+        if a == b {
+            return Ok(true);
+        }
+        return equals3(heap, a, b);
+    }
     require_materialized(heap, &[a, b])?;
     if a == b {
         return Ok(true);
-    }
-    if !heap.store().semantics().tlc_comparisons {
-        return equals3(heap, a, b);
     }
     match mv_comparable(heap, a, b) {
         Some(true) => return Ok(false),

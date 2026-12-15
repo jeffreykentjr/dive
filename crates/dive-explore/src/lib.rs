@@ -1233,6 +1233,7 @@ pub(crate) fn eval_check(
     std::mem::swap(&mut m.s0, &mut m.s1);
     let old = m.enter(c.frame);
     let mut r = Ok(true);
+    let mut open = dive_core::eval::Open::default();
     for conj in &c.conjuncts {
         metrics.conjuncts_total += 1;
         if let Some(changed) = skip
@@ -1242,9 +1243,9 @@ pub(crate) fn eval_check(
             metrics.conjuncts_skipped += 1;
             continue;
         }
-        match m.eval_bool(code, conj.p) {
-            Ok(true) => {}
-            Ok(false) => {
+        match m.eval_conjunct(code, conj.p, &mut open) {
+            Ok(Some(true) | None) => {}
+            Ok(Some(false)) => {
                 r = Ok(false);
                 break;
             }
@@ -1253,6 +1254,11 @@ pub(crate) fn eval_check(
                 break;
             }
         }
+    }
+    if matches!(r, Ok(true))
+        && let Some(e) = open.error()
+    {
+        r = Err(e);
     }
     m.leave(old);
     std::mem::swap(&mut m.s0, &mut m.s1);
@@ -1408,14 +1414,24 @@ fn closed_fingerprintable(heap: &dive_core::Heap, h: Handle) -> bool {
 fn check_step(m: &mut Machine, code: &Code, c: &Check) -> Result<bool, Error> {
     let old = m.enter(c.frame);
     let mut r = Ok(true);
+    let mut open = dive_core::eval::Open::default();
     for conj in &c.conjuncts {
-        match m.eval_bool(code, conj.p) {
-            Ok(true) => {}
-            other => {
-                r = other;
+        match m.eval_conjunct(code, conj.p, &mut open) {
+            Ok(Some(true) | None) => {}
+            Ok(Some(false)) => {
+                r = Ok(false);
+                break;
+            }
+            Err(e) => {
+                r = Err(e);
                 break;
             }
         }
+    }
+    if matches!(r, Ok(true))
+        && let Some(e) = open.error()
+    {
+        r = Err(e);
     }
     m.leave(old);
     r

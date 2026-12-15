@@ -3246,6 +3246,24 @@ impl Core {
         {
             return Ok(r);
         }
+        if self.opts.comparisons == Comparisons::Tla {
+            // An unbuilt literal's written elements, each a Kleene operand
+            // (ADR 0172): one outside `b` decides FALSE.
+            let elems = match crate::tla_cmp::unbuilt_elements(s) {
+                Some(elems) => elems.to_vec(),
+                None => self.explore(s)?.to_vec(),
+            };
+            let mut open = crate::eq3::Open::default();
+            for x in &elems {
+                match self.member(x, b) {
+                    Ok(true) => {}
+                    Ok(false) => return Ok(false),
+                    Err(error) if crate::eq3::is_open(&error) => open.note(error),
+                    Err(error) => return Err(error),
+                }
+            }
+            return open.error().map_or(Ok(true), Err);
+        }
         let elems = self.explore(s)?;
         for x in elems.iter() {
             if !self.member(x, b)? {
