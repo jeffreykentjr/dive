@@ -286,7 +286,12 @@ mod tests {
             roots.push(heap.intern_exact(local).expect("root"));
         }
         let mut remap = permanent.begin(&source, &|| true).expect("begin");
-        let bound = |store: &Store| (store.retained_bytes_bound(), store.memory_usage().known_retained_bytes());
+        let bound = |store: &Store| {
+            (
+                store.retained_bytes_bound(),
+                store.memory_usage().known_retained_bytes(),
+            )
+        };
         let (b, e) = bound(remap.store());
         assert_eq!(b, e, "restored startup");
         for &root in roots.iter().step_by(2) {

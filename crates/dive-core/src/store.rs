@@ -337,14 +337,20 @@ impl Columns {
         }
     }
 
+    /// Writes slot `index` of `class`; the chunk it allocates and a boxed
+    /// payload are added to `grown`.
     fn put(&self, class: u8, index: u64, h: Head, d: &[Handle], grown: &AtomicUsize) -> bool {
-        match class {
+        let put = match class {
             0 => self.c4.put(index, Slot::make(h, d), grown),
             1 => self.c8.put(index, Slot::make(h, d), grown),
             2 => self.boxed.put(index, Slot::make(h, d), grown),
             3 => self.lazy.put(index, Slot::make(h, d), grown),
             _ => false,
+        };
+        if put && class >= 2 {
+            grown.fetch_add(std::mem::size_of_val(d), Ordering::Relaxed);
         }
+        put
     }
 }
 
@@ -440,7 +446,8 @@ impl Index {
         self.table = t.into_iter().map(AtomicU64::new).collect();
         // The old table's bytes move to the retired ones, or are released.
         let added = std::mem::size_of_val(self.table.as_ref())
-            + self.retired.capacity().saturating_sub(tracking) * std::mem::size_of::<RetiredTable>();
+            + self.retired.capacity().saturating_sub(tracking)
+                * std::mem::size_of::<RetiredTable>();
         bound.fetch_add(added, Ordering::Relaxed);
         if !retired {
             bound.fetch_sub(old, Ordering::Relaxed);
@@ -913,9 +920,7 @@ impl Store {
         index.misses += 1;
         cache.added += (std::mem::size_of::<Head>() + std::mem::size_of_val(data)) as u64;
         index.handles += data.len() as u64;
-        let boxed = usize::from(class >= 2) * std::mem::size_of_val(data);
-        index.boxed_payload_bytes += boxed;
-        self.dynamic_bound.fetch_add(boxed, Ordering::Relaxed);
+        index.boxed_payload_bytes += usize::from(class >= 2) * std::mem::size_of_val(data);
         if let Some(p) = slot {
             #[allow(
                 clippy::cast_possible_truncation,
@@ -1153,15 +1158,15 @@ mod tests {
                 };
                 let _ = store.intern(cache, Kind::Set, 0, 0, hash, 0, &data);
                 if i % 500 == 0 {
-                    // Readers that hold old tables keep them retired.
-                    assert_bound(&store, false);
+                    // A reader that refreshes its table releases a retired
+                    // one, which counts until a measurement sees it gone.
+                    assert_bound(&store, true);
                 }
             }
-            assert_bound(&store, false);
+            assert_bound(&store, true);
             let before = store.memory_usage();
+            assert_bound(&store, false);
             readers.truncate(1);
-            // Released retired tables still count until a measurement sees
-            // them gone; then the bound is exact again.
             assert_bound(&store, true);
             drop(readers);
             drop(writer);
