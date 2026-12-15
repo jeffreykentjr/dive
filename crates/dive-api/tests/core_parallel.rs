@@ -140,3 +140,47 @@ fn every_worker_count_gives_the_one_worker_result() {
     }
     assert!(checked >= 150, "only {checked} runs were checked");
 }
+
+/// Levels narrower than the worker count are expanded on the calling thread
+/// (#1916). On a chain of one state per level, on a wide model, and on one
+/// whose levels switch between one state and many, every worker count gives
+/// the one-worker statistics, violation and trace.
+#[test]
+fn narrow_and_wide_levels_give_the_one_worker_result() {
+    let dir = std::env::temp_dir().join(format!("dive-narrow-levels-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let models = [
+        (
+            "Chain",
+            "Init == x = 0 /\\ y = 0\nNext == x' = x + 1 /\\ y' = 1 - y\nInv == x < 300",
+        ),
+        (
+            "Wide",
+            "Init == x = 0 /\\ y = 0\nNext == x' \\in 0..200 /\\ y' = (y + x) % 37\nInv == ~(x = 150 /\\ y = 5)",
+        ),
+        (
+            "Switch",
+            "Init == x = 0 /\\ y = 0\nNext == x' = x + 1 /\\ IF x % 3 = 0 THEN y' \\in 0..40 ELSE y' = 0\nInv == x < 40",
+        ),
+    ];
+    for (name, body) in models {
+        let spec = dir.join(format!("{name}.tla"));
+        std::fs::write(
+            &spec,
+            format!("---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLES x, y\n{body}\n====\n"),
+        )
+        .expect("module");
+        std::fs::write(
+            spec.with_extension("cfg"),
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        )
+        .expect("cfg");
+        let one = run(&spec, 1, None);
+        assert_eq!(one["verdict"], "invariant-violation", "{name}: {one}");
+        for workers in [2, 4, 8] {
+            let many = run(&spec, workers, None);
+            assert_eq!(observed(&many), observed(&one), "{name} at {workers} workers");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
