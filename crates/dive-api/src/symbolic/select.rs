@@ -22,9 +22,9 @@ use super::request::{Budget, SelectError};
 /// let input = symbolic::export(&analysis, "INIT Init\nNEXT Next\n", InputFormat::Safety, Profile::Default)?;
 /// let choice = symbolic::select(&input, &Budget::default())?;
 /// assert!(matches!(choice, symbolic::Selection::Core { .. }));
-/// let mut cancelled = Budget::default();
-/// cancelled.cancel = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)));
-/// let stopped = symbolic::select(&input, &cancelled).err();
+/// let mut canceled = Budget::default();
+/// canceled.cancel = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)));
+/// let stopped = symbolic::select(&input, &canceled).err();
 /// assert_eq!(
 ///     stopped.map(|error| (error.status, error.reason)),
 ///     Some((symbolic::Status::Stopped, "interrupted".to_owned()))

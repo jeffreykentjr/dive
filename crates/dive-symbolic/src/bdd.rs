@@ -205,7 +205,7 @@ impl Manager {
     ///
     /// # Errors
     ///
-    /// [`Error::Stopped`] with [`StopReason::Cancelled`].
+    /// [`Error::Stopped`] with [`StopReason::Canceled`].
     ///
     /// ```
     /// use std::sync::Arc;
@@ -213,11 +213,11 @@ impl Manager {
     /// use dive_symbolic::{Error, Limits, StopReason};
     ///
     /// let m = Manager::new(&Limits::default().with_cancel(Arc::new(|| true))).unwrap();
-    /// assert_eq!(m.check(), Err(Error::Stopped(StopReason::Cancelled)));
+    /// assert_eq!(m.check(), Err(Error::Stopped(StopReason::Canceled)));
     /// ```
     pub fn check(&self) -> Result<(), Error> {
         if self.cancel.as_ref().is_some_and(|hook| hook()) {
-            Err(Error::Stopped(StopReason::Cancelled))
+            Err(Error::Stopped(StopReason::Canceled))
         } else {
             Ok(())
         }

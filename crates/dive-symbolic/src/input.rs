@@ -3,7 +3,7 @@
 //! [`SymbolicInput`] is one bound finite safety question: the lowered
 //! specification, the values of its constants, and the expressions the
 //! configuration names as `INIT`, `NEXT`, `INVARIANT` and `CONSTRAINT`.
-//! `dive_api::symbolic::export` builds it from an analysed specification and a
+//! `dive_api::symbolic::export` builds it from an analyzed specification and a
 //! model configuration, and re-exports these types at the same paths.
 //!
 //! The JSON form (`serde`) is the interchange format. Object keys are written
@@ -229,7 +229,7 @@ pub struct SymbolicInput {
 
 /// The `serde` form of a shared [`Ir`]: object keys in sorted order, the
 /// form the Python worker reads. Use it with `#[serde(with = ...)]` on an
-/// `Arc<Ir>` field of a document that must serialise as
+/// `Arc<Ir>` field of a document that must serialize as
 /// [`SymbolicInput::ir`] does.
 pub mod sorted_ir {
     use super::{Arc, Ir};

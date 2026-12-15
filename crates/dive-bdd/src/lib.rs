@@ -99,7 +99,7 @@ impl Var {
 }
 
 /// A hook polled inside long operations. Returning `true` cancels the
-/// operation with [`BddError::Cancelled`].
+/// operation with [`BddError::Canceled`].
 ///
 /// ```
 /// use std::sync::Arc;
@@ -283,7 +283,7 @@ pub enum BddError {
         budget: usize,
     },
     /// The cancellation hook returned `true`.
-    Cancelled,
+    Canceled,
     /// The variable is not in the manager's order.
     UnknownVariable(Var),
     /// A name occurs twice in an order, or a variable twice in a mapping.
@@ -308,7 +308,7 @@ impl fmt::Display for BddError {
             Self::NodeBudgetExceeded { budget } => {
                 write!(f, "BDD node budget of {budget} nodes exceeded")
             }
-            Self::Cancelled => f.write_str("BDD operation cancelled"),
+            Self::Canceled => f.write_str("BDD operation canceled"),
             Self::UnknownVariable(var) => write!(f, "unknown BDD variable {}", var.index()),
             Self::DuplicateVariable(name) => write!(f, "duplicate BDD variable {name}"),
             Self::VariableOutsideDomain(var) => write!(

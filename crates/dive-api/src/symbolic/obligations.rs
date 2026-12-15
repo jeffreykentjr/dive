@@ -354,7 +354,7 @@ fn certificate(path: &Path, input_sha256: &str, config_sha256: &str) -> Result<J
 }
 
 /// `Path.absolute()`: the path joined to the working directory, not
-/// normalised.
+/// normalized.
 fn absolute(path: &Path) -> PathBuf {
     if path.is_absolute() {
         return path.to_path_buf();

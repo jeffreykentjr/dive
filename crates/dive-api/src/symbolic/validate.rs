@@ -45,13 +45,13 @@ pub(super) const QUOTED: usize = 1500;
 /// let revision = Revision::new("Spec.tla", "Spec.cfg");
 /// let trace = Json::object([("format", Json::from("dive-trace"))]);
 /// if let Err(reason) = symbolic::validate_trace(&revision, &trace, Replay::Tlc) {
-///     eprintln!("not a behaviour of Spec: {reason}");
+///     eprintln!("not a behavior of Spec: {reason}");
 /// }
 /// ```
 ///
 /// # Errors
 ///
-/// Why the trace is not a behaviour of the model that ends as it says, or
+/// Why the trace is not a behavior of the model that ends as it says, or
 /// why it could not be replayed. A rejection is the validator's JSON report
 /// as `dive validate-trace --output json` prints it, newline included.
 pub fn validate_trace(revision: &Revision, trace: &Json, replay: Replay) -> Result<(), String> {

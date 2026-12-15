@@ -1,6 +1,6 @@
 //! The hooks a model kind overrides.
 //!
-//! The Python engine specialises `SourceModel` by subclassing: `PermutedModel`
+//! The Python engine specializes `SourceModel` by subclassing: `PermutedModel`
 //! for value-permutation symmetry, `PropertyModel` for property proofs,
 //! `InductionModel` for named induction, `PathModel` for symbolic paths and
 //! `FiniteProof` (on `PermutedModel`) for orbit proofs.

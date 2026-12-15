@@ -168,5 +168,5 @@ found one binding fault the role comparison cannot see, now fixed: a module-scop
 - TLC replaces the value of a definition evaluated more than once at start-up with the
   last; dive keeps the first. They differ only for definitions that draw random values.
 - The parameterized-specification parameters of TLC's command line (`-dumpTrace`,
-  `-loadTrace`) are modelled only as the modules they load; their post conditions,
+  `-loadTrace`) are modeled only as the modules they load; their post conditions,
   constraints and views are not.

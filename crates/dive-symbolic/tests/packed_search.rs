@@ -473,7 +473,7 @@ fn cancellation_is_polled_on_every_thread() -> Outcome<()> {
             }));
             let error = search(&program, workers, &limits)
                 .err()
-                .ok_or_else(|| format!("{id}: not cancelled after {after} polls"))?;
+                .ok_or_else(|| format!("{id}: not canceled after {after} polls"))?;
             assert_eq!(error.status(), Status::Stopped, "{id}");
             assert_eq!(error.to_string(), "interrupted", "{id}");
         }

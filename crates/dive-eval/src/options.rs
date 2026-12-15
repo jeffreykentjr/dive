@@ -11,7 +11,7 @@ pub enum Profile {
     /// action composition).
     #[default]
     Dive,
-    /// `--compat=tlc`: every behaviour exactly TLC's.
+    /// `--compat=tlc`: every behavior exactly TLC's.
     Tlc,
 }
 
@@ -214,7 +214,7 @@ mod tests {
     fn owner_decisions_set_the_default_profile() {
         // Open questions 9 and 12, answered 2026-10-08: canonical
         // exploration (D-010) and TLA+ comparisons (D-009) by default;
-        // `--compat=tlc` keeps TLC's behaviour.
+        // `--compat=tlc` keeps TLC's behavior.
         assert_eq!(Options::dive().exploration, ExplorationOrder::Value);
         assert_eq!(Options::dive().comparisons, Comparisons::Tla);
         assert_eq!(Options::tlc().exploration, ExplorationOrder::Tlc);

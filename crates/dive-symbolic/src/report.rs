@@ -42,7 +42,7 @@ pub enum Status {
     Unsupported,
     /// An internal error; no verdict was published (exit 3).
     Error,
-    /// A budget was reached or the run was cancelled (exit 4).
+    /// A budget was reached or the run was canceled (exit 4).
     Stopped,
 }
 
@@ -450,7 +450,7 @@ mod tests {
                 r#"{"verdict": "error", "reason": "missing predecessor"}"#,
             ),
             (
-                Error::Stopped(StopReason::Cancelled),
+                Error::Stopped(StopReason::Canceled),
                 4,
                 r#"{"verdict": "stopped", "reason": "interrupted"}"#,
             ),

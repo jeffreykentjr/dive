@@ -10,7 +10,7 @@
 //!
 //! Ported from `scripts/symbolic/engine.py` (`integer`, `cardinality_bound`,
 //! `numeric`, and the standard-operator arm of `eval`). Refusals carry the
-//! Python engine's text and come in its order. Two behaviours of the Python
+//! Python engine's text and come in its order. Two behaviors of the Python
 //! engine are kept on purpose:
 //!
 //! - `S..T` walks the operand pairs like every other operator and answers at

@@ -625,7 +625,7 @@ pub(crate) fn shares_side_effects(
 }
 
 /// Captured operators are opaque here: callers can supply them through the
-/// Rust scope API without a corresponding statically analysed IR call site.
+/// Rust scope API without a corresponding statically analyzed IR call site.
 /// All thunks/functions must also have closed effects before filter execution.
 pub(crate) fn filter_has_unproved_captures(
     ir: &dive_ir::Ir,

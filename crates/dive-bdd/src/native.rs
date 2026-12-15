@@ -94,7 +94,7 @@ const OP_EXIST: u32 = 4;
 const OP_AND_EXISTS: u32 = 5;
 const OP_RENAME: u32 = 6;
 const OP_COMPOSE: u32 = 7;
-/// `and_exists` whose result nodes are relabelled as they are built. The
+/// `and_exists` whose result nodes are relabeled as they are built. The
 /// renaming's tag sits above the low four bits of the cache entry's `op`.
 const OP_IMAGE: u32 = 8;
 const OP_MASK: u32 = 0xF;
@@ -939,8 +939,8 @@ enum Abort {
     /// The arena has no unclaimed block left although the node count is
     /// within the budget: a collection makes room.
     Crowded,
-    Cancelled,
-    /// A rename by relabelling met a variable out of order.
+    Canceled,
+    /// A rename by relabeling met a variable out of order.
     Unordered,
     Internal(&'static str),
 }
@@ -1125,7 +1125,7 @@ impl<H: Home> Run<H> {
                 && let Some(cancel) = &self.st.cancel
                 && cancel()
             {
-                return Err(Abort::Cancelled);
+                return Err(Abort::Canceled);
             }
             self.step(task)?;
         }
@@ -1181,7 +1181,7 @@ impl<H: Home> Run<H> {
                 let var = if var == KEEP { self.level(f) } else { var };
                 let high = self.pop()?;
                 let low = self.pop()?;
-                // Relabelling is only a substitution while the new variable
+                // Relabeling is only a substitution while the new variable
                 // stays above everything below it.
                 if var >= self.level(low) || var >= self.level(high) {
                     return Err(Abort::Unordered);
@@ -1554,8 +1554,8 @@ impl<H: Home> Run<H> {
             self.st.values.push(result);
             return Ok(());
         }
-        // The one-operand and unquantified forms are not relabelled as they
-        // are built, so a relabelling product renames their result.
+        // The one-operand and unquantified forms are not relabeled as they
+        // are built, so a relabeling product renames their result.
         if f == TRUE || f == g {
             if self.st.relabel {
                 self.st.tasks.push(Task::RenameTop);
@@ -2271,8 +2271,8 @@ impl Deal {
         self.last = spent.iter().sum();
     }
 
-    /// The thread of each action. Every thread gets a run of neighbouring
-    /// actions of about the same cost: neighbours tend to change the same
+    /// The thread of each action. Every thread gets a run of neighboring
+    /// actions of about the same cost: neighbors tend to change the same
     /// variables, so the union of their images is smaller than that of
     /// scattered ones.
     fn owners(&self, threads: usize) -> Vec<usize> {
@@ -2304,7 +2304,7 @@ const fn wide(count: usize) -> u128 {
     count as u128
 }
 
-/// The union of the images of `2^rank` neighbouring actions, the first of
+/// The union of the images of `2^rank` neighboring actions, the first of
 /// them action `index << rank`; or, with the rank `TAIL`, of every action
 /// from `index` on.
 ///
@@ -2313,7 +2313,7 @@ const fn wide(count: usize) -> u128 {
 /// what is left over at the end from the last action down. Which images are
 /// joined first therefore does not depend on how the actions are divided
 /// between the threads. It matters: actions that belong together tend to be
-/// neighbours from an even position on, and their images join into something
+/// neighbors from an even position on, and their images join into something
 /// small.
 #[derive(Clone, Copy)]
 struct Block {
@@ -2784,7 +2784,7 @@ impl NativeManager {
             Abort::Budget | Abort::Crowded => BddError::NodeBudgetExceeded {
                 budget: self.engine.budget(),
             },
-            Abort::Cancelled => BddError::Cancelled,
+            Abort::Canceled => BddError::Canceled,
             Abort::Unordered => BddError::Internal("unordered rename not retried"),
             Abort::Internal(reason) => BddError::Internal(reason),
         }
@@ -3012,7 +3012,7 @@ impl NativeManager {
     /// The image of `states` under `actions` on `threads` threads that share
     /// the node store and the computed cache.
     ///
-    /// Each thread computes the images of a run of neighbouring actions with
+    /// Each thread computes the images of a run of neighboring actions with
     /// its own interpreter and joins them into blocks. Garbage is collected
     /// between rounds: a thread that sees the node count pass the trigger,
     /// or runs into the budget, asks the others to stop after their current
@@ -3702,7 +3702,7 @@ mod tests {
         }
     }
 
-    /// A deal gives every thread a run of neighbouring actions, of about
+    /// A deal gives every thread a run of neighboring actions, of about
     /// the same measured work.
     #[test]
     fn deals_follow_the_measured_work() {

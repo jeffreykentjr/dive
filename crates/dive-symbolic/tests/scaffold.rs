@@ -87,13 +87,13 @@ fn every_session_route_checks_the_two_state_model() -> Result<(), String> {
 }
 
 #[test]
-fn a_cancelled_session_stops_before_binding() -> Result<(), String> {
+fn a_canceled_session_stops_before_binding() -> Result<(), String> {
     let input = flag()?;
     let limits = Limits::default().with_cancel(Arc::new(|| true));
     let error = Session::new(limits)
         .step(&input, &Options::default(), &mut Silent)
         .err()
-        .ok_or("a cancelled session ran")?;
+        .ok_or("a canceled session ran")?;
     assert_eq!(
         Row::terminal(&error).dumps().map_err(|e| e.to_string())?,
         r#"{"verdict": "stopped", "reason": "interrupted"}"#

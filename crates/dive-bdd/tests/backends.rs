@@ -229,7 +229,7 @@ fn cancellation<M: BddManager>() -> Result<(), BddError> {
     let mut m: M = numbered(24, config().with_cancel(hook));
     let small = mirrored(&mut m, 2)?;
     flag.store(true, Ordering::Relaxed);
-    assert_eq!(mirrored(&mut m, 12), Err(BddError::Cancelled));
+    assert_eq!(mirrored(&mut m, 12), Err(BddError::Canceled));
     flag.store(false, Ordering::Relaxed);
     assert_eq!(mirrored(&mut m, 2)?, small);
     let all: Vec<Var> = (0..24).map(var).collect();
@@ -380,7 +380,7 @@ fn images<M: BddManager>() -> Result<(), BddError> {
     let bit = |m: &mut M, index: usize| m.var(var(2 * (index % BITS)));
     let mut actions = Vec::new();
     for i in 0..BITS {
-        // Flip bit i when its neighbour is set.
+        // Flip bit i when its neighbor is set.
         let (own, guard) = (bit(&mut m, i)?, bit(&mut m, i + 1)?);
         let flipped = m.not(&own)?;
         actions.push(ImageAction {
@@ -896,7 +896,7 @@ fn native_cancels_inside_an_operation() -> Result<(), BddError> {
     }
     let before = m.stats().nodes;
     armed.store(true, Ordering::Relaxed);
-    assert_eq!(m.and(&halves[0], &halves[1]), Err(BddError::Cancelled));
+    assert_eq!(m.and(&halves[0], &halves[1]), Err(BddError::Canceled));
     // Two polls let the operation run on; the third stopped it part-way.
     assert_eq!(polls.load(Ordering::Relaxed), 3);
     assert!(m.stats().nodes > before);

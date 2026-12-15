@@ -507,7 +507,7 @@ pub enum Expr {
     Label {
         /// The label.
         name: Box<str>,
-        /// The labelled expression.
+        /// The labeled expression.
         body: ExprId,
     },
 

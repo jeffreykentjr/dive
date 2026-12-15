@@ -8,7 +8,7 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 
 ## [E3](../../scripts/symbolic/differential/normalize/E3.toml)
 
-- `pair-exclusion-shape` (probe). Python behaviour — refusal, verdict unsupported: engine.py pair_exclusion reads self.types[name] and self.types[name].domain.keys(); a state variable the layout types lack raises KeyError and a function-space domain without keys raises AttributeError, before the quantifier is evaluated. Rust behaviour — the shortcut does not apply (pair_exclusion returns None) and the general quantifier decides, so the value is the one the quantifier denotes, or the general evaluation's own refusal.
+- `pair-exclusion-shape` (probe). Python behavior — refusal, verdict unsupported: engine.py pair_exclusion reads self.types[name] and self.types[name].domain.keys(); a state variable the layout types lack raises KeyError and a function-space domain without keys raises AttributeError, before the quantifier is evaluated. Rust behavior — the shortcut does not apply (pair_exclusion returns None) and the general quantifier decides, so the value is the one the quantifier denotes, or the general evaluation's own refusal.
 
 ## [E5a](../../scripts/symbolic/differential/normalize/E5a.toml)
 
@@ -19,11 +19,11 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 
 ## [FIX1705](../../scripts/symbolic/differential/normalize/FIX1705.toml)
 
-- `seq-conversion-receipt-v2` (probe). Python behaviour — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behaviour — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
+- `seq-conversion-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
 ## [FIX1806](../../scripts/symbolic/differential/normalize/FIX1806.toml)
 
-- `seq-domain-receipt-v2` (probe). Python behaviour — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behaviour — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
+- `seq-domain-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
 ## [FIX1833](../../scripts/symbolic/differential/normalize/FIX1833.toml)
 
@@ -31,7 +31,7 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 
 ## [FIX1851](../../scripts/symbolic/differential/normalize/FIX1851.toml)
 
-- `set-map-receipt-v2` (probe). Python behaviour — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behaviour — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
+- `set-map-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
 ## [I1](../../scripts/symbolic/differential/normalize/I1.toml)
 
@@ -48,13 +48,13 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 
 ## [K2](../../scripts/symbolic/differential/normalize/K2.toml)
 
-- `long-numeral` (probe). Python behaviour — refusal at assume, verdict unsupported: int() raises ValueError for a decimal literal over 4300 digits (sys.int_max_str_digits; auto.py and occupancy.py raise it to 8000). Rust behaviour — the literal's exact value, so a zero-padded small number evaluates; values outside the profile's range are still refused.
-- `deep-nesting` (probe). Python behaviour — refusal, verdict unsupported: RecursionError past the interpreter's recursion limit (1000 frames in check.py, 2000 under probe.py), at a depth that depends on the tag mix: under check.py, about 494 `~` inline in one expression and 329 `~` as a chain of definitions. Rust behaviour — evaluates up to 2048 nesting levels (limits::EVAL_DEPTH_LIMIT) on a 64 MiB stack (limits::on_engine_stack), then refuses with `expression nesting exceeds the depth limit`. Measured over every tag mix, Python spends at least twice as many frames per TLA+ level as Rust spends depth units, so Rust reaches at least twice as deep as probe.py (2000 frames) and four times as deep as check.py (1000 frames). Off the engine stack it also refuses, with limits::CALLER_STACK_REFUSAL, after 1 MiB of the caller's stack, so no caller overflows.
+- `long-numeral` (probe). Python behavior — refusal at assume, verdict unsupported: int() raises ValueError for a decimal literal over 4300 digits (sys.int_max_str_digits; auto.py and occupancy.py raise it to 8000). Rust behavior — the literal's exact value, so a zero-padded small number evaluates; values outside the profile's range are still refused.
+- `deep-nesting` (probe). Python behavior — refusal, verdict unsupported: RecursionError past the interpreter's recursion limit (1000 frames in check.py, 2000 under probe.py), at a depth that depends on the tag mix: under check.py, about 494 `~` inline in one expression and 329 `~` as a chain of definitions. Rust behavior — evaluates up to 2048 nesting levels (limits::EVAL_DEPTH_LIMIT) on a 64 MiB stack (limits::on_engine_stack), then refuses with `expression nesting exceeds the depth limit`. Measured over every tag mix, Python spends at least twice as many frames per TLA+ level as Rust spends depth units, so Rust reaches at least twice as deep as probe.py (2000 frames) and four times as deep as check.py (1000 frames). Off the engine stack it also refuses, with limits::CALLER_STACK_REFUSAL, after 1 MiB of the caller's stack, so no caller overflows.
 
 ## [K4](../../scripts/symbolic/differential/normalize/K4.toml)
 
-- `long-conjunction` (probe). Python behaviour — refusal at init or witness, verdict unsupported: RecursionError (`maximum recursion depth exceeded`) once a bulleted Init or Next conjunction has a few thousand items, since the walk nests one generator per conjunct. Rust behaviour — walks the conjunction while the stack holds: on limits::on_engine_stack 10000 conjuncts bind, and past its 56 MiB budget the walk refuses with limits::ENGINE_STACK_REFUSAL; off the engine stack it refuses with limits::CALLER_STACK_REFUSAL after 1 MiB. Operator calls, LET and \E in the walk each count one level against limits::EVAL_DEPTH_LIMIT.
-- `large-product-init` (probe). Python behaviour — refusal at init, verdict unsupported: `Init exceeds 100000 expanded witnesses` for every Init with more than 100000 witnesses, since build_initial enumerates them all. Rust behaviour — an Init that is a conjunction of one `v \in S` or `v = e` per variable over scalars of the layout, with more than encode::INIT_LIMIT states, is built as the predicate over the layout (encode::initial_predicate), with the product of the set sizes as its generated count; every other shape, and every product within the cap, is enumerated as in Python.
+- `long-conjunction` (probe). Python behavior — refusal at init or witness, verdict unsupported: RecursionError (`maximum recursion depth exceeded`) once a bulleted Init or Next conjunction has a few thousand items, since the walk nests one generator per conjunct. Rust behavior — walks the conjunction while the stack holds: on limits::on_engine_stack 10000 conjuncts bind, and past its 56 MiB budget the walk refuses with limits::ENGINE_STACK_REFUSAL; off the engine stack it refuses with limits::CALLER_STACK_REFUSAL after 1 MiB. Operator calls, LET and \E in the walk each count one level against limits::EVAL_DEPTH_LIMIT.
+- `large-product-init` (probe). Python behavior — refusal at init, verdict unsupported: `Init exceeds 100000 expanded witnesses` for every Init with more than 100000 witnesses, since build_initial enumerates them all. Rust behavior — an Init that is a conjunction of one `v \in S` or `v = e` per variable over scalars of the layout, with more than encode::INIT_LIMIT states, is built as the predicate over the layout (encode::initial_predicate), with the product of the set sizes as its generated count; every other shape, and every product within the cap, is enumerated as in Python.
 
 ## [K7](../../scripts/symbolic/differential/normalize/K7.toml)
 
@@ -110,14 +110,14 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 ## [T1](../../scripts/symbolic/differential/normalize/T1.toml)
 
 - `path-receipt-v2` (report row). The Rust checker binds a path receipt as dive-symbolic-path-receipt-v2 (the canonical document digest, no exporter digest); Python writes v1.
-- `path-receipt-v2` (probe). Python behaviour — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behaviour — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
+- `path-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 - `preview-receipts`. a v1 receipt (the Python preview's) verifies when its binding has exactly the v1 members, its source digests, layout invariant, bounds and induction length equal the query's, and the result equals the fresh check's. Its exporter and input digests cannot be recomputed and are not compared; the full check stands in for them. Python reads no v2 receipt.
 - `receipt-read`. the receipt is read as json.loads reads bytes (UTF-8, UTF-16 or UTF-32, a UTF-8 BOM, NaN), with exact integers; Python opens it as UTF-8 text, so a UTF-16, UTF-32 or BOM-prefixed file is refused there. A file that is not JSON is "unreadable path receipt: ..." with the reader's position, where Python quotes JSONDecodeError. A file over 16 MiB is refused as "path receipt exceeds the file limit"; Python has no limit.
 - `receipt-equality`. `bound_by` and `same_receipt` compare as Python's == does (true == 1 == 1.0, members in any order).
 
 ## [T2](../../scripts/symbolic/differential/normalize/T2.toml)
 
-- `path-inferred-receipt-v2` (probe). Python behaviour — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behaviour — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
+- `path-inferred-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
 ## [X1](../../scripts/symbolic/differential/normalize/X1.toml)
 

@@ -1026,7 +1026,7 @@ pub fn if_then_else(
 ///
 /// TLC's `Tool.getInitStates` walks `elements()`, which can repeat members:
 /// a lazy union concatenates its operands, and a filter or difference walks
-/// its source. Earlier normalisation can remove any repetition.
+/// its source. Earlier normalization can remove any repetition.
 ///
 /// # Errors
 ///

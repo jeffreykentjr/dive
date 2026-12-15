@@ -247,7 +247,7 @@ fn mark(seen: &[AtomicU64], rank: u64) -> Result<bool, Error> {
 /// Why a part of a layer ended early.
 enum Halt {
     /// The cancel hook fired, here or on another thread.
-    Cancelled,
+    Canceled,
     /// An error to report.
     Error(Error),
 }
@@ -313,11 +313,11 @@ impl<'a> Wave<'a> {
     fn expand_all(&mut self, rows: &[u64], limits: &Limits, stop: &AtomicBool) -> Result<(), Halt> {
         for chunk in rows.chunks(CHUNK) {
             if stop.load(Relaxed) {
-                return Err(Halt::Cancelled);
+                return Err(Halt::Canceled);
             }
-            if limits.cancelled() {
+            if limits.canceled() {
                 stop.store(true, Relaxed);
-                return Err(Halt::Cancelled);
+                return Err(Halt::Canceled);
             }
             for &row in chunk {
                 if let Err(error) = self.expand(row) {
@@ -349,15 +349,15 @@ impl<'a> Wave<'a> {
 /// The error of a layer whose parts halted: an error over a cancellation,
 /// and the first part's error over a later one.
 fn halted(halts: impl IntoIterator<Item = Halt>) -> Error {
-    let mut cancelled = false;
+    let mut canceled = false;
     for halt in halts {
         match halt {
             Halt::Error(error) => return error,
-            Halt::Cancelled => cancelled = true,
+            Halt::Canceled => canceled = true,
         }
     }
-    if cancelled {
-        Error::Stopped(StopReason::Cancelled)
+    if canceled {
+        Error::Stopped(StopReason::Canceled)
     } else {
         Error::Bug("a packed search layer halted without a reason".to_owned())
     }
@@ -452,7 +452,7 @@ fn parallel<'a>(
 ///
 /// - [`Error::Stopped`] with [`BITSET_EXHAUSTED`] when the bitset cannot be
 ///   allocated, with [`MEMORY_EXHAUSTED`] when a layer cannot grow, with
-///   [`StopReason::Cancelled`] when the cancel hook fires, and with the
+///   [`StopReason::Canceled`] when the cancel hook fires, and with the
 ///   thread refusal of [`dive_bdd::BddError::ThreadUnavailable`] when a
 ///   worker thread cannot start.
 /// - [`Error::Bug`] with `RuntimeError: ` and [`RANK_MISSING`] (the row

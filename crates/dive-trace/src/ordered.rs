@@ -378,7 +378,7 @@ impl Driver<'_> {
         self.diagnostic_mode(false, None)
     }
 
-    /// The real diagnostic tool source hook, without relabelling cached values.
+    /// The real diagnostic tool source hook, without relabeling cached values.
     pub(crate) fn diagnostic_sources(&self) -> Result<Event, EvalError> {
         self.diagnostic_mode(true, None)
     }

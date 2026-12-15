@@ -3,7 +3,7 @@
 //! [`SymbolicInput`] is one bound finite safety question: the lowered
 //! specification, the values of its constants, and the expressions the
 //! configuration names as `INIT`, `NEXT`, `INVARIANT` and `CONSTRAINT`.
-//! [`export`] builds it from an analysed specification and the text of a
+//! [`export`] builds it from an analyzed specification and the text of a
 //! model configuration; [`export_file`] reads both from disk.
 //!
 //! The JSON form (`serde`) is the interchange format the symbolic worker
@@ -829,7 +829,7 @@ pub fn environment_profile() -> Result<Profile, String> {
     }
 }
 
-/// Builds the document for an analysed specification and the text of its
+/// Builds the document for an analyzed specification and the text of its
 /// model configuration, bound in `profile`: the cfg file is read and the
 /// constants are evaluated as a check in that profile does, and the
 /// document's counterexamples replay in it.

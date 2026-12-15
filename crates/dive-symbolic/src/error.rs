@@ -38,7 +38,7 @@ pub enum StopReason {
     },
     /// The cancel hook fired. The caller knows whether that was a deadline or
     /// an interrupt and words the row.
-    Cancelled,
+    Canceled,
     /// A named size budget of one strategy was reached.
     Budget(String),
 }
@@ -47,7 +47,7 @@ impl fmt::Display for StopReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NodeBudget { .. } => f.write_str("memory exhausted"),
-            Self::Cancelled => f.write_str("interrupted"),
+            Self::Canceled => f.write_str("interrupted"),
             Self::Budget(reason) => f.write_str(reason),
         }
     }
@@ -76,7 +76,7 @@ pub enum Error {
     Grow(Vec<Coord>),
     /// The edited model must be bound again in a fresh manager.
     ChangedRelation,
-    /// A budget was reached or the run was cancelled.
+    /// A budget was reached or the run was canceled.
     Stopped(StopReason),
     /// An internal invariant did not hold. This is a bug in dive.
     Bug(String),
@@ -144,7 +144,7 @@ impl From<BddError> for Error {
             BddError::NodeBudgetExceeded { budget } => {
                 Self::Stopped(StopReason::NodeBudget { budget })
             }
-            BddError::Cancelled => Self::Stopped(StopReason::Cancelled),
+            BddError::Canceled => Self::Stopped(StopReason::Canceled),
             BddError::ThreadUnavailable => {
                 Self::Stopped(StopReason::Budget(BddError::ThreadUnavailable.to_string()))
             }
@@ -198,7 +198,7 @@ mod tests {
             Error::from(BddError::NodeBudgetExceeded { budget: 8 }),
             Error::Stopped(StopReason::NodeBudget { budget: 8 })
         );
-        assert_eq!(Error::from(BddError::Cancelled).status(), Status::Stopped);
+        assert_eq!(Error::from(BddError::Canceled).status(), Status::Stopped);
         assert_eq!(Error::from(BddError::ForeignHandle).status(), Status::Error);
     }
 

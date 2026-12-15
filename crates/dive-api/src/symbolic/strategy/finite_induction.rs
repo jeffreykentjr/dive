@@ -160,7 +160,7 @@ impl Gate {
     fn publish(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
         let _held = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         if self.reported() {
-            return Err(Error::Stopped(StopReason::Cancelled));
+            return Err(Error::Stopped(StopReason::Canceled));
         }
         files::write_atomic(path, bytes).map_err(|error| Error::refusal(error.to_string()))
     }
@@ -178,7 +178,7 @@ impl Control {
     fn check(&self) -> Result<(), Error> {
         self.limits.check()?;
         if self.gate.reported() {
-            return Err(Error::Stopped(StopReason::Cancelled));
+            return Err(Error::Stopped(StopReason::Canceled));
         }
         Ok(())
     }
@@ -187,7 +187,7 @@ impl Control {
     fn hook(&self) -> CancelHook {
         let limits = self.limits.clone();
         let gate = Arc::clone(&self.gate);
-        Arc::new(move || limits.cancelled() || gate.reported())
+        Arc::new(move || limits.canceled() || gate.reported())
     }
 
     /// The time left before the deadline.
@@ -1121,7 +1121,7 @@ mod tests {
         assert_eq!(
             gate.publish(&folder.path("after.json"), b"{}\n"),
             Err(dive_symbolic::Error::Stopped(
-                dive_symbolic::StopReason::Cancelled
+                dive_symbolic::StopReason::Canceled
             ))
         );
         assert!(!folder.path("after.json").exists());
@@ -1237,12 +1237,12 @@ mod tests {
         assert_eq!(
             outcome,
             Err(dive_symbolic::Error::Stopped(
-                dive_symbolic::StopReason::Cancelled
+                dive_symbolic::StopReason::Canceled
             ))
         );
         assert!(rows.is_empty(), "{rows:?}");
         // The thread must exit, and because Core stopped, not because it
-        // finished: the uncancelled search computes the successors of every
+        // finished: the uncanceled search computes the successors of every
         // x up to 89998. The deadline only keeps a hung thread from hanging
         // the test; it is far longer than scheduling delay under load.
         while Arc::strong_count(&gate) > 1 {
@@ -1271,7 +1271,7 @@ mod tests {
         let revision = folder.request().revisions.remove(0);
         let stopped = || -> Result<(), dive_symbolic::Error> {
             Err(dive_symbolic::Error::Stopped(
-                dive_symbolic::StopReason::Cancelled,
+                dive_symbolic::StopReason::Canceled,
             ))
         };
         assert_eq!(
@@ -1281,7 +1281,7 @@ mod tests {
                 &stopped
             ),
             Err(dive_symbolic::Error::Stopped(
-                dive_symbolic::StopReason::Cancelled
+                dive_symbolic::StopReason::Canceled
             ))
         );
         Ok(())

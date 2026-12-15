@@ -752,17 +752,17 @@ fn budgets_and_cancellation_stop_the_run() -> Result<(), Error> {
     polls.store(1, Ordering::Relaxed);
     assert_eq!(
         count::orbit_counts(&mut m, &bits(12), &roles, &[&f], &f, false, &one),
-        Err(Error::Stopped(StopReason::Cancelled))
+        Err(Error::Stopped(StopReason::Canceled))
     );
-    assert_eq!(m.check(), Err(Error::Stopped(StopReason::Cancelled)));
+    assert_eq!(m.check(), Err(Error::Stopped(StopReason::Canceled)));
     let mut sums = Burnside::default();
     assert_eq!(
         sums.add(&mut m, &bits(12), &f, &[&f]),
-        Err(Error::Stopped(StopReason::Cancelled))
+        Err(Error::Stopped(StopReason::Canceled))
     );
     assert_eq!(
         m.domain(std::slice::from_ref(&f), 1),
-        Err(Error::Stopped(StopReason::Cancelled))
+        Err(Error::Stopped(StopReason::Canceled))
     );
     polls.store(0, Ordering::Relaxed);
     assert_eq!(

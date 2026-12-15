@@ -1311,7 +1311,7 @@ fn tlc_fcn_normalize(pairs: &mut [(Value, Value)], ctx: Ctx) -> Result<()> {
             j -= 1;
         }
         if c == Ordering::Equal {
-            // TLC prints `this.domain[i]` after the shifts, which may be a neighbour.
+            // TLC prints `this.domain[i]` after the shifts, which may be a neighbor.
             return Err(dup_domain(&pairs[i].0, ctx));
         }
         pairs[j] = item;
