@@ -372,7 +372,7 @@ impl Core {
             // So is a function, record or product set over one, as Core
             // normalizes it there.
             Ev::V(v @ Value::Set(_)) if crate::tla_cmp::holds_unbuilt(&v) => {
-                crate::tla_cmp::require_stored_identity(&[Some(v.clone())], self.ctx)?;
+                crate::tla_cmp::require_value_identity(&v, self.ctx)?;
                 Ok(v)
             }
             Ev::V(v) => Ok(v),
@@ -643,15 +643,19 @@ impl Core {
             Expr::SetMap { expr, bounds } => {
                 // OPCODE_soa: eager, by the context enumerator.
                 let mut vals = Vec::new();
-                self.for_each_context(env, st, bounds, e, &mut |core, env| {
+                let mut push = |core: &Arc<Self>, env: &mut Env| {
                     vals.push(core.eval_embed(env, st, *expr)?);
                     Ok(true)
-                })?;
-                Ok(Ev::V(if self.opts.comparisons == Comparisons::Tla {
-                    crate::tla_cmp::checked_set(vals, self.ctx)?
-                } else {
-                    Value::set_raw(vals, self.ctx)
-                }))
+                };
+                if self.opts.comparisons == Comparisons::Tla {
+                    // An unbuilt domain (ADR 0172 rule 1) binds its elements
+                    // as written, and the image is left unbuilt when its
+                    // identity is open, as in Core.
+                    self.for_each_quantified_context(env, st, bounds, e, &mut push)?;
+                    return Ok(Ev::V(crate::tla_cmp::literal_set(vals, self.ctx)?));
+                }
+                self.for_each_context(env, st, bounds, e, &mut push)?;
+                Ok(Ev::V(Value::set_raw(vals, self.ctx)))
             }
             Expr::FcnCons { bounds, body } => self.eval_fcn_cons(env, st, bounds, *body, None, e),
             Expr::RecFcn { name, bounds, body } => {
@@ -2311,7 +2315,38 @@ impl Core {
         };
         let in_val = self.eval_v(env, st, dom)?;
         let slots: Vec<usize> = bound.vars.iter().map(|s| s.index()).collect();
-        if is_reducible(&in_val) {
+        if let Value::Set(s) = &in_val
+            && let Some(elems) = crate::tla_cmp::unbuilt_elements(s)
+        {
+            // An unbuilt domain (ADR 0172 rule 1) is filtered as written, as
+            // Core filters it. Where a predicate is open the filter stays
+            // lazy: membership asks the domain and the predicate.
+            let elems = elems.to_vec();
+            let mut out = Vec::new();
+            let mut open = false;
+            for x in &elems {
+                self.loop_work()?;
+                self.bind_one(env, &slots, bound.tuple, x, e)?;
+                match self.eval_bool(env, st, pred, |c, v| {
+                    EvalError::general(format!(
+                        "Attempted to evaluate an expression of form {{x \\in S : P(x)}} when P was {}.\n{}",
+                        v,
+                        c.loc(pred)
+                    ))
+                }) {
+                    Ok(true) => out.push(x.clone()),
+                    Ok(false) => {}
+                    Err(error) if crate::eq3::is_open(&error) => {
+                        open = true;
+                        break;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            if !open {
+                return Ok(Ev::V(crate::tla_cmp::literal_set(out, self.ctx)?));
+            }
+        } else if is_reducible(&in_val) {
             let Value::Set(s) = &in_val else {
                 return Err(EvalError::bug("reducible non-set"));
             };
@@ -3403,6 +3438,11 @@ impl Core {
                 self.ctx,
             )
         };
+        if self.opts.comparisons == Comparisons::Tla
+            && (crate::tla_cmp::is_unbuilt(&a) || crate::tla_cmp::is_unbuilt(&b))
+        {
+            return self.set_op_written(op, a, b, &lazy);
+        }
         Ok(match op {
             BuiltinOp::Cup => {
                 if is_reducible(&a) {
@@ -3443,15 +3483,58 @@ impl Core {
         })
     }
 
-    /// The elements of the reducible `a` that are (`keep` true) or are not
-    /// in `b`, each membership through the comparison kernel (ADR 0172): a
-    /// subset of a set whose identity is settled needs no identity check.
+    /// [`Self::set_op`] with an unbuilt literal (ADR 0172 rule 1) among its
+    /// operands, read as written, as Core reads it: a union of enumerable
+    /// sets is the enumeration of both operands' elements, and `\cap` and
+    /// `\` keep the elements of an enumerable operand by their membership in
+    /// the other. The result is built when its identity is settled, else
+    /// left unbuilt. Other operands stay lazy.
+    fn set_op_written(
+        &self,
+        op: BuiltinOp,
+        a: Value,
+        b: Value,
+        lazy: &dyn Fn(DeferredKind, Value, Value) -> Value,
+    ) -> Result<Value> {
+        let written = |v: &Value| crate::tla_cmp::written_elements(v);
+        // Where an element's membership is open the result stays lazy:
+        // membership asks both operands, as Core then asks the expression.
+        let settled = |result: Result<Value>, kind, a: Value, b: Value| match result {
+            Err(error) if crate::eq3::is_open(&error) => Ok(lazy(kind, a, b)),
+            other => other,
+        };
+        match op {
+            BuiltinOp::Cup => match (written(&a), written(&b)) {
+                (Some(mut x), Some(y)) => {
+                    x.extend(y);
+                    crate::tla_cmp::literal_set(x, self.ctx)
+                }
+                _ => Ok(lazy(DeferredKind::Cup, a, b)),
+            },
+            BuiltinOp::Cap if written(&a).is_some() => {
+                settled(self.kernel_filter(&a, &b, true), DeferredKind::Cap, a, b)
+            }
+            BuiltinOp::Cap if written(&b).is_some() => {
+                settled(self.kernel_filter(&b, &a, true), DeferredKind::Cap, a, b)
+            }
+            BuiltinOp::Cap => Ok(lazy(DeferredKind::Cap, a, b)),
+            _ if written(&a).is_some() => {
+                settled(self.kernel_filter(&a, &b, false), DeferredKind::Diff, a, b)
+            }
+            _ => Ok(lazy(DeferredKind::Diff, a, b)),
+        }
+    }
+
+    /// The elements of the reducible or unbuilt `a` that are (`keep` true)
+    /// or are not in `b`, each membership through the comparison kernel
+    /// (ADR 0172), an unbuilt `a`'s as written (rule 1). The result is left
+    /// unbuilt when its identity is open.
     fn kernel_filter(&self, a: &Value, b: &Value, keep: bool) -> Result<Value> {
         let Value::Set(set) = a else {
             return Err(EvalError::bug("reducible non-set operand"));
         };
-        let elems = match set.raw_elements() {
-            Some(raw) => raw.to_vec(),
+        let elems = match crate::tla_cmp::written_elements(a) {
+            Some(elems) => elems,
             None => set.elements(self.ctx)?.to_vec(),
         };
         let mut out = Vec::new();
@@ -3460,7 +3543,7 @@ impl Core {
                 out.push(e);
             }
         }
-        Ok(Value::set_canonical(out, self.ctx)?)
+        crate::tla_cmp::literal_set(out, self.ctx)
     }
 
     /// `SetEnumValue.cup` / `IntervalValue.cup` with a `Reducible` receiver.
@@ -3482,7 +3565,8 @@ impl Core {
                     values.extend(set.elements(self.ctx)?.iter().cloned());
                 }
             }
-            return crate::tla_cmp::checked_set(values, self.ctx);
+            // Left unbuilt when its identity is open (ADR 0172 rule 1).
+            return crate::tla_cmp::literal_set(values, self.ctx);
         }
         let empty = match &a {
             Value::Set(s) => match s.raw_elements() {
@@ -3502,6 +3586,24 @@ impl Core {
 
     /// `UnionValue.union`.
     fn big_union(self: &Arc<Self>, a: Value) -> Result<Value> {
+        if self.opts.comparisons == Comparisons::Tla
+            && let Some(members) = crate::tla_cmp::written_elements(&a)
+            && (crate::tla_cmp::is_unbuilt(&a) || members.iter().any(crate::tla_cmp::is_unbuilt))
+        {
+            // An unbuilt literal (ADR 0172 rule 1) among the sets is read as
+            // written, as Core reads it.
+            let mut out = Vec::new();
+            let mut whole = true;
+            for m in &members {
+                match crate::tla_cmp::written_elements(m) {
+                    Some(elems) => out.extend(elems),
+                    None => whole = false,
+                }
+            }
+            if whole {
+                return crate::tla_cmp::literal_set(out, self.ctx);
+            }
+        }
         let combinable = |v: &Value| matches!(v, Value::Set(s) if matches!(s.kind(), dive_value::SetKind::Enum | dive_value::SetKind::Raw));
         if let Value::Set(s) = &a
             && combinable(&a)
@@ -3521,7 +3623,7 @@ impl Core {
                             out.extend(set.elements(self.ctx)?.iter().cloned());
                         }
                     }
-                    return crate::tla_cmp::checked_set(out, self.ctx);
+                    return crate::tla_cmp::literal_set(out, self.ctx);
                 }
                 let mut out: Vec<Value> = Vec::new();
                 for inner in &elems {

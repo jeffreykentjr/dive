@@ -215,6 +215,24 @@ impl dive_value::DeferredSet for Unbuilt {
     }
 }
 
+/// The elements of a set as the set operators read it (ADR 0172 rule 1):
+/// an unbuilt literal's as written, a stored or raw set's own. `None` for
+/// any other set.
+pub(crate) fn written_elements(v: &Value) -> Option<Vec<Value>> {
+    let Value::Set(s) = v else {
+        return None;
+    };
+    unbuilt_elements(s)
+        .or_else(|| s.stored_elements())
+        .or_else(|| s.raw_elements())
+        .map(<[Value]>::to_vec)
+}
+
+/// Whether `v` is an unbuilt literal ([`Unbuilt`]).
+pub(crate) fn is_unbuilt(v: &Value) -> bool {
+    matches!(v, Value::Set(s) if unbuilt_elements(s).is_some())
+}
+
 /// The unbuilt literal `set` ([`Unbuilt`]) built canonically, where a use
 /// needs its identity: the `unspecified-value` error or a named refusal when
 /// that identity depends on an equality TLA+ leaves open.
@@ -313,6 +331,12 @@ pub(crate) fn require_stored_identity(
     Ok(())
 }
 
+/// Requires the identity of `v`, as storing it does: an unbuilt literal
+/// anywhere inside it fails with the identity's error.
+pub(crate) fn require_value_identity(v: &Value, ctx: dive_value::Ctx) -> Result<()> {
+    require_identity(v, ctx, 0)
+}
+
 fn require_identity(v: &Value, ctx: dive_value::Ctx, depth: u32) -> Result<()> {
     if depth > 256 {
         return Ok(());
@@ -371,7 +395,7 @@ fn involves_unbuilt(set: &dive_value::Set) -> bool {
     }
     if !matches!(
         set.kind(),
-        SetKind::FcnSet | SetKind::RcdSet | SetKind::Product
+        SetKind::FcnSet | SetKind::RcdSet | SetKind::Product | SetKind::Subset
     ) {
         return false;
     }
@@ -648,6 +672,12 @@ fn set_op_member(core: &Core, elem: &Value, set: &dive_value::Set) -> Option<Res
     };
     let answer = (|| {
         let a = side(&op.a)?;
+        // A side that decides needs no other side, as in Core.
+        match (op.kind, &a) {
+            (K::Cup, Ok(true)) => return Ok(true),
+            (K::Cap | K::Diff, Ok(false)) => return Ok(false),
+            _ => {}
+        }
         let b = side(&op.b)?;
         match op.kind {
             K::Cup => combine(a, b, true),

@@ -1201,16 +1201,14 @@ impl Machine {
                 if let Some(found) = self.member_literal(code, x, *s)? {
                     return Ok(Handle::bool(found));
                 }
-                let set = self.eval(code, *s)?;
-                Ok(Handle::bool(self.member(x, set)?))
+                Ok(Handle::bool(self.member_or_lazy(code, x, *s)?))
             }
             Node::NotIn(a, s) => {
                 let x = self.eval_norm(code, *a)?;
                 if let Some(found) = self.member_literal(code, x, *s)? {
                     return Ok(Handle::bool(!found));
                 }
-                let set = self.eval(code, *s)?;
-                Ok(Handle::bool(!self.member(x, set)?))
+                Ok(Handle::bool(!self.member_or_lazy(code, x, *s)?))
             }
             Node::Subseteq(a, b) => {
                 let x = self.eval(code, *a)?;
@@ -1328,18 +1326,7 @@ impl Machine {
                 }
                 let r = self.heap.set_from(&mut v);
                 self.give_scratch(v);
-                if self.heap.store().semantics().tlc_comparisons || !r.is_compound() {
-                    return self.checked_set(r);
-                }
-                // An enumeration whose identity needs an equality TLA+ leaves
-                // open, or one the user's typing forbids, stays unbuilt
-                // (ADR 0172 rule 1): membership and `\A`/`\E` answer without
-                // its identity; any other use demands it and fails there.
-                if compare::check_identity(&self.heap, self.heap.view(r).data).is_err() {
-                    let data = self.heap.view(r).data.to_vec();
-                    return Ok(self.heap.set_enum(&data));
-                }
-                Ok(r)
+                self.built_or_unbuilt(r)
             }
             Node::SetBin(op, a, b) => {
                 let x = self.eval(code, *a)?;
@@ -1351,7 +1338,15 @@ impl Machine {
                 Ok(self.heap.symbolic(Kind::Subset, 0, &[x]))
             }
             Node::BigUnion(a) => {
-                let x = self.eval_norm(code, *a)?;
+                let x = self.eval(code, *a)?;
+                if self.written(x).is_some()
+                    || (x.is_compound()
+                        && self.heap.kind(x) == Some(Kind::Set)
+                        && self.heap.view(x).data.iter().any(|&m| self.written(m).is_some()))
+                {
+                    return self.big_union_written(x);
+                }
+                let x = self.work_norm(x)?;
                 let members = self.work_elements(x)?;
                 // TLC's `UnionValue` stays lazy: membership tests the
                 // members in turn. The core keeps it lazy only when some
@@ -1413,7 +1408,7 @@ impl Machine {
             Node::Filter { bind, pred, subset } => self.filter(code, bind, *pred, *subset),
             Node::Map { binds, body } => {
                 let mut out = Vec::new();
-                self.for_each_binding(code, binds, &mut |m: &mut Self| {
+                self.forall_bindings(code, binds, &mut |m: &mut Self| {
                     let v = m.eval_component(code, *body)?;
                     let v = m.work_norm(v)?;
                     m.charge(1)?;
@@ -1422,9 +1417,7 @@ impl Machine {
                     out.push(v);
                     Ok(true)
                 })?;
-                compare::require_materialized(&self.heap, &out)?;
-                let r = self.heap.set_from(&mut out);
-                self.checked_set(r)
+                self.written_set(out)
             }
             Node::FcnCons { binds, body } => self.fcn_cons(code, binds, *body),
             Node::PrefixFcn {
@@ -1746,6 +1739,16 @@ impl Machine {
         match code.nodes.get(set as usize) {
             // TLC's `SetPredValue.member`: the domain first, then the
             // predicate on the element.
+            Some(Node::Filter { bind, pred, .. })
+                if !self.heap.store().semantics().tlc_comparisons =>
+            {
+                // Strong-Kleene in the default profile (ADR 0172).
+                let (domain, pred) = (bind.domain, *pred);
+                self.kleene_and(
+                    &mut |m| m.member_lazy(code, x, domain),
+                    &mut |m| m.filter_pred(code, bind, pred, x),
+                )
+            }
             Some(Node::Filter { bind, pred, .. }) => {
                 if !self.member_lazy(code, x, bind.domain)? {
                     return Ok(false);
@@ -1783,6 +1786,18 @@ impl Machine {
             }
             // `SetCupValue`, `SetCapValue`, `SetDiffValue`: short-circuit, left
             // operand first.
+            Some(Node::SetBin(op, a, b)) if !self.heap.store().semantics().tlc_comparisons => {
+                // Strong-Kleene in the default profile (ADR 0172).
+                let (op, a, b) = (*op, *a, *b);
+                let mut left = |m: &mut Self| m.member_lazy(code, x, a);
+                match op {
+                    SetOp::Cup => self.kleene_or(&mut left, &mut |m| m.member_lazy(code, x, b)),
+                    SetOp::Cap => self.kleene_and(&mut left, &mut |m| m.member_lazy(code, x, b)),
+                    SetOp::Minus => {
+                        self.kleene_and(&mut left, &mut |m| m.member_lazy(code, x, b).map(|r| !r))
+                    }
+                }
+            }
             Some(Node::SetBin(op, a, b)) => {
                 let (op, a, b) = (*op, *a, *b);
                 let left = self.member_lazy(code, x, a)?;
@@ -2018,6 +2033,127 @@ impl Machine {
         Ok(s)
     }
 
+    /// The set `r` (just built by [`Heap::set_from`], unchecked) as the
+    /// default profile keeps it: built when its element identity is
+    /// settled, otherwise an unbuilt enumeration (ADR 0172 rule 1) of the
+    /// same elements, which membership, `\A`/`\E` and the set operators
+    /// read as written and any other use demands. Under TLC's comparisons,
+    /// [`Self::checked_set`].
+    fn built_or_unbuilt(&mut self, r: Handle) -> Result<Handle, Error> {
+        if self.heap.store().semantics().tlc_comparisons || !r.is_compound() {
+            return self.checked_set(r);
+        }
+        compare::require_materialized(&self.heap, &[r])?;
+        // An enumeration whose identity needs an equality TLA+ leaves
+        // open, or one the user's typing forbids, stays unbuilt.
+        if compare::check_identity(&self.heap, self.heap.view(r).data).is_err() {
+            let data = self.heap.view(r).data.to_vec();
+            return Ok(self.heap.set_enum(&data));
+        }
+        Ok(r)
+    }
+
+    /// The set of the normalized `elems`, as [`Self::built_or_unbuilt`]
+    /// keeps it.
+    fn written_set(&mut self, mut elems: Vec<Handle>) -> Result<Handle, Error> {
+        compare::require_materialized(&self.heap, &elems)?;
+        let r = self.heap.set_from(&mut elems);
+        self.built_or_unbuilt(r)
+    }
+
+    /// The elements of an unbuilt enumeration (ADR 0172 rule 1) as written:
+    /// sorted and distinct as values. `None` for any other value, and under
+    /// TLC's comparisons, which never leave one unbuilt.
+    pub(crate) fn written(&self, h: Handle) -> Option<Vec<Handle>> {
+        (!self.heap.store().semantics().tlc_comparisons
+            && self.heap.kind(h) == Some(Kind::SetEnum))
+        .then(|| self.heap.view(h).data.to_vec())
+    }
+
+    /// The elements of a finite set, an unbuilt enumeration's as written.
+    pub(crate) fn written_elements(&mut self, h: Handle) -> Result<Vec<Handle>, Error> {
+        match self.written(h) {
+            Some(elems) => Ok(elems),
+            None => self.work_elements(h),
+        }
+    }
+
+    /// `x \in s`. In the default profile, when building `s` stops on an
+    /// identity TLA+ leaves open, membership is decided on the set's
+    /// expression instead ([`Self::member_lazy`]): `TRUE \in {y \in {TRUE,
+    /// 1} : y = TRUE}` holds whatever `TRUE = 1` means (ADR 0172 rule 1).
+    fn member_or_lazy(&mut self, code: &Code, x: Handle, s: P) -> Result<bool, Error> {
+        let set = match self.eval(code, s) {
+            Ok(set) => set,
+            Err(e)
+                if crate::eq3::is_open(&e)
+                    && self.debugger.is_none()
+                    && !self.heap.store().semantics().tlc_comparisons =>
+            {
+                return self.member_lazy(code, x, s);
+            }
+            Err(e) => return Err(e),
+        };
+        self.member(x, set)
+    }
+
+    /// A filter's predicate on `x`, with the bound slots restored after.
+    fn filter_pred(&mut self, code: &Code, bind: &Bind, pred: P, x: Handle) -> Result<bool, Error> {
+        let mark = self.saved.len();
+        for &s in &bind.slots {
+            let v = self.slot(s);
+            self.saved.push(v);
+        }
+        let r = self
+            .bind_one(bind, x)
+            .and_then(|()| self.eval_bool(code, pred));
+        for (k, &s) in bind.slots.iter().enumerate() {
+            let v = self.saved.get(mark + k).copied().unwrap_or(Handle::EMPTY);
+            self.set_slot(s, v);
+        }
+        self.saved.truncate(mark);
+        r
+    }
+
+    /// Strong-Kleene `a \/ b` over two membership tests (ADR 0172): TRUE
+    /// when either side is TRUE, whatever the other; FALSE when both are;
+    /// otherwise open, as a connective's open operands are ([`Open`]).
+    fn kleene_or(
+        &mut self,
+        a: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+        b: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        self.kleene_pair(a, b, true)
+    }
+
+    /// Strong-Kleene `a /\ b` over two membership tests (ADR 0172), as
+    /// [`Self::kleene_or`].
+    fn kleene_and(
+        &mut self,
+        a: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+        b: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        self.kleene_pair(a, b, false)
+    }
+
+    /// `a \/ b` (`or`) or `a /\ b`: the first side that decides wins, the
+    /// right side evaluated only when the left one does not.
+    fn kleene_pair(
+        &mut self,
+        a: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+        b: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+        or: bool,
+    ) -> Result<bool, Error> {
+        let mut open = Open::default();
+        if self.kleene_try(&mut open, |m| a(m))? == Some(or) {
+            return Ok(or);
+        }
+        if self.kleene_try(&mut open, |m| b(m))? == Some(or) {
+            return Ok(or);
+        }
+        open.error().map_or(Ok(!or), Err)
+    }
+
     /// `x \in S` in the default profile for a function `x` and a set `S` of
     /// functions on the domain `names` whose value at `names[i]` lies in
     /// `set_at(i)`, where the domains of `x` and `S` may be one set only
@@ -2168,9 +2304,14 @@ impl Machine {
             }
             return compare::member3(&self.heap, x, &data);
         }
+        // A union over an unbuilt enumeration (ADR 0172 rule 1) is tested
+        // side by side, never built.
+        let unbuilt_union = kind == Kind::Union
+            && self.heap.view(set).data.iter().any(|&h| self.written(h).is_some());
         if kind != Kind::Set
             && kind != Kind::Product
             && kind != Kind::Subset
+            && !unbuilt_union
             && !self.opts.symbolic_member
             && self.heap.is_finite(set)
             && !self.heap.is_lazy(set)
@@ -2480,6 +2621,12 @@ impl Machine {
                     result => result,
                 }
             }
+            Kind::Union if !self.heap.store().semantics().tlc_comparisons => {
+                // Strong-Kleene in the default profile (ADR 0172): a side
+                // that holds `x` decides it, whatever the other side says.
+                let (a, b) = (v.data[0], v.data[1]);
+                self.kleene_or(&mut |m| m.member(x, a), &mut |m| m.member(x, b))
+            }
             Kind::Union => {
                 let (a, b) = (v.data[0], v.data[1]);
                 Ok(self.member(x, a)? || self.member(x, b)?)
@@ -2510,6 +2657,9 @@ impl Machine {
     }
 
     fn set_bin(&mut self, op: SetOp, x: Handle, y: Handle) -> Result<Handle, Error> {
+        if self.written(x).is_some() || self.written(y).is_some() {
+            return self.set_bin_written(op, x, y);
+        }
         let (x, y) = (self.work_norm(x)?, self.work_norm(y)?);
         let fx = self.heap.is_finite(x);
         let fy = self.heap.is_finite(y);
@@ -2527,12 +2677,12 @@ impl Machine {
                     return Ok(self.heap.union(x, y));
                 }
                 if let Some(union) = self.union_concrete(x, y)? {
-                    return self.checked_set(union);
+                    return self.built_or_unbuilt(union);
                 }
                 let mut v = self.work_elements(x)?;
                 v.extend(self.work_elements(y)?);
                 let r = self.heap.set_from(&mut v);
-                self.checked_set(r)
+                self.built_or_unbuilt(r)
             }
             SetOp::Cap => {
                 let (a, b) = if fx {
@@ -2566,6 +2716,76 @@ impl Machine {
                 Ok(self.heap.set_sorted(&out))
             }
         }
+    }
+
+    /// `UNION x` where `x` or one of its members is an unbuilt enumeration
+    /// (ADR 0172 rule 1), read as written: the enumeration of the members'
+    /// elements, kept as a union while some member is infinite.
+    fn big_union_written(&mut self, x: Handle) -> Result<Handle, Error> {
+        let mut members = Vec::new();
+        for m in self.written_elements(x)? {
+            members.push(if self.written(m).is_some() {
+                m
+            } else {
+                self.work_norm(m)?
+            });
+        }
+        if members.iter().any(|&m| !self.heap.is_finite(m)) {
+            let mut it = members.into_iter();
+            let Some(first) = it.next() else {
+                return Err(Error::internal("an empty UNION with an infinite member"));
+            };
+            return Ok(it.fold(first, |acc, m| self.heap.union(acc, m)));
+        }
+        let mut out = Vec::new();
+        for m in members {
+            let es = self.written_elements(m)?;
+            self.charge(es.len())?;
+            out.extend(es);
+        }
+        self.written_set(out)
+    }
+
+    /// [`Self::set_bin`] with an unbuilt enumeration (ADR 0172 rule 1) among
+    /// its operands, read as written: a union of finite sets is the
+    /// enumeration of both operands' elements, and `\cap` and `\` keep the
+    /// elements of a finite operand by their membership in the other. The
+    /// result is built when its identity is settled, else left unbuilt.
+    fn set_bin_written(&mut self, op: SetOp, x: Handle, y: Handle) -> Result<Handle, Error> {
+        let x = if self.written(x).is_some() {
+            x
+        } else {
+            self.work_norm(x)?
+        };
+        let y = if self.written(y).is_some() {
+            y
+        } else {
+            self.work_norm(y)?
+        };
+        let (fx, fy) = (self.heap.is_finite(x), self.heap.is_finite(y));
+        let (keep, a, b) = match op {
+            SetOp::Cup if fx && fy => {
+                let mut v = self.written_elements(x)?;
+                v.extend(self.written_elements(y)?);
+                self.charge(v.len())?;
+                return self.written_set(v);
+            }
+            // Membership is either side's (`Machine::member`).
+            SetOp::Cup => return Ok(self.heap.union(x, y)),
+            SetOp::Cap if fx => (true, x, y),
+            SetOp::Cap if fy => (true, y, x),
+            SetOp::Cap => return Err(Error::unsupported("intersection of infinite sets")),
+            SetOp::Minus if fx => (false, x, y),
+            SetOp::Minus => return Err(Error::unsupported("difference of an infinite set")),
+        };
+        let mut out = Vec::new();
+        for e in self.written_elements(a)? {
+            self.charge(1)?;
+            if self.member(e, b)? == keep {
+                out.push(e);
+            }
+        }
+        self.written_set(out)
     }
 
     /// Merge canonical explicit operands; the caller retains identity/class checks.
@@ -2654,7 +2874,7 @@ impl Machine {
         Ok(Some(self.heap.set_sorted(&out)))
     }
 
-    fn filter(
+    pub(crate) fn filter(
         &mut self,
         code: &Code,
         bind: &Bind,
@@ -2672,6 +2892,24 @@ impl Machine {
         // The cursor enumerates a symbolic domain in canonical order without
         // materializing it.
         let dom = self.eval(code, bind.domain)?;
+        if let Some(elems) = self.written(dom) {
+            // An unbuilt domain (ADR 0172 rule 1) is filtered as written.
+            let mut out = Vec::new();
+            for e in elems {
+                self.charge(1)?;
+                let before = self.heap.mark();
+                let forced = self.thunk_mark();
+                self.bind_one(bind, e)?;
+                let keep = self.eval_bool(code, pred)?;
+                if self.thunks_released(forced) {
+                    self.heap.rollback(before);
+                }
+                if keep {
+                    out.push(e);
+                }
+            }
+            return self.written_set(out);
+        }
         if self.heap.interval_exceeds(dom, MAX_ENUMERATE) {
             return Err(Error::unsupported(
                 "filtering an interval larger than dive's enumeration limit of 2147483647 elements",
@@ -3246,11 +3484,21 @@ impl Machine {
             let x = self.work_norm(x)?;
             self.work_elements(x)?
         };
-        let y = self.eval(code, b)?;
+        // A `y` whose building stops on an open identity is tested on its
+        // expression, as `x \in y` is ([`Self::member_or_lazy`]).
+        let y = match self.eval(code, b) {
+            Ok(y) => Some(y),
+            Err(e) if crate::eq3::is_open(&e) && self.debugger.is_none() => None,
+            Err(e) => return Err(e),
+        };
         self.charge(elems.len())?;
         let mut open = Open::default();
         for e in elems {
-            if self.kleene_try(&mut open, |m| m.member(e, y))? == Some(false) {
+            let member = |m: &mut Self| match y {
+                Some(y) => m.member(e, y),
+                None => m.member_lazy(code, e, b),
+            };
+            if self.kleene_try(&mut open, member)? == Some(false) {
                 return Ok(Handle::FALSE);
             }
         }

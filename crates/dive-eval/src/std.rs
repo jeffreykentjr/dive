@@ -1140,6 +1140,11 @@ impl Core {
                 _ => Ok(true),
             };
         };
+        // An unbuilt literal (ADR 0172 rule 1) is finite whatever its
+        // identity, as in Core.
+        if crate::tla_cmp::unbuilt_elements(s).is_some() {
+            return Ok(true);
+        }
         let comps = self.finiteness_components(s)?;
         let finite_empty = |x: &Value| -> Result<(bool, bool)> {
             let f = self.is_finite_set(x)?;

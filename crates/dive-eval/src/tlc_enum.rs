@@ -385,28 +385,41 @@ impl Core {
                     .map(Value::tuple)
                     .collect())
             }
-            SetKind::Deferred => {
-                let Some(any) = s.as_deferred().and_then(|d| d.as_any()) else {
-                    return Err(EvalError::unsupported(
-                        "enumerating a lazily represented set of an unknown kind for x' \\in S",
-                    ));
-                };
-                if let Some(f) = any.downcast_ref::<Filter>() {
-                    let elems = if is_enumerable(&f.in_val) {
-                        self.tlc_raw(&f.in_val)?
-                    } else {
-                        Vec::new()
-                    };
-                    return self.filter_elements_of(f, &elems);
-                }
-                if let Some(op) = any.downcast_ref::<SetOp>() {
-                    return self.setop_raw(op);
-                }
-                Err(EvalError::unsupported(
-                    "enumerating a lazily represented set of an unknown kind for x' \\in S",
-                ))
-            }
+            // Enumerating an unbuilt literal (ADR 0172 rule 1) inside a lazy
+            // set demands its identity, as building it does.
+            SetKind::Deferred => self.deferred_raw(s),
         }
+    }
+
+    /// [`Self::tlc_raw`] of a lazily represented set.
+    fn deferred_raw(self: &Arc<Self>, s: &dive_value::Set) -> Result<Vec<Value>> {
+        // Enumerating an unbuilt literal (ADR 0172 rule 1) inside a lazy set
+        // demands its identity, as building it does.
+        if crate::tla_cmp::unbuilt_elements(s).is_some() {
+            return match crate::tla_cmp::built(s, self.ctx)? {
+                Value::Set(built) => Ok(self.explore(&built)?.to_vec()),
+                _ => Err(EvalError::bug("an unbuilt literal built as a non-set")),
+            };
+        }
+        let Some(any) = s.as_deferred().and_then(|d| d.as_any()) else {
+            return Err(EvalError::unsupported(
+                "enumerating a lazily represented set of an unknown kind for x' \\in S",
+            ));
+        };
+        if let Some(f) = any.downcast_ref::<Filter>() {
+            let elems = if is_enumerable(&f.in_val) {
+                self.tlc_raw(&f.in_val)?
+            } else {
+                Vec::new()
+            };
+            return self.filter_elements_of(f, &elems);
+        }
+        if let Some(op) = any.downcast_ref::<SetOp>() {
+            return self.setop_raw(op);
+        }
+        Err(EvalError::unsupported(
+            "enumerating a lazily represented set of an unknown kind for x' \\in S",
+        ))
     }
 
     /// Whether a product or record set is empty because one of its axes is,

@@ -1081,6 +1081,13 @@ impl Machine {
             // Enumerated without normalizing, so that a symbolic domain's
             // candidates are built one at a time.
             let dom = self.eval(code, bind.domain)?;
+            if self.written(dom).is_some() {
+                // An unbuilt domain (ADR 0172 rule 1) is filtered whole
+                // first, as the validator filters it, so an open predicate
+                // stops before any state.
+                let s = self.filter(code, bind, *pred, *subset)?;
+                return self.each_written(code, var, s, acts, sink);
+            }
             let path = self.path_mark();
             let mut c = self.bound_cursor(dom)?;
             let mark = self.save(bind.slots.iter().copied());
@@ -1125,6 +1132,9 @@ impl Machine {
         if !self.heap.is_finite(s) {
             return self.assign_sampled(code, var, s, acts, sink);
         }
+        if self.written(s).is_some() {
+            return self.each_written(code, var, s, acts, sink);
+        }
         let mut c = self.work_cursor(s)?;
         if self.opts.framed_function_choices
             && self.heap.kind(s) == Some(crate::node::Kind::FcnSet)
@@ -1162,6 +1172,26 @@ impl Machine {
 }
 
 impl Machine {
+    /// `x' \in s` for a finite `s`: `\E y \in s : x' = y`, which binds an
+    /// unbuilt enumeration's elements as written (ADR 0172 rule 1).
+    fn each_written(
+        &mut self,
+        code: &Code,
+        var: u16,
+        s: Handle,
+        acts: u32,
+        sink: &mut dyn Sink,
+    ) -> Result<(), Error> {
+        let mut c = match self.written(s) {
+            Some(elems) => {
+                let set = self.heap.set_sorted(&elems);
+                self.heap.cursor(set)?
+            }
+            None => self.work_cursor(s)?,
+        };
+        self.each_in(&mut c, code, var, acts, sink)
+    }
+
     /// Binds `var` to each element of `c` in turn and runs the
     /// continuation. An element and the continuation's transients are freed
     /// once it returns: an `Init` over a large set would
@@ -1227,6 +1257,9 @@ impl Machine {
         }
         if !self.heap.is_finite(s) {
             return self.assign_sampled(code, var, s, acts, sink);
+        }
+        if self.written(s).is_some() {
+            return self.each_written(code, var, s, acts, sink);
         }
         // TLC's sequence is computed only to raise the errors TLC raises
         // while walking it; its length and order are not reproduced.

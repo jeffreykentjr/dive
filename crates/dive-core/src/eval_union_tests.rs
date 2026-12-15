@@ -69,8 +69,11 @@ fn canonical_union_retains_mixed_class_and_unknown_identity_guards() {
             assert_eq!(mixed.unwrap_err().kind(), crate::ErrorKind::Unsupported);
         } else {
             // ADR 0172, owner ruling 1: `{0} \cup {TRUE}` has one element
-            // if `TRUE = 0` and two otherwise.
-            let error = mixed.unwrap_err();
+            // if `TRUE = 0` and two otherwise. It stays unbuilt (rule 1),
+            // and sizing it demands that identity.
+            let mixed = mixed.unwrap();
+            assert_eq!(m.heap.kind(mixed), Some(Kind::SetEnum));
+            let error = m.heap.cardinality(mixed).unwrap_err();
             assert_eq!(error.kind(), crate::ErrorKind::Eval);
             assert!(
                 error.message().starts_with("unspecified-value: "),

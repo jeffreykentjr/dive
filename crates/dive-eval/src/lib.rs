@@ -618,6 +618,17 @@ impl Evaluator {
         &self.core.opts
     }
 
+    /// Requires the identity of every value a state stores, as successor
+    /// generation does before a state is emitted: a set literal whose
+    /// identity TLA+ leaves open (ADR 0172 rule 1) anywhere inside a value
+    /// fails with its `unspecified-value` error.
+    ///
+    /// # Errors
+    /// That error, or a named refusal where the kernel cannot decide.
+    pub fn require_state_identity(&self, state: &[Option<Value>]) -> Result<(), EvalError> {
+        crate::tla_cmp::require_stored_identity(state, self.core.ctx)
+    }
+
     /// First actual external-input refusal, including one caught during startup
     /// precomputation. Drivers must not certify that binding after a refusal.
     /// Host callbacks are not invoked to record category denials.
