@@ -982,24 +982,27 @@ Inv == {inv}
 /// VIEW is certified and the run keeps the quotient's two classes. Under
 /// `--compat=tlc` the two sides' sets may hold values of different shapes as
 /// far as the certificate knows, a comparison Core refuses, so the run checks
-/// the concrete graph and gives the same verdict.
+/// the concrete graph and gives the same verdict; that leg uses a smaller
+/// powerset so the concrete graph stays quick in a debug build.
 #[test]
 fn a_fairness_subscript_over_a_dropped_set_is_certified_by_a_known_component() {
-    let s = spec(
-        "fair-subscript",
-        "---- MODULE ViewLive ----
+    let module = |n: u32| {
+        format!(
+            "---- MODULE ViewLive ----
 EXTENDS Integers, FiniteSets
 VARIABLES x, h
 vars == <<x, h>>
 View == x
-Init == x = 0 /\\ h = {}
-Next == x' = 1 - x /\\ h' \\in SUBSET (1..11)
+Init == x = 0 /\\ h = {{}}
+Next == x' = 1 - x /\\ h' \\in SUBSET (1..{n})
 Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
 Toggles == []<>(x = 1)
 ====
-",
-        "SPECIFICATION Spec\nPROPERTY Toggles\nVIEW View\n",
-    );
+"
+        )
+    };
+    let cfg = "SPECIFICATION Spec\nPROPERTY Toggles\nVIEW View\n";
+    let s = spec("fair-subscript", &module(11), cfg);
     let start = Instant::now();
     let d = run(&s, false, 1);
     let elapsed = start.elapsed();
@@ -1007,9 +1010,10 @@ Toggles == []<>(x = 1)
     assert_eq!(d["statistics"]["distinct"], 2, "{d}");
     assert!(d["view_liveness"].is_null(), "{d}");
     assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+    let s = spec("fair-subscript-compat", &module(6), cfg);
     let d = run(&s, true, 1);
     assert_eq!(d["verdict"], "success", "{d}");
-    assert_eq!(d["statistics"]["distinct"], 4096, "{d}");
+    assert_eq!(d["statistics"]["distinct"], 128, "{d}");
     assert_eq!(d["view_liveness"]["effective"], "concrete", "{d}");
 }
 
