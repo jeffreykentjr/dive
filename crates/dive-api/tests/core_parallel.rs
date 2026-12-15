@@ -114,10 +114,12 @@ fn every_worker_count_gives_the_one_worker_result() {
                         r.contains("(Print or PrintT)")
                             || r.contains("(RandomElement)")
                             || r.contains("TLCSet or TLCGet")
+                            || r.contains("fewer sources than workers")
                     })
                 {
                     // A specification that prints or draws runs one worker,
-                    // so that its output and draws are in TLC's order.
+                    // so that its output and draws are in TLC's order, and so
+                    // does one whose levels are all narrower than the workers.
                     Value::from(1)
                 } else if many["options"]["workers"]["reason"]
                     .as_str()

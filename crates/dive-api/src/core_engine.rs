@@ -1309,7 +1309,7 @@ pub(crate) fn safety_result(
         } else if workers > 1 && expanded && ordered_width == Some(1) {
             report.workers.used = 1;
             report.workers.reason = Some(
-                "each expanded level had only one source for ordered diagnostic output".into(),
+                "each expanded level had fewer sources than workers, so one worker expanded it in order for diagnostic output".into(),
             );
         } else if plan.effects.any && ordered_width.is_none() && workers > 1 {
             report.workers.used = 1;
