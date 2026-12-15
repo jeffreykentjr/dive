@@ -2047,7 +2047,7 @@ impl Machine {
         if self.heap.store().semantics().tlc_comparisons || !r.is_compound() {
             return self.checked_set(r);
         }
-        compare::require_materialized(&self.heap, &[r])?;
+        compare::require_comparable(&self.heap, &[r])?;
         // An enumeration whose identity needs an equality TLA+ leaves
         // open, or one the user's typing forbids, stays unbuilt.
         if compare::check_identity(&self.heap, self.heap.view(r).data).is_err() {
@@ -2060,7 +2060,7 @@ impl Machine {
     /// The set of the normalized `elems`, as [`Self::built_or_unbuilt`]
     /// keeps it.
     fn written_set(&mut self, mut elems: Vec<Handle>) -> Result<Handle, Error> {
-        compare::require_materialized(&self.heap, &elems)?;
+        compare::require_comparable(&self.heap, &elems)?;
         let r = self.heap.set_from(&mut elems);
         self.built_or_unbuilt(r)
     }

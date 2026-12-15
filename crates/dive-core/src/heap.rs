@@ -73,6 +73,9 @@ pub struct Heap {
     pub(crate) defer_reclamation: bool,
     /// Candidate expansion must not promote speculative results through caches.
     pub(crate) speculative: bool,
+    /// Whether this heap has made an unbuilt literal (`Kind::SetEnum`,
+    /// ADR 0172 rule 1). Until it has, emitting a state needs no walk for one.
+    pub(crate) unbuilt_made: bool,
     /// Whether [`Heap::string`] refuses a text the shared table lacks
     /// ([`Heap::set_existing_strings_only`]).
     strings: StringMode,
@@ -175,6 +178,7 @@ impl Heap {
             field_positions: std::array::from_fn(|_| std::cell::Cell::new(0)),
             defer_reclamation: false,
             speculative: false,
+            unbuilt_made: false,
             strings: StringMode::Intern,
             poisoned: std::cell::Cell::new(false),
             full_hash,
@@ -849,6 +853,7 @@ impl Heap {
     /// hashed and interned as the set of its elements; only membership and
     /// error paths that the contract names read its order.
     pub fn set_enum(&mut self, elems: &[Handle]) -> Handle {
+        self.unbuilt_made = true;
         self.symbolic(Kind::SetEnum, 0, elems)
     }
 
