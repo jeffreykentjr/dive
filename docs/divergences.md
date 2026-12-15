@@ -16,6 +16,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 |---|---|---|---|---|---|---|
 | General class at an initial invariant error (D-061) | When an invariant fails to evaluate on an initial state inside a tuple, record or function value, TLC's diagnostic second pass raises `TLC_FINGERPRINT_EXCEPTION` (2147) and reports that class; which class TLC reports depends on the value object's source and on the receiver that raised the error | Core reports the error with its general class, `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state (2102) and exit 75; the report keeps `tlc.verified` false, because 2103 is not TLC's class here | `--compat=tlc` reports the same class; a documented gap | changing | default on Core; scored only where `conformance/expected-divergences.toml` pins the exact class pair | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | Liveness under a VIEW whose steps into one class differ (D-059) | Each pair of `VIEW` classes keeps the truth of the first step generated between them, so whether a fairness action is taken can depend on generation order | Each step keeps its own truth values; a violation is reported with a counterexample of actual steps that the validator checks | Nominal compat gap: `--compat=tlc` does the same | changing | default (standing correct-by-default ruling) | `liveness-quotient-primary` `ViewTwinTargets/Forward.cfg`; `crates/dive-api/tests/core_view_liveness.rs`; D-059 |
+| Values TLA+ leaves unspecified (ADR 0172; D-062) | TLC errors on comparisons TLA+ answers (`{1} = 1`, `TRUE \in {1, TRUE}`), and builds some sets whose identity TLA+ leaves open, such as `{<<1>>, <<TRUE>>}`, as if their elements were distinct | Answer what TLA+ determines (foundation, domain sizes, reflexivity, strong-Kleene connectives and quantifiers, `{1} = 1` is `FALSE`); stop with the `unspecified-value` evaluation error, at TLC's exit code, where the result depends on an identity TLA+ leaves open; never build a set whose identity does | `--compat=tlc` keeps TLC's comparisons | changing | default (owner rulings 2026-12-14) | `conformance/semantics/eq3-cases.json`; `crates/dive-api/tests/eq3_cases.rs`, `crates/dive-eval/tests/eq3_cases.rs`; `comparison-receiver-primary` (ten models); D-062 |
 | Liveness under an uncertified VIEW (D-058) | Temporal properties are checked on the states the `VIEW` keeps, so a `VIEW` that drops data a formula, fairness condition or action reads can miss or invent a violation | When the VIEW certificate fails, check the property on the concrete graph, within the run's budget and `--max-states` (1,000,000 by default), reporting `view_liveness: concrete` and the uncertified reason; refuse by name when it does not finish | Nominal compat gap: `--compat=tlc` does the same | changing | default (owner-approved via the coordinator, 2026-12-14) | `view-liveness-certificate` `Unsound.cfg` models, including `ActionReadsDropped` for an action property; `crates/dive-api/tests/core_view_liveness.rs`; D-058 |
 | Stop requests in simulation (D-057) | In `-simulate`, `TLCGet("diameter")` is the number of the trace the current worker is generating, counted per worker; `TLCSet("exit", TRUE)` stops the workers and the run reports success; `TLCGet("duration")` reads the wall clock anywhere | `TLCGet("diameter")` is the 1-based number of the trace in the run's seeded sequence, 0 in Init and the initial states' checks, equal to TLC's at 1 worker; `TLCSet("exit", TRUE)` ends the run after the position that requested it, reported as `stopped` (exit 5) with the trace number, never as success; `TLCGet("duration")` (whole seconds) only as an operand of the comparison that is the condition of `TLCSet("exit", ...)`, refused by name elsewhere | Same rules under `--compat=tlc`; documented gap | changing | default on Core (`dive simulate`) | `StopDiameterInv`, `StopDurationExit` (`simulation-stops`); `crates/dive-api/tests/simulate_stop_requests.rs` |
 | Counts at an initial invariant error (D-056) | After an invariant fails to evaluate on an initial state, TLC resets its generated counter and generates the initial states again to report the error; when that diagnostic run raises `TLC_FINGERPRINT_EXCEPTION` (2147), its catch-all handler lets generation run to the end, so TLC reports every initial state as generated | The counts at the stop: the initial states generated up to and including the one whose invariant failed | `--compat=tlc` reports the same counts; a documented gap | changing | default on Core; registered with D-061 | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
@@ -54,7 +55,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Canonical `CHOOSE` order (`--choose-order=canonical`; TLC mode `=tlc`) | TLC picks the first satisfying element in its internal value order. Strings are ordered by the *interning order* of their tokens in the module text, so an unused definition `Unused == "alpha"` above `Init` changes `CHOOSE e \in {"zeta","alpha","mid"} : TRUE` from `"zeta"` to `"alpha"`. Non-empty sets order by size first, tuples by length first | **Canonical order** (owner-approved default, 2026-10-08): text-independent, restoring metamorphic invariance under reordering definitions | `--choose-order=tlc`, part of `--compat=tlc`: TLC's order exactly, including interning order, proven against TLC | changing | implemented in `dive-value` (`ValueOrder::Canonical` default, `ValueOrder::Tlc`; ADR 0012); the interner is fed in SANY/TLC's encounter order by `dive-model` (ADR 0012, "For the front end") | `docs/internal/survey/competitive.md` probes P2 and P7, in `conformance/corpus/probes/` (`P2Choose_str` is a registered expected divergence of the default profile); `crates/dive-value/tests/fixtures/specs/ChooseIntern*`, `PrintChoose`, `PrintSets`; D-006 |
 | Output ordering (follows `--choose-order`) | Sets, record fields and function domains print in TLC's value order, so names (strings, model values, field names) print in intern order: `[qfb \|-> 1, qfa \|-> {1}]` when `qfb` is lexed first, `{"qsc", "qsb", "qsa"}` in order of first appearance | Canonical order (the `CHOOSE` order) | `--choose-order=tlc`, part of `--compat=tlc`: TLC's printing order exactly | changing (output text only, never a verdict) | implemented in `dive-value` (ADR 0012) | `crates/dive-value/tests/fixtures/specs/Print*`; D-006 |
 | Pure JSON object ordering (`Json!ToJson`, follows `--choose-order`) | Object strings can depend on construction and normalization history | Canonical object order under the existing value-order policy | TLC value order refuses objects with two or more keys and compound keys containing multi-field records rather than inventing history | changing (JSON strings can affect predicates) | bounded native conversion with focused controls; Array/Object and host I/O remain refused; newly created TLC-profile trace names retain #124 refusal | consumed Json fixture, `crates/dive-eval/tests/json.rs` and `crates/dive-trace/tests/runtime_names.rs`; D-006 |
-| TLA+ comparisons (`--comparisons=tla`; TLC mode `=tlc`) — **default** (Owner decision 2026-10-08; D-009) | TLC refuses some comparisons that TLA+ answers: `[a \|-> 1, b \|-> 1] = <<1>>` is an error while `<<1>> = [a \|-> 1, b \|-> 1]` is `FALSE`; `<<1>> \in [a : {1}]` is an error; whether `{<<1>>, [a \|-> 1, b \|-> 1]}` is an error depends on the order of its elements; `1 \in {1, "a"}` is `TRUE` but `"a" \in {1, 2}` is an error; a record literal refuses `= <<1>>` while the same function built with `:>`/`@@` gives `FALSE` | **TLA+ comparisons** and canonical finite-set construction (ADR 0153; D-028) | `--comparisons=tla`: answer `=` and `\in` between functions, records, tuples and sets as TLA+ defines them, symmetric and order-independent; keep the error only where TLA+ leaves the answer unspecified (`1 = "a"`) | changing | implemented default in `dive-eval` as `Comparisons::Tla`; TLC comparisons built and tested under `--compat=tlc` | `crates/dive-value/tests/fixtures/specs/Asym*`, `ErrMem*`, `PrintMember`, `RvFcnRcd*`, `RvCanonAsym`; `crates/dive-eval/tests/options.rs`; D-009 |
+| TLA+ comparisons (`--comparisons=tla`; TLC mode `=tlc`) — **default** (Owner decision 2026-10-08; D-009) | TLC refuses some comparisons that TLA+ answers: `[a \|-> 1, b \|-> 1] = <<1>>` is an error while `<<1>> = [a \|-> 1, b \|-> 1]` is `FALSE`; `<<1>> \in [a : {1}]` is an error; whether `{<<1>>, [a \|-> 1, b \|-> 1]}` is an error depends on the order of its elements; `1 \in {1, "a"}` is `TRUE` but `"a" \in {1, 2}` is an error; a record literal refuses `= <<1>>` while the same function built with `:>`/`@@` gives `FALSE` | **TLA+ comparisons** and canonical finite-set construction (ADR 0153; D-028) | `--comparisons=tla`: answer `=` and `\in` between functions, records, tuples and sets as TLA+ defines them, symmetric and order-independent; stop with `unspecified-value` where TLA+ leaves the answer unspecified (`1 = "a"`, `<<1>> \in [a : {1}]`; D-062) | changing | implemented default in `dive-eval` as `Comparisons::Tla`; TLC comparisons built and tested under `--compat=tlc` | `crates/dive-value/tests/fixtures/specs/Asym*`, `ErrMem*`, `PrintMember`, `RvFcnRcd*`, `RvCanonAsym`; `crates/dive-eval/tests/options.rs`; D-009 |
 | Exploration order (`--explore-order=value`; TLC mode `=tlc`) — **canonical by default** (Owner decision 2026-10-08; D-010) | Sets are explored (`\E`, `\A`, filters, maps, function constructors, `x' \in S`) in TLC's value order, so the module text decides which of two violations at the same depth is reported | **Canonical order** (owner-approved default) | `--explore-order=value`: explore in the run's value order, canonical in the default profile, making that profile independent of the module text | changing (which violation is reported, and the counts and depth at the stop) | default (owner decision 2026-10-08) in `dive-eval` (`ExplorationOrder::Value`); `dive check` notes at every default-profile stop that the result may differ under `--compat=tlc`; detecting whether the order mattered is planned | Probe `StringOrderViolation` (TLC reports `InvZeta` after 2 states); `crates/dive-eval/tests/options.rs`; Examples `MissionariesAndCannibals` (226 generated vs TLC's 225) and `acp/ACP_NB_WRONG_TLC` (12,645 distinct vs 11,852), plus pinned PlusCal `SBB` (1,581 distinct / 3,042 generated vs 1,617 / 3,126), same violation, property and depth, registered in `conformance/expected-divergences.toml`; D-010 |
 | Independent counterexample validation (`dive validate-trace`; every `dive check` counterexample) | TLC prints its counterexamples unchecked, and `-dumpTrace json` cannot be read back: sets and sequences are both arrays, strings and model values both strings | Every counterexample is replayed against the spec by a separate validator that shares no search code with the checker; a failure is an internal error, never a verdict | `dive validate-trace` checks any trace, including TLC's own `-dumpTrace json` and a Rust program's implementation traces (`dive_api::trace`) | preserving (never changes a verdict) | implemented in `dive-trace`, `dive-api`, `dive validate-trace` and the harness (ADR 0016 amendments 1–2); bounded independent deadlock/fairness enabledness; `dive check` wiring with WP-D2 | `dive-conformance trace-controls`: 12 of 15 TLC safety counterexamples valid, 3 refused by name, every mutant rejected; `crates/dive-api/tests/trace_controls.rs`; D-012 |
 | Logical worker count (`TLCGet("config").worker`) | TLC reports its physical worker count, so specs asserting `worker = 1` (e.g. `MCDieHardest`) refuse to run in parallel | **1 (logical) at any `--workers`** (owner decision 2026-10-08) | `--compat=tlc`: physical count, as TLC reports it | changing (only for specs that read it) | implemented (`dive-check` `run_config`) | D-011; harness worker-invariance report |
@@ -112,19 +113,23 @@ queue.
 Tests: `core_receiver_consumers` covers both MixedView literal orders,
 MappedMultipleSubsets, independent valid/invalid words and large symbolic domains.
 
-The shared evaluator uses the same mathematical default for Reference checks
-and independent replay. Reference under `--compat=tlc` retains its original
-normalization-dependent results. Exact additional default controls are:
-
-| Corpus / model identifiers | Default result |
-|---|---|
-| `graph-demand/DemandedEdges` | `Inv` violation, 1 distinct / 1 generated / depth 1, exit 12; the word validates independently and its changed-state mutant fails |
-| `graph-demand/SimpleEmpty` | Success, 3 distinct / 3 generated / depth 3, exit 0 |
-| `graph-empty-product/LazyDemandedProduct`, `LazyProductHistory` | Success, 3/3/depth 3, exit 0 |
-| `product-operations/DemandedRawProductSize` | Success, 3/3/depth 3, exit 0 |
-| `reference-finiteness-demand/AliasSizeAfterFiniteness` | Success, 3/3/depth 3, exit 0 |
-| `set-conversion-demand/AliasSizeAfterProjection`, `NonemptyMixedProjection`, `OtherConvertedConsumers` | Success, 3/3/depth 3, exit 0 |
-| `crates/dive-api/tests/fixtures/comparison-receiver-unclassified/InitialOverride.tla` | Success, 3/3/depth 3, exit 0 |
+The shared evaluator uses the same construction for independent replay.
+A set whose identity depends on an equality TLA+ leaves open is never built
+(D-062): membership and `\A`/`\E` read its elements as written, and every
+other use stops with `unspecified-value`. So the controls whose answer depends
+on such a set now stop where TLC does, 1 distinct / 1 generated / depth 1,
+exit 75 (owner ruling 1, 2026-12-14): `graph-empty-product/LazyProductHistory`,
+`reference-finiteness-demand/AliasSizeAfterFiniteness`,
+`set-conversion-demand/AliasSizeAfterProjection` and `NonemptyMixedProjection`,
+and `crates/dive-api/tests/fixtures/comparison-receiver-unclassified/InitialOverride.tla`.
+Four controls keep their completed answers, because every identification
+gives the same one: `graph-demand/DemandedEdges` (the invariant is FALSE),
+`graph-demand/SimpleEmpty` and `graph-empty-product/LazyDemandedProduct`
+(a graph with no nodes) and `product-operations/DemandedRawProductSize`.
+A product, record set or function set that is empty whatever such an axis
+holds is empty: `set-conversion-demand/OtherConvertedConsumers`,
+`product-operations/FiniteFunctionDomainHistory` and
+`compound-domain-emptiness/EmptyRecordSkipsMixedInit` match TLC.
 
 Real argument errors remain errors: `graph-demand/FieldPriority` reaches the
 edge-field type error, `set-conversion-demand/AntiFunctionRawEmpty` rejects a
@@ -154,14 +159,13 @@ unclassified; no deciding oracle class is inferred for registry entries.
   permission or strict-profile waiver and never counts as agreement. This does
   not specify the answer to arbitrary mixed-type comparisons.
 
-- **Receiver comparison controls (D-009).** Eleven exact models in
-  `comparison-receiver-primary` preserve the existing extensional function
-  comparison policy. Default successes were reproduced before and after the
-  receiver-provenance change, in both engines. The registry binds each exit
-  and generated-count pair separately; only `NextLiteral` and
-  `SubsequentInvariant` need the existing finite-error-word versus success
-  length/ending distinction. No invalid-word or independent-validation field
-  is permitted. These outcomes are expected divergences, never agreement.
+- **Receiver comparison controls (D-062).** Ten exact models in
+  `comparison-receiver-primary` compare a tuple with a record of the same
+  size, or nested integer and Boolean tuples, so their result depends on an
+  identity TLA+ leaves open. The default profile stops with `unspecified-value`
+  at TLC's verdict, exit and counts, with class 2103 where TLC reports
+  `TLC_FINGERPRINT_EXCEPTION` (2147). Each registry entry pins only that class
+  pair. `SubsequentInvariant` agrees with TLC.
 
 - **Introspecting specs.** Specs can legitimately depend on `TLCGet("config").worker`. The owner-approved default reports logical 1; `--compat=tlc` reports the requested physical count, matching TLC. `MCDieHardest` therefore runs in the default profile at any width but fails its assumption under multi-worker compat mode. Physical threads remain visible in the result (D-011).
 
@@ -1498,6 +1502,52 @@ in both profiles.
 | `IeoScalarApply` | 2147, 3 | 2103, 1 |
 
 See [the user explanation](tlc-differences.md#d-061-general-class-at-an-initial-invariant-error).
+
+## D-062: Values TLA+ leaves unspecified
+
+ADR 0172 is the procedure. A result that holds in every model of TLA+ (with
+ZF foundation and the cfg's constants) is answered, even where TLC errors:
+`{1} = 1` and `[a |-> 1, b |-> 1] = <<1>>` are `FALSE`, `TRUE \in {1, TRUE}`
+is `TRUE`, and `\E x \in {TRUE, 1} : x = 1` is `TRUE` because quantifiers and
+connectives are strong-Kleene. A result that depends on an identity TLA+ leaves
+open (`TRUE = 1`, `1 = "a"`, `<<1>> = [a |-> 1]`) stops with the
+`unspecified-value` evaluation error at the expression, naming both outcomes.
+Connectives, `IF`, `=>` and quantifiers are strong-Kleene in invariants,
+`ASSUME`, `Init` and `Next` alike: in an action, a test that assigns nothing
+is decided this way in TLC's evaluation order, and a disjunct or `\E` binding
+that holds continues as TLC's does. Several open operands keep one error
+when their atoms relate disjoint sets of scalars, so that every combination
+of outcomes is possible. When they share scalars, at most six booleans,
+integers and strings, the result is evaluated again under each
+identification of those values TLA+ allows (values of one kind stay apart),
+with the kernel assuming it and no cache written: one answer stands, and two
+are `unspecified-value` naming both identifications
+(`Machine::settle_jointly`, and its twin in `dive-eval`). Otherwise the
+result is `unsupported: undecided-unspecified-dependence`. A comparison
+`Cardinality(S) op k` is decided when every size `S` may have gives the same
+answer.
+It keeps TLC's evaluation-error exit code and carries Core's general class,
+`TLC_NESTED_EXPRESSION` (2103), with `tlc.verified` false; the harness scores
+it only where the registry pins the exact class pair, as for D-061. The canonical builder never builds a set whose identity
+depends on such an equality. Such a literal stays unbuilt, also inside
+another value (a set element, tuple item, record field, function value or
+function-set domain): membership, `\A`/`\E`, field access, the set
+operators (`\cup`, `\cap`, `\`, `UNION`, filters and maps, whose membership is
+strong-Kleene) and the graph overrides read its elements as written, a graph with no nodes does not
+enumerate its edges, and `|[S -> T]|` is 1 when
+`|T| = 1` and 0 when `T` is empty, without `S`'s identity. Sizing,
+enumerating or comparing it stops with `unspecified-value`, and so does a
+state that would store it (Core's intern and the validator's state emission
+demand the identity). When the kernel cannot decide, the result is
+`unsupported: undecided-unspecified-dependence`.
+
+Changed fields: the error class where TLC also errors (the ten
+`comparison-receiver-primary` controls); verdict, counts and exit where TLC
+answers by treating kinds as distinct (the controls listed under
+[D-028](#d-028-canonical-finite-set-construction)). `graph-demand/SelfDemand`,
+`EmptyDemand` and `product-operations/SingletonFunctionDomainHistory` keep
+TLC's answers. `--compat=tlc` keeps TLC's comparisons. The shared case table
+`conformance/semantics/eq3-cases.json` drives Core and the validator.
 
 ## D-059: Liveness under a VIEW whose steps into one class differ
 
