@@ -161,6 +161,9 @@ fn demanded_comparisons_and_argument_diagnostics_retain_errors_or_guarded_refusa
                 continue;
             }
             if !compat && matches!(name, "DemandedEdges" | "SimpleEmpty") {
+                // Every reading of the edge set `{<<1>>, <<TRUE>>}` (or
+                // `{<<x>>, <<TRUE>>}`) gives the same answer: no edge joins
+                // two nodes, and the empty graph has no path.
                 let expected = if name == "DemandedEdges" {
                     json!({"verdict":"invariant-violation", "property":"Inv", "distinct":1, "generated":1,
                         "depth":1, "code":2107, "class":"TLC_INVARIANT_VIOLATED_INITIAL", "exit":12})
@@ -175,11 +178,20 @@ fn demanded_comparisons_and_argument_diagnostics_retain_errors_or_guarded_refusa
             assert_eq!(doc["verdict"], "evaluation-error", "{name}: {doc}");
             assert_eq!(core.exit_code_for(ExitConvention::Tlc), 75);
             assert_eq!(doc["tlc"]["verified"], false);
-            let nested = if name == "SelfEdgeType" || (!compat && name == "FieldPriority") {
-                2169
-            } else {
-                2154
-            };
+            if !compat && matches!(name, "DemandedEndpoint" | "FieldPriority") {
+                // The node set `{1, TRUE}`, or `TRUE \in {x, x+1}`, depends
+                // on an equality TLA+ leaves open (ADR 0172): the default
+                // profile stops there with unspecified-value, before TLC's
+                // override or edge-field error.
+                assert!(
+                    doc["message"]
+                        .as_str()
+                        .is_some_and(|m| m.contains("unspecified-value: ")),
+                    "{name}: {doc}"
+                );
+                continue;
+            }
+            let nested = if name == "SelfEdgeType" { 2169 } else { 2154 };
             assert!(
                 doc["message"]
                     .as_str()

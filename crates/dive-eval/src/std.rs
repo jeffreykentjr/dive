@@ -22,7 +22,7 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
-use dive_ir::{Arg, Expr, ExprId, StdKind, StdOp, StdSupport};
+use dive_ir::{Arg, Expr, ExprId, OpRef, StdKind, StdOp, StdSupport};
 use dive_value::{Atom, Int, IntMode, Set, SetKind, Value, print, tlc};
 
 use crate::core::{Core, is_enumerable, java_class};
@@ -111,6 +111,88 @@ impl Core {
     }
 
     /// Evaluates an application of a Java-overridden operator.
+    /// `Cardinality(S) < k` and the other integer comparisons, in the
+    /// default profile, where `S`'s size depends on an equality TLA+ leaves
+    /// open (ADR 0172): decided when every size `S` may have gives the same
+    /// answer. `None` to evaluate the comparison as usual.
+    fn sized_comparison(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        op: StdOp,
+        args: &[Arg],
+    ) -> Result<Option<bool>> {
+        if self.opts.comparisons != crate::options::Comparisons::Tla
+            || !matches!(
+                op,
+                StdOp::NaturalsLt
+                    | StdOp::NaturalsLeq
+                    | StdOp::NaturalsGt
+                    | StdOp::NaturalsGeq
+                    | StdOp::IntegersLt
+                    | StdOp::IntegersLeq
+                    | StdOp::IntegersGt
+                    | StdOp::IntegersGeq
+            )
+        {
+            return Ok(None);
+        }
+        let [Arg::Expr { expr: a, .. }, Arg::Expr { expr: b, .. }] = args else {
+            return Ok(None);
+        };
+        let mut ends = Vec::with_capacity(2);
+        let mut open = None;
+        for &x in [a, b] {
+            match self.eval_v(env, st, x) {
+                Ok(v) => {
+                    let Some(i) = v.as_int().and_then(|i| i.to_i64()) else {
+                        return Ok(None);
+                    };
+                    ends.push((i128::from(i), i128::from(i)));
+                }
+                Err(error) if crate::eq3::is_open(&error) => {
+                    let Some(set) = self.cardinality_operand(x) else {
+                        return Err(error);
+                    };
+                    let s = self.eval_v(env, st, set)?;
+                    let Some((lo, hi)) = crate::tla_cmp::size_bounds(&s, self.ctx, 0) else {
+                        return Err(error);
+                    };
+                    ends.push((i128::from(lo), i128::from(hi)));
+                    open.get_or_insert(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let Some(error) = open else {
+            return Ok(None);
+        };
+        let ((xl, xh), (yl, yh)) = (ends[0], ends[1]);
+        let decided = match op {
+            StdOp::NaturalsLt | StdOp::IntegersLt => decide(xh < yl, xl >= yh),
+            StdOp::NaturalsLeq | StdOp::IntegersLeq => decide(xh <= yl, xl > yh),
+            StdOp::NaturalsGt | StdOp::IntegersGt => decide(xl > yh, xh <= yl),
+            _ => decide(xl >= yh, xh < yl),
+        };
+        decided.map(Some).ok_or(error)
+    }
+
+    /// The set `S` of an operand `Cardinality(S)`.
+    fn cardinality_operand(&self, e: ExprId) -> Option<ExprId> {
+        let Expr::Apply { callee, args } = self.ir.expr(e) else {
+            return None;
+        };
+        let std = match callee {
+            OpRef::Std(op) => Some(*op),
+            OpRef::Def(d) => self.ir.def(self.redirect(*d)).std,
+            _ => None,
+        };
+        match (std, args.as_ref()) {
+            (Some(StdOp::FiniteSetsCardinality), [Arg::Expr { expr, .. }]) => Some(*expr),
+            _ => None,
+        }
+    }
+
     pub(crate) fn eval_std(
         self: &Arc<Self>,
         env: &mut Env,
@@ -188,6 +270,9 @@ impl Core {
             StdKind::Value => {
                 if op == StdOp::SvgPointOnLine {
                     return self.eval_svg_point(env, st, args, e);
+                }
+                if let Some(answer) = self.sized_comparison(env, st, op, args)? {
+                    return Ok(Ev::V(Value::Bool(answer)));
                 }
                 let mut vals = Vec::with_capacity(args.len());
                 for a in args {
@@ -392,6 +477,9 @@ impl Core {
                 let Value::Set(set) = s else {
                     return Err(EvalError::bug("enumerable non-set"));
                 };
+                if let Some(n) = crate::tla_cmp::unbuilt_size(set, self.ctx)? {
+                    return Ok(Value::int(Int::from(n)));
+                }
                 self.size_guard(set)?;
                 if self.ctx.int_mode == IntMode::Big
                     && let Some((lo, hi)) = set.as_interval()
@@ -1029,7 +1117,7 @@ impl Core {
             }
         }
         if self.opts.comparisons == crate::options::Comparisons::Tla {
-            Ok(Value::set_canonical(fcns, self.ctx)?)
+            crate::tla_cmp::checked_set(fcns, self.ctx)
         } else {
             Ok(Value::set_raw(fcns, self.ctx))
         }
@@ -1052,6 +1140,11 @@ impl Core {
                 _ => Ok(true),
             };
         };
+        // An unbuilt literal (ADR 0172 rule 1) is finite whatever its
+        // identity, as in Core.
+        if crate::tla_cmp::unbuilt_elements(s).is_some() {
+            return Ok(true);
+        }
         let comps = self.finiteness_components(s)?;
         let finite_empty = |x: &Value| -> Result<(bool, bool)> {
             let f = self.is_finite_set(x)?;
@@ -1530,5 +1623,16 @@ mod selectseq_native_tests {
                 Value::tuple(vec![])
             );
         }
+    }
+}
+
+/// TRUE when `yes` holds, FALSE when `no` does, else undecided.
+fn decide(yes: bool, no: bool) -> Option<bool> {
+    if yes {
+        Some(true)
+    } else if no {
+        Some(false)
+    } else {
+        None
     }
 }

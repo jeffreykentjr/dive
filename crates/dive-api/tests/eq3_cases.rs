@@ -1,0 +1,302 @@
+//! Core against the comparison kernel's case table (ADR 0172,
+//! `conformance/semantics/eq3-cases.json`), in the default profile. The
+//! validator's evaluator runs the same table in `dive-eval`'s `eq3_cases`
+//! test.
+#![allow(clippy::expect_used, reason = "test fixtures")]
+
+use std::path::PathBuf;
+
+use dive_api::{CheckRequest, check_file_core_opts};
+
+/// The module text that evaluates `expr` in `context` (see the case table's
+/// `about`): an invariant, an `Init` or `Next` guard, or an `ASSUME`.
+fn module(i: usize, expr: &str, context: &str) -> String {
+    let (init, next, inv) = match context {
+        "init" => (
+            format!("v = 0 /\\ ({expr})"),
+            "UNCHANGED v".to_owned(),
+            "TRUE".to_owned(),
+        ),
+        "next" => (
+            "v = 0".to_owned(),
+            format!("v < 1 /\\ ({expr}) /\\ v' = v + 1"),
+            "TRUE".to_owned(),
+        ),
+        "assume" => (
+            "v = 0".to_owned(),
+            "UNCHANGED v".to_owned(),
+            "TRUE".to_owned(),
+        ),
+        _ => (
+            "v = 0".to_owned(),
+            "UNCHANGED v".to_owned(),
+            format!("v = 0 /\\ ({expr})"),
+        ),
+    };
+    let assume = if context == "assume" {
+        format!("ASSUME {expr}\n")
+    } else {
+        String::new()
+    };
+    let mut instances = String::new();
+    if expr.contains("UG!") {
+        instances.push_str("UG == INSTANCE UndirectedGraphs\n");
+    }
+    if expr.replace("UG!", "").contains("G!") {
+        instances.push_str("G == INSTANCE Graphs\n");
+    }
+    format!(
+        "---- MODULE Case{i} ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nVARIABLE v\n{instances}{assume}Init == {init}\nNext == {next}\nInv == {inv}\n====\n"
+    )
+}
+
+/// The case's outcome class, and the run's message.
+fn outcome(dir: &std::path::Path, i: usize, expr: &str, context: &str) -> (String, String) {
+    let file = dir.join(format!("Case{i}.tla"));
+    std::fs::write(&file, module(i, expr, context)).expect("spec");
+    std::fs::write(
+        file.with_extension("cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+    )
+    .expect("config");
+    let req = CheckRequest {
+        config: Some(file.with_extension("cfg")),
+        file,
+        library_paths: vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../dive-eval/tests/fixtures/community-modules"),
+        ],
+        workers: Some(1),
+        seed: Some(0),
+        fp: Some(0),
+        ..CheckRequest::default()
+    };
+    let doc = check_file_core_opts(&req, "")
+        .expect("core invocation")
+        .to_json();
+    let message = doc["message"].as_str().unwrap_or_default().to_owned();
+    let distinct = doc["statistics"]["distinct"].as_u64().unwrap_or(u64::MAX);
+    let class = match (doc["verdict"].as_str().unwrap_or_default(), context) {
+        ("success", "next") if distinct == 2 => "TRUE".to_owned(),
+        ("success", "next") if distinct == 1 => "FALSE".to_owned(),
+        ("success", "init") if distinct == 1 => "TRUE".to_owned(),
+        ("success", "init") if distinct == 0 => "FALSE".to_owned(),
+        ("success", "inv" | "assume") => "TRUE".to_owned(),
+        ("invariant-violation", "inv") | ("assumption-failure", "assume") => "FALSE".to_owned(),
+        ("evaluation-error" | "assumption-failure", _)
+            if message.contains("unspecified-value: ") =>
+        {
+            "unspecified-value".to_owned()
+        }
+        ("unsupported", _) => "unsupported".to_owned(),
+        (other, _) => format!("{other} ({distinct} states)"),
+    };
+    (class, message)
+}
+
+#[test]
+fn core_follows_the_case_table() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/semantics");
+    let table: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("eq3-cases.json")).expect("case table"),
+    )
+    .expect("JSON");
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("dive-eq3-{}-{suffix}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let mut failures = Vec::new();
+    for (i, case) in table["cases"].as_array().expect("cases").iter().enumerate() {
+        let expr = case["expr"].as_str().expect("expr");
+        let want = case["core_now"]
+            .as_str()
+            .or_else(|| case["now"].as_str())
+            .or_else(|| case["expect"].as_str())
+            .expect("expect");
+        let context = case["context"].as_str().unwrap_or("inv");
+        let (got, message) = outcome(&dir, i, expr, context);
+        if got != want {
+            failures.push(format!(
+                "{expr} [{context}]: want {want}, got {got}: {message}"
+            ));
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Core's verdict on a model with this initial predicate in the default
+/// profile, with its distinct state count on success.
+fn initial(dir: &std::path::Path, i: usize, init: &str) -> String {
+    let file = dir.join(format!("Store{i}.tla"));
+    std::fs::write(
+        &file,
+        format!(
+            "---- MODULE Store{i} ----\nEXTENDS Integers, FiniteSets\nVARIABLE v\nInit == {init}\nNext == UNCHANGED v\n====\n"
+        ),
+    )
+    .expect("spec");
+    std::fs::write(
+        file.with_extension("cfg"),
+        "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+    )
+    .expect("config");
+    let req = CheckRequest {
+        config: Some(file.with_extension("cfg")),
+        file,
+        workers: Some(1),
+        seed: Some(0),
+        fp: Some(0),
+        ..CheckRequest::default()
+    };
+    let doc = check_file_core_opts(&req, "")
+        .expect("core invocation")
+        .to_json();
+    let message = doc["message"].as_str().unwrap_or_default().to_owned();
+    match doc["verdict"].as_str().unwrap_or_default() {
+        "success" => format!("{} states", doc["statistics"]["distinct"]),
+        "evaluation-error" if message.contains("unspecified-value: ") => {
+            "unspecified-value".to_owned()
+        }
+        other => format!("{other}: {message}"),
+    }
+}
+
+/// A record field or function-set domain whose identity TLA+ leaves open
+/// stays unbuilt until something needs it; a state that would store one
+/// stops with `unspecified-value`. The validator's `eq3_cases` test checks
+/// the same models.
+#[test]
+fn a_state_storing_an_undetermined_set_stops() {
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("dive-eq3-store-{}-{suffix}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let cases = [
+        ("v = [a |-> {1, TRUE}]", "unspecified-value"),
+        ("v = <<[a |-> {1, TRUE}]>>", "unspecified-value"),
+        ("v = [{1, TRUE} -> {0}]", "unspecified-value"),
+        (
+            "v = Cardinality([{1, TRUE} -> {0}]) /\\ TRUE \\in [a |-> {1, TRUE}].a",
+            "1 states",
+        ),
+        ("v = [a |-> {1, TRUE}] /\\ FALSE", "0 states"),
+    ];
+    let mut failures = Vec::new();
+    for (i, (init, want)) in cases.iter().enumerate() {
+        let got = initial(&dir, i, init);
+        if got != *want {
+            failures.push(format!("{init}: want {want}, got {got}"));
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `v \in S` binds the elements of a set whose identity TLA+ leaves open as
+/// written (ADR 0172 rule 1), as `\E y \in S : v = y` does; a state that
+/// would store such a set stops. The validator's `eq3_cases` test checks
+/// the same models.
+#[test]
+fn initial_states_enumerate_undetermined_sets_as_written() {
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("dive-eq3-enum-{}-{suffix}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let cases = [
+        ("v \\in {TRUE, 1}", "2 states"),
+        ("v \\in ({0} \\ {TRUE, 1, 0})", "0 states"),
+        ("v \\in {TRUE, 1} \\cup {2}", "3 states"),
+        ("v \\in UNION {{TRUE}, {1}}", "2 states"),
+        ("v \\in {x \\in {TRUE, 1} : TRUE}", "2 states"),
+        ("v \\in {x : x \\in {TRUE, 1}}", "2 states"),
+        ("v = SUBSET {TRUE, 1}", "unspecified-value"),
+        ("v = {TRUE, 1} \\X {2}", "unspecified-value"),
+        ("v = {{TRUE, 1}, {2}}", "unspecified-value"),
+        ("v = Cardinality({{TRUE, 1}, {2}})", "1 states"),
+        ("v = [e |-> {1} \\X {TRUE, 1}]", "unspecified-value"),
+        ("v = <<{1} \\X {TRUE, 1}>>", "unspecified-value"),
+        (
+            "v = (<<1, TRUE>> \\in [e |-> {1} \\X {TRUE, 1}].e)",
+            "1 states",
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (i, (init, want)) in cases.iter().enumerate() {
+        let got = initial(&dir, i, init);
+        if got != *want {
+            failures.push(format!("{init}: want {want}, got {got}"));
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The counterexample of a successor that would store a record holding an
+/// undetermined set ends in that state's `unspecified-value`, and
+/// independent validation reproduces it (ADR 0172 rule 1).
+#[test]
+fn a_stored_undetermined_set_trace_validates() {
+    use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("dive-eq3-trace-{}-{suffix}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    for (i, next) in [
+        "v' = [e |-> {TRUE, 1}]",
+        "v' = <<[e |-> {TRUE, 1}]>>",
+        "v' = [x \\in {1} |-> [e |-> {TRUE, 1}]]",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let file = dir.join(format!("Trace{i}.tla"));
+        std::fs::write(
+            &file,
+            format!(
+                "---- MODULE Trace{i} ----\nVARIABLE v\nInit == v = 0\nNext == v = 0 /\\ {next}\n====\n"
+            ),
+        )
+        .expect("spec");
+        let config = file.with_extension("cfg");
+        std::fs::write(&config, "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n").expect("config");
+        let req = CheckRequest {
+            config: Some(config.clone()),
+            file: file.clone(),
+            workers: Some(1),
+            seed: Some(0),
+            fp: Some(0),
+            ..CheckRequest::default()
+        };
+        let json = check_file_core_opts(&req, "")
+            .expect("core invocation")
+            .to_json();
+        assert_eq!(json["verdict"], "evaluation-error", "{next}: {json:#}");
+        assert!(
+            json["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("unspecified-value: ")),
+            "{next}: {json:#}"
+        );
+        let options = TraceOptions {
+            run: Some((0, 0)),
+            ..TraceOptions::default()
+        };
+        let validator = SpecModel::load(&file, &config, &options).expect("bind validator");
+        let doc = TraceDoc::from_json(&json["counterexample"]["trace"]).expect("trace");
+        let validation = validator
+            .try_validate(&doc)
+            .expect("validation runs")
+            .validation;
+        assert_eq!(validation, Validation::Valid, "{next}: {json:#}");
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}

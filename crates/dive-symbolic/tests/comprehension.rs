@@ -765,3 +765,19 @@ fn an_unreadable_layout_type_leaves_the_quantifier_to_the_general_evaluation() -
         Ok(())
     })
 }
+
+/// A mapped set whose elements are of different kinds has a size TLA+
+/// leaves open (ADR 0172), so it refuses as a set literal does; one of a
+/// single kind is built.
+#[test]
+fn a_mapped_set_of_mixed_kinds_refuses() -> Outcome<()> {
+    let defs = r#"
+Mixed == {IF i = 1 THEN "a" ELSE i : i \in {1, 2}}
+Same == {IF i = 1 THEN 3 ELSE i : i \in {1, 2}} = {2, 3}
+"#;
+    with_defs(defs, |cx| {
+        assert_eq!(refusal(value(cx, "Mixed"))?, "incomparable finite values");
+        assert!(truth(cx, "Same")?, "Same");
+        Ok(())
+    })
+}

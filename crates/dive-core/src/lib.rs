@@ -55,6 +55,7 @@ mod compare;
 pub mod compile;
 pub mod convert;
 pub mod debug;
+mod eq3;
 pub mod eval;
 pub mod frontier_codec;
 pub mod generate;

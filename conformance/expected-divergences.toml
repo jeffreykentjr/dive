@@ -561,131 +561,109 @@ unreduced_symmetry_counts = { expected = [32293, 63082, 13], actual = [189664, 3
 justification = "Nominal compat gap (ADR 0153): --compat=tlc checks Termination with SYMMETRY unreduced (D-005) instead of TLC's symmetry-reduced liveness. The pinned TLC on MCKVsnap.cfg with only SYMMETRY removed gives exactly 189664 distinct, 365596 generated, depth 13; the reduced TLC original is 32293/63082/13. The actual unreduced mode and every tuple fact are required."
 link = "docs/tlc-differences.md#compat-gaps"
 
-# D-009: existing default behavior of the receiver-provenance controls.
-# Each exact path, exit and generated pair is measured; no TLC or trace-validation waiver.
+# D-062: the receiver-provenance controls compare values whose equality TLA+
+# leaves unspecified; dive reports unspecified-value with Core's general class.
 
 [[divergence]]
-id = "d009-receiver-initgeneration"
+id = "d062-unspecified-initgeneration"
 pattern = "specifications/InitGeneration/InitGeneration.cfg"
 profile = "dive"
-exit_code_pair = { expected = 75, actual = 0 }
-generated_count_pair = { expected = 0, actual = 2 }
-expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
-justification = "Existing D-009 extensional equality distinguishes tuple and record function domains, so the configured comparison succeeds by default. This exact control completes with 1 distinct/2 generated/depth1; TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: the configured comparison depends on an identity TLA+ leaves unspecified (a tuple against a record, or an integer against a Boolean). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
-id = "d009-receiver-initialliteral"
+id = "d062-unspecified-initialliteral"
 pattern = "specifications/InitialLiteral/InitialLiteral.cfg"
 profile = "dive"
-exit_code_pair = { expected = 75, actual = 0 }
-generated_count_pair = { expected = 1, actual = 3 }
-expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
-justification = "Existing D-009 extensional equality distinguishes tuple and record function domains, so the configured comparison succeeds by default. This exact control completes with 3 distinct/3 generated/depth3; TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: the configured comparison depends on an identity TLA+ leaves unspecified (a tuple against a record, or an integer against a Boolean). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
-id = "d009-receiver-initialstateleft"
+id = "d062-unspecified-initialstateleft"
 pattern = "specifications/InitialStateLeft/InitialStateLeft.cfg"
 profile = "dive"
-exit_code_pair = { expected = 75, actual = 0 }
-generated_count_pair = { expected = 1, actual = 2 }
-expected_verdict = "success"
-fields = ["verdict", "error_class"]
-justification = "Existing D-009 extensional equality distinguishes tuple and record function domains, so the configured comparison succeeds by default. This exact control completes with 1 distinct/2 generated/depth1; TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: the configured comparison depends on an identity TLA+ leaves unspecified (a tuple against a record, or an integer against a Boolean). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
-id = "d009-receiver-initialstateright"
+id = "d062-unspecified-initialstateright"
 pattern = "specifications/InitialStateRight/InitialStateRight.cfg"
 profile = "dive"
-exit_code_pair = { expected = 75, actual = 0 }
-generated_count_pair = { expected = 1, actual = 2 }
-expected_verdict = "success"
-fields = ["verdict", "error_class"]
-justification = "Existing D-009 extensional equality distinguishes tuple and record function domains, so the configured comparison succeeds by default. This exact control completes with 1 distinct/2 generated/depth1; TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: the configured comparison depends on an identity TLA+ leaves unspecified (a tuple against a record, or an integer against a Boolean). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
-id = "d009-receiver-initialtuplenested"
+id = "d062-unspecified-initialtuplenested"
 pattern = "specifications/InitialTupleNested/InitialTupleNested.cfg"
 profile = "dive"
-exit_code_pair = { expected = 75, actual = 0 }
-generated_count_pair = { expected = 1, actual = 3 }
-expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
-justification = "Existing D-009 recursive function equality treats the nested integer/Boolean tuple values as unequal; direct scalar comparison rules stay unchanged. This exact control completes with 3 distinct/3 generated/depth3; TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: the configured comparison depends on an identity TLA+ leaves unspecified (a tuple against a record, or an integer against a Boolean). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
-id = "d009-receiver-instancetuple"
+id = "d062-unspecified-instancetuple"
 pattern = "specifications/InstanceTuple/InstanceTuple.cfg"
 profile = "dive"
-exit_code_pair = { expected = 75, actual = 0 }
-generated_count_pair = { expected = 1, actual = 3 }
-expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
-justification = "Existing D-009 extensional equality distinguishes tuple and record function domains, so the configured comparison succeeds by default. This exact control completes with 3 distinct/3 generated/depth3; TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: the configured comparison depends on an identity TLA+ leaves unspecified (a tuple against a record, or an integer against a Boolean). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
-id = "d009-receiver-issue620"
+id = "d062-unspecified-issue620"
 pattern = "specifications/Issue620/Issue620.cfg"
 profile = "dive"
-exit_code_pair = { expected = 75, actual = 0 }
-generated_count_pair = { expected = 1, actual = 3 }
-expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
-justification = "Existing D-009 extensional equality distinguishes tuple and record function domains, so the configured comparison succeeds by default. This exact control completes with 3 distinct/3 generated/depth3; TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: the configured comparison depends on an identity TLA+ leaves unspecified (a tuple against a record, or an integer against a Boolean). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
-id = "d009-receiver-lettuple"
+id = "d062-unspecified-lettuple"
 pattern = "specifications/LetTuple/LetTuple.cfg"
 profile = "dive"
-exit_code_pair = { expected = 75, actual = 0 }
-generated_count_pair = { expected = 1, actual = 3 }
-expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
-justification = "Existing D-009 extensional equality distinguishes tuple and record function domains, so the configured comparison succeeds by default. This exact control completes with 3 distinct/3 generated/depth3; TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: the configured comparison depends on an identity TLA+ leaves unspecified (a tuple against a record, or an integer against a Boolean). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
-id = "d009-receiver-nextliteral"
+id = "d062-unspecified-nextliteral"
 pattern = "specifications/NextLiteral/NextLiteral.cfg"
 profile = "dive"
-exit_code_pair = { expected = 75, actual = 0 }
-generated_count_pair = { expected = 1, actual = 3 }
-expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth", "trace.length", "trace.ending"]
-justification = "Existing D-009 extensional equality distinguishes tuple and record function domains, so the configured comparison succeeds by default. This exact control completes with 3 distinct/3 generated/depth3; TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: the configured comparison depends on an identity TLA+ leaves unspecified (a tuple against a record, or an integer against a Boolean). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
-id = "d009-receiver-recordliteral"
+id = "d062-unspecified-recordliteral"
 pattern = "specifications/RecordLiteral/RecordLiteral.cfg"
 profile = "dive"
-exit_code_pair = { expected = 75, actual = 0 }
-generated_count_pair = { expected = 1, actual = 3 }
-expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
-justification = "Existing D-009 extensional equality distinguishes tuple and record function domains, so the configured comparison succeeds by default. This exact control completes with 3 distinct/3 generated/depth3; TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: the configured comparison depends on an identity TLA+ leaves unspecified (a tuple against a record, or an integer against a Boolean). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION. No strict-profile or trace-validation difference is authorized."
 link = "docs/divergences.md#registry"
 
-[[divergence]]
-id = "d009-receiver-subsequentinvariant"
-pattern = "specifications/SubsequentInvariant/SubsequentInvariant.cfg"
-profile = "dive"
-exit_code_pair = { expected = 76, actual = 0 }
-generated_count_pair = { expected = 2, actual = 3 }
-expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth", "trace.length", "trace.ending"]
-justification = "Existing D-009 extensional equality distinguishes tuple and record function domains, so the configured comparison succeeds by default. This exact control completes with 3 distinct/3 generated/depth3; TLC stops with TLC_INVARIANT_EVALUATION_FAILED. No strict-profile or trace-validation difference is authorized."
-link = "docs/divergences.md#registry"
-
-# D-047: an argument used as an action is expanded whatever an earlier conjunct forced.
 [[divergence]]
 id = "d047-forced-formal"
 pattern = "specifications/ForcedFormal/ForcedFormal.cfg"

@@ -323,7 +323,7 @@ impl Core {
                         out.push(Value::tuple(sub));
                     }
                     if self.opts.comparisons == crate::options::Comparisons::Tla {
-                        Ok(Value::set_canonical(out, self.ctx)?)
+                        crate::tla_cmp::checked_set(out, self.ctx)
                     } else {
                         Ok(Value::set_raw(out, self.ctx))
                     }
@@ -661,8 +661,20 @@ impl Core {
                 "Cannot read field \"values\" because \"fcn\" is null",
             ));
         };
-        let known = Self::domain_order_known(f);
-        for (d, c) in f.iter() {
+        // TLA+ comparisons (ADR 0172) do not depend on the order the bag is
+        // held in: an identical key decides, and otherwise every key is
+        // compared through the kernel, whose errors stand.
+        let tla = self.opts.comparisons == crate::options::Comparisons::Tla;
+        let known = tla || Self::domain_order_known(f);
+        let identical = if tla {
+            f.iter().position(|(d, _)| &d == x)
+        } else {
+            None
+        };
+        for (i, (d, c)) in f.iter().enumerate() {
+            if identical.is_some_and(|k| k != i) {
+                continue;
+            }
             let eq = match self.equals(x, &d) {
                 Ok(eq) => eq,
                 Err(err) if known || !err.is_eval() => return Err(err),
@@ -1018,7 +1030,7 @@ impl Core {
             }
         }
         if self.opts.comparisons == crate::options::Comparisons::Tla {
-            Ok(Value::set_canonical(out, self.ctx)?)
+            crate::tla_cmp::checked_set(out, self.ctx)
         } else {
             Ok(Value::set_raw(out, self.ctx))
         }
@@ -1447,7 +1459,22 @@ impl Core {
             };
             return Ok(Some(empty));
         }
-        if set.stored_elements().is_none() {
+        // A literal TLA+ leaves unbuilt (ADR 0172 rule 1) is an explicit
+        // collection: `toSetEnum` leaves it as written, and only a use that
+        // needs its identity demands it. So is a product of explicit axes
+        // over one: its edges are enumerated only when an answer needs them.
+        let explicit = |axis: &Value| {
+            matches!(axis, Value::Set(s)
+                if s.stored_elements().is_some() || crate::tla_cmp::unbuilt_elements(s).is_some())
+        };
+        if crate::tla_cmp::holds_unbuilt(value)
+            && set
+                .as_product()
+                .is_some_and(|axes| axes.iter().all(explicit))
+        {
+            return Ok(Some(set.clone()));
+        }
+        if set.stored_elements().is_none() && crate::tla_cmp::unbuilt_elements(set).is_none() {
             self.to_set_enum(value)?;
         }
         Ok(Some(set.clone()))
@@ -1527,20 +1554,45 @@ impl Core {
         })
     }
 
-    /// `AbstractGraphs.adjacency`: arcs between nodes, in edge order.
+    /// `AbstractGraphs.adjacency`: arcs between nodes, in edge order. Under
+    /// TLA+ comparisons (ADR 0172) an edge that may or may not join two nodes
+    /// (its shape or an endpoint's membership depends on an equality TLA+
+    /// leaves open) is left out and its error returned with the arcs: the
+    /// operators are monotone in their edges, so an answer the remaining
+    /// arcs give TRUE stands, and any other needs the error.
     fn adjacency(
         &self,
         directed: bool,
         transpose: bool,
         nodes_set: &Value,
         edges: &[Value],
-    ) -> Result<HashMap<Value, Vec<Value>>> {
+    ) -> Result<Adjacency> {
+        let tla = self.opts.comparisons == crate::options::Comparisons::Tla;
         let mut adj: HashMap<Value, Vec<Value>> = HashMap::new();
+        let mut uncertain = None;
         for edge in edges {
-            let Some((mut from, mut to)) = self.endpoints(directed, edge)? else {
-                continue;
+            let (mut from, mut to) = match self.graph_edge(directed, edge)? {
+                GraphEdge::Pair(from, to) => (from, to),
+                GraphEdge::NotPair => continue,
+                GraphEdge::Uncertain(e) => {
+                    uncertain.get_or_insert(e);
+                    continue;
+                }
             };
-            if !self.member(&from, nodes_set)? || !self.member(&to, nodes_set)? {
+            let mut open = None;
+            let mut member = |node: &Value| match self.member(node, nodes_set) {
+                Ok(m) => Ok(Some(m)),
+                Err(e) if tla && crate::eq3::is_open(&e) => {
+                    open.get_or_insert(e);
+                    Ok(None)
+                }
+                Err(e) => Err(e),
+            };
+            if member(&from)? == Some(false) || member(&to)? == Some(false) {
+                continue;
+            }
+            if let Some(e) = open {
+                uncertain.get_or_insert(e);
                 continue;
             }
             if transpose {
@@ -1551,7 +1603,78 @@ impl Core {
                 adj.entry(to).or_default().push(from);
             }
         }
-        Ok(adj)
+        Ok((adj, uncertain))
+    }
+
+    /// [`Self::adjacency`] of a graph whose every edge is certain, for an
+    /// operator that is not monotone in its edges.
+    fn certain_adjacency(
+        &self,
+        directed: bool,
+        nodes_set: &Value,
+        edges: &[Value],
+    ) -> Result<HashMap<Value, Vec<Value>>> {
+        match self.adjacency(directed, false, nodes_set, edges)? {
+            (_, Some(e)) => Err(e),
+            (adj, None) => Ok(adj),
+        }
+    }
+
+    /// An edge as [`Self::endpoints`] reads it, except that under TLA+
+    /// comparisons a value whose pairhood depends on an equality TLA+ leaves
+    /// open is uncertain, not skipped.
+    fn graph_edge(&self, directed: bool, edge: &Value) -> Result<GraphEdge> {
+        let tla = self.opts.comparisons == crate::options::Comparisons::Tla;
+        let untyped = matches!(edge, Value::Model(m) if m.mv_type().is_none());
+        if directed {
+            if let Some([a, b]) = self.to_tuple(edge) {
+                return Ok(GraphEdge::Pair(a.clone(), b.clone()));
+            }
+            let not_pair = untyped
+                || match edge {
+                    Value::Str(text) => text.as_str().chars().count() != 2,
+                    Value::Fcn(f) => {
+                        f.as_tuple().is_some()
+                            || f.len() != 2
+                            || f.iter()
+                                .all(|(k, _)| matches!(k, Value::Int(_) | Value::BigInt(_)))
+                    }
+                    _ => false,
+                };
+            return Ok(if !tla || not_pair {
+                GraphEdge::NotPair
+            } else {
+                GraphEdge::Uncertain(self.uncertain_edge(edge))
+            });
+        }
+        let explicit = matches!(edge, Value::Set(s) if s.stored_elements().is_some() || s.raw_elements().is_some());
+        if tla && !explicit {
+            return Ok(if untyped {
+                GraphEdge::NotPair
+            } else {
+                GraphEdge::Uncertain(self.uncertain_edge(edge))
+            });
+        }
+        Ok(match self.endpoints(false, edge)? {
+            Some((a, b)) => GraphEdge::Pair(a, b),
+            None => GraphEdge::NotPair,
+        })
+    }
+
+    fn uncertain_edge(&self, edge: &Value) -> EvalError {
+        crate::eq3::undecided(&format!(
+            "whether the edge {} joins two nodes",
+            crate::eq3::show(edge, self.ctx)
+        ))
+    }
+
+    /// A graph's edges: an unbuilt literal (ADR 0172 rule 1) as written,
+    /// since a duplicate under some identification adds no arc.
+    fn graph_edges(&self, edges: &dive_value::Set) -> Result<Arc<[Value]>> {
+        if let Some(written) = crate::tla_cmp::unbuilt_elements(edges) {
+            return Ok(written.into());
+        }
+        Ok(edges.elements(self.ctx)?)
     }
 
     fn are_connected_in(&self, op: StdOp, m: &Value, n: &Value, g: &Value) -> Result<Value> {
@@ -1567,9 +1690,12 @@ impl Core {
         if self.equals(m, n)? {
             return Ok(Value::TRUE);
         }
-        let edges = edges.elements(self.ctx)?;
-        let adj = self.adjacency(directed, false, &nodes_set, &edges)?;
-        Ok(Value::Bool(reachable(m, &adj).contains(n)))
+        let edges = self.graph_edges(&edges)?;
+        let (adj, uncertain) = self.adjacency(directed, false, &nodes_set, &edges)?;
+        if reachable(m, &adj).contains(n) {
+            return Ok(Value::TRUE);
+        }
+        uncertain.map_or(Ok(Value::FALSE), Err)
     }
 
     fn simple_path(&self, op: StdOp, g: &Value) -> Result<Value> {
@@ -1577,8 +1703,8 @@ impl Core {
         let (nodes, edges) = self.to_graph(op, "first", g)?;
         let nodes = nodes.elements(self.ctx)?;
         let nodes_set = Value::set(nodes.to_vec(), self.ctx)?;
-        let edges = edges.elements(self.ctx)?;
-        let adj = self.adjacency(directed, false, &nodes_set, &edges)?;
+        let edges = self.graph_edges(&edges)?;
+        let adj = self.certain_adjacency(directed, &nodes_set, &edges)?;
         let mut paths = Vec::new();
         for start in nodes.iter() {
             let mut path = vec![start.clone()];
@@ -1586,7 +1712,7 @@ impl Core {
             extend_path(start, &adj, &mut path, &mut visited, &mut paths);
         }
         if self.opts.comparisons == crate::options::Comparisons::Tla {
-            Ok(Value::set_canonical(paths, self.ctx)?)
+            crate::tla_cmp::checked_set(paths, self.ctx)
         } else {
             Ok(Value::set_raw(paths, self.ctx))
         }
@@ -1600,13 +1726,16 @@ impl Core {
         }
         let nodes_set = Value::set(nodes.to_vec(), self.ctx)?;
         let root = &nodes[0];
-        let edges = edges.elements(self.ctx)?;
-        let adj = self.adjacency(true, false, &nodes_set, &edges)?;
+        let edges = self.graph_edges(&edges)?;
+        let (adj, uncertain) = self.adjacency(true, false, &nodes_set, &edges)?;
         if reachable(root, &adj).len() != nodes.len() {
-            return Ok(Value::FALSE);
+            return uncertain.map_or(Ok(Value::FALSE), Err);
         }
-        let radj = self.adjacency(true, true, &nodes_set, &edges)?;
-        Ok(Value::Bool(reachable(root, &radj).len() == nodes.len()))
+        let (radj, _) = self.adjacency(true, true, &nodes_set, &edges)?;
+        if reachable(root, &radj).len() != nodes.len() {
+            return uncertain.map_or(Ok(Value::FALSE), Err);
+        }
+        Ok(Value::TRUE)
     }
 
     fn connected_components(&self, op: StdOp, g: &Value) -> Result<Value> {
@@ -1615,7 +1744,11 @@ impl Core {
         let nodes_set = Value::set(nodes.to_vec(), self.ctx)?;
         let index: HashMap<&Value, usize> = nodes.iter().enumerate().map(|(i, v)| (v, i)).collect();
         let mut parent: Vec<usize> = (0..nodes.len()).collect();
-        let edges = edges.elements(self.ctx)?;
+        let edges = self.graph_edges(&edges)?;
+        if self.opts.comparisons == crate::options::Comparisons::Tla {
+            // Every edge must be certain: components are not monotone.
+            self.certain_adjacency(false, &nodes_set, &edges)?;
+        }
         for edge in edges.iter() {
             let Some((a, b)) = self.endpoints(false, edge)? else {
                 continue;
@@ -1957,3 +2090,14 @@ pub(crate) fn java_signature(op: StdOp) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+/// What an edge is to a graph operator (see `Core::graph_edge`).
+enum GraphEdge {
+    Pair(Value, Value),
+    NotPair,
+    Uncertain(EvalError),
+}
+
+/// A graph's arcs by source node, and the error of an edge whose shape TLA+
+/// leaves open.
+type Adjacency = (HashMap<Value, Vec<Value>>, Option<EvalError>);

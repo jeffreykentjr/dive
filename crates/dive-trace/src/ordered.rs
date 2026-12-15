@@ -560,6 +560,18 @@ impl Driver<'_> {
                     Err(event) => return Ok(Some(event)),
                 }
             } else {
+                // A state whose identity TLA+ leaves open (ADR 0172 rule 1)
+                // is never stored: successor generation raises its
+                // `unspecified-value` at the assignment once this candidate
+                // is emitted, which is the error replay compares.
+                if self
+                    .model
+                    .evaluator
+                    .require_state_identity(candidate.state)
+                    .is_err()
+                {
+                    return Ok(None);
+                }
                 if let Some(event) = self.fingerprint(candidate.state)? {
                     return Ok(Some(event));
                 }

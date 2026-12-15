@@ -101,8 +101,9 @@ fn tla_comparisons_answer_functions_and_sets() {
     for (expr, want) in [
         ("[a |-> 1, b |-> 1] = <<1>>", "FALSE"),
         ("<<1>> = [a |-> 1, b |-> 1]", "FALSE"),
-        ("<<1>> \\in [a : {1}]", "FALSE"),
         ("[a |-> 1] \\in {1} \\X {2}", "FALSE"),
+        // Foundation (ADR 0172, owner ruling 3).
+        ("{1} = 1", "FALSE"),
         ("<<1>> = <<1>>", "TRUE"),
         ("1 \\in {1, \"a\"}", "TRUE"),
     ] {
@@ -118,11 +119,12 @@ fn tla_comparisons_answer_functions_and_sets() {
 
 #[test]
 fn tla_comparisons_keep_the_error_where_tla_is_silent() {
-    for expr in ["1 = \"a\"", "{1} = 1", "\"a\" \\in {1, 2}"] {
+    // ADR 0172: `<<1>> \\in [a : {1}]` holds iff `1 = "a"`.
+    for expr in ["1 = \"a\"", "<<1>> \\in [a : {1}]", "\"a\" \\in {1, 2}"] {
         let src = module(&format!("ASSUME PrintT({expr})"));
         let (_, outcome) = run(&src, tla_comparisons());
         assert!(
-            matches!(&outcome, AssumptionOutcome::Error { error, .. } if error.class() == ErrorClass::Eval),
+            matches!(&outcome, AssumptionOutcome::Error { error, .. } if error.class() == ErrorClass::Eval && error.message().starts_with("unspecified-value: ")),
             "{expr}: {outcome:?}"
         );
     }

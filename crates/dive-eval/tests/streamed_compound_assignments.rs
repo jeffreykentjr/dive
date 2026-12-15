@@ -83,8 +83,24 @@ fn small_cases(ctx: Ctx) -> Vec<(&'static str, Vec<Value>)> {
                 })
                 .collect(),
         ),
-        (r"{1, TRUE} \X {}", vec![]),
-        ("[a: {1, TRUE}, b: {}]", vec![]),
+        // `{1, TRUE}` has no determined size in the default profile
+        // (ADR 0172), so there the factor is a set of one kind.
+        (
+            if ctx == Ctx::dive() {
+                r"{1, 2} \X {}"
+            } else {
+                r"{1, TRUE} \X {}"
+            },
+            vec![],
+        ),
+        (
+            if ctx == Ctx::dive() {
+                "[a: {1, 2}, b: {}]"
+            } else {
+                "[a: {1, TRUE}, b: {}]"
+            },
+            vec![],
+        ),
         ("SUBSET {}", vec![subset(vec![])]),
         ("(1..0) \\X (1..2)", vec![]),
         ("[{} -> {}]", vec![Value::tuple_fcn(vec![])]),

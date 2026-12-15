@@ -146,14 +146,15 @@ fn exact_ordered_source_cause_reported_and_deciding_context_are_required() -> Te
         )?;
         let doc = request(&raw_model)?;
         if default_profile {
-            // D-028 accepts the first mixed-set successor; the later genuine
-            // division-by-zero error is still a source-qualified v1 word.
+            // The first successor `{1, TRUE}` depends on whether TRUE = 1,
+            // which TLA+ leaves open (ADR 0172 rule 1): it is the deciding
+            // unspecified-value error, still a source-qualified v1 word.
             let wire = doc.to_json();
             assert_eq!(wire["version"], 1);
-            assert_eq!(wire["ending"]["endpoint"]["deciding"], 2179);
+            assert_eq!(wire["ending"]["endpoint"]["deciding"], 2103);
             assert_eq!(raw.try_read(&doc)?.0.validation, Validation::Valid);
             for (pointer, value) in [
-                ("/ending/ec", json!("GENERAL")),
+                ("/ending/ec", json!(other_ec(&wire))),
                 ("/ending/endpoint/source/module", json!("Forged")),
             ] {
                 let mut bad = wire.clone();
@@ -171,6 +172,15 @@ fn exact_ordered_source_cause_reported_and_deciding_context_are_required() -> Te
     }
     Ok(())
 }
+/// An error class other than the word's own, for a forged claim.
+fn other_ec(wire: &serde_json::Value) -> &'static str {
+    if wire["ending"]["ec"] == "GENERAL" {
+        "TLC_NESTED_EXPRESSION"
+    } else {
+        "GENERAL"
+    }
+}
+
 #[derive(Debug)]
 struct StopAfter {
     calls: AtomicUsize,
