@@ -61,6 +61,10 @@ static EMPTY_DATA: [Handle; 0] = [];
 /// A worker's view of the value regions: the shared persistent store and its
 /// own arena.
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent mode flags, each read on its own hot path"
+)]
 pub struct Heap {
     pub(crate) store: Arc<Store>,
     pub(crate) arena: Arena,

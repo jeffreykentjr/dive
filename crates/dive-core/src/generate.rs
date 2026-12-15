@@ -585,7 +585,7 @@ impl Machine {
             if !unbuilt_inside(&self.heap, h, 0) {
                 continue;
             }
-            if let Err(e) = self.heap.close_identity_local(h)
+            if let Err(e) = self.work_norm(h)
                 && crate::eq3::is_open(&e)
             {
                 return Err(e);
@@ -1527,6 +1527,20 @@ fn shown(b: bool) -> String {
     if b { "TRUE" } else { "FALSE" }.to_owned()
 }
 
+/// Whether `h` holds an unbuilt literal ([`crate::node::Kind::SetEnum`],
+/// ADR 0172 rule 1) at some depth, as an element, field, value or symbolic
+/// set's axis.
+fn unbuilt_inside(heap: &crate::heap::Heap, h: Handle, depth: u8) -> bool {
+    if depth == 64 || !h.is_compound() {
+        return false;
+    }
+    let v = heap.view(h);
+    if v.kind == crate::node::Kind::SetEnum {
+        return true;
+    }
+    !v.is_lazy() && v.data.iter().any(|&c| unbuilt_inside(heap, c, depth + 1))
+}
+
 #[cfg(test)]
 mod stack_budget_tests {
     use super::{WORKER_STACK, declare_stack, generation_budget, spawn_worker};
@@ -1554,16 +1568,3 @@ mod stack_budget_tests {
     }
 }
 
-/// Whether `h` holds an unbuilt literal ([`crate::node::Kind::SetEnum`],
-/// ADR 0172 rule 1) at some depth, as an element, field, value or symbolic
-/// set's axis.
-fn unbuilt_inside(heap: &crate::heap::Heap, h: Handle, depth: u8) -> bool {
-    if depth == 64 || !h.is_compound() {
-        return false;
-    }
-    let v = heap.view(h);
-    if v.kind == crate::node::Kind::SetEnum {
-        return true;
-    }
-    !v.is_lazy() && v.data.iter().any(|&c| unbuilt_inside(heap, c, depth + 1))
-}
