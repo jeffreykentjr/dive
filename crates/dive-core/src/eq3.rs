@@ -178,6 +178,43 @@ pub(crate) fn is_open(e: &Error) -> bool {
         || (e.kind() == crate::ErrorKind::Unsupported && e.message().starts_with(UNDECIDED))
 }
 
+/// The refusal for a result the readings do not settle (see
+/// [`crate::eval::Machine::settle_jointly`]): `error` itself when it is
+/// already the undecided refusal, else the undecided refusal naming it.
+pub(crate) fn undecided_after(error: &Error) -> Error {
+    if error.kind() == crate::ErrorKind::Unsupported && error.message().starts_with(UNDECIDED) {
+        return error.clone();
+    }
+    let inner = error
+        .message()
+        .strip_prefix(UNSPECIFIED)
+        .unwrap_or(error.message());
+    undecided(&format!("an expression over an open value ({inner})"))
+}
+
+/// The refusal for a successor or initial state whose value is open (`e`):
+/// which state it is depends on an equality TLA+ leaves unspecified.
+pub(crate) fn state_identity(e: &Error) -> Error {
+    Error::unsupported(format!(
+        "state identity depends on an unspecified value: {}",
+        e.message()
+    ))
+}
+
+/// The text of [`not_comparable`].
+const NOT_COMPARABLE: &str = "a compound result under an assumed reading";
+
+/// The signal that a run under a reading gave a compound value, which
+/// readings cannot compare once their heap is gone.
+pub(crate) fn not_comparable() -> Error {
+    Error::internal(NOT_COMPARABLE)
+}
+
+/// Whether `e` is [`not_comparable`].
+pub(crate) fn is_not_comparable(e: &Error) -> bool {
+    e.kind() == crate::ErrorKind::Internal && e.message() == NOT_COMPARABLE
+}
+
 /// The prefix of the undecided refusal's message.
 const UNDECIDED: &str = "undecided-unspecified-dependence: ";
 
@@ -583,6 +620,19 @@ impl<'h> Kernel<'h> {
         if let Some(b) = f.constant() {
             return Ok(Resolved::Bool(b));
         }
+        if reading_active() {
+            // The reading decides every atom the formula meets.
+            if self.atoms.len() > 63 {
+                return Err(undecided(what));
+            }
+            let mut assign = 0u64;
+            for (i, (a, b)) in self.atoms.clone().into_iter().enumerate() {
+                if decide(self.heap, a, b)? {
+                    assign |= 1 << i;
+                }
+            }
+            return Ok(Resolved::Bool(f.eval(assign)));
+        }
         let n = self.atoms.len();
         if n > ATOM_BOUND {
             return Err(undecided(what));
@@ -617,17 +667,16 @@ impl<'h> Kernel<'h> {
         }
     }
 
-    /// Whether the identification that makes exactly the atoms in `assign`
-    /// true is a model of TLA+: equality is an equivalence, values a
-    /// determined comparison separates stay apart, and no set reaches
-    /// itself through memberships.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one check per axiom a model must satisfy"
-    )]
-    fn consistency(&mut self, assign: u64) -> Result<Consistency, Error> {
+    /// The classes of the atoms' end points under the identification
+    /// `assign`, closed under extensionality: the end points up to identity,
+    /// each atom's pair of indices, the union-find forest, and whether some
+    /// comparison reached a compound outside the end points.
+    #[allow(clippy::type_complexity, reason = "the parts of one closure")]
+    fn classes(
+        &mut self,
+        assign: u64,
+    ) -> Result<(Vec<Handle>, Vec<(usize, usize)>, Vec<usize>, bool), Error> {
         let heap = self.heap;
-        // The atoms' end points, up to identity.
         let mut nodes: Vec<Handle> = Vec::new();
         let index = |h: Handle, nodes: &mut Vec<Handle>| {
             nodes
@@ -651,16 +700,56 @@ impl<'h> Kernel<'h> {
                 parent[ra] = rb;
             }
         }
-        let mut unknown = self.extensionality(&nodes, &mut parent)?;
+        let unknown = self.extensionality(&nodes, &mut parent)?;
+        Ok((nodes, ends, parent, unknown))
+    }
+
+    /// The end points that the identification `assign` puts in a class of
+    /// more than one member.
+    fn identified(&mut self, assign: u64) -> Result<Vec<Handle>, Error> {
+        let (nodes, _, mut parent, _) = self.classes(assign)?;
+        let roots: Vec<usize> = (0..nodes.len()).map(|i| find(&mut parent, i)).collect();
+        Ok(nodes
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| roots.iter().filter(|&&r| r == roots[i]).count() > 1)
+            .map(|(_, &n)| n)
+            .collect())
+    }
+
+    /// Whether the identification that makes exactly the atoms in `assign`
+    /// true is a model of TLA+: equality is an equivalence, values a
+    /// determined comparison separates stay apart, and no set reaches
+    /// itself through memberships.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one check per axiom a model must satisfy"
+    )]
+    fn consistency(&mut self, assign: u64) -> Result<Consistency, Error> {
+        let heap = self.heap;
+        let (nodes, ends, mut parent, mut unknown) = self.classes(assign)?;
         for (i, &(a, b)) in ends.iter().enumerate() {
             if (assign >> i) & 1 == 0 && find(&mut parent, a) == find(&mut parent, b) {
                 return Ok(Consistency::Inconsistent);
             }
         }
-        if forced_conflict(&nodes, &mut parent, |h| {
-            (!h.is_compound()).then(|| show(heap, h))
-        }) {
-            return Ok(Consistency::Inconsistent);
+        // The checks below see the members of explicit sets and the points
+        // of explicit functions only; a model for an identification with
+        // any other value is not shown.
+        let explicit = |h: Handle| {
+            !h.is_compound()
+                || matches!(
+                    heap.view(h).kind,
+                    Kind::Set
+                        | Kind::SetEnum
+                        | Kind::Interval
+                        | Kind::Fcn
+                        | Kind::IntFcn
+                        | Kind::BigInt
+                )
+        };
+        if !nodes.iter().all(|&n| explicit(n)) {
+            unknown = true;
         }
         // Two values in one class must not be separated by the kernel.
         for i in 0..nodes.len() {
@@ -804,24 +893,6 @@ impl<'h> Kernel<'h> {
         }
     }
 
-    /// Records which values the atoms of `error` relate, when all are
-    /// scalars (see [`crate::eval::Open::error`]).
-    pub(crate) fn register_open(&self, error: &Error) {
-        let mut nodes: Vec<String> = Vec::new();
-        for &(a, b) in &self.atoms {
-            for v in [a, b] {
-                if !leaves(self.heap, v, &mut nodes, 0) {
-                    return;
-                }
-            }
-        }
-        let scalar = self
-            .atoms
-            .iter()
-            .all(|&(a, b)| !a.is_compound() && !b.is_compound());
-        record_open(error, nodes, scalar);
-    }
-
     /// The identification `assign` in words: its equal atoms, or that the
     /// values are all distinct.
     pub(crate) fn describe(&self, assign: u64) -> String {
@@ -862,228 +933,254 @@ impl<'h> Kernel<'h> {
     }
 }
 
-thread_local! {
-    /// The values the atoms of recent `unspecified-value` errors relate, by
-    /// message, when they are all scalars.
-    static OPEN_ATOMS: std::cell::RefCell<std::collections::VecDeque<OpenEntry>> =
-        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
-}
-
-/// The scalar values the atoms of a recorded `unspecified-value` error
-/// relate.
-pub(crate) fn open_atoms(error: &Error) -> Option<Vec<String>> {
-    open_entry(error).map(|(nodes, _)| nodes)
-}
-
-/// The scalars a recorded open error relates, and whether its atoms are
-/// all between scalars.
-pub(crate) fn open_entry(error: &Error) -> Option<(Vec<String>, bool)> {
-    OPEN_ATOMS.with(|open| {
-        open.borrow()
-            .iter()
-            .rev()
-            .find(|(message, _, _)| message == error.message())
-            .map(|(_, nodes, scalar)| (nodes.clone(), *scalar))
-    })
-}
-
-/// A recorded open error: its message, the scalars its atoms relate
-/// (inside compound values too), and whether every atom is between
-/// scalars.
-type OpenEntry = (String, Vec<String>, bool);
-
-/// Records the scalar values the atoms of `error` relate.
-pub(crate) fn record_open(error: &Error, nodes: Vec<String>, scalar: bool) {
-    OPEN_ATOMS.with(|open| {
-        let mut open = open.borrow_mut();
-        if open.len() == 64 {
-            open.pop_front();
-        }
-        open.push_back((error.message().to_owned(), nodes, scalar));
-    });
-}
-
-/// The start of the refusal for several open comparisons over shared
-/// scalars, which [`crate::eval::Machine`] settles jointly.
-const SEVERAL: &str = "a result that combines comparisons of ";
-
-/// The refusal for a result that combines open comparisons relating the
-/// scalars `atoms`, recorded so that an enclosing connective can combine it
-/// again.
-pub(crate) fn several(atoms: Vec<String>, scalar: bool) -> Error {
-    let error = undecided(&format!("{SEVERAL}{}", atoms.join(", ")));
-    record_open(&error, atoms, scalar);
-    error
-}
-
-/// The scalars of a [`several`] refusal.
-pub(crate) fn several_atoms(error: &Error) -> Option<Vec<String>> {
-    if !is_several(error) {
-        return None;
-    }
-    open_atoms(error)
-}
-
-/// Whether `error` is a [`several`] refusal.
-pub(crate) fn is_several(error: &Error) -> bool {
-    error.kind() == crate::ErrorKind::Unsupported
-        && error
-            .message()
-            .strip_prefix(UNDECIDED)
-            .is_some_and(|rest| rest.starts_with(SEVERAL))
-}
-
-/// The most scalars a joint settlement identifies (see [`partitions`]).
-const JOINT_BOUND: usize = 6;
-
-/// The scalar kind of a shown value: boolean, integer or string.
-fn scalar_kind(shown: &str) -> Option<u8> {
-    match shown {
-        "TRUE" | "FALSE" => Some(0),
-        _ if shown.starts_with('"') => Some(2),
-        _ => {
-            let digits = shown.strip_prefix('-').unwrap_or(shown);
-            (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(1)
-        }
-    }
-}
-
-/// Every identification of the scalars `atoms` that TLA+ allows: values of
-/// one kind stay apart, values of different kinds may be one. Each is the
-/// block of every scalar. `None` past [`JOINT_BOUND`] scalars or for a
-/// value that is no boolean, integer or string.
-pub(crate) fn partitions(atoms: &[String]) -> Option<Vec<Vec<(String, usize)>>> {
-    fn go(kinds: &[u8], blocks: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
-        let i = blocks.len();
-        if i == kinds.len() {
-            out.push(blocks.clone());
-            return;
-        }
-        let used = blocks.iter().copied().max().map_or(0, |m| m + 1);
-        for b in 0..=used {
-            if (0..i).any(|j| blocks[j] == b && kinds[j] == kinds[i]) {
-                continue;
-            }
-            blocks.push(b);
-            go(kinds, blocks, out);
-            blocks.pop();
-        }
-    }
-    if atoms.len() > JOINT_BOUND {
-        return None;
-    }
-    let kinds: Vec<u8> = atoms
-        .iter()
-        .map(|a| scalar_kind(a))
-        .collect::<Option<_>>()?;
-    let mut out = Vec::new();
-    let mut blocks: Vec<usize> = Vec::with_capacity(atoms.len());
-    go(&kinds, &mut blocks, &mut out);
-    Some(
-        out.into_iter()
-            .map(|bs| atoms.iter().cloned().zip(bs).collect())
-            .collect(),
-    )
-}
-
-/// An identification from [`partitions`] in words.
-pub(crate) fn describe_partition(part: &[(String, usize)]) -> String {
-    let mut equal = Vec::new();
-    for (i, (a, ba)) in part.iter().enumerate() {
-        if let Some((b, _)) = part[..i].iter().find(|(_, bb)| bb == ba) {
-            equal.push(format!("{b} = {a}"));
-        }
-    }
-    if equal.is_empty() {
-        let names: Vec<&str> = part.iter().map(|(a, _)| a.as_str()).collect();
-        format!("{} all differ", names.join(", "))
-    } else {
-        equal.join(" and ")
-    }
+/// A reading in progress: the open equalities one run of a judgment has
+/// met, in order, and how it decided them (see [`dive_value::readings`]).
+struct Reading {
+    /// The decisions the run must take for its first atoms.
+    prefix: Vec<bool>,
+    /// The atoms met, as their two values.
+    atoms: Vec<(Handle, Handle)>,
+    /// Each atom's decision, and whether the other one was consistent too.
+    decisions: Vec<(bool, bool)>,
+    /// Whether some decision's consistency is unknown.
+    unknown: bool,
+    /// Whether a decision the prefix forced is inconsistent.
+    dead: bool,
+    /// The values in a class of more than one member under the decisions.
+    identified: Vec<Handle>,
+    /// What the run assumed beyond its decisions ([`assume_beyond`]).
+    assumed: Vec<String>,
 }
 
 thread_local! {
-    /// The identification of scalars a joint settlement assumes, while it
-    /// evaluates under it.
-    static FORCED: std::cell::RefCell<Option<Vec<(String, usize)>>> =
+    /// The reading the current run assumes, while a judgment is settled
+    /// under each of its readings.
+    static READING: std::cell::RefCell<Option<Reading>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// Whether a joint settlement is evaluating under an assumed
-/// identification.
-pub(crate) fn forced_active() -> bool {
-    FORCED.with(|f| f.borrow().is_some())
+/// Whether a judgment is being evaluated under an assumed reading.
+pub(crate) fn reading_active() -> bool {
+    READING.with(|r| r.borrow().is_some())
 }
 
-/// Runs `f` with the kernel assuming the identification `part`: an
-/// identification of atoms that puts two of its scalars together exactly
-/// when `part` does not is inconsistent.
-pub(crate) fn with_forced<R>(part: &[(String, usize)], f: impl FnOnce() -> R) -> R {
-    let old = FORCED.with(|forced| forced.replace(Some(part.to_vec())));
-    let r = f();
-    FORCED.with(|forced| forced.replace(old));
-    r
+/// Starts a run under the reading that `prefix` begins.
+pub(crate) fn begin_reading(prefix: &[bool]) {
+    READING.with(|r| {
+        *r.borrow_mut() = Some(Reading {
+            prefix: prefix.to_vec(),
+            atoms: Vec::new(),
+            decisions: Vec::new(),
+            unknown: false,
+            dead: false,
+            identified: Vec::new(),
+            assumed: Vec::new(),
+        });
+    });
 }
 
-/// Whether the classes in `parent` contradict the assumed identification
-/// on two scalars among `nodes` (shown by `scalar`).
-fn forced_conflict<T: Copy>(
-    nodes: &[T],
-    parent: &mut [usize],
-    scalar: impl Fn(T) -> Option<String>,
-) -> bool {
-    FORCED.with(|forced| {
-        let forced = forced.borrow();
-        let Some(part) = forced.as_ref() else {
-            return false;
+/// What a finished run decided.
+pub(crate) struct Finished {
+    /// Each atom's decision, and whether it was a branch.
+    pub(crate) decisions: Vec<(bool, bool)>,
+    /// Whether every decision was shown consistent.
+    pub(crate) realizable: dive_value::readings::Realizable,
+    /// Whether the reading is inconsistent.
+    pub(crate) dead: bool,
+    /// Whether the run assumed more than its decisions.
+    pub(crate) partial: bool,
+    /// The reading in words.
+    pub(crate) reading: String,
+}
+
+/// Ends the current run, with its reading described while its values are
+/// still live.
+pub(crate) fn end_reading(heap: &Heap) -> Finished {
+    let st = READING.with(|r| r.borrow_mut().take());
+    let Some(st) = st else {
+        return Finished {
+            decisions: Vec::new(),
+            realizable: dive_value::readings::Realizable::Unknown,
+            dead: true,
+            partial: false,
+            reading: String::new(),
         };
-        let block = |shown: &str| part.iter().find(|(a, _)| a == shown).map(|&(_, b)| b);
-        let blocks: Vec<Option<usize>> = nodes
-            .iter()
-            .map(|&n| scalar(n).and_then(|s| block(&s)))
-            .collect();
-        for i in 0..nodes.len() {
-            for j in i + 1..nodes.len() {
-                if let (Some(bi), Some(bj)) = (blocks[i], blocks[j])
-                    && (find(parent, i) == find(parent, j)) != (bi == bj)
-                {
-                    return true;
-                }
-            }
-        }
-        false
+    };
+    let parts: Vec<String> = st
+        .atoms
+        .iter()
+        .zip(&st.decisions)
+        .map(|(&(a, b), &(same, _))| {
+            format!(
+                "{} {} {}",
+                show(heap, a),
+                if same { "=" } else { "#" },
+                show(heap, b)
+            )
+        })
+        .chain(st.assumed.iter().cloned())
+        .collect();
+    Finished {
+        decisions: st.decisions,
+        realizable: if st.unknown {
+            dive_value::readings::Realizable::Unknown
+        } else {
+            dive_value::readings::Realizable::Shown
+        },
+        dead: st.dead,
+        partial: !st.assumed.is_empty(),
+        reading: parts.join(" and "),
+    }
+}
+
+/// The number of decisions the current run has taken.
+pub(crate) fn decision_count() -> usize {
+    READING.with(|r| r.borrow().as_ref().map_or(0, |st| st.decisions.len()))
+}
+
+/// Whether some decision the current run took after its first `before` was
+/// free, its other value consistent too; `false` when every one was forced
+/// or none was taken.
+pub(crate) fn free_since(before: usize) -> bool {
+    READING.with(|r| {
+        r.borrow().as_ref().is_some_and(|st| {
+            st.decisions
+                .get(before..)
+                .is_some_and(|d| d.iter().any(|&(_, branch)| branch))
+        })
     })
 }
 
-/// Adds the scalars in `h` (itself, or inside an explicit set or a
-/// function, keys included) to `out`. False for any other value.
-fn leaves(heap: &Heap, h: Handle, out: &mut Vec<String>, depth: u8) -> bool {
-    let mut add = |shown: String| {
-        if !out.contains(&shown) {
-            out.push(shown);
+/// Whether the current run already assumed `what` ([`assume_beyond`]).
+pub(crate) fn assumed(what: &str) -> bool {
+    READING.with(|r| {
+        r.borrow()
+            .as_ref()
+            .is_some_and(|st| st.assumed.iter().any(|a| a == what))
+    })
+}
+
+/// Records that the current run assumes `what` (in words) beyond its
+/// decisions, standing for readings it does not explore; such a run can
+/// witness an unspecified value but never an agreement
+/// ([`dive_value::readings::Leaf::partial`]).
+pub(crate) fn assume_beyond(what: String) {
+    READING.with(|r| {
+        if let Some(st) = r.borrow_mut().as_mut() {
+            st.assumed.push(what);
         }
+    });
+}
+
+/// The current reading's decision on the atom `a = b`: the one taken
+/// before, the prefix's, or else distinct unless only equal is consistent.
+fn decide(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
+    let Some(mut st) = READING.with(|r| r.borrow_mut().take()) else {
+        return Err(Error::internal("a reading decision outside a reading"));
     };
-    if !h.is_compound() {
-        add(show(heap, h));
+    let r = decide_in(heap, &mut st, a, b);
+    READING.with(|r| *r.borrow_mut() = Some(st));
+    r
+}
+
+fn decide_in(heap: &Heap, st: &mut Reading, a: Handle, b: Handle) -> Result<bool, Error> {
+    if st.dead {
+        return Err(undecided("an inconsistent reading"));
+    }
+    if let Some(i) = st
+        .atoms
+        .iter()
+        .position(|&(x, y)| (heap.eq(x, a) && heap.eq(y, b)) || (heap.eq(x, b) && heap.eq(y, a)))
+    {
+        return Ok(st.decisions[i].0);
+    }
+    if st.atoms.len() == dive_value::readings::ATOM_BOUND {
+        st.unknown = true;
+        return Err(undecided(
+            "a judgment over this many unspecified equalities",
+        ));
+    }
+    st.atoms.push((a, b));
+    let i = st.atoms.len() - 1;
+    let mut base = 0u64;
+    for (j, &(same, _)) in st.decisions.iter().enumerate() {
+        if same {
+            base |= 1 << j;
+        }
+    }
+    let mut kernel = Kernel::with_atoms(heap, st.atoms.clone());
+    let checked = kernel
+        .consistency(base)
+        .and_then(|off| Ok((off, kernel.consistency(base | 1 << i)?)));
+    let Ok((off, on)) = checked else {
+        st.decisions.push((false, false));
+        st.unknown = true;
+        st.dead = true;
+        return Err(undecided("a reading whose consistency dive cannot check"));
+    };
+    let possible = |c: Consistency| c != Consistency::Inconsistent;
+    let same = match st.prefix.get(i) {
+        Some(&v) => v,
+        None => !possible(off) && possible(on),
+    };
+    let c = if same { on } else { off };
+    st.decisions.push((same, possible(off) && possible(on)));
+    match c {
+        Consistency::Inconsistent => {
+            st.dead = true;
+            return Err(undecided("an inconsistent reading"));
+        }
+        Consistency::Unknown => st.unknown = true,
+        Consistency::Consistent => {}
+    }
+    let assign = if same { base | 1 << i } else { base };
+    let Ok(nodes) = kernel.identified(assign) else {
+        st.unknown = true;
+        return Err(undecided("a reading whose classes dive cannot compute"));
+    };
+    st.identified = nodes;
+    Ok(same)
+}
+
+/// Whether `h` holds, at some depth, a value that the current reading
+/// identifies with a differently represented one. An operation that would
+/// observe which representative stands for such a value (a choice by
+/// canonical order, a printed form) is not congruent with the reading.
+pub(crate) fn identified_inside(heap: &Heap, h: Handle) -> bool {
+    READING.with(|r| {
+        let r = r.borrow();
+        let Some(st) = r.as_ref() else {
+            return false;
+        };
+        !st.identified.is_empty() && holds_any(heap, h, &st.identified, 0)
+    })
+}
+
+/// Whether `h` is one of `nodes` or holds one at some depth; true past the
+/// depth bound and for an infinite set that may hold one.
+fn holds_any(heap: &Heap, h: Handle, nodes: &[Handle], depth: u8) -> bool {
+    if nodes.iter().any(|&n| heap.eq(n, h)) {
         return true;
     }
-    if depth == 8 {
+    if !h.is_compound() {
         return false;
+    }
+    if depth == 32 {
+        return true;
     }
     let v = heap.view(h);
     match v.kind {
-        Kind::Set | Kind::SetEnum => v.data.iter().all(|&e| leaves(heap, e, out, depth + 1)),
-        Kind::Fcn => v
-            .keys()
-            .iter()
-            .chain(v.values())
-            .all(|&e| leaves(heap, e, out, depth + 1)),
-        Kind::IntFcn => {
-            let n = i64::try_from(v.data.len()).unwrap_or(i64::MAX);
-            (v.lo..v.lo.saturating_add(n)).for_each(|i| add(i.to_string()));
-            v.data.iter().all(|&e| leaves(heap, e, out, depth + 1))
+        Kind::Interval => {
+            let hi = v.data[0].as_int().unwrap_or(v.lo - 1);
+            nodes
+                .iter()
+                .any(|n| n.as_int().is_some_and(|i| v.lo <= i && i <= hi))
         }
-        _ => false,
+        Kind::BigInt => false,
+        Kind::BigRange | Kind::Nat | Kind::Int => nodes
+            .iter()
+            .any(|&n| n.as_int().is_some() || heap.kind(n) == Some(Kind::BigInt)),
+        _ => v.data.iter().any(|&c| holds_any(heap, c, nodes, depth + 1)),
     }
 }
 

@@ -287,6 +287,19 @@ impl Core {
                         }
                     });
                 }
+                if crate::eq3::reading_active()
+                    && (op.impure()
+                        || (op.reads_representation()
+                            && vals.iter().any(|a| match a {
+                                StdArg::V(v) => crate::eq3::identified_inside(v),
+                                StdArg::Op(_) => false,
+                            })))
+                {
+                    return Err(crate::eq3::undecided(&format!(
+                        "{} under an assumed identification of values",
+                        op.qualified_name()
+                    )));
+                }
                 let _g = self.enter(e)?;
                 self.call_value_op(env, st, op, &vals, e)
                     .map(Ev::V)

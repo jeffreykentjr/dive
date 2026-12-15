@@ -731,7 +731,7 @@ impl Word<'_> {
                 let same = (|| {
                     let before = read(&self.states[i])?;
                     let after = read(self.successor(i))?;
-                    ev.equal_values(&before, &after)
+                    ev.same_state_values(&before, &after)
                 })()
                 .map_err(|e: dive_eval::EvalError| {
                     TemporalError::evaluation(e, &format!("temporal subscript at position {i}: "))

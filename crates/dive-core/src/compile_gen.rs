@@ -445,7 +445,7 @@ impl Compiler<'_> {
     pub(super) fn changed_test(&mut self, e: ExprId, env: usize) -> Result<P, Error> {
         let x = self.p(e, env, Mode::Plain)?;
         let y = self.p(e, env, Mode::Primed)?;
-        let eq = self.push(Node::Eq(x, y))?;
+        let eq = self.subscript_eq(x, y)?;
         let mut leaves = Vec::new();
         let mut thunks = Vec::new();
         if self.variable_tuple(x, y, 0, &mut leaves, &mut thunks) && !leaves.is_empty() {
@@ -456,6 +456,18 @@ impl Compiler<'_> {
             });
         }
         Ok(eq)
+    }
+
+    /// The comparison of a temporal subscript `x` with its primed copy `y`:
+    /// [`Node::SameState`] in the default profile, so a step between
+    /// stored values TLA+ leaves open counts as a change, and TLC's `Eq`
+    /// in the TLC profile.
+    pub(super) fn subscript_eq(&mut self, x: P, y: P) -> Result<P, Error> {
+        if self.m.heap.store().semantics().tlc_comparisons {
+            self.push(Node::Eq(x, y))
+        } else {
+            self.push(Node::SameState(x, y))
+        }
     }
 
     /// Whether `x` is a tuple whose elements are state variables or such

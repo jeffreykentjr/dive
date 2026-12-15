@@ -300,3 +300,59 @@ fn a_stored_undetermined_set_trace_validates() {
     }
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
 }
+
+/// A temporal subscript compares stored states by identity in the default
+/// profile (ADR 0172 rule 3): the step from `<<TRUE>>` to `<<1>>` changes
+/// `v`, so `WF_v(Next)` forces it, and the lasso Core reports validates.
+#[test]
+fn a_subscript_step_between_open_values_is_a_change() {
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("dive-eq3-wf-{}-{suffix}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let cases = [
+        ("[]<>(Len(v) = 1)", "success"),
+        ("<>[](Len(v) = 1)", "success"),
+        ("<>(Len(v) = 2)", "liveness-violation"),
+    ];
+    let mut failures = Vec::new();
+    for (i, (property, want)) in cases.iter().enumerate() {
+        let file = dir.join(format!("Wf{i}.tla"));
+        std::fs::write(
+            &file,
+            format!(
+                "---- MODULE Wf{i} ----\nEXTENDS Sequences\nVARIABLE v\nInit == v = <<TRUE>>\nNext == v' = <<1>>\nSpec == Init /\\ [][Next]_v /\\ WF_v(Next)\nP == {property}\n====\n"
+            ),
+        )
+        .expect("spec");
+        std::fs::write(
+            file.with_extension("cfg"),
+            "SPECIFICATION Spec\nPROPERTY P\n",
+        )
+        .expect("config");
+        let req = CheckRequest {
+            config: Some(file.with_extension("cfg")),
+            file,
+            workers: Some(1),
+            seed: Some(0),
+            fp: Some(0),
+            ..CheckRequest::default()
+        };
+        let json = check_file_core_opts(&req, "")
+            .expect("core invocation")
+            .to_json();
+        let verdict = json["verdict"].as_str().unwrap_or_default();
+        if verdict != *want {
+            failures.push(format!("{property}: want {want}, got {json}"));
+        } else if verdict == "success" && json["statistics"]["distinct"] != 2 {
+            failures.push(format!("{property}: want 2 states, got {json}"));
+        } else if verdict == "liveness-violation" && json["counterexample"]["validation"] != "valid"
+        {
+            failures.push(format!("{property}: want a valid lasso, got {json}"));
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

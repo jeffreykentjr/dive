@@ -152,17 +152,18 @@ fn the_validator_follows_the_case_table() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Numbers the calls of [`initial`]: tests run in parallel in one process,
+/// and a per-call number keeps two inputs from sharing a directory.
+static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// The outcome of a model's initial states in the default profile: their
 /// number, or the `unspecified-value` error.
 fn initial(init: &str) -> String {
     let src = format!(
         "---- MODULE M ----\nEXTENDS Integers, FiniteSets\nVARIABLE v\nInit == {init}\n====\n"
     );
-    let dir = std::env::temp_dir().join(format!(
-        "dive-eq3-store-{}-{}",
-        std::process::id(),
-        src.len()
-    ));
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("dive-eq3-store-{}-{call}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temporary spec directory");
     let path = dir.join("M.tla");
     std::fs::write(&path, &src).expect("spec");

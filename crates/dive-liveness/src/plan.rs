@@ -99,7 +99,7 @@ impl PredicateAtom {
                 };
                 let a = ev.eval_scoped(scope, sub, &St::state(before.clone()))?;
                 let b = ev.eval_scoped(scope, sub, &St::state(after.clone()))?;
-                if ev.equal_values(&a, &b)? {
+                if ev.same_state_values(&a, &b)? {
                     return Ok(false);
                 }
             }

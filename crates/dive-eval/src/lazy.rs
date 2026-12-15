@@ -111,7 +111,7 @@ impl Materialized {
 
     /// Records the function materialized in cache `domain`.
     pub(crate) fn set(&self, domain: u64, v: Value) {
-        if crate::eq3::forced_active() {
+        if crate::eq3::reading_active() {
             return;
         }
         if domain == 0 {

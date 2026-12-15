@@ -515,7 +515,7 @@ impl Certifier<'_> {
             AtomTest::Nonstuttering { sub } => {
                 let a = self.session.eval(scope, sub, m, None)?;
                 let b = self.session.eval(scope, sub, t, None)?;
-                match self.session.equal(&a, &b)? {
+                match self.session.equal_state(&a, &b)? {
                     Some(true) => false,
                     Some(false) => truth(
                         &self.session.eval(scope, atom.pred.expr, m, Some(t))?,

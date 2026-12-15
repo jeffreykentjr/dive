@@ -597,8 +597,8 @@ impl Thunk {
     /// Records a value forced in cache `domain`.
     pub(crate) fn store(&self, st: &St, val: &Ev, domain: u64) {
         // A joint settlement's assumed identification must not leak into a
-        // cache (see `crate::eq3::with_forced`).
-        if !self.cachable || crate::eq3::forced_active() {
+        // cache (see `crate::eq3::reading_active`).
+        if !self.cachable || crate::eq3::reading_active() {
             return;
         }
         let mut cache = self

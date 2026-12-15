@@ -700,7 +700,7 @@ impl Machine {
         // does not stop the action when the others decide the test.
         if self.kleene() && !sink.constructive() && self.plain(code, g) {
             let held = match self.holds(code, g, &*sink) {
-                Err(e) if crate::eq3::is_several(&e) => {
+                Err(e) if crate::eq3::is_open(&e) && !crate::eq3::reading_active() => {
                     self.settle_jointly(e, |m| m.holds(code, g, &*sink), |_, b| shown(b))?
                 }
                 r => r?,
@@ -866,12 +866,18 @@ impl Machine {
                 }
             }
             GNode::Assign { var, rhs } => {
-                let r = self.eval_component(code, *rhs)?;
                 let cur = self
                     .s1
                     .get(usize::from(*var))
                     .copied()
                     .unwrap_or(Handle::EMPTY);
+                let r = match self.eval_component(code, *rhs) {
+                    // A successor must be one state under every reading.
+                    Err(e) if cur.is_empty() && crate::eq3::is_open(&e) => {
+                        return Err(crate::eq3::state_identity(&e));
+                    }
+                    r => r?,
+                };
                 if cur.is_empty() {
                     self.bind_var(*var, r);
                     let res = self.cont(code, acts, sink);
@@ -956,7 +962,7 @@ impl Machine {
             Ok(true)
         })?;
         match open.error() {
-            Some(e) if !held && crate::eq3::is_several(&e) => {
+            Some(e) if !held && crate::eq3::is_open(&e) && !crate::eq3::reading_active() => {
                 // No binding holds as dive evaluates. When one holds under
                 // every identification the action continues once, as the
                 // continuation does not see the bound names.
@@ -964,11 +970,17 @@ impl Machine {
                     e,
                     |m| {
                         let mut any = false;
+                        let mut inner = Open::default();
                         m.existential_bindings(code, binds, &mut |machine| {
-                            any = machine.holds(code, body, &*sink)?;
+                            any = machine
+                                .kleene_try(&mut inner, |m| m.holds(code, body, &*sink))?
+                                == Some(true);
                             Ok(!any)
                         })?;
-                        Ok(any)
+                        if any {
+                            return Ok(true);
+                        }
+                        inner.error().map_or(Ok(false), Err)
                     },
                     |_, b| shown(b),
                 )?;
@@ -1003,18 +1015,21 @@ impl Machine {
             }
         }
         match open.error() {
-            Some(e) if !held && crate::eq3::is_several(&e) => {
+            Some(e) if !held && crate::eq3::is_open(&e) && !crate::eq3::reading_active() => {
                 // As for `\E`: the action continues once when some
                 // disjunct holds under every identification.
                 let some = self.settle_jointly(
                     e,
                     |m| {
+                        let mut inner = Open::default();
                         for &gi in items {
-                            if m.holds(code, gi, &*sink)? {
+                            if m.kleene_try(&mut inner, |m| m.holds(code, gi, &*sink))?
+                                == Some(true)
+                            {
                                 return Ok(true);
                             }
                         }
-                        Ok(false)
+                        inner.error().map_or(Ok(false), Err)
                     },
                     |_, b| shown(b),
                 )?;

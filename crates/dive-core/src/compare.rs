@@ -263,6 +263,38 @@ pub(crate) fn miss(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<(), Error
     miss_scalars(heap, x, elems)
 }
 
+/// Under an assumed reading ([`crate::eq3::reading_active`]), the position
+/// of the key among `keys` that the reading makes equal to `x`, which a
+/// lookup by representation missed; `None` outside a reading or when no key
+/// is equal.
+///
+/// # Errors
+/// As [`member3`].
+pub(crate) fn reading_key(heap: &Heap, x: Handle, keys: &[Handle]) -> Result<Option<usize>, Error> {
+    if !crate::eq3::reading_active() {
+        return Ok(None);
+    }
+    let probe = crate::eq3::Kernel::new(heap);
+    for (i, &k) in keys.iter().enumerate() {
+        if probe.quick_unequal(x, k) || x.as_model_id().is_some() || k.as_model_id().is_some() {
+            continue;
+        }
+        let mut kernel = crate::eq3::Kernel::new(heap);
+        let form = kernel.eq(x, k)?;
+        let what = || {
+            format!(
+                "{} = {}",
+                crate::eq3::show(heap, x),
+                crate::eq3::show(heap, k)
+            )
+        };
+        if settle(&mut kernel, &form, &what, crate::TlcClass::GENERAL)? {
+            return Ok(Some(i));
+        }
+    }
+    Ok(None)
+}
+
 /// The refusal for a value TLA+ proves equal to a stored value of another
 /// representation (`""` and `<<>>`, until they share one).
 fn identified(heap: &Heap, x: Handle) -> Error {
@@ -287,12 +319,10 @@ pub(crate) fn settle(
     let text = what();
     match kernel.resolve(form, &text)? {
         Resolved::Bool(b) => Ok(b),
-        Resolved::Unspecified { yes, no } => {
-            let error =
-                crate::eq3::unspecified(tlc, &kernel.explain(&text, yes, no, "TRUE", "FALSE"));
-            kernel.register_open(&error);
-            Err(error)
-        }
+        Resolved::Unspecified { yes, no } => Err(crate::eq3::unspecified(
+            tlc,
+            &kernel.explain(&text, yes, no, "TRUE", "FALSE"),
+        )),
     }
 }
 
@@ -373,14 +403,71 @@ pub(crate) fn int_member3(
     tlc: crate::TlcClass,
 ) -> Result<bool, Error> {
     require_materialized(heap, &[x])?;
+    if crate::eq3::reading_active() {
+        // The reading decides whether `x` is each candidate. Past a list
+        // that is not complete, a run that freely decides `x` is not a
+        // candidate assumes `x` is no integer at all, which some model
+        // realizes when nothing identifies `x` with another value: a
+        // partial run, which can witness an unspecified value but not an
+        // agreement. A candidate the reading already rules out is skipped.
+        if !complete {
+            let what = || format!("{} \\in {set}", crate::eq3::show(heap, x));
+            let none = format!("{} is no integer", crate::eq3::show(heap, x));
+            if crate::eq3::assumed(&none) {
+                return Ok(false);
+            }
+            if crate::eq3::identified_inside(heap, x) {
+                return Err(crate::eq3::undecided(&what()));
+            }
+            for k in candidates {
+                let mut kernel = crate::eq3::Kernel::new(heap);
+                let form = kernel.eq(x, k)?;
+                match form.constant() {
+                    Some(false) => continue,
+                    Some(true) => return Ok(true),
+                    None => {}
+                }
+                let atom = || {
+                    format!(
+                        "{} = {}",
+                        crate::eq3::show(heap, x),
+                        crate::eq3::show(heap, k)
+                    )
+                };
+                let before = crate::eq3::decision_count();
+                if settle(&mut kernel, &form, &atom, tlc)? {
+                    return Ok(true);
+                }
+                if crate::eq3::free_since(before) {
+                    crate::eq3::assume_beyond(none);
+                    return Ok(false);
+                }
+            }
+            return Err(crate::eq3::undecided(&what()));
+        }
+        for k in candidates {
+            let mut kernel = crate::eq3::Kernel::new(heap);
+            let form = kernel.eq(x, k)?;
+            if form.constant() == Some(false) {
+                continue;
+            }
+            let what = || {
+                format!(
+                    "{} = {}",
+                    crate::eq3::show(heap, x),
+                    crate::eq3::show(heap, k)
+                )
+            };
+            if settle(&mut kernel, &form, &what, tlc)? {
+                return Ok(true);
+            }
+        }
+        return Ok(false);
+    }
     let mut kernel = crate::eq3::Kernel::new(heap);
     for k in candidates {
         if let crate::eq3::Form::Atom(_) = kernel.eq(x, k)? {
             let shown = crate::eq3::show(heap, x);
-            if crate::eq3::forced_active() {
-                // The proof below ignores an assumed identification.
-                return Err(crate::eq3::undecided(&format!("{shown} \\in {set}")));
-            }
             return Err(crate::eq3::unspecified(
                 tlc,
                 &format!(
@@ -441,13 +528,17 @@ fn show_set(heap: &Heap, elems: &[Handle]) -> String {
 /// equality TLA+ leaves open, such as `{TRUE, 1}` (one element if
 /// `TRUE = 1`, two otherwise). `elems` are the sorted, distinct elements.
 ///
+/// Under an assumed reading ([`crate::eq3::reading_active`]) the reading
+/// decides every pair, and the result is the elements that stay apart: the
+/// least of each class, when some are one value (`Some`).
+///
 /// # Errors
 /// `unspecified-value` naming the pair, a named refusal when the kernel
 /// cannot decide or two representations are equal in TLA+, or TLC's error
 /// for a typed model value outside its type.
-pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<(), Error> {
+pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec<Handle>>, Error> {
     if elems.len() < 2 {
-        return Ok(());
+        return Ok(None);
     }
     let k = elems.partition_point(|e| e.as_model_id().is_some());
     let (mvs, rest) = elems.split_at(k);
@@ -456,30 +547,34 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<(), Error>
         // Untyped model values differ from everything; one scalar kind
         // settles every pair by value.
         match (rest.first(), rest.last()) {
-            (None, _) | (_, None) => return Ok(()),
+            (None, _) | (_, None) => return Ok(None),
             (Some(&f), Some(&l)) => {
                 let cf = class(heap, f);
                 if cf.is_scalar() && class(heap, l) == cf {
-                    return Ok(());
+                    return Ok(None);
                 }
             }
         }
         // Elements whose comparison shapes unify are compared within one
         // kind at every position, so no pair is open.
         if scalar_function_shapes(heap, rest[0], &rest[1..]) || scalar_fields(heap, rest) {
-            return Ok(());
+            return Ok(None);
         }
-        let unified = (|| {
+        let unified = || {
             let mut acc = Shape::Hole;
             for &e in rest {
                 include_shape(heap, &mut acc, e)?;
             }
             Some(acc)
-        })()
-        .is_some();
-        if unified {
-            return Ok(());
+        };
+        match sized_groups(heap, rest) {
+            Sized::Apart => return Ok(None),
+            Sized::Other if unified().is_some() => return Ok(None),
+            Sized::Other | Sized::Mixed => {}
         }
+    }
+    if crate::eq3::reading_active() {
+        return reading_classes(heap, elems);
     }
     let probe = crate::eq3::Kernel::new(heap);
     for (i, &a) in elems.iter().enumerate() {
@@ -529,13 +624,60 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<(), Error>
                             kernel.describe(no)
                         ),
                     );
-                    kernel.register_open(&error);
                     return Err(error);
                 }
             }
         }
     }
-    Ok(())
+    Ok(None)
+}
+
+/// [`check_identity`] under an assumed reading: the least element of each
+/// class of the sorted `elems` the reading makes one value, or `None` when
+/// all stay apart.
+fn reading_classes(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec<Handle>>, Error> {
+    let probe = crate::eq3::Kernel::new(heap);
+    let mut root: Vec<usize> = (0..elems.len()).collect();
+    let mut merged = false;
+    for (i, &a) in elems.iter().enumerate() {
+        if root[i] != i {
+            continue;
+        }
+        for (j, &b) in elems.iter().enumerate().skip(i + 1) {
+            heap.work_poll()?;
+            if root[j] != j
+                || a.as_model_id().is_some()
+                || b.as_model_id().is_some()
+                || probe.quick_unequal(a, b)
+            {
+                continue;
+            }
+            let mut kernel = crate::eq3::Kernel::new(heap);
+            let form = kernel.eq(a, b)?;
+            if form.constant() == Some(false) {
+                continue;
+            }
+            let what = || {
+                format!(
+                    "whether {} and {} are one element",
+                    crate::eq3::show(heap, a),
+                    crate::eq3::show(heap, b)
+                )
+            };
+            if settle(&mut kernel, &form, &what, crate::TlcClass::GENERAL)? {
+                root[j] = i;
+                merged = true;
+            }
+        }
+    }
+    Ok(merged.then(|| {
+        elems
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| root[i] == i)
+            .map(|(_, &e)| e)
+            .collect()
+    }))
 }
 
 /// A demanded explicit-set miss. A certificate replaces the complete shape
@@ -831,6 +973,60 @@ fn unify(a: Shape, b: Shape) -> Option<Shape> {
 /// Adds a value's comparison constraints to one accumulated shape. This is
 /// `unify(acc, shape(value))` without constructing a second tree or removing
 /// and reinserting keys already present in the accumulator.
+/// How the elements of a set fall into groups by domain size
+/// ([`sized_groups`]).
+#[derive(PartialEq, Eq)]
+enum Sized {
+    /// Every element is a record or tuple, and each group's shapes unify.
+    Apart,
+    /// Some element is no record or tuple.
+    Other,
+    /// Some group's shapes do not unify, so neither does the whole set's.
+    Mixed,
+}
+
+/// Whether `elems` are records and tuples that fall into groups by domain
+/// size, where each group's shapes unify: no pair inside a group is open,
+/// as with one unified shape, and two functions whose domains differ in
+/// size differ (ADR 0172 rule 8). A set mixing tuples `<<a, b, v>>` and
+/// records `[acc |-> a, b |-> b]` is checked so without comparing pairs.
+/// The validator's `sized_groups_apart` decides the same.
+fn sized_groups(heap: &Heap, elems: &[Handle]) -> Sized {
+    const GROUPS: usize = 16;
+    let mut groups: Vec<(usize, Shape)> = Vec::new();
+    for &e in elems {
+        if !e.is_compound() {
+            return Sized::Other;
+        }
+        let v = heap.view(e);
+        let size = match v.kind {
+            Kind::IntFcn if !v.is_lazy() => v.data.len(),
+            Kind::Fcn if !v.is_lazy() => {
+                let keys = v.keys();
+                if !(keys.iter().all(|k| k.as_str_id().is_some())
+                    || keys.iter().all(|k| k.as_int().is_some()))
+                {
+                    return Sized::Other;
+                }
+                keys.len()
+            }
+            _ => return Sized::Other,
+        };
+        let g = match groups.iter().position(|(n, _)| *n == size) {
+            Some(g) => g,
+            None if groups.len() < GROUPS => {
+                groups.push((size, Shape::Hole));
+                groups.len() - 1
+            }
+            None => return Sized::Other,
+        };
+        if include_shape(heap, &mut groups[g].1, e).is_none() {
+            return Sized::Mixed;
+        }
+    }
+    Sized::Apart
+}
+
 fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
     use Shape as S;
     // The first value supplies the tree. An empty function can acquire the

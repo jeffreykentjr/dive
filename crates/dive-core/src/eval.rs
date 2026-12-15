@@ -254,7 +254,9 @@ fn one_arg(op: &str, what: &str) -> Error {
 /// An error raised inside `Node::Spec`: an evaluation error TLC might not
 /// raise, because TLC would not have evaluated the expression yet.
 fn speculative(e: Error) -> Error {
-    if e.kind() == crate::ErrorKind::Eval {
+    // An open result is no TLC error: the enclosing computation settles it
+    // under the readings (ADR 0172).
+    if e.kind() == crate::ErrorKind::Eval && !crate::eq3::is_open(&e) {
         Error::unsupported(format!(
             "an evaluation error in an expression TLC evaluates lazily, where it may not fail: {}",
             e.message()
@@ -1056,7 +1058,18 @@ impl Machine {
     pub fn eval(&mut self, code: &Code, p: P) -> Result<Handle, Error> {
         let Some(observer) = &self.debugger else {
             return match self.eval_inner(code, p) {
-                Err(e) if crate::eq3::is_several(&e) => self.settle_node(code, p, e),
+                // A wrapper's value is its body's, which settled already.
+                Err(e)
+                    if matches!(
+                        code.nodes.get(p as usize),
+                        Some(Node::Lazy { .. } | Node::Scope { .. } | Node::Memo { .. })
+                    ) =>
+                {
+                    Err(e)
+                }
+                Err(e) if crate::eq3::is_open(&e) && !crate::eq3::reading_active() => {
+                    self.settle_node(code, p, e)
+                }
                 r => r,
             };
         };
@@ -1173,6 +1186,12 @@ impl Machine {
                 }
             }
             Node::Eq(a, b) => Ok(Handle::bool(self.eval_eq(code, *a, *b)?)),
+            // Stored identity (ADR 0172 rule 3): two stored values whose
+            // equality TLA+ leaves open are two states.
+            Node::SameState(a, b) => match self.eval_eq(code, *a, *b) {
+                Err(e) if crate::eq3::is_open(&e) => Ok(Handle::FALSE),
+                r => Ok(Handle::bool(r?)),
+            },
             Node::SameVars { eq, leaves, thunks } => {
                 if self.same_vars_direct(leaves, thunks)? {
                     // Each leaf through the kernel, as `Eq` compares the
@@ -2034,13 +2053,15 @@ impl Machine {
 
     /// Refuses a just-built set whose elements TLC cannot all compare
     /// (`compare::check_set`).
-    fn checked_set(&self, s: Handle) -> Result<Handle, Error> {
+    fn checked_set(&mut self, s: Handle) -> Result<Handle, Error> {
         compare::require_materialized(&self.heap, &[s])?;
         if s.is_compound() {
             if self.heap.store().semantics().tlc_comparisons {
                 compare::check_set(&self.heap, self.heap.view(s).data)?;
-            } else {
-                compare::check_identity(&self.heap, self.heap.view(s).data)?;
+            } else if let Some(mut kept) =
+                compare::check_identity(&self.heap, self.heap.view(s).data)?
+            {
+                return Ok(self.heap.set_from(&mut kept));
             }
         }
         Ok(s)
@@ -2059,11 +2080,14 @@ impl Machine {
         compare::require_comparable(&self.heap, &[r])?;
         // An enumeration whose identity needs an equality TLA+ leaves
         // open, or one the user's typing forbids, stays unbuilt.
-        if compare::check_identity(&self.heap, self.heap.view(r).data).is_err() {
-            let data = self.heap.view(r).data.to_vec();
-            return Ok(self.heap.set_enum(&data));
+        match compare::check_identity(&self.heap, self.heap.view(r).data) {
+            Ok(None) => Ok(r),
+            Ok(Some(mut kept)) => Ok(self.heap.set_from(&mut kept)),
+            Err(_) => {
+                let data = self.heap.view(r).data.to_vec();
+                Ok(self.heap.set_enum(&data))
+            }
         }
-        Ok(r)
     }
 
     /// The set of the normalized `elems`, as [`Self::built_or_unbuilt`]
@@ -2078,8 +2102,10 @@ impl Machine {
     /// sorted and distinct as values. `None` for any other value, and under
     /// TLC's comparisons, which never leave one unbuilt.
     pub(crate) fn written(&self, h: Handle) -> Option<Vec<Handle>> {
-        (!self.heap.store().semantics().tlc_comparisons && self.heap.kind(h) == Some(Kind::SetEnum))
-            .then(|| self.heap.view(h).data.to_vec())
+        (!self.heap.store().semantics().tlc_comparisons
+            && self.heap.kind(h) == Some(Kind::SetEnum)
+            && !crate::eq3::reading_active())
+        .then(|| self.heap.view(h).data.to_vec())
     }
 
     /// The elements of a finite set, an unbuilt enumeration's as written.
@@ -3075,7 +3101,9 @@ impl Machine {
         code: &Code,
         binds: &[Bind],
     ) -> Result<Vec<(Unit, Vec<Handle>)>, Error> {
-        self.units_as(code, binds, true)
+        // Under an assumed reading every enumeration is built: the reading
+        // decides which written elements are one.
+        self.units_as(code, binds, !crate::eq3::reading_active())
     }
 
     pub(crate) fn units(
@@ -3304,6 +3332,9 @@ impl Machine {
                     return Err(Error::unsupported("CHOOSE with several bound variables"));
                 }
                 let d = self.eval(code, binds[0].domain)?;
+                if crate::eq3::reading_active() && crate::eq3::identified_inside(&self.heap, d) {
+                    return self.choose_unique(code, &binds[0], d, body);
+                }
                 // An interval beyond dive's enumeration limit, or the
                 // powerset of one (the empty set first, then singletons), is
                 // searched in order for at most that many candidates.
@@ -3350,6 +3381,40 @@ impl Machine {
             Some(e) if !decided => Err(e),
             _ => Ok(Handle::bool(answer)),
         }
+    }
+
+    /// `CHOOSE x \in d : body` under an assumed reading that identifies
+    /// some value in `d` with another: the canonical order of `d`'s
+    /// elements then depends on which representative stands for each, so
+    /// the choice is determined only when exactly one element satisfies
+    /// `body`.
+    fn choose_unique(
+        &mut self,
+        code: &Code,
+        bind: &Bind,
+        d: Handle,
+        body: P,
+    ) -> Result<Handle, Error> {
+        let d = self.work_norm(d)?;
+        let elems = self.work_elements(d)?;
+        let mut found = None;
+        for e in elems {
+            self.charge(1)?;
+            self.bind_one(bind, e)?;
+            if self.eval_bool(code, body)? {
+                if found.is_some() {
+                    return Err(crate::eq3::undecided(
+                        "a CHOOSE among several values whose order an assumed identification changes",
+                    ));
+                }
+                found = Some(e);
+            }
+        }
+        found.ok_or_else(|| {
+            general(
+                "Attempted to compute the value of an expression of form\nCHOOSE x \\in S: P, but no element of S satisfied P.",
+            )
+        })
     }
 
     /// A quantifier body: `Some` answer, or `None` when `kleene` and the
@@ -3581,18 +3646,16 @@ impl Machine {
         self.kleene_bool(code, p, kleene, open)
     }
 
-    /// A node whose value combines open comparisons over shared scalars
-    /// (an `eq3::several` refusal), settled jointly: its value
-    /// under every identification of those scalars TLA+ allows. A common
-    /// scalar value is the result; two different ones are the
-    /// `unspecified-value` error; anything else keeps the refusal.
+    /// A node whose value depends on an equality TLA+ leaves open, settled
+    /// under each reading ([`Self::settle_jointly`]). Only a scalar value
+    /// can be compared across readings; a compound one keeps the error.
     fn settle_node(&mut self, code: &Code, p: P, error: Error) -> Result<Handle, Error> {
         self.settle_jointly(
             error,
             |m| {
                 let h = m.eval_inner(code, p)?;
                 if h.is_compound() {
-                    return Err(Error::internal("a compound value under a joint settlement"));
+                    return Err(crate::eq3::not_comparable());
                 }
                 Ok(h)
             },
@@ -3600,78 +3663,74 @@ impl Machine {
         )
     }
 
-    /// Settles `error`, an `eq3::several` refusal of the
-    /// computation `run`, by running it under every identification of the
-    /// scalars the refusal names, with the kernel assuming it and nothing
-    /// it computes kept: the frame's thunks, the heap and the caches are as
-    /// before. One answer under all of them is the result; two answers are
-    /// the `unspecified-value` error naming both identifications; a failing
-    /// run keeps the refusal.
+    /// Settles `error`, an open result of the computation `run`, by running
+    /// it under every consistent reading of the equalities it meets (see
+    /// [`dive_value::readings`]), with nothing it computes kept: the frame's
+    /// thunks, the heap and the caches are as before. One value under every
+    /// reading is the result; one error under every reading is that error;
+    /// two values under two readings shown realizable are the
+    /// `unspecified-value` error naming both readings; anything else is the
+    /// undecided refusal.
     ///
     /// # Errors
-    /// `error`, or `unspecified-value`.
+    /// The common error, `unspecified-value`, or the undecided refusal.
     pub fn settle_jointly<T: Copy + PartialEq>(
         &mut self,
         error: Error,
         mut run: impl FnMut(&mut Self) -> Result<T, Error>,
         show: impl Fn(&Self, T) -> String,
     ) -> Result<T, Error> {
-        if self.debugger.is_some() || crate::eq3::forced_active() {
+        use dive_value::readings::{Leaf, Outcome, Verdict};
+        if self.debugger.is_some() || crate::eq3::reading_active() {
             return Err(error);
         }
-        let Some(atoms) = crate::eq3::several_atoms(&error) else {
-            return Err(error);
-        };
-        let Some(parts) = crate::eq3::partitions(&atoms) else {
-            return Err(error);
-        };
         let frame = self.frame.clone();
         let slots = self.transient_slots.len();
         let mark = self.heap.mark();
         let speculative = self.heap.set_speculative(true);
-        // Each distinct answer, as shown, with the identification that gave
-        // it; an identification under which the value is itself proved to
-        // vary; whether some run could not tell.
-        let mut answers: Vec<(T, String, String)> = Vec::new();
-        let mut varies: Option<(String, String)> = None;
-        let mut unknown = false;
-        for part in &parts {
-            let r = crate::eq3::with_forced(part, || run(self));
-            let shown = r.as_ref().ok().map(|&v| show(self, v));
+        let mut aborted = false;
+        let verdict = dive_value::readings::explore(|prefix| {
+            crate::eq3::begin_reading(prefix);
+            let defer = std::mem::replace(&mut self.heap.defer_reclamation, true);
+            let r = run(self);
+            let outcome = match r {
+                Ok(v) => Outcome::Value(Shown(v, show(self, v))),
+                Err(e) if crate::eq3::is_not_comparable(&e) => {
+                    aborted = true;
+                    Outcome::Abort
+                }
+                Err(e) if crate::eq3::is_open(&e) => Outcome::Open,
+                Err(e) => Outcome::Error(Failure(e)),
+            };
+            let finished = crate::eq3::end_reading(&self.heap);
+            self.heap.defer_reclamation = defer;
             self.frame.clone_from(&frame);
             self.transient_slots.truncate(slots);
             self.heap.rollback(mark);
-            match (r, shown) {
-                (Ok(v), Some(shown)) => {
-                    if answers.iter().all(|(w, _, _)| *w != v) {
-                        answers.push((v, shown, crate::eq3::describe_partition(part)));
-                    }
-                }
-                (Err(e), _) if crate::eq3::is_open(&e) && e.kind() == crate::ErrorKind::Eval => {
-                    varies = Some((crate::eq3::describe_partition(part), e.message().to_owned()));
-                }
-                _ => unknown = true,
+            Leaf {
+                outcome,
+                decisions: finished.decisions,
+                realizable: finished.realizable,
+                dead: finished.dead,
+                partial: finished.partial,
+                reading: finished.reading,
             }
-            if answers.len() > 1 || varies.is_some() {
-                break;
-            }
-        }
+        });
         self.heap.set_speculative(speculative);
-        let list = atoms.join(", ");
-        let text = match (answers.as_slice(), varies) {
-            ([(_, va, wa), (_, vb, wb), ..], _) => format!(
-                "a result that combines comparisons of {list} is {va} if {wa} and {vb} if {wb}; TLA+ does not say which"
-            ),
-            (_, Some((why, inner))) => format!(
-                "a result that combines comparisons of {list} has no determined value if {why}: {}",
-                inner.strip_prefix("unspecified-value: ").unwrap_or(&inner)
-            ),
-            ([(v, _, _)], None) if !unknown => return Ok(*v),
-            _ => return Err(error),
-        };
-        let unspecified = crate::eq3::unspecified(crate::TlcClass::GENERAL, &text);
-        crate::eq3::record_open(&unspecified, atoms, false);
-        Err(unspecified)
+        match verdict {
+            Verdict::Agreed(Shown(v, _)) => Ok(v),
+            Verdict::Error(Failure(e)) => Err(e),
+            Verdict::Unspecified((Shown(_, va), ra), (Shown(_, vb), rb)) => {
+                Err(crate::eq3::unspecified(
+                    crate::TlcClass::GENERAL,
+                    &format!(
+                        "the result is {va} if {ra} and {vb} if {rb}; TLA+ does not say which"
+                    ),
+                ))
+            }
+            Verdict::Undecided if aborted => Err(error),
+            Verdict::Undecided => Err(crate::eq3::undecided_after(&error)),
+        }
     }
 
     /// Runs `f`, which decides a boolean: an error that depends on an
@@ -3886,6 +3945,18 @@ impl Machine {
         }
     }
 
+    /// The domain of an explicit function, as keys in canonical order.
+    fn domain_keys(&self, f: Handle) -> Vec<Handle> {
+        let v = self.heap.view(f);
+        match v.kind {
+            Kind::IntFcn => (v.lo..)
+                .take(v.data.len())
+                .filter_map(Handle::int)
+                .collect(),
+            _ => v.keys().to_vec(),
+        }
+    }
+
     /// `f[a]`.
     ///
     /// # Errors
@@ -3899,6 +3970,13 @@ impl Machine {
             return Ok(v.values()[i]);
         }
         let msg = "Attempted to apply function to an argument not in its domain";
+        if crate::eq3::reading_active() && matches!(v.kind, Kind::Fcn | Kind::IntFcn) {
+            let keys = self.domain_keys(f);
+            if let Some(i) = compare::reading_key(&self.heap, a, &keys)? {
+                return Ok(self.heap.view(f).values()[i]);
+            }
+        }
+        let v = self.heap.view(f);
         match v.kind {
             // TLC compares the argument with the domain on the way: a value
             // of another class fails that comparison first.
@@ -4140,6 +4218,16 @@ impl Machine {
         } else {
             let view = self.heap.view(f);
             self.fcn_index(view, key)?.map(|i| (i, view.values()[i]))
+        };
+        let entry = match entry {
+            None if crate::eq3::reading_active()
+                && matches!(self.heap.kind(f), Some(Kind::Fcn | Kind::IntFcn)) =>
+            {
+                let keys = self.domain_keys(f);
+                compare::reading_key(&self.heap, key, &keys)?
+                    .map(|i| (i, self.heap.view(f).values()[i]))
+            }
+            entry => entry,
         };
         let Some((i, old)) = entry else {
             // TLC leaves the function unchanged when the key is outside its
@@ -4417,25 +4505,18 @@ impl Machine {
 /// (ADR 0172): the first one's error, and whether there were several. One
 /// open operand beside determined ones decides the result as it does, so
 /// its proof of dependence carries over; with several, dive has no such
-/// proof, and the result is the undecided refusal.
+/// proof, and the result is the undecided refusal, which the evaluator
+/// settles by running the whole judgment under each reading
+/// ([`Machine::settle_jointly`]).
 #[derive(Debug, Default)]
 pub struct Open {
     first: Option<Error>,
     several: bool,
-    /// Each open operand's atom values, while all are known (see
-    /// [`Self::error`]).
-    parts: Option<Vec<(Vec<String>, bool)>>,
 }
 
 impl Open {
     /// Records an open operand's error.
     pub fn note(&mut self, e: Error) {
-        let atoms = crate::eq3::open_entry(&e);
-        match (&mut self.parts, atoms) {
-            (Some(parts), Some(atoms)) => parts.push(atoms),
-            (None, Some(atoms)) if self.first.is_none() => self.parts = Some(vec![atoms]),
-            (parts, _) => *parts = None,
-        }
         if self.first.is_some() {
             self.several = true;
         } else {
@@ -4443,41 +4524,37 @@ impl Open {
         }
     }
 
-    /// The error of an undecided result, if any operand was open. With
-    /// several open operands the first one's error stands only when their
-    /// atoms relate disjoint sets of scalars: each operand then varies on
-    /// its own, so the combination does too. Otherwise the result is the
-    /// undecided refusal, naming the scalars when all are known so that
-    /// the evaluator can settle it under each of their identifications
-    /// ([`Machine::eval`]).
+    /// The error of an undecided result, if any operand was open.
     #[must_use]
     pub fn error(self) -> Option<Error> {
         let first = self.first?;
         if !self.several {
             return Some(first);
         }
-        let Some(parts) = self.parts else {
-            return Some(crate::eq3::undecided(
-                "a result that combines several comparisons",
-            ));
-        };
-        let scalar = parts.iter().all(|(_, scalar)| *scalar);
-        let independent = scalar
-            && parts.iter().enumerate().all(|(i, (a, _))| {
-                parts[i + 1..]
-                    .iter()
-                    .all(|(b, _)| a.iter().all(|x| !b.contains(x)))
-            });
-        if independent && first.kind() != crate::ErrorKind::Unsupported {
-            return Some(first);
-        }
-        let mut atoms: Vec<String> = Vec::new();
-        for x in parts.into_iter().flat_map(|(nodes, _)| nodes) {
-            if !atoms.contains(&x) {
-                atoms.push(x);
-            }
-        }
-        Some(crate::eq3::several(atoms, scalar))
+        Some(crate::eq3::undecided(
+            "a result that combines several comparisons",
+        ))
+    }
+}
+
+/// A value of a run under one reading, with its text; runs compare by
+/// value.
+#[derive(Clone)]
+struct Shown<T>(T, String);
+
+impl<T: PartialEq> PartialEq for Shown<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+/// An error of a run under one reading; runs compare by class and text.
+#[derive(Clone)]
+struct Failure(Error);
+
+impl PartialEq for Failure {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.kind() == other.0.kind() && self.0.message() == other.0.message()
     }
 }
 

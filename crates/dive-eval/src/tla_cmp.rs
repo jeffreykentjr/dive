@@ -122,8 +122,9 @@ pub(crate) fn checked_set(values: Vec<Value>, ctx: dive_value::Ctx) -> Result<Va
     let set = Value::set_canonical(values, ctx)?;
     if let Value::Set(s) = &set
         && let Some(elems) = s.stored_elements()
+        && let Some(kept) = crate::eq3::check_identity(elems, ctx)?
     {
-        crate::eq3::check_identity(elems, ctx)?;
+        return Ok(Value::set_canonical(kept, ctx)?);
     }
     Ok(set)
 }
@@ -152,8 +153,10 @@ pub(crate) fn literal_set(mut values: Vec<Value>, ctx: dive_value::Ctx) -> Resul
     let Some(elems) = s.stored_elements() else {
         return Ok(set);
     };
-    if crate::eq3::check_identity(elems, ctx).is_ok() {
-        return Ok(set);
+    match crate::eq3::check_identity(elems, ctx) {
+        Ok(None) => return Ok(set),
+        Ok(Some(kept)) => return Ok(Value::set_canonical(kept, ctx)?),
+        Err(_) => {}
     }
     Ok(Value::deferred(
         std::sync::Arc::new(Unbuilt {
@@ -186,9 +189,14 @@ impl dive_value::DeferredSet for Unbuilt {
     }
 
     fn elements(&self, ctx: dive_value::Ctx) -> dive_value::Result<Vec<Value>> {
+        if crate::eq3::reading_active() {
+            // The elements depend on the assumed reading.
+            dive_value::readings::note_uncacheable();
+        }
         match crate::eq3::check_identity(&self.elems, ctx) {
             Err(error) => Err(crate::lazy::to_value_error(error)),
-            Ok(()) => Ok(self.elems.to_vec()),
+            Ok(None) => Ok(self.elems.to_vec()),
+            Ok(Some(kept)) => Ok(kept),
         }
     }
 
@@ -240,8 +248,8 @@ pub(crate) fn built(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Value
     let Some(elems) = unbuilt_elements(set) else {
         return Ok(Value::Set(set.clone()));
     };
-    crate::eq3::check_identity(elems, ctx)?;
-    Ok(Value::set_canonical(elems.to_vec(), ctx)?)
+    let kept = crate::eq3::check_identity(elems, ctx)?.unwrap_or_else(|| elems.to_vec());
+    Ok(Value::set_canonical(kept, ctx)?)
 }
 
 /// The axes of a product, record set or function set whose value is empty
@@ -408,8 +416,8 @@ fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>>
     if let Some(elems) = unbuilt_elements(set) {
         // Written elements whose identity is determined are distinct, so
         // they count as written; an open identity is the literal's error.
-        crate::eq3::check_identity(elems, ctx)?;
-        return Ok(u64::try_from(elems.len()).ok());
+        let kept = crate::eq3::check_identity(elems, ctx)?;
+        return Ok(u64::try_from(kept.map_or(elems.len(), |k| k.len())).ok());
     }
     if !involves_unbuilt(set) {
         return Ok(Some(set.size(ctx)?));
@@ -506,8 +514,19 @@ pub(crate) fn size_bounds(v: &Value, ctx: dive_value::Ctx, depth: u32) -> Option
     }
 }
 
-/// The written elements of an unbuilt set literal ([`Unbuilt`]).
+/// The written elements of an unbuilt set literal ([`Unbuilt`]), for the
+/// evaluator: none under an assumed reading, which decides the literal's
+/// identity, so every use builds it.
 pub(crate) fn unbuilt_elements(set: &dive_value::Set) -> Option<&[Value]> {
+    if crate::eq3::reading_active() {
+        return None;
+    }
+    unbuilt_raw(set)
+}
+
+/// The written elements of an unbuilt set literal ([`Unbuilt`]), as the
+/// kernel compares them.
+pub(crate) fn unbuilt_raw(set: &dive_value::Set) -> Option<&[Value]> {
     // The blanket `Any` identity first, so an unknown provider's
     // overridable `as_any` is never called.
     set.as_deferred()
@@ -614,18 +633,65 @@ fn int_member(core: &Core, x: &Value, set: &Value, s: &dive_value::Set) -> Resul
     };
     let last = lo.saturating_add(63);
     let top = hi.map_or(last, |hi| hi.min(last));
+    if crate::eq3::reading_active() {
+        // The reading decides whether `x` is each candidate. Past a list
+        // that is not complete, a run that freely decides `x` is not a
+        // candidate assumes `x` is no integer at all, which some model
+        // realizes when nothing identifies `x` with another value: a
+        // partial run, which can witness an unspecified value but not an
+        // agreement. A candidate the reading already rules out is skipped.
+        // Core decides the same.
+        if hi.is_none_or(|hi| hi > last) {
+            let what = || format!("{} \\in {}", show(x, core.ctx), show(set, core.ctx));
+            let none = format!("{} is no integer", show(x, core.ctx));
+            if crate::eq3::assumed(&none) {
+                return Ok(false);
+            }
+            if crate::eq3::identified_inside(x) {
+                return Err(crate::eq3::undecided(&what()));
+            }
+            for k in lo..=top {
+                let candidate = Value::Int(k);
+                let mut kernel = Kernel::new(core.ctx);
+                let form = kernel.eq(x, &candidate)?;
+                match form {
+                    crate::eq3::Form::F => continue,
+                    crate::eq3::Form::T => return Ok(true),
+                    _ => {}
+                }
+                let before = crate::eq3::decision_count();
+                if settle(&mut kernel, &form, &|| {
+                    format!("{} = {k}", show(x, core.ctx))
+                })? {
+                    return Ok(true);
+                }
+                if crate::eq3::free_since(before) {
+                    crate::eq3::assume_beyond(none);
+                    return Ok(false);
+                }
+            }
+            return Err(crate::eq3::undecided(&what()));
+        }
+        for k in lo..=top {
+            let candidate = Value::Int(k);
+            let mut kernel = Kernel::new(core.ctx);
+            let form = kernel.eq(x, &candidate)?;
+            if form == crate::eq3::Form::F {
+                continue;
+            }
+            if settle(&mut kernel, &form, &|| {
+                format!("{} = {k}", show(x, core.ctx))
+            })? {
+                return Ok(true);
+            }
+        }
+        return Ok(false);
+    }
     let mut kernel = Kernel::new(core.ctx);
     for k in lo..=top {
         let candidate = Value::Int(k);
         if let crate::eq3::Form::Atom(_) = kernel.eq(x, &candidate)? {
             let shown = show(x, core.ctx);
-            if crate::eq3::forced_active() {
-                // The proof below ignores an assumed identification.
-                return Err(crate::eq3::undecided(&format!(
-                    "{shown} \\in {}",
-                    show(set, core.ctx)
-                )));
-            }
             return Err(crate::eq3::unspecified(&format!(
                 "{shown} \\in {} is TRUE if {shown} = {k} and FALSE if {shown} is no integer; TLA+ does not say which",
                 show(set, core.ctx)

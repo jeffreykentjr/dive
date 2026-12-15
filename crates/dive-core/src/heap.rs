@@ -1405,8 +1405,10 @@ impl Heap {
     /// rule 1).
     fn identified_set(&mut self, mut elems: Vec<Handle>) -> Result<Handle, Error> {
         let set = self.set_from(&mut elems);
-        if !self.store.semantics().tlc_comparisons {
-            crate::compare::check_identity(self, self.view(set).data)?;
+        if !self.store.semantics().tlc_comparisons
+            && let Some(mut kept) = crate::compare::check_identity(self, self.view(set).data)?
+        {
+            return Ok(self.set_from(&mut kept));
         }
         Ok(set)
     }

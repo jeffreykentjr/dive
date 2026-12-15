@@ -163,7 +163,38 @@ pub enum Ho<'a> {
 /// # Errors
 /// As [`call`].
 pub fn call_ho(m: &mut Machine, op: StdOp, args: &[Ho<'_>]) -> Result<Handle, Error> {
+    let values: Vec<Handle> = args
+        .iter()
+        .filter_map(|a| match a {
+            Ho::Value(h) => Some(*h),
+            Ho::Op(_) => None,
+        })
+        .collect();
+    reading_guard(m, op, &values)?;
     higher::call(m, op, args)
+}
+
+/// Under an assumed reading ([`crate::eq3::reading_active`]), the refusal
+/// of a call that could observe which representative stands for a value
+/// the reading identifies with another, or that has an effect: library
+/// operators order their work by canonical order and print by
+/// representation, and a reading's run is repeated.
+fn reading_guard(m: &Machine, op: StdOp, args: &[Handle]) -> Result<(), Error> {
+    if !crate::eq3::reading_active() {
+        return Ok(());
+    }
+    if op.impure()
+        || (op.reads_representation()
+            && args
+                .iter()
+                .any(|&a| crate::eq3::identified_inside(&m.heap, a)))
+    {
+        return Err(crate::eq3::undecided(&format!(
+            "{} under an assumed identification of values",
+            op.qualified_name()
+        )));
+    }
+    Ok(())
 }
 
 /// Calls `op` on normalized arguments.
@@ -175,6 +206,7 @@ pub fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
     if deferred(op) {
         return Err(deferred_refusal(op));
     }
+    reading_guard(m, op, args)?;
     if bags::implements(op) {
         return bags::call(m, op, args);
     }

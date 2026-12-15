@@ -1515,15 +1515,50 @@ open (`TRUE = 1`, `1 = "a"`, `<<1>> = [a |-> 1]`) stops with the
 Connectives, `IF`, `=>` and quantifiers are strong-Kleene in invariants,
 `ASSUME`, `Init` and `Next` alike: in an action, a test that assigns nothing
 is decided this way in TLC's evaluation order, and a disjunct or `\E` binding
-that holds continues as TLC's does. Several open operands keep one error
-when their atoms relate disjoint sets of scalars, so that every combination
-of outcomes is possible. When they share scalars, at most six booleans,
-integers and strings, the result is evaluated again under each
-identification of those values TLA+ allows (values of one kind stay apart),
-with the kernel assuming it and no cache written: one answer stands, and two
-are `unspecified-value` naming both identifications
-(`Machine::settle_jointly`, and its twin in `dive-eval`). Otherwise the
-result is `unsupported: undecided-unspecified-dependence`. A comparison
+that holds continues as TLC's does. A result that stays open is settled
+under its *readings* (`dive_value::readings`, driven by
+`Machine::settle_jointly` and its twin in `dive-eval`): the judgment is
+evaluated again under each consistent way of deciding the open equalities it
+meets, in the order it meets them, at most 10 per reading and 64 readings,
+with no cache written. One value under every reading is the answer; two
+values under two readings shown realizable are `unspecified-value` naming
+both readings; one error under every reading is that error; anything else,
+values mixed with errors, a reading that cannot decide or a bound reached,
+is `unsupported: undecided-unspecified-dependence`.
+
+- *Consistency.* A reading is pruned only when it is provably inconsistent:
+  union-find over its equalities, closed under extensionality (`TRUE = 1`
+  forces `<<TRUE>> = <<1>>` and `{TRUE} = {1}`), against the values TLA+
+  determines distinct and against foundation. For explicit values (scalars,
+  finite sets and functions built from them) the check is complete, so a
+  reading it accepts is realizable; one that reaches a value the check cannot
+  see into (an infinite set, a symbolic value) is not pruned but is never
+  shown realizable, so it never witnesses `unspecified-value` (ADR 0172, "The
+  reading enumerator").
+- *Congruence.* Under a reading each class of identified values is read
+  through its least member. An operation that would observe which member
+  stands for a class does not decide: `CHOOSE` over a set holding an
+  identified value decides only when exactly one element satisfies the
+  predicate; library operators that read a value's representation (outside
+  Naturals, Integers, Sequences, FiniteSets, Bags and Strings, apart from
+  `:>`) and operators with effects refuse on such arguments; function
+  application and `EXCEPT` look keys up by class.
+- *Integers.* `x \in Nat` or `Int` for an `x` that is no integer decides
+  `x = 0`; the reading where that is false assumes `x` is no integer at all.
+  It stands for readings it does not explore, so it can witness
+  `unspecified-value` but never an agreement.
+- *Successors.* A guard settled this way continues once. A successor whose
+  value is open stops with
+  `unsupported: state identity depends on an unspecified value`, as
+  `v' = IF TRUE = 1 THEN 1 ELSE 2` does.
+- *Temporal subscripts* compare stored states by identity. In the default
+  profile, a step between states storing `<<TRUE>>` and `<<1>>` changes `v`
+  for `[A]_v`, `<<A>>_v`, `WF_v`, `SF_v` and `ENABLED <<A>>_v`, as TLC
+  counts two states (Core's `SameState` node, `same_state_values` in the
+  validator). The state-identity audit that would stop such a spec instead
+  is opt-in under ADR 0172 rule 3 and not yet available.
+
+A comparison
 `Cardinality(S) op k` is decided when every size `S` may have gives the same
 answer.
 It keeps TLC's evaluation-error exit code and carries Core's general class,

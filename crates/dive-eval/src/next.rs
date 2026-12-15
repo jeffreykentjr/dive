@@ -884,7 +884,7 @@ impl Gen<'_, '_, '_> {
         };
         let v1 = self.core.eval_v(&mut item.env.clone(), &s0, item.expr)?;
         let v2 = self.core.eval_v(&mut item.env.clone(), &s1, item.expr)?;
-        Ok(!self.core.equals(&v1, &v2)?)
+        Ok(!self.core.same_state(&v1, &v2)?)
     }
 
     /// `getInitStates(acts, ps, ...)` once every variable is assigned
@@ -972,12 +972,13 @@ impl Gen<'_, '_, '_> {
                 // every identification of the open scalars, as Core's does.
                 let core = self.core;
                 let some = core.settle_jointly(error, || {
+                    let mut inner = crate::eq3::Open::default();
                     for &i in items {
-                        if self.test(i, env)? {
+                        if self.kleene_test(i, env, &mut inner)? == Some(true) {
                             return Ok(Value::Bool(true));
                         }
                     }
-                    Ok(Value::Bool(false))
+                    inner.error().map_or(Ok(Value::Bool(false)), Err)
                 })?;
                 self.after_settled(&some, acts)
             }
@@ -1392,12 +1393,13 @@ impl Gen<'_, '_, '_> {
                         Some(error) if !held => {
                             let body = *body;
                             let some = core.settle_jointly(error, || {
+                                let mut inner = crate::eq3::Open::default();
                                 for env1 in &envs {
-                                    if self.test(body, env1)? {
+                                    if self.kleene_test(body, env1, &mut inner)? == Some(true) {
                                         return Ok(Value::Bool(true));
                                     }
                                 }
-                                Ok(Value::Bool(false))
+                                inner.error().map_or(Ok(Value::Bool(false)), Err)
                             })?;
                             self.after_settled(&some, acts)
                         }
@@ -1412,7 +1414,9 @@ impl Gen<'_, '_, '_> {
                 | Expr::If { .. }
                 | Expr::Implies(..) => {
                     let held = match self.test(e, env) {
-                        Err(error) if crate::eq3::is_several(&error) => {
+                        Err(error)
+                            if crate::eq3::is_open(&error) && !crate::eq3::reading_active() =>
+                        {
                             core.settle_jointly(error, || self.test(e, env).map(Value::Bool))?
                         }
                         r => Value::Bool(r?),
@@ -1675,7 +1679,13 @@ impl Gen<'_, '_, '_> {
         let lval = self.s1.get(var).cloned().flatten();
         match op {
             BuiltinOp::Eq => {
-                let rval = core.embed_component(self.eval(env, rhs)?)?;
+                let rval = match self.eval(env, rhs) {
+                    // A successor must be one state under every reading.
+                    Err(error) if lval.is_none() && crate::eq3::is_open(&error) => {
+                        return Err(crate::eq3::state_identity(&error));
+                    }
+                    r => core.embed_component(r?)?,
+                };
                 match lval {
                     None => {
                         self.bind(var, rval);
@@ -2073,7 +2083,7 @@ impl Core {
             );
             match self.eval(&mut fresh, &St::constant(), def.body) {
                 Ok(Ev::V(v)) => {
-                    if !crate::eq3::forced_active() {
+                    if !crate::eq3::reading_active() {
                         let _ = self.def_cache[d.index()].set(v.clone());
                     }
                     return Ok(OpTarget::Value(Ev::V(v)));
@@ -2845,7 +2855,7 @@ impl Enab {
                 };
                 let v1 = self.core.eval_v(&mut item.env.clone(), &st0, item.expr)?;
                 let v2 = self.core.eval_v(&mut item.env.clone(), &st1, item.expr)?;
-                if self.core.equals(&v1, &v2)? {
+                if self.core.same_state(&v1, &v2)? {
                     return Ok(None);
                 }
                 self.cont(&item.next, s1)
@@ -3187,7 +3197,13 @@ impl Enab {
         let lval = s1.get(&core.ir.decl(var).name).cloned();
         match op {
             BuiltinOp::Eq => {
-                let rval = core.embed(self.eval(env, &s1, rhs)?)?;
+                let rval = match self.eval(env, &s1, rhs) {
+                    // A successor must be one state under every reading.
+                    Err(error) if lval.is_none() && crate::eq3::is_open(&error) => {
+                        return Err(crate::eq3::state_identity(&error));
+                    }
+                    r => core.embed(r?)?,
+                };
                 match lval {
                     None => {
                         let s2 = s1.with_owned(&core.ir.decl(var).name, rval);

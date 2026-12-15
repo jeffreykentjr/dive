@@ -272,7 +272,7 @@ impl Compiler<'_> {
                     {
                         leaves.iter().fold(0, |mask, &(v, _)| mask | (1u64 << v))
                     }
-                    Node::Eq(before, after) => {
+                    Node::Eq(before, after) | Node::SameState(before, after) => {
                         match (
                             &self.code.nodes[*before as usize],
                             &self.code.nodes[*after as usize],
@@ -452,6 +452,7 @@ impl Compiler<'_> {
                 | Node::Or(_)
                 | Node::If(..)
                 | Node::Eq(..)
+                | Node::SameState(..)
                 | Node::Neq(..)
                 | Node::In(..)
                 | Node::NotIn(..)

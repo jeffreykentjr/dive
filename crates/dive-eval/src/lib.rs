@@ -604,6 +604,18 @@ impl Evaluator {
         self.core.equals(a, b)
     }
 
+    /// Whether two values of a temporal subscript, read in two stored
+    /// states, are the same: [`Self::equal_values`], except that in the
+    /// default profile two values whose equality TLA+ leaves open (such as
+    /// `<<TRUE>>` and `<<1>>`) differ, since each is its own stored state.
+    /// `[A]_v`, `<<A>>_v`, `WF`, `SF` and `ENABLED` compare subscripts so.
+    ///
+    /// # Errors
+    /// As [`Self::equal_values`], apart from the open case.
+    pub fn same_state_values(&self, a: &Value, b: &Value) -> Result<bool> {
+        self.core.same_state(a, b)
+    }
+
     /// The configured binding of a root constant. This exposes the actual
     /// value or definition for conservative scoped preflight; it evaluates
     /// nothing and does not resolve instance substitutions.

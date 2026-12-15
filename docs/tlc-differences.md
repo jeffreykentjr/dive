@@ -1886,6 +1886,26 @@ This holds wherever a formula is evaluated, including `Init`, `Next` and
 `ASSUME`: a conjunct, disjunct or `\E` binding whose value depends on such an
 equality stops the check only when the others do not decide the result.
 
+When connectives alone do not decide, dive evaluates the expression again
+under each consistent way of deciding the equalities it meets: `TRUE = 1`
+true, and also `{TRUE} = {1}` and `<<TRUE>> = <<1>>` with it, or `TRUE = 1`
+false. If every way gives one answer, that is the answer:
+`\A x \in {TRUE, 1} : x \in {1, TRUE}` and
+`Cardinality({TRUE, 1}) \in {1, 2}` are `TRUE`. If two ways give different
+answers, dive stops with `unspecified-value` naming both:
+`"a" \in Nat` is `TRUE` if `"a" = 0` and `FALSE` if `"a"` is no integer.
+If an answer may depend on which of two identified values an operator
+sees, as with `ToString`, or if the search
+needs more than 10 such equalities or 64 ways, dive stops with
+`unsupported: undecided-unspecified-dependence` instead of guessing. An
+action whose next value depends on such an equality, such as
+`v' = IF TRUE = 1 THEN 1 ELSE 2`, stops with
+`unsupported: state identity depends on an unspecified value`.
+
+States that store `<<TRUE>>` and `<<1>>` are two states, as in TLC, and a
+step between them changes `v` for `[A]_v`, `<<A>>_v`, `WF_v`, `SF_v` and
+`ENABLED <<A>>_v`.
+
 A set such as `{TRUE, 1}` can still be part of another value: a set element,
 a tuple item, a record field, a function's value or a function-set domain.
 Uses that do not need its size answer: `TRUE \in [e |-> {TRUE, 1}].e`

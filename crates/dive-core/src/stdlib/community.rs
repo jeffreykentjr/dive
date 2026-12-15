@@ -254,8 +254,10 @@ fn all_sub_seqs(m: &mut Machine, op: StdOp, s: Handle) -> Result<Handle, Error> 
         // Subsequences of `<<TRUE, 1>>` are one value or two depending on
         // whether `TRUE = 1` (ADR 0172).
         let set = m.heap.set_from(&mut out);
-        crate::compare::check_identity(&m.heap, m.heap.view(set).data)?;
-        Ok(set)
+        match crate::compare::check_identity(&m.heap, m.heap.view(set).data)? {
+            Some(mut kept) => Ok(m.heap.set_from(&mut kept)),
+            None => Ok(set),
+        }
     }
 }
 

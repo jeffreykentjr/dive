@@ -204,6 +204,63 @@ determined witness evaluates to U is U. No error-catching path may turn U into
 FALSE or "disabled": not ENABLED, not constraints, not symbolic-to-Core
 fallback. The object logic stays two-valued.
 
+### The reading enumerator
+
+Level 3's enumeration, and Level 5's witness, come from one search
+(`dive_value::readings`), which both evaluators drive the same way.
+
+- *Readings.* When a scalar judgment's value is U, it is evaluated again
+  under each *reading*: a decision for every open equality (atom) the run
+  meets, taken in the order it meets them. Past a run's prefix every atom
+  starts distinct, unless only equal is consistent; the next run flips the
+  deepest atom whose other value is also consistent. The bounds are 10 atoms
+  per reading and 64 readings; past either the judgment is undecided.
+- *Combining.* Two readings shown realizable that give different values are
+  Level 5, naming both readings. Otherwise one value under every live reading
+  is the answer, and one error under every live reading (a CHOOSE with no
+  witness, `\div 0`, a silly application) is that error. Values mixed with
+  errors, a reading that could not decide, and a bound reached are
+  `unsupported: undecided-unspecified-dependence`. A leaf that errs never
+  counts toward agreement.
+- *Consistency.* A reading is dropped only when it is provably inconsistent.
+  The check takes the reading's equalities E and disequalities N over
+  explicit values: scalars, and finite sets and functions whose elements,
+  domains and points are explicit. It merges E by union-find and closes the
+  classes under extensionality to a fixpoint, so `TRUE = 1` also merges
+  `<<TRUE>>` with `<<1>>` and `{TRUE}` with `{1}`. It rejects a class that
+  holds two values TLA+ determines distinct (two Booleans, two numerals, two
+  strings, two sets or functions that differ under the classes) or both ends
+  of an atom in N, and a membership cycle among the classes (foundation).
+  This is complete for the fragment: when the check accepts, interpret each
+  class as one object. Scalars of different kinds in one class are allowed,
+  since Level 0 does not fix their representation. Sets and functions in one
+  class have equal elements, domains and points under the classes, by the
+  closure. Classes the closure did not merge differ in an element or a point,
+  or are scalars Level 0 lets differ, so they can be distinct objects, and an
+  acyclic membership relation between classes is a well-founded one. That is
+  a model of Level 0 in which every decision holds, so the reading is
+  realizable. When an end of an atom is not explicit (an infinite set, a
+  lazily defined function, a symbolic value), the check answers Unknown: the
+  reading is explored, since it is not provably inconsistent, but it is never
+  shown realizable, so it never witnesses Level 5.
+- *Congruence.* Under a reading, each class is read through its least
+  member, so every operation must give the same result for every member. An
+  operation that could tell them apart does not decide the reading: CHOOSE
+  over a set holding an identified value decides only when exactly one
+  element satisfies the predicate; a library operator that reads a value's
+  representation (any module outside Naturals, Integers, Sequences,
+  FiniteSets, Bags and Strings, apart from `:>`) and an operator with effects
+  refuse on such arguments; function application and EXCEPT look keys up by
+  class.
+- *Partial runs.* `x \in Nat` or `x \in Int`, for an `x` that is no integer
+  and that the reading identifies with nothing, decides `x = 0`. When that is
+  false, the run assumes `x` is no integer at all, which a model realizes,
+  and stands for the readings `x = 1`, `x = 2`, ... it leaves unexplored. A
+  partial run can witness Level 5 but never an agreement.
+- *Successors.* A guard decided this way lets the action continue once. A
+  successor whose value is open stops with
+  `unsupported: state identity depends on an unspecified value`.
+
 ### Rules that close the gaps the reviews found
 
 1. **One fail-closed check point for value identity.** The canonical builder
@@ -232,6 +289,10 @@ fallback. The object logic stays two-valued.
    - *Rollout:* the audit ships opt-in first. It becomes the default once a
      full-tier run shows it fires only on specs that really mix kinds in one
      variable; any spec it stops that does not is a bug in the audit.
+   - *Default until then:* stutter detection compares stored values by
+     identity. In the default profile, a step between states storing
+     `<<TRUE>>` and `<<1>>` changes `v` for `[A]_v`, `<<A>>_v`, WF, SF and
+     `ENABLED <<A>>_v`, as TLC counts two states (D-062).
    - *Validation:* `dive-trace` validates steps and loop closure with the same
      kernel.
 4. **Kleene incompleteness is not a diagnosis.** Level 5 needs a consistent

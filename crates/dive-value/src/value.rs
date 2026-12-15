@@ -537,10 +537,15 @@ impl Set {
     /// The order-independent hash (see [`Value::hash64`]).
     #[must_use]
     pub fn hash64(&self) -> u64 {
-        *self
-            .0
-            .hash
-            .get_or_init(|| crate::order::compute_set_hash(self))
+        if let Some(&h) = self.0.hash.get() {
+            return h;
+        }
+        let before = quiet::suppressed();
+        let h = crate::order::compute_set_hash(self);
+        if quiet::suppressed() == before {
+            let _ = self.0.hash.set(h);
+        }
+        h
     }
 
     pub(crate) fn repr(&self) -> &SetRepr {
