@@ -822,6 +822,10 @@ impl Store {
     /// the existing handle when an equal node is present. `cache` is the
     /// interning heap's: a hit is found without the shard's lock.
     #[allow(clippy::too_many_arguments, reason = "the node header, flat")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the lock-free probe, the locked probe and the insert, in order"
+    )]
     pub(crate) fn intern(
         &self,
         cache: &mut InternCache,
@@ -1152,9 +1156,12 @@ mod tests {
                 let len = [1usize, 3, 6, 9, 20][usize::try_from(i % 5).unwrap_or(0)];
                 #[allow(clippy::cast_possible_wrap, reason = "small")]
                 let data: Vec<Handle> = (0..len).map(|j| int(i as i64 + j as i64)).collect();
-                let cache = match i % 7 {
-                    0..=2 => &mut readers[usize::try_from(i % 3).unwrap_or(0)],
-                    _ => &mut writer,
+                // The readers intern only first, so they keep the tables
+                // they read then while the writer grows them.
+                let cache = if i < 12 {
+                    &mut readers[usize::try_from(i % 3).unwrap_or(0)]
+                } else {
+                    &mut writer
                 };
                 let _ = store.intern(cache, Kind::Set, 0, 0, hash, 0, &data);
                 if i % 500 == 0 {
