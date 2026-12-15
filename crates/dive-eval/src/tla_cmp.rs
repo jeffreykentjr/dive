@@ -416,6 +416,66 @@ fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>>
     Ok(Some(size))
 }
 
+/// The least and greatest sizes a finite set may have whatever TLA+ leaves
+/// open (ADR 0172): exact for a built set, [`crate::eq3::size_bounds`] for an
+/// unbuilt literal, and the operands' bounds combined for products, record
+/// sets, function sets and powersets. `None` when no bound is known.
+pub(crate) fn size_bounds(v: &Value, ctx: dive_value::Ctx, depth: u32) -> Option<(u64, u64)> {
+    let Value::Set(s) = v else {
+        return None;
+    };
+    if depth > 16 {
+        return None;
+    }
+    if let Some(elems) = unbuilt_elements(s) {
+        let (lo, hi) = crate::eq3::size_bounds(elems, true);
+        return Some((u64::try_from(lo).ok()?, u64::try_from(hi).ok()?));
+    }
+    let product = |sets: &mut dyn Iterator<Item = Value>| {
+        let (mut lo, mut hi) = (1u64, 1u64);
+        for c in sets {
+            let (l, h) = size_bounds(&c, ctx, depth + 1)?;
+            lo = lo.checked_mul(l)?;
+            hi = hi.checked_mul(h)?;
+        }
+        Some((lo, hi))
+    };
+    match s.kind() {
+        SetKind::Enum | SetKind::Interval => {
+            let n = s.size(ctx).ok()?;
+            Some((n, n))
+        }
+        SetKind::Product | SetKind::RcdSet => {
+            product(&mut s.components().into_iter().map(|(_, c)| c))
+        }
+        SetKind::FcnSet => {
+            let (d, r) = s.as_fcn_set()?;
+            let (dl, dh) = size_bounds(d, ctx, depth + 1)?;
+            let (rl, rh) = size_bounds(r, ctx, depth + 1)?;
+            if rl == 1 && rh == 1 {
+                return Some((1, 1));
+            }
+            // `|R|^|D|` is monotone in each once `R` is nonempty.
+            if rl == 0 {
+                return None;
+            }
+            let (dl, dh) = (u32::try_from(dl).ok()?, u32::try_from(dh).ok()?);
+            Some((rl.checked_pow(dl)?, rh.checked_pow(dh)?))
+        }
+        SetKind::Subset => {
+            let comps = s.components();
+            let (_, base) = comps.first()?;
+            let (bl, bh) = size_bounds(base, ctx, depth + 1)?;
+            let two = 2u64;
+            Some((
+                two.checked_pow(u32::try_from(bl).ok()?)?,
+                two.checked_pow(u32::try_from(bh).ok()?)?,
+            ))
+        }
+        _ => None,
+    }
+}
+
 /// The written elements of an unbuilt set literal ([`Unbuilt`]).
 pub(crate) fn unbuilt_elements(set: &dive_value::Set) -> Option<&[Value]> {
     // The blanket `Any` identity first, so an unknown provider's

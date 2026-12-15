@@ -201,7 +201,7 @@ impl Open {
 /// `xs`: exact for a built set; for an unbuilt literal (`unbuilt`), the size
 /// of a greedy family of pairwise certainly distinct elements, and the
 /// number of written ones.
-fn size_bounds(xs: &[Value], unbuilt: bool) -> (usize, usize) {
+pub(crate) fn size_bounds(xs: &[Value], unbuilt: bool) -> (usize, usize) {
     if !unbuilt {
         return (xs.len(), xs.len());
     }

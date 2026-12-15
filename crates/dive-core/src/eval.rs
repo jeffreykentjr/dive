@@ -1270,6 +1270,9 @@ impl Machine {
                 self.heap.int_arith(int_op(*op), x, y)
             }
             Node::Cmp(op, a, b) => {
+                if self.kleene() {
+                    return self.sized_cmp(code, *op, *a, *b);
+                }
                 let x = self.eval(code, *a)?;
                 let y = self.eval(code, *b)?;
                 let o = match (x.as_int(), y.as_int()) {
@@ -3088,6 +3091,129 @@ impl Machine {
         self.kleene_try(open, |m| m.eval_bool(code, body))
     }
 
+    /// An integer comparison in the default profile. An operand
+    /// `Cardinality(S)` whose size depends on an equality TLA+ leaves open
+    /// (ADR 0172) stands for every size `S` may have: the comparison is
+    /// decided when they all give the same answer, and is otherwise the
+    /// size's error.
+    fn sized_cmp(&mut self, code: &Code, op: Cmp, a: P, b: P) -> Result<Handle, Error> {
+        let mut ends = [(0i128, 0i128); 2];
+        let mut open = None;
+        for (k, p) in [a, b].into_iter().enumerate() {
+            match self.eval(code, p) {
+                Ok(h) => {
+                    if let Some(i) = h.as_int() {
+                        ends[k] = (i128::from(i), i128::from(i));
+                        continue;
+                    }
+                    if open.is_none() {
+                        // Not an inline integer: the ordinary comparison.
+                        let x = if k == 0 { h } else { self.eval(code, a)? };
+                        let y = if k == 1 { h } else { self.eval(code, b)? };
+                        let o = self
+                            .heap
+                            .int_cmp(x, y)
+                            .ok_or_else(|| eval_err("expected an integer"))?;
+                        return Ok(Handle::bool(cmp_holds(op, o)));
+                    }
+                    return Err(open.unwrap_or_else(|| Error::internal("an open size")));
+                }
+                Err(e) if crate::eq3::is_open(&e) => {
+                    let Some(Node::Std(StdFn::Cardinality, args)) = code.nodes.get(p as usize)
+                    else {
+                        return Err(e);
+                    };
+                    let Some(&set) = args.first() else {
+                        return Err(e);
+                    };
+                    let s = self.eval(code, set)?;
+                    let Some((lo, hi)) = self.size_bounds(s, 0) else {
+                        return Err(e);
+                    };
+                    ends[k] = (i128::from(lo), i128::from(hi));
+                    open.get_or_insert(e);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let ((xl, xh), (yl, yh)) = (ends[0], ends[1]);
+        let Some(e) = open else {
+            return Ok(Handle::bool(cmp_holds(op, xl.cmp(&yl))));
+        };
+        let decided = match op {
+            Cmp::Lt => decide(xh < yl, xl >= yh),
+            Cmp::Le => decide(xh <= yl, xl > yh),
+            Cmp::Gt => decide(xl > yh, xh <= yl),
+            Cmp::Ge => decide(xl >= yh, xh < yl),
+        };
+        decided.map(Handle::bool).ok_or(e)
+    }
+
+    /// The least and greatest sizes a finite set may have whatever TLA+
+    /// leaves open (ADR 0172): exact for a built set or interval; for an
+    /// unbuilt literal, its certainly distinct and its written elements;
+    /// for products, record sets, function sets and powersets, their
+    /// operands' bounds combined. `None` when no bound is known.
+    fn size_bounds(&mut self, h: Handle, depth: u8) -> Option<(u64, u64)> {
+        if depth > 16 {
+            return None;
+        }
+        if !h.is_compound() {
+            // The empty set.
+            return Some((0, 0));
+        }
+        let view = self.heap.view(h);
+        let (kind, data) = (view.kind, view.data.to_vec());
+        let product = |m: &mut Self, sets: &[Handle]| {
+            let (mut lo, mut hi) = (1u64, 1u64);
+            for &c in sets {
+                let (l, h) = m.size_bounds(c, depth + 1)?;
+                lo = lo.checked_mul(l)?;
+                hi = hi.checked_mul(h)?;
+            }
+            Some((lo, hi))
+        };
+        match kind {
+            Kind::Set => {
+                let n = u64::try_from(data.len()).ok()?;
+                Some((n, n))
+            }
+            Kind::SetEnum => {
+                let kernel = crate::eq3::Kernel::new(&self.heap);
+                let (lo, hi) = kernel.size_bounds(&data, true);
+                Some((u64::try_from(lo).ok()?, u64::try_from(hi).ok()?))
+            }
+            Kind::Interval | Kind::BigRange => {
+                let n = self.range_cardinality(h)?.as_int()?;
+                let n = u64::try_from(n).ok()?;
+                Some((n, n))
+            }
+            Kind::Product => product(self, &data),
+            Kind::RecSet => product(self, &data[data.len() / 2..]),
+            Kind::FcnSet => {
+                let (dl, dh) = self.size_bounds(data[0], depth + 1)?;
+                let (rl, rh) = self.size_bounds(data[1], depth + 1)?;
+                if rl == 1 && rh == 1 {
+                    return Some((1, 1));
+                }
+                // `|R|^|D|` is monotone in each once `R` is nonempty.
+                if rl == 0 {
+                    return None;
+                }
+                let (dl, dh) = (u32::try_from(dl).ok()?, u32::try_from(dh).ok()?);
+                Some((rl.checked_pow(dl)?, rh.checked_pow(dh)?))
+            }
+            Kind::Subset => {
+                let (bl, bh) = self.size_bounds(data[0], depth + 1)?;
+                Some((
+                    2u64.checked_pow(u32::try_from(bl).ok()?)?,
+                    2u64.checked_pow(u32::try_from(bh).ok()?)?,
+                ))
+            }
+            _ => None,
+        }
+    }
+
     /// `x \subseteq y` in the default profile: each element of `x`, as
     /// written for an unbuilt literal (ADR 0172 rule 1), is a Kleene
     /// operand, and one outside `y` decides FALSE.
@@ -3922,6 +4048,27 @@ impl Open {
             ));
         }
         Some(first)
+    }
+}
+
+/// Whether the comparison `op` holds for an ordering `o` of its operands.
+const fn cmp_holds(op: Cmp, o: std::cmp::Ordering) -> bool {
+    match op {
+        Cmp::Lt => o.is_lt(),
+        Cmp::Le => o.is_le(),
+        Cmp::Gt => o.is_gt(),
+        Cmp::Ge => o.is_ge(),
+    }
+}
+
+/// TRUE when `yes` holds, FALSE when `no` does, else undecided.
+const fn decide(yes: bool, no: bool) -> Option<bool> {
+    if yes {
+        Some(true)
+    } else if no {
+        Some(false)
+    } else {
+        None
     }
 }
 

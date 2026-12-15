@@ -469,7 +469,7 @@ impl<'h> Kernel<'h> {
     /// a built set; for an unbuilt one (`unbuilt`), the size of a greedy
     /// family of pairwise certainly distinct elements, and the number of
     /// distinct written ones.
-    fn size_bounds(&self, xs: &[Handle], unbuilt: bool) -> (usize, usize) {
+    pub(crate) fn size_bounds(&self, xs: &[Handle], unbuilt: bool) -> (usize, usize) {
         if !unbuilt {
             return (xs.len(), xs.len());
         }
