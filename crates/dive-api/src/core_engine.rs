@@ -1199,19 +1199,19 @@ pub(crate) fn uncertified_view_safety(
 
 /// The verdict that replaces a safety success under a `VIEW` whose classes
 /// are not certified for `atoms`: the uncertified-`VIEW` refusal, or the
-/// run budget's stop. `None` when there is nothing to certify or the
+/// run budget's stop. `None` without a `VIEW` or when the
 /// certificate holds.
 pub(crate) fn view_safety_refusal(
     model: &dive_model::Model,
     atoms: &[dive_liveness::plan::PredicateAtom],
     options: &CheckOptions,
 ) -> Option<Verdict> {
-    // With deadlock checking, a state the search does not keep may have
-    // no successor where its class's representative has one: the
-    // certificate's matching successors cover that too.
-    let nothing =
-        atoms.is_empty() && model.implied_inits.is_empty() && !model.settings.check_deadlock;
-    if nothing || model.view.is_none() {
+    // Even with nothing configured to check, a success says that no state
+    // raises an error in `Next`, and the search evaluates `Next` only on
+    // the states it keeps; with deadlock checking, a state it does not keep
+    // may also have no successor where its class's representative has one.
+    // The certificate's matching successors cover both.
+    if model.view.is_none() {
         return None;
     }
     let reason = if model.symmetry.is_some() {

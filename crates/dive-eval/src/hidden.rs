@@ -286,18 +286,25 @@ const fn pure_builtin(op: BuiltinOp) -> bool {
 /// of one kind (not model values, which TLC may refuse to compare),
 /// membership of a value in an enumerated set whose elements all have its
 /// kind, and the Boolean operators on Booleans. Anything else may fail in a
-/// state the term stands for ([`partial`]).
-fn builtin_term(op: BuiltinOp, args: &[Abs], e: ExprId) -> R<Abs> {
+/// state the term stands for ([`partial`]). Under TLC's comparisons
+/// (`tlc`), a kind says nothing of the elements of a set or the values of
+/// a function, and TLC refuses to compare `{1}` with `{"a"}`, so equality
+/// and membership of sets and functions are not computed either.
+fn builtin_term(op: BuiltinOp, args: &[Abs], e: ExprId, tlc: bool) -> R<Abs> {
     use BuiltinOp as B;
+    let comparable = |k: Option<Kind>| {
+        k.is_some()
+            && k != Some(Kind::Model)
+            && !(tlc && matches!(k, Some(Kind::Set | Kind::Fcn)))
+    };
     let total = match (op, args) {
         (B::Eq | B::Neq, [a, b]) => {
             let k = a.kind();
-            k.is_some() && k == b.kind() && k != Some(Kind::Model)
+            comparable(k) && k == b.kind()
         }
         (B::In | B::NotIn, [x, Abs::Known(Value::Set(s))]) => {
             let k = x.kind();
-            k.is_some()
-                && k != Some(Kind::Model)
+            comparable(k)
                 && s.stored_elements()
                     .is_some_and(|items| items.iter().all(|y| Some(Kind::of(y)) == k))
         }
@@ -890,6 +897,11 @@ impl Evaluator {
 type Branch = Vec<Option<Abs>>;
 
 impl Session {
+    /// Whether the run compares values by TLC's rules (`--compat=tlc`).
+    fn tlc_comparisons(&self) -> bool {
+        self.core.opts.comparisons == crate::Comparisons::Tlc
+    }
+
     /// How often the host's stop is polled, in expression evaluations.
     const POLL: u64 = 1 << 10;
 
@@ -2196,7 +2208,7 @@ impl Session {
         match (op, vals) {
             (BuiltinOp::Eq | BuiltinOp::Neq, [a, b]) => match self.equal(a, b)? {
                 Some(eq) => Ok(Abs::Known(Value::Bool(eq == (op == BuiltinOp::Eq)))),
-                None => builtin_term(op, vals, e),
+                None => builtin_term(op, vals, e, self.tlc_comparisons()),
             },
             (BuiltinOp::In | BuiltinOp::NotIn, [Abs::Known(x), Abs::Known(set)]) => {
                 let m = self.core.member(x, set)?;
@@ -2212,7 +2224,7 @@ impl Session {
                 // enumerated first, which can be far larger than any answer
                 // it could give for a value with hidden parts.
                 if s.stored_elements().is_none() && !s.has_cached_elements() {
-                    return builtin_term(op, vals, e);
+                    return builtin_term(op, vals, e, self.tlc_comparisons());
                 }
                 let mut any = false;
                 for y in s.elements(self.core.ctx).map_err(EvalError::from)?.iter() {
@@ -2222,7 +2234,7 @@ impl Session {
                             break;
                         }
                         Some(false) => {}
-                        None => return builtin_term(op, vals, e),
+                        None => return builtin_term(op, vals, e, self.tlc_comparisons()),
                     }
                 }
                 Ok(Abs::Known(Value::Bool(any == (op == BuiltinOp::In))))
@@ -2235,13 +2247,13 @@ impl Session {
                     )
                     .map_err(EvalError::from)?,
                 )),
-                None => builtin_term(op, vals, e),
+                None => builtin_term(op, vals, e, self.tlc_comparisons()),
             },
             _ if vals.iter().all(Abs::is_known) => Err(Fail::Unsupported {
                 expr: e,
                 what: "a built-in operator over values computed from hidden data",
             }),
-            _ => builtin_term(op, vals, e),
+            _ => builtin_term(op, vals, e, self.tlc_comparisons()),
         }
     }
 
@@ -3390,9 +3402,10 @@ impl Pending {
     /// An operand that decides after one that may fail is no decision.
     fn decides(&mut self, r: R<bool>, decides: bool, may_fail: bool) -> R<bool> {
         match r {
-            Ok(b) if b == decides && self.1 => Err(self.0.take().unwrap_or_else(|| {
-                Fail::Eval(EvalError::bug("a pending operand without its failure"))
-            })),
+            Ok(b) if b == decides && self.1 => Err(self.0.take().map_or_else(
+                || Fail::Eval(EvalError::bug("a pending operand without its failure")),
+                may_fail,
+            )),
             Ok(b) => Ok(b == decides),
             Err(f @ Fail::Undecided { .. }) => {
                 // The failure kept is one that may fail, when there is one.
@@ -3407,7 +3420,10 @@ impl Pending {
             // A spent budget or a stopped run is never hidden behind an
             // earlier undecided operand: the junction must not go on.
             Err(f) if f.ends_evaluation() => Err(f),
-            Err(f) => Err(self.0.take().unwrap_or(f)),
+            // An error after an undecided operand: in a state where that
+            // operand decides, the junction ends before the error, and in
+            // another it raises it, so the junction may fail.
+            Err(f) => Err(self.0.take().map_or(f, may_fail)),
         }
     }
 
@@ -3420,7 +3436,7 @@ impl Pending {
                 expr: e,
                 what: COMPLETE,
             }),
-            Some(f) => Err(f),
+            Some(f) => Err(may_fail(f)),
             None => Ok(value),
         }
     }
@@ -3428,9 +3444,21 @@ impl Pending {
     /// The junction's value when no operand decided it.
     fn finish(self, value: Abs) -> R<Abs> {
         match self.0 {
+            Some(f) if self.1 => Err(may_fail(f)),
             Some(f) => Err(f),
             None => Ok(value),
         }
+    }
+}
+
+/// The failure of a junction whose undecided operands include one that may
+/// fail: an undecided one is [`partial`], never a [`complete`] Boolean that
+/// an enclosing junction reaching the same expression again (an operator
+/// called twice, a `LET` or a `RECURSIVE` operator) would set aside.
+fn may_fail(f: Fail) -> Fail {
+    match f {
+        Fail::Undecided { expr, .. } => partial(expr),
+        other => other,
     }
 }
 

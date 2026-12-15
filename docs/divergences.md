@@ -1548,17 +1548,20 @@ the search checks them there too (`dive_liveness::view::certify_steps`).
 With temporal properties as well, the liveness route's certificate covers
 the action atoms in the same way, and the invariant atoms on every
 generated state. A `PROPERTY`'s initial predicates are decided on each
-initial class (`core_engine::view_initial_atoms`). With deadlock checking
-on, the safety route certifies even without atoms: the masked successors,
-matched one for one, show that every state of a class has a successor
-exactly when its representative has.
+initial class (`core_engine::view_initial_atoms`). The safety route
+certifies every success under a `VIEW`, also with nothing configured to
+check: the masked successors, matched one for one, show that `Next` raises
+no error in any state of a class and, with deadlock checking, that every
+state of a class has a successor exactly when its representative has.
 Every state of a class has, at each dropped part, the kind (Boolean,
 integer, string, model value, set) its representative has there; the
 certificate checks this for the initial states and every matched step. On
 dropped data it computes only integer arithmetic and comparisons on
 integers (`\div` and `%` only by a known positive divisor), equality of
 two values of one kind, membership in an enumerated set of that kind and
-the Boolean operators on Booleans. Any other operator (function
+the Boolean operators on Booleans; under TLC's comparisons
+(`--compat=tlc`), which refuse to compare `{1}` with `{"a"}`, equality
+and membership of sets and functions are not computed. Any other operator (function
 application, `Head`, `Tail`, `SubSeq`, `^` and the like) is undecided, and
 a junction or quantifier sets aside only an undecided operand evaluated to
 the end as a Boolean. So an error only a merged state raises sends the run
@@ -1566,7 +1569,11 @@ to the concrete graph, which reports it. TLC's 32-bit overflow on dropped
 data is not counted.
 Otherwise the success is refused
 the same way and checked on the concrete graph. A violation the search
-finds is a real step and stands with TLC's counts. Checkpointed and
+finds is a real step and stands with TLC's counts. Only a success is
+certified: a run that ends otherwise under a `VIEW` reports what its
+search found first, as TLC does, so its verdict can differ from the run
+without the `VIEW` when a merged initial state, which the search never
+checks, would raise an error. Checkpointed and
 recovered runs refuse instead of falling back.
 The receipts are the eight `Unsound.cfg` controls of
 `view-liveness-certificate`, each registered as an expected divergence in

@@ -759,15 +759,39 @@ NextK == x = 0 /\\ x' = 1 /\\ (h' = 1 \\/ h' = \"a\")
 MixEq == h # 2 \\/ x >= 0
 F == [i \\in {1} |-> 0]
 ApplyOut == F[h] = F[h]
+Op(a, b) == a \\/ b
+OpTwice == Op(Op(h = 1, 1 \\div (x - x) = 0), x >= 0)
+LetTwice == LET J(a, b) == a \\/ b IN J(J(h = 1, 1 \\div (x - x) = 0), x >= 0)
+RECURSIVE RecOr(_, _, _)
+RecOr(a, b, n) == IF n = 0 THEN a \\/ b ELSE RecOr(RecOr(a, b, 0), x >= 0, 0)
+RecTwice == RecOr(h = 1, 1 \\div (x - x) = 0, 1)
 ====
 ";
 
-const HIDDEN_ERROR_CASES: [(&str, &str); 7] = [
+const HIDDEN_ERROR_CASES: [(&str, &str); 11] = [
     (
         "err-len",
         "INIT Init\nNEXT Next\nINVARIANT ErrLen\nCHECK_DEADLOCK FALSE\n",
     ),
     ("err-next", "INIT Init\nNEXT NextErr\n"),
+    // Nothing configured to check: the success still says that `Next`
+    // raises no error.
+    ("err-next-only", "INIT Init\nNEXT NextErr\nCHECK_DEADLOCK FALSE\n"),
+    // An error after an undecided operand, in a junction reached again
+    // through the same expression: by an operator called twice, a `LET`
+    // operator and a `RECURSIVE` one.
+    (
+        "op-twice",
+        "INIT Init\nNEXT Next\nINVARIANT OpTwice\nCHECK_DEADLOCK FALSE\n",
+    ),
+    (
+        "let-twice",
+        "INIT Init\nNEXT Next\nINVARIANT LetTwice\nCHECK_DEADLOCK FALSE\n",
+    ),
+    (
+        "rec-twice",
+        "INIT Init\nNEXT Next\nINVARIANT RecTwice\nCHECK_DEADLOCK FALSE\n",
+    ),
     ("inv-let", "INIT InitLet\nNEXT NextLet\nINVARIANT InvLet\n"),
     (
         "pending",
@@ -805,6 +829,45 @@ fn an_error_only_a_merged_state_raises_is_reported() {
                 let d = run(&viewed, compat_tlc, workers);
                 assert_eq!(d["verdict"], want["verdict"], "{at}: {d}");
                 assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}: {d}");
+            }
+        }
+    }
+}
+
+/// Under `--compat=tlc` a set's kind says nothing of its elements, and TLC
+/// refuses to compare `{1}` with `{"a"}`: the merged state's `h # {2}`
+/// fails there, so the run checks the graph without the VIEW. The default
+/// profile answers as it does without the VIEW.
+#[test]
+fn comparing_sets_of_different_elements_is_not_computed_under_tlc_comparisons() {
+    let module = "---- MODULE ViewLive ----
+EXTENDS Naturals
+VARIABLES x, h
+View == x
+Init == x = 0 /\\ h = {1}
+Next == x = 0 /\\ x' = 1 /\\ (h' = {1} \\/ h' = {\"a\"})
+InitT == x = 0 /\\ h = <<{1}>>
+NextT == x = 0 /\\ x' = 1 /\\ (h' = <<{1}>> \\/ h' = <<{\"a\"}>>)
+Neq == h # {2} \\/ x >= 0
+NeqT == h # <<{2}>> \\/ x >= 0
+====
+";
+    for (tag, cfg) in [
+        ("set", "INIT Init\nNEXT Next\nINVARIANT Neq\nCHECK_DEADLOCK FALSE\n"),
+        ("tuple", "INIT InitT\nNEXT NextT\nINVARIANT NeqT\nCHECK_DEADLOCK FALSE\n"),
+    ] {
+        let plain = spec(&format!("set-kinds-{tag}-plain"), module, cfg);
+        let viewed = spec(&format!("set-kinds-{tag}"), module, &format!("{cfg}VIEW View\n"));
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let at = format!("{tag} {compat_tlc}/W{workers}");
+                let want = run(&plain, compat_tlc, workers);
+                let d = run(&viewed, compat_tlc, workers);
+                assert_eq!(d["verdict"], want["verdict"], "{at}: {want} / {d}");
+                if compat_tlc {
+                    assert_ne!(want["verdict"], "success", "{at}: {want}");
+                    assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}: {d}");
+                }
             }
         }
     }
