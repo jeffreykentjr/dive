@@ -527,9 +527,7 @@ fn a_long_chain_of_lazy_let_values_is_read_once_per_context() -> Checked {
 /// fail, each reading the one before under its own `IF` on a state bit, so
 /// that the bottom value is read under `2^n` contexts.
 fn branching_chain(n: usize) -> Result<String, std::fmt::Error> {
-    let mut module = String::from(
-        "---- MODULE Model ----\nEXTENDS Naturals\nVARIABLES s, b\n",
-    );
+    let mut module = String::from("---- MODULE Model ----\nEXTENDS Naturals\nVARIABLES s, b\n");
     writeln!(module, "N == 1..{n}")?;
     module.push_str(
         "TypeOK == s \\in [{1, 2, 3} -> 0..1] /\\ b \\in [N -> BOOLEAN]\n\
