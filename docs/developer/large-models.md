@@ -73,7 +73,8 @@ the independent transaction-history formula. The runs took 70.60 s and 97.30 s
 respectively on the shared workstation. The [measurement record](../../conformance/reports/perf/2026-11-20-seven-key-reachability.json)
 identifies the inputs and peak memory. Run the seven-key reduced check with
 `scripts/symbolic/check_source.py --growth`. For the concrete check, remove
-`SYMMETRY TxIdSymmetric` from the expanded configuration and use `check.py`.
+`SYMMETRY TxIdSymmetric` from the expanded configuration and run
+`dive check --strategy symbolic`.
 
 Growing **the released Large configuration** from three to four keys retains all three transactions, two values, both safety invariants and transaction symmetry. The installed symbolic checker exhausted it in **1,997.42 s** at **1.06 GiB** peak RSS, depth 37: **592,287,802,857 symmetry representatives and 16,831,060,919,470 generated**. The independent transaction-history formula matches both counts. Its separate concrete-state prediction is 3,552,493,680,513. The smaller-source search completed this same four-key CFG in 303.49 s at 615 MiB on a separate c7i.4xlarge, with identical counts and depth. The earlier seven-key experiment uses two transactions. [Inputs and reproduction](../../conformance/reports/perf/2026-11-20-isolated-symbolic-growth.json).
 
@@ -2297,8 +2298,8 @@ curl -fsSL https://raw.githubusercontent.com/apalache-mc/apalache/v0.63.0/src/tl
 python3 scripts/perf/scale/bounded-peer-panel.py "$MANYAN" t2a.json --dive "$DIVE"
 ```
 
-Build the checker's exporter and validator and install the Python dependencies
-using the [source-checkout instructions](symbolic-preview.md#run-a-check).
+Build `dive` and the checker's examples using the
+[source-checkout instructions](symbolic-preview.md#run-a-check).
 The ordinary Core comparisons used release builds with LTO disabled and 16
 codegen units. Fetch the pinned corpus with
 `cargo run --release --locked -p dive-conformance -- corpus fetch --corpus examples`.
@@ -2307,12 +2308,11 @@ and `DIVE_CACHE_DIR` (normally `~/.cache/dive`). For the remaining commands,
 set `KVS` to that checkout's `specifications/KeyValueStore` directory.
 
 ```sh
-PY=target/symbolic-python/bin/python
-"$PY" scripts/symbolic/check_source.py --large --growth
-"$PY" scripts/symbolic/check.py "$KVS/MCKVS.tla" "$KVS/MCKVSSafetyLarge.cfg"
-"$PY" scripts/symbolic/check.py "$KVS/MCKVS.tla" "$KVS/MCKVSSafetyLarge.cfg" --prove-inductive
-"$PY" scripts/symbolic/kvs_symbolic.py "$KVS" Large
-"$PY" scripts/perf/scale/receipt_family.py target/release/dive "$KVS/../c1cs"
+python3.11 scripts/symbolic/check_source.py --large --growth
+target/release/dive check "$KVS/MCKVS.tla" --config "$KVS/MCKVSSafetyLarge.cfg" --strategy symbolic
+target/release/dive check "$KVS/MCKVS.tla" --config "$KVS/MCKVSSafetyLarge.cfg" --strategy symbolic --prove-inductive
+cargo run --release --locked -p dive-symbolic --example kvs_hand -- "$KVS" Large
+python3.11 scripts/perf/scale/receipt_family.py target/release/dive "$KVS/../c1cs"
 ```
 
 `--order-by-path` and `--single-partition` reproduce the layout and
@@ -2341,15 +2341,11 @@ CUDD. For the race, select ENGINES="cudd native" to run both backends.
 The reconfiguration driver uses named_induction beside symbolic_input.
 For the Y2 runner, Y2_NAMED_INDUCTION selects the binary explicitly.
 
-Check the performance drivers for worker dependencies. The three files
-excluded here supply the Python oracle for EmergencyCall, EWD998, and the
-packed codegen probe. Ripgrep exits 1 when the check finds no dependencies.
+Check the performance drivers for worker dependencies. Ripgrep exits 1
+when the check finds no dependencies.
 
 ~~~sh
 rg -n \
-  -g '!scripts/perf/scale/emergencycall.py' \
-  -g '!scripts/perf/scale/ewd998.py' \
-  -g '!scripts/perf/scale/packed-codegen-probe/emit_finite_search.py' \
   -e 'scripts/symbolic|libexec/dive-symbolic|/ "symbolic"' \
   -e '^[[:space:]]*(from|import) (engine|finite_relation|finite_values|induction|packed_codegen|worker_process)\b' \
   scripts/perf/scale

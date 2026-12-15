@@ -1,5 +1,0 @@
-# The probe checks the bounded action. The wide configuration exercises
-# the exporter refusal in rows/K7.toml.
-[[gate]]
-entries = ["frontend-action-expansion"]
-through = "end"

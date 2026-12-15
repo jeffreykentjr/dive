@@ -1,6 +1,6 @@
 //! The packed program: lowering and admission.
 //!
-//! `fixtures/packed.json` (from `fixtures/make_packed.py`) holds what the
+//! `fixtures/packed.json` (a frozen record; its generator was removed with the Python engine) holds what the
 //! Python generator `packed_codegen.py` lowers small models to: the packed
 //! bit order, `Rust(model).metadata`, and every substitution of the worker
 //! template (`INITIALS`, the rank tables, `MEMBERSHIP_BITS`, the generated
@@ -88,7 +88,7 @@ fn permutations(size: usize) -> Vec<Vec<usize>> {
 }
 
 /// The document the exporter writes for a fixture model: its module and
-/// the configuration `make_packed.py` writes from the same data.
+/// the configuration the generator wrote from the same data.
 fn document(model: &Value) -> Outcome<SymbolicInput> {
     let ir = lower_source(model["module"].as_str().ok_or("no module")?)?;
     let mut constants = Vec::new();

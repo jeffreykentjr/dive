@@ -1083,7 +1083,8 @@ only the bindings' effects annotations and contexts before entry.
 
 ### Finite symbolic witness counts
 
-The finite compiler in `scripts/symbolic/engine.py` derives its guard counts
+The finite compiler in `dive-symbolic` (ported from the Python checker's
+`engine.py`) derives its guard counts
 from pinned TLC `94d0c5070852b37b801bb8998c436383ab7ee37b` (MIT).
 `Tool.getNextStatesApplSwitch` visits each disjunct during successor generation,
 and `getNextStatesAllAssigned` can evaluate pending predicates as Booleans.
@@ -2826,12 +2827,13 @@ conjunctively partitioned transition relation (Burch, Clarke and Long,
 "Symbolic model checking with partitioned transition relations", VLSI 1991),
 written from the paper's description. Its schedule (the source set, the
 guard, the partitions in order, the union of the actions) and the Burnside
-count follow `scripts/symbolic/replay_reference.py`.
+count follow `scripts/perf/scale/replay_reference.py`.
 
 ## Symbolic engine (ADR 0168)
 
-`dive-symbolic` is a port of dive's own Python checker in `scripts/symbolic/`.
-Each module's header names the Python file and functions it follows. The
+`dive-symbolic` is a port of dive's own Python checker, which lived in
+`scripts/symbolic/` and was removed once the port replaced it; git history
+keeps it. Each module's header names the Python file and functions it follows. The
 port keeps the Python engine's observable order (dictionary insertion order,
 `repr` sort keys, JSON text) so that rows, variable orders and node counts can
 be compared with it; the structure is its own: one model with a table of

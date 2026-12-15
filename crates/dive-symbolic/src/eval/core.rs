@@ -28,7 +28,7 @@
 //!
 //! The probe compares such a refusal with the oracle's accidental one by
 //! stage and verdict only. The last two rows are declared differences
-//! (`scripts/symbolic/differential/normalize/K2.toml`): Rust answers where
+//! (`tests/fixtures/declared/K2.toml`): Rust answers where
 //! Python fails by accident, and never refuses what Python accepts.
 //!
 //! [`EVAL_DEPTH_LIMIT`]: crate::limits::EVAL_DEPTH_LIMIT

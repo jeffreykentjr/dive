@@ -1,10 +1,9 @@
-//! Stage events for the differential ladder.
+//! Stage events for the frozen probe digests.
 //!
-//! Both engines can print one event per pipeline checkpoint for the same
-//! request; a comparator stops at the first event that differs and so names
-//! the stage at fault. The protocol is
-//! `scripts/symbolic/differential/README.md`: the stages and their fields,
-//! the order of a stream, and the control events.
+//! The engine can print one event per pipeline checkpoint for a request;
+//! `tests/probes.rs` digests each stage of the stream and compares it with
+//! the frozen records under `tests/fixtures/probes/`, so a change names the
+//! stage at fault. [`ORDER`] lists the stages.
 //!
 //! The engine reports to a [`Probe`]:
 //!
@@ -60,8 +59,7 @@ pub mod refine;
 pub mod search;
 pub mod whole;
 
-/// Every stage in rank order: the `order` list of
-/// `scripts/symbolic/differential/gates/H1.toml`.
+/// Every stage in rank order.
 pub const ORDER: &[&str] = &[
     "input",
     "constants",

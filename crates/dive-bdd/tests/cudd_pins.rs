@@ -3,8 +3,8 @@
 //! and cubes of `pick_iter`, both content identities of the Python checker and
 //! the node order of its predicate encoder.
 //!
-//! `fixtures/make_cudd_pins.py` writes `fixtures/cudd-pins.json` and
-//! documents its fields.
+//! `fixtures/cudd-pins.json` is a frozen record of those answers;
+//! its generator was removed with the Python engine.
 
 #![allow(
     clippy::expect_used,

@@ -1,8 +1,8 @@
 //! The hand-written relations against their Python originals on CUDD.
 //!
-//! `fixtures/make_hand_rows.py` runs `scripts/perf/scale/ewd998.py`,
-//! `test_ewd998_probe.py`, `scripts/symbolic/kvs_symbolic.py` and
-//! `kvs_history.py` and writes `fixtures/hand-rows.json`. The examples
+//! `fixtures/hand-rows.json` is a frozen record of the Python originals
+//! (`ewd998.py`, `test_ewd998_probe.py`, `kvs_symbolic.py` and
+//! `kvs_history.py`); its generator was removed with the Python engine. The examples
 //! `ewd998_ring` and `kvs_hand` must print the same rows, at every image
 //! thread count. The KVS row differs in `backend` alone, which names the
 //! engine.

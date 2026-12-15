@@ -2,8 +2,7 @@
 //! of each stored format as the Python preview wrote it.
 //!
 //! The artifacts under `crates/dive-api/tests/fixtures/symbolic-formats/`
-//! come from the Python engine itself (`make_python_preview.py` there
-//! documents each one). A node list must read back to the same diagram; a
+//! come from the Python engine itself and are frozen; its generator was removed with the Python engine. A node list must read back to the same diagram; a
 //! receipt, cache or seal the Python engine signed must be authentic under
 //! the key and still authorize nothing here, so every obligation it lists is
 //! discharged again.

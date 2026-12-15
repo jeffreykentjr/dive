@@ -1,14 +1,8 @@
 //! Receipts, seals and the obligation cache against the Python engine.
 //!
-//! `fixtures/make_seal.py` runs the engine's own `pack`, `ObligationReceipt`
-//! and `VerifiedObligations` over fixed inputs, with the implementation
-//! identity and the key injected, and writes `fixtures/seal.json`; the script
-//! documents the fields. `fixture_is_current` runs its `--check`, is ignored
-//! by default and needs `python3` on `PATH`:
-//!
-//! ```sh
-//! cargo test -p dive-symbolic --test seal -- --ignored
-//! ```
+//! `fixtures/seal.json` is a frozen record of the engine's own `pack`,
+//! `ObligationReceipt` and `VerifiedObligations` over fixed inputs, with the
+//! implementation identity and the key injected; its generator was removed with the Python engine.
 //!
 //! The four scenarios of `scripts/symbolic/test_verified_obligations.py` are
 //! the tests named `scenario_*`.
@@ -18,8 +12,6 @@
     clippy::panic,
     reason = "test code: a failed expectation is a test failure"
 )]
-
-use std::process::Command;
 
 use dive_symbolic::bdd::{Bdd, Bit, Manager};
 use dive_symbolic::pyjson::{self, Json};
@@ -31,7 +23,6 @@ use dive_symbolic::{Error, Limits, formats};
 use serde_json::Value;
 
 const VECTORS: &str = include_str!("fixtures/seal.json");
-const GENERATOR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/make_seal.py");
 
 fn vectors() -> Value {
     serde_json::from_str(VECTORS).expect("the fixture is JSON")
@@ -759,14 +750,4 @@ fn without_a_key_every_obligation_is_discharged() -> Result<(), Error> {
         "{shown}"
     );
     Ok(())
-}
-
-#[test]
-#[ignore = "needs python3 on PATH"]
-fn fixture_is_current() {
-    let status = Command::new("python3")
-        .args(["-I", GENERATOR, "--check"])
-        .status()
-        .expect("python3 runs");
-    assert!(status.success());
 }

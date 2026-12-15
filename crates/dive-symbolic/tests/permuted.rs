@@ -8,8 +8,8 @@
 //! exported document reaches (the exporter verifies the group, and a
 //! layout built from closed domains is closed), the orbit counts, the
 //! `same_encoding_and_admission` hook, and the replay fixture against
-//! `export_replay.py` (`fixtures/permuted-bodies.json`, from
-//! `fixtures/make_permuted_bodies.py`).
+//! `export_replay.py` (`fixtures/permuted-bodies.json`, a frozen record; its
+//! generator was removed with the Python engine).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

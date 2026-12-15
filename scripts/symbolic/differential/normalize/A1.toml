@@ -1,4 +1,0 @@
-# The CLI fallback preserves the user's store and output. check.py's
-# companion protocol expects JSON. The CLI compares the ordinary route
-# directly with and without --strategy auto for options Core owns.
-# The packed window is unchanged; Rust does not probe for a toolchain.

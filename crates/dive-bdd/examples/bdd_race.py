@@ -2,7 +2,7 @@
 
     python crates/dive-bdd/examples/bdd_race.py --model permutation --size 10
 
-Needs scripts/symbolic/requirements.txt. The manager is configured as the
+Needs the dd package built with CUDD (dd 0.6.0). The manager is configured as the
 symbolic checker configures it; the models and the search are those of
 bdd_race.rs, so `count` and `reached_nodes` must match its output.
 """

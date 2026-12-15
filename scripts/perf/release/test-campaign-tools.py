@@ -395,19 +395,19 @@ class Y2(Case):
         host = FakeHost(self.home, rc={"y2run": 1})
         out = self.home / "y2"
         with unittest.mock.patch.dict(os.environ, {"Y2_CHAIN_LOG": str(self.home / "y2.log")}):
-            code = chains.main(["y2", "--engine", "rust", "--tier", "all", "--threads", "1,4", str(out)], host)
+            code = chains.main(["y2", "--tier", "all", "--threads", "1,4", str(out)], host)
         self.assertEqual(code, 1)
         (argv, cwd), = host.commands
-        self.assertEqual(argv[1:], [str(chains.HERE / "y2run.py"), "--engine", "rust", "--tier", "all", "--threads", "1,4",
+        self.assertEqual(argv[1:], [str(chains.HERE / "y2run.py"), "--tier", "all", "--threads", "1,4",
                                     "--dive", str(self.home / "bins/dive"), "--out", str(out.resolve())])
         self.assertEqual(cwd, chains.HERE.parents[3])
-        self.assertEqual(self.log("y2.log"), ["start y2 --engine rust --tier all --threads 1,4 T1", "end y2 rc=1 T2"])
+        self.assertEqual(self.log("y2.log"), ["start y2 --tier all --threads 1,4 T1", "end y2 rc=1 T2"])
         self.assertEqual((out / "console.txt").read_text(), "streamed\n")
 
     def test_default_dive_falls_back_to_the_checkout(self):
         (self.home / "bins/dive").chmod(0o644)
         host = FakeHost(self.home)
-        chains.main(["y2", "--engine", "python", str(self.home / "y2")], host)
+        chains.main(["y2", str(self.home / "y2")], host)
         self.assertIn(str(chains.HERE.parents[3] / "target/release/dive"), host.commands[0][0])
 
     def test_usage(self):

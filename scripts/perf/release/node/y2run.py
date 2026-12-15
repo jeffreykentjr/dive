@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run the Y2 scale ladder (y2-manifest.json) on one engine and check every count.
+"""Run the Y2 scale ladder (y2-manifest.json) on the in-process engine and check every count.
 
 Run from a dive checkout; `node/chains.py y2` is the usual entry point.
 
-  y2run.py --engine python|rust --out DIR [--tier short|all] [--only ID,...] [--threads 1,4,8]
+  y2run.py --out DIR [--tier short|all] [--only ID,...] [--threads 1,4,8]
            [--dive BIN] [--manifest FILE]
 
 Each selected row runs once per thread count, one process at a time, pinned to
@@ -16,14 +16,13 @@ line to DIR/runs.jsonl:
   status count-mismatch  the run finished and some expected value differs (a soundness failure)
   status failed          no report, a nonzero exit, a digest mismatch or a missing input
   status timeout         the hard timeout killed it
-  status skipped         the row has no command for this engine (its reason is kept)
+  status skipped         the row has no command (its rust_pending reason is kept)
 
 Nothing is retried. The exit status is 0 only when every run is ok or skipped.
 
 Environment: DIVE_CACHE_DIR (pinned corpora, default ~/.cache/dive), Y2_SOURCES
 (clones of the non-corpus sources, default ~/.cache/dive/y2-sources), Y2_CPUS
 (comma list or ranges), Y2_TIMEOUT_FACTOR (multiplies timeout_s, default 1),
-Y2_Z3_PYTHON (a Python with z3-solver==5.4.1.0, for the AsyncRaft rows),
 Y2_EWD998_RING (the ewd998_ring example, default target/release/examples/ewd998_ring),
 Y2_NAMED_INDUCTION (the named_induction example, default target/release/examples/named_induction).
 """
@@ -42,6 +41,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "records"))
 import y2lib  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, *[".."] * 4))
+ENGINE = "rust"
 
 
 def sha256(path):
@@ -131,29 +131,27 @@ def derive(row, values, work):
 
 
 def needed_sources(row):
-    text = json.dumps([row.get("command"), row.get("commands"), row.get("derive")])
+    text = json.dumps([row.get("command"), row.get("derive")])
     return [n for n in ("examples", "modules", "emergency", "i3dp", "scimitar") if "{" + n + "}" in text]
 
 
-def run_one(row, engine, threads, args, manifest, base, cache, out_dir, cpu_list):
-    rec = {"id": row["id"], "engine": engine, "threads": threads}
-    command = row["commands"].get(engine) if "commands" in row else row["command"]
+def run_one(row, threads, manifest, base, cache, out_dir, cpu_list):
+    rec = {"id": row["id"], "engine": ENGINE, "threads": threads}
+    command = row["command"]
     if command is None:
-        return dict(rec, status="skipped", reason=row.get("rust_pending", f"no {engine} command"))
+        return dict(rec, status="skipped", reason=row.get("rust_pending", "no command"))
     work = os.path.join(out_dir, "work", f"{row['id']}-t{threads}")
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
-    eng = manifest["engines"][engine]
+    eng = manifest["engines"][ENGINE]
     factor = float(os.environ.get("Y2_TIMEOUT_FACTOR", "1"))
     limit = int(row["timeout_s"] * factor)
     values = dict(base, work=work, threads=str(threads), timeout_s=str(limit),
-                  thread_args=eng["thread_args"] if "commands" not in row else [],
+                  thread_args=eng["thread_args"],
                   time_limit_args=["--time-limit", f"{limit}s"])
     try:
         for name in needed_sources(row):
             values[name] = source_dir(name, manifest["sources"][name], cache)
-        if "{z3_python}" in json.dumps(command) and not values.get("z3_python"):
-            raise Failure("set Y2_Z3_PYTHON to a Python with z3-solver==5.4.1.0")
         derive(row, values, work)
         argv = expand(command, values)
     except (Failure, OSError, subprocess.CalledProcessError) as e:
@@ -199,7 +197,6 @@ def run_one(row, engine, threads, args, manifest, base, cache, out_dir, cpu_list
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--engine", required=True, choices=("python", "rust"))
     p.add_argument("--out", required=True)
     p.add_argument("--tier", choices=("short", "all"), default="short")
     p.add_argument("--only", help="comma-separated row ids (any tier)")
@@ -210,18 +207,9 @@ def main():
     args.out = os.path.abspath(args.out)
     manifest = y2lib.load_manifest(args.manifest)
     dive = os.path.abspath(args.dive)
-    worker = os.path.join(os.path.dirname(dive), "libexec", "dive-symbolic")
-    if args.engine == "python" and not os.path.isfile(os.path.join(worker, "check.py")):
-        sys.exit(f"--engine python needs the Python/CUDD worker in {worker} (scripts/symbolic/package-worker.py)")
-    if args.engine == "rust" and os.path.exists(worker):
-        sys.exit(f"--engine rust refuses to run while {worker} exists: a run could reach the Python worker")
     cache = os.environ.get("DIVE_CACHE_DIR", os.path.expanduser("~/.cache/dive"))
-    exporter = os.path.join(worker, "symbolic_input")
-    if not os.path.exists(exporter):
-        exporter = os.path.join(REPO, "target", "release", "examples", "symbolic_input")
+    exporter = os.path.join(REPO, "target", "release", "examples", "symbolic_input")
     base = {"dive": dive, "repo": REPO, "exporter": exporter,
-            "worker_python": os.path.join(worker, "python", "bin", "python3.11"),
-            "z3_python": os.environ.get("Y2_Z3_PYTHON", ""),
             "ewd998_ring": os.environ.get("Y2_EWD998_RING",
                                           os.path.join(REPO, "target", "release", "examples", "ewd998_ring")),
             "named_induction": os.environ.get("Y2_NAMED_INDUCTION",
@@ -236,7 +224,7 @@ def main():
         rows = [r for r in rows if r["id"] in want]
     elif args.tier == "short":
         rows = [r for r in rows if r["tier"] == "short"]
-    threads = [int(t) for t in args.threads.split(",")] if args.threads else manifest["engines"][args.engine]["threads"]
+    threads = [int(t) for t in args.threads.split(",")] if args.threads else manifest["engines"][ENGINE]["threads"]
     cpu_list = cpus()
     if max(threads) > len(cpu_list):
         sys.exit(f"{max(threads)} threads but only {len(cpu_list)} CPUs in Y2_CPUS")
@@ -247,12 +235,9 @@ def main():
     dirty = bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=REPO,
                                 capture_output=True, text=True).stdout.strip())
     files = {"dive": dive}
-    if args.engine == "rust" and any(row["id"] == "mongoraft-induction" for row in rows):
+    if any(row["id"] == "mongoraft-induction" for row in rows):
         files["named_induction"] = base["named_induction"]
-    if args.engine == "python":
-        files.update({f"libexec/dive-symbolic/{n}": os.path.join(worker, n)
-                      for n in ("symbolic_input", "check.py", "engine.py", "finite_values.py", "induction.py")})
-    info = {"engine": args.engine, "source": head, "dirty": dirty, "manifest_sha256": sha256(args.manifest),
+    info = {"engine": ENGINE, "source": head, "dirty": dirty, "manifest_sha256": sha256(args.manifest),
             "tier": args.tier, "only": args.only, "threads": threads, "host": host,
             "timeout_factor": float(os.environ.get("Y2_TIMEOUT_FACTOR", "1")),
             "sha256": {k: sha256(v) for k, v in files.items() if os.path.exists(v)},
@@ -262,11 +247,10 @@ def main():
     bad = 0
     with open(os.path.join(args.out, "runs.jsonl"), "a") as log:
         for row in rows:
-            has_command = row["commands"].get(args.engine) if "commands" in row else row["command"]
-            # The Python worker runs at one thread; a row with no command for this engine is skipped once.
-            row_threads = [1] if args.engine == "python" else threads if has_command else threads[:1]
+            # A row with no command is skipped once.
+            row_threads = threads if row["command"] else threads[:1]
             for t in row_threads:
-                rec = run_one(row, args.engine, t, args, manifest, base, cache, args.out, cpu_list)
+                rec = run_one(row, t, manifest, base, cache, args.out, cpu_list)
                 log.write(json.dumps(rec) + "\n")
                 log.flush()
                 print(f"{rec['id']} t{t} {rec['status']} {rec.get('wall_s', '')} {rec.get('reason', '')}"

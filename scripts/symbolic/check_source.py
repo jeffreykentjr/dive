@@ -13,8 +13,7 @@ from checker_command import checker
 from check_property_proof import check_named_fragment
 from test_fragment import check_fragment
 
-SCRIPT = Path(__file__).resolve().with_name("check.py")
-ROOT = SCRIPT.parents[2]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():

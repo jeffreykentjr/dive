@@ -1,6 +1,6 @@
 //! Packed search and witness.
 //!
-//! `fixtures/packed-search.json` (from `fixtures/make_packed_search.py`)
+//! `fixtures/packed-search.json` (a frozen record; its generator was removed with the Python engine)
 //! holds what the compiled worker of the Python engine reports for small
 //! models: `packed_codegen.py` fills `packed_worker.rs.in`, rustc 1.99.0
 //! compiles it with `compiled.py`'s flags, and the binary runs at 1 and 8
@@ -98,7 +98,7 @@ fn permutations(size: usize) -> Vec<Vec<usize>> {
 }
 
 /// The document the exporter writes for a fixture model: its module and
-/// the configuration `make_packed.py` writes from the same data.
+/// the configuration the generator wrote from the same data.
 fn document(model: &Value) -> Outcome<SymbolicInput> {
     let ir = lower_source(model["module"].as_str().ok_or("no module")?)?;
     let mut constants = Vec::new();
@@ -208,7 +208,7 @@ fn fixture_model(id: &str) -> Outcome<Value> {
 }
 
 /// The program of a fixture model, with its `tamper` applied: the rank
-/// table entry of that word removed, as `make_packed_search.py` removes it
+/// table entry of that word removed, as the generator removed it
 /// from the emitted source.
 fn fixture_program(model: &Value) -> Outcome<Program> {
     let id = model["id"].as_str().ok_or("no id")?;

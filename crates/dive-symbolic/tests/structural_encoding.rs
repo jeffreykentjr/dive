@@ -20,8 +20,8 @@
 //! - `Tail` and `Append`, written through `encode`, land on the one
 //!   encoding of the expected sequence from every state the rule keeps.
 //!
-//! The differential ladder checks the same layouts end to end against the
-//! Python engine (`scripts/symbolic/differential/corpus/T2.toml`,
+//! The frozen probe records check the same layouts end to end against the
+//! Python engine's streams (`fixtures/probe-corpus/T2.toml`,
 //! `path-seq-two-ways`) and `dive-api/tests/symbolic_path_sequences.rs`
 //! against Core.
 

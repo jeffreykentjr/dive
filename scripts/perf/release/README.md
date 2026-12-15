@@ -205,24 +205,22 @@ about twice that figure. A run whose counts differ is a soundness failure, never
 a slower number. `tier` is `long` for rows whose Python run took 20 minutes or
 more.
 
-From a dive checkout on the node (release `dive`, plus for the Python engine the
-worker that `scripts/symbolic/package-worker.py` puts in `libexec/dive-symbolic`
-beside it):
+From a dive checkout on the node, with the release `dive` and the
+`symbolic_input`, `ewd998_ring` and `named_induction` examples built:
 
 ```sh
-scripts/perf/release/node/chains.py y2 --engine python ~/m/y2-python          # short tier, one thread
-scripts/perf/release/node/chains.py y2 --engine rust --tier all ~/m/y2-rust   # 1, 4 and 8 threads
+scripts/perf/release/node/chains.py y2 --tier all ~/m/y2-rust   # 1, 4 and 8 threads
 DIVE_CAMPAIGN=0.3 scripts/perf/release/records/y2record.py \
-  --out conformance/reports/perf/<date>-y2-<engine>-<source8>.json ~/m/y2-<engine>
-scripts/perf/release/records/gains.py y2 <rust-record> --python <python-record>
+  --out conformance/reports/perf/<date>-y2-rust-<source8>.json ~/m/y2-rust
+scripts/perf/release/records/gains.py y2 <rust-record>
 ```
 
-`--engine rust` sets `DIVE_SYMBOLIC_ENGINE=rust` and refuses to start while a
-Python worker sits beside `dive`. `--only ID,...` selects rows, `--threads`
+The chain runs the in-process engine. `--only ID,...` selects rows, `--threads`
 overrides the thread counts and `--wait FILE` starts after another chain. The
-AsyncRaft rows need `Y2_Z3_PYTHON` (a Python with `z3-solver==5.4.1.0`); the
-EmergencyCall, I3DP and Scimitar sources are cloned at their pinned commits on
-first use. `node/y2run.py` documents the statuses and the rest of the
+AsyncRaft rows have no command and are skipped with their `rust_pending`
+reason. The EmergencyCall, I3DP and Scimitar sources are cloned at their pinned
+commits on first use. `gains.py y2 --python RECORD` compares with a committed
+Python-engine record instead of the manifest's baseline. `node/y2run.py` documents the statuses and the rest of the
 environment. `y2record.py` writes the record even when a run failed, and exits 1
 unless every run is ok or skipped.
 

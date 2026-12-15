@@ -1,5 +1,0 @@
-# Property proofs and deadlock: both engines agree on the whole stream, rows
-# included.
-[[gate]]
-entries = ["deadlock-*"]
-through = "end"

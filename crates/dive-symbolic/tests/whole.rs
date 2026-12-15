@@ -1,6 +1,6 @@
 //! The whole-values model against the Python engine.
 //!
-//! `fixtures/whole.json` (from `fixtures/make_whole.py`) holds, for small
+//! `fixtures/whole.json` (a frozen record; its generator was removed with the Python engine) holds, for small
 //! modules, the outcome of a fresh check as `engine.check_revisions` reaches
 //! it: the row and trace of `FiniteValueModel.check`, or the text of its
 //! refusal. It covers `check_whole_values`'s fresh rows and its seven

@@ -1,6 +1,0 @@
-# Slice I1: finite induction runs outside the probe; its entries carry the
-# files of rows/I1.toml. The probe runs the reachability driver on each
-# entry's first revision, which refuses the unbounded counter at its layout.
-[[gate]]
-entries = ["finite-bounded", "finite-preview"]
-through = "end"

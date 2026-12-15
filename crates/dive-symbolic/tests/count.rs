@@ -1,7 +1,7 @@
 //! The manager session, exact counts and content identities against the
 //! Python engine on CUDD, replayed without either.
 //!
-//! - `fixtures/cudd-counts.json` (written by `fixtures/make_cudd_counts.py`):
+//! - `fixtures/cudd-counts.json` (a frozen record; its generator was removed with the Python engine):
 //!   `FiniteRelation.state_count` and `FiniteRelation.counts` beyond 128 bits
 //!   and around the 52-bit switch, with both identity hashes.
 //! - `dive-bdd`'s `cudd-pins.json`: both identity hashes and the counts of

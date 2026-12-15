@@ -1,9 +1,0 @@
-# Slice P3: the compiled driver. The probe has no packed stage; the first
-# revision of each entry is the symbolic engine's check of the same model,
-# which agrees through the whole stream. rows/P3.toml compares the compiled
-# rows of both engines.
-
-[[gate]]
-entries = ["compiled-receipts", "compiled-wide-receipts"]
-kinds = ["source"]
-through = "end"

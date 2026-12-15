@@ -94,11 +94,9 @@ quiet = true
 binding = "none (macOS has no NUMA binding); one measured process at a time"
 
 # Gate Y2: the symbolic scale ladder (y2-manifest.json, node/chains.py y2,
-# records/y2record.py). The Python/CUDD baseline and the Rust run use the same
-# host, binding and thread counts.
+# records/y2record.py). Each row's Python figure is the baseline the manifest
+# records.
 [y2]
 manifest = "scripts/perf/release/y2-manifest.json"
 threads = [1, 4, 8]
-python_threads = [1]
 binding = "numactl --cpunodebind=0 --membind=0, then taskset to the first N CPUs of node 0 for an N-thread run"
-cudd = "dd 0.6.0 with CUDD 3.0.0 as bundled by scripts/symbolic/package-worker.sh, dynamic reordering off"

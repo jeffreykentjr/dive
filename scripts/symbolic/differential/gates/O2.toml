@@ -1,8 +1,0 @@
-# Slice O2: the occupancy driver. Its corpus entries are the Crew module of
-# check_occupancy.py and the TCommit support files; the driver is graded by
-# rows/O2.toml, and the probe holds the bit-level engine on the same files
-# to the stage both engines agree through.
-
-[[gate]]
-entries = ["crew*", "tcommit-supports"]
-through = "end"

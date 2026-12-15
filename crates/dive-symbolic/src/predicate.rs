@@ -23,7 +23,7 @@
 //! every file either engine accepts reads to the same function and every
 //! refusal Python words on purpose has its text. Where Python fails by
 //! accident (a `KeyError`, a `TypeError`, a JSON syntax error) the refusal is
-//! named here instead; `scripts/symbolic/differential/normalize/E5a.toml`
+//! named here instead; `docs/developer/symbolic-port-differences.md` (E5a)
 //! lists those texts and the two corners where the readers differ.
 //!
 //! Ported from `scripts/symbolic/induction.py` (`encode`, `store`, `read`,

@@ -1,7 +1,7 @@
 //! Layout inference and the static variable order.
 //!
 //! The differential ladder compares the layout stages with the Python
-//! engine on the corpus (`scripts/symbolic/differential/corpus/K3.toml`).
+//! engine on the corpus (`fixtures/probe-corpus/K3.toml`).
 //! These tests pin what the ladder cannot reach: the table order of a
 //! permuted model (none), index-symmetry lanes, the compiled program's
 //! 63-bit limit, and every refusal of the ported range, including those that

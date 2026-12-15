@@ -32,7 +32,7 @@ follow progress:
                       ~/sim; touch ~/sim/DONE
   d7-mac OUT          D7 macOS spot check from the root of a dive checkout
                       with target/release/{dive,dive-bench} built
-  y2 [--engine E] [--tier T] [--only IDS] [--threads N,...] [--dive BIN]
+  y2 [--tier T] [--only IDS] [--threads N,...] [--dive BIN]
      [--wait FILE] OUT
                       Gate Y2: run y2run.py from the repository holding this
                       file and exit with its status (1: some run was not ok)
@@ -464,7 +464,7 @@ def y2(host: Host, args: argparse.Namespace) -> int:
     chain = Path(os.environ.get("Y2_CHAIN_LOG") or host.home / "chain.log")
     repo = HERE.parents[3]
     passed = []
-    for flag in ("engine", "tier", "only", "threads"):
+    for flag in ("tier", "only", "threads"):
         value = getattr(args, flag)
         if value is not None:
             passed += [f"--{flag}", value]
@@ -504,7 +504,7 @@ def parse(argv: Sequence[str]) -> argparse.Namespace:
     p = sub.add_parser("d7-mac", help="D7 macOS spot check")
     p.add_argument("out", type=Path)
     p = sub.add_parser("y2", help="Gate Y2 scale ladder")
-    for flag in ("--engine", "--tier", "--only", "--threads", "--dive", "--wait"):
+    for flag in ("--tier", "--only", "--threads", "--dive", "--wait"):
         p.add_argument(flag)
     p.add_argument("out")
     return parser.parse_args(argv)

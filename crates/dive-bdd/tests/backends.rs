@@ -20,6 +20,7 @@ use dive_bdd::{
 };
 use num_bigint::BigUint;
 
+/// A frozen record of the Python checker's predicate encoder; its generator was removed with the Python engine.
 const FIXTURE: &str = include_str!("fixtures/cudd-predicates.json");
 
 fn var(index: usize) -> Var {

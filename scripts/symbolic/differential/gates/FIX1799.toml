@@ -1,4 +1,0 @@
-# CHOOSE: both engines agree on the whole stream, refusals included.
-[[gate]]
-entries = ["choose-*"]
-through = "end"

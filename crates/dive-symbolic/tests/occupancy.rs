@@ -1,9 +1,9 @@
 //! The occupancy engine against the Python engine's own answers.
 //!
-//! `fixtures/make_occupancy.py` runs `scripts/symbolic/occupancy_source.py`,
-//! `occupancy.py` and `occupancy_predicate.py` on the models it lists and
-//! writes `fixtures/occupancy-crew.json`, `occupancy-models.json` and
-//! `occupancy-support.json`; its header documents their fields. The tests
+//! `fixtures/occupancy-crew.json`, `occupancy-models.json` and
+//! `occupancy-support.json` are frozen records of the Python engine's
+//! `occupancy_source.py`, `occupancy.py` and `occupancy_predicate.py` on the
+//! models they list; its generator was removed with the Python engine. The tests
 //! here lower the same modules, check that they arrive at the exporter's
 //! document byte for byte, and compare every answer: refusals in check
 //! order, move tables, violations, search rows, traces, closures, proof

@@ -187,8 +187,8 @@ class Manifest(unittest.TestCase):
             with self.subTest(row=row["id"]):
                 self.assertIn(row["tier"], ("short", "long"))
                 self.assertGreaterEqual(row["timeout_s"], 120)
-                self.assertTrue(("command" in row) != ("commands" in row))
-                if "commands" in row and row["commands"]["rust"] is None:
+                self.assertIn("command", row)
+                if row["command"] is None:
                     self.assertIn("rust_pending", row)
                 for d in row.get("derive", []):
                     self.assertRegex(d["sha256"], "^[0-9a-f]{64}$")
@@ -238,36 +238,28 @@ class Compare(unittest.TestCase):
 
 
 class Runner(unittest.TestCase):
-    def test_rust_engine_refuses_a_python_worker(self):
+    def test_unknown_rows_stop_the_runner(self):
         with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "bin", "libexec", "dive-symbolic"))
-            r = run(os.path.join(REL, "node", "y2run.py"), "--engine", "rust", "--dive", os.path.join(tmp, "bin", "dive"),
-                    "--out", os.path.join(tmp, "out"), "--only", "kvs-small")
+            r = run(os.path.join(REL, "node", "y2run.py"), "--dive", os.path.join(tmp, "dive"),
+                    "--out", os.path.join(tmp, "out"), "--only", "no-such-row")
             self.assertNotEqual(r.returncode, 0)
-            self.assertIn("refuses to run", r.stderr)
-
-    def test_python_engine_needs_the_worker(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            r = run(os.path.join(REL, "node", "y2run.py"), "--engine", "python", "--dive", os.path.join(tmp, "dive"),
-                    "--out", os.path.join(tmp, "out"))
-            self.assertNotEqual(r.returncode, 0)
-            self.assertIn("needs the Python/CUDD worker", r.stderr)
+            self.assertIn("unknown row ids", r.stderr)
 
     def test_a_count_mismatch_fails_the_record(self):
         m = y2lib.load_manifest()
         with tempfile.TemporaryDirectory() as tmp:
             d = os.path.join(tmp, "run")
             os.makedirs(d)
-            info = {"engine": "python", "source": "0" * 40, "dirty": False, "tier": "short", "only": "kvs-small,tcommit-3",
+            info = {"engine": "rust", "source": "0" * 40, "dirty": False, "tier": "short", "only": "kvs-small,tcommit-3",
                     "threads": [1], "host": {"cpu": "test", "machine": "x86_64", "kernel": "test", "cpus": [0]},
                     "timeout_factor": 1.0, "sha256": {"dive": "1" * 64}, "started": "2026-12-09T00:00:00Z",
                     "manifest_sha256": hashlib.sha256(read(y2lib.MANIFEST, "rb")).hexdigest()}
             with open(os.path.join(d, "hostinfo.json"), "w") as f:
                 json.dump(info, f)
             rows = {r["id"]: r for r in m["rows"]}
-            good = {"id": "tcommit-3", "engine": "python", "threads": 1, "status": "ok", "exit": 0, "wall_s": 1.0,
+            good = {"id": "tcommit-3", "engine": "rust", "threads": 1, "status": "ok", "exit": 0, "wall_s": 1.0,
                     "peak_rss_kib": 1000, "observed": rows["tcommit-3"]["expect"]}
-            bad = {"id": "kvs-small", "engine": "python", "threads": 1, "status": "count-mismatch", "exit": 0,
+            bad = {"id": "kvs-small", "engine": "rust", "threads": 1, "status": "count-mismatch", "exit": 0,
                    "wall_s": 5.0, "peak_rss_kib": 1000, "argv": ["/home/somebody/dive"],
                    "mismatches": [{"key": "distinct", "expected": "3409605", "observed": "3409606"}]}
             with open(os.path.join(d, "runs.jsonl"), "w") as f:

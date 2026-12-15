@@ -3,8 +3,7 @@
 //! One emitter per stage of `SourceModel.__init__`, called by
 //! [`bind::source_model`](crate::bind::source_model) and
 //! [`bind::bound`](crate::bind::bound) at the point where the Python probe
-//! (`scripts/symbolic/differential/probe.py`, class `Probed`) emits the
-//! event. The fields of each stage are in the protocol's stage table. An
+//! (class `Probed`) emitted the event, so the frozen digests still hold. An
 //! emitter does nothing when the probe is not [enabled](crate::probe::Probe::enabled).
 //!
 //! The slice that ports the step a stage reports writes its emitter here:

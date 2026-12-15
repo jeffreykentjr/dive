@@ -3,7 +3,7 @@
 //! Each test lowers a small module and evaluates one of its definitions with
 //! the base evaluator. The differential ladder compares the same code with
 //! the Python engine through `assume[i]` and `spec`
-//! (`scripts/symbolic/differential/corpus/K2.toml`); these tests pin what
+//! (`fixtures/probe-corpus/K2.toml`); these tests pin what
 //! the ladder cannot see: the order in which subexpressions are evaluated,
 //! every refusal of the ported range, the refusals Python only meets by
 //! accident, and shapes no exporter writes.
@@ -960,14 +960,14 @@ fn nesting_past_the_depth_limit_is_refused() -> Outcome<()> {
     })
 }
 
-/// The differences `normalize/K2.toml` declares from the Python engine.
-const DECLARED: &str = include_str!("../../../scripts/symbolic/differential/normalize/K2.toml");
+/// The differences `fixtures/declared/K2.toml` declares from the Python engine.
+const DECLARED: &str = include_str!("fixtures/declared/K2.toml");
 
 fn declared(id: &str) -> Outcome<()> {
     if DECLARED.contains(&format!("id = \"{id}\"")) {
         Ok(())
     } else {
-        Err(format!("normalize/K2.toml does not declare {id}"))
+        Err(format!("fixtures/declared/K2.toml does not declare {id}"))
     }
 }
 

@@ -2,7 +2,7 @@
 //!
 //! The differential ladder compares the comprehensions with the Python
 //! engine through `assume[i]` and `spec`
-//! (`scripts/symbolic/differential/corpus/E3.toml`). These tests pin what
+//! (`fixtures/probe-corpus/E3.toml`). These tests pin what
 //! the ladder cannot see: every refusal of the ported range, shapes no
 //! exporter writes, the bindings a false guard skips, and the
 //! pair-exclusion shortcut, which only runs once the layout is read. The
@@ -745,8 +745,8 @@ fn the_shortcut_is_not_tried_while_init_is_read() -> Outcome<()> {
     })
 }
 
-/// The differences `normalize/E3.toml` declares from the Python engine.
-const DECLARED: &str = include_str!("../../../scripts/symbolic/differential/normalize/E3.toml");
+/// The differences `fixtures/declared/E3.toml` declares from the Python engine.
+const DECLARED: &str = include_str!("fixtures/declared/E3.toml");
 
 /// Declared difference `pair-exclusion-shape`: where Python's shortcut fails
 /// on a layout type it cannot read (a variable without a type, a function
@@ -756,7 +756,7 @@ const DECLARED: &str = include_str!("../../../scripts/symbolic/differential/norm
 fn an_unreadable_layout_type_leaves_the_quantifier_to_the_general_evaluation() -> Outcome<()> {
     assert!(
         DECLARED.contains("id = \"pair-exclusion-shape\""),
-        "normalize/E3.toml does not declare pair-exclusion-shape"
+        "fixtures/declared/E3.toml does not declare pair-exclusion-shape"
     );
     let doc = document(lower(PAIR_TRUTH)?)?;
     let two = ids(2);

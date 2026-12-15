@@ -2,7 +2,7 @@
 //!
 //! The differential ladder compares `init`, `constraint`, `property[i]` and
 //! `witness[i]` with the Python engine on the corpus
-//! (`scripts/symbolic/differential/corpus/K4.toml` holds the action shapes
+//! (`fixtures/probe-corpus/K4.toml` holds the action shapes
 //! of `test_fragment.py`'s `check_action_guards`). These tests pin the
 //! generated counts TLC reports for those shapes and every refusal of the
 //! ported range (`engine.py` `branches`, `initial_choices`,
@@ -651,8 +651,8 @@ fn long_conjunction(n: usize, in_init: bool) -> String {
 
 const STACK_REFUSAL: &str = dive_symbolic::limits::CALLER_STACK_REFUSAL;
 
-/// The differences `normalize/K4.toml` declares from the Python engine.
-const DECLARED: &str = include_str!("../../../scripts/symbolic/differential/normalize/K4.toml");
+/// The differences `fixtures/declared/K4.toml` declares from the Python engine.
+const DECLARED: &str = include_str!("fixtures/declared/K4.toml");
 
 /// Declared difference `long-conjunction`: Python refuses a conjunction of a
 /// few thousand items with an accidental `RecursionError`; the walk binds it

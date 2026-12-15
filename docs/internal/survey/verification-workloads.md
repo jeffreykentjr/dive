@@ -313,7 +313,7 @@ configured interchangeable lanes to identify exact symmetry orbits. It
 verifies the configured invariants and checks for deadlock where requested.
 The current worker uses one physical core.
 [Source-driven finite checker](../../developer/symbolic-preview.md) ·
-[Packed search emitter](../../../scripts/perf/scale/packed-codegen-probe/emit_finite_search.py)
+[Packed program](../../../crates/dive-symbolic/src/packed)
 
 | TLA+ input | Exact distinct states | Exact generated states | Depth | Cold bind, compile and check | Warm check | Same-host control |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -355,18 +355,13 @@ hash-table trial on the shared workstation stopped at its 620 s limit.
 [Large controls and BDD fixed point](../../developer/large-models.md#repeat-on-the-r2-reference-hardware) ·
 [Parallel dense orbit experiment](https://github.com/Chelis-Lang/dive/tree/perf/finite-atomic-orbits)
 
-Use the symbolic development environment from the user guide to reproduce the
-one-worker generated search. Set `module` and `config` to the original closed
-input paths. For TCommit, pass `--type-invariant TCTypeOK`.
+The compiled strategy runs the same packed search in process. Set `module`
+and `config` to the original closed input paths. For TCommit, pass
+`--type-invariant TCTypeOK`.
 
 ```sh
-cargo build --release --locked -p dive-api --example symbolic_input
-probe_dir=$(mktemp -d)
-target/symbolic-python/bin/python scripts/perf/scale/packed-codegen-probe/emit_finite_search.py \
-  target/release/examples/symbolic_input "$module" "$config" "$probe_dir/worker.rs"
-rustc --edition 2024 -Copt-level=3 -Cpanic=abort -Clto=off -Ccodegen-units=1 \
-  "$probe_dir/worker.rs" -o "$probe_dir/worker"
-"$probe_dir/worker"
+cargo build --release --locked -p dive-cli --bin dive
+target/release/dive check "$module" --config "$config" --strategy compiled --workers 1
 ```
 
 The existing binder declined the original Lamport configuration at its
