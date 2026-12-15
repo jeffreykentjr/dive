@@ -2507,8 +2507,13 @@ impl Compiler<'_> {
             self.enabled_substs()?;
             let action = self.g(a, env)?;
             if let Some(sub) = sub {
-                let same = self.changed_test(sub, env)?;
-                Ok(self.gpush(GNode::StepAngle { action, same }))
+                let (same, free, plain) = self.changed_test(sub, env)?;
+                Ok(self.gpush(GNode::StepAngle {
+                    action,
+                    same,
+                    free,
+                    plain,
+                }))
             } else {
                 Ok(action)
             }
@@ -2665,7 +2670,7 @@ impl Compiler<'_> {
                 unch(vars, out, &mut p);
                 inner |= self.g_free(*action, out, depth + 1, instance)?;
             }
-            GNode::StepAngle { action, same } => {
+            GNode::StepAngle { action, same, .. } => {
                 p(*same, out);
                 inner |= self.g_free(*action, out, depth + 1, instance)?;
             }
@@ -3140,7 +3145,7 @@ impl Compiler<'_> {
                 // creates no branch cutoff; retain actual substitutions in
                 // both modes rather than applying ENABLED's identity proof.
                 self.step = true;
-                let same = self.changed_test(sub, env)?;
+                let (same, _, _) = self.changed_test(sub, env)?;
                 let changed = self.push(Node::Not(same))?;
                 let action = self.p(r.expr, env, Mode::Plain)?;
                 self.step = false;
@@ -6032,8 +6037,13 @@ impl Compiler<'_> {
                 }
                 let (action, sub) = (*action, *sub);
                 let a = self.g(action, env)?;
-                let same = self.changed_test(sub, env)?;
-                Ok(self.gpush(GNode::StepAngle { action: a, same }))
+                let (same, free, plain) = self.changed_test(sub, env)?;
+                Ok(self.gpush(GNode::StepAngle {
+                    action: a,
+                    same,
+                    free,
+                    plain,
+                }))
             }
             Expr::FcnApply { fcn, arg } => {
                 let (fcn, arg) = (*fcn, *arg);

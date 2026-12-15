@@ -45,6 +45,11 @@ reproduce TLC:
   values, so a fairness action taken by only some of them is not decided by
   generation order
   ([D-059](#d-059-liveness-under-a-view-whose-steps-into-one-class-differ)).
+- `WF_v(A)`, `SF_v(A)` and `ENABLED <<A>>_v` are decided, wherever
+  `ENABLED` is evaluated, when `A` leaves a variable of `v` without a primed
+  value and `v` is that variable or a tuple containing it; TLC stops with an
+  error
+  ([D-060](#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free)).
 - Temporal checking uses dive's own schedule and validated counterexamples;
   TLC's `-lncheck off` and `-lncheck final` behavior is not reproduced.
 - A property such as `~(\A i \in {} : []TRUE)` is checked, where TLC stops at
@@ -1827,6 +1832,33 @@ Inv == s[1] = 1
 **What dive does.** dive reports the error as `TLC_NESTED_EXPRESSION` (2103), with TLC's message, the initial state, and exit 75, as TLC's. The verdict is `evaluation-error` in both cases. In the JSON report, `tlc.verified` is false, because 2103 is not the class TLC reports here. Under `--compat=tlc` a note says so; this is a [compat gap](#compat-gaps).
 
 **Reproduce.** `IeoTupleErr`, `IeoTupleErr3` and `IeoScalarApply` of `init-error-order`.
+
+---
+
+## D-060: ENABLED of a subscripted action that leaves a primed variable free
+
+| | |
+|---|---|
+| **Kind** | Different answer |
+| **Default** | Decided where `v` is the free variable or a tuple containing it; refused by name otherwise |
+| **TLC behavior** | `--compat=tlc` reports TLC's error for a literal `ENABLED` in an invariant, constraint or property state predicate, and refuses fairness by name |
+| **Status** | default |
+
+**What TLC does.** `WF_v(A)` and `SF_v(A)` need `ENABLED <<A>>_v`. When `A` does not say what a variable of `v` becomes, TLC stops:
+
+```tla
+VARIABLES x, h
+Next == x' = 1 - x /\ h' = (h + 1) % 3
+B == x = 1 /\ x' = 0 /\ h = 2
+Spec == Init /\ [][Next]_<<x, h>> /\ WF_<<x, h>>(Next)
+Weak == WF_h(B) => []<>(x = 2)
+```
+
+TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator does not specify the primed value of the variable h occurring in the state formula v." It prints the same message for a literal `ENABLED <<B>>_h` in an invariant, a constraint or a property such as `[](~ENABLED <<B>>_h)`.
+
+**What dive does.** In TLA+, `h'` may be any value when `B` does not constrain it, so a `B` step that changes `h` exists wherever `B` is enabled. dive decides `ENABLED <<B>>_h` that way wherever it is evaluated, when the subscript is the free variable or a tuple with it as a component, written directly or through a definition (such as `vars`), an operator applied to arguments (such as `Id(h)`), a `LET` or an `INSTANCE` (such as `I!Y`), up to 64 steps deep. It reports that `Weak` is violated, with a counterexample the trace validator checks, and checks invariants, constraints and properties that use such an `ENABLED` to the end. A subscript that only computes from the free variable, such as `<<h % 1>>` or `[a |-> h]`, may not be able to change, and a later conjunct such as `<<B>>_h /\ h' = h` reads the free value, so dive refuses those by name. Under `--compat=tlc` dive reports TLC's error for a literal `ENABLED` in a safety check, and refuses fairness by name, because it does not reproduce the state at which TLC's liveness pass raises it.
+
+**Reproduce.** `enabled-free-primes` `FreePrimes/Weak.cfg` and `EnPred/PD.cfg`.
 
 ---
 

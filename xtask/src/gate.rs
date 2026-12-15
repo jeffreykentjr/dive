@@ -91,6 +91,8 @@ const CORPUS_ARGS: &[&str] = &[
     "--corpus",
     "view-liveness-certificate",
     "--corpus",
+    "enabled-free-primes",
+    "--corpus",
     "init-operator-arguments",
     "--corpus",
     "init-error-order",

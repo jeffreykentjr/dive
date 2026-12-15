@@ -15,6 +15,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Name (dive option) | TLC behaviour (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
 | General class at an initial invariant error (D-061) | When an invariant fails to evaluate on an initial state inside a tuple, record or function value, TLC's diagnostic second pass raises `TLC_FINGERPRINT_EXCEPTION` (2147) and reports that class; which class TLC reports depends on the value object's source and on the receiver that raised the error | Core reports the error with its general class, `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state (2102) and exit 75; the report keeps `tlc.verified` false, because 2103 is not TLC's class here | `--compat=tlc` reports the same class; a documented gap | changing | default on Core; scored only where `conformance/expected-divergences.toml` pins the exact class pair | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
+| ENABLED of a subscripted action that leaves a primed variable free (D-060) | `ENABLED <<A>>_v`, in `WF_v(A)`, `SF_v(A)` or a literal `ENABLED`, stops with an error when `A` does not give a primed value to a variable `v` reads | Decides it wherever `ENABLED` is evaluated when `v` is that variable or a tuple with it as a component, through definitions, operator arguments and `LET`; any other `v` that reads it is refused by name | `--compat=tlc` reports TLC's WF/SF error for a literal `ENABLED` in a safety check and refuses fairness by name | changing | default (standing correct-by-default ruling) | `enabled-free-primes` `FreePrimes/Weak.cfg`, `EnInv/*.cfg`, `EnPred/PD.cfg`; `crates/dive-api/tests/core_free_primes.rs`; D-060 |
 | Liveness under a VIEW whose steps into one class differ (D-059) | Each pair of `VIEW` classes keeps the truth of the first step generated between them, so whether a fairness action is taken can depend on generation order | Each step keeps its own truth values; a violation is reported with a counterexample of actual steps that the validator checks | Nominal compat gap: `--compat=tlc` does the same | changing | default (standing correct-by-default ruling) | `liveness-quotient-primary` `ViewTwinTargets/Forward.cfg`; `crates/dive-api/tests/core_view_liveness.rs`; D-059 |
 | Liveness under an uncertified VIEW (D-058) | Temporal properties are checked on the states the `VIEW` keeps, so a `VIEW` that drops data a formula, fairness condition or action reads can miss or invent a violation | When the VIEW certificate fails, check the property on the concrete graph, within the run's budget and `--max-states` (1,000,000 by default), reporting `view_liveness: concrete` and the uncertified reason; refuse by name when it does not finish | Nominal compat gap: `--compat=tlc` does the same | changing | default (owner-approved via the coordinator, 2026-12-14) | `view-liveness-certificate` `Unsound.cfg` models, including `ActionReadsDropped`, `InvariantReadsDropped` and `BoxReadsDropped` for safety checks; `crates/dive-api/tests/core_view_liveness.rs`; D-058 |
 | Stop requests in simulation (D-057) | In `-simulate`, `TLCGet("diameter")` is the number of the trace the current worker is generating, counted per worker; `TLCSet("exit", TRUE)` stops the workers and the run reports success; `TLCGet("duration")` reads the wall clock anywhere | `TLCGet("diameter")` is the 1-based number of the trace in the run's seeded sequence, 0 in Init and the initial states' checks, equal to TLC's at 1 worker; `TLCSet("exit", TRUE)` ends the run after the position that requested it, reported as `stopped` (exit 5) with the trace number, never as success; `TLCGet("duration")` (whole seconds) only as an operand of the comparison that is the condition of `TLCSet("exit", ...)`, refused by name elsewhere | Same rules under `--compat=tlc`; documented gap | changing | default on Core (`dive simulate`) | `StopDiameterInv`, `StopDurationExit` (`simulation-stops`); `crates/dive-api/tests/simulate_stop_requests.rs` |
@@ -1498,6 +1499,64 @@ in both profiles.
 | `IeoScalarApply` | 2147, 3 | 2103, 1 |
 
 See [the user explanation](tlc-differences.md#d-061-general-class-at-an-initial-invariant-error).
+
+## D-060: ENABLED of a subscripted action that leaves a primed variable free
+
+`ENABLED <<A>>_v` (from `WF_v(A)`, `SF_v(A)` or a literal `ENABLED`) asks for
+a successor that satisfies `A` and changes `v`. When `A` leaves a variable
+that `v` reads without a primed value, TLC stops with "The action formula A
+appearing in a WF_v(A) or SF_v(A) operator does not specify the primed value
+of the variable h occurring in the state formula v.", whatever the placement
+and whatever the subscript's shape. In an invariant or a property's state
+predicate it comes inside `TLC_INVARIANT_EVALUATION_FAILED` (2111) with exit
+76; in a constraint, an action constraint, `Init` or a `Next` guard, inside a
+`RuntimeException` with exit 75; in fairness, as a general error with exit
+255 from TLC's liveness pass. In TLA+ such a variable's primed value is
+unconstrained: `A` holds for every choice of it, since its evaluation did not
+read it, and the error is a TLC artifact.
+
+The default profile decides the subscript test wherever `ENABLED` is
+evaluated, when it is the last pending conjunct and `v` is such a variable or
+a tuple with one as a component, followed through definitions, operators
+applied to arguments, `LET` values, `LET` operators, `INSTANCE`
+substitutions and labels (`vars`, `Id(h)`, `Sub(1)` with
+`Sub(a) == <<h, a>>`, `LET v == h IN v`, `I!Y`), at most 64 steps deep: a
+primed value different from the current one exists, so `v` changes and the
+answer is TRUE. One walk, `dive_ir::subscript::step` with its `MAX_DEPTH`,
+decides which constructs are followed. dive-eval's ENABLED search
+(`dive_eval::next::Enab`, `FreePrimes::Decide`), used by the liveness
+checker and the trace validator, resolves references in its environment.
+Core's compiler (`subscript_vars`, giving `GNode::StepAngle`'s `free`, used
+by its machine under `dive_core::Semantics::free_primes`) resolves them in
+its own. Core follows no reference the validator does not, so it decides
+only shapes the validator decides; where it resolves less (a constant bound
+to a definition, an operator substitution), it refuses. A
+`v` that only computes from a free variable (`h % 1`, `[a |-> h]`, a
+`CHOOSE`), and a pending conjunct after the subscript test that reads it
+(`<<B>>_h /\ h' = h`), is refused by name.
+
+Fields that change against TLC in the default profile: where the rule
+decides, the verdict, error class, exit code and counts, and for a violation
+the violated property and the counterexample's length and ending, since dive
+completes the check where TLC stops; where it refuses, the verdict
+(`unsupported`), the error class and the exit code (3).
+
+Under `--compat=tlc` (`FreePrimes::Refuse`), a literal `ENABLED` in a safety
+check raises TLC's message with TLC's outer class and exit code. Fairness,
+and an `ENABLED <<A>>_v` atom of a temporal property, are refused by name:
+TLC raises the error during its liveness pass, at a state its evaluation
+order picks, and reports the behavior up to that state, which dive's
+liveness checker does not reproduce.
+
+The receipts are `enabled-free-primes` `FreePrimes/Weak.cfg` and
+`EnPred/PD.cfg` (decided in the default profile; a refusal and TLC's error
+under `--compat=tlc`), and `FreePrimes/Constant.cfg`, `EnInv/InvMod.cfg` and
+`EnInv/InvPend.cfg` (refused in the default profile). The action constraint
+`EnInv`'s `ActC`, decided in the default profile, and the `LET` and operator
+shapes are checked in `crates/dive-api/tests/core_free_primes.rs`, because
+the harness records no golden for TLC's exit 75.
+See
+[the user explanation](tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free).
 
 ## D-059: Liveness under a VIEW whose steps into one class differ
 

@@ -754,6 +754,28 @@ records source, producer, pins and original observation hashes. Raw outer harnes
 logs and generated golden bytes stay external. This frozen generator does not
 preserve its internal raw Java stdout/stderr; that limitation is explicit.
 
+## enabled-free-primes
+
+`enabled-free-primes` holds three modules for issue #1895 (D-060). In each,
+`B` leaves a primed variable free.
+
+- `FreePrimes`: under `Weak.cfg` (`WF_h(B)`), TLC stops with an error and the
+  default profile reports the violation; `--compat=tlc` refuses by name.
+  Under `Constant.cfg` (`WF_<<h % 1>>(B)`) the subscript cannot change, and
+  both profiles refuse by name.
+- `EnInv`: a literal `ENABLED` in `INVARIANT InvMod` (`<<B>>_<<h % 1>>`) and
+  `INVARIANT InvPend` (`<<B>>_h /\ h' = h`). TLC stops with its WF/SF
+  message ("The action formula A appearing in a WF_v(A) or SF_v(A) operator
+  does not specify the primed value ..."), and `--compat=tlc` reports the
+  same. The default profile refuses both by name. The module's
+  `ACTION_CONSTRAINT ActC` (`<<B>>_h`) has no model here: TLC reports that message
+  inside a `RuntimeException` (exit 75), which the harness does not record as
+  an oracle fact. `crates/dive-api/tests/core_free_primes.rs` checks it in
+  both profiles.
+- `EnPred`: `PD.cfg` checks `[](~ENABLED <<B>>_g)`, where `g` never changes.
+  TLC reports the same message; the default profile reports the violation at
+  (x = 1, h = 2).
+
 ## VIEW liveness certificate controls
 
 `view-liveness-certificate` holds eight modules for issue #1695, each with two

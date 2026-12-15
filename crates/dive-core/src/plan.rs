@@ -509,6 +509,14 @@ pub enum GNode {
         action: G,
         /// `v = v'`, evaluated with `v` in `s0` and `v'` in `s1`.
         same: P,
+        /// The state variables `v` is, or has as a tuple component, by the
+        /// walk of `dive_ir::subscript` (D-060): inside `ENABLED`,
+        /// when one of them is unassigned at the last pending item, `v` can
+        /// change.
+        free: Box<[u16]>,
+        /// `v` in `s0`, evaluated before that answer as the comparison
+        /// would.
+        plain: P,
     },
     /// `f[a]` used as an action, where `f` is a function constructor TLC
     /// keeps lazy (`FcnLambdaValue`, `Tool.getFcnContext`): the body is

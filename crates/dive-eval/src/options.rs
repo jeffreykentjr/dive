@@ -82,6 +82,24 @@ pub enum ActionComposition {
     Tla,
 }
 
+/// How `ENABLED <<A>>_v` is decided when `A` leaves some variable that `v`
+/// reads without a primed value (a free primed variable). TLC stops with an
+/// error there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FreePrimes {
+    /// `--compat=tlc`: a literal `ENABLED` raises TLC's own error, which
+    /// names `WF_v(A)` and `SF_v(A)` in every placement; a fairness or temporal
+    /// `ENABLED <<A>>_v`, which TLC raises during its liveness pass, is
+    /// refused by name.
+    Refuse,
+    /// Decide where a sound rule applies: when `v`, by the walk of
+    /// `dive_ir::subscript`, is a free variable or a tuple with one as a
+    /// component, a primed value different from the current one exists,
+    /// so `v` can change and the answer is TRUE. Refuse by name otherwise.
+    /// The default profile's setting.
+    Decide,
+}
+
 /// The evaluator's options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Options {
@@ -106,6 +124,8 @@ pub struct Options {
     pub warnings: bool,
     /// Action composition (`\cdot`).
     pub action_composition: ActionComposition,
+    /// `ENABLED <<A>>_v` with free primed variables.
+    pub free_primes: FreePrimes,
 }
 
 /// The stack size evaluation needs at [`DEFAULT_MAX_DEPTH`], with room to
@@ -129,6 +149,7 @@ impl Options {
             max_depth: DEFAULT_MAX_DEPTH,
             warnings: true,
             action_composition: ActionComposition::Off,
+            free_primes: FreePrimes::Refuse,
         }
     }
 
@@ -148,6 +169,7 @@ impl Options {
             max_depth: DEFAULT_MAX_DEPTH,
             warnings: true,
             action_composition: ActionComposition::Tla,
+            free_primes: FreePrimes::Decide,
         }
     }
 
@@ -159,6 +181,7 @@ impl Options {
             && self.exploration == ExplorationOrder::Tlc
             && self.comparisons == Comparisons::Tlc
             && self.action_composition != ActionComposition::Tla
+            && self.free_primes == FreePrimes::Refuse
     }
 
     /// The order sets are explored in.
