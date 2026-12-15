@@ -123,6 +123,25 @@ pub const TERMINAL_VERSION: u64 = 8;
 /// an initial state (`initial-temporal-error`, #1716).
 pub const INITIAL_TEMPORAL_ERROR_VERSION: u64 = 9;
 
+/// Version for a lasso that closes on a shifted state (`shift`).
+pub const SHIFT_VERSION: u64 = 10;
+
+/// The closing state of a lasso whose loop prepends to every log
+/// ([`TraceDoc::shift`]).
+///
+/// The variable is a function whose values are sequences. Let `q` be the
+/// longest common prefix of all its sequences in the loop's states (from
+/// `back_to` to the last). The last state's successor is the `back_to` state
+/// with `prefix` inserted after `q` in every sequence, so the behavior runs
+/// the loop with `prefix` repeated once more on each pass.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shift {
+    /// The variable whose sequences grow.
+    pub variable: String,
+    /// The sequence each pass inserts, in the document's JSON form.
+    pub prefix: J,
+}
+
 /// What a trace claims about its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -537,6 +556,12 @@ pub struct TraceDoc {
     /// repeats forever from that successor by checking each step of the loop
     /// with the data the `VIEW` drops hidden ([`dive_eval::hidden`]).
     pub view_closure: bool,
+    /// The lasso closes on a shifted state (`"shift"`, [`Shift`]); version
+    /// [`SHIFT_VERSION`] and a `lasso` ending only. It carries no trust: the
+    /// validator checks the closing step and proves, for every repetition of
+    /// the prefix, that the loop's steps, constraints and temporal leaves
+    /// keep their values.
+    pub shift: Option<Shift>,
     /// Simulation produced the word (`"search": "simulation"`), so a check
     /// reads `TLCGet("level")` at state `k` (numbered from 0) as `k + 1`, as
     /// TLC's simulator does, and no breadth-first discovery level is proved
@@ -752,6 +777,7 @@ impl TraceDoc {
             source: Source::Dive,
             properties: Vec::new(),
             concrete_closure: false,
+            shift: None,
             trace_number: None,
             view_closure: false,
             simulation: false,
@@ -855,6 +881,13 @@ impl TraceDoc {
     #[must_use]
     pub const fn with_concrete_closure(mut self) -> Self {
         self.concrete_closure = true;
+        self
+    }
+
+    /// Declares that the lasso closes on a shifted state ([`Self::shift`]).
+    #[must_use]
+    pub fn with_shift(mut self, shift: Shift) -> Self {
+        self.shift = Some(shift);
         self
     }
 
@@ -974,10 +1007,11 @@ impl TraceDoc {
                     | BAD_PREFIX_VERSION
                     | TERMINAL_VERSION
                     | INITIAL_TEMPORAL_ERROR_VERSION
+                    | SHIFT_VERSION
             )
         ) {
             return Err(format!(
-                "unsupported {FORMAT} version {version:?}; this build reads versions {VERSION}, {INVARIANT_ERROR_VERSION}, {PARTIAL_STATE_VERSION}, {CANDIDATE_ERROR_VERSION}, {TEMPORAL_SOURCE_ERROR_VERSION}, {VIEW_SOURCE_ERROR_VERSION}, {BAD_PREFIX_VERSION}, {TERMINAL_VERSION} and {INITIAL_TEMPORAL_ERROR_VERSION}"
+                "unsupported {FORMAT} version {version:?}; this build reads versions {VERSION}, {INVARIANT_ERROR_VERSION}, {PARTIAL_STATE_VERSION}, {CANDIDATE_ERROR_VERSION}, {TEMPORAL_SOURCE_ERROR_VERSION}, {VIEW_SOURCE_ERROR_VERSION}, {BAD_PREFIX_VERSION}, {TERMINAL_VERSION}, {INITIAL_TEMPORAL_ERROR_VERSION} and {SHIFT_VERSION}"
             ));
         }
         let variables = strings(j.get("variables")).ok_or("`variables` must be a list of names")?;
@@ -1026,6 +1060,7 @@ impl TraceDoc {
             Some(e) => Some(Ending::from_json(e)?),
         };
         check_ending_version(version, ending.as_ref())?;
+        let shift = shift_claim(j, version, ending.as_ref())?;
         let length = match j.get("length") {
             None | Some(J::Null) => None,
             Some(l) => Some(
@@ -1046,6 +1081,7 @@ impl TraceDoc {
             properties: property_names(j)?,
             concrete_closure: closure_claim(j)? == Some(Closure::Concrete),
             view_closure: closure_claim(j)? == Some(Closure::View),
+            shift,
             trace_number,
             simulation: search_claim(j)?,
             witnesses,
@@ -1145,6 +1181,7 @@ impl TraceDoc {
             source: Source::Tlc,
             properties: Vec::new(),
             concrete_closure: false,
+            shift: None,
             trace_number: None,
             view_closure: false,
             simulation: false,
@@ -1199,6 +1236,8 @@ impl TraceDoc {
             TERMINAL_VERSION
         } else if matches!(self.ending, Some(Ending::InitialTemporalError { .. })) {
             INITIAL_TEMPORAL_ERROR_VERSION
+        } else if self.shift.is_some() {
+            SHIFT_VERSION
         } else {
             VERSION
         };
@@ -1219,6 +1258,9 @@ impl TraceDoc {
             j["closure"] = J::from("concrete");
         } else if self.view_closure {
             j["closure"] = J::from("view");
+        }
+        if let Some(shift) = &self.shift {
+            j["shift"] = json!({"variable": shift.variable, "prefix": shift.prefix});
         }
         if self.simulation {
             j["search"] = J::from("simulation");
@@ -1269,6 +1311,42 @@ fn property_names(j: &J) -> Result<Vec<String>, String> {
         None => Ok(Vec::new()),
         Some(names) => {
             strings(Some(names)).ok_or_else(|| "`properties` must be a list of names".into())
+        }
+    }
+}
+
+/// The document's shift claim, which needs exactly version
+/// [`SHIFT_VERSION`] and a `lasso` ending.
+fn shift_claim(
+    j: &J,
+    version: Option<u64>,
+    ending: Option<&Ending>,
+) -> Result<Option<Shift>, String> {
+    let shift = shift_field(j)?;
+    if shift.is_some() != (version == Some(SHIFT_VERSION)) {
+        return Err("a shifted lasso requires exactly dive-trace version 10".into());
+    }
+    if shift.is_some() && !matches!(ending, Some(Ending::Lasso { .. })) {
+        return Err("`shift` needs a `lasso` ending".into());
+    }
+    Ok(shift)
+}
+
+fn shift_field(j: &J) -> Result<Option<Shift>, String> {
+    match j.get("shift") {
+        None | Some(J::Null) => Ok(None),
+        Some(shift) => {
+            let variable = shift
+                .get("variable")
+                .and_then(J::as_str)
+                .ok_or("`shift` needs a `variable` name")?
+                .to_owned();
+            let prefix = shift
+                .get("prefix")
+                .filter(|p| !p.is_null())
+                .ok_or("`shift` needs a `prefix`")?
+                .clone();
+            Ok(Some(Shift { variable, prefix }))
         }
     }
 }

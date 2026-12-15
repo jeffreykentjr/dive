@@ -265,9 +265,10 @@ A counterexample is a JSON document with `"format": "dive-trace"` and a
 | 7 | `bad-prefix`: a finite refutation of a temporal property | [Bad prefixes](#bad-prefixes) |
 | 8 | `terminal`: a sample that stopped at a state with no admitted successor, deadlock checking off | [Simulation samples](#simulation-samples) |
 | 9 | `temporal-initial-state`: an error in a temporal property's state predicate on an initial state | [Error endpoints](#error-endpoints) |
+| 10 | A `lasso` with a `shift`: a loop that grows every sequence of one variable on each pass | [Shifted lassos](#shifted-lassos) |
 
 Each ending has exactly one version, and a document may not be relabeled with
-another. Readers accept all nine and fail closed on an unknown version or
+another. Readers accept all ten and fail closed on an unknown version or
 ending. Tags, endings and loop indexing follow the
 [compatibility policy](reports-and-errors.md#report-compatibility).
 
@@ -297,6 +298,29 @@ state, an action is unknown on the step out of the last state, and `[]`,
 `<>`, `~>`, `WF` and `SF` see an unknown future after it. The word is valid
 only if `P` is definitely false at its first state. A property such as
 `<>Q` or `[]<>Q` can never be refuted this way.
+
+### Shifted lassos
+
+Under a `VIEW` that drops the common prefix of a function of sequences (a
+replicated log), a liveness counterexample can loop through states that
+differ only in that prefix. Such a word adds
+
+```json
+"shift": {"variable": "cLogs", "prefix": {"seq": ["v"]}}
+```
+
+to a `lasso` ending, at version 10. Let `q` be the longest common prefix of
+every sequence of `cLogs` in the loop's states. The last state's successor is
+the `back_to` state with `prefix` inserted after `q` in each sequence, and the
+behavior repeats the loop with one more copy of `prefix` on every pass.
+
+The validator checks the closing step like any other step. It then proves,
+for every prefix built from the word's letters, that each loop step is a Next
+step and keeps every invariant, `CONSTRAINT`, `ACTION_CONSTRAINT` and action
+property, and that every atom, action, `ENABLED` and subscript comparison of
+the temporal properties has the same value on every pass as on the word.
+Anything that reads the prefix itself, such as `Len(cLogs[s]) > 5` or
+`TLCGet("level")`, refuses.
 
 ### Named invariant errors
 

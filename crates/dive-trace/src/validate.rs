@@ -593,6 +593,7 @@ impl<'a> Run<'a> {
             // A VIEW closure is closing-state evidence for the VIEW, proved in
             // `periodic_end`; SYMMETRY still needs concrete closure.
             let evidence = trace.concrete_closure
+                || trace.shift.is_some()
                 || (trace.view_closure
                     && m.symmetry_reduction.is_none()
                     && (m.symmetry.is_none() || m.unreduced_symmetry_liveness()));
@@ -915,6 +916,11 @@ impl<'a> Run<'a> {
             return Ok(Some(why));
         }
         if let Ending::Lasso { back_to } = trace.ending {
+            if trace.shift.is_some() {
+                return Err(Stop::Unsupported(
+                    "a shifted lasso needs its temporal property claims".into(),
+                ));
+            }
             if m.view.is_some() && !trace.concrete_closure {
                 // TLC closes the loop on the VIEW's value, not the state's:
                 // the last state's successor only has the same view as the
@@ -1136,8 +1142,36 @@ impl<'a> Run<'a> {
             Ending::Stuttering => last,
             _ => return Err(Stop::Unsupported("internal nonperiodic ending".into())),
         };
-        let stutter = trace.states[last] == trace.states[back];
-        let step = St::action(trace.states[last].clone(), trace.states[back].clone());
+        let shift_stop = |e| match e {
+            crate::temporal::shift::ShiftError::Invalid(why) => invalid(last, Check::Ending, why),
+            crate::temporal::shift::ShiftError::Unsupported(why) => Stop::Unsupported(why),
+        };
+        let closing_shift = match (&trace.shift, &trace.ending) {
+            (None, _) => None,
+            (Some(shift), Ending::Lasso { back_to }) => Some(
+                crate::temporal::shift::Closing::new(
+                    self.model,
+                    &trace.states,
+                    *back_to,
+                    shift.var,
+                    &shift.prefix,
+                )
+                .map_err(shift_stop)?,
+            ),
+            (Some(_), _) => {
+                return Err(invalid(
+                    last,
+                    Check::Ending,
+                    "a shifted closing needs a lasso ending",
+                ));
+            }
+        };
+        let closing = closing_shift
+            .as_ref()
+            .map_or(&trace.states[back], crate::temporal::shift::Closing::state)
+            .clone();
+        let stutter = trace.states[last] == closing;
+        let step = St::action(trace.states[last].clone(), closing);
         if !stutter {
             self.next(&step, last, "the closing step")?;
             for c in &self.model.action_constraints {
@@ -1151,7 +1185,18 @@ impl<'a> Run<'a> {
                 format!("action property {} is false on the closing step", p.name)
             })?;
         }
-        self.periodic_properties(trace, back, None)
+        // The closing step passed on the word; now every pass of the loop.
+        match closing_shift {
+            Some(closing) => {
+                let word = closing.prove(self.model).map_err(shift_stop)?;
+                self.periodic_properties(
+                    trace,
+                    back,
+                    Some((word.closing(), crate::temporal::LoopProof::Shift(&word))),
+                )
+            }
+            None => self.periodic_properties(trace, back, None),
+        }
     }
 
     /// Whether an earlier state of `trace` than state `k` has state `k`'s
@@ -1215,7 +1260,11 @@ impl<'a> Run<'a> {
         let cycle =
             crate::view_cycle::Cycle::prove(self.model, &trace.states[..n - 1], back_to, closing)
                 .map_err(Stop::Unsupported)?;
-        self.periodic_properties(trace, back_to, Some((closing, &cycle)))
+        self.periodic_properties(
+            trace,
+            back_to,
+            Some((closing, crate::temporal::LoopProof::View(&cycle))),
+        )
     }
 
     /// The behavior conjuncts and claimed properties on a periodic word,
@@ -1224,7 +1273,7 @@ impl<'a> Run<'a> {
         &mut self,
         trace: &Trace,
         back: usize,
-        view: Option<(&State, &crate::view_cycle::Cycle)>,
+        view: Option<(&State, crate::temporal::LoopProof<'_>)>,
     ) -> Result<(), Stop> {
         for p in &self.model.temporals {
             if !self.temporal_truth(&p.pred, trace, back, view)? {
@@ -1292,15 +1341,18 @@ impl<'a> Run<'a> {
         pred: &Pred,
         trace: &Trace,
         back: usize,
-        view: Option<(&State, &crate::view_cycle::Cycle)>,
+        view: Option<(&State, crate::temporal::LoopProof<'_>)>,
     ) -> Result<bool, Stop> {
         use crate::temporal::TemporalError;
+        // A VIEW closing successor is the word's last state; a shifted one
+        // is computed from the word, which ends with the loop.
         let (states, closing, cycle) = match view {
-            Some((closing, cycle)) => (
+            Some((closing, cycle @ crate::temporal::LoopProof::View(_))) => (
                 &trace.states[..trace.states.len() - 1],
                 Some(closing),
                 Some(cycle),
             ),
+            Some((closing, cycle)) => (&trace.states[..], Some(closing), Some(cycle)),
             None => (&trace.states[..], None, None),
         };
         match crate::temporal::evaluate_lasso_in(self.model, pred, states, back, closing, cycle) {

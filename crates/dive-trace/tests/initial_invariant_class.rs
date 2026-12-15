@@ -58,6 +58,7 @@ impl Input {
             length: None,
             properties: Vec::new(),
             concrete_closure: false,
+            shift: None,
             trace_number: None,
             view_closure: false,
             simulation: false,
