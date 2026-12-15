@@ -293,9 +293,7 @@ const fn pure_builtin(op: BuiltinOp) -> bool {
 fn builtin_term(op: BuiltinOp, args: &[Abs], e: ExprId, tlc: bool) -> R<Abs> {
     use BuiltinOp as B;
     let comparable = |k: Option<Kind>| {
-        k.is_some()
-            && k != Some(Kind::Model)
-            && !(tlc && matches!(k, Some(Kind::Set | Kind::Fcn)))
+        k.is_some() && k != Some(Kind::Model) && !(tlc && matches!(k, Some(Kind::Set | Kind::Fcn)))
     };
     let total = match (op, args) {
         (B::Eq | B::Neq, [a, b]) => {
@@ -3404,7 +3402,7 @@ impl Pending {
         match r {
             Ok(b) if b == decides && self.1 => Err(self.0.take().map_or_else(
                 || Fail::Eval(EvalError::bug("a pending operand without its failure")),
-                may_fail,
+                may_fail_as,
             )),
             Ok(b) => Ok(b == decides),
             Err(f @ Fail::Undecided { .. }) => {
@@ -3423,7 +3421,7 @@ impl Pending {
             // An error after an undecided operand: in a state where that
             // operand decides, the junction ends before the error, and in
             // another it raises it, so the junction may fail.
-            Err(f) => Err(self.0.take().map_or(f, may_fail)),
+            Err(f) => Err(self.0.take().map_or(f, may_fail_as)),
         }
     }
 
@@ -3436,7 +3434,7 @@ impl Pending {
                 expr: e,
                 what: COMPLETE,
             }),
-            Some(f) => Err(may_fail(f)),
+            Some(f) => Err(may_fail_as(f)),
             None => Ok(value),
         }
     }
@@ -3444,7 +3442,7 @@ impl Pending {
     /// The junction's value when no operand decided it.
     fn finish(self, value: Abs) -> R<Abs> {
         match self.0 {
-            Some(f) if self.1 => Err(may_fail(f)),
+            Some(f) if self.1 => Err(may_fail_as(f)),
             Some(f) => Err(f),
             None => Ok(value),
         }
@@ -3455,7 +3453,7 @@ impl Pending {
 /// fail: an undecided one is [`partial`], never a [`complete`] Boolean that
 /// an enclosing junction reaching the same expression again (an operator
 /// called twice, a `LET` or a `RECURSIVE` operator) would set aside.
-fn may_fail(f: Fail) -> Fail {
+fn may_fail_as(f: Fail) -> Fail {
     match f {
         Fail::Undecided { expr, .. } => partial(expr),
         other => other,
