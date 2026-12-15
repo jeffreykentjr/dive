@@ -303,7 +303,7 @@ fn a_preview_named_induction_certificate_is_reproduced() {
     let context = seal::digest(&Json::Array(vec![
         Json::from(formats::OBLIGATION_CACHE),
         to_json(namespace),
-        Json::from(formats::IMPLEMENTATION),
+        Json::from(formats::IMPLEMENTATION.as_str()),
     ]))
     .expect("a digest");
     assert_eq!(cache["context"].as_str(), Some(context.as_str()));

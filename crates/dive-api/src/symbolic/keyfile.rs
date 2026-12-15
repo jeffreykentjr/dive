@@ -84,19 +84,26 @@ impl fmt::Display for Rejection {
     }
 }
 
-/// The key `source` names, or `None` when there is none or its file does not
-/// qualify.
+/// The key `source` names, bound to this build's implementation identity, or
+/// `None` when there is none or its file does not qualify.
 ///
 /// # Errors
 ///
 /// A refusal naming the key file where a key file cannot be checked: off
 /// Unix, when `DIVE_SYMBOLIC_PROOF_KEY` names one.
 pub(super) fn proof_key(source: &ProofKey) -> Result<Option<Vec<u8>>, Error> {
-    match source {
-        ProofKey::None => Ok(None),
-        ProofKey::Bytes(key) => Ok(Some(key.to_vec())),
-        ProofKey::FromEnv => from_file(std::env::var_os(VARIABLE).as_deref()),
-    }
+    let key = match source {
+        ProofKey::None => None,
+        ProofKey::Bytes(key) => Some(key.to_vec()),
+        ProofKey::FromEnv => from_file(std::env::var_os(VARIABLE).as_deref())?,
+    };
+    key.map(|key| bound(&key)).transpose()
+}
+
+/// `key` bound to this build's [`IMPLEMENTATION`](super::IMPLEMENTATION):
+/// the key every artifact is signed and checked with (ADR 0175).
+fn bound(key: &[u8]) -> Result<Vec<u8>, Error> {
+    dive_symbolic::seal::bound_key(key, &super::IMPLEMENTATION)
 }
 
 /// The key in the file at `path`; an unset or empty variable names none.
@@ -204,7 +211,7 @@ mod tests {
     use dive_symbolic::Error;
 
     use super::super::request::{CheckRequest, ObligationRequest, ProofKey, Revision, Strategy};
-    use super::{from_file, proof_key};
+    use super::{bound, from_file, proof_key};
 
     #[test]
     fn a_request_does_not_print_its_key() {
@@ -231,9 +238,35 @@ mod tests {
     }
 
     #[test]
+    fn the_key_is_bound_to_this_build() -> Result<(), Error> {
+        let key = [7; 32];
+        let ours = bound(&key)?;
+        assert_ne!(ours, key.to_vec());
+        assert_eq!(
+            ours,
+            dive_symbolic::seal::bound_key(&key, &super::super::IMPLEMENTATION)?
+        );
+        // A build with any other covered source has another identity, so
+        // nothing this one signed authenticates there, and the reverse.
+        let other = super::super::IMPLEMENTATION.replace("sources ", "sources 0");
+        assert_ne!(ours, dive_symbolic::seal::bound_key(&key, &other)?);
+        let context = dive_symbolic::Json::from("a closure receipt");
+        let signed = dive_symbolic::seal::sign(&ours, &context)?;
+        assert!(!dive_symbolic::seal::verify(
+            &dive_symbolic::seal::bound_key(&key, &other)?,
+            &context,
+            &signed
+        )?);
+        Ok(())
+    }
+
+    #[test]
     fn no_key_and_a_given_key_need_no_file() -> Result<(), Error> {
         assert_eq!(proof_key(&ProofKey::None)?, None);
-        assert_eq!(proof_key(&ProofKey::Bytes([7; 32]))?, Some(vec![7; 32]));
+        assert_eq!(
+            proof_key(&ProofKey::Bytes([7; 32]))?,
+            Some(bound(&[7; 32])?)
+        );
         assert_eq!(from_file(None)?, None);
         assert_eq!(from_file(Some(OsStr::new("")))?, None);
         Ok(())

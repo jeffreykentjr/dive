@@ -13,7 +13,7 @@ readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
 # Tests and examples read workspace fixtures; they are not shipped.
-include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE"]
+include = ["/src/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE"]
 
 # The list is complete for the port (ADR 0168): slices fill source files and
 # leave this manifest alone.
@@ -26,6 +26,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 hmac = { workspace = true }
+
+[build-dependencies]
+sha2 = { workspace = true }
 
 [dev-dependencies]
 # Tests lower their specifications; dev-dependencies are outside the layering.

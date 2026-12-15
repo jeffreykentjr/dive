@@ -208,6 +208,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -287,6 +288,7 @@ dependencies = [
  "dive-value",
  "proptest",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -312,6 +314,7 @@ dependencies = [
  "dive-syntax",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -460,6 +463,7 @@ dependencies = [
  "num-integer",
  "num-traits",
  "proptest",
+ "sha2",
 ]
 
 [[package]]
