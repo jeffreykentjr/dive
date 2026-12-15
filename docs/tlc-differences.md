@@ -1856,7 +1856,9 @@ With `VIEW DropC`, both initial states have the same `VIEW` value. TLC keeps the
 
 **What dive does.** dive first tries to prove that every state behaves like the state kept for its `VIEW` value (see [temporal properties with a VIEW](user/temporal.md#temporal-properties-with-a-view)). When the proof holds, the property is checked on the kept states, with TLC's counts. When it fails, dive checks the property on the full state space, as if there were no `VIEW`. It reports the result with the full state space's counts, `view_liveness` set to `concrete`, and the reason the proof failed. A violation has an ordinary counterexample, which the trace validator checks. If the full state space does not finish within the run's budget or its state bound, the check is refused by name, with the reason the proof failed. The state bound is `--max-states`, or 1,000,000 distinct states when it is not given. Under `--compat=tlc` dive does the same, a [compat gap](#compat-gaps): TLC's answer on such a `VIEW` is not reproduced.
 
-**Reproduce.** The `Unsound.cfg` models of `view-liveness-certificate`: `AtomReadsDropped`, `CounterSomeMembers`, `EnabledReadsDropped`, `GuardReadsDropped` and `SuccessorDepends`.
+An action property `[][A]_v` is a temporal property too. TLC checks `A` only on the steps out of the states it keeps, so `PROPERTY Prop` with `Prop == [][c' # 0]_vars` holds under `VIEW DropC` when `c` cycles through 0, 1 and 2: the step out of `c = 2` is never taken. When there is no other temporal property, dive proves the `VIEW` for `A` in the same way: a success stands with TLC's counts when `A` reads only data the `VIEW` keeps, and is otherwise checked on the full state space. A violation found on the kept states is a real step and is reported with TLC's counts.
+
+**Reproduce.** The `Unsound.cfg` models of `view-liveness-certificate`: `ActionReadsDropped`, `AtomReadsDropped`, `CounterSomeMembers`, `EnabledReadsDropped`, `GuardReadsDropped` and `SuccessorDepends`.
 
 ---
 

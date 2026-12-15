@@ -309,6 +309,10 @@ pub(crate) fn check(
             start,
             out,
         );
+        if let Some(refused) = core_engine::uncertified_view_action(&model, &check.verdict, options)
+        {
+            check.verdict = refused;
+        }
         if initial_pause {
             check.workers.used = 1;
             check.workers.reason =

@@ -357,6 +357,176 @@ fn the_sound_twin_of_each_control_is_checked_on_its_quotient() {
     }
 }
 
+/// `ActionReadsDropped`: the action property `[][c' # 0]_vars` reads `c`,
+/// which `DropC` drops. The search under the VIEW never takes the step out
+/// of `c = 2`, so its success is not proved, and the property is checked on
+/// the concrete graph, where that step violates it.
+#[test]
+fn an_action_property_of_dropped_data_is_checked_on_the_concrete_graph() {
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = control("ActionReadsDropped", "Unsound", compat_tlc, workers);
+            let at = format!("{compat_tlc}/W{workers}: {d}");
+            assert_eq!(d["verdict"], "action-property-violation", "{at}");
+            assert_eq!(d["property"], "Prop", "{at}");
+            assert_eq!(d["statistics"]["distinct"], 4, "{at}");
+            assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}");
+            let reason = d["view_liveness"]["uncertified"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(reason.contains("reads data the VIEW drops"), "{at}");
+            let dir = control_dir("ActionReadsDropped");
+            assert_validated(
+                &dir.join("ActionReadsDropped.tla"),
+                &dir.join("Unsound.cfg"),
+                compat_tlc,
+                &d,
+            );
+        }
+    }
+}
+
+/// A violation of an action property found under the VIEW is a step of a
+/// reachable state, so it stands with the search's counts.
+#[test]
+fn an_action_property_violated_under_the_view_keeps_the_violation() {
+    let s = spec(
+        "action-kept",
+        "---- MODULE ViewLive ----
+EXTENDS Naturals
+VARIABLES x, h
+vars == <<x, h>>
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+Spec == Init /\\ [][Next]_vars
+Prop == [][h' # 2]_vars
+View == x
+====
+",
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Prop\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "action-property-violation", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 2, "{d}");
+            assert!(d["view_liveness"].is_null(), "{d}");
+        }
+    }
+}
+
+/// An action property that reads only data the VIEW keeps is certified on
+/// the quotient: its success stands with TLC's counts, although the
+/// concrete graph (`h` grows) is unbounded.
+#[test]
+fn an_action_property_of_kept_data_holds_on_the_certified_quotient() {
+    let s = spec(
+        "action-kept-data",
+        &MODULE.replace("====", "Kept == [][x' # x]_vars\n===="),
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY Kept\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "success", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 2, "{d}");
+            assert!(d["view_liveness"].is_null(), "{d}");
+        }
+    }
+}
+
+/// An action property that reads data the VIEW drops is not certified, so
+/// its success under the VIEW is checked on the concrete graph, which finds
+/// the step to `h = 3` the search under the VIEW never takes.
+#[test]
+fn an_action_property_of_dropped_data_falls_back_to_the_concrete_graph() {
+    let s = spec(
+        "action-dropped-data",
+        &MODULE.replace("====", "NotThree == [][h' # 3]_vars\n===="),
+        "SPECIFICATION Spec\nVIEW View\nPROPERTY NotThree\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "action-property-violation", "{d}");
+            assert_eq!(d["property"], "NotThree", "{d}");
+            assert_eq!(d["view_liveness"]["effective"], "concrete", "{d}");
+            let reason = d["view_liveness"]["uncertified"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(reason.contains("reads data the VIEW drops"), "{d}");
+            assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
+        }
+    }
+}
+
+/// Each step to `x = 1` leaves the model, through an `ACTION_CONSTRAINT`
+/// or a `CONSTRAINT`. Core checks an action property on every generated
+/// step, so the step from `h = 1` violates `Prop`; it reads `h`, which the
+/// VIEW drops, so the certificate must decide `Prop` on steps that leave the
+/// model too, and the run falls back to the concrete graph: on the safety
+/// route alone, and on the liveness route beside `Live`.
+const OUT_OF_MODEL: &str = "---- MODULE ViewLive ----
+EXTENDS Naturals
+VARIABLES x, h
+vars == <<x, h>>
+Init == x = 0 /\\ h \\in {0, 1}
+Next == x < 3 /\\ x' = x + 1 /\\ h' = h
+Spec == Init /\\ [][Next]_vars
+Prop == [][x' # x => h = 0]_vars
+View == x
+AC == x' < 1
+SC == x < 1
+Live == <>(x >= 0)
+====
+";
+
+#[test]
+fn an_action_property_on_a_step_leaving_the_model_is_certified_or_checked_concretely() {
+    for (tag, constraint) in [
+        ("out-action", "ACTION_CONSTRAINT AC"),
+        ("out-state", "CONSTRAINT SC"),
+    ] {
+        for (suffix, live) in [("", ""), ("-live", "PROPERTY Live\n")] {
+            let s = spec(
+                &format!("{tag}{suffix}"),
+                OUT_OF_MODEL,
+                &format!("SPECIFICATION Spec\n{constraint}\nVIEW View\nPROPERTY Prop\n{live}"),
+            );
+            for compat_tlc in [false, true] {
+                for workers in [1, 4] {
+                    let d = run(&s, compat_tlc, workers);
+                    let at = format!("{tag}{suffix} {compat_tlc}/W{workers}: {d}");
+                    assert_eq!(d["verdict"], "action-property-violation", "{at}");
+                    assert_eq!(d["property"], "Prop", "{at}");
+                    assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}");
+                    assert_validated(&s.file, &s.file.with_extension("cfg"), compat_tlc, &d);
+                }
+            }
+        }
+    }
+}
+
+/// The same steps leaving the model, with a property of the kept data only:
+/// decided on every step, it is certified, and its success stands with the
+/// search's counts.
+#[test]
+fn an_action_property_of_kept_data_on_a_step_leaving_the_model_is_certified() {
+    let s = spec(
+        "out-kept",
+        &OUT_OF_MODEL.replace("====", "Up == [][x' # x => x' = x + 1]_vars\n===="),
+        "SPECIFICATION Spec\nACTION_CONSTRAINT AC\nVIEW View\nPROPERTY Up\n",
+    );
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let d = run(&s, compat_tlc, workers);
+            assert_eq!(d["verdict"], "success", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 1, "{d}");
+            assert!(d["view_liveness"].is_null(), "{d}");
+        }
+    }
+}
+
 /// Runs `s` in the default profile with a time limit; the result and how
 /// long the run took.
 fn timed(s: &Spec, limit: Option<Duration>) -> (Value, Duration) {

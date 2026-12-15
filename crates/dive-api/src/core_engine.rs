@@ -1136,6 +1136,69 @@ pub(crate) fn edit_input_refusal(
         .then_some("source or configuration may invoke randomness")
 }
 
+/// What replaces a safety success under a `VIEW` when a `PROPERTY` has an
+/// action part `[][A]_v` and no other temporal part (D-058). The search
+/// checks `A` only on steps from the states it keeps, so the success holds
+/// only when the `VIEW` is certified for the action atoms
+/// ([`crate::core_view::certify_safety`]). Otherwise it is refused as an
+/// uncertified `VIEW`, and `crate::check` checks the concrete graph. A
+/// violation the search finds is a real step and stands. With temporal
+/// properties, the liveness route certifies the quotient instead.
+pub(crate) fn uncertified_view_action(
+    model: &dive_model::Model,
+    verdict: &Verdict,
+    options: &CheckOptions,
+) -> Option<Verdict> {
+    if *verdict != Verdict::Success || model.view.is_none() || !model.implied_temporals.is_empty() {
+        return None;
+    }
+    view_safety_refusal(model, &view_action_atoms(model), options)
+}
+
+/// The implied actions `[][A]_v` as action atoms, for the `VIEW`
+/// certificate, which decides them on every generated step as the search
+/// checks them.
+pub(crate) fn view_action_atoms(
+    model: &dive_model::Model,
+) -> Vec<dive_liveness::plan::PredicateAtom> {
+    model
+        .implied_actions
+        .iter()
+        .map(|action| dive_liveness::plan::PredicateAtom {
+            pred: action.pred.clone(),
+            kind: dive_liveness::formula::AtomKind::Action,
+            test: dive_liveness::plan::AtomTest::Predicate,
+        })
+        .collect()
+}
+
+/// The verdict that replaces a safety success under a `VIEW` whose classes
+/// are not certified for `atoms`: the uncertified-`VIEW` refusal, or the
+/// run budget's stop. `None` when there is nothing to certify or the
+/// certificate holds.
+pub(crate) fn view_safety_refusal(
+    model: &dive_model::Model,
+    atoms: &[dive_liveness::plan::PredicateAtom],
+    options: &CheckOptions,
+) -> Option<Verdict> {
+    if atoms.is_empty() || model.view.is_none() {
+        return None;
+    }
+    let reason = if model.symmetry.is_some() {
+        "the VIEW certificate does not cover SYMMETRY".to_owned()
+    } else {
+        match crate::core_view::certify_safety(model, atoms, options) {
+            Ok(()) => return None,
+            Err(Ok(reason)) => reason,
+            Err(Err(verdict)) => return Some(verdict),
+        }
+    };
+    Some(unsupported(format!(
+        "{}{reason} (core)",
+        crate::core_temporal::VIEW_UNCERTIFIED
+    )))
+}
+
 /// The safety result of a core search, as a `dive_runtime::CheckResult`.
 #[allow(
     clippy::too_many_lines,
@@ -1926,6 +1989,9 @@ pub(crate) fn check(
     let disk_print_replay =
         disk_usage.is_some() && out.replayed.is_some() && !observed_output.is_empty();
     let mut r = safety_result(&search, &model, &store, &plan, start, out);
+    if let Some(refused) = uncertified_view_action(&model, &r.verdict, options) {
+        r.verdict = refused;
+    }
     if let Some(coordinator) = coordinator {
         let facts = coordinator.usage();
         r.workers.used = facts.workers.len();

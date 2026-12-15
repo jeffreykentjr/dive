@@ -929,10 +929,19 @@ fn check_configured_inner(
             record_metrics(run, &graph, &values, &atoms);
             return refused(VIEW_FAILURE, options, ir);
         }
-        let atoms_of = graph_check.native_predicates();
-        if let Err(stop) =
-            crate::core_view::certify(&model, atoms_of, &graph, &mut values, options, &control)
-        {
+        // The search checks the action properties on every generated step,
+        // also on one that leaves the model, so the quotient is certified
+        // for them there too.
+        let action_atoms = crate::core_engine::view_action_atoms(&model);
+        if let Err(stop) = crate::core_view::certify(
+            &model,
+            graph_check.native_predicates(),
+            &action_atoms,
+            &graph,
+            &mut values,
+            options,
+            &control,
+        ) {
             record_metrics(run, &graph, &values, &atoms);
             return match stop {
                 Ok(reason) => refused(format!("{VIEW_UNCERTIFIED}{reason} (core)"), options, ir),
