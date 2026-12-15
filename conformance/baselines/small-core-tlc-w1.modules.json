@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_run_id": "20261215T015230528-dive-small",
+  "source_run_id": "20261215T032947960-dive-small",
   "implementation": "dive",
   "profile": "tlc",
   "engine": "core",
@@ -620,9 +620,11 @@
     "validation-smoke:specifications/f85a8c8b070809cb0f54c081da908852bbb949be/TLC_M0.tla": "agree",
     "view-liveness-certificate:specifications/ActionReadsDropped/ActionReadsDropped.tla": "agree",
     "view-liveness-certificate:specifications/AtomReadsDropped/AtomReadsDropped.tla": "agree",
+    "view-liveness-certificate:specifications/BoxReadsDropped/BoxReadsDropped.tla": "agree",
     "view-liveness-certificate:specifications/CounterSomeMembers/CounterSomeMembers.tla": "agree",
     "view-liveness-certificate:specifications/EnabledReadsDropped/EnabledReadsDropped.tla": "agree",
     "view-liveness-certificate:specifications/GuardReadsDropped/GuardReadsDropped.tla": "agree",
+    "view-liveness-certificate:specifications/InvariantReadsDropped/InvariantReadsDropped.tla": "agree",
     "view-liveness-certificate:specifications/QuotientViolation/QuotientViolation.tla": "agree",
     "view-liveness-certificate:specifications/SuccessorDepends/SuccessorDepends.tla": "agree"
   }
