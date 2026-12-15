@@ -1217,7 +1217,11 @@ mod tests {
                 .unwrap_or_else(PoisonError::into_inner);
             (
                 index.retired.len(),
-                index.retired.iter().filter(|r| r.table.strong_count() > 0).count(),
+                index
+                    .retired
+                    .iter()
+                    .filter(|r| r.table.strong_count() > 0)
+                    .count(),
             )
         };
         let mut reader = InternCache::default();
@@ -1229,11 +1233,13 @@ mod tests {
         }
         assert_eq!(records(&store), (1, 1));
         drop(reader);
+        // The writer's next intern refreshes its cache, releasing the table.
+        let _ = store.intern(&mut writer, Kind::Set, 0, 0, hash, 0, &[int(49)]);
         assert_eq!(records(&store), (1, 0), "released, still recorded");
         let stale = store.retained_bytes_bound();
         // The second growth drops that record and retires the 128-entry
         // table the writer holds.
-        for i in 49..97 {
+        for i in 50..97 {
             let _ = store.intern(&mut writer, Kind::Set, 0, 0, hash, 0, &[int(i)]);
         }
         assert_eq!(records(&store), (1, 1));
