@@ -1551,14 +1551,21 @@ impl std::fmt::Display for Operand {
         let join = |parts: Vec<String>| parts.join(", ");
         match self {
             Self::Leaf(l) => f.write_str(l),
-            Self::Tuple(t) => write!(f, "<<{}>>", join(t.iter().map(ToString::to_string).collect())),
+            Self::Tuple(t) => write!(
+                f,
+                "<<{}>>",
+                join(t.iter().map(ToString::to_string).collect())
+            ),
             Self::Record(r) => write!(
                 f,
                 "[{}]",
                 join(r.iter().map(|(k, v)| format!("{k} |-> {v}")).collect())
             ),
             Self::Strings(a, b) => {
-                write!(f, "[s \\in {{\"a\", \"b\"}} |-> IF s = \"a\" THEN {a} ELSE {b}]")
+                write!(
+                    f,
+                    "[s \\in {{\"a\", \"b\"}} |-> IF s = \"a\" THEN {a} ELSE {b}]"
+                )
             }
         }
     }
@@ -1579,7 +1586,16 @@ impl Operands {
     /// and `k`, an integer) or known.
     fn leaf(&mut self) -> Operand {
         const LEAVES: [&str; 10] = [
-            "x", "x + 2", "h", "h", "k", "0", "\"s\"", "{\"s\"}", "{1}", "<<\"s\">>",
+            "x",
+            "x + 2",
+            "h",
+            "h",
+            "k",
+            "0",
+            "\"s\"",
+            "{\"s\"}",
+            "{1}",
+            "<<\"s\">>",
         ];
         Operand::Leaf(LEAVES[self.next(LEAVES.len())])
     }
@@ -1588,7 +1604,11 @@ impl Operands {
     /// string-domain functions over leaves.
     fn operand(&mut self, depth: usize) -> Operand {
         match if depth == 0 { 0 } else { self.next(4) } {
-            1 => Operand::Tuple((0..=self.next(3)).map(|_| self.operand(depth - 1)).collect()),
+            1 => Operand::Tuple(
+                (0..=self.next(3))
+                    .map(|_| self.operand(depth - 1))
+                    .collect(),
+            ),
             2 => {
                 let mut fields = Vec::new();
                 for k in ["a", "b", "c"] {
@@ -1691,7 +1711,11 @@ Inv == {inv}
         );
         let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
         let plain = spec(&format!("generated-{i}-plain"), &module, cfg);
-        let viewed = spec(&format!("generated-{i}"), &module, &format!("{cfg}VIEW View\n"));
+        let viewed = spec(
+            &format!("generated-{i}"),
+            &module,
+            &format!("{cfg}VIEW View\n"),
+        );
         for (p, compat_tlc) in [false, true].into_iter().enumerate() {
             let want = run(&plain, compat_tlc, 1);
             let d = run(&viewed, compat_tlc, 1);
