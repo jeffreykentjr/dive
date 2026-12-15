@@ -928,3 +928,33 @@ fn a_constraint_failing_on_the_successor_it_excludes_is_refused() -> Checked {
     assert_eq!(text(&row, "verdict"), "executions-too-short", "{row:?}");
     Ok(())
 }
+
+/// A `LET` value that is a top-level predicate with a choice that can fail.
+/// The property proof keeps such a predicate's value, read under no
+/// context, with the failure recorded wherever it can occur. The `LET`'s
+/// eager reading is dropped with what it recorded (#1833), so the kept
+/// value must be dropped too: read again at the use under `~d`, it records
+/// the failure again, and the closure of `TypeInvariant`, which holds `~d`
+/// with every value 0, refuses.
+const LET_PREDICATE: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Picked == (CHOOSE x \in {1, 2, 3} : s[x] = 1) = 1
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET p == Picked
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ p /\ s' = [i \in {1, 2, 3} |-> 0] /\ d' = TRUE
+====
+";
+
+#[test]
+fn a_lazy_let_predicate_keeps_its_failure_in_a_property_proof() -> Checked {
+    let folder = Folder::new("let-predicate", LET_PREDICATE, CFG)?;
+    let (status, row) = folder.prove(Mode::PropertyProof {
+        property: "TypeInvariant".to_owned(),
+    })?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), NO_WITNESS, "{row:?}");
+    Ok(())
+}

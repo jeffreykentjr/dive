@@ -15,10 +15,12 @@
 //! field types as they fill the modules that read them; after K7 it changes
 //! only by a PR of its own.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use dive_bdd::ImagePart;
-use dive_ir::{DefId, Ir, Slot, VarId};
+use dive_ir::{DefId, ExprId, Ir, Slot, VarId};
 use num_bigint::BigUint;
 
 use crate::bdd::{Bdd, Bit, Manager};
@@ -63,7 +65,91 @@ pub struct Env {
     pub locals: OrderedMap<Slot, Value>,
     /// The value `@` stands for inside an `EXCEPT` update.
     pub at: Option<Value>,
+    /// `LET` values read where they are used, by slot: a definition whose
+    /// eager reading met a partial operator ([`Lazy`]). Boxed behind one
+    /// pointer, so that the environments the walks keep on the stack stay
+    /// small.
+    pub lazy: Option<Rc<OrderedMap<Slot, Rc<Lazy>>>>,
 }
+
+impl Env {
+    /// Whether no bound variable, operator argument or `LET` value is in
+    /// scope.
+    #[must_use]
+    pub fn no_locals(&self) -> bool {
+        self.locals.is_empty() && self.lazy.is_none()
+    }
+
+    /// The lazy `LET` value of `slot`, if any.
+    #[must_use]
+    pub fn lazy(&self, slot: Slot) -> Option<Rc<Lazy>> {
+        self.lazy.as_ref()?.get(&slot).cloned()
+    }
+
+    /// Binds `slot` to a lazy `LET` value.
+    pub fn bind_lazy(&mut self, slot: Slot, lazy: Lazy) {
+        Rc::make_mut(self.lazy.get_or_insert_with(Rc::default)).insert(slot, Rc::new(lazy));
+    }
+}
+
+/// A `LET` value definition read at each use, under that use's context, as
+/// TLC reads it: its body and the scope where the `LET` stands.
+#[derive(Clone, Debug)]
+pub struct Lazy {
+    /// The definition's body.
+    pub body: ExprId,
+    /// The scope the body is read in.
+    pub env: Env,
+    /// The readings so far, by use context, so that a chain of definitions
+    /// that each use the one before is read once per context, not once per
+    /// path through the chain.
+    pub memo: RefCell<HashMap<ReadingKey, Vec<Forced>>>,
+    /// How many times the body has been read; at most [`LAZY_READINGS`].
+    pub readings: Cell<usize>,
+}
+
+/// The most contexts one lazy `LET` value is read under before the reading
+/// is refused ([`LAZY_READINGS_REASON`]): a chain of definitions that each
+/// split the next one's context doubles them at every level.
+pub const LAZY_READINGS: usize = 1024;
+
+/// The refusal past [`LAZY_READINGS`].
+pub const LAZY_READINGS_REASON: &str = "a LET value read under too many contexts";
+
+/// What a [`Lazy`] reading depends on besides the use's assignments:
+/// [`Cx::context`], [`Model::choose_guard`], [`Model::deferring`],
+/// [`Cx::action_formula`] and [`Model::reading_init`].
+pub type ReadingKey = (Option<Bdd>, Option<Bdd>, Option<Deferred>, bool, bool);
+
+impl PartialEq for Lazy {
+    fn eq(&self, other: &Self) -> bool {
+        self.body == other.body && self.env == other.env
+    }
+}
+
+impl Eq for Lazy {}
+
+/// One reading of a [`Lazy`] definition under one [`ReadingKey`]: the use's
+/// assignments, its value, and the partial operator states it recorded,
+/// replayed on a repeat.
+#[derive(Clone, Debug)]
+pub struct Forced {
+    /// The use's assignments.
+    pub assigned: Assigned,
+    /// The value read.
+    pub value: Value,
+    /// The partial operator states recorded while it was read.
+    pub recorded: Vec<Recorded>,
+}
+
+/// A partial operator's failing states as one reading recorded them
+/// ([`crate::ops::reached`]).
+pub type Recorded = (Deferred, String, Bdd);
+
+/// The partial operator states one [`Lazy`] reading recorded, joined by
+/// table and reason, so that a reading that replays others' records keeps
+/// one entry per reason.
+pub type PartialLog = OrderedMap<(Deferred, String), Bdd>;
 
 /// The bits and alphabet of one layout field.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,6 +255,14 @@ pub struct Model {
     /// operator's failing alternative, by refusal: each reached state is
     /// checked against them before its invariants are.
     pub invariant_partials: OrderedMap<String, Bdd>,
+    /// How many times a partial operator's failing alternative was met
+    /// ([`crate::ops::reached`]), refused or recorded: a `LET` value whose
+    /// eager reading moves it is read where it is used instead.
+    pub partials_met: u64,
+    /// One log per [`Lazy`] reading in progress, innermost last: the
+    /// partial operator states recorded inside it, joined by reason, which a
+    /// repeat of the reading replays.
+    pub partial_logs: Vec<PartialLog>,
     /// The initial states.
     pub initial: Bdd,
     /// Enabled `Init` witnesses, before duplicate elimination.
@@ -227,6 +321,8 @@ impl Model {
             deferring: None,
             action_partials: OrderedMap::new(),
             invariant_partials: OrderedMap::new(),
+            partials_met: 0,
+            partial_logs: Vec::new(),
             initial: manager.constant(false),
             initial_generated: BigUint::default(),
             constraint: manager.constant(true),
@@ -360,7 +456,7 @@ fn refuse_met(
 
 /// The formula whose partial operators are being recorded
 /// ([`Model::deferring`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Deferred {
     /// The invariants.
     Invariants,

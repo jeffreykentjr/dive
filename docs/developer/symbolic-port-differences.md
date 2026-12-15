@@ -21,6 +21,10 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 
 - `seq-domain-receipt-v2` (probe). Python behaviour — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behaviour — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
+## [FIX1833](../../scripts/symbolic/differential/normalize/FIX1833.toml)
+
+- `lazy-let-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
+
 ## [I1](../../scripts/symbolic/differential/normalize/I1.toml)
 
 - `finite-resolved-paths` (report row). Finite-induction rows print the resolved module and configuration paths, and each engine runs a row in its own copy of the entry's files.

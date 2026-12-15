@@ -1,0 +1,22 @@
+# LET values read where they are used (#1833). Every entry agrees on the
+# whole stream; an answered path's receipt keys are masked
+# (normalize/FIX1833.toml).
+[[gate]]
+entries = [
+    "lazy-let-refined",
+    "lazy-let-inductive",
+    "lazy-let-reached-use-search",
+    "lazy-let-reached-use-path",
+    "lazy-let-unused-search",
+    "lazy-let-unused-path",
+    "lazy-let-chain-search",
+    "lazy-let-chain-path",
+    "lazy-let-invariant-search",
+    "lazy-let-invariant-path",
+    "lazy-let-invariant-reached-search",
+    "lazy-let-invariant-reached-path",
+    "lazy-let-branching-chain",
+    "lazy-let-long-chain",
+    "lazy-let-predicate-property",
+]
+through = "end"

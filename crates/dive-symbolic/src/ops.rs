@@ -197,6 +197,7 @@ pub fn reached(cx: &mut Cx<'_>, bad: &Bdd, reason: &str) -> Result<(), Error> {
     if cx.manager.is_false(bad) {
         return Ok(());
     }
+    cx.model.partials_met += 1;
     let Some(deferred) = cx.model.deferring else {
         return Err(Error::refusal(reason));
     };
@@ -210,23 +211,45 @@ pub fn reached(cx: &mut Cx<'_>, bad: &Bdd, reason: &str) -> Result<(), Error> {
             next || bit.0 >= width
         })
         .collect();
-    let mut projected = if others.is_empty() {
+    let projected = if others.is_empty() {
         bad.clone()
     } else {
         cx.manager.exist(bad, &others)?
     };
+    record(cx, deferred, reason, &projected)
+}
+
+/// Joins `bad` to the recorded states of `reason` in the table of
+/// `deferred`, and to every [`Lazy`](crate::model::Lazy) reading in
+/// progress ([`Model::partial_logs`](crate::model::Model::partial_logs)).
+///
+/// # Errors
+///
+/// A stop.
+pub fn record(cx: &mut Cx<'_>, deferred: Deferred, reason: &str, bad: &Bdd) -> Result<(), Error> {
+    let mut logs = std::mem::take(&mut cx.model.partial_logs);
+    for log in &mut logs {
+        let key = (deferred, reason.to_owned());
+        let joined = match log.get(&key) {
+            Some(earlier) => cx.manager.or(earlier, bad)?,
+            None => bad.clone(),
+        };
+        log.insert(key, joined);
+    }
+    cx.model.partial_logs = logs;
     let table = match deferred {
         Deferred::Invariants => &cx.model.invariant_partials,
         Deferred::Actions => &cx.model.action_partials,
     };
-    if let Some(earlier) = table.get(&reason.to_owned()).cloned() {
-        projected = cx.manager.or(&earlier, &projected)?;
-    }
+    let joined = match table.get(&reason.to_owned()).cloned() {
+        Some(earlier) => cx.manager.or(&earlier, bad)?,
+        None => bad.clone(),
+    };
     let table = match deferred {
         Deferred::Invariants => &mut cx.model.invariant_partials,
         Deferred::Actions => &mut cx.model.action_partials,
     };
-    table.insert(reason.to_owned(), projected);
+    table.insert(reason.to_owned(), joined);
     Ok(())
 }
 

@@ -9,6 +9,7 @@
 //! out, a sibling disjunct does not. The Python engine (`scripts/symbolic/engine.py`)
 //! reads them the same way.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use dive_api::symbolic::{
@@ -411,8 +412,9 @@ fn a_choice_in_a_let_after_its_guard_agrees_with_core() -> Checked {
 }
 
 /// The `LET` stands before the disjuncts whose guards rule the failure
-/// out. Core reads `r` where each disjunct uses it and succeeds; the
-/// symbolic routes read it at the `LET` and refuse by name (#1833).
+/// out. Core reads `r` where each disjunct uses it, and so do the symbolic
+/// routes (#1833): its eager reading meets the missing witness, so it is
+/// read at its use, under `~d`.
 const LET_TWO_USES: &str = r"---- MODULE Model ----
 EXTENDS Naturals
 VARIABLES s, d
@@ -425,9 +427,141 @@ Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
 ";
 
 #[test]
-fn a_choice_in_a_let_before_its_guards_is_refused() -> Checked {
+fn a_choice_in_a_let_before_its_guards_agrees_with_core() -> Checked {
     let folder = Folder::new("let-two-uses", LET_TWO_USES, CFG)?;
     let core = folder.core()?;
     assert_eq!(core["verdict"], "success", "{core}");
+    folder.agrees_with_core(4)
+}
+
+/// A use of the `LET` value in a state with no witness: Core stops with an
+/// error, and the symbolic routes refuse by name.
+#[test]
+fn a_use_that_reaches_the_missing_witness_is_refused() -> Checked {
+    let module = LET_TWO_USES.replace(
+        "           \\/ ~d /\\ s'",
+        "           \\/ d /\\ r = 1 /\\ UNCHANGED <<s, d>>\n           \\/ ~d /\\ s'",
+    );
+    assert!(module.contains("d /\\ r = 1"));
+    let folder = Folder::new("let-reached-use", &module, CFG)?;
+    let core = folder.core()?;
+    assert!(
+        !matches!(
+            core["verdict"].as_str(),
+            Some("success" | "invariant-violation")
+        ),
+        "{core}"
+    );
     folder.refuses("CHOOSE with no element satisfying its predicate", false)
+}
+
+/// A `LET` value whose choice can fail and that no disjunct uses: Core never
+/// reads it.
+#[test]
+fn an_unused_failing_let_value_agrees_with_core() -> Checked {
+    let module = LET_TWO_USES.replace("IF i = r THEN 0 ELSE s[i]", "0");
+    let folder = Folder::new("let-unused", &module, CFG)?;
+    folder.agrees_with_core(4)
+}
+
+/// A `LET` value defined from a lazy one is lazy too, and both are read at
+/// the guarded use.
+#[test]
+fn a_let_value_built_on_a_lazy_one_agrees_with_core() -> Checked {
+    let module = LET_TWO_USES
+        .replace(
+            "Next == LET r == CHOOSE x \\in {1, 2, 3} : s[x] = 1\n",
+            "Next == LET r == CHOOSE x \\in {1, 2, 3} : s[x] = 1\n            t == r + 1\n",
+        )
+        .replace("IF i = r THEN", "IF i = t - 1 THEN");
+    assert!(module.contains("t == r + 1") && module.contains("i = t - 1"));
+    let folder = Folder::new("let-chain", &module, CFG)?;
+    folder.agrees_with_core(4)
+}
+
+/// An invariant's `LET` value read only under the disjunct that rules the
+/// failure out.
+#[test]
+fn a_guarded_let_value_in_an_invariant_agrees_with_core() -> Checked {
+    let module = LET_TWO_USES.replace(
+        "====",
+        "Picked == LET r == CHOOSE x \\in {1, 2, 3} : s[x] = 1 IN d \\/ r = 1\n====",
+    );
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Picked\n";
+    let folder = Folder::new("let-invariant", &module, cfg)?;
+    let core = folder.core()?;
+    assert_eq!(core["verdict"], "success", "{core}");
+    folder.agrees_with_core(4)
+}
+
+/// A chain of twenty `LET` values, each using the one before three times,
+/// on top of a choice that can fail: every value is lazy, and each is read
+/// once per use context, not once per path through the chain (3^20).
+#[test]
+fn a_long_chain_of_lazy_let_values_is_read_once_per_context() -> Checked {
+    let mut chain = String::new();
+    for k in 1..=20 {
+        let prev = k - 1;
+        writeln!(chain, "            t{k} == t{prev} + t{prev} - t{prev}")?;
+    }
+    let defs = format!("LET t0 == CHOOSE x \\in {{1, 2, 3}} : s[x] = 1\n{chain}");
+    let module = LET_TWO_USES
+        .replace(
+            "Next == LET r == CHOOSE x \\in {1, 2, 3} : s[x] = 1\n",
+            &format!("Next == {defs}"),
+        )
+        .replace("IF i = r THEN", "IF i = t20 THEN");
+    assert!(module.contains("t20 == t19 + t19 - t19") && module.contains("i = t20"));
+    let folder = Folder::new("let-long-chain", &module, CFG)?;
+    let started = std::time::Instant::now();
+    folder.agrees_with_core(4)?;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(60),
+        "{:?}",
+        started.elapsed()
+    );
+    Ok(())
+}
+
+/// The reviewer's chain of `n` `LET` values on top of a choice that can
+/// fail, each reading the one before under its own `IF` on a state bit, so
+/// that the bottom value is read under `2^n` contexts.
+fn branching_chain(n: usize) -> Result<String, std::fmt::Error> {
+    let mut module = String::from("---- MODULE Model ----\nEXTENDS Naturals\nVARIABLES s, b\n");
+    writeln!(module, "N == 1..{n}")?;
+    module.push_str(
+        "TypeOK == s \\in [{1, 2, 3} -> 0..1] /\\ b \\in [N -> BOOLEAN]\n\
+         Init == s = [i \\in {1, 2, 3} |-> 0] /\\ b = [k \\in N |-> FALSE]\n\
+         Next == LET r0 == CHOOSE x \\in {1, 2, 3} : s[x] = 1\n",
+    );
+    for k in 1..=n {
+        let prev = k - 1;
+        writeln!(
+            module,
+            "            r{k} == IF b[{k}] THEN r{prev} ELSE r{prev} + 1"
+        )?;
+    }
+    writeln!(
+        module,
+        "        IN \\/ s[1] = 0 /\\ s' = [s EXCEPT ![1] = 1] /\\ UNCHANGED b\n           \
+         \\/ s[1] = 1 /\\ r{n} > 0 /\\ s' = s /\\ UNCHANGED b\n===="
+    )?;
+    Ok(module)
+}
+
+/// A short branching chain is read under every context and agrees with
+/// Core; a long one is refused by name once one value has been read under
+/// too many contexts, instead of doubling its work at every link.
+#[test]
+fn a_let_value_read_under_too_many_contexts_is_refused_by_name() -> Checked {
+    let started = std::time::Instant::now();
+    Folder::new("let-branching-8", &branching_chain(8)?, CFG)?.agrees_with_core(4)?;
+    Folder::new("let-branching-16", &branching_chain(16)?, CFG)?
+        .refuses("a LET value read under too many contexts", false)?;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
+    Ok(())
 }

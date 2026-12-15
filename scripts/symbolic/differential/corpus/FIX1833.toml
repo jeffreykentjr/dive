@@ -1,0 +1,459 @@
+# A LET value read where it is used (#1833): a definition whose eager reading
+# meets a partial operator is read at each use, under that use's guard. The
+# issue's model itself is reachable-partial-let-two-uses (FIX1815) and
+# reached-partial-let-two-uses (FIX1816).
+
+# The issue's model, with set-domain refinement: Core succeeds.
+[[entry]]
+id = "lazy-let-refined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+refine_domains = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = r THEN 0 ELSE s[i]] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The issue's model proved inductive: the candidate holds ~d with no
+# witness, so the proof refuses by name.
+[[entry]]
+id = "lazy-let-inductive"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+prove_inductive = true
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = r THEN 0 ELSE s[i]] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A use in a state with no witness: Core stops with an error; refused.
+[[entry]]
+id = "lazy-let-reached-use-search"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ d /\ r = 1 /\ UNCHANGED <<s, d>>
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = r THEN 0 ELSE s[i]] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The same on the path.
+[[entry]]
+id = "lazy-let-reached-use-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+path_bound = [4]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ d /\ r = 1 /\ UNCHANGED <<s, d>>
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = r THEN 0 ELSE s[i]] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A failing LET value no disjunct uses: Core never reads it.
+[[entry]]
+id = "lazy-let-unused-search"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> 0] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The same on the path.
+[[entry]]
+id = "lazy-let-unused-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+path_bound = [4]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> 0] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A LET value built on a lazy one is lazy too.
+[[entry]]
+id = "lazy-let-chain-search"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+            t == r + 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = t - 1 THEN 0 ELSE s[i]] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The same on the path.
+[[entry]]
+id = "lazy-let-chain-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+path_bound = [4]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+            t == r + 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = t - 1 THEN 0 ELSE s[i]] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# An invariant's LET value read only under the disjunct ~d.
+[[entry]]
+id = "lazy-let-invariant-search"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = r THEN 0 ELSE s[i]] /\ d' = TRUE
+Picked == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1 IN d \/ r = 1
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Picked
+'''
+
+# The same on the path.
+[[entry]]
+id = "lazy-let-invariant-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+path_bound = [4]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = r THEN 0 ELSE s[i]] /\ d' = TRUE
+Picked == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1 IN d \/ r = 1
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Picked
+'''
+
+# An invariant's LET value read under d, where no witness exists: refused.
+[[entry]]
+id = "lazy-let-invariant-reached-search"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = r THEN 0 ELSE s[i]] /\ d' = TRUE
+Picked == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1 IN ~d \/ r = 1
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Picked
+'''
+
+# The same on the path.
+[[entry]]
+id = "lazy-let-invariant-reached-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+path_bound = [4]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = r THEN 0 ELSE s[i]] /\ d' = TRUE
+Picked == LET r == CHOOSE x \in {1, 2, 3} : s[x] = 1 IN ~d \/ r = 1
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Picked
+'''
+
+# Twenty LET values, each using the one before three times: read once per use
+# context, not once per path through the chain.
+[[entry]]
+id = "lazy-let-long-chain"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET t0 == CHOOSE x \in {1, 2, 3} : s[x] = 1
+            t1 == t0 + t0 - t0
+            t2 == t1 + t1 - t1
+            t3 == t2 + t2 - t2
+            t4 == t3 + t3 - t3
+            t5 == t4 + t4 - t4
+            t6 == t5 + t5 - t5
+            t7 == t6 + t6 - t6
+            t8 == t7 + t7 - t7
+            t9 == t8 + t8 - t8
+            t10 == t9 + t9 - t9
+            t11 == t10 + t10 - t10
+            t12 == t11 + t11 - t11
+            t13 == t12 + t12 - t12
+            t14 == t13 + t13 - t13
+            t15 == t14 + t14 - t14
+            t16 == t15 + t15 - t15
+            t17 == t16 + t16 - t16
+            t18 == t17 + t17 - t17
+            t19 == t18 + t18 - t18
+            t20 == t19 + t19 - t19
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ s' = [i \in {1, 2, 3} |-> IF i = t20 THEN 0 ELSE s[i]] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A LET value that is a top-level predicate the property proof keeps: the
+# value kept by the eager reading is dropped with its records, so the closure
+# of TypeInvariant meets the failure at the use and refuses.
+[[entry]]
+id = "lazy-let-predicate-property"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "TypeInvariant"
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, d
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ d \in BOOLEAN
+Picked == (CHOOSE x \in {1, 2, 3} : s[x] = 1) = 1
+Init == s = [i \in {1, 2, 3} |-> 0] /\ d = TRUE
+Next == LET p == Picked
+        IN \/ d /\ s' = [i \in {1, 2, 3} |-> IF i = 1 THEN 1 ELSE 0] /\ d' = FALSE
+           \/ ~d /\ p /\ s' = [i \in {1, 2, 3} |-> 0] /\ d' = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# The reviewer's branching chain: each value reads the one before under its
+# own IF on a state bit, so the bottom value would be read under 2^16
+# contexts. Both engines refuse it by name once one value has been read
+# under too many contexts.
+[[entry]]
+id = "lazy-let-branching-chain"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, b
+N == 1..16
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ b \in [N -> BOOLEAN]
+Init == s = [i \in {1, 2, 3} |-> 0] /\ b = [k \in N |-> FALSE]
+Next == LET r0 == CHOOSE x \in {1, 2, 3} : s[x] = 1
+            r1 == IF b[1] THEN r0 ELSE r0 + 1
+            r2 == IF b[2] THEN r1 ELSE r1 + 1
+            r3 == IF b[3] THEN r2 ELSE r2 + 1
+            r4 == IF b[4] THEN r3 ELSE r3 + 1
+            r5 == IF b[5] THEN r4 ELSE r4 + 1
+            r6 == IF b[6] THEN r5 ELSE r5 + 1
+            r7 == IF b[7] THEN r6 ELSE r6 + 1
+            r8 == IF b[8] THEN r7 ELSE r7 + 1
+            r9 == IF b[9] THEN r8 ELSE r8 + 1
+            r10 == IF b[10] THEN r9 ELSE r9 + 1
+            r11 == IF b[11] THEN r10 ELSE r10 + 1
+            r12 == IF b[12] THEN r11 ELSE r11 + 1
+            r13 == IF b[13] THEN r12 ELSE r12 + 1
+            r14 == IF b[14] THEN r13 ELSE r13 + 1
+            r15 == IF b[15] THEN r14 ELSE r14 + 1
+            r16 == IF b[16] THEN r15 ELSE r15 + 1
+        IN \/ s[1] = 0 /\ s' = [s EXCEPT ![1] = 1] /\ UNCHANGED b
+           \/ s[1] = 1 /\ r16 > 0 /\ s' = s /\ UNCHANGED b
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''

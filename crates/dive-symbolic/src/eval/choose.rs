@@ -19,8 +19,9 @@
 //! choice is refused unless no such state is one in which Core evaluates
 //! it: [`Model::choose_guard`](crate::model::Model::choose_guard), the path
 //! condition of the assignment whose right side is being read, and the
-//! evaluation context ([`crate::ops::partial`]), which for a `LET` value is
-//! the context where the `LET` stands. A dialect that checks partial operators against the
+//! evaluation context ([`crate::ops::partial`]). A `LET` value whose
+//! eager reading meets a missing witness is read where it is used, under
+//! that use's context ([`crate::eval::comprehension::let_scope`]). A dialect that checks partial operators against the
 //! states it reaches records those states instead ([`crate::ops::reached`]).
 //!
 //! Ported from `scripts/symbolic/engine.py` (`choose`). Refusals carry its
@@ -177,7 +178,7 @@ pub fn choose(
         none = cx.manager.and(&none, &legal)?;
     }
     // Under the evaluation context too, as every partial operator: a
-    // choice read in a `LET` definition is read where the `LET` stands.
+    // choice in a `LET` definition that can fail is read at each use.
     crate::ops::partial(cx, &none, NO_WITNESS)?;
     Ok(Atom(result).into())
 }
