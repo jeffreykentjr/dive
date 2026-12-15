@@ -106,6 +106,15 @@ Safe == x # 3
 ====
 ";
 
+/// [`WALK`] with deadlock checking off: `x = 2` enables no action, a
+/// deadlock `dive check` reports and a property proof leaves unchecked
+/// (#1873); the closure and predicate-file tests turn it off.
+fn walk() -> Outcome<SymbolicInput> {
+    let mut doc = document(WALK, &["Safe"])?;
+    doc.check_deadlock = false;
+    Ok(doc)
+}
+
 fn options(property: &str) -> Options {
     let mut options = Options::default();
     options.mode = Mode::PropertyProof {
@@ -210,7 +219,10 @@ fn counters_are_refused_in_the_tlc_profile_and_proved_in_the_default_one() -> Ou
 #[test]
 fn an_inductive_property_is_proved_and_written_then_verified() -> Outcome<()> {
     let doc = document(COUNTER_TRACE, &["Safe", "WithinLayout"])?;
-    let alone = document(COUNTER_TRACE, &["WithinLayout"])?;
+    // `x = 2` enables no action, a deadlock `dive check` reports, so the
+    // proof that stands alone turns deadlock checking off (#1873).
+    let mut alone = document(COUNTER_TRACE, &["WithinLayout"])?;
+    alone.check_deadlock = false;
     let mut writing = options("WithinLayout");
     writing.write_predicate = true;
     let proved = step(&mut Session::new(Limits::default()), &alone, &writing)?;
@@ -232,6 +244,7 @@ fn an_inductive_property_is_proved_and_written_then_verified() -> Outcome<()> {
             "reused_obligations",
             "implied_invariants",
             "unchecked_invariants",
+            "deadlock",
             "seconds"
         ]
     );
@@ -302,7 +315,7 @@ fn an_inductive_property_is_proved_and_written_then_verified() -> Outcome<()> {
 
 #[test]
 fn a_closure_takes_sweeps_and_a_receipt_authorizes_its_obligations() -> Outcome<()> {
-    let doc = document(WALK, &["Safe"])?;
+    let doc = walk()?;
     let mut writing = options("Safe");
     writing.write_predicate = true;
     writing.proof_key = Some(vec![7; 32]);
@@ -347,7 +360,7 @@ fn a_closure_takes_sweeps_and_a_receipt_authorizes_its_obligations() -> Outcome<
 
 #[test]
 fn a_predicate_that_cannot_be_read_is_refused_or_repaired() -> Outcome<()> {
-    let doc = document(WALK, &["Safe"])?;
+    let doc = walk()?;
     let missing = "[Errno 2] No such file or directory: 'p.json'";
 
     let mut verifying = options("Safe");

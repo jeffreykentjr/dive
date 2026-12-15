@@ -49,8 +49,13 @@ WithinLayout == x \in {0,1,2}
     predicate = work / "counter-predicate.json"
     alone = work / "CounterLayout.cfg"
     alone.write_text("INIT Init\nNEXT Next\nINVARIANTS WithinLayout\n")
+    # x = 2 enables no action: a deadlock the proof leaves unchecked (#1873).
+    stuck, = run(check, module, alone, "WithinLayout", status=2)
+    assert stuck["proof"] == "inconclusive" and stuck["deadlock"] == "unchecked"
+    alone.write_text("INIT Init\nNEXT Next\nINVARIANTS WithinLayout\nCHECK_DEADLOCK FALSE\n")
     proved, = run(check, module, alone, "WithinLayout")
     assert proved["projected_integers"] == ["n"] and proved["proof"] == "inductive-safety"
+    assert proved["deadlock"] == "disabled"
     # With Safe configured too, the proved set does not imply it (#1844).
     unchecked, = run(check, module, conf, "WithinLayout", "--write-predicate", str(predicate), status=2)
     assert unchecked["proof"] == "inconclusive" and unchecked["failed_obligation"] is None
