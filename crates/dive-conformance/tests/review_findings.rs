@@ -46,6 +46,7 @@ fn classify_stdout(stdout: &str, exit: i32) -> OracleResult {
 fn safety(distinct: u64, generated: u64, depth: u64, trace: u64) -> OracleResult {
     OracleResult {
         native_unreduced_symmetry: false,
+        native_unverified_class: None,
         engine: None,
         verdict: Verdict::SafetyViolation,
         verdict_code: Some(2110),
@@ -621,6 +622,7 @@ const INTROSPECTING: &str =
 fn success(distinct: u64) -> OracleResult {
     OracleResult {
         native_unreduced_symmetry: false,
+        native_unverified_class: None,
         engine: None,
         verdict: Verdict::Success,
         verdict_code: None,
@@ -643,6 +645,7 @@ fn success(distinct: u64) -> OracleResult {
 fn assumption_false() -> OracleResult {
     OracleResult {
         native_unreduced_symmetry: false,
+        native_unverified_class: None,
         engine: None,
         verdict: Verdict::AssumptionFailure,
         verdict_code: Some(2104),

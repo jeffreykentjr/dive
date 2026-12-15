@@ -489,6 +489,7 @@ mod tests {
     ) -> OracleResult {
         OracleResult {
             native_unreduced_symmetry: false,
+            native_unverified_class: None,
             engine: None,
             verdict,
             verdict_code: None,

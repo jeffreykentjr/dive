@@ -1197,6 +1197,18 @@ fn run_model(
                 Duration::ZERO,
                 Some(why),
             ),
+            Ok(ImplResult::Completed { result, .. })
+                if unproved_class_refusal(&result, imp, registry, m).is_some() =>
+            {
+                record_from(
+                    workers,
+                    Outcome::Unsupported,
+                    None,
+                    vec![],
+                    Duration::ZERO,
+                    unproved_class_refusal(&result, imp, registry, m),
+                )
+            }
             Ok(ImplResult::Completed {
                 result, elapsed, ..
             }) => {
@@ -1316,15 +1328,7 @@ fn run_model(
                 };
                 let excused = if outcome == Outcome::Disagree && !imp.is_oracle() {
                     let profile = imp.profile();
-                    let active: Vec<String> = imp
-                        .options()
-                        .iter()
-                        .map(|o| {
-                            o.value
-                                .as_ref()
-                                .map_or_else(|| o.name.clone(), |v| format!("{}={v}", o.name))
-                        })
-                        .collect();
+                    let active = active_options(imp);
                     let comparison = ObservedComparison {
                         expected: &validation_golden.result,
                         actual: &result,
@@ -1359,6 +1363,26 @@ fn run_model(
                 } else {
                     None
                 };
+                if result.native_unverified_class.is_some()
+                    && excused.is_none_or(|d| d.error_class_pair.is_none())
+                {
+                    // A pinned class pair that did not match (D-061).
+                    let note =
+                        "the registered error-class pair does not match this unproved native class";
+                    detail = Some(match detail {
+                        Some(d) => format!("{d}; {note}"),
+                        None => note.to_owned(),
+                    });
+                    report.runs.push(record_from(
+                        workers,
+                        Outcome::Disagree,
+                        Some(&result),
+                        diffs,
+                        elapsed,
+                        detail,
+                    ));
+                    continue;
+                }
                 let outcome = if let Some(d) = excused {
                     detail = Some(format!("expected divergence `{}` ({})", d.id, d.link));
                     Outcome::ExpectedDivergence
@@ -1407,6 +1431,38 @@ fn run_model(
         report.worker_invariance = Some(inv);
     }
     report
+}
+
+/// The active implementation options as the registry names them
+/// (`name` or `name=value`).
+fn active_options(imp: &dyn Implementation) -> Vec<String> {
+    imp.options()
+        .iter()
+        .map(|o| {
+            o.value
+                .as_ref()
+                .map_or_else(|| o.name.clone(), |v| format!("{}={v}", o.name))
+        })
+        .collect()
+}
+
+/// The reader's refusal for a native result whose TLC class it could not
+/// prove (D-061), unless the registry pins an exact error-class pair for this
+/// model under the run's profile. Such a pinned result is compared, and is a
+/// disagreement unless that exact pair excuses it.
+fn unproved_class_refusal(
+    result: &crate::tlc::result::OracleResult,
+    imp: &dyn Implementation,
+    registry: &crate::divergence::Registry,
+    m: &ModelEntry,
+) -> Option<String> {
+    let why = result.native_unverified_class.as_ref()?;
+    let profile = imp.profile();
+    let active = active_options(imp);
+    let pinned = !imp.is_oracle()
+        && (registry.pins_error_class(profile.as_ref(), &active, &m.id)
+            || registry.pins_error_class(profile.as_ref(), &active, &m.module));
+    (!pinned).then(|| why.clone())
 }
 
 /// Reads and checks the worker-specific golden at `path`. `Err` carries the
@@ -1918,6 +1974,7 @@ pub fn corpus_list(
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[test]

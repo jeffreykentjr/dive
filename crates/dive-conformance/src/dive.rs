@@ -693,6 +693,7 @@ fn observed_counts(stats: &Value) -> Counts {
 fn bare(verdict: Verdict, exit_code: Option<i32>, note: String) -> OracleResult {
     OracleResult {
         native_unreduced_symmetry: false,
+        native_unverified_class: None,
         engine: None,
         verdict,
         verdict_code: None,
@@ -708,6 +709,22 @@ fn bare(verdict: Verdict, exit_code: Option<i32>, note: String) -> OracleResult 
         unresolved_modules: Vec::new(),
         note: Some(note),
     }
+}
+
+/// The one unproved class the reader admits: an invariant that fails to
+/// evaluate on an initial state, reported as TLC's 2102 with Core's general
+/// class 2103, with no word and no diagnostic witness.
+fn unproved_initial_invariant(v: &Value, code: i32) -> bool {
+    let tlc = &v["tlc"];
+    code == 2103
+        && tlc["verified"] == false
+        && tlc["reported"] == 2102
+        && v["verdict"] == "evaluation-error"
+        && v["error_site"] == "invariant"
+        && v["check_kind"] == "safety"
+        && v["counterexample"].is_null()
+        && v["diagnostic_witness"].is_null()
+        && v["error_witness"].is_null()
 }
 
 fn unclassified(exit_code: Option<i32>, note: String) -> CheckMapping {
@@ -904,7 +921,27 @@ pub fn check_result_with_model_and_exit_convention(
     convention: dive_api::ExitConvention,
     model: &dive_api::trace::SpecModel,
 ) -> CheckMapping {
-    check_result_with_source(outcome, tlc_profile, None, None, Some(model), convention)
+    refuse_unproved(check_result_with_source(
+        outcome,
+        tlc_profile,
+        None,
+        None,
+        Some(model),
+        convention,
+    ))
+}
+
+/// Keeps the reader's refusal for an unproved TLC class. Only the harness
+/// pipeline, which consults the divergence registry, reads such a result
+/// (D-061).
+fn refuse_unproved(mapping: CheckMapping) -> CheckMapping {
+    match mapping {
+        CheckMapping::Result(result) => match result.native_unverified_class {
+            Some(why) => CheckMapping::Refused(why),
+            None => CheckMapping::Result(result),
+        },
+        refused @ CheckMapping::Refused(_) => refused,
+    }
 }
 
 /// A harness-selected time budget is the sole admitted compat override.
@@ -928,14 +965,14 @@ fn check_result_with_policy(
     time_limit: Option<Duration>,
     requested_policy: Option<&str>,
 ) -> CheckMapping {
-    check_result_with_source(
+    refuse_unproved(check_result_with_source(
         outcome,
         tlc_profile,
         time_limit,
         requested_policy,
         None,
         dive_api::ExitConvention::Tlc,
-    )
+    ))
 }
 
 #[allow(
@@ -1104,14 +1141,14 @@ pub(crate) fn safety_result(
     tlc_profile: bool,
     value: &Value,
 ) -> CheckMapping {
-    map_check_document(
+    refuse_unproved(map_check_document(
         outcome,
         tlc_profile,
         value,
         None,
         None,
         dive_api::ExitConvention::Tlc,
-    )
+    ))
 }
 
 #[allow(clippy::too_many_lines, reason = "one mapping, field by field")]
@@ -1244,12 +1281,22 @@ fn map_check_document(
             format!("dive check reported {verdict} without TLC's classification"),
         );
     };
-    if tlc.get("verified").and_then(Value::as_bool) != Some(true) {
+    let unverified_class = if tlc.get("verified").and_then(Value::as_bool) == Some(true) {
+        None
+    } else {
         let site = s("error_site").map_or_else(String::new, |x| format!(" at {x}"));
-        return CheckMapping::Refused(format!(
+        let refusal = format!(
             "TLC's error class for this result{site} is not reproduced yet (WP-C4); dive found {verdict} ({code}): {message}"
-        ));
-    }
+        );
+        // Only an initial invariant's runtime error is read with its own
+        // class; the pipeline scores it only where the registry pins the
+        // exact class pair (D-061), and refuses it with this reason
+        // everywhere else.
+        if !unproved_initial_invariant(v, code) {
+            return CheckMapping::Refused(refusal);
+        }
+        Some(refusal)
+    };
     if let Err(reason) = initial_invariant::read(v, code, outcome.exit_code, source) {
         return CheckMapping::Refused(reason);
     }
@@ -1333,6 +1380,7 @@ fn map_check_document(
         engine: engine_run(v),
         native_unreduced_symmetry: temporal.is_some()
             && symmetry_metadata(v).is_ok_and(|fields| fields.unreduced),
+        native_unverified_class: unverified_class,
         verdict: oracle_verdict,
         verdict_code: Some(code),
         error_class: ec_name(code).map(str::to_owned),
@@ -2023,6 +2071,104 @@ mod tests {
         ] {
             assert_eq!(analyze_result(&bad).verdict, SanyVerdict::Unclassified);
         }
+    }
+
+    /// Core's report for an invariant that fails to evaluate on an initial
+    /// state (`IeoTupleErr`): its general class, unproved as TLC's.
+    fn unproved_initial_invariant_report() -> serde_json::Value {
+        serde_json::json!({"schema_version":4,"command":"check","check_kind":"safety",
+            "verdict":"evaluation-error","error_site":"invariant","property":null,
+            "message":"Attempted to access index 1 of tuple <<>>.",
+            "tlc":{"code":2103,"name":"TLC_NESTED_EXPRESSION","exit_status":75,"reported":2102,"verified":false},
+            "statistics":{"generated":1,"distinct":1,"left_on_queue":1,"depth":1,"initial_generated":1,"reported_by_tlc":true},
+            "counterexample":null,"diagnostic_witness":null,"error_witness":null,
+            "collision":null,"warnings":[],"notes":[]})
+    }
+
+    #[test]
+    #[allow(clippy::panic, reason = "test code")]
+    fn an_unproved_initial_invariant_class_is_read_with_its_refusal() {
+        let report = unproved_initial_invariant_report();
+        for compat in [false, true] {
+            let read = |report: &serde_json::Value| {
+                check_result_with_source(
+                    &outcome(75, &report.to_string()),
+                    compat,
+                    None,
+                    None,
+                    None,
+                    dive_api::ExitConvention::Tlc,
+                )
+            };
+            // The public readers keep the refusal; only the pipeline,
+            // which consults the registry, reads the result.
+            assert!(matches!(
+                check_result(&outcome(75, &report.to_string()), compat),
+                CheckMapping::Refused(why) if why.contains("not reproduced yet (WP-C4)")
+            ));
+            let CheckMapping::Result(r) = read(&report) else {
+                panic!("a result");
+            };
+            assert_eq!(r.verdict, Verdict::EvaluationError);
+            assert_eq!(r.error_class.as_deref(), Some("TLC_NESTED_EXPRESSION"));
+            assert_eq!(r.exit_code, Some(75));
+            assert_eq!(r.counts.states_generated, Some(1));
+            assert!(
+                r.native_unverified_class
+                    .as_deref()
+                    .is_some_and(|why| why.contains("not reproduced yet (WP-C4)")),
+                "{r:?}"
+            );
+        }
+        // No other unproved report is admitted with its class: each stays
+        // refused, or is unclassified where the reader rejects it outright.
+        for (pointer, value) in [
+            ("/tlc/reported", serde_json::json!(1000)),
+            ("/tlc/code", serde_json::json!(2147)),
+            ("/tlc/verified", serde_json::Value::Null),
+            ("/error_site", serde_json::json!("next-state")),
+            ("/verdict", serde_json::json!("invariant-violation")),
+            ("/check_kind", serde_json::json!("liveness")),
+            ("/counterexample", serde_json::json!({"states":[]})),
+            ("/error_witness", serde_json::json!({})),
+        ] {
+            let mut changed = unproved_initial_invariant_report();
+            if let Some(slot) = changed.pointer_mut(pointer) {
+                *slot = value;
+            }
+            assert!(
+                matches!(
+                    check_result_with_source(
+                        &outcome(75, &changed.to_string()),
+                        true,
+                        None,
+                        None,
+                        None,
+                        dive_api::ExitConvention::Tlc,
+                    ),
+                    CheckMapping::Refused(_)
+                ) || matches!(
+                    check_result_with_source(
+                        &outcome(75, &changed.to_string()),
+                        true,
+                        None,
+                        None,
+                        None,
+                        dive_api::ExitConvention::Tlc,
+                    ),
+                    CheckMapping::Result(r) if r.verdict == Verdict::Unclassified
+                        && r.native_unverified_class.is_none()
+                ),
+                "{pointer}"
+            );
+        }
+        // A proved class is read as before, with no refusal attached.
+        let mut proved = unproved_initial_invariant_report();
+        proved["tlc"]["verified"] = serde_json::json!(true);
+        let CheckMapping::Result(r) = check_result(&outcome(75, &proved.to_string()), true) else {
+            panic!("a result");
+        };
+        assert!(r.native_unverified_class.is_none());
     }
 
     #[test]

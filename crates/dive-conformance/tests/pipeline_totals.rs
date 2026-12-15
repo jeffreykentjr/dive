@@ -217,6 +217,7 @@ fn empty_selection_is_a_usage_error() -> TestResult {
 fn success() -> OracleResult {
     OracleResult {
         native_unreduced_symmetry: false,
+        native_unverified_class: None,
         engine: None,
         verdict: Verdict::Success,
         verdict_code: Some(2193),
@@ -912,5 +913,101 @@ link = "docs/divergences.md#registry"
             }
         }
     }
+    Ok(())
+}
+
+/// TLC's fingerprint-exception class for an initial invariant error, and
+/// Core's general class for it, which Core does not claim as TLC's (D-061).
+fn initial_invariant_error(class: &str, code: i32, generated: u64) -> OracleResult {
+    let mut result = success();
+    result.verdict = Verdict::EvaluationError;
+    result.verdict_code = Some(code);
+    result.error_class = Some(class.to_owned());
+    result.exit_code = Some(75);
+    result.exit_status = Some("ERROR".to_owned());
+    result.counts = Counts {
+        distinct_states: Some(1),
+        states_generated: Some(generated),
+        states_left_on_queue: Some(1),
+        depth: Some(1),
+    };
+    result.error_codes = vec![code];
+    result
+}
+
+#[test]
+fn an_unproved_class_is_scored_only_through_a_pinned_class_pair() -> TestResult {
+    let tmp = dive_conformance::util::TempDir::new("unproved-class")?;
+    let (repo, cache) = setup(tmp.path())?;
+    let config = Config::load(&repo)?;
+    write_result_golden(
+        &repo,
+        &config,
+        initial_invariant_error("TLC_FINGERPRINT_EXCEPTION", 2147, 2),
+    )?;
+    let mut opts = options(&repo, vec!["specifications/x/X.cfg".into()]);
+    opts.sany = false;
+    opts.workers = vec![1];
+    let core = |class: &str, exit: i32| {
+        let mut result = initial_invariant_error(class, 2103, 1);
+        result.exit_code = Some(exit);
+        result.native_unverified_class = Some("class not reproduced yet".to_owned());
+        result
+    };
+    let run = |profile: Profile, result: &OracleResult| -> Result<_, Box<dyn std::error::Error>> {
+        let imp = Optioned {
+            options: vec![],
+            profile: Some(profile),
+            result: result.clone(),
+        };
+        let report = pipeline::run(&config, &cache, &imp, None, &opts)?;
+        Ok((
+            report.models[0].outcome,
+            report.models[0].runs[0].detail.clone(),
+        ))
+    };
+    let general = core("TLC_NESTED_EXPRESSION", 75);
+    let entry = |fields: &str, pair: &str| {
+        format!(
+            "[[divergence]]\nid = \"general-class\"\npattern = \"specifications/x/X.cfg\"\nprofile = \"dive\"\nexpected_verdict = \"evaluation-error\"\nfields = {fields}\n{pair}generated_count_pair = {{ expected = 2, actual = 1 }}\njustification = \"test\"\nlink = \"docs/divergences.md#d-061\"\n"
+        )
+    };
+    let pinned = "error_class_pair = { expected = \"TLC_FINGERPRINT_EXCEPTION\", actual = \"TLC_NESTED_EXPRESSION\" }\n";
+    // Unregistered, the reader's refusal stands in both profiles.
+    for profile in [Profile::Dive, Profile::Tlc] {
+        let (outcome, detail) = run(profile, &general)?;
+        assert_eq!(outcome, Outcome::Unsupported);
+        assert_eq!(detail.as_deref(), Some("class not reproduced yet"));
+    }
+    // A field glob over `error_class` is no authority for an unproved class.
+    std::fs::write(
+        repo.join("conformance/expected-divergences.toml"),
+        entry("[\"error_class\"]", ""),
+    )?;
+    assert_eq!(run(Profile::Dive, &general)?.0, Outcome::Unsupported);
+    std::fs::write(
+        repo.join("conformance/expected-divergences.toml"),
+        entry("[]", pinned),
+    )?;
+    // The exact pinned pair, with its generated pair, is expected-divergence.
+    let (outcome, detail) = run(Profile::Dive, &general)?;
+    assert_eq!(outcome, Outcome::ExpectedDivergence);
+    assert!(detail.is_some_and(|d| d.contains("`general-class`")));
+    // Under a profile the entry does not name, the refusal stands.
+    assert_eq!(run(Profile::Tlc, &general)?.0, Outcome::Unsupported);
+    // On the registered model, another class or exit is a disagreement.
+    for other in [
+        core("TLC_INVARIANT_EVALUATION_FAILED", 75),
+        core("TLC_NESTED_EXPRESSION", 13),
+    ] {
+        assert_eq!(run(Profile::Dive, &other)?.0, Outcome::Disagree);
+    }
+    // So is the pinned class with any other count.
+    let mut deeper = general.clone();
+    deeper.counts.depth = Some(2);
+    assert_eq!(run(Profile::Dive, &deeper)?.0, Outcome::Disagree);
+    // Even the golden's own class, unproved, never agrees.
+    let claimed = core("TLC_FINGERPRINT_EXCEPTION", 75);
+    assert_eq!(run(Profile::Dive, &claimed)?.0, Outcome::Disagree);
     Ok(())
 }
