@@ -1142,7 +1142,8 @@ mod tests {
             let mut readers: Vec<InternCache> = (0..3).map(|_| InternCache::default()).collect();
             let mut writer = InternCache::default();
             for i in 0..3000u64 {
-                let hash = i.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                // Four shards, so that their tables grow several times.
+                let hash = ((i % 4) << 56) | (i.wrapping_mul(0x9e37_79b9) & 0xffff_ffff_ffff);
                 let len = [1usize, 3, 6, 9, 20][usize::try_from(i % 5).unwrap_or(0)];
                 #[allow(clippy::cast_possible_wrap, reason = "small")]
                 let data: Vec<Handle> = (0..len).map(|j| int(i as i64 + j as i64)).collect();
