@@ -855,6 +855,11 @@ InitT == x = 0 /\\ h = <<{1}>>
 NextT == x = 0 /\\ x' = 1 /\\ (h' = <<{1}>> \\/ h' = <<{\"a\"}>>)
 Neq == h # {2} \\/ x >= 0
 NeqT == h # <<{2}>> \\/ x >= 0
+InitC == x = 0 /\\ h = {1}
+NextC == x' = x /\\ h' = {\"a\"}
+Tup == <<h, 1>> # <<{1}, 2>>
+Rec == \\A i \\in {1} : [a |-> h, b |-> i] # [a |-> {1}, b |-> 2]
+Mem == [a |-> h, b |-> 1] \\notin {[a |-> {1}, b |-> 2], [a |-> {2}, b |-> 3]}
 ====
 ";
     for (tag, cfg) in [
@@ -866,6 +871,11 @@ NeqT == h # <<{2}>> \\/ x >= 0
             "tuple",
             "INIT InitT\nNEXT NextT\nINVARIANT NeqT\nCHECK_DEADLOCK FALSE\n",
         ),
+        // A known component that differs does not decide a comparison
+        // whose hidden set component TLC may refuse to compare.
+        ("tuple-known", "INIT InitC\nNEXT NextC\nINVARIANT Tup\n"),
+        ("record", "INIT InitC\nNEXT NextC\nINVARIANT Rec\n"),
+        ("member", "INIT InitC\nNEXT NextC\nINVARIANT Mem\n"),
     ] {
         let plain = spec(&format!("set-kinds-{tag}-plain"), module, cfg);
         let viewed = spec(
@@ -886,6 +896,60 @@ NeqT == h # <<{2}>> \\/ x >= 0
                     let message = d["message"].as_str().unwrap_or_default();
                     assert!(message.contains("a partial operator"), "{at}: {d}");
                 }
+            }
+        }
+    }
+}
+
+/// `[f EXCEPT ![h] = 1 \\div h]` with a dropped `h`: the update runs, and
+/// fails, in the merged state where `h` is 0, so the certificate does not
+/// compute the `EXCEPT`, whether a known component of a tuple or a set
+/// around it would decide the comparison. In an invariant, in `Next`, and
+/// in a `CONSTRAINT` or `ACTION_CONSTRAINT` alone, the run checks the graph
+/// without the VIEW and reports the error.
+const EXCEPT_ERRORS: &str = "---- MODULE ViewLive ----
+EXTENDS Integers
+VARIABLES x, h
+View == x
+f == [i \\in -5..5 |-> 0]
+Init == x = 0 /\\ h = 1
+Next == x' = x /\\ h' = 0
+Down == x' = x /\\ h' = h - 1
+Ex == <<[f EXCEPT ![h] = 1 \\div h], 1>> # <<f, 2>>
+ExSet == ({[f EXCEPT ![h] = 1 \\div h]} # {}) \\/ TRUE
+NextEx == Next /\\ Ex
+Con == <<[f EXCEPT ![h] = 1 \\div (h + 1)], 1>> # <<f, 2>>
+ACon == <<[f EXCEPT ![h'] = 1 \\div (h' + 1)], 1>> # <<f, 2>>
+====
+";
+
+const EXCEPT_ERROR_CASES: [(&str, &str); 5] = [
+    ("except-inv", "INIT Init\nNEXT Next\nINVARIANT Ex\n"),
+    ("except-set", "INIT Init\nNEXT Next\nINVARIANT ExSet\n"),
+    ("except-next", "INIT Init\nNEXT NextEx\n"),
+    (
+        "except-constraint",
+        "INIT Init\nNEXT Down\nCONSTRAINT Con\nCHECK_DEADLOCK FALSE\n",
+    ),
+    (
+        "except-action-constraint",
+        "INIT Init\nNEXT Down\nACTION_CONSTRAINT ACon\nCHECK_DEADLOCK FALSE\n",
+    ),
+];
+
+#[test]
+fn an_update_at_a_dropped_key_is_not_computed() {
+    for (tag, cfg) in EXCEPT_ERROR_CASES {
+        let plain = spec(&format!("{tag}-plain"), EXCEPT_ERRORS, cfg);
+        let viewed = spec(tag, EXCEPT_ERRORS, &format!("{cfg}VIEW View\n"));
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let at = format!("{tag} {compat_tlc}/W{workers}");
+                let want = run(&plain, compat_tlc, workers);
+                assert_ne!(want["verdict"], "success", "{at}: {want}");
+                let d = run(&viewed, compat_tlc, workers);
+                assert_eq!(d["verdict"], want["verdict"], "{at}: {d}");
+                assert_eq!(d["view_liveness"]["effective"], "concrete", "{at}: {d}");
             }
         }
     }

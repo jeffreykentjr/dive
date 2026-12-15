@@ -1417,7 +1417,10 @@ impl Session {
                     for p in &*u.path {
                         match self.eval_in(env, st, *p)? {
                             Abs::Known(k) => path.push(k),
-                            _ => return Ok(Abs::Hidden(Term::fresh())),
+                            // The update runs, and may fail, in the
+                            // states where the key is in the domain: not
+                            // computed.
+                            _ => return Err(partial(e)),
                         }
                     }
                     value = self.except(env, st, &value, &path, u.value)?;
@@ -2088,8 +2091,10 @@ impl Session {
                 self.core
                     .apply_op_values(&mut cenv, &cst, &OpVal::Std(s), &known, e)
             });
+            // An operator that reads data the VIEW drops may fail in a
+            // state the class stands for: not computed.
             if missing {
-                return Ok(Abs::Hidden(Term::fresh()));
+                return Err(partial(e));
             }
             return Ok(Abs::Known(r?));
         }
@@ -2169,8 +2174,10 @@ impl Session {
                 _ => opaque(),
             },
             (StdOp::SequencesSelectSeq, [a]) => {
+                // The test runs, and may fail, on each element of a
+                // hidden sequence: not computed.
                 let Some(items) = seq(a) else {
-                    return Ok(Abs::Hidden(Term::fresh()));
+                    return Err(partial(e));
                 };
                 let Some(test) = ops.first() else {
                     return Err(Fail::Unsupported {
@@ -2269,6 +2276,13 @@ impl Session {
                 let (Some(p), Some(q)) = (a.entries(), b.entries()) else {
                     return Ok(None);
                 };
+                // TLC's comparison refuses values of different shapes, and
+                // a hidden set or function, whose kind says nothing of its
+                // parts, may hold such values in some state of the class:
+                // no component decides then, whatever the others give.
+                if self.tlc_comparisons() && (p.shape != q.shape || tlc_risky(&p, &q)) {
+                    return Ok(None);
+                }
                 if p.entries.len() != q.entries.len() {
                     return Ok(Some(false));
                 }
@@ -3458,6 +3472,24 @@ fn may_fail_as(f: Fail) -> Fail {
         Fail::Undecided { expr, .. } => partial(expr),
         other => other,
     }
+}
+
+/// Whether a component of `p` or `q` that is not known pairs with the other
+/// side's component (or with nothing) in a way TLC's comparison may refuse:
+/// a hidden part whose kind is not a Boolean, an integer or a string, or
+/// two parts of different kinds.
+fn tlc_risky(p: &Partial, q: &Partial) -> bool {
+    let scalar = |k: Option<Kind>| matches!(k, Some(Kind::Bool | Kind::Int | Kind::Str));
+    let risky = |v: &Abs, w: Option<&Abs>| {
+        !v.is_known() && (!scalar(v.kind()) || w.is_some_and(|w| w.kind() != v.kind()))
+    };
+    p.entries.iter().any(|(k, v)| risky(v, entry(q, k)))
+        || q.entries.iter().any(|(k, w)| risky(w, entry(p, k)))
+}
+
+/// The value of `p` at the key `k`, when it has one.
+fn entry<'p>(p: &'p Partial, k: &Value) -> Option<&'p Abs> {
+    p.entries.iter().find(|(j, _)| j == k).map(|(_, v)| v)
 }
 
 /// The key of the `i`-th element of a tuple.
