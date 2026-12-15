@@ -380,8 +380,10 @@ struct Index {
 /// shard's lock, after the node they name; readers load them without it.
 type Table = Arc<[AtomicU64]>;
 
-/// Weak records do not keep old table payload alive. They let accounting see
-/// tables held by `InternCache` readers after the index replaces its own Arc.
+/// Records of tables held by `InternCache` readers after the index replaces
+/// its own Arc, for accounting. A Weak drops a released table's entries but
+/// keeps its allocation until the record is pruned, which index growth and
+/// [`Store::memory_usage`] do.
 struct RetiredTable {
     table: Weak<[AtomicU64]>,
 }
@@ -434,6 +436,7 @@ impl Index {
         let scratch = t.capacity() * std::mem::size_of::<u64>();
         self.rehash_scratch_bytes += scratch;
         self.largest_rehash_scratch_bytes = self.largest_rehash_scratch_bytes.max(scratch);
+        self.prune_retired(bound);
         let old = std::mem::size_of_val(self.table.as_ref());
         let tracking = self.retired.capacity();
         let retired = !self.table.is_empty() && Arc::strong_count(&self.table) > 1;
@@ -452,6 +455,22 @@ impl Index {
         if !retired {
             bound.fetch_sub(old, Ordering::Relaxed);
         }
+    }
+
+    /// Drops the records of retired tables whose last reader has released
+    /// them, so that their allocations are freed, and lowers `bound` and
+    /// `retired_bound` by their bytes.
+    fn prune_retired(&mut self, bound: &AtomicUsize) {
+        let mut released = 0;
+        self.retired.retain(|retired| {
+            let alive = retired.table.strong_count() > 0;
+            if !alive {
+                released += retired.table.as_ptr().len() * std::mem::size_of::<AtomicU64>();
+            }
+            alive
+        });
+        self.retired_bound = self.retired_bound.saturating_sub(released);
+        bound.fetch_sub(released, Ordering::Relaxed);
     }
 
     /// Adds this shard's measures to `out`, and lowers `bound` by the bytes
@@ -1185,6 +1204,45 @@ mod tests {
             assert_eq!(after.retired_table_bytes, 0);
             assert_bound(&store, false);
         }
+    }
+
+    #[test]
+    fn growth_drops_the_records_of_released_retired_tables() {
+        let store = Store::default();
+        let hash = 0xabcd_0000_0000_1234;
+        let records = |store: &Store| {
+            let index = store.shards[0xab]
+                .index
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            (
+                index.retired.len(),
+                index.retired.iter().filter(|r| r.table.strong_count() > 0).count(),
+            )
+        };
+        let mut reader = InternCache::default();
+        let mut writer = InternCache::default();
+        let _ = store.intern(&mut reader, Kind::Set, 0, 0, hash, 0, &[int(0)]);
+        // The first growth retires the 64-entry table the reader holds.
+        for i in 1..49 {
+            let _ = store.intern(&mut writer, Kind::Set, 0, 0, hash, 0, &[int(i)]);
+        }
+        assert_eq!(records(&store), (1, 1));
+        drop(reader);
+        assert_eq!(records(&store), (1, 0), "released, still recorded");
+        let stale = store.retained_bytes_bound();
+        // The second growth drops that record and retires the 128-entry
+        // table the writer holds.
+        for i in 49..97 {
+            let _ = store.intern(&mut writer, Kind::Set, 0, 0, hash, 0, &[int(i)]);
+        }
+        assert_eq!(records(&store), (1, 1));
+        let bound = store.retained_bytes_bound();
+        let exact = store.memory_usage();
+        assert!(bound >= exact.known_retained_bytes(), "{bound:?} {exact:?}");
+        assert_eq!(bound, exact.known_retained_bytes(), "nothing stale is left");
+        assert_eq!(exact.retired_table_bytes, 128 * std::mem::size_of::<u64>());
+        assert!(stale.is_some());
     }
 
     #[test]
