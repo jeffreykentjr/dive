@@ -977,12 +977,14 @@ Inv == {inv}
     }
 }
 
-/// A fairness subscript `<<x, h>>` with a dropped set `h`: TLC compares the
-/// tuples' components in order and `x`, which every step changes, decides
-/// before the sets are compared, so the VIEW is certified under
-/// `--compat=tlc` too and the run keeps the quotient's two classes.
+/// A fairness subscript `<<x, h>>` with a dropped set `h`. In the default
+/// profile `x`, which every step changes, decides the comparison, so the
+/// VIEW is certified and the run keeps the quotient's two classes. Under
+/// `--compat=tlc` the two sides' sets may hold values of different shapes as
+/// far as the certificate knows, a comparison Core refuses, so the run checks
+/// the concrete graph and gives the same verdict.
 #[test]
-fn a_known_component_before_a_dropped_set_decides_under_tlc_comparisons() {
+fn a_fairness_subscript_over_a_dropped_set_is_certified_by_a_known_component() {
     let s = spec(
         "fair-subscript",
         "---- MODULE ViewLive ----
@@ -998,18 +1000,17 @@ Toggles == []<>(x = 1)
 ",
         "SPECIFICATION Spec\nPROPERTY Toggles\nVIEW View\n",
     );
-    for compat_tlc in [false, true] {
-        let start = Instant::now();
-        let d = run(&s, compat_tlc, 1);
-        let elapsed = start.elapsed();
-        assert_eq!(d["verdict"], "success", "{compat_tlc}: {d}");
-        assert_eq!(d["statistics"]["distinct"], 2, "{compat_tlc}: {d}");
-        assert!(d["view_liveness"].is_null(), "{compat_tlc}: {d}");
-        assert!(
-            elapsed < Duration::from_secs(10),
-            "{compat_tlc}: {elapsed:?}"
-        );
-    }
+    let start = Instant::now();
+    let d = run(&s, false, 1);
+    let elapsed = start.elapsed();
+    assert_eq!(d["verdict"], "success", "{d}");
+    assert_eq!(d["statistics"]["distinct"], 2, "{d}");
+    assert!(d["view_liveness"].is_null(), "{d}");
+    assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+    let d = run(&s, true, 1);
+    assert_eq!(d["verdict"], "success", "{d}");
+    assert_eq!(d["statistics"]["distinct"], 4096, "{d}");
+    assert_eq!(d["view_liveness"]["effective"], "concrete", "{d}");
 }
 
 /// A VIEW used as an abstraction, `x % 2` over a counter that grows forever,
