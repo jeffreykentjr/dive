@@ -273,3 +273,20 @@ the D-028-pinned successes become errors; an overlapping CASE with different
 values is an error by default (first arm under `--compat=tlc`); `{1} = 1` is
 FALSE; the chooser stays declared, with `--choice-audit` as the opt-in check;
 the state-identity audit is opt-in until a full-tier run measures it.
+
+## Undetermined sets inside records and function-set domains (ADR 0172)
+
+**Ruled (2026-12-15).** A literal whose identity TLA+ leaves open stays
+unbuilt as a record field or a function-set domain, and is read element by
+element there; sizing, enumerating, comparing or storing it in a state stops
+with `unspecified-value`. `|[S -> T]|` is 1 when `|T| = 1` or `S` is empty,
+and 0 when `T` is empty and `S` is not, without `S`'s identity.
+`graph-demand/SelfDemand`, `EmptyDemand` and
+`product-operations/SingletonFunctionDomainHistory` keep TLC's answers.
+
+**Follow-up.** Elsewhere (a tuple item, a set element, a function's value)
+the literal is still built where it is written, so the spec stops there. A
+record holding an unbuilt field is compared and hashed only where the
+kernel fails closed (a named refusal for a set of such records or a
+function over them); answering those needs an identity-aware fingerprint
+for nested unbuilt values. The symbolic engines refuse such literals.
