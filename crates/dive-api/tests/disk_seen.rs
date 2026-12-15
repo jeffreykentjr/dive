@@ -414,7 +414,21 @@ fn partitioned_sources_preserve_first_ordered_warning() {
 
 #[test]
 fn partitioned_expansion_reaches_the_parallel_level_loop() {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/seen-safety/Counter.tla");
+    // A level of eight states: a narrower one is expanded on the calling
+    // thread and does not reach the parallel loop (#1916).
+    let dir = std::env::temp_dir().join(format!("dive-partitioned-wide-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join("Wide.tla");
+    std::fs::write(
+        &file,
+        "---- MODULE Wide ----\nEXTENDS Naturals\nVARIABLE x\nInit == x \\in 0..7\nNext == x' = (x + 1) % 8\n====\n",
+    )
+    .expect("module");
+    std::fs::write(
+        file.with_extension("cfg"),
+        "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
+    )
+    .expect("cfg");
     for (width, sequential) in [(1, false), (4, true), (4, false)] {
         let request = CheckRequest {
             config: Some(file.with_extension("cfg")),
@@ -440,4 +454,5 @@ fn partitioned_expansion_reaches_the_parallel_level_loop() {
             if sequential { 1 } else { width }
         );
     }
+    let _ = std::fs::remove_dir_all(&dir);
 }

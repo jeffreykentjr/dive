@@ -143,6 +143,12 @@ The barriers per level are expand→gather and check→commit. On narrow levels
 the cost of a barrier is bounded by splitting levels into (state, action) units.
 On very wide levels it is amortized.
 
+A level with fewer states than workers skips the pool: the calling thread
+evaluates its states in position order, as a one-worker search evaluates every
+level (#1916). Waking the workers cost about 8 µs per level at 4 workers, so a
+chain of one state per level ran 25 times slower at 4 workers than at 1.
+Candidate storage and distributed workers keep their own schedulers.
+
 **Memory (#551).** As implemented, a level is expanded and committed a chunk
 of states at a time (4,096 per worker), so phase 1 buffers one chunk's
 successors, not the level's. A chunk's commit fills the seen set before the

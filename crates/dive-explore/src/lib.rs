@@ -2405,6 +2405,14 @@ const CHUNK_PER_WORKER: usize = 128;
 /// A high-fanout source can exceed this on its own.
 const TARGET_WAVE_SUCCESSORS: usize = 65_536;
 
+/// Whether a level of `states` states on `workers` machines is expanded on
+/// the calling thread instead of the worker pool: when it has fewer states
+/// than workers (#1916). Candidate storage and distributed workers expand
+/// through their own schedulers and are never narrow.
+fn narrow_level(states: usize, workers: usize, candidates: bool, distributed: bool) -> bool {
+    !candidates && !distributed && states < workers
+}
+
 fn safety_wave(workers: usize, previous_sources: usize, previous_generated: usize) -> usize {
     if workers == 1 || previous_sources == 0 {
         return workers * CHUNK_PER_WORKER;
@@ -2606,9 +2614,19 @@ fn run(
             };
             // A one-source level has no parallelism to exploit. Evaluate it directly
             // so a demanded diagnostic is visible even if that source hits a budget.
-            let inline_print =
-                parallel && ex.metrics.ordered_print_workers.is_some() && states == 1;
-            if parallel && !inline_print && k % chunk == 0 {
+            // A level with fewer states than workers cannot occupy the pool either,
+            // and on a deep, narrow graph waking the workers for it costs more than
+            // its expansion (#1916), so it is evaluated directly too, in position
+            // order, as a one-worker search evaluates every level.
+            let inline = parallel
+                && ((ex.metrics.ordered_print_workers.is_some() && states == 1)
+                    || narrow_level(
+                        states,
+                        machines.len(),
+                        ex.candidates.is_some(),
+                        ex.distributed.is_some(),
+                    ));
+            if parallel && !inline && k % chunk == 0 {
                 let started = Instant::now();
                 let end = (k + chunk).min(states);
                 let mut metrics = Metrics::default();
@@ -2755,7 +2773,7 @@ fn run(
             let res = res.filter(|result| {
                 !(result.deferred_print || (ordered_effects && result.needs_ordered_evaluation()))
             });
-            let reexecute = inline_print || (have_expansion && res.is_none());
+            let reexecute = inline || (have_expansion && res.is_none());
             if reexecute {
                 m.warnings.clone_from(&ex.warnings);
             }
