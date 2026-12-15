@@ -82,6 +82,7 @@ fn word(model: &dive_model::Model, values: &[(i64, i64)], property: &str) -> Tra
         properties: vec![property.into()],
         concrete_closure: false,
         view_closure: true,
+        shift: None,
         trace_number: None,
         simulation: false,
         witnesses: Vec::new(),
