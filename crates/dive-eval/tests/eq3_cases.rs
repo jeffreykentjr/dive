@@ -10,21 +10,51 @@ use std::sync::Arc;
 
 use dive_eval::{AssumptionOutcome, ErrorClass, Evaluator, Options};
 
+/// The instances a case's expression names (`G!` for Graphs, `UG!` for
+/// UndirectedGraphs), as module definitions.
+fn instances(expr: &str) -> String {
+    let mut out = String::new();
+    if expr.contains("UG!") {
+        out.push_str("UG == INSTANCE UndirectedGraphs\n");
+    }
+    if expr.replace("UG!", "").contains("G!") {
+        out.push_str("G == INSTANCE Graphs\n");
+    }
+    out
+}
+
+/// The community modules' directory, for the graph cases.
+fn community() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/community-modules")
+}
+
+/// Writes `src` as `M.tla` in a fresh directory and loads it.
+fn load(tag: &str, src: &str) -> (std::path::PathBuf, harness::Loaded) {
+    let dir = std::env::temp_dir().join(format!(
+        "dive-eq3-{tag}-{}-{:016x}",
+        std::process::id(),
+        src.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b))
+            .wrapping_mul(0x0100_0000_01b3))
+    ));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let path = dir.join("M.tla");
+    std::fs::write(&path, src).expect("spec");
+    let loaded = harness::load(&path, &[community()]).expect("loads");
+    (dir, loaded)
+}
+
 fn outcome(expr: &str) -> String {
     let src = format!(
-        "---- MODULE M ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nv == 0\nASSUME {expr}\n====\n"
+        "---- MODULE M ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\n{}v == 0\nASSUME {expr}\n====\n",
+        instances(expr)
     );
-    let analysis = dive_sema::analyze_source("M.tla", &src, &dive_sema::Options::default());
-    assert!(analysis.accepted(), "front end rejects:\n{src}");
-    let ir = Arc::new(dive_ir::lower(&analysis).expect("lowers"));
-    let loaded = harness::Loaded {
-        ir,
-        root_text: src.clone(),
-    };
+    let (dir, loaded) = load("assume", &src);
     let opts = Options::dive();
     let model = harness::bind(&loaded, None, opts).expect("binds");
     let ev = Evaluator::new(model, opts).expect("valid evaluator context");
-    match ev.check_assumptions(|_| false) {
+    let result = ev.check_assumptions(|_| false);
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    match result {
         AssumptionOutcome::AllTrue => "TRUE".to_owned(),
         AssumptionOutcome::False { .. } => "FALSE".to_owned(),
         AssumptionOutcome::Error { error, .. } => match error.class() {
@@ -34,6 +64,57 @@ fn outcome(expr: &str) -> String {
             ErrorClass::Unsupported => "unsupported".to_owned(),
             other => format!("{other:?}: {}", error.message()),
         },
+    }
+}
+
+/// The outcome of `expr` as an `Init` (`context` "init") or `Next` ("next")
+/// guard of a one-variable model in the default profile: TRUE when the
+/// guarded state is generated, FALSE when it is not.
+fn guarded(expr: &str, context: &str) -> String {
+    let (init, next) = if context == "init" {
+        (format!("v = 0 /\\ ({expr})"), "UNCHANGED v".to_owned())
+    } else {
+        ("v = 0".to_owned(), format!("v < 1 /\\ ({expr}) /\\ v' = v + 1"))
+    };
+    let src = format!(
+        "---- MODULE M ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nVARIABLE v\n{}Init == {init}\nNext == {next}\n====\n",
+        instances(expr)
+    );
+    let (dir, loaded) = load("guard", &src);
+    let cfg = dive_config::parse("INIT Init\nNEXT Next\n")
+        .into_config()
+        .expect("config");
+    let bound = harness::model::bind_model(&loaded, &cfg, Options::dive()).expect("binds");
+    let mut states = Vec::new();
+    let result = bound.ev.init_states(&bound.inits, &mut |s| {
+        states.push(dive_eval::next::StateVals::from(s.state));
+        dive_eval::next::Flow::Continue
+    });
+    let result = result.map(|_| states.len()).and_then(|n| {
+        if context == "init" {
+            return Ok(n);
+        }
+        let mut successors = 0usize;
+        for action in &bound.actions {
+            for s0 in &states {
+                bound.ev.next_states(action, s0, 0, &mut |_| {
+                    successors += 1;
+                    dive_eval::next::Flow::Continue
+                })?;
+            }
+        }
+        Ok(successors)
+    });
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    match result {
+        Ok(1) => "TRUE".to_owned(),
+        Ok(0) => "FALSE".to_owned(),
+        Ok(n) => format!("{n} states"),
+        Err(e) if e.error.message().starts_with("unspecified-value: ") => {
+            "unspecified-value".to_owned()
+        }
+        Err(e) if e.error.class() == ErrorClass::Unsupported => "unsupported".to_owned(),
+        Err(e) => format!("{:?}: {}", e.error.class(), e.error.message()),
     }
 }
 
@@ -51,9 +132,13 @@ fn the_validator_follows_the_case_table() {
             .or_else(|| case["now"].as_str())
             .or_else(|| case["expect"].as_str())
             .expect("expect");
-        let got = outcome(expr);
+        let context = case["context"].as_str().unwrap_or("inv");
+        let got = match context {
+            "init" | "next" => guarded(expr, context),
+            _ => outcome(expr),
+        };
         if got != want {
-            failures.push(format!("{expr}: want {want}, got {got}"));
+            failures.push(format!("{expr} [{context}]: want {want}, got {got}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

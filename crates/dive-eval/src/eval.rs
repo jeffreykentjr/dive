@@ -3388,7 +3388,7 @@ impl Core {
                 }
                 let mut out = enumerate(&op.a)?.to_vec();
                 out.extend(enumerate(&op.b)?.iter().cloned());
-                Ok(out)
+                self.identified(out)
             }
             DeferredKind::Cap => {
                 let (src, other) = if is_enumerable(&op.a) {
@@ -3449,11 +3449,24 @@ impl Core {
                     }
                     out.extend(enumerate(inner)?.iter().cloned());
                 }
-                Ok(out)
+                self.identified(out)
             }
             DeferredKind::Filter | DeferredKind::Map => {
                 Err(EvalError::bug("set operator of the wrong kind"))
             }
+        }
+    }
+
+    /// The elements of a union, whose identity under TLA+ comparisons
+    /// (ADR 0172) is checked as a literal's is: `[{1} -> {0}] \cup
+    /// [{TRUE} -> {0}]` has one element or two.
+    fn identified(&self, out: Vec<Value>) -> Result<Vec<Value>> {
+        if self.opts.comparisons != Comparisons::Tla {
+            return Ok(out);
+        }
+        match crate::tla_cmp::checked_set(out, self.ctx)? {
+            Value::Set(s) => Ok(s.elements(self.ctx)?.to_vec()),
+            _ => Err(EvalError::bug("a checked set is not a set")),
         }
     }
 

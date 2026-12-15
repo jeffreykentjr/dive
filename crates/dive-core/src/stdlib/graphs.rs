@@ -113,22 +113,86 @@ fn graph(m: &mut Machine, op: StdOp, position: &str, value: Handle) -> Result<Gr
     Ok(Graph { set, nodes, edges })
 }
 
-fn endpoints(m: &mut Machine, op: StdOp, edge: Handle) -> Result<Option<(Handle, Handle)>, Error> {
+/// What an edge is to a graph operator: a pair of endpoints, a value that
+/// is no pair whatever TLA+ leaves open, or (TLA+ comparisons only) a value
+/// whose pairhood depends on an equality TLA+ leaves open, with the error
+/// that stands if the answer depends on it.
+enum Edge {
+    Pair(Handle, Handle),
+    NotPair,
+    Uncertain(Error),
+}
+
+fn endpoints(m: &mut Machine, op: StdOp, edge: Handle) -> Result<Edge, Error> {
+    let tla = !m.heap.store().semantics().tlc_comparisons;
     if op.module() != "Graphs" {
+        if tla && !(edge.is_compound() && m.heap.view(edge).kind == Kind::Set) {
+            // A set edge `{a, b}`: only an untyped model value is certainly
+            // no such set (ADR 0172); a function, scalar or unbuilt literal
+            // may be one.
+            return Ok(if certainly_unequal_to_any(m, edge) {
+                Edge::NotPair
+            } else {
+                Edge::Uncertain(uncertain_edge(m, edge))
+            });
+        }
         return Ok(match enumerable(m, op, edge)? {
-            Some(nodes) if nodes.len() == 1 => Some((nodes[0], nodes[0])),
-            Some(nodes) if nodes.len() == 2 => Some((nodes[0], nodes[1])),
-            _ => None,
+            Some(nodes) if nodes.len() == 1 => Edge::Pair(nodes[0], nodes[0]),
+            Some(nodes) if nodes.len() == 2 => Edge::Pair(nodes[0], nodes[1]),
+            _ => Edge::NotPair,
         });
     }
-    if !edge.is_compound() {
-        return Ok(None);
+    if edge.is_compound() {
+        let view = m.heap.view(edge);
+        if view.kind == Kind::IntFcn && view.lo == 1 && view.data.len() == 2 {
+            return Ok(Edge::Pair(view.data[0], view.data[1]));
+        }
     }
-    let edge = m.heap.view(edge);
-    Ok(
-        (edge.kind == Kind::IntFcn && edge.lo == 1 && edge.data.len() == 2)
-            .then(|| (edge.data[0], edge.data[1])),
-    )
+    if !tla || not_a_pair(m, edge) {
+        return Ok(Edge::NotPair);
+    }
+    Ok(Edge::Uncertain(uncertain_edge(m, edge)))
+}
+
+/// Whether `edge` differs from every tuple `<<a, b>>` whatever TLA+ leaves
+/// open: a function whose domain is not `{1, 2}` by size or by integer keys,
+/// a string of another length, or an untyped model value.
+fn not_a_pair(m: &Machine, edge: Handle) -> bool {
+    if certainly_unequal_to_any(m, edge) {
+        return true;
+    }
+    if let Some(id) = edge.as_str_id() {
+        return m
+            .heap
+            .store()
+            .strings()
+            .text(id)
+            .is_some_and(|text| text.chars().count() != 2);
+    }
+    if !edge.is_compound() {
+        return false;
+    }
+    let view = m.heap.view(edge);
+    match view.kind {
+        Kind::IntFcn => true,
+        Kind::Fcn => {
+            let keys = view.keys();
+            keys.len() != 2 || keys.iter().all(|k| k.as_int().is_some())
+        }
+        _ => false,
+    }
+}
+
+/// An untyped model value, which equals no other value.
+fn certainly_unequal_to_any(m: &Machine, edge: Handle) -> bool {
+    edge.as_model_id().is_some() && crate::compare::mv_type(&m.heap, edge).is_none()
+}
+
+fn uncertain_edge(m: &Machine, edge: Handle) -> Error {
+    crate::eq3::undecided(&format!(
+        "whether the edge {} joins two nodes",
+        crate::eq3::show(&m.heap, edge)
+    ))
 }
 
 /// Membership establishes the comparison contract before extensional lookup.
@@ -144,25 +208,61 @@ fn node_index(m: &mut Machine, graph: &Graph, node: Handle) -> Result<Option<usi
         .map_err(|_| Error::internal("graph member has no extensional node index"))
 }
 
+/// The arcs between nodes, in edge order. Under TLA+ comparisons an edge
+/// that may or may not join two nodes (its shape or an endpoint's
+/// membership depends on an equality TLA+ leaves open) is left out and its
+/// error returned: the operators are monotone in their edges, so an answer
+/// the remaining arcs give TRUE stands, and any other needs the error.
 fn adjacency(
     m: &mut Machine,
     op: StdOp,
     graph: &Graph,
     transpose: bool,
-) -> Result<Vec<Vec<usize>>, Error> {
+) -> Result<(Vec<Vec<usize>>, Option<Error>), Error> {
     m.charge(graph.nodes.len())?;
     let mut arcs = vec![Vec::new(); graph.nodes.len()];
-    let edges = enumerable(m, op, graph.edges)?
-        .ok_or_else(|| Error::internal("a validated graph edge set changed kind"))?;
+    let mut uncertain = None;
+    let tla = !m.heap.store().semantics().tlc_comparisons;
+    let edges = if tla
+        && graph.edges.is_compound()
+        && m.heap.view(graph.edges).kind == Kind::SetEnum
+    {
+        // An unbuilt edge set (ADR 0172 rule 1), read as written: a
+        // duplicate under some identification adds no arc.
+        m.heap.view(graph.edges).data.to_vec()
+    } else {
+        enumerable(m, op, graph.edges)?
+            .ok_or_else(|| Error::internal("a validated graph edge set changed kind"))?
+    };
     for edge in edges {
         m.charge(1)?;
-        let Some((from, to)) = endpoints(m, op, edge)? else {
+        let (from, to) = match endpoints(m, op, edge)? {
+            Edge::Pair(from, to) => (from, to),
+            Edge::NotPair => continue,
+            Edge::Uncertain(e) => {
+                uncertain.get_or_insert(e);
+                continue;
+            }
+        };
+        let mut open = None;
+        let mut index = |m: &mut Machine, node| match node_index(m, graph, node) {
+            Ok(i) => Ok(i.map(Some)),
+            Err(e) if tla && crate::eq3::is_open(&e) => {
+                open.get_or_insert(e);
+                Ok(Some(None))
+            }
+            Err(e) => Err(e),
+        };
+        let Some(from) = index(m, from)? else {
             continue;
         };
-        let Some(from) = node_index(m, graph, from)? else {
+        let Some(to) = index(m, to)? else {
             continue;
         };
-        let Some(to) = node_index(m, graph, to)? else {
+        let (Some(from), Some(to)) = (from, to) else {
+            if let Some(e) = open {
+                uncertain.get_or_insert(e);
+            }
             continue;
         };
         let (from, to) = if transpose { (to, from) } else { (from, to) };
@@ -171,7 +271,20 @@ fn adjacency(
             arcs[to].push(from);
         }
     }
-    Ok(arcs)
+    Ok((arcs, uncertain))
+}
+
+/// The arcs of a graph whose every edge is certain: the result of an
+/// operator that is not monotone in its edges needs them all.
+fn certain_adjacency(
+    m: &mut Machine,
+    op: StdOp,
+    graph: &Graph,
+) -> Result<Vec<Vec<usize>>, Error> {
+    match adjacency(m, op, graph, false)? {
+        (_, Some(e)) => Err(e),
+        (arcs, None) => Ok(arcs),
+    }
 }
 
 fn reachable(m: &mut Machine, arcs: &[Vec<usize>], source: usize) -> Result<Vec<bool>, Error> {
@@ -208,12 +321,11 @@ fn connected(
     if crate::compare::equals(&m.heap, from, to)? {
         return Ok(Handle::TRUE);
     }
-    let arcs = adjacency(m, op, &graph, false)?;
-    Ok(if reachable(m, &arcs, from_index)?[to_index] {
-        Handle::TRUE
-    } else {
-        Handle::FALSE
-    })
+    let (arcs, uncertain) = adjacency(m, op, &graph, false)?;
+    if reachable(m, &arcs, from_index)?[to_index] {
+        return Ok(Handle::TRUE);
+    }
+    uncertain.map_or(Ok(Handle::FALSE), Err)
 }
 
 fn strongly_connected(m: &mut Machine, op: StdOp, value: Handle) -> Result<Handle, Error> {
@@ -221,21 +333,20 @@ fn strongly_connected(m: &mut Machine, op: StdOp, value: Handle) -> Result<Handl
     if graph.nodes.is_empty() {
         return Ok(Handle::TRUE);
     }
-    let arcs = adjacency(m, op, &graph, false)?;
+    let (arcs, uncertain) = adjacency(m, op, &graph, false)?;
     if reachable(m, &arcs, 0)?.contains(&false) {
-        return Ok(Handle::FALSE);
+        return uncertain.map_or(Ok(Handle::FALSE), Err);
     }
-    let arcs = adjacency(m, op, &graph, true)?;
-    Ok(if reachable(m, &arcs, 0)?.contains(&false) {
-        Handle::FALSE
-    } else {
-        Handle::TRUE
-    })
+    let (arcs, _) = adjacency(m, op, &graph, true)?;
+    if reachable(m, &arcs, 0)?.contains(&false) {
+        return uncertain.map_or(Ok(Handle::FALSE), Err);
+    }
+    Ok(Handle::TRUE)
 }
 
 fn components(m: &mut Machine, op: StdOp, value: Handle) -> Result<Handle, Error> {
     let graph = graph(m, op, "first", value)?;
-    let arcs = adjacency(m, op, &graph, false)?;
+    let arcs = certain_adjacency(m, op, &graph)?;
     let mut seen = vec![false; graph.nodes.len()];
     let mut result = Vec::new();
     for root in 0..graph.nodes.len() {
@@ -263,7 +374,7 @@ fn components(m: &mut Machine, op: StdOp, value: Handle) -> Result<Handle, Error
 
 fn simple_paths(m: &mut Machine, op: StdOp, value: Handle) -> Result<Handle, Error> {
     let graph = graph(m, op, "first", value)?;
-    let arcs = adjacency(m, op, &graph, false)?;
+    let arcs = certain_adjacency(m, op, &graph)?;
     let mut seen = vec![false; graph.nodes.len()];
     let mut path = Vec::new();
     let mut stack = Vec::new();

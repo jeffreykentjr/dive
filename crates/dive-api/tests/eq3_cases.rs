@@ -8,15 +8,39 @@ use std::path::PathBuf;
 
 use dive_api::{CheckRequest, check_file_core_opts};
 
-fn outcome(dir: &std::path::Path, i: usize, expr: &str) -> String {
-    let file = dir.join(format!("Case{i}.tla"));
-    std::fs::write(
-        &file,
-        format!(
-            "---- MODULE Case{i} ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nVARIABLE v\nInit == v = 0\nNext == UNCHANGED v\nInv == v = 0 /\\ ({expr})\n====\n"
+/// The module text that evaluates `expr` in `context` (see the case table's
+/// `about`): an invariant, an `Init` or `Next` guard, or an `ASSUME`.
+fn module(i: usize, expr: &str, context: &str) -> String {
+    let (init, next, inv) = match context {
+        "init" => (format!("v = 0 /\\ ({expr})"), "UNCHANGED v".to_owned(), "TRUE".to_owned()),
+        "next" => (
+            "v = 0".to_owned(),
+            format!("v < 1 /\\ ({expr}) /\\ v' = v + 1"),
+            "TRUE".to_owned(),
         ),
+        "assume" => ("v = 0".to_owned(), "UNCHANGED v".to_owned(), "TRUE".to_owned()),
+        _ => ("v = 0".to_owned(), "UNCHANGED v".to_owned(), format!("v = 0 /\\ ({expr})")),
+    };
+    let assume = if context == "assume" {
+        format!("ASSUME {expr}\n")
+    } else {
+        String::new()
+    };
+    let mut instances = String::new();
+    if expr.contains("UG!") {
+        instances.push_str("UG == INSTANCE UndirectedGraphs\n");
+    }
+    if expr.replace("UG!", "").contains("G!") {
+        instances.push_str("G == INSTANCE Graphs\n");
+    }
+    format!(
+        "---- MODULE Case{i} ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nVARIABLE v\n{instances}{assume}Init == {init}\nNext == {next}\nInv == {inv}\n====\n"
     )
-    .expect("spec");
+}
+
+fn outcome(dir: &std::path::Path, i: usize, expr: &str, context: &str) -> String {
+    let file = dir.join(format!("Case{i}.tla"));
+    std::fs::write(&file, module(i, expr, context)).expect("spec");
     std::fs::write(
         file.with_extension("cfg"),
         "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
@@ -25,6 +49,10 @@ fn outcome(dir: &std::path::Path, i: usize, expr: &str) -> String {
     let req = CheckRequest {
         config: Some(file.with_extension("cfg")),
         file,
+        library_paths: vec![
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../dive-eval/tests/fixtures/community-modules"),
+        ],
         workers: Some(1),
         seed: Some(0),
         fp: Some(0),
@@ -34,14 +62,19 @@ fn outcome(dir: &std::path::Path, i: usize, expr: &str) -> String {
         .expect("core invocation")
         .to_json();
     let message = doc["message"].as_str().unwrap_or_default().to_owned();
-    match doc["verdict"].as_str().unwrap_or_default() {
-        "success" => "TRUE".to_owned(),
-        "invariant-violation" => "FALSE".to_owned(),
-        "evaluation-error" if message.contains("unspecified-value: ") => {
+    let distinct = doc["statistics"]["distinct"].as_u64().unwrap_or(u64::MAX);
+    match (doc["verdict"].as_str().unwrap_or_default(), context) {
+        ("success", "next") if distinct == 2 => "TRUE".to_owned(),
+        ("success", "next") if distinct == 1 => "FALSE".to_owned(),
+        ("success", "init") if distinct == 1 => "TRUE".to_owned(),
+        ("success", "init") if distinct == 0 => "FALSE".to_owned(),
+        ("success", "inv" | "assume") => "TRUE".to_owned(),
+        ("invariant-violation", "inv") | ("assumption-failure", "assume") => "FALSE".to_owned(),
+        ("evaluation-error" | "assumption-failure", _) if message.contains("unspecified-value: ") => {
             "unspecified-value".to_owned()
         }
-        "unsupported" => "unsupported".to_owned(),
-        other => format!("{other}: {message}"),
+        ("unsupported", _) => "unsupported".to_owned(),
+        (other, _) => format!("{other} ({distinct} states): {message}"),
     }
 }
 
@@ -66,9 +99,10 @@ fn core_follows_the_case_table() {
             .or_else(|| case["now"].as_str())
             .or_else(|| case["expect"].as_str())
             .expect("expect");
-        let got = outcome(&dir, i, expr);
+        let context = case["context"].as_str().unwrap_or("inv");
+        let got = outcome(&dir, i, expr, context);
         if got != want {
-            failures.push(format!("{expr}: want {want}, got {got}"));
+            failures.push(format!("{expr} [{context}]: want {want}, got {got}"));
         }
     }
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
