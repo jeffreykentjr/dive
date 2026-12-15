@@ -947,6 +947,7 @@ fn check_configured_inner(
         );
         // A VIEW that drops the common prefix of a function of sequences
         // is certified by shifting instead (#1848).
+        let mut shifted = None;
         if let Err(Ok(masked)) = &certified {
             certified = match crate::core_view::certify_shift(
                 &model,
@@ -957,9 +958,13 @@ fn check_configured_inner(
                 options,
                 &control,
             ) {
-                // Its violations close on a shifted state, which the
-                // report finds from the lifted word (`crate::temporal::native`).
-                Ok(_) => Ok(()),
+                // A violation's word is lifted by shifting, and its loop
+                // closes on a shifted state, which the report finds from
+                // the lifted word (`crate::temporal::native`).
+                Ok(s) => {
+                    shifted = Some(s);
+                    Ok(())
+                }
                 // The masked certificate's reason names the construct; the
                 // shifted one's, the shape it needs.
                 Err(Ok(why)) => Err(Ok(format!("{masked}; {why}"))),
@@ -991,6 +996,7 @@ fn check_configured_inner(
                 ),
             };
         }
+        graph_check.set_view_shift(shifted);
     }
     let captured_safety = safety.clone();
     let checks = graph_check.periodic_checks();

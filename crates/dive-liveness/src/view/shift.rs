@@ -135,6 +135,36 @@ pub fn prepend(
     Ok(out)
 }
 
+/// `state` with the common prefix `prefix` removed from every sequence of
+/// `var`, the inverse of [`prepend`].
+///
+/// # Errors
+/// The variable is not a function of sequences, or a sequence does not
+/// start with `prefix`.
+pub fn strip(
+    model: &Model,
+    state: &[Value],
+    var: usize,
+    prefix: &[Value],
+) -> Result<Vec<Value>, String> {
+    let logs = state
+        .get(var)
+        .and_then(logs)
+        .ok_or("the shifted variable is not a function of sequences")?;
+    let pairs = logs
+        .into_iter()
+        .map(|(k, s)| {
+            s.strip_prefix(prefix)
+                .map(|rest| (k, Value::tuple(rest.to_vec())))
+                .ok_or_else(|| "a sequence without the shifted prefix".to_owned())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let f = Value::fcn(pairs, model.evaluator.options().ctx).map_err(|e| e.to_string())?;
+    let mut out = state.to_vec();
+    out[var] = f;
+    Ok(out)
+}
+
 /// A generated successor: its action, state and whether it is in the model.
 struct Generated {
     action: usize,

@@ -20,11 +20,15 @@ impl Drop for Spec {
 }
 
 fn spec(tag: &str, extra: &str, cfg: &str) -> Spec {
+    spec_with(tag, extra, CONSTANTS, cfg)
+}
+
+fn spec_with(tag: &str, extra: &str, constants: &str, cfg: &str) -> Spec {
     let dir = std::env::temp_dir().join(format!("dive-view-shift-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let file = dir.join("Logs.tla");
     std::fs::write(&file, format!("{MODULE}{extra}\n====\n")).expect("module");
-    std::fs::write(dir.join("Logs.cfg"), format!("{CONSTANTS}{cfg}")).expect("cfg");
+    std::fs::write(dir.join("Logs.cfg"), format!("{constants}{cfg}")).expect("cfg");
     Spec { dir, file }
 }
 
@@ -105,14 +109,37 @@ fn the_tlc_profile_refuses_a_length_of_the_dropped_prefix() {
 fn a_violation_is_reported_with_a_shifted_lasso() {
     let s = spec("violated", "", "PROPERTY InSync\n");
     let d = run(&s, false);
-    assert_eq!(d["verdict"], "liveness-violation", "{}", d["message"]);
     assert_eq!(d["statistics"]["distinct"], 37, "{d}");
+    assert_validated_shifted_lasso(&s, &d, "InSync");
+}
+
+#[test]
+fn a_violation_under_a_finer_view_is_lifted_by_shifting() {
+    // The VIEW's second part is not shift-invariant, so a lifted state's
+    // successor need not have the VIEW of the representative's successor:
+    // the word is lifted by shifting, not by matching the VIEW.
+    let s = spec_with(
+        "finer",
+        "CONSTANTS n1, n2
+Gap == <>[](Len(cLogs[n1]) - Len(cLogs[n2]) # 2)
+Finer == <<DropCommonPrefix, Len(cLogs[n1]) + Len(cLogs[n2]) > 3>>",
+        "CONSTANTS n1 = n1\nn2 = n2\nServers = {n1, n2}\nValues = {v}\nLag = 2\nVIEW Finer\nSPECIFICATION Spec\nCHECK_DEADLOCK FALSE\n",
+        "PROPERTY Gap\n",
+    );
+    let d = run(&s, false);
+    assert_validated_shifted_lasso(&s, &d, "Gap");
+}
+
+/// `d` is a liveness violation of `property` whose counterexample closes on
+/// a shifted state and which a fresh trace binding validates.
+fn assert_validated_shifted_lasso(s: &Spec, d: &Value, property: &str) {
+    assert_eq!(d["verdict"], "liveness-violation", "{}", d["message"]);
     let trace = &d["counterexample"]["trace"];
     assert_eq!(trace["shift"]["variable"], "cLogs", "{trace}");
     assert_eq!(trace["version"], 10, "{trace}");
     assert_eq!(
         trace["properties"],
-        serde_json::json!(["InSync"]),
+        serde_json::json!([property]),
         "{trace}"
     );
     // The harness's fresh trace binding validates it too.
