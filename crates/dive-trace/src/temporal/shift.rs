@@ -327,6 +327,19 @@ impl ShiftWord {
         )
     }
 
+    /// Whether `action` is known to be `value` on the step from position
+    /// `i` for every repetition of the prefix. Outside the loop, or when the
+    /// shifted value is undecided or fails, it is not.
+    pub(super) fn decides(&self, i: usize, scope: &Scope, action: ExprId, value: bool) -> bool {
+        let Some((a, b)) = self.pair(i) else {
+            return false;
+        };
+        matches!(
+            self.session.eval(scope, action, a, Some(b)),
+            Ok(Abs::Known(Value::Bool(v))) if v == value
+        )
+    }
+
     /// Checks `ENABLED` (of `<<A>>_sub` with `sub`) at position `i`.
     pub(super) fn enabled(
         &self,

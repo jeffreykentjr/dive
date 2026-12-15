@@ -354,6 +354,15 @@ impl LoopProof<'_> {
         }
     }
 
+    /// Whether `action` is known to be `value` on the step from position
+    /// `i` under the proof.
+    fn decides(self, i: usize, scope: &Scope, action: ExprId, value: bool) -> bool {
+        match self {
+            Self::View(cycle) => cycle.decides(i, scope, action, value),
+            Self::Shift(shift) => shift.decides(i, scope, action, value),
+        }
+    }
+
     fn stutters(
         self,
         model: &Model,
