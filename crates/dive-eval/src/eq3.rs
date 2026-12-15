@@ -152,7 +152,7 @@ const fn scalar(c: Class) -> bool {
 /// The refusal for an identity the kernel cannot settle.
 pub(crate) fn undecided(what: &str) -> EvalError {
     EvalError::unsupported(format!(
-        "undecided-unspecified-dependence: {what} depends on an equality TLA+ leaves unspecified, and dive cannot decide whether the answer does"
+        "{UNDECIDED}{what} depends on an equality TLA+ leaves unspecified, and dive cannot decide whether the answer does"
     ))
 }
 
@@ -183,11 +183,7 @@ pub(crate) struct Open {
 impl Open {
     /// Records an open operand's error.
     pub(crate) fn note(&mut self, e: EvalError) {
-        let atoms = e
-            .message()
-            .starts_with("unspecified-value: ")
-            .then(|| open_atoms(&e))
-            .flatten();
+        let atoms = open_atoms(&e);
         match (&mut self.parts, atoms) {
             (Some(parts), Some(atoms)) => parts.push(atoms),
             (None, Some(atoms)) if self.first.is_none() => self.parts = Some(vec![atoms]),
@@ -207,19 +203,27 @@ impl Open {
     /// undecided refusal.
     pub(crate) fn error(self) -> Option<EvalError> {
         let first = self.first?;
-        if self.several && first.message().starts_with("unspecified-value: ") {
-            let independent = self.parts.is_some_and(|parts| {
-                parts.iter().enumerate().all(|(i, a)| {
-                    parts[i + 1..]
-                        .iter()
-                        .all(|b| a.iter().all(|x| !b.contains(x)))
-                })
-            });
-            if !independent {
-                return Some(undecided("a result that combines several comparisons"));
+        if !self.several {
+            return Some(first);
+        }
+        let Some(parts) = self.parts else {
+            return Some(undecided("a result that combines several comparisons"));
+        };
+        let independent = parts.iter().enumerate().all(|(i, a)| {
+            parts[i + 1..]
+                .iter()
+                .all(|b| a.iter().all(|x| !b.contains(x)))
+        });
+        if independent && first.message().starts_with("unspecified-value: ") {
+            return Some(first);
+        }
+        let mut atoms: Vec<String> = Vec::new();
+        for x in parts.into_iter().flatten() {
+            if !atoms.contains(&x) {
+                atoms.push(x);
             }
         }
-        Some(first)
+        Some(several(atoms))
     }
 }
 
@@ -640,6 +644,13 @@ impl<'a> Kernel<'a> {
                 return Ok(Consistency::Inconsistent);
             }
         }
+        let ctx = self.ctx;
+        if forced_conflict(&nodes, &mut parent, |v| {
+            matches!(v, Value::Bool(_) | Value::Int(_) | Value::BigInt(_) | Value::Str(_))
+                .then(|| show(v, ctx))
+        }) {
+            return Ok(Consistency::Inconsistent);
+        }
         for i in 0..nodes.len() {
             for j in i + 1..nodes.len() {
                 if find(&mut parent, i) != find(&mut parent, j)
@@ -877,6 +888,11 @@ fn register_open(error: &EvalError, kernel: &Kernel) {
             }
         }
     }
+    record_open(error, nodes);
+}
+
+/// Records the scalar values the atoms of `error` relate.
+pub(crate) fn record_open(error: &EvalError, nodes: Vec<String>) {
     OPEN_ATOMS.with(|open| {
         let mut open = open.borrow_mut();
         if open.len() == 64 {
@@ -884,6 +900,155 @@ fn register_open(error: &EvalError, kernel: &Kernel) {
         }
         open.push_back((error.message().to_owned(), nodes));
     });
+}
+
+/// The start of the refusal for several open comparisons over shared
+/// scalars, which the evaluator settles jointly.
+const SEVERAL: &str = "a result that combines comparisons of ";
+
+/// The prefix of the undecided refusal's message.
+const UNDECIDED: &str = "undecided-unspecified-dependence: ";
+
+/// The refusal for a result that combines open comparisons relating the
+/// scalars `atoms`, recorded so that an enclosing connective can combine it
+/// again.
+pub(crate) fn several(atoms: Vec<String>) -> EvalError {
+    let error = undecided(&format!("{SEVERAL}{}", atoms.join(", ")));
+    record_open(&error, atoms);
+    error
+}
+
+/// Whether `error` is a [`several`] refusal.
+pub(crate) fn is_several(error: &EvalError) -> bool {
+    error
+        .message()
+        .strip_prefix(UNDECIDED)
+        .is_some_and(|rest| rest.starts_with(SEVERAL))
+}
+
+/// The scalars of a [`several`] refusal.
+pub(crate) fn several_atoms(error: &EvalError) -> Option<Vec<String>> {
+    if !is_several(error) {
+        return None;
+    }
+    open_atoms(error)
+}
+
+/// The most scalars a joint settlement identifies; the same bound as
+/// Core's.
+const JOINT_BOUND: usize = 6;
+
+/// The scalar kind of a shown value: boolean, integer or string.
+fn scalar_kind(shown: &str) -> Option<u8> {
+    match shown {
+        "TRUE" | "FALSE" => Some(0),
+        _ if shown.starts_with('"') => Some(2),
+        _ => {
+            let digits = shown.strip_prefix('-').unwrap_or(shown);
+            (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(1)
+        }
+    }
+}
+
+/// Every identification of the scalars `atoms` that TLA+ allows: values of
+/// one kind stay apart, values of different kinds may be one. Each gives
+/// the block of every scalar. `None` past [`JOINT_BOUND`] scalars or for a
+/// value that is no boolean, integer or string.
+pub(crate) fn partitions(atoms: &[String]) -> Option<Vec<Vec<(String, usize)>>> {
+    fn go(kinds: &[u8], blocks: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        let i = blocks.len();
+        if i == kinds.len() {
+            out.push(blocks.clone());
+            return;
+        }
+        let used = blocks.iter().copied().max().map_or(0, |m| m + 1);
+        for b in 0..=used {
+            if (0..i).any(|j| blocks[j] == b && kinds[j] == kinds[i]) {
+                continue;
+            }
+            blocks.push(b);
+            go(kinds, blocks, out);
+            blocks.pop();
+        }
+    }
+    if atoms.len() > JOINT_BOUND {
+        return None;
+    }
+    let kinds: Vec<u8> = atoms.iter().map(|a| scalar_kind(a)).collect::<Option<_>>()?;
+    let mut out = Vec::new();
+    go(&kinds, &mut Vec::with_capacity(atoms.len()), &mut out);
+    Some(
+        out.into_iter()
+            .map(|bs| atoms.iter().cloned().zip(bs).collect())
+            .collect(),
+    )
+}
+
+/// An identification from [`partitions`] in words.
+pub(crate) fn describe_partition(part: &[(String, usize)]) -> String {
+    let mut equal = Vec::new();
+    for (i, (a, ba)) in part.iter().enumerate() {
+        if let Some((b, _)) = part[..i].iter().find(|(_, bb)| bb == ba) {
+            equal.push(format!("{b} = {a}"));
+        }
+    }
+    if equal.is_empty() {
+        let names: Vec<&str> = part.iter().map(|(a, _)| a.as_str()).collect();
+        format!("{} all differ", names.join(", "))
+    } else {
+        equal.join(" and ")
+    }
+}
+
+thread_local! {
+    /// The identification of scalars a joint settlement assumes, while it
+    /// evaluates under it.
+    static FORCED: std::cell::RefCell<Option<Vec<(String, usize)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Whether a joint settlement is evaluating under an assumed
+/// identification. Nothing computed then may be cached.
+pub(crate) fn forced_active() -> bool {
+    FORCED.with(|f| f.borrow().is_some())
+}
+
+/// Runs `f` with the kernel assuming the identification `part`.
+pub(crate) fn with_forced<R>(part: &[(String, usize)], f: impl FnOnce() -> R) -> R {
+    let old = FORCED.with(|forced| forced.replace(Some(part.to_vec())));
+    let r = f();
+    FORCED.with(|forced| forced.replace(old));
+    r
+}
+
+/// Whether the classes in `parent` contradict the assumed identification
+/// on two scalars among `nodes` (shown by `scalar`).
+fn forced_conflict(
+    nodes: &[Value],
+    parent: &mut [usize],
+    scalar: impl Fn(&Value) -> Option<String>,
+) -> bool {
+    FORCED.with(|forced| {
+        let forced = forced.borrow();
+        let Some(part) = forced.as_ref() else {
+            return false;
+        };
+        let block = |shown: &str| part.iter().find(|(a, _)| a == shown).map(|&(_, b)| b);
+        let blocks: Vec<Option<usize>> = nodes
+            .iter()
+            .map(|n| scalar(n).and_then(|s| block(&s)))
+            .collect();
+        for i in 0..nodes.len() {
+            for j in i + 1..nodes.len() {
+                if let (Some(bi), Some(bj)) = (blocks[i], blocks[j])
+                    && (find(parent, i) == find(parent, j)) != (bi == bj)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    })
 }
 
 /// The scalar values the atoms of a recorded `unspecified-value` error

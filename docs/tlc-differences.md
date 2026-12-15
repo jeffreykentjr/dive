@@ -1860,6 +1860,9 @@ dive answers when TLA+ determines the result:
 | `TRUE \in {1, TRUE}` | `TRUE` | reflexivity |
 | `\E x \in {TRUE, 1} : x = 1` | `TRUE` | `1 = 1` is a witness |
 | `<<TRUE, TRUE>> = <<1, 2>>` | `FALSE` | `TRUE` cannot equal both 1 and 2 |
+| `(TRUE = 1) /\ FALSE` | `FALSE` | `FALSE` decides the conjunction |
+| `Cardinality({TRUE, 1}) > 0` | `TRUE` | the size is 1 or 2 |
+| `Cardinality({{TRUE, 1}, {2}}) = 2` | `TRUE` | the two elements differ either way |
 
 It stops with the `unspecified-value` error when TLA+ does not:
 
@@ -1878,8 +1881,13 @@ general `TLC_NESTED_EXPRESSION` (2103), reported with `tlc.verified` false. Some
 depends on such a set: the controls listed under
 [D-028](#d-028-canonical-finite-sets).
 
-A set such as `{TRUE, 1}` can still be a record field or a function-set
-domain. Uses that do not need its size answer: `TRUE \in [e |-> {TRUE, 1}].e`
+This holds wherever a formula is evaluated, including `Init`, `Next` and
+`ASSUME`: a conjunct, disjunct or `\E` binding whose value depends on such an
+equality stops the check only when the others do not decide the result.
+
+A set such as `{TRUE, 1}` can still be part of another value: a set element,
+a tuple item, a record field, a function's value or a function-set domain.
+Uses that do not need its size answer: `TRUE \in [e |-> {TRUE, 1}].e`
 is `TRUE`, and `Cardinality([{TRUE, 1} -> {0}])` is 1 because there is one
 function into `{0}` whatever the domain. `Cardinality([e |-> {TRUE, 1}].e)`,
 `Cardinality([{TRUE, 1} -> {0, 1}])` and a state that stores such a record

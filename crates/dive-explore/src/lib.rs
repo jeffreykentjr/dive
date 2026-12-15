@@ -746,7 +746,25 @@ impl Explorer<'_> {
         Ok(())
     }
 
-    /// Evaluates a check on the state in `m.s1`.
+    /// Whether every conjunct of `c` holds, strong-Kleene across them: the
+/// computation a joint settlement of an open check repeats
+/// ([`Machine::settle_jointly`]).
+fn conjuncts_hold(m: &mut Machine, code: &Code, c: &Check) -> Result<bool, Error> {
+    let mut open = dive_core::eval::Open::default();
+    for conj in &c.conjuncts {
+        if m.eval_conjunct(code, conj.p, &mut open)? == Some(false) {
+            return Ok(false);
+        }
+    }
+    open.error().map_or(Ok(true), Err)
+}
+
+/// A Boolean as TLA+ writes it.
+fn shown(b: bool) -> String {
+    if b { "TRUE" } else { "FALSE" }.to_owned()
+}
+
+/// Evaluates a check on the state in `m.s1`.
     fn check(&mut self, m: &mut Machine, code: &Code, c: &Check) -> Result<bool, Error> {
         let skip = self.opts.parent_skip && !self.initial;
         eval_check(m, code, c, skip.then_some(self.changed), &mut self.metrics)
@@ -1258,7 +1276,7 @@ pub(crate) fn eval_check(
     if matches!(r, Ok(true))
         && let Some(e) = open.error()
     {
-        r = Err(e);
+        r = m.settle_jointly(e, |m| conjuncts_hold(m, code, c), |_, b| shown(b));
     }
     m.leave(old);
     std::mem::swap(&mut m.s0, &mut m.s1);
@@ -1431,7 +1449,7 @@ fn check_step(m: &mut Machine, code: &Code, c: &Check) -> Result<bool, Error> {
     if matches!(r, Ok(true))
         && let Some(e) = open.error()
     {
-        r = Err(e);
+        r = m.settle_jointly(e, |m| conjuncts_hold(m, code, c), |_, b| shown(b));
     }
     m.leave(old);
     r

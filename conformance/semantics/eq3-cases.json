@@ -773,6 +773,51 @@
    "expr": "Cardinality({v, TRUE} \\X {v}) > 0",
    "expect": "TRUE",
    "level": 1
+  },
+  {
+   "id": "c-sized-bound-holds",
+   "expr": "Cardinality({TRUE, 1}) > 0",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "c-sized-bound-open",
+   "expr": "Cardinality({TRUE, 1}) < 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-tuple-item-unbuilt",
+   "expr": "TRUE \\in <<{TRUE, 1}>>[1]",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-function-value-unbuilt",
+   "expr": "TRUE \\in [i \\in {1} |-> {TRUE, 1}][1]",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-independent-open-conjuncts",
+   "expr": "(TRUE = 1) /\\ (\"a\" = 2)",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-dependent-open-conjuncts",
+   "expr": "(TRUE = 1) /\\ (TRUE # 1)",
+   "expect": "FALSE",
+   "level": 3,
+   "now": "unsupported",
+   "due": "deciding several open operands over shared atoms"
+  },
+  {
+   "id": "c-next-if-nonbool-branch-open",
+   "expr": "IF v = 0 THEN (TRUE = 1) \\/ TRUE ELSE FALSE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
   }
  ]
 }

@@ -3083,7 +3083,9 @@ impl Session {
             let mut fresh = Env::new(d, def.depth, def.frame.len(), None, Dyn::default());
             match self.core.eval(&mut fresh, &St::constant(), def.body) {
                 Ok(crate::env::Ev::V(v)) => {
-                    let _ = self.core.def_cache[d.index()].set(v.clone());
+                    if !crate::eq3::forced_active() {
+let _ = self.core.def_cache[d.index()].set(v.clone());
+}
                     return Ok(ETarget::Value(Abs::Known(v)));
                 }
                 Ok(_) => {

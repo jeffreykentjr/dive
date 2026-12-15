@@ -111,6 +111,9 @@ impl Materialized {
 
     /// Records the function materialized in cache `domain`.
     pub(crate) fn set(&self, domain: u64, v: Value) {
+        if crate::eq3::forced_active() {
+            return;
+        }
         if domain == 0 {
             let _ = self.ordinary.set(v);
         } else {

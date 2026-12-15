@@ -967,8 +967,30 @@ impl Gen<'_, '_, '_> {
             }
         }
         match open.error() {
-            Some(error) if !held => Err(error),
+            Some(error) if !held => {
+                // The action continues once when some disjunct holds under
+                // every identification of the open scalars, as Core's does.
+                let core = self.core;
+                let some = core.settle_jointly(error, || {
+                    for &i in items {
+                        if self.test(i, env)? {
+                            return Ok(Value::Bool(true));
+                        }
+                    }
+                    Ok(Value::Bool(false))
+                })?;
+                self.after_settled(&some, acts)
+            }
             _ => Ok(Flow::Continue),
+        }
+    }
+
+    /// Continues once after a jointly settled test.
+    fn after_settled(&mut self, v: &Value, acts: &Acts) -> Result<Flow> {
+        if *v == Value::Bool(true) {
+            self.cont(acts)
+        } else {
+            Ok(Flow::Continue)
         }
     }
 
@@ -1367,7 +1389,18 @@ impl Gen<'_, '_, '_> {
                         }
                     }
                     return match open.error() {
-                        Some(error) if !held => Err(error),
+                        Some(error) if !held => {
+                            let body = *body;
+                            let some = core.settle_jointly(error, || {
+                                for env1 in &envs {
+                                    if self.test(body, env1)? {
+                                        return Ok(Value::Bool(true));
+                                    }
+                                }
+                                Ok(Value::Bool(false))
+                            })?;
+                            self.after_settled(&some, acts)
+                        }
                         _ => Ok(Flow::Continue),
                     };
                 }
@@ -1378,11 +1411,13 @@ impl Gen<'_, '_, '_> {
                 }
                 | Expr::If { .. }
                 | Expr::Implies(..) => {
-                    return if self.test(e, env)? {
-                        self.cont(acts)
-                    } else {
-                        Ok(Flow::Continue)
+                    let held = match self.test(e, env) {
+                        Err(error) if crate::eq3::is_several(&error) => {
+                            core.settle_jointly(error, || self.test(e, env).map(Value::Bool))?
+                        }
+                        r => Value::Bool(r?),
                     };
+                    return self.after_settled(&held, acts);
                 }
                 _ => {}
             }
@@ -2038,7 +2073,9 @@ impl Core {
             );
             match self.eval(&mut fresh, &St::constant(), def.body) {
                 Ok(Ev::V(v)) => {
-                    let _ = self.def_cache[d.index()].set(v.clone());
+                    if !crate::eq3::forced_active() {
+let _ = self.def_cache[d.index()].set(v.clone());
+}
                     return Ok(OpTarget::Value(Ev::V(v)));
                 }
                 Ok(ev) => return Ok(OpTarget::Value(ev)),

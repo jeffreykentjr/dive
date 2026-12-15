@@ -178,7 +178,75 @@ impl Core {
         match self.eval_inner(env, st, e) {
             Ok(Ev::F(f)) if st.is(control::DIAGNOSTIC) => Ok(Ev::F(f.diagnostic_copy())),
             Ok(v) => Ok(v),
+            Err(err) if crate::eq3::is_several(&err) => self
+                .settle_node(env, st, e, err)
+                .map(Ev::V)
+                .map_err(|err| err.qualify_receiver(self.receiver_domain.as_ref()).at(e)),
             Err(err) => Err(err.qualify_receiver(self.receiver_domain.as_ref()).at(e)),
+        }
+    }
+
+    /// A node whose value combines open comparisons over shared scalars (a
+    /// [`crate::eq3::several`] refusal), settled jointly: its value under
+    /// every identification of those scalars TLA+ allows. A common scalar
+    /// value is the result; two different ones are the `unspecified-value`
+    /// error; anything else keeps the refusal. Core settles the same nodes.
+    fn settle_node(self: &Arc<Self>, env: &Env, st: &St, e: ExprId, error: EvalError) -> Result<Value> {
+        self.settle_jointly(error, || match self.eval_inner(&mut env.clone(), st, e)? {
+            Ev::V(v @ (Value::Bool(_) | Value::Int(_) | Value::Str(_))) => Ok(v),
+            _ => Err(EvalError::bug("a compound value under a joint settlement")),
+        })
+    }
+
+    /// Settles `error`, an [`crate::eq3::several`] refusal of the
+    /// computation `run`, by running it under every identification of the
+    /// scalars the refusal names, with the kernel assuming it and no cache
+    /// written. One answer under all of them is the result; two answers are
+    /// the `unspecified-value` error naming both identifications; a failing
+    /// run keeps the refusal.
+    ///
+    /// # Errors
+    /// `error`, or `unspecified-value`.
+    pub(crate) fn settle_jointly(
+        &self,
+        error: EvalError,
+        mut run: impl FnMut() -> Result<Value>,
+    ) -> Result<Value> {
+        if crate::eq3::forced_active() {
+            return Err(error);
+        }
+        let Some(atoms) = crate::eq3::several_atoms(&error) else {
+            return Err(error);
+        };
+        let Some(parts) = crate::eq3::partitions(&atoms) else {
+            return Err(error);
+        };
+        // Each distinct answer with the identification that gave it.
+        let mut answers: Vec<(Value, String)> = Vec::new();
+        for part in &parts {
+            let Ok(v) = crate::eq3::with_forced(part, &mut run) else {
+                return Err(error);
+            };
+            if answers.iter().all(|(w, _)| *w != v) {
+                answers.push((v, crate::eq3::describe_partition(part)));
+            }
+            if answers.len() > 1 {
+                break;
+            }
+        }
+        match answers.as_slice() {
+            [(v, _)] => Ok(v.clone()),
+            [(va, wa), (vb, wb), ..] => {
+                let unspecified = crate::eq3::unspecified(&format!(
+                    "a result that combines comparisons of {} is {} if {wa} and {} if {wb}; TLA+ does not say which",
+                    atoms.join(", "),
+                    crate::eq3::show(va, self.ctx),
+                    crate::eq3::show(vb, self.ctx)
+                ));
+                crate::eq3::record_open(&unspecified, atoms);
+                Err(unspecified)
+            }
+            [] => Err(error),
         }
     }
 
@@ -373,7 +441,9 @@ impl Core {
             let new = self.embed_component(ex.value.clone())?;
             v = self.take_except(&v, &ex.path[ex.idx..], new)?;
         }
-        f.materialized.set(domain, v.clone());
+        if !crate::eq3::forced_active() {
+            f.materialized.set(domain, v.clone());
+        }
         Ok(v)
     }
 
@@ -1048,7 +1118,9 @@ impl Core {
                     if let Ev::V(value) = &value
                         && self.permutation_work_limit().is_none()
                     {
-                        let _ = self.def_cache[d.index()].set(value.clone());
+                        if !crate::eq3::forced_active() {
+                            let _ = self.def_cache[d.index()].set(value.clone());
+                        }
                     }
                     return Ok(value);
                 }

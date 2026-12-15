@@ -118,12 +118,14 @@ A set whose identity depends on an equality TLA+ leaves open is never built
 (D-062): membership and `\A`/`\E` read its elements as written, and every
 other use stops with `unspecified-value`. So the controls whose answer depends
 on such a set now stop where TLC does, 1 distinct / 1 generated / depth 1,
-exit 75 (owner ruling 1, 2026-12-14): `graph-demand/DemandedEdges` and
-`SimpleEmpty`, `graph-empty-product/LazyDemandedProduct` and
-`LazyProductHistory`, `product-operations/DemandedRawProductSize`,
+exit 75 (owner ruling 1, 2026-12-14): `graph-empty-product/LazyProductHistory`,
 `reference-finiteness-demand/AliasSizeAfterFiniteness`,
 `set-conversion-demand/AliasSizeAfterProjection` and `NonemptyMixedProjection`,
 and `crates/dive-api/tests/fixtures/comparison-receiver-unclassified/InitialOverride.tla`.
+Four controls keep their completed answers, because every identification
+gives the same one: `graph-demand/DemandedEdges` (the invariant is FALSE),
+`graph-demand/SimpleEmpty` and `graph-empty-product/LazyDemandedProduct`
+(a graph with no nodes) and `product-operations/DemandedRawProductSize`.
 A product, record set or function set that is empty whatever such an axis
 holds is empty: `set-conversion-demand/OtherConvertedConsumers`,
 `product-operations/FiniteFunctionDomainHistory` and
@@ -1510,12 +1512,23 @@ is `TRUE`, and `\E x \in {TRUE, 1} : x = 1` is `TRUE` because quantifiers and
 connectives are strong-Kleene. A result that depends on an identity TLA+ leaves
 open (`TRUE = 1`, `1 = "a"`, `<<1>> = [a |-> 1]`) stops with the
 `unspecified-value` evaluation error at the expression, naming both outcomes.
+Connectives, `IF`, `=>` and quantifiers are strong-Kleene in invariants,
+`ASSUME`, `Init` and `Next` alike: in an action, a test that assigns nothing
+is decided this way in TLC's evaluation order, and a disjunct or `\E` binding
+that holds continues as TLC's does. Several open operands keep one error only
+when their atoms relate disjoint sets of scalars, so that every combination
+of outcomes is possible; otherwise the result is
+`unsupported: undecided-unspecified-dependence`. A comparison
+`Cardinality(S) op k` is decided when every size `S` may have gives the same
+answer.
 It keeps TLC's evaluation-error exit code and carries Core's general class,
 `TLC_NESTED_EXPRESSION` (2103), with `tlc.verified` false; the harness scores
 it only where the registry pins the exact class pair, as for D-061. The canonical builder never builds a set whose identity
-depends on such an equality. Such a literal stays unbuilt, also as a record
-field or a function-set domain: membership, `\A`/`\E`, field access and the
-graph overrides read its elements as written, and `|[S -> T]|` is 1 when
+depends on such an equality. Such a literal stays unbuilt, also inside
+another value (a set element, tuple item, record field, function value or
+function-set domain): membership, `\A`/`\E`, field access and the graph
+overrides read its elements as written, a graph with no nodes does not
+enumerate its edges, and `|[S -> T]|` is 1 when
 `|T| = 1` and 0 when `T` is empty, without `S`'s identity. Sizing,
 enumerating or comparing it stops with `unspecified-value`, and so does a
 state that would store it (Core's intern and the validator's state emission

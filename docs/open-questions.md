@@ -284,9 +284,26 @@ and 0 when `T` is empty and `S` is not, without `S`'s identity.
 `graph-demand/SelfDemand`, `EmptyDemand` and
 `product-operations/SingletonFunctionDomainHistory` keep TLC's answers.
 
-**Follow-up.** Elsewhere (a tuple item, a set element, a function's value)
-the literal is still built where it is written, so the spec stops there. A
-record holding an unbuilt field is compared and hashed only where the
-kernel fails closed (a named refusal for a set of such records or a
-function over them); answering those needs an identity-aware fingerprint
-for nested unbuilt values. The symbolic engines refuse such literals.
+**Follow-up.** The literal also stays unbuilt as a set element, tuple item
+or function value. A record holding an unbuilt field is compared and hashed
+only where the kernel fails closed (a named refusal for a set of such
+records or a function over them); answering those needs an identity-aware
+fingerprint for nested unbuilt values. The symbolic engines refuse such
+literals.
+
+## Four D-028 controls keep their completed answers (ADR 0172)
+
+**Answered (2026-12-15).** Owner ruling 1 listed `graph-demand/DemandedEdges`
+and `SimpleEmpty`, `graph-empty-product/LazyDemandedProduct` and
+`product-operations/DemandedRawProductSize` among the controls that would
+stop with `unspecified-value`. Each has one answer in every model of TLA+, so
+by the ruling's own rule they keep the answers dive gave before:
+`DemandedEdges` violates its invariant (`G!AreConnectedIn` over the edges
+`{<<1>>, <<TRUE>>}`, which hold no pair however they are identified), `SimpleEmpty` and
+`LazyDemandedProduct` succeed (a graph with no nodes is answered without
+its edges), and `DemandedRawProductSize` succeeds (`Cardinality({v, TRUE} \X
+{v}) > 0` holds for both sizes). Rows `d-graph-demanded-edges`,
+`d-graph-simple-empty`, `d-graph-lazy-product` and `d-raw-product-size` of
+`conformance/semantics/eq3-cases.json` pin them in both engines.
+`LazyProductHistory` still stops: its `Cardinality({x, TRUE}) = 2` depends on
+whether `TRUE = x`.

@@ -699,7 +699,13 @@ impl Machine {
         // binding or conjunct that depends on an equality TLA+ leaves open
         // does not stop the action when the others decide the test.
         if self.kleene() && !sink.constructive() && self.plain(code, g) {
-            return if self.holds(code, g, &*sink)? {
+            let held = match self.holds(code, g, &*sink) {
+                Err(e) if crate::eq3::is_several(&e) => {
+                    self.settle_jointly(e, |m| m.holds(code, g, &*sink), |_, b| shown(b))?
+                }
+                r => r?,
+            };
+            return if held {
                 self.cont(code, acts, sink)
             } else {
                 Ok(())
@@ -950,6 +956,28 @@ impl Machine {
             Ok(true)
         })?;
         match open.error() {
+            Some(e) if !held && crate::eq3::is_several(&e) => {
+                // No binding holds as dive evaluates. When one holds under
+                // every identification the action continues once, as the
+                // continuation does not see the bound names.
+                let some = self.settle_jointly(
+                    e,
+                    |m| {
+                        let mut any = false;
+                        m.existential_bindings(code, binds, &mut |machine| {
+                            any = machine.holds(code, body, &*sink)?;
+                            Ok(!any)
+                        })?;
+                        Ok(any)
+                    },
+                    |_, b| shown(b),
+                )?;
+                if some {
+                    self.cont(code, acts, sink)
+                } else {
+                    Ok(())
+                }
+            }
             Some(e) if !held => Err(e),
             _ => Ok(()),
         }
@@ -975,6 +1003,27 @@ impl Machine {
             }
         }
         match open.error() {
+            Some(e) if !held && crate::eq3::is_several(&e) => {
+                // As for `\E`: the action continues once when some
+                // disjunct holds under every identification.
+                let some = self.settle_jointly(
+                    e,
+                    |m| {
+                        for &gi in items {
+                            if m.holds(code, gi, &*sink)? {
+                                return Ok(true);
+                            }
+                        }
+                        Ok(false)
+                    },
+                    |_, b| shown(b),
+                )?;
+                if some {
+                    self.cont(code, acts, sink)
+                } else {
+                    Ok(())
+                }
+            }
             Some(e) if !held => Err(e),
             _ => Ok(()),
         }
@@ -1413,6 +1462,11 @@ fn forall_binds(code: &Code, g: G) -> Result<&[Bind], Error> {
         Some(GNode::Forall { binds, .. }) => Ok(binds),
         _ => Err(Error::internal("continuation of a non-\\A node")),
     }
+}
+
+/// A Boolean as TLA+ writes it, for a joint settlement's message.
+fn shown(b: bool) -> String {
+    if b { "TRUE" } else { "FALSE" }.to_owned()
 }
 
 #[cfg(test)]

@@ -653,6 +653,9 @@ impl<'h> Kernel<'h> {
                 return Ok(Consistency::Inconsistent);
             }
         }
+        if forced_conflict(&nodes, &mut parent, |h| (!h.is_compound()).then(|| show(heap, h))) {
+            return Ok(Consistency::Inconsistent);
+        }
         // Two values in one class must not be separated by the kernel.
         for i in 0..nodes.len() {
             for j in i + 1..nodes.len() {
@@ -814,13 +817,7 @@ impl<'h> Kernel<'h> {
                 }
             }
         }
-        OPEN_ATOMS.with(|open| {
-            let mut open = open.borrow_mut();
-            if open.len() == 64 {
-                open.pop_front();
-            }
-            open.push_back((error.message().to_owned(), nodes));
-        });
+        record_open(error, nodes);
     }
 
     /// The identification `assign` in words: its equal atoms, or that the
@@ -879,6 +876,166 @@ pub(crate) fn open_atoms(error: &Error) -> Option<Vec<String>> {
             .rev()
             .find(|(message, _)| message == error.message())
             .map(|(_, nodes)| nodes.clone())
+    })
+}
+
+/// Records the scalar values the atoms of `error` relate.
+pub(crate) fn record_open(error: &Error, nodes: Vec<String>) {
+    OPEN_ATOMS.with(|open| {
+        let mut open = open.borrow_mut();
+        if open.len() == 64 {
+            open.pop_front();
+        }
+        open.push_back((error.message().to_owned(), nodes));
+    });
+}
+
+/// The start of the refusal for several open comparisons over shared
+/// scalars, which [`crate::eval::Machine`] settles jointly.
+const SEVERAL: &str = "a result that combines comparisons of ";
+
+/// The refusal for a result that combines open comparisons relating the
+/// scalars `atoms`, recorded so that an enclosing connective can combine it
+/// again.
+pub(crate) fn several(atoms: Vec<String>) -> Error {
+    let error = undecided(&format!("{SEVERAL}{}", atoms.join(", ")));
+    record_open(&error, atoms);
+    error
+}
+
+/// The scalars of a [`several`] refusal.
+pub(crate) fn several_atoms(error: &Error) -> Option<Vec<String>> {
+    if !is_several(error) {
+        return None;
+    }
+    open_atoms(error)
+}
+
+/// Whether `error` is a [`several`] refusal.
+pub(crate) fn is_several(error: &Error) -> bool {
+    error.kind() == crate::ErrorKind::Unsupported
+        && error
+            .message()
+            .strip_prefix(UNDECIDED)
+            .is_some_and(|rest| rest.starts_with(SEVERAL))
+}
+
+/// The most scalars a joint settlement identifies (see [`partitions`]).
+const JOINT_BOUND: usize = 6;
+
+/// The scalar kind of a shown value: boolean, integer or string.
+fn scalar_kind(shown: &str) -> Option<u8> {
+    match shown {
+        "TRUE" | "FALSE" => Some(0),
+        _ if shown.starts_with('"') => Some(2),
+        _ => {
+            let digits = shown.strip_prefix('-').unwrap_or(shown);
+            (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(1)
+        }
+    }
+}
+
+/// Every identification of the scalars `atoms` that TLA+ allows: values of
+/// one kind stay apart, values of different kinds may be one. Each is the
+/// block of every scalar. `None` past [`JOINT_BOUND`] scalars or for a
+/// value that is no boolean, integer or string.
+pub(crate) fn partitions(atoms: &[String]) -> Option<Vec<Vec<(String, usize)>>> {
+    if atoms.len() > JOINT_BOUND {
+        return None;
+    }
+    let kinds: Vec<u8> = atoms.iter().map(|a| scalar_kind(a)).collect::<Option<_>>()?;
+    let mut out = Vec::new();
+    let mut blocks: Vec<usize> = Vec::with_capacity(atoms.len());
+    fn go(kinds: &[u8], blocks: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        let i = blocks.len();
+        if i == kinds.len() {
+            out.push(blocks.clone());
+            return;
+        }
+        let used = blocks.iter().copied().max().map_or(0, |m| m + 1);
+        for b in 0..=used {
+            if (0..i).any(|j| blocks[j] == b && kinds[j] == kinds[i]) {
+                continue;
+            }
+            blocks.push(b);
+            go(kinds, blocks, out);
+            blocks.pop();
+        }
+    }
+    go(&kinds, &mut blocks, &mut out);
+    Some(
+        out.into_iter()
+            .map(|bs| atoms.iter().cloned().zip(bs).collect())
+            .collect(),
+    )
+}
+
+/// An identification from [`partitions`] in words.
+pub(crate) fn describe_partition(part: &[(String, usize)]) -> String {
+    let mut equal = Vec::new();
+    for (i, (a, ba)) in part.iter().enumerate() {
+        if let Some((b, _)) = part[..i].iter().find(|(_, bb)| bb == ba) {
+            equal.push(format!("{b} = {a}"));
+        }
+    }
+    if equal.is_empty() {
+        let names: Vec<&str> = part.iter().map(|(a, _)| a.as_str()).collect();
+        format!("{} all differ", names.join(", "))
+    } else {
+        equal.join(" and ")
+    }
+}
+
+thread_local! {
+    /// The identification of scalars a joint settlement assumes, while it
+    /// evaluates under it.
+    static FORCED: std::cell::RefCell<Option<Vec<(String, usize)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Whether a joint settlement is evaluating under an assumed
+/// identification.
+pub(crate) fn forced_active() -> bool {
+    FORCED.with(|f| f.borrow().is_some())
+}
+
+/// Runs `f` with the kernel assuming the identification `part`: an
+/// identification of atoms that puts two of its scalars together exactly
+/// when `part` does not is inconsistent.
+pub(crate) fn with_forced<R>(part: &[(String, usize)], f: impl FnOnce() -> R) -> R {
+    let old = FORCED.with(|forced| forced.replace(Some(part.to_vec())));
+    let r = f();
+    FORCED.with(|forced| forced.replace(old));
+    r
+}
+
+/// Whether the classes in `parent` contradict the assumed identification
+/// on two scalars among `nodes` (shown by `scalar`).
+fn forced_conflict<T: Copy>(
+    nodes: &[T],
+    parent: &mut [usize],
+    scalar: impl Fn(T) -> Option<String>,
+) -> bool {
+    FORCED.with(|forced| {
+        let forced = forced.borrow();
+        let Some(part) = forced.as_ref() else {
+            return false;
+        };
+        let block = |shown: &str| part.iter().find(|(a, _)| a == shown).map(|&(_, b)| b);
+        let blocks: Vec<Option<usize>> = nodes
+            .iter()
+            .map(|&n| scalar(n).and_then(|s| block(&s)))
+            .collect();
+        for i in 0..nodes.len() {
+            for j in i + 1..nodes.len() {
+                if let (Some(bi), Some(bj)) = (blocks[i], blocks[j])
+                    && (find(parent, i) == find(parent, j)) != (bi == bj)
+                {
+                    return true;
+                }
+            }
+        }
+        false
     })
 }
 
