@@ -790,6 +790,7 @@ pub(super) fn install(
                 sum: node.sum,
             },
             &node.data,
+            &store.dynamic_bound,
         ) {
             return Err(invalid("duplicate restored slot"));
         }
@@ -849,6 +850,7 @@ pub(super) fn install(
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = index;
     }
+    store.recount_bound();
     Ok(store)
 }
 

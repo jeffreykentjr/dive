@@ -272,6 +272,38 @@ mod tests {
     }
 
     #[test]
+    fn a_replacement_store_starts_with_an_exact_retained_bytes_bound() {
+        let source = Arc::new(Store::with_semantics(true, crate::Semantics::tlc()));
+        let mut heap = Heap::new(Arc::clone(&source), true, false);
+        let one = Handle::int(1).expect("one");
+        let constant = heap.tuple_literal(&[one, one]);
+        let constant = heap.intern_exact(constant).expect("constant");
+        let permanent = Permanent::capture(&source, &|| true).expect("permanent");
+        let mut roots = Vec::new();
+        for i in 0..400 {
+            let n = Handle::int(i).expect("int");
+            let local = heap.tuple_literal(&[n, constant, n]);
+            roots.push(heap.intern_exact(local).expect("root"));
+        }
+        let mut remap = permanent.begin(&source, &|| true).expect("begin");
+        let bound = |store: &Store| {
+            (
+                store.retained_bytes_bound(),
+                store.memory_usage().known_retained_bytes(),
+            )
+        };
+        let (b, e) = bound(remap.store());
+        assert_eq!(b, e, "restored startup");
+        for &root in roots.iter().step_by(2) {
+            let _ = remap.copy(root, &|| true).expect("copy");
+        }
+        let (b, e) = bound(remap.store());
+        assert_eq!(b, e, "copied roots");
+        let (b, e) = bound(&source);
+        assert!(b >= e, "source");
+    }
+
+    #[test]
     fn replacement_keeps_the_concrete_proof_of_compiled_constants() {
         let source = Arc::new(Store::with_semantics(true, crate::Semantics::tlc()));
         let mut heap = Heap::new(Arc::clone(&source), true, false);
