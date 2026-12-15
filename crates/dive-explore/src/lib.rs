@@ -2620,7 +2620,12 @@ fn run(
             // order, as a one-worker search evaluates every level.
             let inline = parallel
                 && ((ex.metrics.ordered_print_workers.is_some() && states == 1)
-                    || narrow_level(states, machines.len(), ex.candidates.is_some(), ex.distributed.is_some()));
+                    || narrow_level(
+                        states,
+                        machines.len(),
+                        ex.candidates.is_some(),
+                        ex.distributed.is_some(),
+                    ));
             if parallel && !inline && k % chunk == 0 {
                 let started = Instant::now();
                 let end = (k + chunk).min(states);

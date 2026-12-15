@@ -179,7 +179,11 @@ fn narrow_and_wide_levels_give_the_one_worker_result() {
         assert_eq!(one["verdict"], "invariant-violation", "{name}: {one}");
         for workers in [2, 4, 8] {
             let many = run(&spec, workers, None);
-            assert_eq!(observed(&many), observed(&one), "{name} at {workers} workers");
+            assert_eq!(
+                observed(&many),
+                observed(&one),
+                "{name} at {workers} workers"
+            );
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
