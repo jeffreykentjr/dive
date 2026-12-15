@@ -756,31 +756,31 @@ impl<'h> Kernel<'h> {
                     let holds = if let Some(b) = f.constant() {
                         b
                     } else {
-                            let mut sub_assign = 0u64;
-                            let mut open = sub.atoms.len() > 63;
-                            for (s, &(x, y)) in sub.atoms.iter().enumerate() {
-                                let ix = nodes.iter().position(|&n| heap.eq(n, x));
-                                let iy = nodes.iter().position(|&n| heap.eq(n, y));
-                                match (ix, iy) {
-                                    (Some(ix), Some(iy)) => {
-                                        if s < 64 && find(parent, ix) == find(parent, iy) {
-                                            sub_assign |= 1 << s;
-                                        }
+                        let mut sub_assign = 0u64;
+                        let mut open = sub.atoms.len() > 63;
+                        for (s, &(x, y)) in sub.atoms.iter().enumerate() {
+                            let ix = nodes.iter().position(|&n| heap.eq(n, x));
+                            let iy = nodes.iter().position(|&n| heap.eq(n, y));
+                            match (ix, iy) {
+                                (Some(ix), Some(iy)) => {
+                                    if s < 64 && find(parent, ix) == find(parent, iy) {
+                                        sub_assign |= 1 << s;
                                     }
-                                    _ if (ix.is_none() && x.is_compound())
-                                        || (iy.is_none() && y.is_compound()) =>
-                                    {
-                                        open = true;
-                                    }
-                                    _ => {}
                                 }
+                                _ if (ix.is_none() && x.is_compound())
+                                    || (iy.is_none() && y.is_compound()) =>
+                                {
+                                    open = true;
+                                }
+                                _ => {}
                             }
-                            if open {
-                                unknown = true;
-                                false
-                            } else {
-                                f.eval(sub_assign)
-                            }
+                        }
+                        if open {
+                            unknown = true;
+                            false
+                        } else {
+                            f.eval(sub_assign)
+                        }
                     };
                     if holds {
                         let (ri, rj) = (find(parent, i), find(parent, j));

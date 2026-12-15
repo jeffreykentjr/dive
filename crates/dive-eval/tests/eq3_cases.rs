@@ -6,7 +6,6 @@
 
 mod harness;
 
-
 use dive_eval::{AssumptionOutcome, ErrorClass, Evaluator, Options};
 
 /// The instances a case's expression names (`G!` for Graphs, `UG!` for

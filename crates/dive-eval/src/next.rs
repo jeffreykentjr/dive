@@ -1001,7 +1001,12 @@ impl Gen<'_, '_, '_> {
     }
 
     /// A value of a test's condition, with an open error kept in `open`.
-    fn kleene_value(&mut self, e: ExprId, env: &Env, open: &mut crate::eq3::Open) -> Result<Option<Ev>> {
+    fn kleene_value(
+        &mut self,
+        e: ExprId,
+        env: &Env,
+        open: &mut crate::eq3::Open,
+    ) -> Result<Option<Ev>> {
         match self.eval(env, e) {
             Ok(v) => Ok(Some(v)),
             Err(error) if crate::eq3::is_open(&error) => {
@@ -1038,10 +1043,16 @@ impl Gen<'_, '_, '_> {
             } if bounds.iter().all(|b| b.domain.is_some()) => {
                 let st = self.st();
                 let mut envs: Vec<Env> = Vec::new();
-                core.for_each_quantified_context(&mut env.clone(), &st, bounds, e, &mut |_, env1| {
-                    envs.push(env1.clone());
-                    Ok(true)
-                })?;
+                core.for_each_quantified_context(
+                    &mut env.clone(),
+                    &st,
+                    bounds,
+                    e,
+                    &mut |_, env1| {
+                        envs.push(env1.clone());
+                        Ok(true)
+                    },
+                )?;
                 if envs.len() > 1 {
                     envs[1..].reverse();
                 }
@@ -1147,10 +1158,12 @@ impl Gen<'_, '_, '_> {
                 let st = self.st();
                 match core.op_target(env, &st, e)? {
                     OpTarget::Body(env1, body) => self.test(body, &env1),
-                    OpTarget::Thunk(t) => match t.cached(&self.st_cache(), core.host.cache_domain()) {
-                        Some(v) => self.bool_of(&v, e),
-                        None => self.test(t.expr, &t.env),
-                    },
+                    OpTarget::Thunk(t) => {
+                        match t.cached(&self.st_cache(), core.host.cache_domain()) {
+                            Some(v) => self.bool_of(&v, e),
+                            None => self.test(t.expr, &t.env),
+                        }
+                    }
                     OpTarget::Value(v) => self.bool_of(&v, e),
                 }
             }
@@ -1161,10 +1174,12 @@ impl Gen<'_, '_, '_> {
                     self.core.ev_string(&other),
                     self.core.loc(e)
                 ))),
-                _ if matches!(node.expr, Expr::Num(_) | Expr::Str(_)) => Err(EvalError::general(format!(
-                    "The next state relation is not a boolean expression.\n{}",
-                    self.core.loc(e)
-                ))),
+                _ if matches!(node.expr, Expr::Num(_) | Expr::Str(_)) => {
+                    Err(EvalError::general(format!(
+                        "The next state relation is not a boolean expression.\n{}",
+                        self.core.loc(e)
+                    )))
+                }
                 other => Err(self.expected_bool(&other, e)),
             },
         }
@@ -1263,13 +1278,18 @@ impl Gen<'_, '_, '_> {
         // has the level of that definition, which the IR level does not see.
         level_ok
             && (!node.effects.intersects(dive_ir::Effects::OPEN)
-                || !self.core.consts.iter().flatten().any(|binding| match binding {
-                    ConstBinding::Def(d) => {
-                        let body = self.core.ir.def(*d).body;
-                        self.core.ir.node(body).level != dive_ir::Level::Constant
-                    }
-                    _ => false,
-                }))
+                || !self
+                    .core
+                    .consts
+                    .iter()
+                    .flatten()
+                    .any(|binding| match binding {
+                        ConstBinding::Def(d) => {
+                            let body = self.core.ir.def(*d).body;
+                            self.core.ir.node(body).level != dive_ir::Level::Constant
+                        }
+                        ConstBinding::Value(_) => false,
+                    }))
     }
 
     /// The default rule: evaluate `e` as a boolean.

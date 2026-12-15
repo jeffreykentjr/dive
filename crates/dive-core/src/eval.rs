@@ -353,7 +353,8 @@ impl Machine {
     /// default profile an unbuilt literal (ADR 0172 rule 1) stays as
     /// written: the kernel compares it so.
     fn norm_operand(&mut self, h: Handle) -> Result<Handle, Error> {
-        if self.heap.kind(h) == Some(Kind::SetEnum) && !self.heap.store().semantics().tlc_comparisons
+        if self.heap.kind(h) == Some(Kind::SetEnum)
+            && !self.heap.store().semantics().tlc_comparisons
         {
             return Ok(h);
         }
@@ -3273,7 +3274,12 @@ impl Machine {
     ///
     /// # Errors
     /// As [`Self::eval_bool`], for any other error.
-    pub fn eval_conjunct(&mut self, code: &Code, p: P, open: &mut Open) -> Result<Option<bool>, Error> {
+    pub fn eval_conjunct(
+        &mut self,
+        code: &Code,
+        p: P,
+        open: &mut Open,
+    ) -> Result<Option<bool>, Error> {
         let kleene = self.kleene();
         self.kleene_bool(code, p, kleene, open)
     }
