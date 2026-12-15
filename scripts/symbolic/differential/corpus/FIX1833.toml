@@ -411,3 +411,49 @@ INIT Init
 NEXT Next
 INVARIANT TypeInvariant
 '''
+
+# The reviewer's branching chain: each value reads the one before under its
+# own IF on a state bit, so the bottom value would be read under 2^16
+# contexts. Both engines refuse it by name once one value has been read
+# under too many contexts.
+[[entry]]
+id = "lazy-let-branching-chain"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, b
+N == 1..16
+TypeInvariant == s \in [{1, 2, 3} -> 0..1] /\ b \in [N -> BOOLEAN]
+Init == s = [i \in {1, 2, 3} |-> 0] /\ b = [k \in N |-> FALSE]
+Next == LET r0 == CHOOSE x \in {1, 2, 3} : s[x] = 1
+            r1 == IF b[1] THEN r0 ELSE r0 + 1
+            r2 == IF b[2] THEN r1 ELSE r1 + 1
+            r3 == IF b[3] THEN r2 ELSE r2 + 1
+            r4 == IF b[4] THEN r3 ELSE r3 + 1
+            r5 == IF b[5] THEN r4 ELSE r4 + 1
+            r6 == IF b[6] THEN r5 ELSE r5 + 1
+            r7 == IF b[7] THEN r6 ELSE r6 + 1
+            r8 == IF b[8] THEN r7 ELSE r7 + 1
+            r9 == IF b[9] THEN r8 ELSE r8 + 1
+            r10 == IF b[10] THEN r9 ELSE r9 + 1
+            r11 == IF b[11] THEN r10 ELSE r10 + 1
+            r12 == IF b[12] THEN r11 ELSE r11 + 1
+            r13 == IF b[13] THEN r12 ELSE r12 + 1
+            r14 == IF b[14] THEN r13 ELSE r13 + 1
+            r15 == IF b[15] THEN r14 ELSE r14 + 1
+            r16 == IF b[16] THEN r15 ELSE r15 + 1
+        IN \/ s[1] = 0 /\ s' = [s EXCEPT ![1] = 1] /\ UNCHANGED b
+           \/ s[1] = 1 /\ r16 > 0 /\ s' = s /\ UNCHANGED b
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''

@@ -44,7 +44,9 @@ use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
-use crate::model::{Assigned, Cx, Env, Forced, Lazy};
+use crate::model::{
+    Assigned, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
+};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
@@ -160,20 +162,19 @@ pub fn local(
 ///
 /// The definition's refusals, and a stop.
 fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Error> {
-    let same = |forced: &Forced, cx: &Cx<'_>| {
-        forced.context == cx.context
-            && forced.choose_guard == cx.model.choose_guard
-            && forced.deferring == cx.model.deferring
-            && forced.action_formula == cx.action_formula
-            && forced.reading_init == cx.model.reading_init
-            && forced.assigned == *assigned
-    };
-    let earlier = lazy
-        .memo
-        .borrow()
-        .iter()
-        .find(|forced| same(forced, cx))
-        .cloned();
+    let key: ReadingKey = (
+        cx.context.clone(),
+        cx.model.choose_guard.clone(),
+        cx.model.deferring,
+        cx.action_formula,
+        cx.model.reading_init,
+    );
+    let earlier = lazy.memo.borrow().get(&key).and_then(|readings| {
+        readings
+            .iter()
+            .find(|forced| forced.assigned == *assigned)
+            .cloned()
+    });
     if let Some(forced) = earlier {
         for (deferred, reason, bad) in &forced.recorded {
             cx.model.partials_met += 1;
@@ -181,6 +182,10 @@ fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Err
         }
         return Ok(forced.value);
     }
+    if lazy.readings.get() >= LAZY_READINGS {
+        return Err(Error::refusal(LAZY_READINGS_REASON));
+    }
+    lazy.readings.set(lazy.readings.get() + 1);
     cx.model.partial_logs.push(OrderedMap::new());
     let value = eval::eval(cx, lazy.body, &lazy.env, assigned);
     let recorded = cx
@@ -192,12 +197,7 @@ fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Err
         .map(|((deferred, reason), bad)| (*deferred, reason.clone(), bad.clone()))
         .collect();
     let value = value?;
-    lazy.memo.borrow_mut().push(Forced {
-        context: cx.context.clone(),
-        choose_guard: cx.model.choose_guard.clone(),
-        deferring: cx.model.deferring,
-        action_formula: cx.action_formula,
-        reading_init: cx.model.reading_init,
+    lazy.memo.borrow_mut().entry(key).or_default().push(Forced {
         assigned: assigned.clone(),
         value: value.clone(),
         recorded,

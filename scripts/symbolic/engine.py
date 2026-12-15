@@ -170,16 +170,24 @@ def require_index_permutation(condition, reason):
         raise NeedsValuePermutation(reason)
 
 
+# The most contexts one lazy LET value is read under before the reading is
+# refused: a chain of definitions that each split the next one's context
+# doubles them at every level.
+LAZY_READINGS = 1024
+LAZY_READINGS_REASON = "a LET value read under too many contexts"
+
+
 class Lazy:
     """A LET value definition read at each use, under that use's context, as
     TLC reads it: its body, the scope where the LET stands, and the readings
-    so far, one per use context, so that a chain of definitions that each use
-    the one before is read once per context, not once per path."""
+    so far by use context, so that a chain of definitions that each use the
+    one before is read once per context, not once per path."""
 
     def __init__(self, body, scope):
         self.body = body
         self.scope = scope
-        self.memo = []
+        self.memo = {}
+        self.readings = 0
 
 
 class SourceModel(FiniteRelation):
@@ -1721,19 +1729,21 @@ class SourceModel(FiniteRelation):
         reading under the same context with the partial operator states that
         reading recorded joined again."""
         key = (self.context, self.choose_guard, self.deferring, self.action_formula, self.reading_init)
-        for forced_key, forced_assigned, value, recorded in lazy.memo:
-            if forced_key == key and forced_assigned == assigned:
+        for forced_assigned, value, recorded in lazy.memo.get(key, ()):
+            if forced_assigned == assigned:
                 for deferring, reason, bad in recorded:
                     self.partials_met += 1
                     self.record(deferring, reason, bad)
                 return value
+        require(lazy.readings < LAZY_READINGS, LAZY_READINGS_REASON)
+        lazy.readings += 1
         self.partial_logs = (*self.partial_logs, {})
         try:
             value = self.eval(lazy.body, lazy.scope, assigned)
         finally:
             recorded = [(deferring, reason, bad) for (deferring, reason), bad in self.partial_logs[-1].items()]
             self.partial_logs = self.partial_logs[:-1]
-        lazy.memo.append((key, dict(assigned), value, recorded))
+        lazy.memo.setdefault(key, []).append((dict(assigned), value, recorded))
         return value
 
     def narrowed(self, condition, thunk):

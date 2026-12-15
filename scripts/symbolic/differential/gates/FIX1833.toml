@@ -15,6 +15,7 @@ entries = [
     "lazy-let-invariant-path",
     "lazy-let-invariant-reached-search",
     "lazy-let-invariant-reached-path",
+    "lazy-let-branching-chain",
     "lazy-let-long-chain",
     "lazy-let-predicate-property",
 ]

@@ -125,7 +125,9 @@ not refuse the model; see [reached states](#partial-operators-in-reached-states)
 value whose definition can fail is read where it is used, as TLC reads it,
 so each use's guard counts: in `LET r == CHOOSE x \in S : P(x) IN \/ A
 \/ (B /\ s' = r)`, a missing witness refuses only where `B` holds in a
-reached state. A disjunction in an action, including
+reached state. A value read under more than 1,024 distinct contexts, as in
+a chain of `LET` values that each read the one before under its own `IF`,
+is refused as `a LET value read under too many contexts`. A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
 TLC explores each when it computes successors. A tuple
 compared with a function or record that equals it in TLA+, such as

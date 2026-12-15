@@ -15,7 +15,8 @@
 //! field types as they fill the modules that read them; after K7 it changes
 //! only by a PR of its own.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use dive_bdd::ImagePart;
@@ -99,11 +100,26 @@ pub struct Lazy {
     pub body: ExprId,
     /// The scope the body is read in.
     pub env: Env,
-    /// The readings so far, one per use context, so that a chain of
-    /// definitions that each use the one before is read once per context,
-    /// not once per path through the chain.
-    pub memo: RefCell<Vec<Forced>>,
+    /// The readings so far, by use context, so that a chain of definitions
+    /// that each use the one before is read once per context, not once per
+    /// path through the chain.
+    pub memo: RefCell<HashMap<ReadingKey, Vec<Forced>>>,
+    /// How many times the body has been read; at most [`LAZY_READINGS`].
+    pub readings: Cell<usize>,
 }
+
+/// The most contexts one lazy `LET` value is read under before the reading
+/// is refused ([`LAZY_READINGS_REASON`]): a chain of definitions that each
+/// split the next one's context doubles them at every level.
+pub const LAZY_READINGS: usize = 1024;
+
+/// The refusal past [`LAZY_READINGS`].
+pub const LAZY_READINGS_REASON: &str = "a LET value read under too many contexts";
+
+/// What a [`Lazy`] reading depends on besides the use's assignments:
+/// [`Cx::context`], [`Model::choose_guard`], [`Model::deferring`],
+/// [`Cx::action_formula`] and [`Model::reading_init`].
+pub type ReadingKey = (Option<Bdd>, Option<Bdd>, Option<Deferred>, bool, bool);
 
 impl PartialEq for Lazy {
     fn eq(&self, other: &Self) -> bool {
@@ -113,20 +129,11 @@ impl PartialEq for Lazy {
 
 impl Eq for Lazy {}
 
-/// One reading of a [`Lazy`] definition: what it was read under, its value,
-/// and the partial operator states it recorded, replayed on a repeat.
+/// One reading of a [`Lazy`] definition under one [`ReadingKey`]: the use's
+/// assignments, its value, and the partial operator states it recorded,
+/// replayed on a repeat.
 #[derive(Clone, Debug)]
 pub struct Forced {
-    /// [`Cx::context`].
-    pub context: Option<Bdd>,
-    /// [`Model::choose_guard`].
-    pub choose_guard: Option<Bdd>,
-    /// [`Model::deferring`].
-    pub deferring: Option<Deferred>,
-    /// [`Cx::action_formula`].
-    pub action_formula: bool,
-    /// [`Model::reading_init`].
-    pub reading_init: bool,
     /// The use's assignments.
     pub assigned: Assigned,
     /// The value read.

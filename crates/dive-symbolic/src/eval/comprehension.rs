@@ -5,7 +5,7 @@
 //! engine's text and come in its order. A binding whose guard is false is
 //! skipped: its predicate or element is never evaluated.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dive_ir::{Bound, DefId, DefScope, ExprId};
@@ -82,6 +82,7 @@ pub fn let_scope(
                 body: definition.body,
                 env: local.clone(),
                 memo: RefCell::default(),
+                readings: Cell::default(),
             };
             local.bind_lazy(slot, lazy);
             continue;

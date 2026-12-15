@@ -522,3 +522,48 @@ fn a_long_chain_of_lazy_let_values_is_read_once_per_context() -> Checked {
     );
     Ok(())
 }
+
+/// The reviewer's chain of `n` `LET` values on top of a choice that can
+/// fail, each reading the one before under its own `IF` on a state bit, so
+/// that the bottom value is read under `2^n` contexts.
+fn branching_chain(n: usize) -> Result<String, std::fmt::Error> {
+    let mut module = String::from(
+        "---- MODULE Model ----\nEXTENDS Naturals\nVARIABLES s, b\n",
+    );
+    writeln!(module, "N == 1..{n}")?;
+    module.push_str(
+        "TypeOK == s \\in [{1, 2, 3} -> 0..1] /\\ b \\in [N -> BOOLEAN]\n\
+         Init == s = [i \\in {1, 2, 3} |-> 0] /\\ b = [k \\in N |-> FALSE]\n\
+         Next == LET r0 == CHOOSE x \\in {1, 2, 3} : s[x] = 1\n",
+    );
+    for k in 1..=n {
+        let prev = k - 1;
+        writeln!(
+            module,
+            "            r{k} == IF b[{k}] THEN r{prev} ELSE r{prev} + 1"
+        )?;
+    }
+    writeln!(
+        module,
+        "        IN \\/ s[1] = 0 /\\ s' = [s EXCEPT ![1] = 1] /\\ UNCHANGED b\n           \
+         \\/ s[1] = 1 /\\ r{n} > 0 /\\ s' = s /\\ UNCHANGED b\n===="
+    )?;
+    Ok(module)
+}
+
+/// A short branching chain is read under every context and agrees with
+/// Core; a long one is refused by name once one value has been read under
+/// too many contexts, instead of doubling its work at every link.
+#[test]
+fn a_let_value_read_under_too_many_contexts_is_refused_by_name() -> Checked {
+    let started = std::time::Instant::now();
+    Folder::new("let-branching-8", &branching_chain(8)?, CFG)?.agrees_with_core(4)?;
+    Folder::new("let-branching-16", &branching_chain(16)?, CFG)?
+        .refuses("a LET value read under too many contexts", false)?;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
+    Ok(())
+}
