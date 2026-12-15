@@ -557,7 +557,10 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec
         }
         // Elements whose comparison shapes unify are compared within one
         // kind at every position, so no pair is open.
-        if scalar_function_shapes(heap, rest[0], &rest[1..]) || scalar_fields(heap, rest) {
+        if scalar_function_shapes(heap, rest[0], &rest[1..])
+            || scalar_fields(heap, rest)
+            || Groups::of(heap, rest).is_some()
+        {
             return Ok(None);
         }
         let unified = || {
@@ -1456,6 +1459,281 @@ pub(crate) fn guard_kind_member(heap: &Heap, what: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// A key of a flat function in a [`Groups`] summary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FlatKey {
+    Int(i64),
+    Str(u32),
+}
+
+/// One domain size of a [`Groups`] summary: the key kind every function of
+/// that size uses, and the scalar tag each key carries (`None` while only
+/// untyped model values have been seen there).
+#[derive(Clone, Debug)]
+struct FlatGroup {
+    size: usize,
+    strings: bool,
+    fields: Vec<(FlatKey, Option<Tag>)>,
+}
+
+/// A proof, built in one pass and extended element by element, that no
+/// pair of a set's elements is open: every element is a
+/// nonempty eager function whose keys are all integers or all strings and
+/// whose values are scalars or untyped model values, and among the
+/// functions of one domain size, all use one key kind and each key carries
+/// one scalar kind. It is the case of [`sized_groups`] where every value is
+/// flat: two functions whose domains differ in size differ, two of one size
+/// with different key sets have different domains, and two with the same
+/// keys are decided at each key by value or because an untyped model value
+/// differs from every other value (ADR 0172 rule 8). Where it holds,
+/// [`check_identity`] answers `Ok(None)` through [`sized_groups`] too.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Groups(Vec<FlatGroup>);
+
+impl Groups {
+    const GROUPS: usize = 16;
+    const KEYS: usize = 32;
+
+    /// The summary of the sorted elements `elems`, or `None` when some
+    /// element is not such a flat function or two disagree.
+    fn of(heap: &Heap, elems: &[Handle]) -> Option<Self> {
+        let mut groups = Self::default();
+        for &e in elems {
+            groups.include(heap, e)?;
+        }
+        Some(groups)
+    }
+
+    fn group(&mut self, size: usize, strings: bool) -> Option<&mut FlatGroup> {
+        let g = match self.0.iter().position(|g| g.size == size) {
+            Some(g) => g,
+            None if self.0.len() < Self::GROUPS => {
+                self.0.push(FlatGroup {
+                    size,
+                    strings,
+                    fields: Vec::new(),
+                });
+                self.0.len() - 1
+            }
+            None => return None,
+        };
+        let group = &mut self.0[g];
+        (group.strings == strings).then_some(group)
+    }
+
+    fn note(group: &mut FlatGroup, key: FlatKey, tag: Option<Tag>) -> Option<()> {
+        match group.fields.iter().position(|(k, _)| *k == key) {
+            Some(i) => match (group.fields[i].1, tag) {
+                (_, None) => Some(()),
+                (None, Some(t)) => {
+                    group.fields[i].1 = Some(t);
+                    Some(())
+                }
+                (Some(s), Some(t)) => (s == t).then_some(()),
+            },
+            None if group.fields.len() < Self::KEYS => {
+                group.fields.push((key, tag));
+                Some(())
+            }
+            None => None,
+        }
+    }
+
+    /// The tag a flat value contributes: its scalar kind, [`Tag::Model`]
+    /// for an untyped model value (which constrains nothing), and no
+    /// summary for anything else.
+    fn tag(heap: &Heap, h: Handle) -> Option<Tag> {
+        match h.tag() {
+            t @ (Tag::Bool | Tag::Int | Tag::Str) => Some(t),
+            Tag::Model => mv_type(heap, h).is_none().then_some(Tag::Model),
+            Tag::Persistent | Tag::Transient | Tag::Empty => None,
+        }
+    }
+
+    /// The flat function `h` as its domain size, key kind and key/tag
+    /// pairs, or `None` when it is not one.
+    fn flat(heap: &Heap, h: Handle) -> Option<(usize, bool, crate::node::View<'_>)> {
+        if !h.is_compound() {
+            return None;
+        }
+        let v = heap.view(h);
+        if v.is_empty()
+            || v.flags
+                & !(crate::node::flags::RECORD
+                    | crate::node::flags::TUPLE
+                    | crate::node::flags::CONCRETE)
+                != 0
+        {
+            return None;
+        }
+        match v.kind {
+            Kind::IntFcn => Some((v.data.len(), false, v)),
+            Kind::Fcn => {
+                let strings = v.keys().first()?.as_str_id().is_some();
+                Some((v.keys().len(), strings, v))
+            }
+            _ => None,
+        }
+    }
+
+    /// Calls `f` with each key and tag of the flat function `v` (`None`
+    /// for an untyped model value); `None` at the first key or value that
+    /// is not flat, or when `f` returns `None`.
+    fn each(
+        heap: &Heap,
+        strings: bool,
+        v: &crate::node::View<'_>,
+        mut f: impl FnMut(FlatKey, Option<Tag>) -> Option<()>,
+    ) -> Option<()> {
+        let wild = |t: Tag| (t != Tag::Model).then_some(t);
+        if v.kind == Kind::IntFcn {
+            for (i, &x) in (v.lo..).zip(v.data) {
+                f(FlatKey::Int(i), wild(Self::tag(heap, x)?))?;
+            }
+            return Some(());
+        }
+        for (&k, &x) in v.keys().iter().zip(v.values()) {
+            let key = match (strings, k.as_int(), k.as_str_id()) {
+                (false, Some(i), _) => FlatKey::Int(i),
+                (true, None, Some(id)) => FlatKey::Str(id),
+                _ => return None,
+            };
+            f(key, wild(Self::tag(heap, x)?))?;
+        }
+        Some(())
+    }
+
+    /// Whether [`Self::include`] of `h` would succeed, leaving `self` as it
+    /// is.
+    fn admits(&self, heap: &Heap, h: Handle) -> bool {
+        let Some((size, strings, v)) = Self::flat(heap, h) else {
+            return false;
+        };
+        let group = self.0.iter().find(|g| g.size == size);
+        if group.is_some_and(|g| g.strings != strings)
+            || (group.is_none() && self.0.len() >= Self::GROUPS)
+        {
+            return false;
+        }
+        let mut new = group.map_or(0, |g| g.fields.len());
+        Self::each(heap, strings, &v, |key, tag| {
+            match group.and_then(|g| g.fields.iter().find(|(k, _)| *k == key)) {
+                Some(&(_, Some(seen))) if tag.is_some_and(|t| t != seen) => return None,
+                Some(_) => {}
+                None => new += 1,
+            }
+            Some(())
+        })
+        .is_some()
+            && new <= Self::KEYS
+    }
+
+    fn include(&mut self, heap: &Heap, h: Handle) -> Option<()> {
+        let (size, strings, v) = Self::flat(heap, h)?;
+        let group = self.group(size, strings)?;
+        Self::each(heap, strings, &v, |key, tag| Self::note(group, key, tag))
+    }
+
+    /// Makes `self` a copy of `other`, reusing its allocations.
+    fn copy_from(&mut self, other: &Self) {
+        self.0.truncate(other.0.len());
+        for (i, g) in other.0.iter().enumerate() {
+            match self.0.get_mut(i) {
+                Some(d) => {
+                    d.size = g.size;
+                    d.strings = g.strings;
+                    d.fields.clone_from(&g.fields);
+                }
+                None => self.0.push(g.clone()),
+            }
+        }
+    }
+}
+
+/// The [`Groups`] summaries of the last persistent sets a machine has
+/// unioned, so that a union with a stored set (`msgs \cup {m}` for each
+/// action from one state) reads only the other operand (ADR 0172 rule 8).
+/// A persistent handle names one node for the life of its store (the store
+/// is append-only and hash-consed), so an entry stays true while the store
+/// does; the entries are dropped when the store changes.
+#[derive(Debug, Default)]
+pub(crate) struct UnionMemo {
+    store: usize,
+    sets: Vec<(Handle, Option<Groups>)>,
+    next: usize,
+    scratch: Groups,
+}
+
+impl UnionMemo {
+    const ENTRIES: usize = 8;
+
+    /// The kept summary of the stored eager set `set`, made when missing;
+    /// `None` when it has none.
+    fn stored(&mut self, heap: &Heap, set: Handle) -> Option<&Groups> {
+        let store = std::sync::Arc::as_ptr(heap.store()).addr();
+        if self.store != store {
+            self.sets.clear();
+            self.next = 0;
+            self.store = store;
+        }
+        let slot = if let Some(slot) = self.sets.iter().position(|(h, _)| *h == set) {
+            slot
+        } else {
+            let entry = (set, Groups::of(heap, heap.view(set).data));
+            if self.sets.len() < Self::ENTRIES {
+                self.sets.push(entry);
+                self.sets.len() - 1
+            } else {
+                let slot = self.next;
+                self.next = (slot + 1) % Self::ENTRIES;
+                self.sets[slot] = entry;
+                slot
+            }
+        };
+        self.sets[slot].1.as_ref()
+    }
+}
+
+/// Whether the union of the eager sets `x` and `y` is settled by [`Groups`]
+/// summaries, in the default profile outside an assumed reading: then
+/// [`check_identity`] of the union answers `Ok(None)`, and the caller keeps
+/// the union as built. The summary of a stored `x` is kept, so only the
+/// elements of `y` are read. `false` leaves the union to
+/// [`check_identity`].
+pub(crate) fn union_settled(heap: &Heap, memo: &mut UnionMemo, x: Handle, y: Handle) -> bool {
+    if heap.store().semantics().tlc_comparisons || crate::eq3::reading_active() {
+        return false;
+    }
+    let (x, y) = if !x.is_persistent() && y.is_persistent() {
+        (y, x)
+    } else {
+        (x, y)
+    };
+    let elems = heap.view(y).data;
+    if x.is_persistent() {
+        let Some(kept) = memo.stored(heap, x) else {
+            return false;
+        };
+        if let [e] = *elems {
+            return kept.admits(heap, e);
+        }
+        let mut scratch = std::mem::take(&mut memo.scratch);
+        if let Some(kept) = memo.stored(heap, x) {
+            scratch.copy_from(kept);
+        }
+        let settled = elems.iter().all(|&e| scratch.include(heap, e).is_some());
+        memo.scratch = scratch;
+        return settled;
+    }
+    let scratch = &mut memo.scratch;
+    scratch.0.clear();
+    heap.view(x)
+        .data
+        .iter()
+        .chain(elems)
+        .all(|&e| scratch.include(heap, e).is_some())
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -2150,5 +2428,117 @@ mod tests {
         let s = h.set_from(&mut v);
         let elems = h.view(s).data.to_vec();
         assert!(check_set(&h, &elems).is_ok());
+    }
+
+    #[test]
+    fn a_settled_union_is_one_check_identity_settles() {
+        let mut h = heap();
+        let int = |n| Handle::int(n).unwrap();
+        let (one, two) = (int(1), int(2));
+        let text = h.string("s").unwrap();
+        let [ka, kb] = ["a", "b"].map(|k| h.string(k).unwrap());
+        let mv = |h: &Heap, name| Handle::model(h.store().strings().intern(name).unwrap());
+        let (u, typed) = (mv(&h, "u"), mv(&h, "A_x"));
+        let inner = h.set_from(&mut vec![one]);
+        let pool = [
+            h.record(&[ka], &[one]),
+            h.record(&[ka], &[text]),
+            h.record(&[ka], &[u]),
+            h.record(&[ka, kb], &[one, two]),
+            h.record(&[ka, kb], &[u, text]),
+            h.tuple(&[one]),
+            h.tuple(&[text]),
+            h.tuple(&[u, one, two]),
+            h.tuple(&[one, two]),
+            h.fcn_sorted(&[two], &[one]),
+            h.tuple(&[typed]),
+            h.tuple(&[inner]),
+            h.tuple(&[Handle::TRUE]),
+        ];
+        let mut memo = UnionMemo::default();
+        let mut settled = 0;
+        for (i, &a) in pool.iter().enumerate() {
+            for &b in &pool[i + 1..] {
+                for &c in &pool {
+                    let x = h.set_from(&mut vec![a, b]);
+                    let y = h.set_from(&mut vec![c]);
+                    if !x.is_compound() || !y.is_compound() || h.view(x).len() < 2 {
+                        continue;
+                    }
+                    let mut grown = Groups::of(&h, h.view(x).data);
+                    let admitted = grown.as_ref().is_some_and(|g| g.admits(&h, c));
+                    let grown = grown.as_mut().is_some_and(|g| g.include(&h, c).is_some());
+                    assert_eq!(admitted, grown, "{}", show_set(&h, &[a, b, c]));
+                    if !union_settled(&h, &mut memo, x, y) {
+                        continue;
+                    }
+                    settled += 1;
+                    let union = h.set_from(&mut vec![a, b, c]);
+                    let elems = h.view(union).data.to_vec();
+                    assert!(
+                        matches!(check_identity(&h, &elems), Ok(None)),
+                        "{}",
+                        show_set(&h, &elems)
+                    );
+                }
+            }
+        }
+        assert!(settled > 0);
+        let set = |h: &mut Heap, v: &[Handle]| h.set_from(&mut v.to_vec());
+        // Message records of two shapes, and the tuples and records of a
+        // vote set, are settled.
+        let (r1, r2) = (pool[0], pool[3]);
+        let (x, y) = (set(&mut h, &[r1, pool[2]]), set(&mut h, &[r2]));
+        assert!(union_settled(&h, &mut memo, x, y));
+        let (x, y) = (set(&mut h, &[pool[7], r1]), set(&mut h, &[pool[4]]));
+        assert!(union_settled(&h, &mut memo, x, y));
+        // A stored operand's summary is kept, past more stored sets than
+        // the memo holds.
+        let stored: Vec<Handle> = (0..12)
+            .map(|n| {
+                let r = h.record(&[ka], &[int(n)]);
+                let s = set(&mut h, &[r, pool[3]]);
+                h.intern(s).unwrap()
+            })
+            .collect();
+        assert!(stored.iter().all(|s| s.is_persistent()));
+        let (fits, clash) = (set(&mut h, &[pool[2]]), set(&mut h, &[pool[4]]));
+        for _ in 0..2 {
+            for &s in &stored {
+                assert!(union_settled(&h, &mut memo, s, fits));
+                assert!(union_settled(&h, &mut memo, fits, s));
+                assert!(!union_settled(&h, &mut memo, s, clash));
+            }
+        }
+        // A stored set rebuilt with one more element is another handle,
+        // summarized on its own.
+        let mut grown = h.view(stored[0]).data.to_vec();
+        grown.push(pool[4]);
+        let rebuilt = h.set_from(&mut grown);
+        let rebuilt = h.intern(rebuilt).unwrap();
+        assert!(rebuilt.is_persistent() && rebuilt != stored[0]);
+        assert!(!union_settled(&h, &mut memo, rebuilt, fits));
+        assert!(union_settled(&h, &mut memo, stored[0], fits));
+        let pair = set(&mut h, &[pool[2], pool[7]]);
+        let clashing_pair = set(&mut h, &[pool[2], pool[4]]);
+        assert!(union_settled(&h, &mut memo, stored[0], pair));
+        assert!(!union_settled(&h, &mut memo, stored[0], clashing_pair));
+        // A tuple and a record of one size, a key holding two kinds, a
+        // typed model value and a nested set are left to the full check.
+        for (a, b) in [
+            (pool[8], pool[3]),
+            (pool[5], pool[6]),
+            (pool[0], pool[1]),
+            (pool[5], pool[10]),
+            (pool[5], pool[11]),
+            (pool[5], pool[12]),
+        ] {
+            let (x, y) = (set(&mut h, &[a, pool[9]]), set(&mut h, &[b]));
+            assert!(
+                !union_settled(&h, &mut memo, x, y),
+                "{}",
+                show_set(&h, &[a, b])
+            );
+        }
     }
 }

@@ -164,6 +164,9 @@ pub struct Machine {
     /// Results of calls, kept only while the compiler evaluates start-up
     /// constant definitions (see [`CallCache`]).
     pub(crate) calls: Option<CallCache>,
+    /// Summaries of the stored sets this machine has unioned
+    /// ([`compare::union_settled`]).
+    union_memo: compare::UnionMemo,
     /// The most transient bytes an evaluation may hold
     /// ([`crate::compile::STARTUP_TRANSIENT_BYTES`] while the compiler
     /// evaluates start-up constant definitions); unbounded otherwise.
@@ -486,6 +489,7 @@ impl Machine {
             bounded_countdown: 0,
             debugger: None,
             calls: None,
+            union_memo: compare::UnionMemo::default(),
             transient_bound: usize::MAX,
         }
     }
@@ -2723,6 +2727,14 @@ impl Machine {
                     return Ok(self.heap.union(x, y));
                 }
                 if let Some(union) = self.union_concrete(x, y)? {
+                    // Two sets of flat functions whose summaries agree: the
+                    // union is settled and every element is materialized,
+                    // so [`Self::built_or_unbuilt`] would keep it as built.
+                    if union.is_compound()
+                        && compare::union_settled(&self.heap, &mut self.union_memo, x, y)
+                    {
+                        return Ok(union);
+                    }
                     return self.built_or_unbuilt(union);
                 }
                 let mut v = self.work_elements(x)?;
