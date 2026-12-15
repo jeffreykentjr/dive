@@ -581,7 +581,7 @@ impl Budget {
     /// use dive_runtime::budget::{Budget, Resource};
     /// let flag = Arc::new(AtomicBool::new(false));
     /// let budget = Budget::unlimited().with_cancel(Some(flag.clone()));
-    /// let armed = budget.start()?.expect("cancellable budget");
+    /// let armed = budget.start()?.expect("cancelable budget");
     /// flag.store(true, Ordering::Relaxed);
     /// assert_eq!(armed.budget().poll()?.map(|stop| stop.resource), Some(Resource::Canceled));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
