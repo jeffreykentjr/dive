@@ -1548,13 +1548,12 @@ impl Operands {
     }
 
     /// An operand of at most `depth` levels: kept, dropped (`h` a set of
-    /// strings or of integers, `g` a tuple of an integer or of a string, `k`
-    /// an integer)
+    /// strings or of integers, `k` an integer)
     /// or known scalars and sets, in tuples, records with overlapping or
     /// disjoint fields, and string-domain functions.
     fn operand(&mut self, depth: usize) -> String {
         const LEAVES: [&str; 11] = [
-            "x", "x + 2", "h", "g", "k", "0", "1", "\"s\"", "{\"s\"}", "{1}", "<<\"s\">>",
+            "x", "x + 2", "h", "k", "x - 1", "0", "1", "\"s\"", "{\"s\"}", "{1}", "<<\"s\">>",
         ];
         match if depth == 0 { 0 } else { self.next(4) } {
             1 => {
@@ -1584,7 +1583,9 @@ impl Operands {
 }
 
 /// Generated comparisons of kept and dropped data under `View == x`, where
-/// dropped leaves vary in kind across a class: in both profiles a run with
+/// the elements of a dropped set vary in kind across a class (a dropped part
+/// whose own kind varies already sends the run to the concrete graph): in
+/// both profiles a run with
 /// the VIEW succeeds only when the run without it does, and otherwise both
 /// do not succeed (only a success is certified; D-058). Under
 /// `--compat=tlc` Core refuses to compare values of different shapes, in
@@ -1605,12 +1606,11 @@ fn generated_comparisons_under_a_view_answer_as_without_it() {
         let module = format!(
             "---- MODULE ViewLive ----
 EXTENDS Integers, FiniteSets
-VARIABLES x, h, g, k
+VARIABLES x, h, k
 View == x
-Init == x = 0 /\\ h = {{\"t\"}} /\\ g = <<1>> /\\ k = 1
+Init == x = 0 /\\ h = {{\"t\"}} /\\ k = 1
 Next == /\\ x' = 1 - x
         /\\ h' = {{\"t\"}} \\/ h' = {{1}}
-        /\\ g' = <<1>> \\/ g' = <<\"u\">>
         /\\ k' = 1 \\/ k' = 2
 Inv == {inv}
 ====
