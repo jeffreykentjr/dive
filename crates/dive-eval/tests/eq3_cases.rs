@@ -59,9 +59,9 @@ fn outcome(expr: &str) -> String {
         AssumptionOutcome::False { .. } => "FALSE".to_owned(),
         AssumptionOutcome::Error { error, .. } => match error.class() {
             ErrorClass::Eval if error.message().starts_with("unspecified-value: ") => {
-                "unspecified-value".to_owned()
+                format!("unspecified-value|{}", error.message())
             }
-            ErrorClass::Unsupported => "unsupported".to_owned(),
+            ErrorClass::Unsupported => format!("unsupported|{}", error.message()),
             other => format!("{other:?}: {}", error.message()),
         },
     }
@@ -114,9 +114,11 @@ fn guarded(expr: &str, context: &str) -> String {
         Ok(0) => "FALSE".to_owned(),
         Ok(n) => format!("{n} states"),
         Err(e) if e.error.message().starts_with("unspecified-value: ") => {
-            "unspecified-value".to_owned()
+            format!("unspecified-value|{}", e.error.message())
         }
-        Err(e) if e.error.class() == ErrorClass::Unsupported => "unsupported".to_owned(),
+        Err(e) if e.error.class() == ErrorClass::Unsupported => {
+            format!("unsupported|{}", e.error.message())
+        }
         Err(e) => format!("{:?}: {}", e.error.class(), e.error.message()),
     }
 }
@@ -140,8 +142,12 @@ fn the_validator_follows_the_case_table() {
             "init" | "next" => guarded(expr, context),
             _ => outcome(expr),
         };
-        if got != want {
-            failures.push(format!("{expr} [{context}]: want {want}, got {got}"));
+        // An outcome may carry its message after `|`.
+        let (class, message) = got.split_once('|').unwrap_or((&got, ""));
+        if class != want {
+            failures.push(format!(
+                "{expr} [{context}]: want {want}, got {class}: {message}"
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

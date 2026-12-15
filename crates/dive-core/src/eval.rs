@@ -337,7 +337,7 @@ impl Machine {
         let x = if self.by_ends(x0) {
             x0
         } else {
-            self.work_norm(x0)?
+            self.norm_operand(x0)?
         };
         let y0 = self.eval(code, b)?;
         if let Some(eq) = self.range_eq(x0, y0) {
@@ -3853,7 +3853,7 @@ impl Machine {
                     Err(s) => s,
                 };
                 if self.heap.kind(s) == Some(Kind::Set) {
-                    compare::require_materialized(&self.heap, &[s])?;
+                    compare::require_comparable(&self.heap, &[s])?;
                 }
                 if self.heap.kind(s) == Some(Kind::Product) {
                     return self.product_cardinality(s);
