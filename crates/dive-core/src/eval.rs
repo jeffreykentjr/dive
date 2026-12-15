@@ -1022,31 +1022,21 @@ impl Machine {
         self.eval_component_value(value)
     }
 
-    /// [`Self::eval_component`] of a record field or function-set domain:
-    /// in the default profile a set enumeration whose elements TLA+ may or
-    /// may not identify stays unbuilt (ADR 0172 rule 1), so membership,
-    /// field access and sizes that do not depend on its identity still
-    /// answer. Sizing, enumerating, comparing or storing it later stops with
-    /// `unspecified-value`.
-    fn eval_unbuilt_component(&mut self, value: Handle) -> Result<Handle, Error> {
-        if self.heap.kind(value) != Some(Kind::SetEnum)
-            || self.heap.store().semantics().tlc_comparisons
-        {
-            return self.eval_component_value(value);
-        }
-        match self.eval_component_value(value) {
-            Err(e) if crate::eq3::is_open(&e) => Ok(value),
-            other => other,
-        }
-    }
-
-    /// [`Self::eval_component`] of an evaluated value.
+    /// [`Self::eval_component`] of an evaluated value. In the default
+    /// profile a set enumeration whose identity TLA+ leaves open stays
+    /// unbuilt inside the set, tuple, record or function it becomes part of
+    /// (ADR 0172 rule 1); storing or comparing that value demands it.
     fn eval_component_value(&mut self, value: Handle) -> Result<Handle, Error> {
-        if self.heap.kind(value) == Some(Kind::Product) {
+        match self.heap.kind(value) {
             // Keep symbolic products lazy until an operator demands their elements.
-            Ok(value)
-        } else {
-            self.work_norm(value)
+            Some(Kind::Product) => Ok(value),
+            Some(Kind::SetEnum) if !self.heap.store().semantics().tlc_comparisons => {
+                match self.work_norm(value) {
+                    Err(e) if crate::eq3::is_open(&e) => Ok(value),
+                    other => other,
+                }
+            }
+            _ => self.work_norm(value),
         }
     }
 
@@ -1397,7 +1387,7 @@ impl Machine {
                 let y = self.eval(code, *r)?;
                 let mut v = [x, y];
                 self.settle_empty_axes(&mut v, true);
-                v[0] = self.eval_unbuilt_component(v[0])?;
+                v[0] = self.eval_component_value(v[0])?;
                 Ok(self.heap.symbolic(Kind::FcnSet, 0, &v))
             }
             Node::RecSet(fields) => {
@@ -1501,7 +1491,7 @@ impl Machine {
                     keys.push(k);
                     match self
                         .eval(code, e)
-                        .and_then(|v| self.eval_unbuilt_component(v))
+                        .and_then(|v| self.eval_component_value(v))
                     {
                         Ok(v) => vals.push(v),
                         Err(e) => {

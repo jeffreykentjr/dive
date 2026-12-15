@@ -278,6 +278,12 @@ pub(crate) fn note_nested_unbuilt(v: &Value) {
     }
 }
 
+/// Records that a value now holds a lazy set over an unbuilt literal below
+/// its top level.
+pub(crate) fn note_holds_unbuilt() {
+    NESTED_UNBUILT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// A record field: as [`Core::embed`] builds it, except that a literal
 /// whose identity TLA+ leaves open stays unbuilt (ADR 0172 rule 1), so
 /// field access and membership still answer.

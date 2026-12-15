@@ -193,7 +193,25 @@ impl Core {
     /// element, tuple component, record field or function value).
     pub(crate) fn eval_embed(self: &Arc<Self>, env: &mut Env, st: &St, e: ExprId) -> Result<Value> {
         let ev = self.eval(env, st, e)?;
-        self.embed(ev)
+        self.embed_component(ev)
+    }
+
+    /// [`Self::embed`] of a value stored inside a compound value. In the
+    /// default profile a literal whose identity TLA+ leaves open, or a lazy
+    /// set over one, stays unbuilt (ADR 0172 rule 1), as Core keeps it:
+    /// membership, field access and sizes that do not depend on its identity
+    /// still answer, and storing the state demands it.
+    pub(crate) fn embed_component(self: &Arc<Self>, ev: Ev) -> Result<Value> {
+        match ev {
+            Ev::V(Value::Set(s)) if crate::tla_cmp::unbuilt_elements(&s).is_some() => {
+                crate::tla_cmp::field_value(&s, self.ctx)
+            }
+            Ev::V(v @ Value::Set(_)) if crate::tla_cmp::holds_unbuilt(&v) => {
+                crate::tla_cmp::note_holds_unbuilt();
+                Ok(v)
+            }
+            ev => self.embed(ev),
+        }
     }
 
     /// An axis of a lazy product, record set or function set: as
@@ -215,12 +233,8 @@ impl Core {
     /// access and membership still answer; sizing, comparing or storing it
     /// fails with the identity's error.
     fn eval_field(self: &Arc<Self>, env: &mut Env, st: &St, e: ExprId) -> Result<Value> {
-        match self.eval(env, st, e)? {
-            Ev::V(Value::Set(s)) if crate::tla_cmp::unbuilt_elements(&s).is_some() => {
-                crate::tla_cmp::field_value(&s, self.ctx)
-            }
-            ev => self.embed(ev),
-        }
+        let ev = self.eval(env, st, e)?;
+        self.embed_component(ev)
     }
 
     /// Evaluates a boolean, with TLC's message for a non-boolean.
@@ -261,9 +275,9 @@ impl Core {
     /// pure and every application succeeds), and refuses otherwise.
     pub(crate) fn embed(self: &Arc<Self>, ev: Ev) -> Result<Value> {
         match ev {
-            // A value stored inside another or in a state needs its
-            // identity, so an unbuilt literal (ADR 0172 rule 1) is built
-            // here or fails with the identity's error.
+            // A value a state stores needs its identity, so an unbuilt
+            // literal (ADR 0172 rule 1) is built here or fails with the
+            // identity's error. A component keeps it: `embed_component`.
             Ev::V(Value::Set(s)) if crate::tla_cmp::unbuilt_elements(&s).is_some() => {
                 crate::tla_cmp::built(&s, self.ctx)
             }
@@ -356,7 +370,7 @@ impl Core {
             None => Value::fcn(pairs, self.ctx)?,
         };
         for ex in &f.excepts {
-            let new = self.embed(ex.value.clone())?;
+            let new = self.embed_component(ex.value.clone())?;
             v = self.take_except(&v, &ex.path[ex.idx..], new)?;
         }
         f.materialized.set(domain, v.clone());
@@ -2899,7 +2913,7 @@ impl Core {
                 })))
             }
             Ev::V(v) => {
-                let new = self.embed(new)?;
+                let new = self.embed_component(new)?;
                 self.take_except(&v, path, new).map(Ev::V)
             }
         }
