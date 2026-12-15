@@ -1863,6 +1863,7 @@ dive answers when TLA+ determines the result:
 | `(TRUE = 1) /\ FALSE` | `FALSE` | `FALSE` decides the conjunction |
 | `Cardinality({TRUE, 1}) > 0` | `TRUE` | the size is 1 or 2 |
 | `Cardinality({{TRUE, 1}, {2}}) = 2` | `TRUE` | the two elements differ either way |
+| `(TRUE = 1) /\ (TRUE # 1)` | `FALSE` | the conjuncts cannot both hold |
 
 It stops with the `unspecified-value` error when TLA+ does not:
 

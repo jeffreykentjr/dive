@@ -229,33 +229,45 @@ impl Core {
         let Some(parts) = crate::eq3::partitions(&atoms) else {
             return Err(error);
         };
-        // Each distinct answer with the identification that gave it.
+        // Each distinct answer with the identification that gave it; an
+        // identification under which the value is itself proved to vary;
+        // whether some run could not tell.
         let mut answers: Vec<(Value, String)> = Vec::new();
+        let mut varies: Option<(String, String)> = None;
+        let mut unknown = false;
         for part in &parts {
-            let Ok(v) = crate::eq3::with_forced(part, &mut run) else {
-                return Err(error);
-            };
-            if answers.iter().all(|(w, _)| *w != v) {
-                answers.push((v, crate::eq3::describe_partition(part)));
+            match crate::eq3::with_forced(part, &mut run) {
+                Ok(v) => {
+                    if answers.iter().all(|(w, _)| *w != v) {
+                        answers.push((v, crate::eq3::describe_partition(part)));
+                    }
+                }
+                Err(e) if e.message().starts_with("unspecified-value: ") => {
+                    varies = Some((crate::eq3::describe_partition(part), e.message().to_owned()));
+                }
+                Err(_) => unknown = true,
             }
-            if answers.len() > 1 {
+            if answers.len() > 1 || varies.is_some() {
                 break;
             }
         }
-        match answers.as_slice() {
-            [(v, _)] => Ok(v.clone()),
-            [(va, wa), (vb, wb), ..] => {
-                let unspecified = crate::eq3::unspecified(&format!(
-                    "a result that combines comparisons of {} is {} if {wa} and {} if {wb}; TLA+ does not say which",
-                    atoms.join(", "),
-                    crate::eq3::show(va, self.ctx),
-                    crate::eq3::show(vb, self.ctx)
-                ));
-                crate::eq3::record_open(&unspecified, atoms);
-                Err(unspecified)
-            }
-            [] => Err(error),
-        }
+        let list = atoms.join(", ");
+        let text = match (answers.as_slice(), varies) {
+            ([(va, wa), (vb, wb), ..], _) => format!(
+                "a result that combines comparisons of {list} is {} if {wa} and {} if {wb}; TLA+ does not say which",
+                crate::eq3::show(va, self.ctx),
+                crate::eq3::show(vb, self.ctx)
+            ),
+            (_, Some((why, inner))) => format!(
+                "a result that combines comparisons of {list} has no determined value if {why}: {}",
+                inner.strip_prefix("unspecified-value: ").unwrap_or(&inner)
+            ),
+            ([(v, _)], None) if !unknown => return Ok(v.clone()),
+            _ => return Err(error),
+        };
+        let unspecified = crate::eq3::unspecified(&text);
+        crate::eq3::record_open(&unspecified, atoms, false);
+        Err(unspecified)
     }
 
     /// Evaluates `e` and computes a lazy function's value (TLC's implicit
@@ -1718,6 +1730,17 @@ impl Core {
         match crate::tla_cmp::equals(self, &x, &y) {
             Ok(true) => Ok(Ev::V(x)),
             Ok(false) => Err(cond),
+            // Both the condition and the branches' equality are open: the
+            // value depends on both, settled jointly when they relate
+            // known scalars.
+            Err(e) if crate::eq3::is_open(&e) => {
+                let mut both = crate::eq3::Open::default();
+                both.note(cond);
+                both.note(e);
+                Err(both
+                    .error()
+                    .unwrap_or_else(|| EvalError::bug("an open condition without an error")))
+            }
             Err(_) => Err(crate::eq3::undecided(
                 "an IF whose condition and branches compare values",
             )),

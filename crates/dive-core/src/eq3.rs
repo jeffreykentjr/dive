@@ -807,23 +807,19 @@ impl<'h> Kernel<'h> {
     /// Records which values the atoms of `error` relate, when all are
     /// scalars (see [`crate::eval::Open::error`]).
     pub(crate) fn register_open(&self, error: &Error) {
-        if !self
-            .atoms
-            .iter()
-            .all(|&(a, b)| !a.is_compound() && !b.is_compound())
-        {
-            return;
-        }
         let mut nodes: Vec<String> = Vec::new();
         for &(a, b) in &self.atoms {
             for v in [a, b] {
-                let shown = show(self.heap, v);
-                if !nodes.contains(&shown) {
-                    nodes.push(shown);
+                if !leaves(self.heap, v, &mut nodes, 0) {
+                    return;
                 }
             }
         }
-        record_open(error, nodes);
+        let scalar = self
+            .atoms
+            .iter()
+            .all(|&(a, b)| !a.is_compound() && !b.is_compound());
+        record_open(error, nodes, scalar);
     }
 
     /// The identification `assign` in words: its equal atoms, or that the
@@ -869,30 +865,41 @@ impl<'h> Kernel<'h> {
 thread_local! {
     /// The values the atoms of recent `unspecified-value` errors relate, by
     /// message, when they are all scalars.
-    static OPEN_ATOMS: std::cell::RefCell<std::collections::VecDeque<(String, Vec<String>)>> =
+    static OPEN_ATOMS: std::cell::RefCell<std::collections::VecDeque<OpenEntry>> =
         const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }
 
 /// The scalar values the atoms of a recorded `unspecified-value` error
 /// relate.
 pub(crate) fn open_atoms(error: &Error) -> Option<Vec<String>> {
+    open_entry(error).map(|(nodes, _)| nodes)
+}
+
+/// The scalars a recorded open error relates, and whether its atoms are
+/// all between scalars.
+pub(crate) fn open_entry(error: &Error) -> Option<(Vec<String>, bool)> {
     OPEN_ATOMS.with(|open| {
         open.borrow()
             .iter()
             .rev()
-            .find(|(message, _)| message == error.message())
-            .map(|(_, nodes)| nodes.clone())
+            .find(|(message, _, _)| message == error.message())
+            .map(|(_, nodes, scalar)| (nodes.clone(), *scalar))
     })
 }
 
+/// A recorded open error: its message, the scalars its atoms relate
+/// (inside compound values too), and whether every atom is between
+/// scalars.
+type OpenEntry = (String, Vec<String>, bool);
+
 /// Records the scalar values the atoms of `error` relate.
-pub(crate) fn record_open(error: &Error, nodes: Vec<String>) {
+pub(crate) fn record_open(error: &Error, nodes: Vec<String>, scalar: bool) {
     OPEN_ATOMS.with(|open| {
         let mut open = open.borrow_mut();
         if open.len() == 64 {
             open.pop_front();
         }
-        open.push_back((error.message().to_owned(), nodes));
+        open.push_back((error.message().to_owned(), nodes, scalar));
     });
 }
 
@@ -903,9 +910,9 @@ const SEVERAL: &str = "a result that combines comparisons of ";
 /// The refusal for a result that combines open comparisons relating the
 /// scalars `atoms`, recorded so that an enclosing connective can combine it
 /// again.
-pub(crate) fn several(atoms: Vec<String>) -> Error {
+pub(crate) fn several(atoms: Vec<String>, scalar: bool) -> Error {
     let error = undecided(&format!("{SEVERAL}{}", atoms.join(", ")));
-    record_open(&error, atoms);
+    record_open(&error, atoms, scalar);
     error
 }
 
@@ -1046,6 +1053,38 @@ fn forced_conflict<T: Copy>(
         }
         false
     })
+}
+
+/// Adds the scalars in `h` (itself, or inside an explicit set or a
+/// function, keys included) to `out`. False for any other value.
+fn leaves(heap: &Heap, h: Handle, out: &mut Vec<String>, depth: u8) -> bool {
+    let mut add = |shown: String| {
+        if !out.contains(&shown) {
+            out.push(shown);
+        }
+    };
+    if !h.is_compound() {
+        add(show(heap, h));
+        return true;
+    }
+    if depth == 8 {
+        return false;
+    }
+    let v = heap.view(h);
+    match v.kind {
+        Kind::Set | Kind::SetEnum => v.data.iter().all(|&e| leaves(heap, e, out, depth + 1)),
+        Kind::Fcn => v
+            .keys()
+            .iter()
+            .chain(v.values())
+            .all(|&e| leaves(heap, e, out, depth + 1)),
+        Kind::IntFcn => {
+            let n = i64::try_from(v.data.len()).unwrap_or(i64::MAX);
+            (v.lo..v.lo.saturating_add(n)).for_each(|i| add(i.to_string()));
+            v.data.iter().all(|&e| leaves(heap, e, out, depth + 1))
+        }
+        _ => false,
+    }
 }
 
 /// The root of `i` in a union-find forest.

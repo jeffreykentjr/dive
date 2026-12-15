@@ -377,6 +377,10 @@ pub(crate) fn int_member3(
     for k in candidates {
         if let crate::eq3::Form::Atom(_) = kernel.eq(x, k)? {
             let shown = crate::eq3::show(heap, x);
+            if crate::eq3::forced_active() {
+                // The proof below ignores an assumed identification.
+                return Err(crate::eq3::undecided(&format!("{shown} \\in {set}")));
+            }
             return Err(crate::eq3::unspecified(
                 tlc,
                 &format!(
@@ -514,7 +518,7 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<(), Error>
                     )));
                 }
                 crate::eq3::Resolved::Unspecified { yes, no } => {
-                    return Err(crate::eq3::unspecified(
+                    let error = crate::eq3::unspecified(
                         crate::TlcClass::GENERAL,
                         &format!(
                             "the set {} has no determined size: {} and {} are one element if {} and two if {}; TLA+ does not say which",
@@ -524,7 +528,9 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<(), Error>
                             kernel.describe(yes),
                             kernel.describe(no)
                         ),
-                    ));
+                    );
+                    kernel.register_open(&error);
+                    return Err(error);
                 }
             }
         }

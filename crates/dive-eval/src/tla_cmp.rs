@@ -595,6 +595,13 @@ fn int_member(core: &Core, x: &Value, set: &Value, s: &dive_value::Set) -> Resul
         let candidate = Value::Int(k);
         if let crate::eq3::Form::Atom(_) = kernel.eq(x, &candidate)? {
             let shown = show(x, core.ctx);
+            if crate::eq3::forced_active() {
+                // The proof below ignores an assumed identification.
+                return Err(crate::eq3::undecided(&format!(
+                    "{shown} \\in {}",
+                    show(set, core.ctx)
+                )));
+            }
             return Err(crate::eq3::unspecified(&format!(
                 "{shown} \\in {} is TRUE if {shown} = {k} and FALSE if {shown} is no integer; TLA+ does not say which",
                 show(set, core.ctx)

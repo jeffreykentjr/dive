@@ -177,13 +177,13 @@ pub(crate) struct Open {
     several: bool,
     /// Each open operand's atom values, while all are known (see
     /// [`Self::error`]).
-    parts: Option<Vec<Vec<String>>>,
+    parts: Option<Vec<(Vec<String>, bool)>>,
 }
 
 impl Open {
     /// Records an open operand's error.
     pub(crate) fn note(&mut self, e: EvalError) {
-        let atoms = open_atoms(&e);
+        let atoms = open_entry(&e);
         match (&mut self.parts, atoms) {
             (Some(parts), Some(atoms)) => parts.push(atoms),
             (None, Some(atoms)) if self.first.is_none() => self.parts = Some(vec![atoms]),
@@ -209,21 +209,23 @@ impl Open {
         let Some(parts) = self.parts else {
             return Some(undecided("a result that combines several comparisons"));
         };
-        let independent = parts.iter().enumerate().all(|(i, a)| {
-            parts[i + 1..]
-                .iter()
-                .all(|b| a.iter().all(|x| !b.contains(x)))
-        });
+        let scalar = parts.iter().all(|(_, scalar)| *scalar);
+        let independent = scalar
+            && parts.iter().enumerate().all(|(i, (a, _))| {
+                parts[i + 1..]
+                    .iter()
+                    .all(|(b, _)| a.iter().all(|x| !b.contains(x)))
+            });
         if independent && first.message().starts_with("unspecified-value: ") {
             return Some(first);
         }
         let mut atoms: Vec<String> = Vec::new();
-        for x in parts.into_iter().flatten() {
+        for x in parts.into_iter().flat_map(|(nodes, _)| nodes) {
             if !atoms.contains(&x) {
                 atoms.push(x);
             }
         }
-        Some(several(atoms))
+        Some(several(atoms, scalar))
     }
 }
 
@@ -876,36 +878,60 @@ pub(crate) fn settle(kernel: &mut Kernel, form: &Form, what: &dyn Fn() -> String
 thread_local! {
     /// The values the atoms of recent `unspecified-value` errors relate, by
     /// message, when they are all scalars (see [`Open::error`]).
-    static OPEN_ATOMS: std::cell::RefCell<std::collections::VecDeque<(String, Vec<String>)>> =
+    static OPEN_ATOMS: std::cell::RefCell<std::collections::VecDeque<OpenEntry>> =
         const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }
 
 /// Records which values the atoms of `error` relate, when all are scalars.
 fn register_open(error: &EvalError, kernel: &Kernel) {
-    let scalar = |v: &Value| !matches!(v, Value::Set(_) | Value::Fcn(_));
-    if !kernel.atoms.iter().all(|(a, b)| scalar(a) && scalar(b)) {
-        return;
-    }
     let mut nodes: Vec<String> = Vec::new();
     for (a, b) in &kernel.atoms {
         for v in [a, b] {
-            let shown = show(v, kernel.ctx);
-            if !nodes.contains(&shown) {
-                nodes.push(shown);
+            if !leaves(v, kernel.ctx, &mut nodes, 0) {
+                return;
             }
         }
     }
-    record_open(error, nodes);
+    let scalar = |v: &Value| !matches!(v, Value::Set(_) | Value::Fcn(_));
+    let all = kernel.atoms.iter().all(|(a, b)| scalar(a) && scalar(b));
+    record_open(error, nodes, all);
+}
+
+/// Adds the scalars in `v` (itself, or inside an explicit set or a
+/// function, keys included) to `out`. False for any other value.
+fn leaves(v: &Value, ctx: Ctx, out: &mut Vec<String>, depth: u8) -> bool {
+    match v {
+        Value::Set(s) => {
+            let Some(elems) = s
+                .stored_elements()
+                .or_else(|| s.raw_elements())
+                .or_else(|| crate::tla_cmp::unbuilt_elements(s))
+            else {
+                return false;
+            };
+            depth < 8 && elems.iter().all(|e| leaves(e, ctx, out, depth + 1))
+        }
+        Value::Fcn(f) => {
+            depth < 8 && f.iter().all(|(k, e)| leaves(&k, ctx, out, depth + 1) && leaves(e, ctx, out, depth + 1))
+        }
+        _ => {
+            let shown = show(v, ctx);
+            if !out.contains(&shown) {
+                out.push(shown);
+            }
+            true
+        }
+    }
 }
 
 /// Records the scalar values the atoms of `error` relate.
-pub(crate) fn record_open(error: &EvalError, nodes: Vec<String>) {
+pub(crate) fn record_open(error: &EvalError, nodes: Vec<String>, scalar: bool) {
     OPEN_ATOMS.with(|open| {
         let mut open = open.borrow_mut();
         if open.len() == 64 {
             open.pop_front();
         }
-        open.push_back((error.message().to_owned(), nodes));
+        open.push_back((error.message().to_owned(), nodes, scalar));
     });
 }
 
@@ -919,9 +945,9 @@ const UNDECIDED: &str = "undecided-unspecified-dependence: ";
 /// The refusal for a result that combines open comparisons relating the
 /// scalars `atoms`, recorded so that an enclosing connective can combine it
 /// again.
-pub(crate) fn several(atoms: Vec<String>) -> EvalError {
+pub(crate) fn several(atoms: Vec<String>, scalar: bool) -> EvalError {
     let error = undecided(&format!("{SEVERAL}{}", atoms.join(", ")));
-    record_open(&error, atoms);
+    record_open(&error, atoms, scalar);
     error
 }
 
@@ -1064,14 +1090,25 @@ fn forced_conflict(
 /// The scalar values the atoms of a recorded `unspecified-value` error
 /// relate.
 fn open_atoms(error: &EvalError) -> Option<Vec<String>> {
+    open_entry(error).map(|(nodes, _)| nodes)
+}
+
+/// The scalars a recorded open error relates, and whether its atoms are
+/// all between scalars.
+pub(crate) fn open_entry(error: &EvalError) -> Option<(Vec<String>, bool)> {
     OPEN_ATOMS.with(|open| {
         open.borrow()
             .iter()
             .rev()
-            .find(|(message, _)| message == error.message())
-            .map(|(_, nodes)| nodes.clone())
+            .find(|(message, _, _)| message == error.message())
+            .map(|(_, nodes, scalar)| (nodes.clone(), *scalar))
     })
 }
+
+/// A recorded open error: its message, the scalars its atoms relate
+/// (inside compound values too), and whether every atom is between
+/// scalars.
+type OpenEntry = (String, Vec<String>, bool);
 
 /// A determined comparison shape (ADR 0172 rule 8): two distinct values of
 /// one shape are unequal in every model of TLA+, because every position
@@ -1237,13 +1274,15 @@ pub(crate) fn check_identity(elems: &[Value], ctx: Ctx) -> Result<()> {
                     )));
                 }
                 Resolved::Unspecified { yes, no } => {
-                    return Err(unspecified(&format!(
+                    let error = unspecified(&format!(
                         "a set holding {} and {} has no determined size: they are one element if {} and two if {}; TLA+ does not say which",
                         show(a, ctx),
                         show(b, ctx),
                         kernel.describe(yes),
                         kernel.describe(no)
-                    )));
+                    ));
+                    register_open(&error, &kernel);
+                    return Err(error);
                 }
             }
         }

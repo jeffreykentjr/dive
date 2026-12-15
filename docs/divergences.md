@@ -1515,10 +1515,15 @@ open (`TRUE = 1`, `1 = "a"`, `<<1>> = [a |-> 1]`) stops with the
 Connectives, `IF`, `=>` and quantifiers are strong-Kleene in invariants,
 `ASSUME`, `Init` and `Next` alike: in an action, a test that assigns nothing
 is decided this way in TLC's evaluation order, and a disjunct or `\E` binding
-that holds continues as TLC's does. Several open operands keep one error only
+that holds continues as TLC's does. Several open operands keep one error
 when their atoms relate disjoint sets of scalars, so that every combination
-of outcomes is possible; otherwise the result is
-`unsupported: undecided-unspecified-dependence`. A comparison
+of outcomes is possible. When they share scalars, at most six booleans,
+integers and strings, the result is evaluated again under each
+identification of those values TLA+ allows (values of one kind stay apart),
+with the kernel assuming it and no cache written: one answer stands, and two
+are `unspecified-value` naming both identifications
+(`Machine::settle_jointly`, and its twin in `dive-eval`). Otherwise the
+result is `unsupported: undecided-unspecified-dependence`. A comparison
 `Cardinality(S) op k` is decided when every size `S` may have gives the same
 answer.
 It keeps TLC's evaluation-error exit code and carries Core's general class,

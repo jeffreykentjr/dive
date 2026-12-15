@@ -1223,12 +1223,21 @@ impl Machine {
                     let x = self.work_norm(x)?;
                     let elems = self.work_elements(x)?;
                     self.charge(elems.len())?;
+                    // Each element is a strong-Kleene operand in the
+                    // default profile, as in `subseteq_kleene`.
+                    let kleene = self.kleene();
+                    let mut open = Open::default();
                     for e in elems {
-                        if !self.member(e, y)? {
+                        let held = if kleene {
+                            self.kleene_try(&mut open, |m| m.member(e, y))?
+                        } else {
+                            Some(self.member(e, y)?)
+                        };
+                        if held == Some(false) {
                             return Ok(Handle::FALSE);
                         }
                     }
-                    return Ok(Handle::TRUE);
+                    return open.error().map_or(Ok(Handle::TRUE), Err);
                 }
                 if self.kleene() {
                     return self.subseteq_kleene(code, x, *b);
@@ -2903,6 +2912,25 @@ impl Machine {
         self.each_unit_binding(binds, &units, f)
     }
 
+    /// The bindings of a `\A`: in the default profile outside folding an
+    /// unbuilt enumeration (ADR 0172 rule 1) binds its elements as written,
+    /// since the answer does not depend on whether two are one value.
+    ///
+    /// # Errors
+    /// As [`Self::for_each_binding`].
+    pub(crate) fn forall_bindings(
+        &mut self,
+        code: &Code,
+        binds: &[Bind],
+        f: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        if self.unbuilt_domains() {
+            let units = self.units_unbuilt(code, binds)?;
+            return self.each_unit_binding(binds, &units, f);
+        }
+        self.for_each_binding(code, binds, f)
+    }
+
     /// Runs `f` under each combination of `units`' elements, the first unit
     /// varying fastest; `f` returns `false` to stop.
     pub(crate) fn each_unit_binding(
@@ -3248,6 +3276,17 @@ impl Machine {
         match compare::equals(&self.heap, x, y) {
             Ok(true) => Ok(x),
             Ok(false) => Err(cond),
+            // Both the condition and the branches' equality are open: the
+            // value depends on both, settled jointly when they relate
+            // known scalars.
+            Err(e) if crate::eq3::is_open(&e) => {
+                let mut both = Open::default();
+                both.note(cond);
+                both.note(e);
+                Err(both
+                    .error()
+                    .unwrap_or_else(|| Error::internal("an open condition without an error")))
+            }
             Err(_) => Err(crate::eq3::undecided(
                 "an IF whose condition and branches compare values",
             )),
@@ -3325,43 +3364,49 @@ impl Machine {
         let slots = self.transient_slots.len();
         let mark = self.heap.mark();
         let speculative = self.heap.set_speculative(true);
-        // Each distinct answer, as shown, with the identification that gave it.
+        // Each distinct answer, as shown, with the identification that gave
+        // it; an identification under which the value is itself proved to
+        // vary; whether some run could not tell.
         let mut answers: Vec<(T, String, String)> = Vec::new();
-        let mut failed = false;
+        let mut varies: Option<(String, String)> = None;
+        let mut unknown = false;
         for part in &parts {
             let r = crate::eq3::with_forced(part, || run(self));
             let shown = r.as_ref().ok().map(|&v| show(self, v));
             self.frame.clone_from(&frame);
             self.transient_slots.truncate(slots);
             self.heap.rollback(mark);
-            let (Ok(v), Some(shown)) = (r, shown) else {
-                failed = true;
-                break;
-            };
-            if answers.iter().all(|(w, _, _)| *w != v) {
-                answers.push((v, shown, crate::eq3::describe_partition(part)));
+            match (r, shown) {
+                (Ok(v), Some(shown)) => {
+                    if answers.iter().all(|(w, _, _)| *w != v) {
+                        answers.push((v, shown, crate::eq3::describe_partition(part)));
+                    }
+                }
+                (Err(e), _) if crate::eq3::is_open(&e) && e.kind() == crate::ErrorKind::Eval => {
+                    varies = Some((crate::eq3::describe_partition(part), e.message().to_owned()));
+                }
+                _ => unknown = true,
             }
-            if answers.len() > 1 {
+            if answers.len() > 1 || varies.is_some() {
                 break;
             }
         }
         self.heap.set_speculative(speculative);
-        match answers.as_slice() {
-            _ if failed => Err(error),
-            [(v, _, _)] => Ok(*v),
-            [(_, va, wa), (_, vb, wb), ..] => {
-                let unspecified = crate::eq3::unspecified(
-                    crate::TlcClass::GENERAL,
-                    &format!(
-                        "a result that combines comparisons of {} is {va} if {wa} and {vb} if {wb}; TLA+ does not say which",
-                        atoms.join(", ")
-                    ),
-                );
-                crate::eq3::record_open(&unspecified, atoms);
-                Err(unspecified)
-            }
-            [] => Err(error),
-        }
+        let list = atoms.join(", ");
+        let text = match (answers.as_slice(), varies) {
+            ([(_, va, wa), (_, vb, wb), ..], _) => format!(
+                "a result that combines comparisons of {list} is {va} if {wa} and {vb} if {wb}; TLA+ does not say which"
+            ),
+            (_, Some((why, inner))) => format!(
+                "a result that combines comparisons of {list} has no determined value if {why}: {}",
+                inner.strip_prefix("unspecified-value: ").unwrap_or(&inner)
+            ),
+            ([(v, _, _)], None) if !unknown => return Ok(*v),
+            _ => return Err(error),
+        };
+        let unspecified = crate::eq3::unspecified(crate::TlcClass::GENERAL, &text);
+        crate::eq3::record_open(&unspecified, atoms, false);
+        Err(unspecified)
     }
 
     /// Runs `f`, which decides a boolean: an error that depends on an
@@ -4114,13 +4159,13 @@ pub struct Open {
     several: bool,
     /// Each open operand's atom values, while all are known (see
     /// [`Self::error`]).
-    parts: Option<Vec<Vec<String>>>,
+    parts: Option<Vec<(Vec<String>, bool)>>,
 }
 
 impl Open {
     /// Records an open operand's error.
     pub fn note(&mut self, e: Error) {
-        let atoms = crate::eq3::open_atoms(&e);
+        let atoms = crate::eq3::open_entry(&e);
         match (&mut self.parts, atoms) {
             (Some(parts), Some(atoms)) => parts.push(atoms),
             (None, Some(atoms)) if self.first.is_none() => self.parts = Some(vec![atoms]),
@@ -4151,21 +4196,23 @@ impl Open {
                 "a result that combines several comparisons",
             ));
         };
-        let independent = parts.iter().enumerate().all(|(i, a)| {
-            parts[i + 1..]
-                .iter()
-                .all(|b| a.iter().all(|x| !b.contains(x)))
-        });
+        let scalar = parts.iter().all(|(_, scalar)| *scalar);
+        let independent = scalar
+            && parts.iter().enumerate().all(|(i, (a, _))| {
+                parts[i + 1..]
+                    .iter()
+                    .all(|(b, _)| a.iter().all(|x| !b.contains(x)))
+            });
         if independent && first.kind() != crate::ErrorKind::Unsupported {
             return Some(first);
         }
         let mut atoms: Vec<String> = Vec::new();
-        for x in parts.into_iter().flatten() {
+        for x in parts.into_iter().flat_map(|(nodes, _)| nodes) {
             if !atoms.contains(&x) {
                 atoms.push(x);
             }
         }
-        Some(crate::eq3::several(atoms))
+        Some(crate::eq3::several(atoms, scalar))
     }
 }
 

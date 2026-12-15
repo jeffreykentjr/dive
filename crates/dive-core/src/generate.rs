@@ -486,7 +486,7 @@ impl Machine {
                 let mark = self.save(slots.iter().copied());
                 let r = (|| {
                     let mut contexts: Vec<Vec<Handle>> = Vec::new();
-                    self.for_each_binding(code, binds, &mut |machine| {
+                    self.forall_bindings(code, binds, &mut |machine| {
                         machine.charge(slots.len() + 1)?;
                         contexts.push(slots.iter().map(|&s| machine.slot(s)).collect());
                         Ok(true)
