@@ -1030,6 +1030,15 @@ impl Machine {
         match self.heap.kind(value) {
             // Keep symbolic products lazy until an operator demands their elements.
             Some(Kind::Product) => Ok(value),
+            // So is a function set, record set or powerset over an unbuilt
+            // axis (ADR 0172 rule 1): a state holding one is emitted, and
+            // storing it demands the axis's identity, as in the validator.
+            Some(Kind::FcnSet | Kind::RecSet | Kind::Subset)
+                if !self.heap.store().semantics().tlc_comparisons
+                    && axes_unbuilt(&self.heap, value, 0) =>
+            {
+                Ok(value)
+            }
             Some(Kind::SetEnum) if !self.heap.store().semantics().tlc_comparisons => {
                 match self.work_norm(value) {
                     Err(e) if crate::eq3::is_open(&e) => Ok(value),
@@ -4490,6 +4499,22 @@ const fn decide(yes: bool, no: bool) -> Option<bool> {
         Some(false)
     } else {
         None
+    }
+}
+
+/// Whether a product, record set, function set or powerset has an unbuilt
+/// literal ([`Kind::SetEnum`]) among its axes, at some depth.
+fn axes_unbuilt(heap: &Heap, h: Handle, depth: u8) -> bool {
+    if depth == 64 || !h.is_compound() {
+        return false;
+    }
+    let v = heap.view(h);
+    match v.kind {
+        Kind::SetEnum => true,
+        Kind::Product | Kind::FcnSet | Kind::RecSet | Kind::Subset => {
+            v.data.iter().any(|&c| axes_unbuilt(heap, c, depth + 1))
+        }
+        _ => false,
     }
 }
 
