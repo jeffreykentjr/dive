@@ -310,7 +310,7 @@ fn print_domains_preserve_every_existing_seeded_choice_and_count() {
             row["generated"] == printed["statistics"]["generated"]
                 && row["traces"] == json!(words(&printed)),
         );
-        assert_eq!(unlabelled(&printed["traces"]), unlabelled(&plain["traces"]));
+        assert_eq!(unlabeled(&printed["traces"]), unlabeled(&plain["traces"]));
         assert_ne!(texts(&printed["runtime_output"]), Vec::<&str>::new());
         agreed::check_eq(
             AGREED,
@@ -383,7 +383,7 @@ fn print_domains_keep_the_default_stream_and_prefix() {
         .join("SimChoice.tla");
     let plain = dive_api::simulate_file(&req).expect("plain").to_json();
     assert_eq!(printed["statistics"], plain["statistics"]);
-    assert_eq!(unlabelled(&printed["traces"]), unlabelled(&plain["traces"]));
+    assert_eq!(unlabeled(&printed["traces"]), unlabeled(&plain["traces"]));
     req.file = fixtures().join("SimChoicePrinted.tla");
     req.traces = 5;
     let longer = dive_api::simulate_file(&req).expect("longer").to_json();
@@ -400,7 +400,7 @@ fn print_domains_keep_the_default_stream_and_prefix() {
 /// before they recorded labels: the records and cross-file comparisons pin
 /// the sampled states, while the labels' sources differ between files and the
 /// validator checks each label on its step.
-fn unlabelled(traces: &Value) -> Value {
+fn unlabeled(traces: &Value) -> Value {
     let mut traces = traces.clone();
     for trace in traces.as_array_mut().into_iter().flatten() {
         for state in trace["document"]["states"]

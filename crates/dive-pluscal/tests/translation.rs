@@ -213,7 +213,7 @@ fn flat_elsif_cannot_create_unbounded_normalized_depth() {
 }
 
 #[test]
-fn labelled_assertion_uses_keyword_location() -> Result<(), Box<dyn std::error::Error>> {
+fn labeled_assertion_uses_keyword_location() -> Result<(), Box<dyn std::error::Error>> {
     let source = "--algorithm A variable x=0; begin L: assert x=0; end algorithm";
     let result = translate(source, &TranslationOptions::default())?;
     assert!(result.tla.contains("line 1, column 38."));

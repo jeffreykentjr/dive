@@ -1061,7 +1061,7 @@ struct Summary {
     sequential_reasons: Vec<String>,
 }
 
-fn summarise(runs: &[&Run], intended: usize) -> Summary {
+fn summarize(runs: &[&Run], intended: usize) -> Summary {
     let valid = |r: &&&Run| r.correct && stats::positive(r.wall_s);
     let cpu: Vec<f64> = runs
         .iter()
@@ -1222,7 +1222,7 @@ fn report(
                 .iter()
                 .filter(|r| r.bench == p.bench.name && &r.implementation == imp)
                 .collect();
-            let s = summarise(&rs, opts.reps);
+            let s = summarize(&rs, opts.reps);
             println!(
                 "| {} | {} | {} | {} | {} | {} | {}/{} | {}/{}/{}/{} |",
                 p.bench.name,
@@ -1453,7 +1453,7 @@ mod tests {
             stats::pair(&runs, "model", "historical", "dive-tlc-w1", 3, false)?.median,
             None
         );
-        let summary = summarise(&runs.iter().collect::<Vec<_>>(), 5);
+        let summary = summarize(&runs.iter().collect::<Vec<_>>(), 5);
         assert_eq!(summary.intended, 5);
         assert_eq!(summary.completed, 4);
         assert_eq!(summary.wall_s, Some(3.0));
@@ -1873,7 +1873,7 @@ exit 5
                 "compile"
             );
             append_json(&rows, &stopped, &json!({}))?;
-            let aggregate = summarise(&[&stopped], 1);
+            let aggregate = summarize(&[&stopped], 1);
             assert_eq!(
                 (aggregate.completed, aggregate.censored, aggregate.failed),
                 (0, 1, 0)
@@ -2138,7 +2138,7 @@ exit 7
             b"entered\n"
         );
         assert!(raw.join("finished.json").is_file());
-        assert!(summarise(&[&runs[0]], 1).wall_s.is_none());
+        assert!(summarize(&[&runs[0]], 1).wall_s.is_none());
         Ok(())
     }
 

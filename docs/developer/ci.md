@@ -400,7 +400,7 @@ The TLC-profile baseline is two files, its models and its modules, to keep
 each under the 100 KB evidence limit; `run` takes `--baseline` once per file
 and merges them. The default profile adds `--no-sany` and writes the single
 file `small-core-dive-w1.json`.
-`report summarise` regenerates `docs/conformance.md` from the same reports.
+`report summarize` regenerates `docs/conformance.md` from the same reports.
 
 The model gates and nightly runs pass `--tlc-budgets --budget-cap 900`
 (ADR 0107): each model gets `max(60 s, 10 × golden TLC elapsed)`, hard-capped at

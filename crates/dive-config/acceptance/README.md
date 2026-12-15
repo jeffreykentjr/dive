@@ -72,12 +72,12 @@ The rejected corpus files:
 - tlaplus `test-model/Github1455.cfg`, an unterminated string;
 - tlaplus `test-model/Github432.cfg`, which contains `{%1%}`.
 
-## Surprising TLC cfg behaviours
+## Surprising TLC cfg behaviors
 
 Each one has a minimal case. Names in the first column are under `tests/fixtures/specs/`,
 with a full TLC run. Names in `code` font are under `tests/fixtures/modelconfig/`.
 
-| Case | TLC behaviour |
+| Case | TLC behavior |
 |---|---|
 | `CfgNegativeInt` | `N = -1` is not a negative integer. `-` becomes a model value, and `1` then starts a new entry with no `=`, so TLC fails with 5006 "expecting = or <-" on the *next* line. Negative integers cannot be written in a cfg at all. |
 | `CfgTuple` | `N = <<1, 2>>`: `<<` becomes a model value, then 5006. There are no tuples, records or functions in cfg values. |

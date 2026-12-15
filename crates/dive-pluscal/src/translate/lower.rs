@@ -156,7 +156,7 @@ pub(super) fn normalize_context(
     let groups = lower.groups(&ids)?;
     let root = groups
         .first()
-        .ok_or_else(|| unsupported(block.span, "empty/automatically labelled algorithm"))?;
+        .ok_or_else(|| unsupported(block.span, "empty/automatically labeled algorithm"))?;
     let mut variables = BTreeSet::new();
     for decl in &algorithm.variables {
         if !variables.insert(decl.name.text.as_str()) {
@@ -314,7 +314,7 @@ impl Lower<'_> {
                 if statement.label.is_some() {
                     return Err(unsupported(
                         statement.span,
-                        "labelled C grouping block normalization",
+                        "labeled C grouping block normalization",
                     ));
                 }
                 ids.extend(self.flatten(child)?);
@@ -377,8 +377,8 @@ impl Lower<'_> {
                 .iter()
                 .position(|id| self.parsed.statements[id.0].label.is_some())
                 .unwrap_or(inner.len());
-            let (prefix, labelled) = inner.split_at(first_label);
-            let groups = self.groups(labelled)?;
+            let (prefix, labeled) = inner.split_at(first_label);
+            let groups = self.groups(labeled)?;
             let target = groups
                 .first()
                 .map_or(group.label.name.text.as_str(), |group| {
@@ -415,7 +415,7 @@ impl Lower<'_> {
         self.actions[position].body = body;
         Ok(())
     }
-    fn unlabelled(&self, block: &Block) -> Result<Vec<StmtId>, TranslationError> {
+    fn unlabeled(&self, block: &Block) -> Result<Vec<StmtId>, TranslationError> {
         let ids = self.flatten(block)?;
         if let Some(statement) = ids
             .iter()
@@ -595,14 +595,14 @@ impl Lower<'_> {
                     otherwise,
                 } => {
                     let other_ids = if let Some(block) = otherwise {
-                        self.unlabelled(block)?
+                        self.unlabeled(block)?
                     } else {
                         Vec::new()
                     };
                     let (mut no, mut no_needs) =
                         self.sequence(&other_ids, next, depth.saturating_add(branches.len()))?;
                     for branch in branches.iter().rev() {
-                        let branch_ids = self.unlabelled(&branch.body)?;
+                        let branch_ids = self.unlabeled(&branch.body)?;
                         let (mut yes, yes_needs) =
                             self.sequence(&branch_ids, next, depth.saturating_add(branches.len()))?;
                         let both = yes_needs && no_needs;
@@ -629,7 +629,7 @@ impl Lower<'_> {
                     let mut branches = Vec::new();
                     let mut needs = Vec::new();
                     for choice in choices {
-                        let choice_ids = self.unlabelled(choice)?;
+                        let choice_ids = self.unlabeled(choice)?;
                         let (body, needed) = self.sequence(&choice_ids, next, depth + 1)?;
                         branches.push(body);
                         needs.push(needed);
@@ -667,7 +667,7 @@ impl Lower<'_> {
                             return Err(unsupported(binding.name.span, "unknown with binding"));
                         }
                     }
-                    let child_ids = self.unlabelled(body)?;
+                    let child_ids = self.unlabeled(body)?;
                     let (body, needed) = self.sequence(&child_ids, next, depth + 1)?;
                     if last {
                         needs_goto = needed;

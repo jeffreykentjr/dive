@@ -42,7 +42,7 @@ release than its size implies.
 | Core default-profile speed | about 2.6x TLC geomean on a 10-model panel | 2026-10-28 |
 | Reference speed | about 0.35x TLC at 1 worker | 2026-10-26 |
 | Since 2026-10-26 | 187 commits; +115k lines of Rust, +77k lines of evidence JSON, +18k lines of Markdown; 0 new measured agreements | |
-| Tracker | 79 open issues, 76 without a milestone, 72 unlabelled | 2026-11-05 |
+| Tracker | 79 open issues, 76 without a milestone, 72 unlabeled | 2026-11-05 |
 | Local state | 170 worktrees, 215 branches | 2026-11-05 |
 
 ## Missteps and blind spots

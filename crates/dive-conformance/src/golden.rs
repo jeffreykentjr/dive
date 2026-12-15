@@ -133,7 +133,7 @@ pub struct SanyGolden {
 /// `a b/M.cfg` and `a_b/M.cfg` stay distinct. Empty, `.` and `..`
 /// components are dropped; corpus enumeration rejects such paths anyway.
 #[must_use]
-pub fn sanitise(path: &str) -> String {
+pub fn sanitize(path: &str) -> String {
     use std::fmt::Write as _;
     path.split('/')
         .filter(|c| !c.is_empty() && *c != "." && *c != "..")
@@ -163,7 +163,7 @@ pub fn golden_root(repo_root: &Path) -> PathBuf {
 pub fn model_golden_path(root: &Path, oracle: &str, corpus: &str, model_id: &str) -> PathBuf {
     root.join(oracle)
         .join(corpus)
-        .join(format!("{}.json", sanitise(model_id)))
+        .join(format!("{}.json", sanitize(model_id)))
 }
 
 /// Path of the worker-specific TLC golden for `model_id` at `workers`
@@ -184,7 +184,7 @@ pub fn worker_golden_path(
 ) -> PathBuf {
     root.join(oracle)
         .join(corpus)
-        .join(format!("{}.workers-{workers}.json", sanitise(model_id)))
+        .join(format!("{}.workers-{workers}.json", sanitize(model_id)))
 }
 
 /// Path of the SANY golden for `module`.
@@ -193,7 +193,7 @@ pub fn sany_golden_path(root: &Path, oracle: &str, corpus: &str, module: &str) -
     root.join(oracle)
         .join(corpus)
         .join("sany")
-        .join(format!("{}.json", sanitise(module)))
+        .join(format!("{}.json", sanitize(module)))
 }
 
 /// Serializes a golden as pretty JSON with a trailing newline.
@@ -203,7 +203,7 @@ pub fn sany_golden_path(root: &Path, oracle: &str, corpus: &str, module: &str) -
 pub fn to_pretty<T: Serialize>(value: &T) -> Result<String> {
     serde_json::to_string_pretty(value)
         .map(|s| s + "\n")
-        .map_err(|e| Error::Golden(format!("cannot serialise golden: {e}")))
+        .map_err(|e| Error::Golden(format!("cannot serialize golden: {e}")))
 }
 
 /// The payload of a serialized golden: everything except `provenance`, as
@@ -300,14 +300,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sanitising_paths() {
+    fn sanitizing_paths() {
         assert_eq!(
-            sanitise("specifications/N-Queens/Queens.toolbox/FourQueens/MC.cfg"),
+            sanitize("specifications/N-Queens/Queens.toolbox/FourQueens/MC.cfg"),
             "specifications/N-Queens/Queens.toolbox/FourQueens/MC.cfg"
         );
-        assert_eq!(sanitise("a b/../c$d"), "a%20b/c%24d");
-        assert_ne!(sanitise("a b/M.cfg"), sanitise("a_b/M.cfg"));
-        assert_ne!(sanitise("a%20b"), sanitise("a b"));
+        assert_eq!(sanitize("a b/../c$d"), "a%20b/c%24d");
+        assert_ne!(sanitize("a b/M.cfg"), sanitize("a_b/M.cfg"));
+        assert_ne!(sanitize("a%20b"), sanitize("a b"));
         let root = Path::new("/g");
         assert_eq!(
             model_golden_path(root, "o", "examples", "specifications/x/X.cfg"),

@@ -58,7 +58,7 @@ what the specification can actually use. `--pretty` dumps the IR instead.
 The lowered counts equal the modules SANY accepts in each corpus
 (`crates/dive-sema/acceptance/README.md`). In every corpus, lowering is deterministic and
 the JSON round trip is exact. The Examples lower to 76,418 definitions and 714,057
-expression nodes in 3.6 s (release build, every dependency re-analysed and re-lowered for
+expression nodes in 3.6 s (release build, every dependency re-analyzed and re-lowered for
 each root, run twice).
 
 **`Unevaluable` nodes** (7,441 in Examples) are all theorem statements of the form
@@ -152,7 +152,7 @@ cannot be matched. The next-state relation is rooted as TLC roots it:
 - the named definition for `NEXT`;
 - for `SPECIFICATION`, the `A` of the `[][A]_v` at TLC's location;
 - for an instantiated `SPECIFICATION`, TLC's substitution wrapper. This is one action
-  labelled with the `INSTANCE`'s location, and the check is that a substitution with
+  labeled with the `INSTANCE`'s location, and the check is that a substitution with
   bindings at that location reaches a `[][A]_v`.
 
 The configuration's `<-` overrides of definitions are applied as redirects.

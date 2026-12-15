@@ -63,7 +63,7 @@ triage: it may be posted as triage, and it never counts for the gate.
   `tla2tools.jar` and the dive binary. Dropping caches before each run would
   measure the disk, not either checker.
 - **One checker at a time** (`--jobs 1`). With several jobs a model's
-  neighbours differ between the TLC and Core passes, and a TLC JVM's GC and
+  neighbors differ between the TLC and Core passes, and a TLC JVM's GC and
   JIT threads compete for cores, which favors Core. The large class may be
   sharded across nodes of the reference type by a fixed rule: `--shard K/N`
   sorts the models by their golden TLC time, longest first, and gives each to
@@ -1077,7 +1077,7 @@ all 2,249 tests, the full gate and both unchanged small baselines. Its reported
 total is 21m55s; the outer process took 1,320.523 seconds. The integration retains
 all 18 binding-owned runtime/test files exactly from `8e650dba` and preserves
 SelectSeq's separately qualified behavior. The normal instruction comparison
-remains the original `222571dc` / `8e650dba` campaign; it is not relabelled as a
+remains the original `222571dc` / `8e650dba` campaign; it is not relabeled as a
 measurement of the integrated tree.
 
 ## Incremental ENABLED interval enumeration

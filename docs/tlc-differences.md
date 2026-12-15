@@ -1777,7 +1777,7 @@ accept and dive treats the same way.
 before any ASSUME is evaluated. The shapes next to these behave the same in
 both tools: `=>` and `~` of temporal formulas, `[][A]_v`, `[]<><<A>>_v` and
 `<>[][A]_v` are checked, and `<>A` or `[]A` of a bare action, `[]<<A>>_v`,
-`<>[A]_v` and `<<A>>_v ~> P` are rejected when the module is analysed.
+`<>[A]_v` and `<<A>>_v ~> P` are rejected when the module is analyzed.
 
 ## D-050: One value per LET-bound draw
 

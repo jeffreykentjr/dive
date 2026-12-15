@@ -124,7 +124,7 @@ fn measured_original_ownership_locations_and_header_stages()
                 {
                     assert_ne!(
                         header.serialized_ast, original.serialized_ast,
-                        "the shared unlabelled vectors mutate only the generated header"
+                        "the shared unlabeled vectors mutate only the generated header"
                     );
                 }
             }

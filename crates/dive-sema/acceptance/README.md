@@ -165,7 +165,7 @@ The sany-cases rows were measured on the first 70 cases, before the other 94 wer
 added. The Examples and CommunityModules rows are identical at every stage.
 
 **Speed.** The Examples corpus (424 roots, with every dependency re-read and
-re-analysed for each root) takes 4.5 s in a release build on an Apple M3, on a heavily
+re-analyzed for each root) takes 4.5 s in a release build on an Apple M3, on a heavily
 loaded machine.
 
 ## In the harness

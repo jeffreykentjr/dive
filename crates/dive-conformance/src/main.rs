@@ -53,7 +53,7 @@ COMMANDS:
                            (default 10); compare verdict classes with each other and with
                            the exhaustive golden, validate every dive violation. Writes
                            --out (one row per line); never a strict conformance outcome
-    report summarise <report.json>...
+    report summarize <report.json>...
                            re-render the summary sections of existing reports into
                            --summary (default docs/conformance.md), one per implementation
     report baseline <report.json> --out <file> [--only models|modules]
@@ -505,7 +505,7 @@ fn dispatch(cmd: &[String], o: &Opts) -> Result<bool> {
         }
         ["golden", "generate"] => cmd_golden_generate(&config, &cache, o),
         ["run"] => cmd_run(&config, &cache, &root, o),
-        ["report", "summarise"] => report_summarise(&root, o),
+        ["report", "summarize"] => report_summarize(&root, o),
         ["report", "baseline"] => report_baseline(o),
         ["trace-controls"] => cmd_trace_controls(&config, &cache, &root, o),
         ["r2", step] => cmd_r2(&config, &cache, &root, step, o),
@@ -623,16 +623,16 @@ fn cmd_golden_generate(config: &Config, cache: &Cache, o: &Opts) -> Result<bool>
     Ok(failures > 0)
 }
 
-/// `report summarise <report.json>...`: merges each report's section into
+/// `report summarize <report.json>...`: merges each report's section into
 /// the summary file.
-fn report_summarise(root: &Path, o: &Opts) -> Result<bool> {
+fn report_summarize(root: &Path, o: &Opts) -> Result<bool> {
     let md = o
         .summary
         .clone()
         .unwrap_or_else(|| root.join("docs").join("conformance.md"));
     if o.positional.is_empty() {
         return Err(Error::Usage(
-            "`report summarise` needs one or more report files".to_owned(),
+            "`report summarize` needs one or more report files".to_owned(),
         ));
     }
     for file in &o.positional {
@@ -990,7 +990,7 @@ fn report_r2(
     timings: &dive_conformance::r2::TlcTimings,
     report: &dive_conformance::report::Report,
 ) -> Result<()> {
-    let r2 = dive_conformance::r2::summarise(
+    let r2 = dive_conformance::r2::summarize(
         report,
         timings,
         &dive_conformance::report::Host::current(),
@@ -1161,7 +1161,7 @@ fn cmd_r2(config: &Config, cache: &Cache, root: &Path, step: &str, o: &Opts) -> 
                     cached.as_ref(),
                 )?
             };
-            let summary = procedure::summarise(&part.models, part.triage.is_empty());
+            let summary = procedure::summarize(&part.models, part.triage.is_empty());
             out(&procedure::render(&part.models, &summary, &part.triage));
             out(&format!(
                 "R2 part: {}\n",

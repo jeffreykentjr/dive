@@ -15,7 +15,7 @@ artifact availability, not generated-module or filesystem parity in dive.
 
 Debug translation controls use `-debug` with optional `-label`; all twelve rows
 consume exact header/body CRCs and raw generated bodies. The three formerly pending
-labelled If/Either/While cases now have exact native positives. The While control
+labeled If/Either/While cases now have exact native positives. The While control
 preserves its original header bytes. A separately named procedural control adds
 explicit EXTENDS Sequences and uses an actual fresh pcal.trans -debug invocation.
 Its header/body CRCs are b8cfe3ef/5cd8f98a, with flat copied entry-vector ownership.

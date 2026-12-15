@@ -123,7 +123,7 @@ Notes on the table:
 - **tla2's false alarms:**
   - `btree/MCbtree`: "Invariant KeyOrderPreserved is violated" after 85,940 states. TLC: success, 374,727 states.
   - `SingleLaneBridge/MC`: "Temporal properties were violated". TLC: success.
-- **tla2's refusals are mislabelled.** Its human output says "Error: Liveness failure: … unsupported form: <>~A5" (exit 1). JSON correctly says `error_type: runtime_error`, `SYS_LIVENESS_RUNTIME_FAILURE`. Anyone parsing the text or the exit code sees a liveness violation.
+- **tla2's refusals are mislabeled.** Its human output says "Error: Liveness failure: … unsupported form: <>~A5" (exit 1). JSON correctly says `error_type: runtime_error`, `SYS_LIVENESS_RUNTIME_FAILURE`. Anyone parsing the text or the exit code sees a liveness violation.
 - **tla-mc's exit codes conflate failure kinds.** It exits 12 for deadlock, liveness and evaluation errors as well as invariant violations. On `YoYoAllGraphs` an evaluation error ("cannot enumerate the infinite set Seq({1})") exits 12, the same code as a violation.
 - **tlago crashes** are all one bug: `interface conversion: interface is nil, not tlago.sanyCanonicalLevelNode` on every Paxos-family and proof-heavy spec. TLC-style exit 255.
 - **tla-rs refusals** are mostly front-end gaps: parse errors on proof syntax in `FiniteSetTheorems` and `NaturalsInduction`, cfg substitutions of parameterized operators, `INSTANCE` substitution of modules, and `LOCAL`. On `CoffeeCan1000Beans` it fails "ASSUME constraint evaluated to FALSE". This is its default `Nat = 0..100` truncation (observed in `src/stdlib.rs`) surfacing as an error rather than a wrong answer.

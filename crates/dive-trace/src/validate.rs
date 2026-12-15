@@ -1533,7 +1533,7 @@ impl<'a> Run<'a> {
             Ok(Value::Bool(false)) => Err(invalid(
                 k,
                 Check::Label,
-                format!("the step is labelled `{name}`, but `{name}` is false on it"),
+                format!("the step is labeled `{name}`, but `{name}` is false on it"),
             )),
             Err(error)
                 if matches!(error.class(), ErrorClass::ResourceLimit | ErrorClass::Bug)

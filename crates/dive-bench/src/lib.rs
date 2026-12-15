@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_ambiguous_models_and_unlabelled_replacements() {
+    fn rejects_ambiguous_models_and_unlabeled_replacements() {
         let t = "[[bench]]\nname = \"a\"\nmodel = \"m.cfg\"\nwhy = \"\"\n[[bench]]\nname = \"b\"\nmodel = \"m.cfg\"\nwhy = \"\"\n";
         assert!(load_benchmarks(t).is_err());
         let t = "[[bench]]\nname = \"a\"\nmodel = \"m.cfg\"\nwhy = \"\"\ncfg = \"SPECIFICATION Spec\"\n";

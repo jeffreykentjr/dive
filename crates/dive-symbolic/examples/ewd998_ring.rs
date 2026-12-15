@@ -1004,7 +1004,7 @@ fn function<'a>(text: &'a str, prefix: &str) -> Option<Vec<(usize, &'a str)>> {
 
 impl Ring {
     /// The state a TLC graph label describes.
-    fn labelled(&mut self, label: &str) -> Result<Bdd, Failure> {
+    fn labeled(&mut self, label: &str) -> Result<Bdd, Failure> {
         let bad = || Failure::Check(format!("unreadable TLC state: {label}"));
         let text: String = serde_json::from_str(label).map_err(|_| bad())?;
         let mut bindings = BTreeMap::new();
@@ -1091,7 +1091,7 @@ pub fn compare_graph(dot: &str, threads: usize) -> Result<Json, Failure> {
         if states.contains_key(key) {
             return failed(format!("duplicate TLC state declaration: {key}"));
         }
-        states.insert(key, ring.labelled(&label[..=end])?);
+        states.insert(key, ring.labeled(&label[..=end])?);
         if line.contains("style = filled") {
             initial.insert(key);
         }

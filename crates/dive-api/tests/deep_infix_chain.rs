@@ -44,7 +44,7 @@ fn request(spec: &Path) -> CheckRequest {
 /// module and TLC checks it; the analysis, the symbolic export and the Core
 /// check all run on the caller's thread here, a test thread's small stack.
 #[test]
-fn a_chain_under_the_height_limit_is_analysed_exported_and_checked() {
+fn a_chain_under_the_height_limit_is_analyzed_exported_and_checked() {
     let analysis = dive_api::dive_sema::analyze_source(
         "Chain.tla",
         &chain(2000),

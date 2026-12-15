@@ -87,7 +87,7 @@ class Hook(unittest.TestCase):
         self.fake("scripts/check-docs-prose.py", "prose")
 
 
-class PinnedBehaviour(Hook):
+class PinnedBehavior(Hook):
     """What the shell hook did; the Python hook keeps all of it."""
 
     def test_a_branch_without_checkers_passes(self) -> None:

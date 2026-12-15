@@ -1,6 +1,6 @@
 # Divergences and enhancements
 
-`dive --compat=tlc` selects pinned TLC behavior on supported paths, with named refusals for unfinished features; complete toolchain parity remains in progress. dive's default profile is TLC-compatible except where the owner has approved a better default. Wherever TLC's behaviour is a handcuff, dive builds a named option that does better. See [ADR 0010](decisions/0010-tlc-compatible-defaults-dive-enhancements.md) for the rule. This file is the terse registry. Its user-facing narrative companion, [`tlc-differences.md`](tlc-differences.md), explains each entry with an example; every row here has a `D-NNN` entry there, kept in sync in the same PR. Every TLC handcuff found gets a row here, *before or with* its implementation.
+`dive --compat=tlc` selects pinned TLC behavior on supported paths, with named refusals for unfinished features; complete toolchain parity remains in progress. dive's default profile is TLC-compatible except where the owner has approved a better default. Wherever TLC's behavior is a handcuff, dive builds a named option that does better. See [ADR 0010](decisions/0010-tlc-compatible-defaults-dive-enhancements.md) for the rule. This file is the terse registry. Its user-facing narrative companion, [`tlc-differences.md`](tlc-differences.md), explains each entry with an example; every row here has a `D-NNN` entry there, kept in sync in the same PR. Every TLC handcuff found gets a row here, *before or with* its implementation.
 
 **Kinds:**
 - **preserving**: a result-preserving enhancement. It changes how dive gets the answer, never the answer. It may default to on once the harness shows equality with the TLC golden at every setting.
@@ -12,7 +12,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 ## Registry
 
-| Name (dive option) | TLC behaviour (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
+| Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
 | General class at an initial invariant error (D-061) | When an invariant fails to evaluate on an initial state inside a tuple, record or function value, TLC's diagnostic second pass raises `TLC_FINGERPRINT_EXCEPTION` (2147) and reports that class; which class TLC reports depends on the value object's source and on the receiver that raised the error | Core reports the error with its general class, `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state (2102) and exit 75; the report keeps `tlc.verified` false, because 2103 is not TLC's class here | `--compat=tlc` reports the same class; a documented gap | changing | default on Core; scored only where `conformance/expected-divergences.toml` pins the exact class pair | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | Liveness under a VIEW whose steps into one class differ (D-059) | Each pair of `VIEW` classes keeps the truth of the first step generated between them, so whether a fairness action is taken can depend on generation order | Each step keeps its own truth values; a violation is reported with a counterexample of actual steps that the validator checks | Nominal compat gap: `--compat=tlc` does the same | changing | default (standing correct-by-default ruling) | `liveness-quotient-primary` `ViewTwinTargets/Forward.cfg`; `crates/dive-api/tests/core_view_liveness.rs`; D-059 |
@@ -211,17 +211,17 @@ an explicit error code and never approximates (soundness rule 3).
   - **TLC's limit.** TLC recurses up to its JVM stack (`-Xss`).
   - **Tests:** `crates/dive-value/tests/limits.rs` and `review_adversarial.rs` (a million levels for dropping, 200,000 for `==` and fingerprints, on a 2 MiB stack).
 
-## TLC cfg reader artefacts (candidates)
+## TLC cfg reader artifacts (candidates)
 
 `dive-config` reads every cfg exactly as the pinned TLC's `ModelConfig` does. There are no
 disagreements on 886 corpus files or on 99 mutants; see
-`crates/dive-config/acceptance/README.md`. The behaviours below look like artefacts of
+`crates/dive-config/acceptance/README.md`. The behaviors below look like artifacts of
 TLC's reader rather than intended format rules. Each has a minimal case with TLC's
 recorded result. dive matches TLC on all of them, and warns (`DIVE-C0100`–`C0102`)
 where TLC accepts input that it will later fail to resolve. A future opt-in, result-changing
 `--cfg=strict` could reject them. Nothing is implemented.
 
-| Case | TLC behaviour |
+| Case | TLC behavior |
 |---|---|
 | `CfgNegativeInt` | `N = -1` cannot be written: `-` becomes a model value, then 5006 on the next entry. The default profile reads `-1` as the integer ([D-052](#d-052-negative-and-wide-cfg-integers)); `--compat=tlc` matches TLC. |
 | `CfgBigInt`, `CfgHexInt` | Integers above 2^31−1, or written in `\h`/`\o`/`\b` notation, fail as `GENERAL` (1000, exit 255), not as config errors (exit 151). The default profile reads decimal numerals of any size ([D-052](#d-052-negative-and-wide-cfg-integers)); `--compat=tlc` matches TLC. |
@@ -230,27 +230,27 @@ where TLC accepts input that it will later fail to resolve. A future opt-in, res
 | `CfgSetTrailingComma` | `{1,}}` is a set containing the model value `}`. |
 | `CfgStringRaw` | cfg strings keep escapes verbatim (`"a\nb"` has four characters), unlike TLA+ strings. |
 
-## Successor-generation artefacts (candidates)
+## Successor-generation artifacts (candidates)
 
 `dive-eval`'s successor generator reproduces TLC's enumeration rule by rule
-(`crates/dive-eval/src/next.rs`). These TLC behaviours look like artefacts rather than
+(`crates/dive-eval/src/next.rs`). These TLC behaviors look like artifacts rather than
 intended semantics. dive matches TLC on each, or refuses where TLC's answer depends on
 history it does not track. Nothing different is implemented. Fixtures and TLC's
 transcripts are in `crates/dive-eval/tests/fixtures/next/`.
 
-| Case | TLC behaviour |
+| Case | TLC behavior |
 |---|---|
 | `NxInLazyCup` | `r' \in [a : {1}] \cup [a : {1, 2}]` generates `[a \|-> 1]` twice per state (10 generated, 3 distinct; 7 for `[a : {1, 2}]`). The count also depends on whether TLC already normalized and cached the same lazy set object. dive refuses the case. |
 | `NxFastPath` | The all-assigned shortcut runs only while warnings are on, so `-nowarning` changes "states generated": 7 by default, 37 with `-nowarning` (4 distinct either way). |
 | `NxForallOrder` | `\A` in an action visits its first binding, then the others last first. |
 
-## SANY acceptance artefacts (candidates)
+## SANY acceptance artifacts (candidates)
 
-`dive-syntax` matches SANY's parser acceptance exactly by default. Zero disagreements were found across 13,646 modules; see ADR 0009. SANY rejects the inputs below, and they look like artefacts of its JavaCC implementation rather than TLA+ semantics. Each has a minimal spec with SANY's recorded verdict in `crates/dive-syntax/tests/sany-cases/`.
+`dive-syntax` matches SANY's parser acceptance exactly by default. Zero disagreements were found across 13,646 modules; see ADR 0009. SANY rejects the inputs below, and they look like artifacts of its JavaCC implementation rather than TLA+ semantics. Each has a minimal spec with SANY's recorded verdict in `crates/dive-syntax/tests/sany-cases/`.
 
 They are recorded so that a future opt-in `--syntax=lenient` (result-changing) could accept them deliberately. They are not implemented.
 
-| Case | SANY behaviour |
+| Case | SANY behavior |
 |---|---|
 | `SetEnumCommaIn` | `{a, b \in S}` is a syntax error. |
 | `SetMapIn` vs `SetMapInUnicode` | `{f(a) \in b : a \in S}` is rejected with `\in` but accepted with `∈`. |
@@ -260,11 +260,11 @@ They are recorded so that a future opt-in `--syntax=lenient` (result-changing) c
 | `BadJunctionLexeme` | `a./\` lexes as a token that no grammar rule accepts. |
 | `OpArgPlus` | `F(+)` lexes `(+)` as `⊕`. |
 
-## SANY semantic-analysis artefacts (candidates)
+## SANY semantic-analysis artifacts (candidates)
 
 `dive-sema` matches SANY's semantic acceptance exactly by default: zero disagreements on
 the corpora, the error corpus and 12,441 mutants (`crates/dive-sema/acceptance/README.md`).
-The cases below are places where SANY's verdict looks like an artefact of its
+The cases below are places where SANY's verdict looks like an artifact of its
 implementation rather than of TLA+. Each has a minimal spec with SANY's recorded verdict
 in `crates/dive-sema/tests/sany-cases/`.
 
@@ -272,7 +272,7 @@ They are recorded so that future opt-in options could deliberately differ: a len
 for valid specifications SANY rejects, and a strict mode for suspicious ones SANY accepts.
 None is implemented.
 
-| Case | SANY behaviour | Possible option |
+| Case | SANY behavior | Possible option |
 |---|---|---|
 | `UnicodeNat` | `1 \in ℕ` with `EXTENDS Naturals` is "Unknown operator: `ℕ`": `ℕ`, `ℤ` and `ℝ` lex as identifiers that no standard module defines. | lenient: read them as `Nat`, `Int`, `Real` |
 | `LetInstanceInner`, `ProofInstanceStep` | An `INSTANCE` of an inner module inside a `LET` or proof step makes the loader read the inner module a second time from the root file's text (`MonolithSpecExtractor`), then reject "Multiply-defined module". | lenient: resolve the inner module |
@@ -1074,7 +1074,7 @@ widths still disclose actual inline execution.
 
 **Historical checksum-era scope (superseded by issue #241):** D-008's process-owned procedure Full-checksum continuation (#225/ADR0079)
 separates original stored header ownership from process-indexed runtime slots.
-One unfair finite process/one disjoint labelled procedure has bounded native
+One unfair finite process/one disjoint labeled procedure has bounded native
 serialization; general process/fairness/scoped checksum contexts remain named
 refusals. The clean C/P With binder `a` shadowing procedure parameter `a`
 generates SANY-invalid duplicate operators; no successful artifact or CRC is
@@ -1137,7 +1137,7 @@ accepted, no header CRC is claimed at that stage, and no file is written. Actual
 writes return null from translation and exit255. Procedure-free `-debug` header CRCs match
 the retained primary while preserving TLA body bytes. Modern original procedure/
 macro and compound ownership now have genuine pre-generation controls. Generated
-debug labelled compound procedure-free headers retain exact CRC/body controls.
+debug labeled compound procedure-free headers retain exact CRC/body controls.
 The historical flat procedural header CRC captures describe retired alias
 emulation; current direct exact procedure CRCs are unavailable. Broader flags and
 historical later-stage fields remain unfinished. SANY semantic/linting success with warnings
@@ -1379,7 +1379,7 @@ oracle, exit 255 in every case):
 | `F <=> G` with a temporal `F` or `G` (the other side may be a state predicate) | 2213 `TLC_LIVE_CANNOT_HANDLE_FORMULA`: the conversion has no case for `<=>` | `IffTemporalHolds`, `IffTemporalFails`, `IffStateLeftHolds`, `IffStateRightFails` |
 | `<><<A>>_v` | 2214 `TLC_LIVE_WRONG_FORMULA_FORMAT`: an action is accepted only as `[]<>A` or `<>[]A` | `EventuallyActionHolds`, `EventuallyActionFails` |
 
-TLC checks the neighbouring shapes, and dive agrees with it on each in both
+TLC checks the neighboring shapes, and dive agrees with it on each in both
 profiles: `=>` and `~` with temporal operands in any position, `[][A]_v`,
 `[]<><<A>>_v` and `<>[][A]_v`. SANY rejects `<>A` and `[]A` on a bare action,
 `[]<<A>>_v`, `<>[A]_v` and an action on either side of `~>`, and so does dive.

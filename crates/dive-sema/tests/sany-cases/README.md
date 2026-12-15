@@ -6,7 +6,7 @@ verdict on it: tla2tools 1.8.0 at tlaplus `94d0c50`, run with `-error-codes` by
 `acceptance/make_cases.py` regenerates the files.
 
 There are 164 cases: 61 accepted and 103 rejected by SANY. Most pin down an ordinary
-check. The ones below show SANY behaviour that surprised
+check. The ones below show SANY behavior that surprised
 us when reading or porting SANY. Each was predicted from SANY's source, then confirmed on
 the oracle.
 

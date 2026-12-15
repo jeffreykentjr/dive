@@ -89,10 +89,10 @@ class PublicationControls(unittest.TestCase):
         self.assertNotIn("--no-verify", package_command)
         self.assertNotIn("--allow-dirty", package_command)
 
-    def test_each_package_ships_the_repository_licence(self):
+    def test_each_package_ships_the_repository_license(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "LICENSE").write_bytes(b"MIT licence text")
+            (root / "LICENSE").write_bytes(b"MIT license text")
             crate = root / "crates" / "dive-api"
             crate.mkdir(parents=True)
             package = {"name": "dive-api", "manifest_path": str(crate / "Cargo.toml")}
@@ -102,7 +102,7 @@ class PublicationControls(unittest.TestCase):
                 (crate / "LICENSE").write_bytes(b"other text")
                 with self.assertRaisesRegex(ValueError, "LICENSE"):
                     PUBLISH.check_licenses([package])
-                (crate / "LICENSE").write_bytes(b"MIT licence text")
+                (crate / "LICENSE").write_bytes(b"MIT license text")
                 PUBLISH.check_licenses([package])
 
     def test_resume_requires_matching_archive_checksum(self):

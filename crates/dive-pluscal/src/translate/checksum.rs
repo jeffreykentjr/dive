@@ -50,7 +50,7 @@ pub(super) fn flatten(
             .ok_or_else(|| unsupported(span, "invalid statement reference"))?;
         if let StatementKind::Block(block) = &statement.kind {
             if statement.label.is_some() {
-                return Err(unsupported(statement.span, "labelled C block wrapper"));
+                return Err(unsupported(statement.span, "labeled C block wrapper"));
             }
             pending.extend(block.statements.iter().rev().copied());
         } else {
@@ -63,7 +63,7 @@ pub(super) fn groups(
     parsed: &macros::Expanded,
     block: &Block,
 ) -> Result<(Vec<StmtId>, Groups), TranslationError> {
-    let mut unlabelled = Vec::new();
+    let mut unlabeled = Vec::new();
     let mut groups: Groups = Vec::new();
     for id in flatten(parsed, &block.statements, block.span)? {
         let statement = parsed
@@ -75,10 +75,10 @@ pub(super) fn groups(
         if let Some((_, ids)) = groups.last_mut() {
             ids.push(id);
         } else {
-            unlabelled.push(id);
+            unlabeled.push(id);
         }
     }
-    Ok((unlabelled, groups))
+    Ok((unlabeled, groups))
 }
 type TokenPositions = Vec<(usize, (usize, usize))>;
 pub(super) fn token_positions(
@@ -336,14 +336,14 @@ impl Writer {
         self.end();
         self.newline()?;
         self.indent(" body   |-> ")?;
-        let (unlabelled, groups) = groups(parsed, &process.body)?;
-        if !unlabelled.is_empty() {
+        let (unlabeled, groups) = groups(parsed, &process.body)?;
+        if !unlabeled.is_empty() {
             return Err(unsupported(
                 process.body.span,
                 "missing initial process label",
             ));
         }
-        self.labelled(parsed, &groups)?;
+        self.labeled(parsed, &groups)?;
         self.push("]")?;
         self.end();
         self.end();
@@ -575,7 +575,7 @@ impl Writer {
             }
             StatementKind::With { bindings, body } => self.with_bindings(parsed, bindings, body),
             StatementKind::While { test, body } => {
-                let (unlabelled, labelled) = groups(parsed, body)?;
+                let (unlabeled, labeled) = groups(parsed, body)?;
                 self.push("[type    |-> \"while\", ")?;
                 self.newline()?;
                 self.push(" test    |-> ")?;
@@ -583,12 +583,12 @@ impl Writer {
                 self.push(",")?;
                 self.newline()?;
                 self.indent(" labDo   |-> ")?;
-                self.labelled(parsed, &labelled)?;
+                self.labeled(parsed, &labeled)?;
                 self.push(",")?;
                 self.end();
                 self.newline()?;
                 self.indent(" unlabDo |-> ")?;
-                self.statements(parsed, &unlabelled)?;
+                self.statements(parsed, &unlabeled)?;
                 self.push("]")?;
                 self.end();
                 Ok(())
@@ -709,11 +709,11 @@ impl Writer {
             .iter()
             .any(|id| parsed.statement(*id).is_none_or(|s| s.label.is_some()))
         {
-            return Err(unsupported(block.span, "branch-internal labelled AST"));
+            return Err(unsupported(block.span, "branch-internal labeled AST"));
         }
         self.statements(parsed, &flat)
     }
-    fn labelled(
+    fn labeled(
         &mut self,
         parsed: &macros::Expanded,
         groups: &Groups,
@@ -722,7 +722,7 @@ impl Writer {
             let id = ids
                 .first()
                 .copied()
-                .ok_or_else(|| unsupported(writer.span, "empty labelled statement"))?;
+                .ok_or_else(|| unsupported(writer.span, "empty labeled statement"))?;
             let at = if writer.debug {
                 Some(Self::statement_at(parsed, id)?)
             } else {
@@ -900,12 +900,12 @@ fn serialize_inline(
     w.newline()?;
     match &parsed.algorithm.body {
         Body::Sequential(block) => {
-            let (unlabelled, groups) = groups(&parsed, block)?;
-            if !unlabelled.is_empty() {
+            let (unlabeled, groups) = groups(&parsed, block)?;
+            if !unlabeled.is_empty() {
                 return Err(unsupported(block.span, "missing initial normalized label"));
             }
             w.indent(" body  |-> ")?;
-            w.labelled(&parsed, &groups)?;
+            w.labeled(&parsed, &groups)?;
         }
         Body::Processes(processes) => {
             w.indent(" procs |-> ")?;

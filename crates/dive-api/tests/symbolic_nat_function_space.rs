@@ -146,7 +146,7 @@ fn ending(row: &Row) -> String {
         .to_owned()
 }
 
-/// Distances that shrink along neighbours, as in `SpanTree`.
+/// Distances that shrink along neighbors, as in `SpanTree`.
 const DISTANCES: &str = r"---- MODULE Model ----
 EXTENDS Integers
 VARIABLE dist
@@ -177,7 +177,7 @@ Natural == dist \in [{1, 2} -> Nat]
 fn integer_function_sets_agree_with_core() -> Checked {
     let folder = Folder::new("agree")?;
     // `Far` fails after two steps and `Natural` after one; the others hold.
-    // Every distance behaviour stops after three steps, every counter one
+    // Every distance behavior stops after three steps, every counter one
     // after four.
     for (module, invariants, bound) in [
         (DISTANCES, "TypeOK Far", 3),

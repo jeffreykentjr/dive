@@ -394,7 +394,7 @@ fn auto_core_fallback_reports_an_interrupt_as_stopped() -> Result<(), Box<dyn st
     // The symbolic attempt installed the handlers before auto chose Core.
     let mut line = String::new();
     let read = BufReader::new(stderr).read_line(&mut line);
-    let signalled = Command::new("kill")
+    let signaled = Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status();
     let mut report = String::new();
@@ -402,7 +402,7 @@ fn auto_core_fallback_reports_an_interrupt_as_stopped() -> Result<(), Box<dyn st
     let status = child.wait()?;
     read?;
     assert!(line.starts_with("dive: auto selected Core ("), "{line}");
-    assert!(signalled?.success(), "{status}");
+    assert!(signaled?.success(), "{status}");
     assert_eq!(status.code(), Some(5), "{status}: {report}");
     let report: serde_json::Value = serde_json::from_str(&report)?;
     assert_eq!(report["verdict"], "stopped", "{report}");

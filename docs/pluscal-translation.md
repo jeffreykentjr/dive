@@ -361,7 +361,7 @@ for procedure/main/process vectors, source-finite recursion, nested/multiline ma
 substitution, expression line gaps, and P/C compound/grouped-label locations.
 Eleven retained procedure-free debug translations match algorithm CRCs, generated lines and
 body CRCs, including the three labeled If/Either/While controls. If/Either shared
-unlabelled vectors mutate; the measured While header is a no-mutation positive.
+unlabeled vectors mutate; the measured While header is a no-mutation positive.
 A separately named procedural control adds explicit EXTENDS Sequences and retains
 its actual body `5cd8f98a`; the old header CRC capture is historical. Its current
 rewrite explicitly disables the algorithm CRC after transfer retirement.

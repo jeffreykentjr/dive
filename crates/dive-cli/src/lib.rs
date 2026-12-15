@@ -348,7 +348,7 @@ fn analyze_command(
         if report.accepted() {
             let _ = writeln!(
                 out,
-                "ok: {} analysed ({})",
+                "ok: {} analyzed ({})",
                 file,
                 report.modules().join(", ")
             );

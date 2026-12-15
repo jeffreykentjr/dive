@@ -467,7 +467,7 @@ Small == x < 1
 ====
 ";
 
-/// A model whose counterexample reaches 2^31: a behaviour with unbounded
+/// A model whose counterexample reaches 2^31: a behavior with unbounded
 /// integers, an overflow under TLC's 32-bit ones.
 const WIDE: &str = "---- MODULE Wide ----
 EXTENDS Naturals

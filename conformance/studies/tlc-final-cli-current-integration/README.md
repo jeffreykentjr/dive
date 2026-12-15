@@ -12,7 +12,7 @@ The original admission refactor lint failure and stale storage-current-matrix
 observation are retained as development evidence. Before refreshing current
 storage metadata, the previous matrices and their matching parent sources were
 archived and independently verified. Original checkpoint/spill producer results
-were not relabelled as runs of this source.
+were not relabeled as runs of this source.
 
 This local gate is implementation evidence, not a claim of complete TLC parity.
 The original complete [140-model census](../tlc-final-cli-first/README.md) remains

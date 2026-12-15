@@ -1026,7 +1026,7 @@ fn decide(
                 Verdict::Unclassified,
                 Some(code),
                 Some(
-                    "parse failure without a recognisable SANY parse or semantic error".to_owned(),
+                    "parse failure without a recognizable SANY parse or semantic error".to_owned(),
                 ),
             ),
         };

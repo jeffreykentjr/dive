@@ -575,7 +575,7 @@ fn replay_tiny_roles_give_7_and_19() -> Result<(), Error> {
     }
 
     // Without symmetry every labeled state counts.
-    let labelled = count::orbit_counts(
+    let labeled = count::orbit_counts(
         &mut m,
         &bits(9),
         &roles,
@@ -585,10 +585,10 @@ fn replay_tiny_roles_give_7_and_19() -> Result<(), Error> {
         &one,
     )?;
     assert_eq!(
-        labelled.distinct,
+        labeled.distinct,
         count::states(&m, &tiny.reached, &bits(9))?
     );
-    assert!(labelled.distinct > BigUint::from(7u8));
+    assert!(labeled.distinct > BigUint::from(7u8));
 
     // One state of an orbit of three: the sums are not multiples of six.
     let point: Vec<(Bit, bool)> = (0..9).map(|bit| (Bit(bit), bit == 0)).collect();
@@ -659,9 +659,9 @@ fn a_model_counts_through_the_dialect_hook() -> Result<(), Error> {
         (counts.distinct, counts.generated),
         (7u8.into(), 19u8.into())
     );
-    let labelled = dialect::counts(&mut cx, &tiny.reached, false, &one)?;
+    let labeled = dialect::counts(&mut cx, &tiny.reached, false, &one)?;
     assert_eq!(
-        labelled.distinct,
+        labeled.distinct,
         count::state_count(&mut cx, &tiny.reached)?
     );
     assert_eq!(

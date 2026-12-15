@@ -83,7 +83,7 @@ than TLC, and 30-minute runaway jobs in any regular loop.
    status is 5 under both exit conventions,
    next to 3 for refusals and 4 for internal errors. TLC has no counterpart:
    it dies with `SYSTEM_OUT_OF_MEMORY`, and its developer-only time stop is
-   not a TLC-compatible observable. A stop is not relabelled as
+   not a TLC-compatible observable. A stop is not relabeled as
    `unsupported`.
 4. **Zero overhead.** A watchdog thread checks elapsed time every 50 ms and
    memory every 100 ms on Linux (`/proc/self/status`) or every 500 ms on

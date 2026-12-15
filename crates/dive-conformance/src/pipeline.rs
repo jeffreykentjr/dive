@@ -22,7 +22,7 @@ use crate::implementation::{
 use crate::oracle::OracleEnv;
 use crate::report::{
     CorpusInfo, Host, ModelReport, ModuleReport, Report, RunRecord, Settings, render_markdown,
-    summarise,
+    summarize,
 };
 use crate::sany::{SanyPhase, SanyVerdict};
 use crate::tlc::result::Verdict;
@@ -1866,7 +1866,7 @@ pub fn run(
                 .map(|p| p.is_strict() && !imp.options().iter().any(|o| o.result_changing)),
             impl_engine: imp.engine().map(str::to_owned),
         },
-        summary: summarise(
+        summary: summarize(
             &model_reports,
             &module_reports,
             models_selected,

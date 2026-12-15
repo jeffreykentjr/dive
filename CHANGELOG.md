@@ -31,7 +31,7 @@ are in git history.
 - `--strategy symbolic-path` answers a model whose `CHOOSE` has no witness, or whose partial operator fails, only in states no execution reaches, such as a choice of the one lit flag where no execution turns every flag off. It refused the model with `CHOOSE with no element satisfying its predicate` or the operator's reason. A state on a checked layer or in the induction chain that reaches the failure is still refused by that name. See [bounded paths](docs/user/symbolic.md#bounded-paths-and-k-induction).
 - `dive check` reports a temporal property that every behavior violates, such as the constant-FALSE `\E i \in {} : []TRUE`, as TLC does: it stops at the first expanded state and reports the violation (2116) with a one-state `bad-prefix` counterexample and TLC's counts there, exit 12 under the TLC exit convention. It explored the whole graph and reported a lasso, exit 13, with different counts. The same holds for forms such as `~<>TRUE` and `[](\E i \in {} : <>TRUE)`, and alongside properties that are only invariants or actions. A fair specification or several temporal properties keep the lasso. See [final checking](docs/user/temporal.md#final-checking-in-the-tlc-profile).
 - `dive check` stops a safety-only temporal property, such as `[](x = 1 => [](x = 1))`, once the explored graph holds a prefix that no behavior can extend to satisfy it and the states at that prefix's depth have been expanded, so a deadlock or invariant violation there is still reported first, and reports that shortest prefix as a `bad-prefix` counterexample (2116, exit 12 under the TLC exit convention) once the trace validator refutes it. It explored the whole graph and reported a lasso, exit 13. TLC also ends with a finite trace, but at its own bookkeeping point, so the trace length and, on large models, the counts can differ ([D-055](docs/divergences.md#d-055-early-stop-on-a-safety-only-property)), in both profiles. See [final checking](docs/user/temporal.md#final-checking-in-the-tlc-profile).
-- `dive check` reports an empty bounded `\A` property, such as `\A i \in 1..0 : []<>(x = i)`, as TLC's start-up tautology with verdict `evaluation-error`, as for other tautologies. It was labelled `model-error`.
+- `dive check` reports an empty bounded `\A` property, such as `\A i \in 1..0 : []<>(x = i)`, as TLC's start-up tautology with verdict `evaluation-error`, as for other tautologies. It was labeled `model-error`.
 - The symbolic strategies evaluate `CHOOSE x \in S : P` over integers, Booleans, strings or model values, such as APCat's `CHOOSE d \in {"left", "right"} : d /= direction`, as the least member in `dive check`'s value order that satisfies `P`. They refused it with `quantifier Choose`. A state with no witness is refused unless the assignment's path condition rules it out, and so is a choice between names under `DIVE_COMPAT=tlc`. See [symbolic checking](docs/user/symbolic.md#what-is-refused-by-name).
 - `dive check` reports a `--time-limit` that runs out while checking a temporal property sets up its native source rows during graph capture as the time stop it is: `stopped`, exit 5 in both exit conventions, with the actual capture statistics. It reported a resource limit (`DIVE-L0034`, "native source-row allocation or evaluation resources") or, less often, an internal error ("non-budget capture stop").
 - `dive check` reports an error while evaluating an invariant on a state that holds a function, sequence or record of functions, such as `f[x]` with `x` outside `DOMAIN f`, as TLC does: error 2111, exit 76, with a counterexample the independent trace validator checks. Core found the error but ended `unsupported` with `ordered prefix requires bounded complete scalar states or invariant record fields`. A state holding a set or a big integer still refuses by name. See [named invariant errors](docs/user/reports-and-errors.md#named-invariant-errors).
@@ -197,7 +197,7 @@ entry, and fill every TBD comment from docs/developer/release-0.3-gains.md
 
 ## 0.2.1
 
-A maintenance release of 0.2.0. Checking behaviour, reports and performance are unchanged.
+A maintenance release of 0.2.0. Checking behavior, reports and performance are unchanged.
 
 ### Fixed
 
@@ -206,7 +206,7 @@ A maintenance release of 0.2.0. Checking behaviour, reports and performance are 
 ### Changed
 
 - The repository is now [jeffreykentjr/dive](https://github.com/jeffreykentjr/dive). The crates.io pages, crate READMEs and release download URLs point there; links to the previous location redirect.
-- The licence names Jeffrey Kent as the copyright holder. The terms are unchanged.
+- The license names Jeffrey Kent as the copyright holder. The terms are unchanged.
 
 ## 0.2.0
 
@@ -298,7 +298,7 @@ These options are opt-in and may change.
 - If the operating system refuses the worker team at startup, the calling thread completes a multi-worker safety search.
 - Core grows the in-memory fingerprint table one shard at a time and bounds parallel candidate batches, so the eight-worker KVS Large check finishes within 24 GiB.
 - `dive simulate` releases each trace's states once its report entry is written: bosco at 1,000 traces of depth 100 peaks at 0.36 GB instead of 4.0 GB, with byte-identical reports.
-- `dive simulate` marks a trace that stops early at a state with no admitted successor (deadlock checking off, where TLC's simulator also ends the trace) with the new version-8 `terminal` ending. Validation regenerates every successor of the last state and accepts the word only if none is admitted and every excluded successor satisfies the invariants and action properties; a sampled `deadlock` gets the same check. Previously such a trace was labelled `behavior`, as if cut short at the depth.
+- `dive simulate` marks a trace that stops early at a state with no admitted successor (deadlock checking off, where TLC's simulator also ends the trace) with the new version-8 `terminal` ending. Validation regenerates every successor of the last state and accepts the word only if none is admitted and every excluded successor satisfies the invariants and action properties; a sampled `deadlock` gets the same check. Previously such a trace was labeled `behavior`, as if cut short at the depth.
 - [D-047](docs/tlc-differences.md#d-047-forced-boolean-formals): an operator argument used as an action is expanded even when an earlier conjunct already evaluated it, so dive can count identical successors that TLC skips.
 
 ### Not in this release
