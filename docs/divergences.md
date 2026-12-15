@@ -1562,7 +1562,8 @@ integers (`\div` and `%` only by a known positive divisor), equality of
 two values of one kind, membership in an enumerated set of that kind and
 the Boolean operators on Booleans; under TLC's comparisons
 (`--compat=tlc`), which refuse to compare `{1}` with `{"a"}`, equality
-and membership of sets and functions are not computed. Any other operator (function
+and membership of sets and functions are not computed, nor of a record,
+tuple or function that holds one, whatever its other components give. Any other operator (function
 application, `Head`, `Tail`, `SubSeq`, `^` and the like) is undecided, and
 a junction or quantifier sets aside only an undecided operand evaluated to
 the end as a Boolean. So an error only a merged state raises sends the run

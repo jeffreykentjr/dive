@@ -901,6 +901,82 @@ Mem == [a |-> h, b |-> 1] \\notin {[a |-> {1}, b |-> 2], [a |-> {2}, b |-> 3]}
     }
 }
 
+/// A dropped set `h` that holds integers in some states and strings in
+/// others, compared under TLC's rules beside a known difference. TLC walks
+/// record fields and string-domain functions in interned-name order, not
+/// source order, and Core's TLC-profile comparison refuses a shape mismatch
+/// in any component, so no component decides while `h` may be compared:
+/// the run with the VIEW answers as the run without it, in either order
+/// and either profile.
+#[test]
+fn a_dropped_set_of_varying_elements_keeps_every_tlc_comparison_undecided() {
+    for (tag, dummy, inv) in [
+        (
+            "rec-b-new",
+            "[b |-> 0]",
+            "[a |-> x + 2, b |-> h] # [a |-> 0, b |-> {\"s\"}]",
+        ),
+        (
+            "rec-b-eq",
+            "[b |-> 0]",
+            "~([a |-> x + 2, b |-> h] = [a |-> 0, b |-> {\"s\"}])",
+        ),
+        (
+            "rec-mem",
+            "[b |-> 0]",
+            "[a |-> x + 2, b |-> h] \\notin {[a |-> 0, b |-> {\"s\"}]}",
+        ),
+        (
+            "rec-nest",
+            "[b |-> 0]",
+            "[a |-> <<x + 2, 1>>, b |-> <<h>>] # [a |-> <<0, 1>>, b |-> <<{\"s\"}>>]",
+        ),
+        (
+            "str-fcn",
+            "\"b\"",
+            "[k \\in {\"a\", \"b\"} |-> IF k = \"a\" THEN x + 2 ELSE h] \
+             # [k \\in {\"a\", \"b\"} |-> IF k = \"a\" THEN 0 ELSE {\"s\"}]",
+        ),
+        ("tup-known-first", "0", "<<x + 2, h>> # <<0, {\"s\"}>>"),
+        (
+            "rec-a",
+            "[a |-> 0]",
+            "[a |-> x + 2, b |-> h] # [a |-> 0, b |-> {\"s\"}]",
+        ),
+    ] {
+        let module = format!(
+            "---- MODULE ViewLive ----
+EXTENDS Integers, FiniteSets
+VARIABLES x, h
+View == x
+Init == x = 0 /\\ h = {{\"t\"}}
+Next == x' = 1 - x /\\ (h' = {{\"t\"}} \\/ h' = {{1}})
+Dummy == {dummy}
+Inv == {inv}
+====
+"
+        );
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+        let plain = spec(&format!("varying-{tag}-plain"), &module, cfg);
+        let viewed = spec(
+            &format!("varying-{tag}"),
+            &module,
+            &format!("{cfg}VIEW View\n"),
+        );
+        for compat_tlc in [false, true] {
+            let at = format!("{tag} {compat_tlc}");
+            let want = run(&plain, compat_tlc, 1);
+            let d = run(&viewed, compat_tlc, 1);
+            assert_eq!(d["verdict"], want["verdict"], "{at}: {want} / {d}");
+            if compat_tlc {
+                assert_ne!(want["verdict"], "success", "{at}: {want}");
+            } else {
+                assert_eq!(want["verdict"], "success", "{at}: {want}");
+            }
+        }
+    }
+}
+
 /// A fairness subscript `<<x, h>>` with a dropped set `h`: TLC compares the
 /// tuples' components in order and `x`, which every step changes, decides
 /// before the sets are compared, so the VIEW is certified under
