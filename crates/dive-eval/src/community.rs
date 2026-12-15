@@ -1468,7 +1468,9 @@ impl Core {
                 if s.stored_elements().is_some() || crate::tla_cmp::unbuilt_elements(s).is_some())
         };
         if crate::tla_cmp::holds_unbuilt(value)
-            && set.as_product().is_some_and(|axes| axes.iter().all(explicit))
+            && set
+                .as_product()
+                .is_some_and(|axes| axes.iter().all(explicit))
         {
             return Ok(Some(set.clone()));
         }
