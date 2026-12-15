@@ -113,7 +113,11 @@ state, `DOMAIN r` of a record is its field names, and `DOMAIN f` of a
 function is its fixed domain, so `ToSet(s) == {s[i] : i \in DOMAIN s}` is
 read; `DOMAIN` of a value that is not a function is refused by name. A binder
 such as `{s[i] : i \in DOMAIN s}` reads its body only for the members its
-domain holds. `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
+domain holds. A set map whose elements are sequences, such as
+`{Append(q, v) : v \in 1..2}`, holds each sequence once, so `Cardinality`
+and `=` count equal sequences from different bindings as one member; an
+element with more than 16384 alternatives, or a function or Boolean
+element, is refused by name. `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise

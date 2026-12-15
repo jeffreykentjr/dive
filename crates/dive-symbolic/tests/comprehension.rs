@@ -15,14 +15,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dive_ir::{Expr, ExprId, Ir, VarId};
-use dive_symbolic::bdd::{Bit, Manager};
+use dive_symbolic::bdd::{Bdd, Bit, Manager};
 use dive_symbolic::dialect::{Base, Dialect};
+use dive_symbolic::eval::sequences::SEQUENCE_LIMIT;
 use dive_symbolic::eval::{self, pair_exclusion};
 use dive_symbolic::input::{InputFormat, SymbolicInput};
 use dive_symbolic::model::{Assigned, Cx, Env, Model};
 use dive_symbolic::probe::Silent;
 use dive_symbolic::pyrepr::Key;
-use dive_symbolic::value::{Atom, Enumeration, Function, Members, Value};
+use dive_symbolic::value::{Atom, Enumeration, Function, Members, Sequence, Value};
 use dive_symbolic::{Error, Limits};
 
 type Outcome<T> = Result<T, String>;
@@ -764,4 +765,124 @@ fn an_unreadable_layout_type_leaves_the_quantifier_to_the_general_evaluation() -
         assert_eq!(property(cx, "Separate")?, expected);
         Ok(())
     })
+}
+
+/// A module with one state variable `x`, the `Sequences` and `FiniteSets`
+/// operators and `defs`.
+fn sequence_module(defs: &str) -> String {
+    format!(
+        "---- MODULE M ----\n\
+         EXTENDS Naturals, Sequences, FiniteSets\n\
+         VARIABLE x\n\
+         {defs}\n\
+         Init == x = <<>>\n\
+         Next == x' = x\n\
+         ====\n"
+    )
+}
+
+/// A structural sequence: `lengths` with their conditions, and each
+/// position's alternatives under the condition TRUE.
+fn structural(cx: &mut Cx<'_>, lengths: &[(i64, Bdd)], slots: &[&[i64]]) -> Value {
+    let truth = cx.manager.constant(true);
+    Sequence {
+        len: lengths
+            .iter()
+            .map(|(length, when)| (Key::Int(*length), when.clone()))
+            .collect(),
+        slots: slots
+            .iter()
+            .map(|keys| {
+                Value::from(
+                    keys.iter()
+                        .map(|&key| (Key::Int(key), truth.clone()))
+                        .collect::<Atom>(),
+                )
+            })
+            .collect(),
+    }
+    .into()
+}
+
+fn tuple(keys: &[i64]) -> Key {
+    Key::Tuple(keys.iter().map(|&key| Key::Int(key)).collect())
+}
+
+/// A set map whose element is a structural sequence holds each tuple once,
+/// under the disjunction of the bindings that give it, so equal sequences
+/// from two bindings are one member in the states where they are equal.
+/// Sequences of different lengths, the empty one too, are different
+/// members.
+#[test]
+fn a_set_map_of_sequences_holds_each_tuple_once() -> Outcome<()> {
+    let defs = r"
+Twice == {IF v = 1 \/ Len(x) = 1 THEN x ELSE Tail(x) : v \in {1, 2}}
+Counted == Cardinality(Twice)
+Listed == Twice = {<<1>>}
+Lengths == {IF v = 1 THEN Tail(x) ELSE x : v \in {1, 2}}
+Empty == <<>> \in Lengths
+";
+    let doc = document(lower(&sequence_module(defs))?)?;
+    with_doc(&doc, &Base, 2, |cx| {
+        cx.model.reading_init = false;
+        // x = <<1>> where b0 holds, <<1, 2>> elsewhere.
+        let one = cx.manager.current(Bit(0)).map_err(text)?;
+        let two = cx.manager.not(&one).map_err(text)?;
+        let x = structural(cx, &[(1, one.clone()), (2, two.clone())], &[&[1], &[2]]);
+        cx.model.state.insert(VarId(0), x);
+        let twice = members(cx, "Twice")?;
+        assert_eq!(twice.items.len(), 3);
+        assert_eq!(twice.items.get(&tuple(&[1])), Some(&one));
+        assert_eq!(twice.items.get(&tuple(&[1, 2])), Some(&two));
+        assert_eq!(twice.items.get(&tuple(&[2])), Some(&two));
+        let Value::Atom(counted) = value(cx, "Counted").map_err(text)? else {
+            return Err("Cardinality is not a scalar".to_owned());
+        };
+        assert_eq!(counted.0.get(&Key::Int(1)), Some(&one));
+        assert_eq!(counted.0.get(&Key::Int(2)), Some(&two));
+        match value(cx, "Listed").map_err(text)? {
+            Value::Bool(listed) => assert_eq!(listed, one),
+            other => return Err(format!("Listed: {other:?}")),
+        }
+        let lengths = members(cx, "Lengths")?;
+        assert_eq!(lengths.items.len(), 4);
+        for (keys, when) in [(&[][..], &one), (&[2], &two), (&[1], &one), (&[1, 2], &two)] {
+            assert_eq!(lengths.items.get(&tuple(keys)), Some(when), "{keys:?}");
+        }
+        match value(cx, "Empty").map_err(text)? {
+            Value::Bool(empty) => assert_eq!(empty, one),
+            other => return Err(format!("Empty: {other:?}")),
+        }
+        Ok(())
+    })
+}
+
+/// The tuple alternatives of one element are limited to
+/// [`SEQUENCE_LIMIT`]: `Append(x, 0)` over a first position of `n` values
+/// has `n` alternatives.
+#[test]
+fn a_set_map_element_is_limited_to_16384_alternatives() -> Outcome<()> {
+    assert_eq!(SEQUENCE_LIMIT, 16_384);
+    let module = sequence_module(r"Mapped == {Append(x, 0) : v \in {1}}");
+    let doc = document(lower(&module)?)?;
+    for n in [16_383_i64, 16_384, 16_385] {
+        with_doc(&doc, &Base, 2, |cx| {
+            cx.model.reading_init = false;
+            let truth = cx.manager.constant(true);
+            let values: Vec<i64> = (0..n).collect();
+            let x = structural(cx, &[(1, truth)], &[&values]);
+            cx.model.state.insert(VarId(0), x);
+            if n <= 16_384 {
+                let expected = usize::try_from(n).map_err(|error| error.to_string())?;
+                assert_eq!(members(cx, "Mapped")?.items.len(), expected);
+            } else {
+                assert_eq!(
+                    refusal(value(cx, "Mapped"))?,
+                    "sequence operator exceeds 16384 alternatives"
+                );
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
 }

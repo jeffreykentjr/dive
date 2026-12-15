@@ -20,6 +20,8 @@ use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Enumeration, Members, Value};
 
+use super::structural;
+
 /// The environment extended by the values of `LET` definitions, each
 /// evaluated in order in the environment the ones before it extended. The
 /// witness walk uses it too.
@@ -171,13 +173,15 @@ pub fn set_filter(
 /// `{e : x \in S}` (`SetMap`). The image collects each alternative of `e`
 /// in the order first produced, under the disjunction of the bindings that
 /// produce it; an element that is a set is the scalar of its
-/// [`ops::set_key`]. A mapped set is an explicit enumeration, so it is
-/// [`Enumeration::Reducible`].
+/// [`ops::set_key`], and a structural sequence is its tuple alternatives
+/// ([`structural::whole`]). A mapped set is an explicit enumeration, so it
+/// is [`Enumeration::Reducible`].
 ///
 /// # Errors
 ///
-/// A refusal of an element that is not a scalar, and the binder's, the
-/// domain's and the element's refusals.
+/// A refusal of an element that is not a scalar, a set of scalars or a
+/// sequence of scalars, the refusals of [`structural::to_atom`], and the
+/// binder's, the domain's and the element's refusals.
 pub fn set_map(
     cx: &mut Cx<'_>,
     element: ExprId,
@@ -201,6 +205,9 @@ pub fn set_map(
                 return Ok(());
             }
             let value = eval::eval(cx, element, scope, assigned)?;
+            // A structural sequence is its tuple alternatives, so equal
+            // sequences from different bindings are one member.
+            let value = structural::whole(cx, &value)?;
             let Value::Atom(atom) = ops::element(cx, value)? else {
                 return Err(Error::refusal("set map of compound values"));
             };
