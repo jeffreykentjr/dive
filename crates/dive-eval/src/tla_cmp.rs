@@ -131,7 +131,20 @@ pub(crate) fn checked_set(values: Vec<Value>, ctx: dive_value::Ctx) -> Result<Va
 /// A set literal `{e1, ..., en}`: built as [`checked_set`] does, or, when its
 /// identity depends on an equality TLA+ leaves open or the user's typing
 /// forbids, left unbuilt (ADR 0172 rule 1).
-pub(crate) fn literal_set(values: Vec<Value>, ctx: dive_value::Ctx) -> Result<Value> {
+pub(crate) fn literal_set(mut values: Vec<Value>, ctx: dive_value::Ctx) -> Result<Value> {
+    if values.iter().any(|v| has_unbuilt(v, 0)) {
+        // An element holding an unbuilt literal is kept as written, and so
+        // is the set: building it canonically would demand that literal's
+        // identity.
+        values.sort_by(|a, b| a.cmp_with(b, ctx.order));
+        values.dedup_by(|a, b| a.cmp_with(b, ctx.order) == std::cmp::Ordering::Equal);
+        return Ok(Value::deferred(
+            std::sync::Arc::new(Unbuilt {
+                elems: values.into(),
+            }),
+            ctx,
+        ));
+    }
     let set = Value::set_canonical(values, ctx)?;
     let Value::Set(s) = &set else {
         return Ok(set);

@@ -3065,7 +3065,7 @@ impl Core {
                     for &i in items {
                         vals.push(self.eval_embed(env, st, i)?);
                     }
-                    let set = Value::set_canonical(vals, self.ctx)?;
+                    let set = crate::tla_cmp::literal_set(vals, self.ctx)?;
                     let m = self.member(&a, &set)?;
                     return Ok(Ev::V(Value::Bool(if op == BuiltinOp::In { m } else { !m })));
                 }

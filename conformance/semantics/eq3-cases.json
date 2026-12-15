@@ -293,8 +293,6 @@
    "expr": "{{1}, <<1>>} = {{1}, <<1>>}",
    "expect": "TRUE",
    "level": 1,
-   "due": "Core builds a set of an open pair unbuilt (b-)",
-   "core_now": "unsupported",
    "id": "c-eq-open-pair-reflexive"
   },
   {
