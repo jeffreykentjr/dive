@@ -1548,12 +1548,13 @@ impl Operands {
     }
 
     /// An operand of at most `depth` levels: kept, dropped (`h` a set of
-    /// strings or of integers, `g` an integer or a string, `k` an integer)
+    /// strings or of integers, `g` a tuple of an integer or of a string, `k`
+    /// an integer)
     /// or known scalars and sets, in tuples, records with overlapping or
     /// disjoint fields, and string-domain functions.
     fn operand(&mut self, depth: usize) -> String {
         const LEAVES: [&str; 11] = [
-            "x", "x + 2", "h", "g", "k", "0", "1", "\"s\"", "{\"s\"}", "{1}", "{}",
+            "x", "x + 2", "h", "g", "k", "0", "1", "\"s\"", "{\"s\"}", "{1}", "<<\"s\">>",
         ];
         match if depth == 0 { 0 } else { self.next(4) } {
             1 => {
@@ -1606,8 +1607,11 @@ fn generated_comparisons_under_a_view_answer_as_without_it() {
 EXTENDS Integers, FiniteSets
 VARIABLES x, h, g, k
 View == x
-Init == x = 0 /\\ h = {{\"t\"}} /\\ g = 1 /\\ k = 1
-Next == x' = 1 - x /\\ h' \\in {{{{\"t\"}}, {{1}}}} /\\ g' \\in {{1, \"u\"}} /\\ k' \\in {{1, 2}}
+Init == x = 0 /\\ h = {{\"t\"}} /\\ g = <<1>> /\\ k = 1
+Next == /\\ x' = 1 - x
+        /\\ h' = {{\"t\"}} \\/ h' = {{1}}
+        /\\ g' = <<1>> \\/ g' = <<\"u\">>
+        /\\ k' = 1 \\/ k' = 2
 Inv == {inv}
 ====
 "
@@ -1632,6 +1636,7 @@ Inv == {inv}
             }
         }
     }
+    eprintln!("certified {certified:?}, refused without the VIEW {refused:?}");
     // The generator reaches both outcomes: certified successes in both
     // profiles, and comparisons Core refuses under TLC comparisons.
     assert!(certified[0] > 0 && certified[1] > 0, "{certified:?}");
