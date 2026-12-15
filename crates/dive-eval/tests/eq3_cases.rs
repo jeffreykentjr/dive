@@ -6,7 +6,6 @@
 
 mod harness;
 
-use std::sync::Arc;
 
 use dive_eval::{AssumptionOutcome, ErrorClass, Evaluator, Options};
 
@@ -33,8 +32,9 @@ fn load(tag: &str, src: &str) -> (std::path::PathBuf, harness::Loaded) {
     let dir = std::env::temp_dir().join(format!(
         "dive-eq3-{tag}-{}-{:016x}",
         std::process::id(),
-        src.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b))
-            .wrapping_mul(0x0100_0000_01b3))
+        src.bytes()
+            .fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b))
+                .wrapping_mul(0x0100_0000_01b3))
     ));
     std::fs::create_dir_all(&dir).expect("temporary spec directory");
     let path = dir.join("M.tla");
@@ -74,7 +74,10 @@ fn guarded(expr: &str, context: &str) -> String {
     let (init, next) = if context == "init" {
         (format!("v = 0 /\\ ({expr})"), "UNCHANGED v".to_owned())
     } else {
-        ("v = 0".to_owned(), format!("v < 1 /\\ ({expr}) /\\ v' = v + 1"))
+        (
+            "v = 0".to_owned(),
+            format!("v < 1 /\\ ({expr}) /\\ v' = v + 1"),
+        )
     };
     let src = format!(
         "---- MODULE M ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nVARIABLE v\n{}Init == {init}\nNext == {next}\n====\n",

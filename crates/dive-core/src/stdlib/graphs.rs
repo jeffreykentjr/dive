@@ -223,17 +223,15 @@ fn adjacency(
     let mut arcs = vec![Vec::new(); graph.nodes.len()];
     let mut uncertain = None;
     let tla = !m.heap.store().semantics().tlc_comparisons;
-    let edges = if tla
-        && graph.edges.is_compound()
-        && m.heap.view(graph.edges).kind == Kind::SetEnum
-    {
-        // An unbuilt edge set (ADR 0172 rule 1), read as written: a
-        // duplicate under some identification adds no arc.
-        m.heap.view(graph.edges).data.to_vec()
-    } else {
-        enumerable(m, op, graph.edges)?
-            .ok_or_else(|| Error::internal("a validated graph edge set changed kind"))?
-    };
+    let edges =
+        if tla && graph.edges.is_compound() && m.heap.view(graph.edges).kind == Kind::SetEnum {
+            // An unbuilt edge set (ADR 0172 rule 1), read as written: a
+            // duplicate under some identification adds no arc.
+            m.heap.view(graph.edges).data.to_vec()
+        } else {
+            enumerable(m, op, graph.edges)?
+                .ok_or_else(|| Error::internal("a validated graph edge set changed kind"))?
+        };
     for edge in edges {
         m.charge(1)?;
         let (from, to) = match endpoints(m, op, edge)? {
@@ -276,11 +274,7 @@ fn adjacency(
 
 /// The arcs of a graph whose every edge is certain: the result of an
 /// operator that is not monotone in its edges needs them all.
-fn certain_adjacency(
-    m: &mut Machine,
-    op: StdOp,
-    graph: &Graph,
-) -> Result<Vec<Vec<usize>>, Error> {
+fn certain_adjacency(m: &mut Machine, op: StdOp, graph: &Graph) -> Result<Vec<Vec<usize>>, Error> {
     match adjacency(m, op, graph, false)? {
         (_, Some(e)) => Err(e),
         (arcs, None) => Ok(arcs),

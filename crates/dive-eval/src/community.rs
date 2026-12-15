@@ -1624,7 +1624,8 @@ impl Core {
                     Value::Fcn(f) => {
                         f.as_tuple().is_some()
                             || f.len() != 2
-                            || f.iter().all(|(k, _)| matches!(k, Value::Int(_) | Value::BigInt(_)))
+                            || f.iter()
+                                .all(|(k, _)| matches!(k, Value::Int(_) | Value::BigInt(_)))
                     }
                     _ => false,
                 };

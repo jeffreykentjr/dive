@@ -12,14 +12,26 @@ use dive_api::{CheckRequest, check_file_core_opts};
 /// `about`): an invariant, an `Init` or `Next` guard, or an `ASSUME`.
 fn module(i: usize, expr: &str, context: &str) -> String {
     let (init, next, inv) = match context {
-        "init" => (format!("v = 0 /\\ ({expr})"), "UNCHANGED v".to_owned(), "TRUE".to_owned()),
+        "init" => (
+            format!("v = 0 /\\ ({expr})"),
+            "UNCHANGED v".to_owned(),
+            "TRUE".to_owned(),
+        ),
         "next" => (
             "v = 0".to_owned(),
             format!("v < 1 /\\ ({expr}) /\\ v' = v + 1"),
             "TRUE".to_owned(),
         ),
-        "assume" => ("v = 0".to_owned(), "UNCHANGED v".to_owned(), "TRUE".to_owned()),
-        _ => ("v = 0".to_owned(), "UNCHANGED v".to_owned(), format!("v = 0 /\\ ({expr})")),
+        "assume" => (
+            "v = 0".to_owned(),
+            "UNCHANGED v".to_owned(),
+            "TRUE".to_owned(),
+        ),
+        _ => (
+            "v = 0".to_owned(),
+            "UNCHANGED v".to_owned(),
+            format!("v = 0 /\\ ({expr})"),
+        ),
     };
     let assume = if context == "assume" {
         format!("ASSUME {expr}\n")
@@ -70,7 +82,9 @@ fn outcome(dir: &std::path::Path, i: usize, expr: &str, context: &str) -> String
         ("success", "init") if distinct == 0 => "FALSE".to_owned(),
         ("success", "inv" | "assume") => "TRUE".to_owned(),
         ("invariant-violation", "inv") | ("assumption-failure", "assume") => "FALSE".to_owned(),
-        ("evaluation-error" | "assumption-failure", _) if message.contains("unspecified-value: ") => {
+        ("evaluation-error" | "assumption-failure", _)
+            if message.contains("unspecified-value: ") =>
+        {
             "unspecified-value".to_owned()
         }
         ("unsupported", _) => "unsupported".to_owned(),
