@@ -466,7 +466,7 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<(), Error>
         }
         // Elements whose comparison shapes unify are compared within one
         // kind at every position, so no pair is open.
-        if scalar_function_shapes(heap, rest[0], &rest[1..]) {
+        if scalar_function_shapes(heap, rest[0], &rest[1..]) || scalar_fields(heap, rest) {
             return Ok(());
         }
         let unified = (|| {
@@ -993,6 +993,84 @@ fn tuple_tree_valid(heap: &Heap, query: Handle) -> bool {
         }
         Tag::Empty => false,
     }
+}
+
+/// Whether every pair of `elems` is decided by domains and scalar values:
+/// each is a nonempty function over keys of one scalar kind (all integers or
+/// all strings), and every key carries a scalar of one kind in every element
+/// that has it. Two such functions with different key sets have different
+/// domains, and two with the same keys differ or agree at each key by value,
+/// so no pair is open (records of several shapes, such as message sets).
+fn scalar_fields(heap: &Heap, elems: &[Handle]) -> bool {
+    const KEYS: usize = 32;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Key {
+        Int(i64),
+        Str(u32),
+    }
+
+    // Every string handle is an interned id, so equal ids are equal texts.
+    fn scalar(h: Handle) -> bool {
+        matches!(h.tag(), Tag::Bool | Tag::Int | Tag::Str)
+    }
+
+    fn note(fields: &mut Vec<(Key, Tag)>, key: Key, value: Tag) -> bool {
+        match fields.iter().find(|(k, _)| *k == key) {
+            Some(&(_, t)) => t == value,
+            None if fields.len() < KEYS => {
+                fields.push((key, value));
+                true
+            }
+            None => false,
+        }
+    }
+
+    let mut fields: Vec<(Key, Tag)> = Vec::new();
+    let mut strings = None;
+    for &h in elems {
+        if !h.is_compound() {
+            return false;
+        }
+        let v = heap.view(h);
+        if !v.kind.is_fcn()
+            || v.flags
+                & !(crate::node::flags::RECORD
+                    | crate::node::flags::TUPLE
+                    | crate::node::flags::CONCRETE)
+                != 0
+            || v.is_empty()
+            || !v.values().iter().all(|&x| scalar(x))
+        {
+            return false;
+        }
+        match v.kind {
+            Kind::IntFcn => {
+                if *strings.get_or_insert(false) {
+                    return false;
+                }
+                for (i, &x) in (v.lo..).zip(v.values()) {
+                    if !note(&mut fields, Key::Int(i), x.tag()) {
+                        return false;
+                    }
+                }
+            }
+            Kind::Fcn => {
+                for (&k, &x) in v.keys().iter().zip(v.values()) {
+                    let key = match (k.as_int(), k.as_str_id()) {
+                        (Some(i), _) if !*strings.get_or_insert(false) => Key::Int(i),
+                        (None, Some(id)) if *strings.get_or_insert(true) => Key::Str(id),
+                        _ => return false,
+                    };
+                    if !note(&mut fields, key, x.tag()) {
+                        return false;
+                    }
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// A success-only alternative to building `Shape::IntKeyed` maps. Every
