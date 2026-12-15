@@ -344,9 +344,20 @@ impl Machine {
             self.charge(1)?;
             return Ok(eq);
         }
-        let x = self.work_norm(x)?;
-        let y = self.work_norm(y0)?;
+        let x = self.norm_operand(x)?;
+        let y = self.norm_operand(y0)?;
         self.equals_closed(x, y)
+    }
+
+    /// [`Self::work_norm`] for an equality operand, except that in the
+    /// default profile an unbuilt literal (ADR 0172 rule 1) stays as
+    /// written: the kernel compares it so.
+    fn norm_operand(&mut self, h: Handle) -> Result<Handle, Error> {
+        if self.heap.kind(h) == Some(Kind::SetEnum) && !self.heap.store().semantics().tlc_comparisons
+        {
+            return Ok(h);
+        }
+        self.work_norm(h)
     }
 
     /// [`compare::equals`], except that in the default profile a refusal
@@ -1000,8 +1011,8 @@ impl Machine {
     }
 
     pub(crate) fn demand_equals(&mut self, a: Handle, b: Handle) -> Result<bool, Error> {
-        let a = self.work_norm(a)?;
-        let b = self.work_norm(b)?;
+        let a = self.norm_operand(a)?;
+        let b = self.norm_operand(b)?;
         self.equals_closed(a, b)
     }
 
@@ -1305,7 +1316,7 @@ impl Machine {
                 for value in &mut v {
                     *value = self.work_norm(*value)?;
                 }
-                if let Err(error) = compare::require_materialized(&self.heap, &v) {
+                if let Err(error) = compare::require_comparable(&self.heap, &v) {
                     self.give_scratch(v);
                     return Err(error);
                 }
@@ -2143,9 +2154,9 @@ impl Machine {
             // An unbuilt enumeration (ADR 0172 rule 1): its elements are
             // sorted and distinct as values, and membership needs no
             // identity between them.
-            compare::require_materialized(&self.heap, &[x])?;
+            compare::require_comparable(&self.heap, &[x])?;
             let data = self.heap.view(set).data.to_vec();
-            compare::require_materialized(&self.heap, &data)?;
+            compare::require_comparable(&self.heap, &data)?;
             if data.iter().any(|&e| self.heap.eq(e, x)) {
                 return Ok(true);
             }
@@ -2181,7 +2192,7 @@ impl Machine {
                             flags & crate::node::flags::CONCRETE != 0 || self.proven(h)
                         });
                         if !proved {
-                            compare::require_materialized(&self.heap, &[h])?;
+                            compare::require_comparable(&self.heap, &[h])?;
                         }
                     }
                 }
@@ -2339,6 +2350,21 @@ impl Machine {
                 {
                     let d = self.domain(x)?;
                     let d = self.work_norm(d)?;
+                    if self.heap.kind(dom) == Some(Kind::SetEnum) {
+                        // An unbuilt domain (ADR 0172 rule 1): the kernel
+                        // compares `DOMAIN x` with it as written.
+                        if !compare::equals(&self.heap, d, dom)? {
+                            return Ok(false);
+                        }
+                        let vals = self.heap.view(x).values().to_vec();
+                        let mut open = Open::default();
+                        for e in vals {
+                            if self.kleene_try(&mut open, |m| m.member(e, rng))? == Some(false) {
+                                return Ok(false);
+                            }
+                        }
+                        return open.error().map_or(Ok(true), Err);
+                    }
                     let dom_n = self.work_norm(dom)?;
                     if !self.heap.eq(d, dom_n) {
                         let names = self.work_elements(dom_n)?;

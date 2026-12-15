@@ -68,6 +68,21 @@ fn materialized_in(heap: &Heap, value: Handle, depth: u8, unbuilt: bool) -> Resu
     Ok(true)
 }
 
+/// [`require_materialized`], except that the default profile also accepts
+/// an unbuilt literal ([`Kind::SetEnum`], ADR 0172 rule 1), which its
+/// kernel compares as written.
+pub(crate) fn require_comparable(heap: &Heap, values: &[Handle]) -> Result<(), Error> {
+    let unbuilt = !heap.store().semantics().tlc_comparisons;
+    for &value in values {
+        if !materialized_in(heap, value, 0, unbuilt)? {
+            return Err(Error::unsupported(
+                "mathematical identity of a symbolic or unclosed value (including nested set/function children)",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Requires mathematical identities rather than structural symbolic fallback.
 pub(crate) fn require_materialized(heap: &Heap, values: &[Handle]) -> Result<(), Error> {
     for &value in values {
@@ -206,13 +221,7 @@ pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
     if !heap.store().semantics().tlc_comparisons {
         // The kernel compares an unbuilt literal as written: identity,
         // domains, sizes and both inclusions decide what they can.
-        for &value in &[a, b] {
-            if !materialized_in(heap, value, 0, true)? {
-                return Err(Error::unsupported(
-                    "mathematical identity of a symbolic or unclosed value (including nested set/function children)",
-                ));
-            }
-        }
+        require_comparable(heap, &[a, b])?;
         if a == b {
             return Ok(true);
         }

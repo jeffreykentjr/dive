@@ -753,9 +753,9 @@ impl<'h> Kernel<'h> {
                     self.step()?;
                     let mut sub = Kernel::new(heap);
                     let f = sub.eq(nodes[i], nodes[j])?;
-                    let holds = match f.constant() {
-                        Some(b) => b,
-                        None => {
+                    let holds = if let Some(b) = f.constant() {
+                        b
+                    } else {
                             let mut sub_assign = 0u64;
                             let mut open = sub.atoms.len() > 63;
                             for (s, &(x, y)) in sub.atoms.iter().enumerate() {
@@ -781,7 +781,6 @@ impl<'h> Kernel<'h> {
                             } else {
                                 f.eval(sub_assign)
                             }
-                        }
                     };
                     if holds {
                         let (ri, rj) = (find(parent, i), find(parent, j));

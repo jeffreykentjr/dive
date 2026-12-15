@@ -57,13 +57,7 @@ pub(crate) fn equals(core: &Core, a: &Value, b: &Value) -> Result<bool> {
         // Model values: TLC's answer or TLC's error.
         return Ok(tlc::equals(a, b, core.ctx)?);
     }
-    // The kernel compares an unbuilt literal as written (ADR 0172): its
-    // identity, domains, sizes and both inclusions decide what they can.
-    let operand = |v: &Value| match equality_operand(core, v) {
-        Err(error) if crate::eq3::is_open(&error) && has_unbuilt(v, 0) => Ok(v.clone()),
-        other => other,
-    };
-    let (a, b) = (operand(a)?, operand(b)?);
+    let (a, b) = (kernel_operand(core, a)?, kernel_operand(core, b)?);
     if a == b {
         return Ok(true);
     }
@@ -76,6 +70,17 @@ pub(crate) fn equals(core: &Core, a: &Value, b: &Value) -> Result<bool> {
     settle(&mut kernel, &form, &|| {
         format!("{} = {}", show(&a, core.ctx), show(&b, core.ctx))
     })
+}
+
+/// [`equality_operand`], except that a value holding an unbuilt literal
+/// stays as written where materializing it would demand that literal's
+/// identity: the kernel compares it as written (ADR 0172), its identity,
+/// domains, sizes and inclusions deciding what they can.
+fn kernel_operand(core: &Core, v: &Value) -> Result<Value> {
+    match equality_operand(core, v) {
+        Err(error) if crate::eq3::is_open(&error) && has_unbuilt(v, 0) => Ok(v.clone()),
+        other => other,
+    }
 }
 
 /// Whether `v` holds an unbuilt literal ([`Unbuilt`]) at some depth of
@@ -439,7 +444,15 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             Ok(true)
         }
         SetKind::Enum | SetKind::Raw => {
-            let elem = equality_operand(core, elem)?;
+            let elem = kernel_operand(core, elem)?;
+            if has_unbuilt(set, 0)
+                && let Some(elems) = s.stored_elements()
+            {
+                if elems.iter().any(|e| e == &elem) {
+                    return Ok(true);
+                }
+                return member_of(core, &elem, elems);
+            }
             set.require_materialized(core.ctx)?;
             let materialized = set.materialized_for_equality(core.ctx)?;
             let Value::Set(materialized_set) = &materialized else {
@@ -455,7 +468,7 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
         }
         SetKind::Deferred => {
             if let Some(elems) = unbuilt_elements(s) {
-                let elem = equality_operand(core, elem)?;
+                let elem = kernel_operand(core, elem)?;
                 return member_of(core, &elem, elems);
             }
             if let Some(answer) = scalar_record_union(core, elem, s) {
