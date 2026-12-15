@@ -1675,7 +1675,7 @@ impl Gen<'_, '_, '_> {
         let lval = self.s1.get(var).cloned().flatten();
         match op {
             BuiltinOp::Eq => {
-                let rval = core.embed(self.eval(env, rhs)?)?;
+                let rval = core.embed_component(self.eval(env, rhs)?)?;
                 match lval {
                     None => {
                         self.bind(var, rval);

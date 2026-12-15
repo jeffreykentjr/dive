@@ -278,7 +278,6 @@ impl Machine {
     fn cont(&mut self, code: &Code, mut acts: u32, sink: &mut dyn Sink) -> Result<(), Error> {
         loop {
             if acts == NONE {
-                self.require_stored_identity()?;
                 return sink.emit(self, code);
             }
             if self.warn && self.assigned == self.s1.len() {
@@ -567,31 +566,7 @@ impl Machine {
             }
             cur = c.next;
         }
-        self.require_stored_identity()?;
         sink.emit(self, code)
-    }
-
-    /// Demands the identity of every value the state about to be emitted
-    /// stores: a value holding an unbuilt literal (ADR 0172 rule 1), also as
-    /// a lazy product's or function set's axis, stops with the literal's
-    /// `unspecified-value` before the state is counted, as the validator
-    /// does. Free until the heap has made an unbuilt literal.
-    fn require_stored_identity(&mut self) -> Result<(), Error> {
-        if !self.heap.unbuilt_made || self.heap.store().semantics().tlc_comparisons {
-            return Ok(());
-        }
-        for i in 0..self.s1.len() {
-            let h = self.s1[i];
-            if !unbuilt_inside(&self.heap, h, 0) {
-                continue;
-            }
-            if let Err(e) = self.work_norm(h)
-                && crate::eq3::is_open(&e)
-            {
-                return Err(e);
-            }
-        }
-        Ok(())
     }
 
     /// TLC's `CHANGED` item: `v` evaluated in `s0` and in `s1` (as the
@@ -1527,20 +1502,6 @@ fn shown(b: bool) -> String {
     if b { "TRUE" } else { "FALSE" }.to_owned()
 }
 
-/// Whether `h` holds an unbuilt literal ([`crate::node::Kind::SetEnum`],
-/// ADR 0172 rule 1) at some depth, as an element, field, value or symbolic
-/// set's axis.
-fn unbuilt_inside(heap: &crate::heap::Heap, h: Handle, depth: u8) -> bool {
-    if depth == 64 || !h.is_compound() {
-        return false;
-    }
-    let v = heap.view(h);
-    if v.kind == crate::node::Kind::SetEnum {
-        return true;
-    }
-    !v.is_lazy() && v.data.iter().any(|&c| unbuilt_inside(heap, c, depth + 1))
-}
-
 #[cfg(test)]
 mod stack_budget_tests {
     use super::{WORKER_STACK, declare_stack, generation_budget, spawn_worker};
@@ -1567,4 +1528,3 @@ mod stack_budget_tests {
         });
     }
 }
-
