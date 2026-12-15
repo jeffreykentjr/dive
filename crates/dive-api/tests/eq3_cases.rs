@@ -50,7 +50,8 @@ fn module(i: usize, expr: &str, context: &str) -> String {
     )
 }
 
-fn outcome(dir: &std::path::Path, i: usize, expr: &str, context: &str) -> String {
+/// The case's outcome class, and the run's message.
+fn outcome(dir: &std::path::Path, i: usize, expr: &str, context: &str) -> (String, String) {
     let file = dir.join(format!("Case{i}.tla"));
     std::fs::write(&file, module(i, expr, context)).expect("spec");
     std::fs::write(
@@ -75,7 +76,7 @@ fn outcome(dir: &std::path::Path, i: usize, expr: &str, context: &str) -> String
         .to_json();
     let message = doc["message"].as_str().unwrap_or_default().to_owned();
     let distinct = doc["statistics"]["distinct"].as_u64().unwrap_or(u64::MAX);
-    match (doc["verdict"].as_str().unwrap_or_default(), context) {
+    let class = match (doc["verdict"].as_str().unwrap_or_default(), context) {
         ("success", "next") if distinct == 2 => "TRUE".to_owned(),
         ("success", "next") if distinct == 1 => "FALSE".to_owned(),
         ("success", "init") if distinct == 1 => "TRUE".to_owned(),
@@ -88,8 +89,9 @@ fn outcome(dir: &std::path::Path, i: usize, expr: &str, context: &str) -> String
             "unspecified-value".to_owned()
         }
         ("unsupported", _) => "unsupported".to_owned(),
-        (other, _) => format!("{other} ({distinct} states): {message}"),
-    }
+        (other, _) => format!("{other} ({distinct} states)"),
+    };
+    (class, message)
 }
 
 #[test]
@@ -114,9 +116,11 @@ fn core_follows_the_case_table() {
             .or_else(|| case["expect"].as_str())
             .expect("expect");
         let context = case["context"].as_str().unwrap_or("inv");
-        let got = outcome(&dir, i, expr, context);
+        let (got, message) = outcome(&dir, i, expr, context);
         if got != want {
-            failures.push(format!("{expr} [{context}]: want {want}, got {got}"));
+            failures.push(format!(
+                "{expr} [{context}]: want {want}, got {got}: {message}"
+            ));
         }
     }
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
