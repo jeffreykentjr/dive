@@ -1211,9 +1211,7 @@ pub(crate) fn view_safety_refusal(
     // the states it keeps; with deadlock checking, a state it does not keep
     // may also have no successor where its class's representative has one.
     // The certificate's matching successors cover both.
-    if model.view.is_none() {
-        return None;
-    }
+    model.view.as_ref()?;
     let reason = if model.symmetry.is_some() {
         "the VIEW certificate does not cover SYMMETRY".to_owned()
     } else {

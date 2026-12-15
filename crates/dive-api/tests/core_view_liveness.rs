@@ -857,7 +857,11 @@ NeqT == h # <<{2}>> \\/ x >= 0
         ("tuple", "INIT InitT\nNEXT NextT\nINVARIANT NeqT\nCHECK_DEADLOCK FALSE\n"),
     ] {
         let plain = spec(&format!("set-kinds-{tag}-plain"), module, cfg);
-        let viewed = spec(&format!("set-kinds-{tag}"), module, &format!("{cfg}VIEW View\n"));
+        let viewed = spec(
+            &format!("set-kinds-{tag}"),
+            module,
+            &format!("{cfg}VIEW View\n"),
+        );
         for compat_tlc in [false, true] {
             for workers in [1, 4] {
                 let at = format!("{tag} {compat_tlc}/W{workers}");
