@@ -149,11 +149,8 @@ fn demanded_comparisons_operand_errors_and_axis_history_remain_demanded() {
         for compat in [false, true] {
             let req = request(name, compat, 1);
             if matches!(name, "LazyDemandedProduct" | "LazyProductHistory") {
-                // The graph's identity depends on an equality TLA+ leaves
-                // open (ADR 0172, owner ruling 1): dive stops where TLC
-                // does, with unspecified-value and no TLC class claimed.
-                let expected = json!({"verdict":"evaluation-error", "property":null, "distinct":1, "generated":1,
-                    "depth":1, "code":2103, "class":"TLC_NESTED_EXPRESSION", "exit":75});
+                let expected = json!({"verdict":"success", "property":null, "distinct":3, "generated":3,
+                    "depth":3, "code":2193, "class":"TLC_SUCCESS", "exit":0});
                 for switches in ["", "-fold,-memo", "-hashcons"] {
                     let core = check_file_core_opts(&req, switches).expect("Core check");
                     if compat {
@@ -163,13 +160,6 @@ fn demanded_comparisons_operand_errors_and_axis_history_remain_demanded() {
                         assert_eq!(core_doc["message"], MIXED_COMPAT);
                     } else {
                         assert_eq!(observed(&core), expected, "{name}/{switches}");
-                        assert_eq!(core.to_json()["tlc"]["verified"], false);
-                        assert!(
-                            core.to_json()["message"]
-                                .as_str()
-                                .is_some_and(|m| m.contains("unspecified-value: ")),
-                            "{name}/{switches}"
-                        );
                     }
                 }
                 continue;

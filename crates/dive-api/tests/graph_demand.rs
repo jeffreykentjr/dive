@@ -161,19 +161,18 @@ fn demanded_comparisons_and_argument_diagnostics_retain_errors_or_guarded_refusa
                 continue;
             }
             if !compat && matches!(name, "DemandedEdges" | "SimpleEmpty") {
-                // The edge set `{<<1>>, <<TRUE>>}` (or `{<<x>>, <<TRUE>>}`)
-                // depends on an equality TLA+ leaves open (ADR 0172, owner
-                // ruling 1): dive stops where TLC does, with unspecified-value.
-                let expected = json!({"verdict":"evaluation-error", "property":null, "distinct":1,
-                    "generated":1, "depth":1, "code":2103, "class":"TLC_NESTED_EXPRESSION", "exit":75});
+                // Every reading of the edge set `{<<1>>, <<TRUE>>}` (or
+                // `{<<x>>, <<TRUE>>}`) gives the same answer: no edge joins
+                // two nodes, and the empty graph has no path.
+                let expected = if name == "DemandedEdges" {
+                    json!({"verdict":"invariant-violation", "property":"Inv", "distinct":1, "generated":1,
+                        "depth":1, "code":2107, "class":"TLC_INVARIANT_VIOLATED_INITIAL", "exit":12})
+                } else {
+                    json!({"verdict":"success", "property":null, "distinct":3, "generated":3,
+                        "depth":3, "code":2193, "class":"TLC_SUCCESS", "exit":0})
+                };
                 assert_eq!(observed(&core), expected, "{name}");
-                assert_eq!(doc["tlc"]["verified"], false);
-                assert!(
-                    doc["message"]
-                        .as_str()
-                        .is_some_and(|m| m.contains("unspecified-value: ")),
-                    "{name}: {doc}"
-                );
+                validate_violation(&req, &core);
                 continue;
             }
             assert_eq!(doc["verdict"], "evaluation-error", "{name}: {doc}");
