@@ -18,6 +18,9 @@ use dive_runtime::{CheckOptions, CheckResult, Stats, Verdict, Workers};
 use dive_value::Value;
 use serde_json::{Value as Json, json};
 
+use crate::core_native_graph::{NativeGraph, NativeSink};
+use crate::core_native_values::NativeValues;
+
 /// What a core run reports beyond TLC's statistics.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CoreRun {
@@ -1185,16 +1188,53 @@ pub(crate) fn view_initial_atoms(
 /// is refused as an uncertified `VIEW`, and `crate::check` checks the
 /// concrete graph. A violation the search finds is a real state or step and
 /// stands. With temporal properties, the liveness route certifies the
-/// quotient for these checks with its own atoms.
+/// quotient for these checks with its own atoms. `captured` is the
+/// search's own graph when it captured one ([`view_safety_capture`]).
 pub(crate) fn uncertified_view_safety(
     model: &dive_model::Model,
     verdict: &Verdict,
     options: &CheckOptions,
+    captured: Option<(&NativeGraph, &mut NativeValues<'_>)>,
 ) -> Option<Verdict> {
     if *verdict != Verdict::Success || model.view.is_none() || !model.implied_temporals.is_empty() {
         return None;
     }
-    view_safety_refusal(model, &view_safety_atoms(model), options)
+    view_safety_refusal(model, &view_safety_atoms(model), options, captured)
+}
+
+/// Whether the safety search of `prepared` captures its behavior graph, so
+/// that the `VIEW` certificate reads the search's own classes instead of
+/// rebuilding them with a second search (#1896). That is under a `VIEW`,
+/// whose every success needs the certificate, when the capture runs as the
+/// temporal route's would: at the requested width, with no effects, sampling, debugger,
+/// distributed workers, or spilled or reclaimed storage. Otherwise the
+/// certificate rebuilds the classes ([`crate::core_view::certify_safety`]).
+pub(crate) fn view_safety_capture(
+    ir: &Arc<Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+    prepared: &Prepared,
+    plain: bool,
+) -> bool {
+    let model = &prepared.model;
+    plain
+        && model.implied_temporals.is_empty()
+        && model.symmetry.is_none()
+        && !prepared.plan.effects.any
+        && model.view.is_some()
+        && options.seen_disk.is_none()
+        && options.store_compact_bytes.is_none()
+        && !options.independent_frontier
+        && options.frontier_memory_bytes.is_none()
+        && options.frontier_directory.is_none()
+        && options.candidate_memory_bytes.is_none()
+        && options.candidate_directory.is_none()
+        && options.predecessor_memory_bytes.is_none()
+        && options.predecessor_directory.is_none()
+        && crate::core_temporal::capture_width(options, prepared)
+            .one_worker
+            .is_none()
+        && crate::core_temporal::static_refusal(ir, config, options, prepared).is_none()
 }
 
 /// The verdict that replaces a safety success under a `VIEW` whose classes
@@ -1205,6 +1245,7 @@ pub(crate) fn view_safety_refusal(
     model: &dive_model::Model,
     atoms: &[dive_liveness::plan::PredicateAtom],
     options: &CheckOptions,
+    captured: Option<(&NativeGraph, &mut NativeValues<'_>)>,
 ) -> Option<Verdict> {
     // Even with nothing configured to check, a success says that no state
     // raises an error in `Next`, and the search evaluates `Next` only on
@@ -1215,7 +1256,7 @@ pub(crate) fn view_safety_refusal(
     let reason = if model.symmetry.is_some() {
         "the VIEW certificate does not cover SYMMETRY".to_owned()
     } else {
-        match crate::core_view::certify_safety(model, atoms, options) {
+        match crate::core_view::certify_safety(model, atoms, options, captured) {
             Ok(()) => return None,
             Err(Ok(reason)) => reason,
             Err(Err(verdict)) => return Some(verdict),
@@ -1835,6 +1876,13 @@ pub(crate) fn check(
             t @ (CoreOutcome::Temporal(_) | CoreOutcome::TemporalFailure(_)) => (t, run),
         };
     }
+    let view_capture = view_safety_capture(
+        ir,
+        config,
+        options,
+        &prepared,
+        distributed.is_none() && sample.is_none() && debugger.is_none(),
+    );
     let Prepared {
         model,
         host,
@@ -1921,6 +1969,7 @@ pub(crate) fn check(
         && coordinator.is_none()
         && !plan.effects.any
         && model.implied_temporals.is_empty()
+        && !view_capture
         && options.frontier_memory_bytes.is_none()
         && options.frontier_directory.is_none()
         && options.candidate_memory_bytes.is_none()
@@ -1951,8 +2000,38 @@ pub(crate) fn check(
                 directory: options.directory.clone(),
             }),
     };
+    // The VIEW certificate reads the classes of this graph.
+    let mut capture = if view_capture {
+        match NativeSink::new(
+            &model,
+            Arc::clone(&store),
+            crate::temporal::core_file_configuration().limits.capture,
+            options,
+            None,
+        ) {
+            Ok(mut sink) => {
+                if storage.exact {
+                    sink.use_exact_identities();
+                }
+                Some(crate::core_view::ViewCapture::new(sink))
+            }
+            Err(verdict) => return (finish(result(verdict, options, ir)), run),
+        }
+    } else {
+        None
+    };
     run.searched = true;
-    let out = if let Some(coordinator) = &coordinator {
+    let mut out = if let Some(sink) = capture.as_mut() {
+        dive_explore::explore_with_storage(
+            &plan,
+            &store,
+            explore_config,
+            &poll,
+            Some(sink),
+            Some(&search_work_control(budget)),
+            &storage,
+        )
+    } else if let Some(coordinator) = &coordinator {
         dive_explore::explore_distributed(
             &plan,
             &store,
@@ -2020,10 +2099,26 @@ pub(crate) fn check(
     observed_output.extend(out.printed.iter().cloned());
     let disk_print_replay =
         disk_usage.is_some() && out.replayed.is_some() && !observed_output.is_empty();
+    // The capture stops the search only at the run budget, which the
+    // ordinary budget report then reads.
+    let mut captured = match capture.map(crate::core_view::ViewCapture::finish) {
+        Some(Err(_)) if out.verdict == dive_explore::Verdict::GraphStop => {
+            out.verdict = dive_explore::Verdict::Budget;
+            None
+        }
+        Some(Ok(captured)) => captured,
+        Some(Err(_)) | None => None,
+    };
     let mut r = safety_result(&search, &model, &store, &plan, start, out);
-    if let Some(refused) = uncertified_view_safety(&model, &r.verdict, options) {
+    if let Some(refused) = uncertified_view_safety(
+        &model,
+        &r.verdict,
+        options,
+        captured.as_mut().map(|(graph, values)| (&*graph, values)),
+    ) {
         r.verdict = refused;
     }
+    drop(captured);
     if let Some(coordinator) = coordinator {
         let facts = coordinator.usage();
         r.workers.used = facts.workers.len();

@@ -309,7 +309,8 @@ pub(crate) fn check(
             start,
             out,
         );
-        if let Some(refused) = core_engine::uncertified_view_safety(&model, &check.verdict, options)
+        if let Some(refused) =
+            core_engine::uncertified_view_safety(&model, &check.verdict, options, None)
         {
             check.verdict = refused;
         }

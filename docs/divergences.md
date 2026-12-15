@@ -1540,10 +1540,14 @@ Invariants (including the `[]P` parts of properties) and action properties
 steps out of them. Their predicates join the certificate's atoms
 (`core_engine::view_safety_atoms`): as state and action atoms on the
 liveness route, and on their own on the safety route, where a success
-stands only when the certificate holds (`core_engine::uncertified_view_safety`). The safety route
-captures no graph, so `core_view::certify_safety` rebuilds the quotient by
-a breadth-first search with the bound model's evaluator; the certificate
-holds for any choice of representatives. The action atoms are decided on
+stands only when the certificate holds (`core_engine::uncertified_view_safety`). When a success
+needs the certificate, the safety search captures its graph as the
+liveness route does and the certificate reads its classes
+(`core_engine::view_safety_capture`); with effects, sampling, distributed
+workers, checkpoints or spilled storage, `core_view::certify_safety`
+instead rebuilds the quotient by a breadth-first search with the bound
+model's evaluator. The certificate holds for any choice of
+representatives. The action atoms are decided on
 every generated step, including one to a successor outside the model, as
 the search checks them there too (`dive_liveness::view::certify_steps`).
 With temporal properties as well, the liveness route's certificate covers
