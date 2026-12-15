@@ -617,7 +617,10 @@ impl<'a> Kernel<'a> {
         }
     }
 
-    #[allow(clippy::too_many_lines, reason = "one check per axiom a model must satisfy")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one check per axiom a model must satisfy"
+    )]
     fn consistency(&mut self, assign: u64) -> Result<Consistency> {
         let mut nodes: Vec<Value> = Vec::new();
         let index = |v: &Value, nodes: &mut Vec<Value>| {

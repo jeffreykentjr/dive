@@ -621,7 +621,10 @@ impl<'h> Kernel<'h> {
     /// true is a model of TLA+: equality is an equivalence, values a
     /// determined comparison separates stay apart, and no set reaches
     /// itself through memberships.
-    #[allow(clippy::too_many_lines, reason = "one check per axiom a model must satisfy")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one check per axiom a model must satisfy"
+    )]
     fn consistency(&mut self, assign: u64) -> Result<Consistency, Error> {
         let heap = self.heap;
         // The atoms' end points, up to identity.

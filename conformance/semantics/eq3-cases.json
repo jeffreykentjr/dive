@@ -485,7 +485,7 @@
   {
    "id": "c-two-open",
    "expr": "(TRUE = 1) \\/ (TRUE = 2)",
-   "expect": "unsupported",
+   "expect": "unspecified-value",
    "level": 5
   },
   {
@@ -521,7 +521,7 @@
   {
    "id": "c-exists-all-open",
    "expr": "\\E x \\in 1..2 : (IF x = 1 THEN TRUE ELSE \"a\") = 3",
-   "expect": "unsupported",
+   "expect": "unspecified-value",
    "level": 5
   },
   {
@@ -576,7 +576,7 @@
   {
    "id": "c-next-exists-all-open",
    "expr": "\\E x \\in 1..2 : (IF x = 1 THEN TRUE ELSE \"a\") = 3",
-   "expect": "unsupported",
+   "expect": "unspecified-value",
    "level": 5,
    "context": "next"
   },
@@ -808,9 +808,7 @@
    "id": "c-dependent-open-conjuncts",
    "expr": "(TRUE = 1) /\\ (TRUE # 1)",
    "expect": "FALSE",
-   "level": 3,
-   "now": "unsupported",
-   "due": "deciding several open operands over shared atoms"
+   "level": 3
   },
   {
    "id": "c-next-if-nonbool-branch-open",
