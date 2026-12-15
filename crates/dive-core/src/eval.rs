@@ -1116,27 +1116,21 @@ impl Machine {
                 Ok(v)
             }
             Node::Not(a) => Ok(Handle::bool(!self.eval_bool(code, *a)?)),
-            Node::And(items) => {
-                for &i in items {
-                    if !self.eval_bool(code, i)? {
-                        return Ok(Handle::FALSE);
-                    }
-                }
-                Ok(Handle::TRUE)
-            }
-            Node::Or(items) => {
-                for &i in items {
-                    if self.eval_bool(code, i)? {
-                        return Ok(Handle::TRUE);
-                    }
-                }
-                Ok(Handle::FALSE)
-            }
+            Node::And(items) => self.junction(code, items, true),
+            Node::Or(items) => self.junction(code, items, false),
             Node::Implies(a, b) => {
-                if self.eval_bool(code, *a)? {
-                    Ok(Handle::bool(self.eval_bool(code, *b)?))
-                } else {
-                    Ok(Handle::TRUE)
+                let kleene = self.kleene();
+                let mut open = Open::default();
+                match self.kleene_bool(code, *a, kleene, &mut open)? {
+                    Some(false) => Ok(Handle::TRUE),
+                    Some(true) => Ok(Handle::bool(self.eval_bool(code, *b)?)),
+                    // `U => TRUE` is TRUE.
+                    None => match self.kleene_bool(code, *b, kleene, &mut open)? {
+                        Some(true) => Ok(Handle::TRUE),
+                        _ => Err(open.error().unwrap_or_else(|| {
+                            Error::internal("an open implication without an error")
+                        })),
+                    },
                 }
             }
             Node::Equiv(a, b) => {
@@ -1145,10 +1139,12 @@ impl Machine {
                 Ok(Handle::bool(x == y))
             }
             Node::If(c, a, b) => {
-                if self.eval_bool(code, *c)? {
-                    self.eval(code, *a)
-                } else {
-                    self.eval(code, *b)
+                let kleene = self.kleene();
+                let mut open = Open::default();
+                match self.kleene_bool(code, *c, kleene, &mut open)? {
+                    Some(true) => self.eval(code, *a),
+                    Some(false) => self.eval(code, *b),
+                    None => self.open_if(code, *a, *b, open),
                 }
             }
             Node::Case(arms, other) => {
@@ -2970,7 +2966,7 @@ impl Machine {
         // AND over its bindings (ADR 0172): a later determining binding
         // decides it, otherwise the first open one's error stands.
         let kleene = !self.heap.store().semantics().tlc_comparisons;
-        let mut open: Option<Error> = None;
+        let mut open = Open::default();
         let answer = match kind {
             Quant::Forall if self.unbuilt_domains() => {
                 let units = self.units_unbuilt(code, binds)?;
@@ -3041,7 +3037,7 @@ impl Machine {
             Quant::Exists => answer,
             _ => !answer,
         };
-        match open {
+        match open.error() {
             Some(e) if !decided => Err(e),
             _ => Ok(Handle::bool(answer)),
         }
@@ -3055,23 +3051,82 @@ impl Machine {
         code: &Code,
         body: P,
         kleene: bool,
-        open: &mut Option<Error>,
+        open: &mut Open,
     ) -> Result<Option<bool>, Error> {
         if !kleene {
             return self.eval_bool(code, body).map(Some);
         }
+        self.kleene_try(open, |m| m.eval_bool(code, body))
+    }
+
+    /// `IF c THEN a ELSE b` whose condition is open: the branches' common
+    /// value when they are equal whatever TLA+ leaves open, else the
+    /// condition's error (the result then differs as the condition does).
+    fn open_if(&mut self, code: &Code, a: P, b: P, open: Open) -> Result<Handle, Error> {
+        let cond = open
+            .error()
+            .unwrap_or_else(|| Error::internal("an open condition without an error"));
+        let (Ok(x), Ok(y)) = (self.eval(code, a), self.eval(code, b)) else {
+            return Err(cond);
+        };
+        if self.heap.eq(x, y) {
+            return Ok(x);
+        }
+        let (Ok(x), Ok(y)) = (self.work_norm(x), self.work_norm(y)) else {
+            return Err(cond);
+        };
+        match compare::equals(&self.heap, x, y) {
+            Ok(true) => Ok(x),
+            Ok(false) => Err(cond),
+            Err(_) => Err(crate::eq3::undecided(
+                "an IF whose condition and branches compare values",
+            )),
+        }
+    }
+
+    /// Whether connectives and `IF` are strong-Kleene in their open
+    /// operands (ADR 0172): the default profile, outside folding.
+    pub(crate) fn kleene(&self) -> bool {
+        self.unbuilt_domains()
+    }
+
+    /// Runs `f`, which decides a boolean: an error that depends on an
+    /// equality TLA+ leaves open is kept in `open` and gives `None`, its
+    /// transients discarded.
+    pub(crate) fn kleene_try(
+        &mut self,
+        open: &mut Open,
+        f: impl FnOnce(&mut Self) -> Result<bool, Error>,
+    ) -> Result<Option<bool>, Error> {
         let before = self.heap.mark();
         let forced = self.thunk_mark();
-        match self.eval_bool(code, body) {
+        match f(self) {
             Ok(b) => Ok(Some(b)),
             Err(e) if crate::eq3::is_open(&e) => {
                 if self.thunks_released(forced) {
                     self.heap.rollback(before);
                 }
-                open.get_or_insert(e);
+                open.note(e);
                 Ok(None)
             }
             Err(e) => Err(e),
+        }
+    }
+
+    /// `a /\ b /\ ...` (`conj`) or `a \/ b \/ ...`: the first determining
+    /// operand decides; an open one leaves the result open only when no
+    /// later operand determines it.
+    fn junction(&mut self, code: &Code, items: &[P], conj: bool) -> Result<Handle, Error> {
+        let kleene = self.kleene();
+        let mut open = Open::default();
+        for &i in items {
+            if self.kleene_bool(code, i, kleene, &mut open)? == Some(!conj) {
+                return Ok(Handle::bool(!conj));
+            }
+        }
+        match open.error() {
+            Some(e) => Err(e),
+            None => Ok(Handle::bool(conj)),
         }
     }
 
@@ -3771,6 +3826,38 @@ impl Machine {
             | StdFn::BagIn
             | StdFn::CopiesIn => self.bag(f, &a),
         }
+    }
+}
+
+/// The open operands of a strong-Kleene connective or quantifier
+/// (ADR 0172): the first one's error, and whether there were several. One
+/// open operand beside determined ones decides the result as it does, so
+/// its proof of dependence carries over; with several, dive has no such
+/// proof, and the result is the undecided refusal.
+#[derive(Default)]
+pub(crate) struct Open {
+    first: Option<Error>,
+    several: bool,
+}
+
+impl Open {
+    pub(crate) fn note(&mut self, e: Error) {
+        if self.first.is_some() {
+            self.several = true;
+        } else {
+            self.first = Some(e);
+        }
+    }
+
+    /// The error of an undecided result, if any operand was open.
+    pub(crate) fn error(self) -> Option<Error> {
+        let first = self.first?;
+        if self.several && first.kind() != crate::ErrorKind::Unsupported {
+            return Some(crate::eq3::undecided(
+                "a result that combines several comparisons",
+            ));
+        }
+        Some(first)
     }
 }
 

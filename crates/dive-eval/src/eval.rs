@@ -463,13 +463,30 @@ impl Core {
             }
             Expr::Implies(a, b) => {
                 // OPCODE_implies
-                let p = self.eval_bool(env, st, *a, |c, v| {
+                let mut open = crate::eq3::Open::default();
+                let p = self.kleene_bool(env, st, *a, &mut open, |c, v| {
                     EvalError::general(format!(
                         "Attempted to evaluate an expression of form P => Q when P was\n{}.\n{}",
                         v,
                         c.loc(e)
                     ))
                 })?;
+                let Some(p) = p else {
+                    // `U => TRUE` is TRUE.
+                    let q = self.kleene_bool(env, st, *b, &mut open, |c, v| {
+                        EvalError::general(format!(
+                            "Attempted to evaluate an expression of form P => Q when Q was\n{}.\n{}",
+                            v,
+                            c.loc(e)
+                        ))
+                    })?;
+                    if q == Some(true) {
+                        return Ok(Ev::V(Value::TRUE));
+                    }
+                    return Err(open.error().unwrap_or_else(|| {
+                        EvalError::bug("an open implication without an error")
+                    }));
+                };
                 if !p {
                     return Ok(Ev::V(Value::TRUE));
                 }
@@ -498,14 +515,18 @@ impl Core {
             }
             Expr::If { cond, then, other } => {
                 // OPCODE_ite
-                let c = self.eval_bool(env, st, *cond, |c, v| {
+                let mut open = crate::eq3::Open::default();
+                let c = self.kleene_bool(env, st, *cond, &mut open, |c, v| {
                     EvalError::general(format!(
                         "A non-boolean expression ({}) was used as the condition of an IF.\n{}",
                         v,
                         c.loc(e)
                     ))
                 })?;
-                self.eval(env, st, if c { *then } else { *other })
+                match c {
+                    Some(c) => self.eval(env, st, if c { *then } else { *other }),
+                    None => self.open_if(env, st, *then, *other, open),
+                }
             }
             Expr::Case { arms, other } => self.eval_case(env, st, arms, *other, e),
             Expr::Quant { kind, bounds, body } => match kind {
@@ -1515,40 +1536,99 @@ impl Core {
         if bulleted || items.len() != 2 {
             // OPCODE_cl / OPCODE_dl
             let what = if and { "conjunction" } else { "disjunction" };
+            let mut open = crate::eq3::Open::default();
             for &i in items {
-                let b = self.eval_bool(env, st, i, |c, v| {
+                let b = self.kleene_bool(env, st, i, &mut open, |c, v| {
                     EvalError::general(format!(
                         "A non-boolean expression ({}) was used as a formula in a {what}.\n{}",
                         v,
                         c.loc(i)
                     ))
                 })?;
-                if b != and {
-                    return Ok(Ev::V(Value::Bool(b)));
+                if b == Some(!and) {
+                    return Ok(Ev::V(Value::Bool(!and)));
                 }
             }
-            return Ok(Ev::V(Value::Bool(and)));
+            return open.error().map_or(Ok(Ev::V(Value::Bool(and))), Err);
         }
         // OPCODE_land / OPCODE_lor
         let sym = if and { "P /\\ Q" } else { "P \\/ Q" };
-        let p = self.eval_bool(env, st, items[0], |c, v| {
+        let mut open = crate::eq3::Open::default();
+        let p = self.kleene_bool(env, st, items[0], &mut open, |c, v| {
             EvalError::general(format!(
                 "Attempted to evaluate an expression of form {sym} when P was\n{}.\n{}",
                 v,
                 c.loc(e)
             ))
         })?;
-        if p != and {
-            return Ok(Ev::V(Value::Bool(p)));
+        if p == Some(!and) {
+            return Ok(Ev::V(Value::Bool(!and)));
         }
-        let q = self.eval_bool(env, st, items[1], |c, v| {
+        let q = self.kleene_bool(env, st, items[1], &mut open, |c, v| {
             EvalError::general(format!(
                 "Attempted to evaluate an expression of form {sym} when Q was\n{}.\n{}",
                 v,
                 c.loc(e)
             ))
         })?;
-        Ok(Ev::V(Value::Bool(q)))
+        match (p, q) {
+            (_, Some(q)) if q == !and => Ok(Ev::V(Value::Bool(q))),
+            (Some(_), Some(q)) => Ok(Ev::V(Value::Bool(q))),
+            _ => Err(open
+                .error()
+                .unwrap_or_else(|| EvalError::bug("an open junction without an error"))),
+        }
+    }
+
+    /// [`Self::eval_bool`], strong-Kleene in the default profile (ADR 0172):
+    /// `None` when the answer depends on an equality TLA+ leaves open, the
+    /// error kept in `open`.
+    fn kleene_bool(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        e: ExprId,
+        open: &mut crate::eq3::Open,
+        msg: impl FnOnce(&Self, &'static str) -> EvalError,
+    ) -> Result<Option<bool>> {
+        match self.eval_bool(env, st, e, msg) {
+            Err(error)
+                if self.opts.comparisons == Comparisons::Tla && crate::eq3::is_open(&error) =>
+            {
+                open.note(error);
+                Ok(None)
+            }
+            other => other.map(Some),
+        }
+    }
+
+    /// `IF c THEN a ELSE b` whose condition is open: the branches' common
+    /// value when they are equal whatever TLA+ leaves open, else the
+    /// condition's error.
+    fn open_if(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        a: ExprId,
+        b: ExprId,
+        open: crate::eq3::Open,
+    ) -> Result<Ev> {
+        let cond = open
+            .error()
+            .unwrap_or_else(|| EvalError::bug("an open condition without an error"));
+        let (Ok(x), Ok(y)) = (self.eval_v(env, st, a), self.eval_v(env, st, b)) else {
+            return Err(cond);
+        };
+        if x == y {
+            return Ok(Ev::V(x));
+        }
+        match crate::tla_cmp::equals(self, &x, &y) {
+            Ok(true) => Ok(Ev::V(x)),
+            Ok(false) => Err(cond),
+            Err(_) => Err(crate::eq3::undecided(
+                "an IF whose condition and branches compare values",
+            )),
+        }
     }
 
     fn eval_case(
@@ -1823,7 +1903,7 @@ impl Core {
         // AND over its bindings (ADR 0172): a later determining binding
         // decides it, otherwise the first open one's error stands.
         let kleene = self.opts.comparisons == Comparisons::Tla;
-        let mut open: Option<EvalError> = None;
+        let mut open = crate::eq3::Open::default();
         // A sampled trace's witnesses can prove a `\E` over an infinite
         // domain true (D-040); they never make it false.
         let witnesses = if exists {
@@ -1849,7 +1929,7 @@ impl Core {
                     )
                 }) {
                     Err(error) if kleene && crate::eq3::is_open(&error) => {
-                        open.get_or_insert(error);
+                        open.note(error);
                         return Ok(true);
                     }
                     other => other?,
@@ -1866,7 +1946,7 @@ impl Core {
         {
             return Err(error);
         }
-        if let Some(error) = open
+        if let Some(error) = open.error()
             && result != exists
         {
             return Err(error);

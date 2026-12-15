@@ -9,7 +9,7 @@
 //! always runs with the bindings it was created under.
 
 use crate::Error;
-use crate::eval::Machine;
+use crate::eval::{Machine, Open};
 use crate::handle::Handle;
 use crate::plan::{Bind, Code, G, GNode, Node, P, Raw, Unch};
 
@@ -392,26 +392,65 @@ impl Machine {
                 Ok(false)
             }
             Some(GNode::Conj(items) | GNode::LabelArm(items, _)) => {
+                let kleene = self.kleene();
+                let mut open = Open::default();
                 for &(gi, _) in items {
-                    if !self.holds(code, gi, sink)? {
+                    let held = if kleene {
+                        self.kleene_try(&mut open, |m| m.holds(code, gi, sink))?
+                    } else {
+                        Some(self.holds(code, gi, sink)?)
+                    };
+                    if held == Some(false) {
                         return Ok(false);
                     }
                 }
-                Ok(true)
+                open.error().map_or(Ok(true), Err)
             }
             Some(GNode::If { cond, then, other }) => {
-                let branch = if self.eval_bool(code, *cond)? {
-                    *then
+                let mut open = Open::default();
+                let c = if self.kleene() {
+                    self.kleene_try(&mut open, |m| m.eval_bool(code, *cond))?
                 } else {
-                    *other
+                    Some(self.eval_bool(code, *cond)?)
                 };
-                self.holds(code, branch, sink)
+                match c {
+                    Some(true) => self.holds(code, *then, sink),
+                    Some(false) => self.holds(code, *other, sink),
+                    // An open condition decides nothing when both branches
+                    // give the same answer.
+                    None => {
+                        let mut branches = Open::default();
+                        let t = self.kleene_try(&mut branches, |m| m.holds(code, *then, sink))?;
+                        let o = self.kleene_try(&mut branches, |m| m.holds(code, *other, sink))?;
+                        match (t, o) {
+                            (Some(t), Some(o)) if t == o => Ok(t),
+                            (Some(_), Some(_)) => Err(open.error().unwrap_or_else(|| {
+                                Error::internal("an open condition without an error")
+                            })),
+                            _ => Err(crate::eq3::undecided(
+                                "an IF whose condition and branches are open",
+                            )),
+                        }
+                    }
+                }
             }
             Some(GNode::Implies { lhs, rhs }) => {
-                if self.eval_bool(code, *lhs)? {
-                    self.holds(code, *rhs, sink)
+                let mut open = Open::default();
+                let l = if self.kleene() {
+                    self.kleene_try(&mut open, |m| m.eval_bool(code, *lhs))?
                 } else {
-                    Ok(true)
+                    Some(self.eval_bool(code, *lhs)?)
+                };
+                match l {
+                    Some(true) => self.holds(code, *rhs, sink),
+                    Some(false) => Ok(true),
+                    // `U => TRUE` is TRUE.
+                    None => match self.kleene_try(&mut open, |m| m.holds(code, *rhs, sink))? {
+                        Some(true) => Ok(true),
+                        _ => Err(open.error().unwrap_or_else(|| {
+                            Error::internal("an open implication without an error")
+                        })),
+                    },
                 }
             }
             Some(GNode::Case { arms, other }) => {
@@ -458,15 +497,22 @@ impl Machine {
                     // The generator runs the first binding, then the others
                     // from the last, as it pushed them.
                     let order = contexts.iter().take(1).chain(contexts.iter().skip(1).rev());
+                    let kleene = self.kleene();
+                    let mut open = Open::default();
                     for ctx in order {
                         for (&s, &v) in slots.iter().zip(ctx) {
                             self.set_slot(s, v);
                         }
-                        if !self.holds(code, *body, sink)? {
+                        let held = if kleene {
+                            self.kleene_try(&mut open, |m| m.holds(code, *body, sink))?
+                        } else {
+                            Some(self.holds(code, *body, sink)?)
+                        };
+                        if held == Some(false) {
                             return Ok(false);
                         }
                     }
-                    Ok(true)
+                    open.error().map_or(Ok(true), Err)
                 })();
                 self.restore(mark, slots.iter().copied());
                 r
@@ -649,6 +695,16 @@ impl Machine {
         if self.fuel != u64::MAX {
             self.charge(1)?;
         }
+        // A test is strong-Kleene in its open operands (ADR 0172): a
+        // binding or conjunct that depends on an equality TLA+ leaves open
+        // does not stop the action when the others decide the test.
+        if self.kleene() && !sink.constructive() && self.plain(code, g) {
+            return if self.holds(code, g, &*sink)? {
+                self.cont(code, acts, sink)
+            } else {
+                Ok(())
+            };
+        }
         let Some(node) = code.gnodes.get(g as usize) else {
             return Err(Error::internal("generator node out of range"));
         };
@@ -693,6 +749,9 @@ impl Machine {
                 if sink.constructive() {
                     return self.generation_disjunction(code, items, acts, sink);
                 }
+                if self.kleene() && items.iter().all(|&gi| self.plain(code, gi)) {
+                    return self.kleene_disjunction(code, items, acts, sink);
+                }
                 for &gi in items {
                     self.gen_node(code, gi, acts, sink)?;
                 }
@@ -716,6 +775,8 @@ impl Machine {
                     });
                     self.path_reset(path);
                     r.map(|_| ())
+                } else if self.kleene() && self.plain(code, *body) {
+                    self.kleene_exists(code, binds, *body, acts, sink)
                 } else {
                     self.existential_bindings(code, binds, &mut |machine| {
                         machine.gen_node(code, *body, acts, sink)?;
@@ -864,6 +925,58 @@ impl Machine {
                     Ok(())
                 }
             }
+        }
+    }
+
+    /// `\E` over a test body, strong-Kleene in its bindings (ADR 0172):
+    /// each binding whose test holds continues; a binding whose test depends
+    /// on an equality TLA+ leaves open stops the action only when no
+    /// binding holds.
+    fn kleene_exists(
+        &mut self,
+        code: &Code,
+        binds: &[Bind],
+        body: G,
+        acts: u32,
+        sink: &mut dyn Sink,
+    ) -> Result<(), Error> {
+        let mut open = Open::default();
+        let mut held = false;
+        self.existential_bindings(code, binds, &mut |machine| {
+            if machine.kleene_try(&mut open, |m| m.holds(code, body, &*sink))? == Some(true) {
+                held = true;
+                machine.cont(code, acts, sink)?;
+            }
+            Ok(true)
+        })?;
+        match open.error() {
+            Some(e) if !held => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// A disjunction of tests, strong-Kleene in its disjuncts (ADR 0172):
+    /// each disjunct that holds continues, as TLC's rule does; one that
+    /// depends on an equality TLA+ leaves open stops the action only when
+    /// no disjunct holds.
+    fn kleene_disjunction(
+        &mut self,
+        code: &Code,
+        items: &[G],
+        acts: u32,
+        sink: &mut dyn Sink,
+    ) -> Result<(), Error> {
+        let mut open = Open::default();
+        let mut held = false;
+        for &gi in items {
+            if self.kleene_try(&mut open, |m| m.holds(code, gi, &*sink))? == Some(true) {
+                held = true;
+                self.cont(code, acts, sink)?;
+            }
+        }
+        match open.error() {
+            Some(e) if !held => Err(e),
+            _ => Ok(()),
         }
     }
 

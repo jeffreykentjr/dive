@@ -952,6 +952,17 @@ impl Gen<'_, '_, '_> {
         }
     }
 
+    /// Whether an expression of SANY level `level` cannot assign a
+    /// variable here: constant level in an initial predicate, at most state
+    /// level in an action.
+    fn assigns_nothing(&self, level: dive_ir::Level) -> bool {
+        if self.init {
+            level == dive_ir::Level::Constant
+        } else {
+            matches!(level, dive_ir::Level::Constant | dive_ir::Level::State)
+        }
+    }
+
     /// The default rule: evaluate `e` as a boolean.
     fn default_rule(&mut self, e: ExprId, acts: &Acts, env: &Env) -> Result<Flow> {
         let v = self.eval(env, e)?;
@@ -983,6 +994,27 @@ impl Gen<'_, '_, '_> {
         let core = self.core;
         let _g = core.enter(e)?;
         let node = core.ir.node(e);
+        // In the default profile a test is strong-Kleene in its open
+        // operands (ADR 0172): a connective, quantifier or IF that assigns
+        // nothing is evaluated as one predicate, so a binding or operand
+        // that depends on an equality TLA+ leaves open stops the action only
+        // when the others do not decide it.
+        if core.opts.comparisons == crate::options::Comparisons::Tla
+            && self.choices.is_none()
+            && self.assigns_nothing(node.level)
+            && matches!(
+                node.expr,
+                Expr::Junction { .. }
+                    | Expr::Quant {
+                        kind: QuantKind::Exists | QuantKind::Forall,
+                        ..
+                    }
+                    | Expr::If { .. }
+                    | Expr::Implies(..)
+            )
+        {
+            return self.default_rule(e, acts, env);
+        }
         match &node.expr {
             Expr::Junction { kind, items, .. } => match kind {
                 JunctionKind::And => {

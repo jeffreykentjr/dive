@@ -257,9 +257,7 @@
   {
    "expr": "(TRUE = \"a\") \\/ TRUE",
    "expect": "TRUE",
-   "level": 3,
-   "now": "unspecified-value",
-   "due": "Kleene propagation through connectives"
+   "level": 3
   },
   {
    "expr": "\\A x \\in {TRUE, 1} : x = x",
@@ -466,6 +464,150 @@
    "expr": "UG!ConnectedComponents([node |-> {1, 2}, edge |-> {<<1, 2>>}]) = {{1}, {2}}",
    "expect": "unsupported",
    "level": 5
+  },
+  {
+   "id": "c-and-open-false",
+   "expr": "(TRUE = 1) /\\ FALSE",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "c-implies-open-true",
+   "expr": "(TRUE = 1) => TRUE",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "c-implies-open-false",
+   "expr": "(TRUE = 1) => FALSE",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-two-open",
+   "expr": "(TRUE = 1) \\/ (TRUE = 2)",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "c-if-same",
+   "expr": "(IF TRUE = 1 THEN 3 ELSE 3) = 3",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "c-if-differ",
+   "expr": "(IF TRUE = 1 THEN 3 ELSE 4) = 3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-if-bool-same",
+   "expr": "IF TRUE = 1 THEN TRUE ELSE TRUE",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "c-exists-open-then-true",
+   "expr": "\\E x \\in 1..2 : (IF x = 1 THEN TRUE ELSE 3) = 3",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "c-forall-open-then-false",
+   "expr": "\\A x \\in 1..2 : (IF x = 1 THEN TRUE ELSE 3) = 4",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "c-exists-all-open",
+   "expr": "\\E x \\in 1..2 : (IF x = 1 THEN TRUE ELSE \"a\") = 3",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "c-next-or",
+   "expr": "(TRUE = 1) \\/ TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-and",
+   "expr": "(TRUE = 1) /\\ FALSE",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-implies",
+   "expr": "(TRUE = 1) => TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-if-same",
+   "expr": "IF TRUE = 1 THEN TRUE ELSE TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-if-differ",
+   "expr": "IF TRUE = 1 THEN TRUE ELSE FALSE",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "c-next-exists-open-then-true",
+   "expr": "\\E x \\in 1..2 : (IF x = 1 THEN TRUE ELSE 3) = 3",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-forall-open-then-false",
+   "expr": "\\A x \\in 1..2 : (IF x = 1 THEN TRUE ELSE 3) = 4",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-exists-all-open",
+   "expr": "\\E x \\in 1..2 : (IF x = 1 THEN TRUE ELSE \"a\") = 3",
+   "expect": "unsupported",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "c-init-or",
+   "expr": "(TRUE = 1) \\/ TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "init"
+  },
+  {
+   "id": "c-init-and",
+   "expr": "(TRUE = 1) /\\ FALSE",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "init"
+  },
+  {
+   "id": "c-assume-or",
+   "expr": "(TRUE = 1) \\/ TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "assume"
+  },
+  {
+   "id": "c-assume-and",
+   "expr": "(TRUE = 1) /\\ FALSE",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "assume"
   }
  ]
 }

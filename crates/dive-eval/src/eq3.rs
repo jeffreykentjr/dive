@@ -166,6 +166,37 @@ pub(crate) fn is_open(error: &EvalError) -> bool {
             .starts_with("undecided-unspecified-dependence: ")
 }
 
+/// The open operands of a strong-Kleene connective or quantifier: the
+/// first one's error, and whether there were several. One open operand
+/// beside determined ones decides the result as it does, so its proof of
+/// dependence carries over; with several there is no such proof, and the
+/// result is the undecided refusal.
+#[derive(Default)]
+pub(crate) struct Open {
+    first: Option<EvalError>,
+    several: bool,
+}
+
+impl Open {
+    /// Records an open operand's error.
+    pub(crate) fn note(&mut self, e: EvalError) {
+        if self.first.is_some() {
+            self.several = true;
+        } else {
+            self.first = Some(e);
+        }
+    }
+
+    /// The error of an undecided result, if any operand was open.
+    pub(crate) fn error(self) -> Option<EvalError> {
+        let first = self.first?;
+        if self.several && first.message().starts_with("unspecified-value: ") {
+            return Some(undecided("a result that combines several comparisons"));
+        }
+        Some(first)
+    }
+}
+
 /// The `unspecified-value` error.
 pub(crate) fn unspecified(text: &str) -> EvalError {
     EvalError::general(format!("unspecified-value: {text}"))
