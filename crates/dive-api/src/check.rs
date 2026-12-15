@@ -911,6 +911,15 @@ fn check_file_on_stack(
         report.core = Some(Box::new(run));
         result.into()
     };
+    // A result from the concrete graph is certified without the VIEW, as
+    // it was found (D-058).
+    let model = if report.view_liveness.is_some() {
+        let mut concrete = model.clone();
+        concrete.view = None;
+        concrete
+    } else {
+        model
+    };
     if report.core.is_some() {
         report.temporal_configuration = crate::temporal::core_file_configuration();
     }
@@ -1229,7 +1238,7 @@ fn core_route(
 /// sets the bound.
 pub(crate) const VIEW_FALLBACK_STATES: u64 = 1_000_000;
 
-/// Why a temporal check under `model`'s `VIEW` refused: its quotient is not
+/// Why a check under `model`'s `VIEW` refused: its quotient is not
 /// certified.
 fn uncertified_view(
     model: &dive_config::ModelConfig,
@@ -1243,6 +1252,8 @@ fn uncertified_view(
     };
     model.view.as_ref()?;
     feature
+        .strip_prefix(crate::core_temporal::VIEW_TEMPORAL)
+        .unwrap_or(feature)
         .strip_prefix(crate::core_temporal::VIEW_UNCERTIFIED)
         .and_then(|reason| reason.strip_suffix(" (core)"))
         .map(str::to_owned)

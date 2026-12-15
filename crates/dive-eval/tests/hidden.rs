@@ -177,6 +177,38 @@ fn a_decision_on_hidden_data_is_undecided() {
     .expect("the test thread");
 }
 
+const TYPED: &str = "---- MODULE Typed ----
+EXTENDS Integers
+VARIABLES x, f
+Init == x = 0 /\\ f = [i \\in 1..6 |-> 0]
+Next == x' = 1 - x /\\ UNCHANGED f
+TypeOK == f \\in [1..6 -> 0..40]
+====
+";
+
+/// A value with hidden parts is not compared with each element of a lazy
+/// set: `[1..6 -> 0..40]` has 41^6 elements, more than an enumeration
+/// allows, so enumerating it fails, and no answer it could give is known.
+#[test]
+fn membership_of_hidden_data_in_a_lazy_set_is_not_enumerated() {
+    on_big_stack(|| {
+        let m = model("Typed", TYPED, "INIT Init\nNEXT Next\nINVARIANT TypeOK\n");
+        let b = &m.b;
+        let session = b.ev.hidden_session();
+        let s0 = &init(b)[0];
+        let f = var(b, "f");
+        let paths: Vec<(usize, Vec<Value>)> = (1..=6).map(|i| (f, vec![Value::Int(i)])).collect();
+        let masked = session.mask(&values(s0), &paths).expect("mask");
+        let pred = &b.invariants[0].pred;
+        let r = session.eval(&pred.scope(), pred.expr(), &masked, None);
+        assert!(
+            matches!(r, Ok(Abs::Hidden(_)) | Err(Fail::Undecided { .. })),
+            "{r:?}"
+        );
+    })
+    .expect("the test thread");
+}
+
 const MAIL: &str = "---- MODULE Mail ----
 EXTENDS Integers, Sequences
 VARIABLES inbox, clock, n

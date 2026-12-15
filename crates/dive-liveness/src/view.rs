@@ -27,6 +27,13 @@
 //!    representative, each with the atoms every member's matching step has.
 //! 5. *Initial states.* Every initial state in the model agrees with its
 //!    class's representative outside that class's mask.
+//! 6. *Kinds.* Each hidden part has, in every initial state of its class and
+//!    in every matched masked successor, the kind (Boolean, integer, string,
+//!    model value, set) its class representative has there. An operator on
+//!    hidden data is computed only when it is defined for every value of
+//!    the operands' kinds; otherwise the certificate fails, as it does when
+//!    a junction would set aside an operand that was not evaluated to the
+//!    end ([`dive_eval::hidden`]).
 //!
 //! **Why it suffices.** By induction on the length of a behavior, every
 //! reachable state `s` of class `D` agrees with `D`'s representative outside
@@ -37,16 +44,15 @@
 //! have the same behaviors up to the atoms the properties read, and a
 //! property holds on one exactly when it holds on the other.
 //!
-//! Hidden values are computed without checking that the operation is
-//! defined, so the certificate does not show that a dropped part never
-//! causes an evaluation error in a state the search did not visit; TLC
-//! visits only representatives as well.
+//! By 6, every evaluation the certificate decides is free of errors in every
+//! state of the class, so an error only a merged state raises fails the
+//! certificate and the run is checked on the concrete graph.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use dive_eval::St;
-use dive_eval::hidden::{Abs, Fail, Masked, Session};
+use dive_eval::hidden::{Abs, Fail, Kind, Masked, Session, value_at};
 use dive_eval::next::{Flow, Successor};
 use dive_model::Model;
 use dive_value::Value;
@@ -56,7 +62,9 @@ use crate::plan::{AtomTest, PredicateAtom};
 
 /// A complete quotient graph to certify.
 pub trait Quotient {
-    /// The classes.
+    /// The classes found so far. A quotient may find more as their
+    /// representatives' successors are read; the certificate reads classes
+    /// until every one found has been read.
     fn vertices(&self) -> usize;
     /// The initial classes.
     fn roots(&self) -> Vec<usize>;
@@ -124,7 +132,14 @@ pub fn certify<'a>(
     graph: &mut dyn Quotient,
     stop: &mut dyn FnMut() -> bool,
 ) -> Result<(), Uncertified> {
-    certify_steps(model, atoms, std::iter::empty(), graph, stop)
+    certify_steps(
+        model,
+        atoms,
+        std::iter::empty(),
+        std::iter::empty(),
+        graph,
+        stop,
+    )
 }
 
 /// [`certify`] for `atoms`, and for `steps`: atoms checked on every
@@ -132,14 +147,17 @@ pub fn certify<'a>(
 /// actions, so also on a step to a successor outside the model (one that
 /// fails a `CONSTRAINT` or `ACTION_CONSTRAINT`). Such a step is not an
 /// edge of `graph`; `steps` must be decided on it from the class
-/// representative's masked state alone.
+/// representative's masked state alone. `initial` are state atoms the
+/// search checks on initial states only, such as a `PROPERTY`'s
+/// initial-state predicate: they must be decided on each initial class.
 ///
 /// # Errors
 /// [`Uncertified`].
-pub fn certify_steps<'a>(
+pub fn certify_steps<'a, 'b>(
     model: &Model,
     atoms: impl IntoIterator<Item = &'a PredicateAtom>,
     steps: impl IntoIterator<Item = &'a PredicateAtom>,
+    initial: impl IntoIterator<Item = &'b PredicateAtom>,
     graph: &mut dyn Quotient,
     stop: &mut dyn FnMut() -> bool,
 ) -> Result<(), Uncertified> {
@@ -154,9 +172,10 @@ pub fn certify_steps<'a>(
         view: &view.pred,
         atoms,
         outside,
+        initial: initial.into_iter().collect(),
         stop: RefCell::new(stop),
     };
-    let mut classes: Vec<Option<Class>> = vec![None; graph.vertices()];
+    let mut classes: Vec<Option<Class>> = Vec::new();
     match c.run(graph, &mut classes) {
         Err(Uncertified::Stopped) => Err(Uncertified::Stopped),
         Err(_) if c.halt().is_err() => Err(Uncertified::Stopped),
@@ -191,6 +210,8 @@ struct Certifier<'m> {
     atoms: Vec<&'m PredicateAtom>,
     /// The atoms also decided on steps that leave the model.
     outside: Vec<&'m PredicateAtom>,
+    /// The state atoms decided on the initial classes only.
+    initial: Vec<&'m PredicateAtom>,
     /// The run budget's stop, polled inside every loop.
     stop: RefCell<&'m mut dyn FnMut() -> bool>,
 }
@@ -200,12 +221,14 @@ impl Certifier<'_> {
     fn run(
         &self,
         graph: &mut dyn Quotient,
-        classes: &mut [Option<Class>],
+        classes: &mut Vec<Option<Class>>,
     ) -> Result<(), Uncertified> {
-        for v in 0..graph.vertices() {
+        let mut v = 0;
+        while v < graph.vertices() {
             self.halt()?;
             self.class(graph, classes, v)?;
             self.expand(graph, classes, v)?;
+            v += 1;
         }
         self.initial(graph, classes)
     }
@@ -257,9 +280,12 @@ impl Certifier<'_> {
     fn class<'c>(
         &self,
         graph: &mut dyn Quotient,
-        classes: &'c mut [Option<Class>],
+        classes: &'c mut Vec<Option<Class>>,
         v: usize,
     ) -> Result<&'c Class, Uncertified> {
+        if v < graph.vertices() && classes.len() <= v {
+            classes.resize(v + 1, None);
+        }
         if classes.get(v).is_none() {
             return Err(Uncertified::Read(format!("class {v} out of range")));
         }
@@ -303,7 +329,7 @@ impl Certifier<'_> {
     fn expand(
         &self,
         graph: &mut dyn Quotient,
-        classes: &mut [Option<Class>],
+        classes: &mut Vec<Option<Class>>,
         v: usize,
     ) -> Result<(), Uncertified> {
         let class = self.class(graph, classes, v)?.clone();
@@ -382,6 +408,12 @@ impl Certifier<'_> {
             };
             let mut a = a.clone();
             for (_, p) in target.mask.iter().filter(|(w, _)| *w == var) {
+                let kind = a.at(p).and_then(|x| x.kind());
+                if kind.is_none() || kind != value_at(r, p).map(Kind::of) {
+                    return Err(self.kind_differs(v, var));
+                }
+            }
+            for (_, p) in target.mask.iter().filter(|(w, _)| *w == var) {
                 a = a.hide(p, ctx).map_err(|e| self.failed(v, &Fail::Eval(e)))?;
             }
             if !a
@@ -415,6 +447,16 @@ impl Certifier<'_> {
             v,
             format!(
                 "a step sets `{}` in a way that depends on data the VIEW drops",
+                self.var_name(var)
+            ),
+        )
+    }
+
+    fn kind_differs(&self, v: usize, var: usize) -> Uncertified {
+        Self::uncertified(
+            v,
+            format!(
+                "a step may set data the VIEW drops in `{}` to a value of another kind than its class representative has",
                 self.var_name(var)
             ),
         )
@@ -540,7 +582,7 @@ impl Certifier<'_> {
     fn initial(
         &self,
         graph: &mut dyn Quotient,
-        classes: &mut [Option<Class>],
+        classes: &mut Vec<Option<Class>>,
     ) -> Result<(), Uncertified> {
         let ev = &self.model.evaluator;
         let view = |state: &[Value]| -> Result<Value, Uncertified> {
@@ -557,7 +599,16 @@ impl Certifier<'_> {
         let mut roots: HashMap<Value, usize> = HashMap::new();
         for r in graph.roots() {
             self.halt()?;
-            let class = self.class(graph, classes, r)?;
+            let class = self.class(graph, classes, r)?.clone();
+            if !self.initial.is_empty() {
+                let m = self
+                    .session
+                    .mask(&class.rep, &class.mask)
+                    .map_err(|e| self.failed(r, &Fail::Eval(e)))?;
+                for atom in &self.initial {
+                    self.state_atom(atom, &m).map_err(|f| self.failed(r, &f))?;
+                }
+            }
             let key = view(&class.rep)?;
             roots.entry(key).or_insert(r);
         }
@@ -600,6 +651,19 @@ impl Certifier<'_> {
                 .session
                 .mask(&class.rep, &class.mask)
                 .map_err(|e| self.failed(r, &Fail::Eval(e)))?;
+            for (var, p) in &class.mask {
+                let kind =
+                    |state: &[Value]| state.get(*var).and_then(|x| value_at(x, p)).map(Kind::of);
+                if kind(&s) != kind(&class.rep) {
+                    return Err(Self::uncertified(
+                        r,
+                        format!(
+                            "two initial states of one VIEW class have data the VIEW drops in `{}` of different kinds",
+                            self.var_name(*var)
+                        ),
+                    ));
+                }
+            }
             for (var, (a, v)) in m.iter().zip(&s).enumerate() {
                 let covered = match a {
                     Some(a) => a.covers(v, ev).map_err(|e| unread(&e))?,
@@ -850,6 +914,7 @@ View == {view}
             view: &view.pred,
             atoms: Vec::new(),
             outside: Vec::new(),
+            initial: Vec::new(),
             stop: RefCell::new(&mut never),
         };
         let (paths, tries) = certifier.search(&rep).expect("mask");

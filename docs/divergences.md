@@ -16,7 +16,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 |---|---|---|---|---|---|---|
 | General class at an initial invariant error (D-061) | When an invariant fails to evaluate on an initial state inside a tuple, record or function value, TLC's diagnostic second pass raises `TLC_FINGERPRINT_EXCEPTION` (2147) and reports that class; which class TLC reports depends on the value object's source and on the receiver that raised the error | Core reports the error with its general class, `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state (2102) and exit 75; the report keeps `tlc.verified` false, because 2103 is not TLC's class here | `--compat=tlc` reports the same class; a documented gap | changing | default on Core; scored only where `conformance/expected-divergences.toml` pins the exact class pair | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | Liveness under a VIEW whose steps into one class differ (D-059) | Each pair of `VIEW` classes keeps the truth of the first step generated between them, so whether a fairness action is taken can depend on generation order | Each step keeps its own truth values; a violation is reported with a counterexample of actual steps that the validator checks | Nominal compat gap: `--compat=tlc` does the same | changing | default (standing correct-by-default ruling) | `liveness-quotient-primary` `ViewTwinTargets/Forward.cfg`; `crates/dive-api/tests/core_view_liveness.rs`; D-059 |
-| Liveness under an uncertified VIEW (D-058) | Temporal properties are checked on the states the `VIEW` keeps, so a `VIEW` that drops data a formula, fairness condition or action reads can miss or invent a violation | When the VIEW certificate fails, check the property on the concrete graph, within the run's budget and `--max-states` (1,000,000 by default), reporting `view_liveness: concrete` and the uncertified reason; refuse by name when it does not finish | Nominal compat gap: `--compat=tlc` does the same | changing | default (owner-approved via the coordinator, 2026-12-14) | `view-liveness-certificate` `Unsound.cfg` models, including `ActionReadsDropped` for an action property; `crates/dive-api/tests/core_view_liveness.rs`; D-058 |
+| Liveness under an uncertified VIEW (D-058) | Temporal properties are checked on the states the `VIEW` keeps, so a `VIEW` that drops data a formula, fairness condition or action reads can miss or invent a violation | When the VIEW certificate fails, check the property on the concrete graph, within the run's budget and `--max-states` (1,000,000 by default), reporting `view_liveness: concrete` and the uncertified reason; refuse by name when it does not finish | Nominal compat gap: `--compat=tlc` does the same | changing | default (owner-approved via the coordinator, 2026-12-14) | `view-liveness-certificate` `Unsound.cfg` models, including `ActionReadsDropped`, `InvariantReadsDropped` and `BoxReadsDropped` for safety checks; `crates/dive-api/tests/core_view_liveness.rs`; D-058 |
 | Stop requests in simulation (D-057) | In `-simulate`, `TLCGet("diameter")` is the number of the trace the current worker is generating, counted per worker; `TLCSet("exit", TRUE)` stops the workers and the run reports success; `TLCGet("duration")` reads the wall clock anywhere | `TLCGet("diameter")` is the 1-based number of the trace in the run's seeded sequence, 0 in Init and the initial states' checks, equal to TLC's at 1 worker; `TLCSet("exit", TRUE)` ends the run after the position that requested it, reported as `stopped` (exit 5) with the trace number, never as success; `TLCGet("duration")` (whole seconds) only as an operand of the comparison that is the condition of `TLCSet("exit", ...)`, refused by name elsewhere | Same rules under `--compat=tlc`; documented gap | changing | default on Core (`dive simulate`) | `StopDiameterInv`, `StopDurationExit` (`simulation-stops`); `crates/dive-api/tests/simulate_stop_requests.rs` |
 | Counts at an initial invariant error (D-056) | After an invariant fails to evaluate on an initial state, TLC resets its generated counter and generates the initial states again to report the error; when that diagnostic run raises `TLC_FINGERPRINT_EXCEPTION` (2147), its catch-all handler lets generation run to the end, so TLC reports every initial state as generated | The counts at the stop: the initial states generated up to and including the one whose invariant failed | `--compat=tlc` reports the same counts; a documented gap | changing | default on Core; registered with D-061 | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | Early stop on a safety-only property (D-055) | TLC's tableau checker ends with a finite trace only when its bookkeeping records an accepting tableau node on an already expanded state; it can print a longer trace | Once `dive-trace` refutes the shortest prefix no extension can satisfy, finish expanding the states at its depth, then report it as a `bad-prefix` word, 2116, exit 12 | `--compat=tlc` takes the same stop; the trace length and counts are a documented gap. Changed fields: trace length and counts; past 4096 states also the verdict, error class, property and exit code when a safety error comes between TLC's stop and dive's | changing | default on Core | `TfpSafetyTableau`, `TfpSafetyBounded` (`temporal-finite-prefix`); `crates/dive-api/tests/temporal_finite_prefix.rs` |
@@ -1523,7 +1523,8 @@ The `VIEW` certificate (`dive_liveness::view`) proves, after the search,
 that every state of a `VIEW` class behaves like its representative for the
 run's temporal properties. When it fails, Core refuses with
 `temporal properties with a VIEW whose classes may differ: <reason>`
-(`core_temporal::VIEW_UNCERTIFIED`). `dive_api::check` then runs the check
+(`core_temporal::VIEW_TEMPORAL` and `VIEW_UNCERTIFIED`; without a temporal
+property the refusal starts `a VIEW whose classes may differ:`). `dive_api::check` then runs the check
 again with the configuration's `VIEW` removed, sharing the armed run budget
 and with `max_states` set to `--max-states` or `VIEW_FALLBACK_STATES`
 (1,000,000). A run that reaches a verdict replaces the refusal and records
@@ -1534,22 +1535,54 @@ are the concrete graph's and a violation is a concrete word that the trace
 validator checks without the `VIEW`. The `VIEW` is TLC's reduction and
 not part of the specification's meaning, so the concrete answer is the
 canonical one; TLC's quotient answer is not reproduced in either profile.
-An action property `[][A]_v` with no other temporal property runs on the
-safety route, which checks `A` only on steps from the states the search
-keeps. A success there stands only when the certificate holds for the
-action atoms (`core_engine::uncertified_view_action`). The safety route
+Invariants (including the `[]P` parts of properties) and action properties
+`[][A]_v` are checked by the search only on the states it keeps and the
+steps out of them. Their predicates join the certificate's atoms
+(`core_engine::view_safety_atoms`): as state and action atoms on the
+liveness route, and on their own on the safety route, where a success
+stands only when the certificate holds (`core_engine::uncertified_view_safety`). The safety route
 captures no graph, so `core_view::certify_safety` rebuilds the quotient by
 a breadth-first search with the bound model's evaluator; the certificate
 holds for any choice of representatives. The action atoms are decided on
 every generated step, including one to a successor outside the model, as
 the search checks them there too (`dive_liveness::view::certify_steps`).
 With temporal properties as well, the liveness route's certificate covers
-the action atoms in the same way.
+the action atoms in the same way, and the invariant atoms on every
+generated state. A `PROPERTY`'s initial predicates are decided on each
+initial class (`core_engine::view_initial_atoms`). The safety route
+certifies every success under a `VIEW`, also with nothing configured to
+check: the masked successors, matched one for one, show that `Next` raises
+no error in any state of a class and, with deadlock checking, that every
+state of a class has a successor exactly when its representative has.
+Every state of a class has, at each dropped part, the kind (Boolean,
+integer, string, model value, set) its representative has there; the
+certificate checks this for the initial states and every matched step. On
+dropped data it computes only integer arithmetic and comparisons on
+integers (`\div` and `%` only by a known positive divisor), equality of
+two values of one kind, membership in an enumerated set of that kind and
+the Boolean operators on Booleans; under TLC's comparisons
+(`--compat=tlc`), which refuse to compare `{1}` with `{"a"}`, equality
+and membership of sets and functions are not computed, nor of a record,
+tuple or function that holds one, whatever its other components give. Any other operator (function
+application, `Head`, `Tail`, `SubSeq`, `^` and the like) is undecided, and
+a junction or quantifier sets aside only an undecided operand evaluated to
+the end as a Boolean. So an error only a merged state raises sends the run
+to the concrete graph, which reports it. TLC's 32-bit overflow on dropped
+data is not counted.
 Otherwise the success is refused
 the same way and checked on the concrete graph. A violation the search
-finds is a real step and stands with TLC's counts. Checkpointed and
+finds is a real step and stands with TLC's counts. A `VIEW` that is an abstraction, such as `View == x % 2` over a counter
+that grows forever, merges states whose steps differ, so the certificate
+fails; its success then holds only when the concrete graph finishes within
+the bound, and the run is otherwise refused by name, also with nothing
+configured to check, since a merged state's step could raise an error.
+Only a success is
+certified: a run that ends otherwise under a `VIEW` reports what its
+search found first, as TLC does, so its verdict can differ from the run
+without the `VIEW` when a merged initial state, which the search never
+checks, would raise an error. Checkpointed and
 recovered runs refuse instead of falling back.
-The receipts are the six `Unsound.cfg` controls of
+The receipts are the eight `Unsound.cfg` controls of
 `view-liveness-certificate`, each registered as an expected divergence in
 both profiles. See
 [the user explanation](tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently).

@@ -125,10 +125,15 @@ fn certify_quotient<'a>(
             true
         }
     };
+    // The search checks a `PROPERTY`'s initial predicates only on the
+    // initial states it keeps.
+    let initial = crate::core_engine::view_initial_atoms(model);
     // The run's control reaches the hidden evaluations, so a time limit or
     // cancellation stops them too.
     let certified = match control.enter(&model.evaluator) {
-        Ok(_scope) => dive_liveness::view::certify_steps(model, atoms, steps, quotient, &mut stop),
+        Ok(_scope) => {
+            dive_liveness::view::certify_steps(model, atoms, steps, &initial, quotient, &mut stop)
+        }
         Err(error) => {
             return Err(Err(Verdict::InternalError {
                 message: format!("could not control the VIEW certificate: {error}"),
@@ -149,15 +154,16 @@ fn certify_quotient<'a>(
     }
 }
 
-/// The most `VIEW` classes [`certify_safety`] explores before it gives up.
-const SAFETY_QUOTIENT_CLASSES: usize = 1_000_000;
-
 /// Why checking `atoms` on the states a `VIEW` keeps is not exact, or `Ok`
 /// when every class is certified for them (see [`dive_liveness::view`]).
-/// The safety route captures no graph, so the quotient is rebuilt here: a
-/// breadth-first search over the `VIEW` classes with the bound model's
-/// evaluator, keeping the first state found in each class. A stop is the
-/// run budget's.
+/// The safety route captures no graph, so the quotient is rebuilt here, as
+/// the certificate reads it: a breadth-first search over the `VIEW` classes
+/// with the bound model's evaluator, keeping the first state found in each
+/// class. A class is expanded only when the certificate reaches it, so a
+/// check that reads dropped data fails at the first class that shows it,
+/// and its successors are dropped once read. The classes are the ones the
+/// search already found, so the run's budget bounds them. A stop is the run
+/// budget's.
 ///
 /// The certificate holds for any choice of representatives: it proves that
 /// every reachable state of a class gives each atom the value its
@@ -179,13 +185,9 @@ pub(crate) fn certify_safety(
                 message: format!("could not control the VIEW certificate: {error}"),
             })
         })?;
-        ExplicitQuotient::search(model, options).map_err(|failure| match failure {
-            Failure::Uncertified(reason) => Ok(reason),
-            Failure::Error(error) => match control.verdict(&error) {
-                Some(verdict) => Err(verdict),
-                None => Ok(format!("rebuilding the VIEW classes: {}", error.message())),
-            },
-            Failure::Stopped(verdict) => Err(verdict),
+        ExplicitQuotient::start(model).map_err(|error| match control.verdict(&error) {
+            Some(verdict) => Err(verdict),
+            None => Ok(format!("rebuilding the VIEW classes: {}", error.message())),
         })?
     };
     // Core checks safety atoms on every generated step, also on a step
@@ -193,88 +195,82 @@ pub(crate) fn certify_safety(
     certify_quotient(model, &[], atoms, &mut quotient, options, &control)
 }
 
-/// Why an explicit quotient could not be built.
-enum Failure {
-    /// The classes could not be rebuilt within the bound.
-    Uncertified(String),
-    /// An evaluation failed.
-    Error(dive_eval::EvalError),
-    /// The run's budget ran out.
-    Stopped(Verdict),
-}
-
-/// A `VIEW` quotient built by a breadth-first search of the bound model.
-struct ExplicitQuotient {
+/// A `VIEW` quotient of the bound model, found breadth-first as it is read.
+struct ExplicitQuotient<'m> {
+    model: &'m dive_model::Model,
+    view: &'m dive_model::Pred,
+    /// The class of each `VIEW` value found.
+    classes: std::collections::HashMap<Value, usize>,
     roots: Vec<usize>,
     reps: Vec<Vec<Value>>,
-    successors: Vec<Vec<Original>>,
+    /// The classes expanded so far, in class order.
+    expanded: usize,
+    /// The successors of the expanded classes not read yet, the first of
+    /// them class `expanded - unread.len()`.
+    unread: std::collections::VecDeque<Vec<Original>>,
 }
 
-impl ExplicitQuotient {
-    fn search(model: &dive_model::Model, options: &CheckOptions) -> Result<Self, Failure> {
+impl<'m> ExplicitQuotient<'m> {
+    /// The quotient with its initial classes.
+    fn start(model: &'m dive_model::Model) -> Result<Self, dive_eval::EvalError> {
         let Some(view) = &model.view else {
-            return Err(Failure::Uncertified("no VIEW".into()));
-        };
-        let ev = &model.evaluator;
-        let poll = || match options.budget.poll() {
-            Ok(None) => Ok(()),
-            Ok(Some(exhausted)) => Err(Failure::Stopped(Verdict::Stopped(Box::new(
-                exhausted.during(Phase::Temporal),
-            )))),
-            Err(error) => Err(Failure::Stopped(Verdict::BudgetMeasurement { error })),
-        };
-        let view_of = |state: &[Value]| -> Result<Value, Failure> {
-            let st = dive_eval::St::state(state.iter().cloned().map(Some).collect());
-            ev.eval_scoped(&view.pred.scope, view.pred.expr, &st)
-                .map_err(Failure::Error)
+            return Err(dive_eval::EvalError::bug("a VIEW quotient without a VIEW"));
         };
         #[allow(
             clippy::mutable_key_type,
             reason = "values are immutable; their cached hashes preserve semantic equality"
         )]
-        let mut classes: std::collections::HashMap<Value, usize> = std::collections::HashMap::new();
         let mut out = Self {
+            model,
+            view: &view.pred,
+            classes: std::collections::HashMap::new(),
             roots: Vec::new(),
             reps: Vec::new(),
-            successors: Vec::new(),
+            expanded: 0,
+            unread: std::collections::VecDeque::new(),
         };
-        let mut class_of = |out: &mut Self, state: Vec<Value>| -> Result<usize, Failure> {
-            let key = view_of(&state)?;
-            if let Some(&c) = classes.get(&key) {
-                return Ok(c);
-            }
-            if out.reps.len() >= SAFETY_QUOTIENT_CLASSES {
-                return Err(Failure::Uncertified(format!(
-                    "the VIEW has more than {SAFETY_QUOTIENT_CLASSES} classes to rebuild"
-                )));
-            }
-            classes.insert(key, out.reps.len());
-            out.reps.push(state);
-            Ok(out.reps.len() - 1)
-        };
-        let initial = complete(|sink| ev.init_states(&model.init_actions, sink), &poll)?;
+        let initial = complete(|sink| model.evaluator.init_states(&model.init_actions, sink))?;
         for state in initial {
-            poll()?;
             if !in_model(model, None, &state)? {
                 continue;
             }
-            let c = class_of(&mut out, state)?;
+            let c = out.class_of(state)?;
             if !out.roots.contains(&c) {
                 out.roots.push(c);
             }
         }
-        let mut next = 0;
-        while next < out.reps.len() {
-            poll()?;
-            let s0 = out.reps[next].clone();
+        Ok(out)
+    }
+
+    /// The class of `state`, a new one with `state` as its representative
+    /// when its `VIEW` value is new.
+    fn class_of(&mut self, state: Vec<Value>) -> Result<usize, dive_eval::EvalError> {
+        let st = dive_eval::St::state(state.iter().cloned().map(Some).collect());
+        let key = self
+            .model
+            .evaluator
+            .eval_scoped(&self.view.scope, self.view.expr, &st)?;
+        if let Some(&c) = self.classes.get(&key) {
+            return Ok(c);
+        }
+        self.classes.insert(key, self.reps.len());
+        self.reps.push(state);
+        Ok(self.reps.len() - 1)
+    }
+
+    /// Expands the classes up to `vertex`, in order.
+    fn expand_to(&mut self, vertex: usize) -> Result<(), dive_eval::EvalError> {
+        while self.expanded <= vertex && self.expanded < self.reps.len() {
+            let s0 = self.reps[self.expanded].clone();
             let vals: dive_eval::next::StateVals =
                 s0.iter().cloned().map(Some).collect::<Vec<_>>().into();
             let mut found = Vec::new();
-            for (i, action) in model.actions.iter().enumerate() {
-                let states = complete(|sink| ev.next_states(action, &vals, 0, sink), &poll)?;
+            for (i, action) in self.model.actions.iter().enumerate() {
+                let states =
+                    complete(|sink| self.model.evaluator.next_states(action, &vals, 0, sink))?;
                 for state in states {
-                    if in_model(model, Some(&s0), &state)? {
-                        let target = class_of(&mut out, state.clone())?;
+                    if in_model(self.model, Some(&s0), &state)? {
+                        let target = self.class_of(state.clone())?;
                         found.push(Original {
                             action: Some(i),
                             state,
@@ -283,10 +279,10 @@ impl ExplicitQuotient {
                     }
                 }
             }
-            out.successors.push(found);
-            next += 1;
+            self.unread.push_back(found);
+            self.expanded += 1;
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -296,15 +292,16 @@ fn in_model(
     model: &dive_model::Model,
     s0: Option<&[Value]>,
     s1: &[Value],
-) -> Result<bool, Failure> {
-    let holds = |pred: &dive_model::Pred, st: &dive_eval::St| -> Result<bool, Failure> {
-        match model.evaluator.eval_scoped(&pred.scope, pred.expr, st) {
-            Ok(Value::Bool(b)) => Ok(b),
-            Ok(_) => Err(Failure::Uncertified(
-                "a constraint that is not a Boolean".into(),
-            )),
-            Err(error) => Err(Failure::Error(error)),
-        }
+) -> Result<bool, dive_eval::EvalError> {
+    let holds = |pred: &dive_model::Pred, st: &dive_eval::St| match model.evaluator.eval_scoped(
+        &pred.scope,
+        pred.expr,
+        st,
+    )? {
+        Value::Bool(b) => Ok(b),
+        _ => Err(dive_eval::EvalError::bug(
+            "a constraint that is not a Boolean",
+        )),
     };
     let st = dive_eval::St::state(s1.iter().cloned().map(Some).collect());
     for c in &model.constraints {
@@ -326,13 +323,12 @@ fn in_model(
     Ok(true)
 }
 
-/// The complete states a generator emits; a stop is the run budget's.
+/// The complete states a generator emits.
 fn complete(
     generate: impl FnOnce(
         &mut dyn FnMut(&dive_eval::next::Successor<'_>) -> dive_eval::next::Flow,
     ) -> Result<dive_eval::next::Outcome, dive_eval::next::NextError>,
-    poll: &dyn Fn() -> Result<(), Failure>,
-) -> Result<Vec<Vec<Value>>, Failure> {
+) -> Result<Vec<Vec<Value>>, dive_eval::EvalError> {
     let mut states = Vec::new();
     let mut incomplete = false;
     generate(&mut |s: &dive_eval::next::Successor<'_>| {
@@ -344,20 +340,16 @@ fn complete(
             dive_eval::next::Flow::Stop
         }
     })
-    .map_err(|e| {
-        poll()
-            .err()
-            .unwrap_or_else(|| Failure::Uncertified(format!("rebuilding the VIEW classes: {e:?}")))
-    })?;
+    .map_err(|e| e.error)?;
     if incomplete {
-        return Err(Failure::Uncertified(
-            "a state with an unassigned variable".into(),
+        return Err(dive_eval::EvalError::bug(
+            "a state with an unassigned variable",
         ));
     }
     Ok(states)
 }
 
-impl Quotient for ExplicitQuotient {
+impl Quotient for ExplicitQuotient<'_> {
     fn vertices(&self) -> usize {
         self.reps.len()
     }
@@ -374,9 +366,18 @@ impl Quotient for ExplicitQuotient {
     }
 
     fn successors(&mut self, vertex: usize) -> Result<Vec<Original>, String> {
-        self.successors
-            .get(vertex)
-            .cloned()
+        self.expand_to(vertex)
+            .map_err(|e| format!("rebuilding the VIEW classes: {}", e.message()))?;
+        // The certificate reads each class's successors once, in order.
+        let first = self.expanded - self.unread.len();
+        if vertex < first || vertex >= self.expanded {
+            return Err(format!("class {vertex} has no successors to read"));
+        }
+        for _ in first..vertex {
+            self.unread.pop_front();
+        }
+        self.unread
+            .pop_front()
             .ok_or_else(|| format!("class {vertex} has no successors"))
     }
 }

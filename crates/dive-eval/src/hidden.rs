@@ -103,6 +103,9 @@ enum Node {
         mask: u64,
         var: usize,
         path: Vec<Value>,
+        /// The kind of the representative's value there, which every state
+        /// of the class has there too (`dive_liveness::view` checks it).
+        kind: Option<Kind>,
     },
     /// A deterministic operator applied to values.
     Op { op: TermOp, args: Vec<Abs> },
@@ -125,6 +128,51 @@ enum TermOp {
     Set,
 }
 
+/// The kind of a value: an operator defined for operands of one kind fails
+/// on another, and equality fails between scalars of different kinds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A Boolean.
+    Bool,
+    /// An integer.
+    Int,
+    /// A string.
+    Str,
+    /// A model value.
+    Model,
+    /// A set.
+    Set,
+    /// A function, tuple or record.
+    Fcn,
+}
+
+impl Kind {
+    /// The kind of `v`.
+    #[must_use]
+    pub const fn of(v: &Value) -> Self {
+        match v {
+            Value::Bool(_) => Self::Bool,
+            Value::Int(_) | Value::BigInt(_) => Self::Int,
+            Value::Str(_) => Self::Str,
+            Value::Model(_) => Self::Model,
+            Value::Set(_) => Self::Set,
+            Value::Fcn(_) => Self::Fcn,
+        }
+    }
+}
+
+/// The part of `v` at `path`.
+#[must_use]
+pub fn value_at<'v>(v: &'v Value, path: &[Value]) -> Option<&'v Value> {
+    let Some((first, rest)) = path.split_first() else {
+        return Some(v);
+    };
+    match v {
+        Value::Fcn(f) => value_at(f.apply(first)?, rest),
+        _ => None,
+    }
+}
+
 /// The next mask or fresh term number.
 static NEXT_TERM: AtomicU64 = AtomicU64::new(0);
 
@@ -138,6 +186,74 @@ impl Term {
     fn op(op: TermOp, args: Vec<Abs>) -> Abs {
         Abs::Hidden(Self(Arc::new(Node::Op { op, args })))
     }
+
+    /// The kind every value the term stands for has, when it is known.
+    fn kind(&self) -> Option<Kind> {
+        use BuiltinOp as B;
+        match &*self.0 {
+            Node::Leaf { kind, .. } => *kind,
+            Node::Fresh(_) => None,
+            Node::Op { op, args } => match op {
+                TermOp::Std(s) if int_std(*s) => Some(Kind::Int),
+                TermOp::Std(s) if comparison_std(*s) => Some(Kind::Bool),
+                TermOp::Std(StdOp::IntegersDotDot | StdOp::NaturalsDotDot) | TermOp::Set => {
+                    Some(Kind::Set)
+                }
+                TermOp::Builtin(
+                    B::Eq
+                    | B::Neq
+                    | B::In
+                    | B::NotIn
+                    | B::Subseteq
+                    | B::Not
+                    | B::And
+                    | B::Or
+                    | B::Implies
+                    | B::Equiv,
+                ) => Some(Kind::Bool),
+                TermOp::Cond => match args.as_slice() {
+                    [_, a, b] if a.kind() == b.kind() => a.kind(),
+                    _ => None,
+                },
+                _ => None,
+            },
+        }
+    }
+}
+
+/// Integer arithmetic that is defined on all integers.
+const fn int_std(op: StdOp) -> bool {
+    use StdOp as S;
+    matches!(
+        op,
+        S::IntegersPlus
+            | S::IntegersMinus
+            | S::IntegersTimes
+            | S::IntegersNeg
+            | S::NaturalsPlus
+            | S::NaturalsMinus
+            | S::NaturalsTimes
+            | S::IntegersDiv
+            | S::NaturalsDiv
+            | S::IntegersMod
+            | S::NaturalsMod
+    )
+}
+
+/// Integer comparisons.
+const fn comparison_std(op: StdOp) -> bool {
+    use StdOp as S;
+    matches!(
+        op,
+        S::IntegersLt
+            | S::IntegersLeq
+            | S::IntegersGt
+            | S::IntegersGeq
+            | S::NaturalsLt
+            | S::NaturalsLeq
+            | S::NaturalsGt
+            | S::NaturalsGeq
+    )
 }
 
 /// Whether a built-in operator is a function of its operands' values.
@@ -165,21 +281,106 @@ const fn pure_builtin(op: BuiltinOp) -> bool {
     )
 }
 
-/// A built-in operator applied to values, hidden.
-fn builtin_term(op: BuiltinOp, args: &[Abs]) -> Abs {
-    if pure_builtin(op) {
+/// A built-in operator applied to values, hidden. It is computed only when
+/// it is defined for every value of the hidden parts: equality of two values
+/// of one kind (not model values, which TLC may refuse to compare),
+/// membership of a value in an enumerated set whose elements all have its
+/// kind, and the Boolean operators on Booleans. Anything else may fail in a
+/// state the term stands for ([`partial`]). Under TLC's comparisons
+/// (`tlc`), a kind says nothing of the elements of a set or the values of
+/// a function, and TLC refuses to compare `{1}` with `{"a"}`, so equality
+/// and membership of sets and functions are not computed either.
+fn builtin_term(op: BuiltinOp, args: &[Abs], e: ExprId, tlc: bool) -> R<Abs> {
+    use BuiltinOp as B;
+    let comparable = |k: Option<Kind>| {
+        k.is_some() && k != Some(Kind::Model) && !(tlc && matches!(k, Some(Kind::Set | Kind::Fcn)))
+    };
+    let total = match (op, args) {
+        (B::Eq | B::Neq, [a, b]) => {
+            let k = a.kind();
+            comparable(k) && k == b.kind()
+        }
+        (B::In | B::NotIn, [x, Abs::Known(Value::Set(s))]) => {
+            let k = x.kind();
+            comparable(k)
+                && s.stored_elements()
+                    .is_some_and(|items| items.iter().all(|y| Some(Kind::of(y)) == k))
+        }
+        (B::Not | B::And | B::Or | B::Implies | B::Equiv, _) => {
+            args.iter().all(|a| a.kind() == Some(Kind::Bool))
+        }
+        _ => false,
+    };
+    if !total {
+        return Err(partial(e));
+    }
+    Ok(if pure_builtin(op) {
         Term::op(TermOp::Builtin(op), args.to_vec())
     } else {
         Abs::Hidden(Term::fresh())
-    }
+    })
 }
 
-/// A standard-module operator applied to values, hidden.
-fn std_term(op: StdOp, args: &[Abs]) -> Abs {
-    if !op.impure() && op.support() == dive_ir::StdSupport::Core {
-        Term::op(TermOp::Std(op), args.to_vec())
-    } else {
-        Abs::Hidden(Term::fresh())
+/// A standard-module operator applied to values, hidden. An operator that
+/// may fail for some values of its operands, such as `\div` by zero or
+/// `Head` of the empty sequence, is not computed: a state the term stands
+/// for could raise the error ([`total_std`]).
+fn std_term(op: StdOp, args: &[Abs], e: ExprId) -> R<Abs> {
+    let ints = args.iter().all(|a| a.kind() == Some(Kind::Int));
+    let total = ints
+        && match op {
+            StdOp::IntegersDiv | StdOp::NaturalsDiv | StdOp::IntegersMod | StdOp::NaturalsMod => {
+                total_division(op, args.get(1).and_then(Abs::known))
+            }
+            _ => total_std(op),
+        };
+    if !total {
+        return Err(partial(e));
+    }
+    Ok(
+        if !op.impure() && op.support() == dive_ir::StdSupport::Core {
+            Term::op(TermOp::Std(op), args.to_vec())
+        } else {
+            Abs::Hidden(Term::fresh())
+        },
+    )
+}
+
+/// Whether a standard-module operator on integer operands is defined for
+/// all of them: arithmetic other than division, the comparisons and
+/// intervals. Every other standard operator over data the VIEW drops is not
+/// computed. TLC's 32-bit overflow is not counted (D-058).
+const fn total_std(op: StdOp) -> bool {
+    (int_std(op)
+        && !matches!(
+            op,
+            StdOp::IntegersDiv | StdOp::NaturalsDiv | StdOp::IntegersMod | StdOp::NaturalsMod
+        ))
+        || comparison_std(op)
+        || matches!(op, StdOp::IntegersDotDot | StdOp::NaturalsDotDot)
+}
+
+/// Whether `op` is `\div` or `%` with a positive divisor `d`, for which it
+/// is defined (TLC's 32-bit `\div` overflows only for -1).
+fn total_division(op: StdOp, d: Option<&Value>) -> bool {
+    use StdOp as S;
+    let positive = d
+        .and_then(Value::as_int)
+        .is_some_and(|d| d > dive_value::Int::from(0_i64));
+    let division = matches!(
+        op,
+        S::IntegersDiv | S::NaturalsDiv | S::IntegersMod | S::NaturalsMod
+    );
+    division && positive
+}
+
+/// A partial operator reached by data the VIEW drops: undecided, as a
+/// state the operands stand for may make it fail. A junction never sets
+/// it aside ([`complete`]).
+fn partial(e: ExprId) -> Fail {
+    Fail::Undecided {
+        expr: e,
+        what: "a partial operator (one that can fail, such as division or function application)",
     }
 }
 
@@ -210,6 +411,33 @@ impl Abs {
         match self {
             Self::Known(v) => Some(v),
             _ => None,
+        }
+    }
+
+    /// The kind every value this stands for has, when it is known.
+    #[must_use]
+    pub fn kind(&self) -> Option<Kind> {
+        match self {
+            Self::Known(v) => Some(Kind::of(v)),
+            Self::Fcn(_) => Some(Kind::Fcn),
+            Self::Hidden(t) => t.kind(),
+        }
+    }
+
+    /// The part at `path`, when the value has one there.
+    #[must_use]
+    pub fn at(&self, path: &[Value]) -> Option<Self> {
+        let Some((first, rest)) = path.split_first() else {
+            return Some(self.clone());
+        };
+        match self {
+            Self::Known(v) => value_at(v, path).map(|v| Self::Known(v.clone())),
+            Self::Fcn(p) => p
+                .entries
+                .iter()
+                .find(|(k, _)| k == first)
+                .and_then(|(_, v)| v.at(rest)),
+            Self::Hidden(_) => None,
         }
     }
 
@@ -262,6 +490,7 @@ impl Abs {
                 mask,
                 var,
                 path: at.clone(),
+                kind: self.kind(),
             }))));
         }
         let Some(mut partial) = self.entries() else {
@@ -666,6 +895,11 @@ impl Evaluator {
 type Branch = Vec<Option<Abs>>;
 
 impl Session {
+    /// Whether the run compares values by TLC's rules (`--compat=tlc`).
+    fn tlc_comparisons(&self) -> bool {
+        self.core.opts.comparisons == crate::Comparisons::Tlc
+    }
+
     /// How often the host's stop is polled, in expression evaluations.
     const POLL: u64 = 1 << 10;
 
@@ -899,13 +1133,19 @@ impl Session {
         self.structural(env, st, e)
     }
 
+    /// The Boolean `e`; a Boolean term of hidden data is undecided as
+    /// [`complete`], any other hidden value as [`partial`].
     fn decide(&self, env: &mut AEnv, st: &ASt, e: ExprId, what: &'static str) -> R<bool> {
         match self.eval_in(env, st, e)? {
             Abs::Known(Value::Bool(b)) => Ok(b),
             Abs::Known(_) => Err(Fail::Eval(EvalError::general(format!(
                 "{what} is not a Boolean"
             )))),
-            _ => Err(Fail::Undecided { expr: e, what }),
+            a if a.kind() == Some(Kind::Bool) => Err(Fail::Undecided {
+                expr: e,
+                what: COMPLETE,
+            }),
+            _ => Err(partial(e)),
         }
     }
 
@@ -957,11 +1197,12 @@ impl Session {
                 let mut pending = Pending::default();
                 for item in items {
                     let r = self.decide(env, st, *item, "a junction operand");
-                    if pending.decides(r, decides)? {
+                    let may_fail = !complete(&r, *item);
+                    if pending.decides(r, decides, may_fail)? {
                         return Ok(Abs::Known(Value::Bool(decides)));
                     }
                 }
-                pending.finish(Abs::Known(Value::Bool(!decides)))
+                pending.finish_at(Abs::Known(Value::Bool(!decides)), e)
             }
             Expr::Not(a) => Ok(Abs::Known(Value::Bool(!self.decide(
                 env,
@@ -991,6 +1232,7 @@ impl Session {
                 Abs::Known(_) => Err(Fail::Eval(EvalError::general(
                     "an IF test is not a Boolean",
                 ))),
+                c if c.kind() != Some(Kind::Bool) => Err(partial(e)),
                 c => {
                     // A value chosen by hidden data: both branches, each of
                     // which must evaluate for every value of that data.
@@ -1036,7 +1278,8 @@ impl Session {
                         // data does not matter once another decides.
                         let decides = *kind == QuantKind::Exists;
                         let r = this.decide(env, st, *body, "a quantifier body");
-                        if pending.decides(r, decides)? {
+                        let may_fail = !complete(&r, *body);
+                        if pending.decides(r, decides, may_fail)? {
                             result = decides;
                             return Ok(false);
                         }
@@ -1058,7 +1301,7 @@ impl Session {
                 if result != (*kind == QuantKind::Forall) {
                     return Ok(Abs::Known(Value::Bool(result)));
                 }
-                pending.finish(Abs::Known(Value::Bool(result)))
+                pending.finish_at(Abs::Known(Value::Bool(result)), e)
             }
             Expr::SetFilter { bound, pred } => {
                 let mut kept = Vec::new();
@@ -1174,7 +1417,10 @@ impl Session {
                     for p in &*u.path {
                         match self.eval_in(env, st, *p)? {
                             Abs::Known(k) => path.push(k),
-                            _ => return Ok(Abs::Hidden(Term::fresh())),
+                            // The update runs, and may fail, in the
+                            // states where the key is in the domain: not
+                            // computed.
+                            _ => return Err(partial(e)),
                         }
                     }
                     value = self.except(env, st, &value, &path, u.value)?;
@@ -1845,12 +2091,14 @@ impl Session {
                 self.core
                     .apply_op_values(&mut cenv, &cst, &OpVal::Std(s), &known, e)
             });
+            // An operator that reads data the VIEW drops may fail in a
+            // state the class stands for: not computed.
             if missing {
-                return Ok(Abs::Hidden(Term::fresh()));
+                return Err(partial(e));
             }
             return Ok(Abs::Known(r?));
         }
-        let opaque = || Ok(std_term(s, &vals));
+        let opaque = || std_term(s, &vals, e);
         let seq = |v: &Abs| -> Option<Vec<Abs>> {
             let p = v.entries()?;
             if p.shape != Shape::Tuple && !p.entries.is_empty() {
@@ -1926,8 +2174,10 @@ impl Session {
                 _ => opaque(),
             },
             (StdOp::SequencesSelectSeq, [a]) => {
+                // The test runs, and may fail, on each element of a
+                // hidden sequence: not computed.
                 let Some(items) = seq(a) else {
-                    return Ok(Abs::Hidden(Term::fresh()));
+                    return Err(partial(e));
                 };
                 let Some(test) = ops.first() else {
                     return Err(Fail::Unsupported {
@@ -1963,7 +2213,7 @@ impl Session {
         match (op, vals) {
             (BuiltinOp::Eq | BuiltinOp::Neq, [a, b]) => match self.equal(a, b)? {
                 Some(eq) => Ok(Abs::Known(Value::Bool(eq == (op == BuiltinOp::Eq)))),
-                None => Ok(builtin_term(op, vals)),
+                None => builtin_term(op, vals, e, self.tlc_comparisons()),
             },
             (BuiltinOp::In | BuiltinOp::NotIn, [Abs::Known(x), Abs::Known(set)]) => {
                 let m = self.core.member(x, set)?;
@@ -1974,6 +2224,13 @@ impl Session {
                 [Abs::Known(a), Abs::Known(b)],
             ) => Ok(Abs::Known(self.core.set_op(op, a.clone(), b.clone())?)),
             (BuiltinOp::In | BuiltinOp::NotIn, [x, Abs::Known(Value::Set(s))]) => {
+                // Only an enumerated set is compared element by element: a
+                // lazy one (a function set, `SUBSET`, a record set) would be
+                // enumerated first, which can be far larger than any answer
+                // it could give for a value with hidden parts.
+                if s.stored_elements().is_none() && !s.has_cached_elements() {
+                    return builtin_term(op, vals, e, self.tlc_comparisons());
+                }
                 let mut any = false;
                 for y in s.elements(self.core.ctx).map_err(EvalError::from)?.iter() {
                     match self.equal(x, &Abs::Known(y.clone()))? {
@@ -1982,7 +2239,7 @@ impl Session {
                             break;
                         }
                         Some(false) => {}
-                        None => return Ok(builtin_term(op, vals)),
+                        None => return builtin_term(op, vals, e, self.tlc_comparisons()),
                     }
                 }
                 Ok(Abs::Known(Value::Bool(any == (op == BuiltinOp::In))))
@@ -1995,13 +2252,13 @@ impl Session {
                     )
                     .map_err(EvalError::from)?,
                 )),
-                None => Ok(builtin_term(op, vals)),
+                None => builtin_term(op, vals, e, self.tlc_comparisons()),
             },
             _ if vals.iter().all(Abs::is_known) => Err(Fail::Unsupported {
                 expr: e,
                 what: "a built-in operator over values computed from hidden data",
             }),
-            _ => Ok(builtin_term(op, vals)),
+            _ => builtin_term(op, vals, e, self.tlc_comparisons()),
         }
     }
 
@@ -2019,12 +2276,21 @@ impl Session {
                 let (Some(p), Some(q)) = (a.entries(), b.entries()) else {
                     return Ok(None);
                 };
+                // TLC's comparison refuses values of different shapes, and
+                // Core's TLC-profile comparison refuses them in any component,
+                // before lengths, keys or the other components decide. So
+                // under TLC comparisons a component pair that may be of
+                // different shapes in some state of the class keeps the whole
+                // comparison undecided; only then may the walk below decide.
+                if self.tlc_comparisons() && self.tlc_may_refuse(a, b)? {
+                    return Ok(None);
+                }
                 if p.entries.len() != q.entries.len() {
                     return Ok(Some(false));
                 }
                 let mut unknown = false;
                 for (k, v) in &p.entries {
-                    let Some((_, w)) = q.entries.iter().find(|(j, _)| j == k) else {
+                    let Some(w) = entry(&q, k) else {
                         return Ok(Some(false));
                     };
                     match self.equal(v, w)? {
@@ -2036,6 +2302,38 @@ impl Session {
                 Ok(if unknown { None } else { Some(true) })
             }
         }
+    }
+
+    /// Whether TLC's comparison of `v` with `w` may refuse in some state of
+    /// the class, as Core's TLC-profile comparison does when any component
+    /// pair differs in shape: unless they are computed alike, both known (an
+    /// error comparing them is returned), Booleans, integers or strings of
+    /// one kind, or functions of one shape whose pairs at the keys both have
+    /// are, recursively. A hidden part whose kind differs across the class's
+    /// states has no kind, so it may refuse.
+    fn tlc_may_refuse(&self, v: &Abs, w: &Abs) -> R<bool> {
+        if let (Abs::Known(x), Abs::Known(y)) = (v, w) {
+            self.core.equals(x, y)?;
+            return Ok(false);
+        }
+        if self.same(v, w)? {
+            return Ok(false);
+        }
+        if let (Some(p), Some(q)) = (v.entries(), w.entries()) {
+            if p.shape != q.shape {
+                return Ok(true);
+            }
+            for (k, x) in &p.entries {
+                if let Some(y) = entry(&q, k)
+                    && self.tlc_may_refuse(x, y)?
+                {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+        let k = v.kind();
+        Ok(!(k == w.kind() && matches!(k, Some(Kind::Bool | Kind::Int | Kind::Str))))
     }
 
     /// Whether `a` and `b` are computed alike: the same known values and the
@@ -2065,11 +2363,14 @@ impl Session {
         }
         match (&*s.0, &*t.0) {
             (
-                Node::Leaf { mask, var, path },
+                Node::Leaf {
+                    mask, var, path, ..
+                },
                 Node::Leaf {
                     mask: m,
                     var: v,
                     path: p,
+                    ..
                 },
             ) => Ok(mask == m && var == v && path == p),
             (Node::Op { op, args }, Node::Op { op: o, args: a }) => {
@@ -2090,8 +2391,10 @@ impl Session {
 
     /// `f[a]` for abstract `f` and `a`.
     fn apply_value(&self, f: &Abs, a: &Abs, e: ExprId) -> R<Abs> {
+        // An argument or a function the VIEW drops may be outside the
+        // domain in some state of the class.
         let Abs::Known(key) = a else {
-            return Ok(Term::op(TermOp::Apply, vec![f.clone(), a.clone()]));
+            return Err(partial(e));
         };
         match f {
             Abs::Known(Value::Fcn(fcn)) => Ok(Abs::Known(self.core.apply_fcn(fcn, key)?)),
@@ -2099,7 +2402,7 @@ impl Session {
                 expr: e,
                 what: "application of a non-function",
             }),
-            Abs::Hidden(_) => Ok(Term::op(TermOp::Apply, vec![f.clone(), a.clone()])),
+            Abs::Hidden(_) => Err(partial(e)),
             Abs::Fcn(p) => p
                 .entries
                 .iter()
@@ -2539,8 +2842,10 @@ impl Session {
                 let mut pending = Pending::default();
                 let mut found = false;
                 self.for_each_binding(&mut env.clone(), &st, bounds, e, &mut |this, env1| {
+                    // The rest of the action runs too: an undecided result
+                    // may hide a failure there.
                     let r = this.en(*body, acts, env1, s0, s1.clone());
-                    if pending.decides(r, true)? {
+                    if pending.decides(r, true, true)? {
                         found = true;
                         return Ok(false);
                     }
@@ -2603,7 +2908,7 @@ impl Session {
                     let mut pending = Pending::default();
                     for &i in items {
                         let r = self.en(i, acts, env, s0, s1.clone());
-                        if pending.decides(r, true)? {
+                        if pending.decides(r, true, true)? {
                             return Ok(true);
                         }
                     }
@@ -2623,9 +2928,11 @@ impl Session {
             Expr::StepBox { action, sub } => match self.en(*action, acts, env, s0, s1.clone()) {
                 Ok(true) => Ok(true),
                 Ok(false) => self.en_unchanged(*sub, acts, env, s0, s1),
+                // The action, with the rest of the conjunction, is evaluated
+                // first: undecided, it may hide a failure, so it is never
+                // dropped for the unchanged subscript.
                 Err(f @ Fail::Undecided { .. }) => {
                     match self.en_unchanged(*sub, acts, env, s0, s1) {
-                        Ok(true) => Ok(true),
                         Err(g) if g.ends_evaluation() => Err(g),
                         _ => Err(f),
                     }
@@ -2744,7 +3051,7 @@ impl Session {
             let mut s2 = s1.clone();
             s2[var] = Some(Abs::Known(x.clone()));
             let r = self.econt(acts, s0, s2);
-            if pending.decides(r, true)? {
+            if pending.decides(r, true, true)? {
                 return Ok(true);
             }
         }
@@ -3102,10 +3409,23 @@ impl Session {
     }
 }
 
+/// What a fully evaluated Boolean of hidden data is undecided as.
+const COMPLETE: &str = "a Boolean of data the VIEW drops";
+
+/// Whether `r`, the result of deciding the operand `e`, is a Boolean term
+/// evaluated to the end: no part of `e` was left unevaluated, and every
+/// operator in it is defined for every value of the hidden data, so it is
+/// the same Boolean in every state of the class without raising an error.
+fn complete(r: &R<bool>, e: ExprId) -> bool {
+    matches!(r, Err(Fail::Undecided { expr, what }) if *expr == e && *what == COMPLETE)
+}
+
 /// The first operand of a junction or a quantifier that depends on hidden
-/// data, while no other operand has decided it.
+/// data, while no other operand has decided it, and whether any undecided
+/// operand so far may fail: evaluated before the deciding operand, it
+/// would raise its error in some state, so it is never dropped.
 #[derive(Default)]
-struct Pending(Option<Fail>);
+struct Pending(Option<Fail>, bool);
 
 impl Fail {
     /// A host interruption (time limit, cancellation) or a resource limit
@@ -3121,29 +3441,76 @@ impl Fail {
 
 impl Pending {
     /// Whether the operand `r` decides the junction, whose deciding value is
-    /// `decides`. An undecided operand is kept; any other failure fails the
-    /// junction, as undecided if an operand before it was.
-    fn decides(&mut self, r: R<bool>, decides: bool) -> R<bool> {
+    /// `decides`. An undecided operand is kept, with `may_fail` telling
+    /// whether it was left unevaluated or may raise an error in some state
+    /// (it is not [`complete`]); any other
+    /// failure fails the junction, as undecided if an operand before it was.
+    /// An operand that decides after one that may fail is no decision.
+    fn decides(&mut self, r: R<bool>, decides: bool, may_fail: bool) -> R<bool> {
         match r {
+            Ok(b) if b == decides && self.1 => Err(self.0.take().map_or_else(
+                || Fail::Eval(EvalError::bug("a pending operand without its failure")),
+                may_fail_as,
+            )),
             Ok(b) => Ok(b == decides),
             Err(f @ Fail::Undecided { .. }) => {
-                self.0.get_or_insert(f);
+                // The failure kept is one that may fail, when there is one.
+                if may_fail && !self.1 {
+                    self.0 = Some(f);
+                } else {
+                    self.0.get_or_insert(f);
+                }
+                self.1 |= may_fail;
                 Ok(false)
             }
             // A spent budget or a stopped run is never hidden behind an
             // earlier undecided operand: the junction must not go on.
             Err(f) if f.ends_evaluation() => Err(f),
-            Err(f) => Err(self.0.take().unwrap_or(f)),
+            // An error after an undecided operand: in a state where that
+            // operand decides, the junction ends before the error, and in
+            // another it raises it, so the junction may fail.
+            Err(f) => Err(self.0.take().map_or(f, may_fail_as)),
+        }
+    }
+
+    /// The value of the junction or quantifier `e` when no operand decided
+    /// it: undecided as a complete Boolean when every undecided operand was
+    /// one ([`complete`]).
+    fn finish_at(self, value: Abs, e: ExprId) -> R<Abs> {
+        match self.0 {
+            Some(_) if !self.1 => Err(Fail::Undecided {
+                expr: e,
+                what: COMPLETE,
+            }),
+            Some(f) => Err(may_fail_as(f)),
+            None => Ok(value),
         }
     }
 
     /// The junction's value when no operand decided it.
     fn finish(self, value: Abs) -> R<Abs> {
         match self.0 {
+            Some(f) if self.1 => Err(may_fail_as(f)),
             Some(f) => Err(f),
             None => Ok(value),
         }
     }
+}
+
+/// The failure of a junction whose undecided operands include one that may
+/// fail: an undecided one is [`partial`], never a [`complete`] Boolean that
+/// an enclosing junction reaching the same expression again (an operator
+/// called twice, a `LET` or a `RECURSIVE` operator) would set aside.
+fn may_fail_as(f: Fail) -> Fail {
+    match f {
+        Fail::Undecided { expr, .. } => partial(expr),
+        other => other,
+    }
+}
+
+/// The value of `p` at the key `k`, when it has one.
+fn entry<'p>(p: &'p Partial, k: &Value) -> Option<&'p Abs> {
+    p.entries.iter().find(|(j, _)| j == k).map(|(_, v)| v)
 }
 
 /// The key of the `i`-th element of a tuple.

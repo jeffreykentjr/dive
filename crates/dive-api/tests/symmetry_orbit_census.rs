@@ -1,7 +1,7 @@
 //! Exhaustive labeled controls for the optional orbit measurement.
 #![allow(clippy::unwrap_used, reason = "test assertions and temporary fixtures")]
 
-use dive_api::{CheckRequest, Store, check_file_core_opts};
+use dive_api::{CheckRequest, Store, check_file, check_file_core_opts};
 use serde_json::json;
 
 #[test]
@@ -58,17 +58,51 @@ View == Cardinality(x)
     let partial = run("SYMMETRY Sym\n", Store::Exact, Some(2), "+orbit-census", 1);
     assert_eq!(partial["verdict"], "stopped");
     assert!(partial["core"]["metrics"].get("orbit_census").is_none());
-    for (extra, store) in [
-        ("SYMMETRY Sym\nVIEW View\n", Store::Exact),
-        ("SYMMETRY Sym\n", Store::Fingerprint),
-    ] {
-        let plain = run(extra, store, None, "", 1);
-        let measured = run(extra, store, None, "+orbit-census", 1);
-        assert_eq!(measured["verdict"], plain["verdict"]);
-        assert_eq!(measured["statistics"], plain["statistics"]);
+    // A success under a VIEW is never measured: the VIEW certificate
+    // declines SYMMETRY, so the run checks the graph without the VIEW
+    // (below). Fingerprint storage keeps no full state identities.
+    let plain = run("SYMMETRY Sym\n", Store::Fingerprint, None, "", 1);
+    let measured = run(
+        "SYMMETRY Sym\n",
+        Store::Fingerprint,
+        None,
+        "+orbit-census",
+        1,
+    );
+    assert_eq!(measured["verdict"], plain["verdict"]);
+    assert_eq!(measured["statistics"], plain["statistics"]);
+    assert_eq!(
+        measured["core"]["metrics"]["orbit_census"]["status"],
+        "unavailable"
+    );
+    // The VIEW certificate declines SYMMETRY, with or without deadlock
+    // checking, and the run checks the graph without the VIEW: the verdict
+    // and counts of the SYMMETRY run alone.
+    let full = |extra: &str| {
+        std::fs::write(&cfg, format!("{common}{extra}")).unwrap();
+        check_file(&CheckRequest {
+            file: file.clone(),
+            config: Some(cfg.clone()),
+            workers: Some(1),
+            seed: Some(0),
+            ..CheckRequest::default()
+        })
+        .unwrap()
+        .to_json()
+    };
+    let reduced = full("SYMMETRY Sym\n");
+    assert_eq!(reduced["verdict"], "success", "{reduced}");
+    for deadlock in ["", "CHECK_DEADLOCK FALSE\n"] {
+        let viewed = full(&format!("SYMMETRY Sym\nVIEW View\n{deadlock}"));
+        assert_eq!(viewed["verdict"], "success", "{viewed}");
+        assert_eq!(viewed["view_liveness"]["effective"], "concrete", "{viewed}");
+        let reason = viewed["view_liveness"]["uncertified"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(reason.contains("does not cover SYMMETRY"), "{viewed}");
         assert_eq!(
-            measured["core"]["metrics"]["orbit_census"]["status"],
-            "unavailable"
+            viewed["statistics"]["distinct"], reduced["statistics"]["distinct"],
+            "{viewed}"
         );
     }
     std::fs::remove_dir_all(root).unwrap();

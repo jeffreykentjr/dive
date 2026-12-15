@@ -1016,18 +1016,18 @@ classes. TLC instead labels two classes by the first step it generates
 between them, so its answer can depend on generation order
 ([D-059](../tlc-differences.md#d-059-liveness-under-a-view-whose-steps-into-one-class-differ)).
 
-An action property `[][A]_v` alone, with no other temporal property, is
-checked during the search on the steps out of the kept states. A violation
-found there is reported with TLC's counts. A success holds only once Core
-has proved, in the same way, that `A` reads no data the `VIEW` drops on any
-step, including a step to a state outside the model (one a `CONSTRAINT` or
-`ACTION_CONSTRAINT` excludes), which the search also checks; otherwise the property is checked on the full state space as above.
-With `--checkpoint` or `--recover`, such an unproved success is refused by
-name instead.
-
-The certificate covers temporal properties only. An `INVARIANT` is checked
-only on the kept states, as in TLC, so a state the `VIEW` merges into an
-earlier one is never checked against it.
+Invariants (`INVARIANT`, and `PROPERTY` parts of the form `[]P`) and action
+properties `[][A]_v` are checked during the search, on the kept states and
+the steps out of them. A violation found there is reported with TLC's
+counts. A success holds only once Core has proved, in the same way, that
+they read no data the `VIEW` drops, also on a step to a state outside the
+model (one a `CONSTRAINT` or `ACTION_CONSTRAINT` excludes), which the search
+checks too; otherwise the check runs on the full state space as above, in
+both profiles. The same holds for a `PROPERTY`'s initial predicate, which
+the search checks only on the initial states it keeps, and for deadlock: a
+merged state may have no successor where the kept one has. With a temporal
+property as well, the one proof covers them all. With `--checkpoint` or
+`--recover`, an unproved success is refused by name instead.
 
 The certificate's evaluations follow `--time-limit` and cancellation. One
 evaluation over dropped data that runs past a fixed work budget (a recursion
