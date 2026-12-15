@@ -3279,10 +3279,10 @@ impl Machine {
             // Both the condition and the branches' equality are open: the
             // value depends on both, settled jointly when they relate
             // known scalars.
-            Err(e) if crate::eq3::is_open(&e) => {
+            Err(branches) if crate::eq3::is_open(&branches) => {
                 let mut both = Open::default();
                 both.note(cond);
-                both.note(e);
+                both.note(branches);
                 Err(both
                     .error()
                     .unwrap_or_else(|| Error::internal("an open condition without an error")))

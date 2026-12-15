@@ -912,7 +912,9 @@ fn leaves(v: &Value, ctx: Ctx, out: &mut Vec<String>, depth: u8) -> bool {
             depth < 8 && elems.iter().all(|e| leaves(e, ctx, out, depth + 1))
         }
         Value::Fcn(f) => {
-            depth < 8 && f.iter().all(|(k, e)| leaves(&k, ctx, out, depth + 1) && leaves(e, ctx, out, depth + 1))
+            depth < 8
+                && f.iter()
+                    .all(|(k, e)| leaves(&k, ctx, out, depth + 1) && leaves(e, ctx, out, depth + 1))
         }
         _ => {
             let shown = show(v, ctx);
