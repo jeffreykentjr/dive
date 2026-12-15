@@ -196,3 +196,107 @@ fn a_state_storing_an_undetermined_set_stops() {
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// `v \in S` binds the elements of a set whose identity TLA+ leaves open as
+/// written (ADR 0172 rule 1), as `\E y \in S : v = y` does; a state that
+/// would store such a set stops. The validator's `eq3_cases` test checks
+/// the same models.
+#[test]
+fn initial_states_enumerate_undetermined_sets_as_written() {
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("dive-eq3-enum-{}-{suffix}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let cases = [
+        ("v \\in {TRUE, 1}", "2 states"),
+        ("v \\in ({0} \\ {TRUE, 1, 0})", "0 states"),
+        ("v \\in {TRUE, 1} \\cup {2}", "3 states"),
+        ("v \\in UNION {{TRUE}, {1}}", "2 states"),
+        ("v \\in {x \\in {TRUE, 1} : TRUE}", "2 states"),
+        ("v \\in {x : x \\in {TRUE, 1}}", "2 states"),
+        ("v = SUBSET {TRUE, 1}", "unspecified-value"),
+        ("v = {TRUE, 1} \\X {2}", "unspecified-value"),
+        ("v = {{TRUE, 1}, {2}}", "unspecified-value"),
+        ("v = Cardinality({{TRUE, 1}, {2}})", "1 states"),
+        ("v = [e |-> {1} \\X {TRUE, 1}]", "unspecified-value"),
+        ("v = <<{1} \\X {TRUE, 1}>>", "unspecified-value"),
+        (
+            "v = (<<1, TRUE>> \\in [e |-> {1} \\X {TRUE, 1}].e)",
+            "1 states",
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (i, (init, want)) in cases.iter().enumerate() {
+        let got = initial(&dir, i, init);
+        if got != *want {
+            failures.push(format!("{init}: want {want}, got {got}"));
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The counterexample of a successor that would store a record holding an
+/// undetermined set ends in that state's `unspecified-value`, and
+/// independent validation reproduces it (ADR 0172 rule 1).
+#[test]
+fn a_stored_undetermined_set_trace_validates() {
+    use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("dive-eq3-trace-{}-{suffix}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    for (i, next) in [
+        "v' = [e |-> {TRUE, 1}]",
+        "v' = <<[e |-> {TRUE, 1}]>>",
+        "v' = [x \\in {1} |-> [e |-> {TRUE, 1}]]",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let file = dir.join(format!("Trace{i}.tla"));
+        std::fs::write(
+            &file,
+            format!(
+                "---- MODULE Trace{i} ----\nVARIABLE v\nInit == v = 0\nNext == v = 0 /\\ {next}\n====\n"
+            ),
+        )
+        .expect("spec");
+        let config = file.with_extension("cfg");
+        std::fs::write(&config, "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n").expect("config");
+        let req = CheckRequest {
+            config: Some(config.clone()),
+            file: file.clone(),
+            workers: Some(1),
+            seed: Some(0),
+            fp: Some(0),
+            ..CheckRequest::default()
+        };
+        let json = check_file_core_opts(&req, "")
+            .expect("core invocation")
+            .to_json();
+        assert_eq!(json["verdict"], "evaluation-error", "{next}: {json:#}");
+        assert!(
+            json["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("unspecified-value: ")),
+            "{next}: {json:#}"
+        );
+        let options = TraceOptions {
+            run: Some((0, 0)),
+            ..TraceOptions::default()
+        };
+        let validator = SpecModel::load(&file, &config, &options).expect("bind validator");
+        let doc = TraceDoc::from_json(&json["counterexample"]["trace"]).expect("trace");
+        let validation = validator
+            .try_validate(&doc)
+            .expect("validation runs")
+            .validation;
+        assert_eq!(validation, Validation::Valid, "{next}: {json:#}");
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}

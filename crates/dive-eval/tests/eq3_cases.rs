@@ -200,3 +200,31 @@ fn a_state_storing_an_undetermined_set_stops() {
     );
     assert_eq!(initial("v = [a |-> {1, TRUE}] /\\ FALSE"), "0 states");
 }
+
+/// `v \in S` binds the elements of a set whose identity TLA+ leaves open as
+/// written (ADR 0172 rule 1); a state that would store such a set stops.
+/// Core's `eq3_cases` test checks the same models.
+#[test]
+fn initial_states_enumerate_undetermined_sets_as_written() {
+    let cases = [
+        ("v \\in {TRUE, 1}", "2 states"),
+        ("v \\in ({0} \\ {TRUE, 1, 0})", "0 states"),
+        ("v \\in {TRUE, 1} \\cup {2}", "3 states"),
+        ("v \\in UNION {{TRUE}, {1}}", "2 states"),
+        ("v \\in {x \\in {TRUE, 1} : TRUE}", "2 states"),
+        ("v \\in {x : x \\in {TRUE, 1}}", "2 states"),
+        ("v = SUBSET {TRUE, 1}", "unspecified-value"),
+        ("v = {TRUE, 1} \\X {2}", "unspecified-value"),
+        ("v = {{TRUE, 1}, {2}}", "unspecified-value"),
+        ("v = Cardinality({{TRUE, 1}, {2}})", "1 states"),
+        ("v = [e |-> {1} \\X {TRUE, 1}]", "unspecified-value"),
+        ("v = <<{1} \\X {TRUE, 1}>>", "unspecified-value"),
+        (
+            "v = (<<1, TRUE>> \\in [e |-> {1} \\X {TRUE, 1}].e)",
+            "1 states",
+        ),
+    ];
+    for (init, want) in cases {
+        assert_eq!(initial(init), want, "{init}");
+    }
+}

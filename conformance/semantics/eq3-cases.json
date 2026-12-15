@@ -281,7 +281,7 @@
   },
   {
    "expr": "LET s == {TRUE, 1} IN {x \\in s : TRUE} = s",
-   "expect": "unspecified-value",
+   "expect": "TRUE",
    "level": 5
   },
   {
@@ -344,41 +344,31 @@
    "id": "a-union-fcnsets-eq",
    "expr": "[{1} -> {0}] \\cup [{TRUE} -> {0}] = [{1} -> {0}]",
    "expect": "unspecified-value",
-   "level": 5,
-   "core_now": "unsupported",
-   "due": "Core keeps a union of function or record sets lazy (b-)"
+   "level": 5
   },
   {
    "id": "a-union-rcdset-eq",
    "expr": "[a : {0}] \\cup [{1} -> {0}] = [a : {0}]",
    "expect": "unspecified-value",
-   "level": 5,
-   "core_now": "unsupported",
-   "due": "Core keeps a union of function or record sets lazy (b-)"
+   "level": 5
   },
   {
    "id": "a-union-tuple-fcnset-eq",
    "expr": "{<<0>>} \\cup [{TRUE} -> {0}] = {<<0>>}",
    "expect": "unspecified-value",
-   "level": 5,
-   "core_now": "unsupported",
-   "due": "Core keeps a union of function or record sets lazy (b-)"
+   "level": 5
   },
   {
    "id": "a-union-fcnset-tuple-eq",
    "expr": "[{TRUE} -> {0}] \\cup {<<0>>} = {<<0>>}",
    "expect": "unspecified-value",
-   "level": 5,
-   "core_now": "unsupported",
-   "due": "Core keeps a union of function or record sets lazy (b-)"
+   "level": 5
   },
   {
    "id": "a-union-fcnsets-string-eq",
    "expr": "[{1} -> {0}] \\cup [{\"a\"} -> {0}] = [{1} -> {0}]",
    "expect": "unspecified-value",
-   "level": 5,
-   "core_now": "unsupported",
-   "due": "Core keeps a union of function or record sets lazy (b-)"
+   "level": 5
   },
   {
    "id": "a-union-fcnsets-member",
@@ -857,6 +847,177 @@
    "expect": "unspecified-value",
    "level": 5,
    "context": "next"
+  },
+  {
+   "id": "b-cup-member-interval",
+   "expr": "TRUE \\in {TRUE} \\cup (1..10)",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "reflexive hit in one operand; the union is read as written"
+  },
+  {
+   "id": "b-cup-member-right",
+   "expr": "TRUE \\in {1, 2} \\cup {TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-cup-forall",
+   "expr": "\\A x \\in {TRUE} \\cup {1} : x \\in {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-cup-nat-string",
+   "expr": "\"none\" \\in Nat \\cup {\"none\"}",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "strong-Kleene OR over the operands"
+  },
+  {
+   "id": "b-cup-nat-int",
+   "expr": "1 \\in Nat \\cup {\"none\"}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-cup-size",
+   "expr": "Cardinality({TRUE} \\cup {1}) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "b-cap-member",
+   "expr": "TRUE \\in {TRUE, 1} \\cap {TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-cap-size-open",
+   "expr": "Cardinality({TRUE, 1} \\cap {2}) = 0",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "{2} if TRUE = 2, else {}"
+  },
+  {
+   "id": "b-minus-member",
+   "expr": "2 \\in ({TRUE, 2} \\ {1})",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-minus-empty",
+   "expr": "({0} \\ {TRUE, 1, 0}) = {}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-union-member",
+   "expr": "TRUE \\in UNION {{TRUE}, {1}}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-filter-true",
+   "expr": "TRUE \\in {x \\in {TRUE, 1} : TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-filter-open-pred",
+   "expr": "TRUE \\in {x \\in {TRUE, 1} : x = TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-filter-subseteq",
+   "expr": "{TRUE} \\subseteq {x \\in {TRUE, 1} : x = TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-filter-let",
+   "expr": "LET s == {x \\in {TRUE, 1} : x = TRUE} IN TRUE \\in s",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-map-member",
+   "expr": "TRUE \\in {x : x \\in {TRUE, 1}}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-map-size",
+   "expr": "Cardinality({0 : x \\in {TRUE, 1}}) = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-subseteq-self",
+   "expr": "{TRUE, 1} \\subseteq {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-subseteq-false",
+   "expr": "{TRUE, 1, 3} \\subseteq {1, 2}",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "3 is outside whatever TRUE = 1 means"
+  },
+  {
+   "id": "b-subseteq-open",
+   "expr": "{TRUE, 1, 2} \\subseteq {TRUE, 1}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "b-finite",
+   "expr": "IsFiniteSet({TRUE, 1})",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-subset-member",
+   "expr": "{1} \\in SUBSET ({TRUE} \\cup {1})",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-next-forall-unbuilt",
+   "expr": "\\A x \\in {TRUE, 1} : x = x",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "b-next-forall-cup",
+   "expr": "\\A x \\in {TRUE} \\cup {1} : x \\in {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "b-next-filter-member",
+   "expr": "TRUE \\in {x \\in {TRUE, 1} : x = TRUE}",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "b-next-cup-nat",
+   "expr": "\"none\" \\in Nat \\cup {\"none\"}",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "b-init-minus-member",
+   "expr": "2 \\in ({TRUE, 2} \\ {1})",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "init"
   }
  ]
 }
