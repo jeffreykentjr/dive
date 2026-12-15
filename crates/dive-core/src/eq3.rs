@@ -178,6 +178,11 @@ pub(crate) fn is_open(e: &Error) -> bool {
         || (e.kind() == crate::ErrorKind::Unsupported && e.message().starts_with(UNDECIDED))
 }
 
+/// Whether `e` is an `unspecified-value` error.
+pub(crate) fn is_unspecified(e: &Error) -> bool {
+    e.kind() == crate::ErrorKind::Eval && e.message().starts_with(UNSPECIFIED)
+}
+
 /// The refusal for a result the readings do not settle (see
 /// [`crate::eval::Machine::settle_jointly`]): `error` itself when it is
 /// already the undecided refusal, else the undecided refusal naming it.
@@ -706,14 +711,20 @@ impl<'h> Kernel<'h> {
 
     /// The end points that the identification `assign` puts in a class of
     /// more than one member.
-    fn identified(&mut self, assign: u64) -> Result<Vec<Handle>, Error> {
+    fn identified(&mut self, assign: u64) -> Result<Vec<Vec<Handle>>, Error> {
         let (nodes, _, mut parent, _) = self.classes(assign)?;
         let roots: Vec<usize> = (0..nodes.len()).map(|i| find(&mut parent, i)).collect();
-        Ok(nodes
-            .iter()
-            .enumerate()
-            .filter(|&(i, _)| roots.iter().filter(|&&r| r == roots[i]).count() > 1)
-            .map(|(_, &n)| n)
+        let mut groups: Vec<(usize, Vec<Handle>)> = Vec::new();
+        for (i, &n) in nodes.iter().enumerate() {
+            match groups.iter_mut().find(|(r, _)| *r == roots[i]) {
+                Some((_, members)) => members.push(n),
+                None => groups.push((roots[i], vec![n])),
+            }
+        }
+        Ok(groups
+            .into_iter()
+            .filter(|(_, members)| members.len() > 1)
+            .map(|(_, members)| members)
             .collect())
     }
 
@@ -948,6 +959,8 @@ struct Reading {
     dead: bool,
     /// The values in a class of more than one member under the decisions.
     identified: Vec<Handle>,
+    /// Those classes.
+    classes: Vec<Vec<Handle>>,
     /// What the run assumed beyond its decisions ([`assume_beyond`]).
     assumed: Vec<String>,
 }
@@ -974,6 +987,7 @@ pub(crate) fn begin_reading(prefix: &[bool]) {
             unknown: false,
             dead: false,
             identified: Vec::new(),
+            classes: Vec::new(),
             assumed: Vec::new(),
         });
     });
@@ -1138,7 +1152,8 @@ fn decide_in(heap: &Heap, st: &mut Reading, a: Handle, b: Handle) -> Result<bool
         st.unknown = true;
         return Err(undecided("a reading whose classes dive cannot compute"));
     };
-    st.identified = nodes;
+    st.identified = nodes.iter().flatten().copied().collect();
+    st.classes = nodes;
     Ok(same)
 }
 
@@ -1154,6 +1169,135 @@ pub(crate) fn identified_inside(heap: &Heap, h: Handle) -> bool {
         };
         !st.identified.is_empty() && holds_any(heap, h, &st.identified, 0)
     })
+}
+
+/// The most ways [`representatives`] lists: an operator call under a
+/// reading runs once for each.
+const CHOICE_BOUND: usize = 16;
+
+/// Under the current reading, every way of choosing one member of each
+/// class of more than one member: for each way, every member paired with
+/// the one chosen for its class. `None` past [`CHOICE_BOUND`] ways.
+pub(crate) fn representatives() -> Option<Vec<Vec<(Handle, Handle)>>> {
+    READING.with(|r| {
+        let r = r.borrow();
+        let classes = r.as_ref().map_or(&[][..], |st| &st.classes[..]);
+        let mut ways = 1usize;
+        for c in classes {
+            ways = ways.checked_mul(c.len()).filter(|&w| w <= CHOICE_BOUND)?;
+        }
+        Some(
+            (0..ways)
+                .map(|mut way| {
+                    let mut map = Vec::new();
+                    for c in classes {
+                        let rep = c[way % c.len()];
+                        way /= c.len();
+                        map.extend(c.iter().map(|&m| (m, rep)));
+                    }
+                    map
+                })
+                .collect(),
+        )
+    })
+}
+
+/// `h` with every value that `map` pairs replaced, at every depth, by its
+/// partner, and the sets and functions holding them rebuilt: under a
+/// reading that identifies each value with its partner, the same value,
+/// with each class written by one member. `None` for a value it cannot
+/// rebuild (an infinite set or a lazy value holding a paired one, or a
+/// function two of whose points become one with different values).
+pub(crate) fn substitute(
+    heap: &mut Heap,
+    h: Handle,
+    map: &[(Handle, Handle)],
+    depth: u8,
+) -> Option<Handle> {
+    if depth == 32 {
+        return None;
+    }
+    let h = match map.iter().find(|&&(m, _)| heap.eq(m, h)) {
+        Some(&(_, rep)) if !heap.eq(rep, h) => return substitute(heap, rep, map, depth + 1),
+        _ => h,
+    };
+    if !h.is_compound() {
+        return Some(h);
+    }
+    let members: Vec<Handle> = map.iter().map(|&(m, _)| m).collect();
+    let v = heap.view(h);
+    let (kind, lo, view) = (v.kind, v.lo, v.flags & (crate::node::flags::RECORD | crate::node::flags::TUPLE));
+    let data = v.data.to_vec();
+    match kind {
+        Kind::Set | Kind::SetEnum => {
+            let mut elems = Vec::with_capacity(data.len());
+            for e in data {
+                elems.push(substitute(heap, e, map, depth + 1)?);
+            }
+            Some(heap.set_from(&mut elems))
+        }
+        Kind::IntFcn | Kind::Fcn => {
+            // The points, a tuple's indexes included: an index the reading
+            // identifies is written by its class's member too.
+            let points: Vec<(Handle, Handle)> = if kind == Kind::IntFcn {
+                let mut points = Vec::with_capacity(data.len());
+                for (i, &x) in data.iter().enumerate() {
+                    let k = i64::try_from(i).ok().and_then(|i| lo.checked_add(i))?;
+                    points.push((Handle::int(k)?, x));
+                }
+                points
+            } else {
+                let n = data.len() / 2;
+                (0..n).map(|i| (data[i], data[n + i])).collect()
+            };
+            let mut pairs = Vec::with_capacity(points.len());
+            for (k, x) in points {
+                pairs.push((
+                    substitute(heap, k, map, depth + 1)?,
+                    substitute(heap, x, map, depth + 1)?,
+                ));
+            }
+            if kind == Kind::IntFcn
+                && pairs
+                    .iter()
+                    .zip(&data)
+                    .enumerate()
+                    .all(|(i, ((k, _), _))| k.as_int() == i64::try_from(i).ok().and_then(|i| lo.checked_add(i)))
+            {
+                // The indexes stay: keep the tuple's representation.
+                let vals: Vec<Handle> = pairs.into_iter().map(|(_, x)| x).collect();
+                return Some(heap.int_fcn_as(lo, &vals, view));
+            }
+            pairs.sort_unstable_by(|a, b| heap.cmp(a.0, b.0));
+            let mut keys: Vec<Handle> = Vec::with_capacity(pairs.len());
+            let mut vals: Vec<Handle> = Vec::with_capacity(pairs.len());
+            for (k, x) in pairs {
+                if let Some(&last) = keys.last()
+                    && heap.eq(last, k)
+                {
+                    // Two points that become one must agree.
+                    if !vals.last().is_some_and(|&y| heap.eq(y, x)) {
+                        return None;
+                    }
+                    continue;
+                }
+                keys.push(k);
+                vals.push(x);
+            }
+            Some(heap.fcn_sorted_as(&keys, &vals, view))
+        }
+        Kind::BigInt => Some(h),
+        _ if !holds_any(heap, h, &members, depth) => Some(h),
+        // A finite symbolic set holding a paired value, as its elements.
+        k if k.is_symbolic() && heap.is_finite(h) => {
+            let mut elems = Vec::new();
+            for e in heap.elements(h).ok()? {
+                elems.push(substitute(heap, e, map, depth + 1)?);
+            }
+            Some(heap.set_from(&mut elems))
+        }
+        _ => None,
+    }
 }
 
 /// Whether `h` is one of `nodes` or holds one at some depth; true past the

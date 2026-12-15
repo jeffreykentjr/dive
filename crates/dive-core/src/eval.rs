@@ -1059,11 +1059,14 @@ impl Machine {
         let Some(observer) = &self.debugger else {
             return match self.eval_inner(code, p) {
                 // A wrapper's value is its body's, which settled already.
+                // An operator with an effect (`PrintT`) shows its
+                // arguments, so their open value is its result's.
                 Err(e)
-                    if matches!(
-                        code.nodes.get(p as usize),
-                        Some(Node::Lazy { .. } | Node::Scope { .. } | Node::Memo { .. })
-                    ) =>
+                    if match code.nodes.get(p as usize) {
+                        Some(Node::Lazy { .. } | Node::Scope { .. } | Node::Memo { .. }) => true,
+                        Some(Node::Lib { op, .. }) => op.impure(),
+                        _ => false,
+                    } =>
                 {
                     Err(e)
                 }
@@ -3720,9 +3723,12 @@ impl Machine {
         match verdict {
             Verdict::Agreed(Shown(v, _)) => Ok(v),
             Verdict::Error(Failure(e)) => Err(e),
+            // The readings show the result depends; the comparison's own
+            // `unspecified-value` names the cause and both of its outcomes.
+            Verdict::Unspecified(..) if crate::eq3::is_unspecified(&error) => Err(error),
             Verdict::Unspecified((Shown(_, va), ra), (Shown(_, vb), rb)) => {
                 Err(crate::eq3::unspecified(
-                    crate::TlcClass::GENERAL,
+                    error.tlc().unwrap_or(crate::TlcClass::GENERAL),
                     &format!(
                         "the result is {va} if {ra} and {vb} if {rb}; TLA+ does not say which"
                     ),

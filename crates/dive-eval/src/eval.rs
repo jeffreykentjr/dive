@@ -178,11 +178,28 @@ impl Core {
         match self.eval_inner(env, st, e) {
             Ok(Ev::F(f)) if st.is(control::DIAGNOSTIC) => Ok(Ev::F(f.diagnostic_copy())),
             Ok(v) => Ok(v),
+            // An operator with an effect (`PrintT`) shows its arguments,
+            // so their open value is its result's; Core passes it on too.
+            Err(err) if crate::eq3::is_open(&err) && self.impure_call(e) => {
+                Err(err.qualify_receiver(self.receiver_domain.as_ref()).at(e))
+            }
             Err(err) if crate::eq3::is_open(&err) && !crate::eq3::reading_active() => self
                 .settle_node(env, st, e, err)
                 .map(Ev::V)
                 .map_err(|err| err.qualify_receiver(self.receiver_domain.as_ref()).at(e)),
             Err(err) => Err(err.qualify_receiver(self.receiver_domain.as_ref()).at(e)),
+        }
+    }
+
+    /// Whether `e` applies a library operator with an effect.
+    fn impure_call(&self, e: ExprId) -> bool {
+        let Expr::Apply { callee, .. } = self.ir.expr(e) else {
+            return false;
+        };
+        match callee {
+            OpRef::Std(op) => op.impure(),
+            OpRef::Def(d) => self.ir.def(self.redirect(*d)).std.is_some_and(|op| op.impure()),
+            _ => false,
         }
     }
 
@@ -255,6 +272,10 @@ impl Core {
         match verdict {
             Verdict::Agreed(v) => Ok(v),
             Verdict::Error(Failure(e)) => Err(e),
+            // The readings show the result depends; the comparison's own
+            // `unspecified-value` names the cause and both of its outcomes.
+            // Core answers the same.
+            Verdict::Unspecified(..) if crate::eq3::is_unspecified(&error) => Err(error),
             Verdict::Unspecified((va, ra), (vb, rb)) => Err(crate::eq3::unspecified(&format!(
                 "the result is {} if {ra} and {} if {rb}; TLA+ does not say which",
                 crate::eq3::show(&va, self.ctx),

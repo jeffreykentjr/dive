@@ -287,18 +287,20 @@ impl Core {
                         }
                     });
                 }
-                if crate::eq3::reading_active()
-                    && (op.impure()
-                        || (op.reads_representation()
-                            && vals.iter().any(|a| match a {
-                                StdArg::V(v) => crate::eq3::identified_inside(v),
-                                StdArg::Op(_) => false,
-                            })))
-                {
+                let identified = crate::eq3::reading_active()
+                    && op.reads_representation()
+                    && vals.iter().any(|a| match a {
+                        StdArg::V(v) => crate::eq3::identified_inside(v),
+                        StdArg::Op(_) => false,
+                    });
+                if crate::eq3::reading_active() && op.impure() {
                     return Err(crate::eq3::undecided(&format!(
                         "{} under an assumed identification of values",
                         op.qualified_name()
                     )));
+                }
+                if identified {
+                    return self.per_representative(env, st, op, &vals, e).map(Ev::V);
                 }
                 let _g = self.enter(e)?;
                 self.call_value_op(env, st, op, &vals, e)
@@ -378,6 +380,65 @@ impl Core {
                 err.tool_text()
             ),
         )
+    }
+
+    /// Under a reading that identifies a value `args` hold with another,
+    /// `op` called once for each way of writing every class by one of its
+    /// members ([`crate::eq3::representatives`]): its result when every
+    /// call gives the same value under the reading, else the undecided
+    /// refusal. Core's `stdlib::per_representative` is the same.
+    fn per_representative(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        op: StdOp,
+        args: &[StdArg],
+        e: ExprId,
+    ) -> Result<Value> {
+        let refusal = || {
+            crate::eq3::undecided(&format!(
+                "{} under an assumed identification of values",
+                op.qualified_name()
+            ))
+        };
+        let ways = crate::eq3::representatives().ok_or_else(refusal)?;
+        let mut first: Option<Value> = None;
+        for map in ways {
+            let mut written = Vec::with_capacity(args.len());
+            for a in args {
+                written.push(match a {
+                    StdArg::V(v) => StdArg::V(
+                        crate::eq3::substitute(v, &map, self.ctx, 0).ok_or_else(refusal)?,
+                    ),
+                    StdArg::Op(o) => StdArg::Op(o.clone()),
+                });
+            }
+            // A call that fails under one way of writing the classes, or
+            // that gives a value another way does not, is not congruent.
+            let r = {
+                let _g = self.enter(e)?;
+                self.call_value_op(env, st, op, &written, e)
+                    .map_err(|_| refusal())?
+            };
+            match &first {
+                None => first = Some(r),
+                Some(f) => {
+                    let mut kernel = crate::eq3::Kernel::new(self.ctx);
+                    let same = kernel.eq(f, &r).map_err(|_| refusal())?;
+                    let same = match same.constant() {
+                        Some(b) => b,
+                        None => matches!(
+                            kernel.resolve(&same, "a library result").map_err(|_| refusal())?,
+                            crate::eq3::Resolved::Bool(true)
+                        ),
+                    };
+                    if !same {
+                        return Err(refusal());
+                    }
+                }
+            }
+        }
+        first.ok_or_else(refusal)
     }
 
     #[allow(clippy::too_many_lines, reason = "one arm per Java method")]

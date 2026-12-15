@@ -249,9 +249,13 @@ Level 3's enumeration, and Level 5's witness, come from one search
   over a set holding an identified value decides only when exactly one
   element satisfies the predicate; a library operator that reads a value's
   representation (any module outside Naturals, Integers, Sequences,
-  FiniteSets, Bags and Strings, apart from `:>`) and an operator with effects
-  refuse on such arguments; function application and EXCEPT look keys up by
-  class.
+  FiniteSets, Bags and Strings, apart from `:>`) runs on its arguments
+  rewritten with each class written by one chosen member, once for each
+  choice (at most 16), and decides only when every run succeeds and the
+  results are equal under the reading: a rewritten argument is the same
+  value under the reading, and an operator whose result is the same for
+  every way of writing the classes is congruent on them; an operator with
+  effects refuses; function application and EXCEPT look keys up by class.
 - *Partial runs.* `x \in Nat` or `x \in Int`, for an `x` that is no integer
   and that the reading identifies with nothing, decides `x = 0`. When that is
   false, the run assumes `x` is no integer at all, which a model realizes,

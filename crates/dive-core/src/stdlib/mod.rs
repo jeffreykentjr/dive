@@ -206,7 +206,61 @@ pub fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
     if deferred(op) {
         return Err(deferred_refusal(op));
     }
+    if crate::eq3::reading_active()
+        && !op.impure()
+        && op.reads_representation()
+        && args
+            .iter()
+            .any(|&a| crate::eq3::identified_inside(&m.heap, a))
+    {
+        return per_representative(m, op, args);
+    }
     reading_guard(m, op, args)?;
+    native(m, op, args)
+}
+
+/// Under a reading that identifies a value `args` hold with another, `op`
+/// called once for each way of writing every class by one of its members
+/// ([`crate::eq3::representatives`]): its result when every call gives
+/// the same value under the reading, else the undecided refusal. An
+/// operator that could tell the members apart (by their order or printed
+/// form) so gives a result only when that does not matter.
+fn per_representative(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error> {
+    let refusal = || {
+        crate::eq3::undecided(&format!(
+            "{} under an assumed identification of values",
+            op.qualified_name()
+        ))
+    };
+    let ways = crate::eq3::representatives().ok_or_else(refusal)?;
+    let mut first: Option<Handle> = None;
+    for map in ways {
+        let mut written = Vec::with_capacity(args.len());
+        for &a in args {
+            written.push(crate::eq3::substitute(&mut m.heap, a, &map, 0).ok_or_else(refusal)?);
+        }
+        // A call that fails under one way of writing the classes, or that
+        // gives a value another way does not, is not congruent.
+        let r = native(m, op, &written).map_err(|_| refusal())?;
+        match first {
+            None => first = Some(r),
+            Some(f) => {
+                let mut kernel = crate::eq3::Kernel::new(&m.heap);
+                let same = kernel.eq(f, r).map_err(|_| refusal())?;
+                if !matches!(
+                    kernel.resolve(&same, "a library result").map_err(|_| refusal())?,
+                    crate::eq3::Resolved::Bool(true)
+                ) {
+                    return Err(refusal());
+                }
+            }
+        }
+    }
+    first.ok_or_else(refusal)
+}
+
+/// [`call`] past its guards.
+fn native(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error> {
     if bags::implements(op) {
         return bags::call(m, op, args);
     }

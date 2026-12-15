@@ -1332,9 +1332,7 @@
    "id": "d-graph-connected-self",
    "expr": "G!AreConnectedIn(1, 1, [node |-> {TRUE, 1}, edge |-> {}])",
    "expect": "TRUE",
-   "level": 3,
-   "now": "unsupported",
-   "due": "the graph operators under readings"
+   "level": 3
   },
   {
    "id": "d-filter-eq",

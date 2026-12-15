@@ -207,6 +207,11 @@ pub(crate) fn state_identity(e: &EvalError) -> EvalError {
     ))
 }
 
+/// Whether `e` is an `unspecified-value` error.
+pub(crate) fn is_unspecified(e: &EvalError) -> bool {
+    e.message().starts_with("unspecified-value: ")
+}
+
 /// The refusal for a result the readings do not settle: `error` itself
 /// when it is already the undecided refusal, else the undecided refusal
 /// naming it.
@@ -745,7 +750,7 @@ impl<'a> Kernel<'a> {
 
     /// The atoms' end points that the identification `assign`, closed
     /// under extensionality, puts in a class of more than one member.
-    fn identified(&mut self, assign: u64) -> Result<Vec<Value>> {
+    fn identified(&mut self, assign: u64) -> Result<Vec<Vec<Value>>> {
         let mut nodes: Vec<Value> = Vec::new();
         for (a, b) in &self.atoms {
             for v in [a, b] {
@@ -765,11 +770,17 @@ impl<'a> Kernel<'a> {
         }
         self.extensionality(&nodes, &mut parent)?;
         let roots: Vec<usize> = (0..nodes.len()).map(|i| find(&mut parent, i)).collect();
-        Ok(nodes
+        let mut groups: Vec<(usize, Vec<Value>)> = Vec::new();
+        for (i, n) in nodes.into_iter().enumerate() {
+            match groups.iter_mut().find(|(r, _)| *r == roots[i]) {
+                Some((_, members)) => members.push(n),
+                None => groups.push((roots[i], vec![n])),
+            }
+        }
+        Ok(groups
             .into_iter()
-            .enumerate()
-            .filter(|&(i, _)| roots.iter().filter(|&&r| r == roots[i]).count() > 1)
-            .map(|(_, n)| n)
+            .filter(|(_, members)| members.len() > 1)
+            .map(|(_, members)| members)
             .collect())
     }
 
@@ -921,6 +932,8 @@ struct Reading {
     dead: bool,
     /// The values in a class of more than one member under the decisions.
     identified: Vec<Value>,
+    /// Those classes.
+    classes: Vec<Vec<Value>>,
     /// What the run assumed beyond its decisions ([`assume_beyond`]).
     assumed: Vec<String>,
 }
@@ -946,6 +959,7 @@ pub(crate) fn begin_reading(prefix: &[bool]) {
             unknown: false,
             dead: false,
             identified: Vec::new(),
+            classes: Vec::new(),
             assumed: Vec::new(),
         });
     });
@@ -1105,7 +1119,8 @@ fn decide_in(ctx: Ctx, st: &mut Reading, a: &Value, b: &Value) -> Result<bool> {
         st.unknown = true;
         return Err(undecided("a reading whose classes dive cannot compute"));
     };
-    st.identified = nodes;
+    st.identified = nodes.iter().flatten().cloned().collect();
+    st.classes = nodes;
     Ok(same)
 }
 
@@ -1121,6 +1136,103 @@ pub(crate) fn identified_inside(v: &Value) -> bool {
         };
         !st.identified.is_empty() && holds_any(v, &st.identified, 0)
     })
+}
+
+/// The most ways [`representatives`] lists; Core's bound too.
+const CHOICE_BOUND: usize = 16;
+
+/// Under the current reading, every way of choosing one member of each
+/// class of more than one member: for each way, every member paired with
+/// the one chosen for its class. `None` past [`CHOICE_BOUND`] ways.
+pub(crate) fn representatives() -> Option<Vec<Vec<(Value, Value)>>> {
+    READING.with(|r| {
+        let r = r.borrow();
+        let classes = r.as_ref().map_or(&[][..], |st| &st.classes[..]);
+        let mut ways = 1usize;
+        for c in classes {
+            ways = ways.checked_mul(c.len()).filter(|&w| w <= CHOICE_BOUND)?;
+        }
+        Some(
+            (0..ways)
+                .map(|mut way| {
+                    let mut map = Vec::new();
+                    for c in classes {
+                        let rep = c[way % c.len()].clone();
+                        way /= c.len();
+                        map.extend(c.iter().map(|m| (m.clone(), rep.clone())));
+                    }
+                    map
+                })
+                .collect(),
+        )
+    })
+}
+
+/// `v` with every value that `map` pairs replaced, at every depth, by its
+/// partner, and the sets and functions holding them rebuilt: under a
+/// reading that identifies each value with its partner, the same value,
+/// with each class written by one member. `None` for a value it cannot
+/// rebuild (an infinite set holding a paired value, or a function two of
+/// whose points become one with different values). Core's
+/// `eq3::substitute` is the same.
+pub(crate) fn substitute(v: &Value, map: &[(Value, Value)], ctx: Ctx, depth: u8) -> Option<Value> {
+    if depth == 32 {
+        return None;
+    }
+    if let Some((_, rep)) = map.iter().find(|(m, _)| m == v)
+        && rep != v
+    {
+        return substitute(rep, map, ctx, depth + 1);
+    }
+    let members: Vec<Value> = map.iter().map(|(m, _)| m.clone()).collect();
+    if !holds_any(v, &members, depth) {
+        return Some(v.clone());
+    }
+    match v {
+        Value::Set(s) => {
+            if s.is_infinite() {
+                return None;
+            }
+            let elems = s.elements(ctx).ok()?;
+            let mut out = Vec::with_capacity(elems.len());
+            for e in elems.iter() {
+                out.push(substitute(e, map, ctx, depth + 1)?);
+            }
+            Value::set_canonical(out, ctx).ok()
+        }
+        Value::Fcn(f) => {
+            let mut pairs: Vec<(Value, Value)> = Vec::with_capacity(f.len());
+            let mut moved = false;
+            for (k, x) in f.iter() {
+                let k2 = substitute(&k, map, ctx, depth + 1)?;
+                let x = substitute(x, map, ctx, depth + 1)?;
+                moved |= k2 != k;
+                if let Some((_, y)) = pairs.iter().find(|(j, _)| *j == k2) {
+                    // Two points that become one must agree.
+                    if *y != x {
+                        return None;
+                    }
+                    continue;
+                }
+                pairs.push((k2, x));
+            }
+            if !moved && f.is_tuple_literal() {
+                return Some(Value::tuple(pairs.into_iter().map(|(_, x)| x).collect()));
+            }
+            if !moved && f.is_record_literal() {
+                let fields = pairs
+                    .into_iter()
+                    .map(|(k, x)| match k {
+                        Value::Str(a) => Some((a, x)),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                return Value::record(fields, ctx).ok();
+            }
+            Value::fcn(pairs, ctx).ok()
+        }
+        _ => Some(v.clone()),
+    }
 }
 
 /// Whether `v` is one of `nodes` or holds one at some depth; true past the

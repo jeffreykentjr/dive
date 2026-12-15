@@ -1539,10 +1539,12 @@ is `unsupported: undecided-unspecified-dependence`.
   through its least member. An operation that would observe which member
   stands for a class does not decide: `CHOOSE` over a set holding an
   identified value decides only when exactly one element satisfies the
-  predicate; library operators that read a value's representation (outside
-  Naturals, Integers, Sequences, FiniteSets, Bags and Strings, apart from
-  `:>`) and operators with effects refuse on such arguments; function
-  application and `EXCEPT` look keys up by class.
+  predicate; a library operator that reads a value's representation
+  (outside Naturals, Integers, Sequences, FiniteSets, Bags and Strings, apart
+  from `:>`) runs once for each way of writing every class by one of its
+  members, at most 16, and decides only when every run gives the same value
+  under the reading; operators with effects refuse; function application and
+  `EXCEPT` look keys up by class.
 - *Integers.* `x \in Nat` or `Int` for an `x` that is no integer decides
   `x = 0`; the reading where that is false assumes `x` is no integer at all.
   It stands for readings it does not explore, so it can witness
