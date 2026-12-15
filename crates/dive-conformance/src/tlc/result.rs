@@ -270,6 +270,13 @@ pub struct OracleResult {
     /// Only the strict native reader sets it after validating bound policy data.
     #[serde(skip)]
     pub native_unreduced_symmetry: bool,
+    /// Private native producer observation: the reader's refusal when the
+    /// report's TLC class is unproved (an initial invariant's runtime error,
+    /// 2103 reported as 2102). The pipeline scores such a result only on a
+    /// model whose registry entry pins an exact `error_class_pair`;
+    /// elsewhere it is `unsupported` with this reason. Never persisted.
+    #[serde(skip)]
+    pub native_unverified_class: Option<String>,
     /// The `dive check` engine that produced the result, and its fallback
     /// under `--engine auto`. A producer observation like the field above:
     /// never a golden field, never compared.
@@ -1093,6 +1100,7 @@ fn classify_inner(
         .and_then(|m| violated_property(m));
     OracleResult {
         native_unreduced_symmetry: false,
+        native_unverified_class: None,
         engine: None,
         verdict,
         verdict_code: decision.code,

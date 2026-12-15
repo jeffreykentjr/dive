@@ -57,6 +57,10 @@ reproduce TLC:
 - After an invariant fails to evaluate on an initial state, TLC can report
   every initial state as generated; dive reports the states generated up to
   the error ([D-056](#d-056-counts-at-an-initial-invariant-error)).
+- When that error is raised inside a tuple, record or function value, TLC
+  reports `TLC_FINGERPRINT_EXCEPTION` (2147); dive reports its general class,
+  `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state and exit
+  ([D-061](#d-061-general-class-at-an-initial-invariant-error)).
 - In simulation, `TLCGet("diameter")` numbers the traces of the whole run,
   where TLC numbers each worker's; `TLCSet("exit", TRUE)` is reported as a
   stop, where TLC reports success; and `TLCGet("duration")` is read only in
@@ -1801,6 +1805,30 @@ names the case. A binding used once, before any such conjunct, runs
 with TLC's draws. The same rules apply to `Print` and `PrintT`, and to an
 operator argument, except that TLC keeps an argument's value for a second use
 in the same conjunct, so that use runs.
+
+## D-061: General class at an initial invariant error
+
+| | |
+|---|---|
+| **Kind** | Different error class |
+| **Default** | In both profiles: report an invariant that fails to evaluate on an initial state with its general class, `TLC_NESTED_EXPRESSION` (2103) |
+| **TLC behavior** | None: TLC reports the class its diagnostic second pass raises |
+| **Status** | default |
+
+```tla
+VARIABLE s
+Init == s \in {<<>>, <<1>>}
+Next == UNCHANGED s
+Inv == s[1] = 1
+```
+
+**What TLC does.** `Inv` fails to evaluate on `s = <<>>`. To report the error, TLC generates the initial states a second time (see [D-056](#d-056-counts-at-an-initial-invariant-error)). When the error comes from a tuple, record or function value built in that second pass, TLC reports `TLC_FINGERPRINT_EXCEPTION` (2147) with the original error inside it. Which class TLC reports depends on how it built the value, not on the specification.
+
+**What dive does.** dive reports the error as `TLC_NESTED_EXPRESSION` (2103), with TLC's message, the initial state, and exit 75, as TLC's. The verdict is `evaluation-error` in both cases. In the JSON report, `tlc.verified` is false, because 2103 is not the class TLC reports here. Under `--compat=tlc` a note says so; this is a [compat gap](#compat-gaps).
+
+**Reproduce.** `IeoTupleErr`, `IeoTupleErr3` and `IeoScalarApply` of `init-error-order`.
+
+---
 
 ## D-059: Liveness under a VIEW whose steps into one class differ
 

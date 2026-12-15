@@ -497,6 +497,7 @@ fn simulation_result(
     }
     CheckMapping::Result(Box::new(OracleResult {
         native_unreduced_symmetry: false,
+        native_unverified_class: None,
         engine: engine_run(&value),
         verdict,
         verdict_code: Some(code),

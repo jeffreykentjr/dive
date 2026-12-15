@@ -126,7 +126,8 @@ fn context_only_initial_errors_keep_unclassified_oracles_and_refuse_native_class
                 }
                 let human = report.render_human();
                 assert!(human.contains("While working on the initial state:"));
-                assert!(human.contains("no proved deciding class"));
+                // The default profile reports a plain evaluation error.
+                assert_eq!(human.contains("no proved deciding class"), compat);
                 assert!(!human.contains("The behavior up to this point"));
             }
         }
