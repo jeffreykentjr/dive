@@ -1342,7 +1342,12 @@ impl Machine {
                 if self.written(x).is_some()
                     || (x.is_compound()
                         && self.heap.kind(x) == Some(Kind::Set)
-                        && self.heap.view(x).data.iter().any(|&m| self.written(m).is_some()))
+                        && self
+                            .heap
+                            .view(x)
+                            .data
+                            .iter()
+                            .any(|&m| self.written(m).is_some()))
                 {
                     return self.big_union_written(x);
                 }
@@ -1744,10 +1749,9 @@ impl Machine {
             {
                 // Strong-Kleene in the default profile (ADR 0172).
                 let (domain, pred) = (bind.domain, *pred);
-                self.kleene_and(
-                    &mut |m| m.member_lazy(code, x, domain),
-                    &mut |m| m.filter_pred(code, bind, pred, x),
-                )
+                self.kleene_and(&mut |m| m.member_lazy(code, x, domain), &mut |m| {
+                    m.filter_pred(code, bind, pred, x)
+                })
             }
             Some(Node::Filter { bind, pred, .. }) => {
                 if !self.member_lazy(code, x, bind.domain)? {
@@ -2065,9 +2069,8 @@ impl Machine {
     /// sorted and distinct as values. `None` for any other value, and under
     /// TLC's comparisons, which never leave one unbuilt.
     pub(crate) fn written(&self, h: Handle) -> Option<Vec<Handle>> {
-        (!self.heap.store().semantics().tlc_comparisons
-            && self.heap.kind(h) == Some(Kind::SetEnum))
-        .then(|| self.heap.view(h).data.to_vec())
+        (!self.heap.store().semantics().tlc_comparisons && self.heap.kind(h) == Some(Kind::SetEnum))
+            .then(|| self.heap.view(h).data.to_vec())
     }
 
     /// The elements of a finite set, an unbuilt enumeration's as written.
@@ -2307,7 +2310,12 @@ impl Machine {
         // A union over an unbuilt enumeration (ADR 0172 rule 1) is tested
         // side by side, never built.
         let unbuilt_union = kind == Kind::Union
-            && self.heap.view(set).data.iter().any(|&h| self.written(h).is_some());
+            && self
+                .heap
+                .view(set)
+                .data
+                .iter()
+                .any(|&h| self.written(h).is_some());
         if kind != Kind::Set
             && kind != Kind::Product
             && kind != Kind::Subset
