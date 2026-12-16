@@ -215,7 +215,7 @@ pub enum Resource {
     /// Breadth-first discovery depth (initial states have depth one).
     Depth,
     /// The caller requested cancellation.
-    Cancelled,
+    Canceled,
 }
 
 impl Resource {
@@ -227,7 +227,7 @@ impl Resource {
             Self::Memory => "memory",
             Self::States => "states",
             Self::Depth => "depth",
-            Self::Cancelled => "cancelled",
+            Self::Canceled => "canceled",
         }
     }
 
@@ -240,7 +240,7 @@ impl Resource {
             Self::Memory => "bytes",
             Self::States => "states",
             Self::Depth => "levels",
-            Self::Cancelled => "requests",
+            Self::Canceled => "requests",
         }
     }
 
@@ -250,7 +250,7 @@ impl Resource {
             Self::Memory => 2,
             Self::States => 3,
             Self::Depth => 4,
-            Self::Cancelled => CANCELLED,
+            Self::Canceled => CANCELED,
         }
     }
 }
@@ -334,7 +334,7 @@ impl Stopped {
             Resource::Depth => {
                 "raise --max-depth, or pass --max-depth=none; the run made no claim about the model"
             }
-            Resource::Cancelled => {
+            Resource::Canceled => {
                 "retry with a clear cancellation flag; the run made no claim about the model"
             }
         }
@@ -358,7 +358,7 @@ impl std::fmt::Display for Stopped {
                 self.observed,
                 self.limit
             ),
-            Resource::Cancelled => write!(f, "cancelled during {}", self.phase.name()),
+            Resource::Canceled => write!(f, "canceled during {}", self.phase.name()),
             Resource::States | Resource::Depth => write!(
                 f,
                 "stopped during {}: the next {} would be {}, exceeding the limit of {}",
@@ -400,7 +400,7 @@ impl Exhausted {
 
 const MEASUREMENT_FAILED: u8 = 5;
 const PUBLISHING: u8 = 6;
-const CANCELLED: u8 = 7;
+const CANCELED: u8 = 7;
 
 #[derive(Default)]
 enum Sampler {
@@ -505,7 +505,7 @@ impl Inner {
 }
 
 /// A run's time and memory limits, and once armed, the flag that says
-/// whether either is exhausted or the caller cancelled.
+/// whether either is exhausted or the caller canceled.
 #[derive(Clone, Debug, Default)]
 pub struct Budget {
     /// The wall-clock limit; `None` is unlimited. TLC setting: `None`.
@@ -581,9 +581,9 @@ impl Budget {
     /// use dive_runtime::budget::{Budget, Resource};
     /// let flag = Arc::new(AtomicBool::new(false));
     /// let budget = Budget::unlimited().with_cancel(Some(flag.clone()));
-    /// let armed = budget.start()?.expect("cancellable budget");
+    /// let armed = budget.start()?.expect("cancelable budget");
     /// flag.store(true, Ordering::Relaxed);
-    /// assert_eq!(armed.budget().poll()?.map(|stop| stop.resource), Some(Resource::Cancelled));
+    /// assert_eq!(armed.budget().poll()?.map(|stop| stop.resource), Some(Resource::Canceled));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
@@ -741,7 +741,7 @@ impl Budget {
             {
                 return Ok(None);
             }
-            inner.trip(Resource::Cancelled, 1);
+            inner.trip(Resource::Canceled, 1);
         }
         flag = inner.tripped.load(Ordering::Acquire);
         while flag == PUBLISHING {
@@ -755,7 +755,7 @@ impl Budget {
         }
         let resource = match flag {
             1 => Resource::Time,
-            CANCELLED => Resource::Cancelled,
+            CANCELED => Resource::Canceled,
             _ => Resource::Memory,
         };
         let limit = match resource {
@@ -763,7 +763,7 @@ impl Budget {
                 .time
                 .map_or(0, |t| u64::try_from(t.as_millis()).unwrap_or(u64::MAX)),
             Resource::Memory => self.memory.unwrap_or(0),
-            Resource::States | Resource::Depth | Resource::Cancelled => 0,
+            Resource::States | Resource::Depth | Resource::Canceled => 0,
         };
         Ok(Some(Exhausted {
             resource,

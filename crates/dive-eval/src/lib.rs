@@ -104,8 +104,8 @@ pub use crate::host::{
 pub use crate::lazy::{LazyFcn, deferred_filter_normalization_operand};
 pub use crate::named_state::NamedState;
 pub use crate::options::{
-    ActionComposition, Comparisons, DEFAULT_MAX_DEPTH, ExplorationOrder, Options, Profile,
-    RECOMMENDED_STACK,
+    ActionComposition, Comparisons, DEFAULT_MAX_DEPTH, ExplorationOrder, FreePrimes, Options,
+    Profile, RECOMMENDED_STACK,
 };
 pub use crate::scope::{Scope, SlotView};
 pub use crate::stability::ProducerStability;

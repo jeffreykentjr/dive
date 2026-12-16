@@ -514,6 +514,42 @@ impl EvalError {
         self.0.class == ErrorClass::Eval
     }
 
+    /// Whether this is the refusal of `ENABLED <<A>>_v` where `A` leaves a
+    /// primed variable that `v` reads free and the subscript's shape does not
+    /// decide it (#1895, D-060).
+    #[must_use]
+    pub fn is_free_primes(&self) -> bool {
+        self.0.class == ErrorClass::Unsupported && self.0.message.starts_with(FREE_PRIMES)
+    }
+
+    /// The default profile's refusal of `ENABLED <<A>>_v` with a free primed
+    /// variable `v` reads, at the subscript's location.
+    #[must_use]
+    pub(crate) fn free_primes(location: &str) -> Self {
+        Self::unsupported(format!(
+            "{FREE_PRIMES}, and v is not that variable or a tuple containing it ({location})"
+        ))
+    }
+
+    /// The `--compat=tlc` refusal of a fairness or temporal
+    /// `ENABLED <<A>>_v` with a free primed variable `v` reads, where TLC
+    /// stops with its WF/SF-specific error.
+    #[must_use]
+    pub(crate) fn free_primes_compat(location: &str) -> Self {
+        Self::unsupported(format!(
+            "{FREE_PRIMES} (--compat=tlc: TLC reports an error here) ({location})"
+        ))
+    }
+
+    /// The identifier a `TLC_CONFIG_UNDEFINED_OR_NO_OPERATOR` error names.
+    pub(crate) fn undefined_identifier(&self) -> Option<&str> {
+        if self.0.ec != Ec::UndefinedOrNoOperator {
+            return None;
+        }
+        let rest = self.0.message.strip_prefix(UNDEFINED_PREFIX)?;
+        rest.find(UNDEFINED_SUFFIX).map(|end| &rest[..end])
+    }
+
     /// Whether this is the refusal at dive's own enumeration cap (#1684): an
     /// implementation limit, which a caller that re-evaluates later (as the
     /// binder does for a failed start-up evaluation) may treat like an
@@ -635,6 +671,13 @@ fn stash_with_counter(error: EvalError, counter: &std::sync::atomic::AtomicU32) 
 /// on one line after the name of the limit.
 /// How every refusal at dive's enumeration cap begins.
 const ENUMERATION_CAP: &str = "a set larger than dive's enumeration limit of ";
+
+/// The text around the name in `TLC_CONFIG_UNDEFINED_OR_NO_OPERATOR`.
+pub(crate) const UNDEFINED_PREFIX: &str = "In evaluation, the identifier ";
+pub(crate) const UNDEFINED_SUFFIX: &str = " is either undefined or not an operator.\n";
+
+const FREE_PRIMES: &str =
+    "ENABLED <<A>>_v where A leaves a primed variable that v reads unspecified";
 
 fn enumeration_cap(message: &str) -> String {
     format!(

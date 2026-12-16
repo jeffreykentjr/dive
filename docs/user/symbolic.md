@@ -160,7 +160,10 @@ refused by name.
 divides as TLC's `Naturals` module does. A divisor that can be zero is
 refused as `division by zero`, where `dive check` stops with TLC's error.
 `x \in Nat`, `x \in Int`, `f \in [S -> Nat]` and `f \in [S -> Int]` are
-decided for integer values without enumerating `Nat` or `Int`. A primed
+decided for integer values without enumerating `Nat` or `Int`, and so are
+nested function sets such as `[S -> [T -> Nat]]` and filters such as
+`{n \in Nat : n > 0}`, whose predicate is read only for the values in its
+source set. A primed
 variable must be assigned before it is read.
 A guard over the current state may combine tests,
 Boolean variables and applications of a state variable's function such as
@@ -178,6 +181,12 @@ A function may be applied to an index that depends on the state, such as
 function's domain is a partial operator: it is refused with `index outside
 finite function domain` only where TLC would apply the function there, so
 `IF x < 2 THEN f[x] = 0 ELSE TRUE` over `f \in [0..1 -> 0..1]` is read.
+An operator may be passed to an operator parameter, as in `Twice(P(_), v) ==
+P(P(v))` called with `Inc` or `LAMBDA n : n + 1`, and passed on to another
+operator. Each application calls the definition passed. A `LAMBDA` that
+reads a bound name of the expression it appears in is refused as `captured
+local`, and a built-in or standard operator passed as an argument is refused
+as `operator argument`.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.

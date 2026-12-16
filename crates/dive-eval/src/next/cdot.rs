@@ -524,6 +524,7 @@ impl Enab {
             let en = Enab {
                 core: core.clone(),
                 s0: StateRef::Vals(t),
+                fairness: self.fairness,
             };
             if let Some(s2) = en.enabled(b, acts, env, s1.clone())? {
                 return Ok(Some(s2));

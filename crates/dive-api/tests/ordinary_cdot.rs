@@ -157,7 +157,7 @@ fn safety_roles_keep_single_startup_and_original_binding_priority() -> TestResul
         request.seed = Some(seed);
         let report = dive_api::check_file(&request)?;
         let json = report.to_json();
-        assert_eq!(json["schema_version"], 4);
+        assert_eq!(json["schema_version"], 5);
         // The composition option changes nothing here: Core refuses the
         // start-up draw read by Init either way, after one start-up print.
         let mut plain = request.clone();
@@ -179,7 +179,7 @@ fn safety_roles_keep_single_startup_and_original_binding_priority() -> TestResul
         "INIT Init\nNEXT Next\nPROPERTY Hold\n",
     )?;
     let failure = dive_api::check_file(&missing.request(1))?;
-    assert_eq!(failure.to_json()["schema_version"], 4);
+    assert_eq!(failure.to_json()["schema_version"], 5);
     assert_eq!(failure.to_json()["output"], serde_json::json!([]));
     assert_ne!(failure.verdict(), "success");
     Ok(())

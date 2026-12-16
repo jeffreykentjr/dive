@@ -271,7 +271,7 @@ pub struct TraceClasses {
     /// A violation, deadlock or error ended the trace.
     pub violated: u64,
     /// The run's budget or the caller stopped the trace.
-    pub cancelled: u64,
+    pub canceled: u64,
 }
 
 /// Why a temporal property was not checked on a trace.
@@ -352,7 +352,7 @@ pub enum Outcome {
     Exit(String),
     /// The caller's cancellation checkpoint stopped execution; no conclusion.
     /// The caller must separately establish its actual resource/stop reason.
-    Cancelled,
+    Canceled,
     /// An internal error; no conclusion.
     Internal(String),
 }
@@ -407,7 +407,7 @@ pub struct Report {
 /// Install [`Self::host`] in `dive_model::BindOptions` before binding, then
 /// execute with this same runtime. Startup and reached random operations share
 /// one stream; the simulator never restarts a caller's partially consumed RNG.
-/// A runtime admits one execution, including failed/cancelled executions.
+/// A runtime admits one execution, including failed/canceled executions.
 /// Run execution on a thread with [`dive_eval::RECOMMENDED_STACK`].
 ///
 /// ```

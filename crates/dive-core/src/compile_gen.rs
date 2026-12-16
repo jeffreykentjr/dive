@@ -442,20 +442,171 @@ impl Compiler<'_> {
     /// tuple, possibly nested and behind thunks, of state variables keeps
     /// its `Eq` inside a [`Node::SameVars`], which compares the variables
     /// without building either tuple when that cannot change the result.
-    pub(super) fn changed_test(&mut self, e: ExprId, env: usize) -> Result<P, Error> {
+    pub(super) fn changed_test(
+        &mut self,
+        e: ExprId,
+        env: usize,
+    ) -> Result<(P, Box<[u16]>, P), Error> {
         let x = self.p(e, env, Mode::Plain)?;
         let y = self.p(e, env, Mode::Primed)?;
         let eq = self.push(Node::Eq(x, y))?;
+        let mut free = Vec::new();
+        if self.subscript_vars(e, env, 0, &mut free).is_err() {
+            free.clear();
+        }
         let mut leaves = Vec::new();
         let mut thunks = Vec::new();
         if self.variable_tuple(x, y, 0, &mut leaves, &mut thunks) && !leaves.is_empty() {
-            return self.push(Node::SameVars {
+            let same = self.push(Node::SameVars {
                 eq,
                 leaves: leaves.into(),
                 thunks: thunks.into(),
-            });
+            })?;
+            return Ok((same, free.into(), x));
         }
-        Ok(eq)
+        Ok((eq, free.into(), x))
+    }
+
+    /// The state variables the subscript `e` is, or has as a tuple
+    /// component: `GNode::StepAngle`'s `free` (D-060). The walk is the
+    /// validator's (`dive_ir::subscript::step`, to the same depth), with
+    /// references resolved in the compiler's environment. A reference this
+    /// compiler does not resolve here (a constant bound to a definition, a
+    /// substitution by an operator, an unsubstituted declaration) is not
+    /// followed, so Core decides at most the shapes the validator decides.
+    fn subscript_vars(
+        &mut self,
+        e: ExprId,
+        env: usize,
+        depth: u32,
+        out: &mut Vec<u16>,
+    ) -> Result<(), Error> {
+        use dive_ir::subscript::{MAX_DEPTH, Step, step};
+        if depth > MAX_DEPTH {
+            return Ok(());
+        }
+        match step(self.ir, e) {
+            Step::Var(v) => {
+                if let Ok(v) = u16::try_from(v.index()) {
+                    out.push(v);
+                }
+                Ok(())
+            }
+            Step::Tuple(items) => {
+                for &item in items {
+                    self.subscript_vars(item, env, depth + 1, out)?;
+                }
+                Ok(())
+            }
+            Step::Body(body) => self.subscript_vars(body, env, depth + 1, out),
+            Step::Let(defs, body) => {
+                let defs = defs.to_vec();
+                self.let_scope(&defs, env, |c| c.subscript_vars(body, env, depth + 1, out))
+                    .map(|_| ())
+            }
+            Step::Subst(bindings, body) => {
+                let bindings = bindings.to_vec();
+                self.subst_scope(&bindings, env, Mode::Plain, |c| {
+                    c.subscript_vars(body, env, depth + 1, out)
+                })
+                .map(|_| ())
+            }
+            Step::Reference => self.subscript_reference(e, env, depth, out),
+            Step::Opaque => Ok(()),
+        }
+    }
+
+    /// [`Self::subscript_vars`] at a reference: a definition or an operator
+    /// applied to arguments is followed into its body with the arguments
+    /// bound to its parameters, an argument or a `LET` value into its
+    /// expression, and a substituted declaration into its substitution.
+    fn subscript_reference(
+        &mut self,
+        e: ExprId,
+        env: usize,
+        depth: u32,
+        out: &mut Vec<u16>,
+    ) -> Result<(), Error> {
+        let (d, args, def_env) = match self.ir.node(e).expr.clone() {
+            Expr::Def(d) => (d, Vec::new(), env),
+            Expr::Apply {
+                callee: OpRef::Def(d),
+                args,
+            } => (d, args.to_vec(), env),
+            Expr::Apply {
+                callee: OpRef::Param(r),
+                args,
+            } => {
+                let fe = self.frame_env(env, r.up)?;
+                if self.lifts.last().is_some_and(|l| fe < l.floor) {
+                    return Ok(());
+                }
+                match self.envs[fe].slots.get(r.slot.index()).cloned() {
+                    Some(Sb::OpArg {
+                        op: OpRef::Def(d),
+                        env: oenv,
+                    }) => (d, args.to_vec(), oenv),
+                    _ => return Ok(()),
+                }
+            }
+            Expr::Local(r) => {
+                let fe = self.frame_env(env, r.up)?;
+                if self.lifts.last().is_some_and(|l| fe < l.floor) {
+                    return Ok(());
+                }
+                return match self.envs[fe].slots.get(r.slot.index()).cloned() {
+                    Some(Sb::Arg {
+                        expr, env: aenv, ..
+                    }) => self.subscript_vars(expr, aenv, depth + 1, out),
+                    Some(Sb::LetVal { def, env: lenv, .. }) => {
+                        let body = self.ir.def(def).body;
+                        self.subscript_vars(body, lenv, depth + 1, out)
+                    }
+                    _ => Ok(()),
+                };
+            }
+            Expr::SubstRef {
+                decl,
+                primed: false,
+            } => {
+                return match self.subst_expr(decl) {
+                    Some(Ok((expr, aenv, sdepth))) => {
+                        self.outside(sdepth, |c| c.subscript_vars(expr, aenv, depth + 1, out))
+                    }
+                    _ => Ok(()),
+                };
+            }
+            _ => return Ok(()),
+        };
+        let d = self.redirect(d);
+        let def = self.ir.def(d);
+        if self.has_startup_value(d)
+            || def.std.is_some()
+            || def.params.len() != args.len()
+            || matches!(def.scope, DefScope::LetValue { .. })
+        {
+            return Ok(());
+        }
+        let body = def.body;
+        let parent = self.lexical_parent(d, def_env)?;
+        let inner = self.new_env(d, parent);
+        for (i, a) in args.iter().enumerate() {
+            let sb = match a {
+                dive_ir::Arg::Expr { expr, .. } => Sb::Arg {
+                    expr: *expr,
+                    env,
+                    how: super::ArgHow::ByName,
+                },
+                dive_ir::Arg::Op { op, .. } => Sb::OpArg {
+                    op: op.clone(),
+                    env,
+                },
+            };
+            if let Some(s) = self.envs[inner].slots.get_mut(i) {
+                *s = sb;
+            }
+        }
+        self.subscript_vars(body, inner, depth + 1, out)
     }
 
     /// Whether `x` is a tuple whose elements are state variables or such

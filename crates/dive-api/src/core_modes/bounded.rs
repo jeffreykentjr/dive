@@ -94,7 +94,7 @@ impl Run {
                     return ResultKind::ReachedBound;
                 }
             }
-            initial::ResultKind::Stopped => return ResultKind::Failed(Outcome::Cancelled),
+            initial::ResultKind::Stopped => return ResultKind::Failed(Outcome::Canceled),
             initial::ResultKind::Declined => (),
         }
         if specification && bound > 0 {
@@ -139,7 +139,7 @@ impl Search {
     ) -> Result<bool, Outcome> {
         let native = &mut self.native;
         if native.budget.poll() != Ok(None) {
-            return Err(Outcome::Cancelled);
+            return Err(Outcome::Canceled);
         }
         let machine = &mut native.machine;
         let plan = &native.plan;

@@ -1396,7 +1396,7 @@ impl NativeTemporal {
             .map_err(|error| {
                 Stop::Failed(match error {
                     AnalysisError::Stopped(_) | AnalysisError::BudgetMeasurement(_) => {
-                        Outcome::Cancelled
+                        Outcome::Canceled
                     }
                     other => Outcome::Internal(format!(
                         "simulation native temporal predicate: {other:?}"
@@ -1422,7 +1422,7 @@ fn reference(
     };
     predicate.evaluate(model, &st).map_err(|error| {
         Stop::Failed(if error.interruption().is_some() {
-            Outcome::Cancelled
+            Outcome::Canceled
         } else {
             Outcome::Unsupported(format!(
                 "simulation temporal predicate evaluation: {}",

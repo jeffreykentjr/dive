@@ -587,9 +587,10 @@ fn temporal_tautology(report: &Value, verdict: &str, code: u64) -> bool {
         && report["tlc"]["reported"] == 2253
 }
 
-/// Report versions these envelope checks read: schema 4 is current, and
-/// schema 3 differs only by always-zero storage metrics they never read. This
+/// Report versions these envelope checks read: schema 5 is current, schema 4
+/// differs only by the `cancelled` spelling and schema 3 also by always-zero
+/// storage metrics, none of which they read. This
 /// file is also compiled into xtask, so it cannot use the harness helper.
 fn supported_report_version(report: &Value) -> bool {
-    matches!(report["schema_version"].as_u64(), Some(3 | 4))
+    matches!(report["schema_version"].as_u64(), Some(3..=5))
 }

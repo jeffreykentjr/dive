@@ -623,23 +623,26 @@ Id(v) == v
 Twice(F(_), v) == F(F(v))
 Recursive == R(1)
 Argument == Twice(Id, TRUE)
-Dynamic == Twice(Id, TRUE)
+Pair(F(_, _)) == F({1}, {2})
+Builtin == Pair(\cup)
 ";
     with_defs(defs, |cx| {
         assert_eq!(
             refusal(value(cx, "Recursive"))?,
             "local, instantiated, recursive or standard operator: R"
         );
-        // Python reads `a["Expr"]` of an operator argument: a KeyError.
-        assert_eq!(refusal(value(cx, "Argument"))?, "operator argument");
-        // The body of Twice applies its parameter.
+        // A user definition passed as an operator argument is called by
+        // name; a built-in one is refused.
+        assert!(truth(cx, "Argument")?);
+        assert_eq!(refusal(value(cx, "Builtin"))?, "operator argument");
+        // The body of Twice applies its parameter, unbound in an empty frame.
         let twice = body(cx.ir, "Twice")?;
         let mut env = Env::default();
         let truth = cx.manager.constant(true);
         env.locals.insert(dive_ir::Slot(1), Value::Bool(truth));
         assert_eq!(
             refusal(eval::eval(cx, twice, &env, &Assigned::new()))?,
-            "unsupported operator argument or dynamic callee"
+            "unbound operator parameter"
         );
         // A standard operator's definition, called directly.
         let plus = cx

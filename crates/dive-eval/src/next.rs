@@ -2294,6 +2294,7 @@ impl Evaluator {
         let en = Enab {
             core: self.core.clone(),
             s0: StateRef::Vals(state),
+            fairness: sub.is_some(),
         };
         let successor = crate::NamedState::empty(&self.core);
         Ok(en.enabled(action, &acts, &env, successor)?.is_some())
@@ -2316,6 +2317,7 @@ impl Core {
         let en = Enab {
             core: self.clone(),
             s0: st.s0.clone(),
+            fairness: false,
         };
         let found = en.enabled(a, &None, &env1, s1)?;
         Ok(Ev::V(Value::Bool(found.is_some())))
@@ -2342,6 +2344,11 @@ type EnabledState = Arc<crate::NamedState>;
 struct Enab {
     core: Arc<Core>,
     s0: StateRef,
+    /// Whether the search is a fairness or temporal `ENABLED <<A>>_v` asked
+    /// for through [`Evaluator::enabled_scoped`] with a subscript, where
+    /// TLC's error is the WF/SF-specific one dive does not reproduce. A
+    /// literal `ENABLED` evaluated as an expression is not.
+    fairness: bool,
 }
 
 impl Enab {
@@ -2385,12 +2392,100 @@ impl Enab {
                     control: control::PRIMED,
                 };
                 let v1 = self.core.eval_v(&mut item.env.clone(), &st0, item.expr)?;
-                let v2 = self.core.eval_v(&mut item.env.clone(), &st1, item.expr)?;
+                if item.next.is_none()
+                    && self.core.opts.free_primes == crate::FreePrimes::Decide
+                    && self.free_component(&item.env, &s1, item.expr, 0)?
+                {
+                    // A primed value different from the current one exists for
+                    // a free component, so the subscript can change.
+                    return Ok(Some(s1));
+                }
+                let v2 = match self.core.eval_v(&mut item.env.clone(), &st1, item.expr) {
+                    Err(e)
+                        if e.undefined_identifier()
+                            .is_some_and(|name| self.free(&s1, name)) =>
+                    {
+                        let name = e.undefined_identifier().unwrap_or_default();
+                        return Err(self.free_refusal(item.expr, name));
+                    }
+                    other => other?,
+                };
                 if self.core.equals(&v1, &v2)? {
                     return Ok(None);
                 }
                 self.cont(&item.next, s1)
             }
+        }
+    }
+
+    /// Whether `name` is a state variable the partial successor leaves
+    /// without a value.
+    fn free(&self, s1: &EnabledState, name: &str) -> bool {
+        let ir = &self.core.ir;
+        s1.get(name).is_none() && ir.vars().iter().any(|d| *ir.decl(*d).name == *name)
+    }
+
+    /// Whether `e` is a variable `s1` leaves free, or a tuple with such a
+    /// component, by the walk of `dive_ir::subscript` (#1895), which Core's
+    /// compiler shares. Any other shape is not decided here.
+    fn free_component(&self, env: &Env, s1: &EnabledState, e: ExprId, depth: u32) -> Result<bool> {
+        use dive_ir::subscript::{MAX_DEPTH, Step, step};
+        if depth > MAX_DEPTH {
+            return Ok(false);
+        }
+        let ir = &self.core.ir;
+        match step(ir, e) {
+            Step::Var(var) => {
+                let name = &ir.decl(ir.vars()[var.index()]).name;
+                Ok(s1.get(name).is_none())
+            }
+            Step::Tuple(items) => {
+                for item in items {
+                    if self.free_component(env, s1, *item, depth + 1)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            Step::Body(body) => self.free_component(env, s1, body, depth + 1),
+            Step::Let(defs, body) => {
+                let env1 = self.core.bind_let(env, defs, true);
+                self.free_component(&env1, s1, body, depth + 1)
+            }
+            Step::Subst(bindings, body) => {
+                let env1 = self.core.bind_subst(env, &self.st(s1), bindings, false)?;
+                self.free_component(&env1, s1, body, depth + 1)
+            }
+            // A definition, an operator applied to arguments (bound to its
+            // parameters), a LET value, an argument or a substitution:
+            // followed as the ENABLED search follows them.
+            Step::Reference => match self.core.op_target(env, &self.st(s1), e)? {
+                OpTarget::Body(env1, body) => self.free_component(&env1, s1, body, depth + 1),
+                OpTarget::Thunk(t) => self.free_component(&t.env, s1, t.expr, depth + 1),
+                OpTarget::Value(_) => Ok(false),
+            },
+            Step::Opaque => Ok(false),
+        }
+    }
+
+    /// The answer to a subscript that reads `name`, a variable the action
+    /// leaves free, where [`Self::free_component`] does not decide it. The
+    /// default profile refuses by name. Under `--compat=tlc` a literal
+    /// `ENABLED` raises TLC's own error, which names WF/SF whatever the
+    /// placement; a fairness or temporal one is refused by name, because TLC
+    /// raises it during its liveness pass, at a state its evaluation order
+    /// picks, which dive's liveness checker does not reproduce.
+    fn free_refusal(&self, sub: ExprId, name: &str) -> EvalError {
+        match self.core.opts.free_primes {
+            crate::FreePrimes::Decide => EvalError::free_primes(&self.loc(sub)),
+            crate::FreePrimes::Refuse if self.fairness => {
+                EvalError::free_primes_compat(&self.loc(sub))
+            }
+            crate::FreePrimes::Refuse => EvalError::general(format!(
+                "The action formula A appearing in a WF_v(A) or SF_v(A) operator does not \
+                 specify the primed value of the variable {name} occurring in the state \
+                 formula v."
+            )),
         }
     }
 

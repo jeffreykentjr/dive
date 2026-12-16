@@ -50,7 +50,7 @@ impl Seen {
     }
 
     /// The dense index already names pairs in Cartesian order. Walk its set
-    /// bits directly. Sparse discovery retains the ordinary cancellable sort.
+    /// bits directly. Sparse discovery retains the ordinary cancelable sort.
     fn order(self, pairs: &mut [(usize, usize)]) -> Result<Option<Vec<usize>>, ProductError> {
         let Self::Dense { words, width } = self else {
             drop(self);

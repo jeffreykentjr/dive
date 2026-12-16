@@ -158,7 +158,7 @@ impl Compiler<'_> {
             return None;
         };
         let (action, subscript) = match self.code.gnodes.get(*g as usize)? {
-            GNode::StepAngle { action, same } => {
+            GNode::StepAngle { action, same, .. } => {
                 let Node::SameVars { leaves, thunks, .. } = self.code.nodes.get(*same as usize)?
                 else {
                     return None;
@@ -265,7 +265,7 @@ impl Compiler<'_> {
             return None;
         };
         let (action, subscript) = match self.code.gnodes.get(*g as usize)? {
-            GNode::StepAngle { action, same } => {
+            GNode::StepAngle { action, same, .. } => {
                 let mask = match self.code.nodes.get(*same as usize)? {
                     Node::SameVars { leaves, thunks, .. }
                         if thunks.iter().all(|&s| !self.preset_slot(s)) =>

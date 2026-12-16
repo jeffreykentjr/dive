@@ -96,7 +96,7 @@ Core options:
 --seed N --fp N         replay seed and fingerprint polynomial
 --java-time MS          the run's JavaTime (default: the clock at start-up)
 --store fp|exact        fingerprint or exact visited-state keys
---output human|json     report format (JSON schema 4)
+--output human|json     report format (JSON schema 5)
 --exit-codes native|tlc process statuses (default tlc in either profile)
 -deadlock               disable deadlock checking
 --time-limit DURATION|none --max-memory BYTES|auto|none

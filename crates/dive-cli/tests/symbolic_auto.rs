@@ -406,6 +406,6 @@ fn auto_core_fallback_reports_an_interrupt_as_stopped() -> Result<(), Box<dyn st
     assert_eq!(status.code(), Some(5), "{status}: {report}");
     let report: serde_json::Value = serde_json::from_str(&report)?;
     assert_eq!(report["verdict"], "stopped", "{report}");
-    assert_eq!(report["stopped"]["resource"], "cancelled", "{report}");
+    assert_eq!(report["stopped"]["resource"], "canceled", "{report}");
     Ok(())
 }

@@ -623,6 +623,11 @@ pub struct Semantics {
     /// binds in the order of TLC's `elements()`, which the core follows
     /// where it is the normalized order and refuses elsewhere.
     pub tlc_exploration: bool,
+    /// Decide `ENABLED <<A>>_v` where `A` leaves a variable of `v` without a
+    /// primed value and `v` is that variable or a tuple containing it
+    /// (D-060, the default profile): the answer is TRUE. Off, the read of
+    /// the unassigned variable fails, as TLC's does.
+    pub free_primes: bool,
 }
 
 impl Semantics {
@@ -635,6 +640,7 @@ impl Semantics {
             int_mode: crate::int::IntMode::Tlc,
             tlc_comparisons: true,
             tlc_exploration: true,
+            free_primes: false,
         }
     }
 }

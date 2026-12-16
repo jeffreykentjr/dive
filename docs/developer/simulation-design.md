@@ -289,7 +289,7 @@ Each trace ends in exactly one class:
 - **truncated**: the depth was reached without either. Its only infinite
   behaviors in `G` are stuttering at some state.
 - **violated**: a safety violation, deadlock or error ended the trace.
-- **cancelled**: a higher trace id stopped after a lower one decided (§7).
+- **canceled**: a higher trace id stopped after a lower one decided (§7).
 
 A trace can be both closed and terminal; closed wins in the counts.
 
@@ -411,7 +411,7 @@ Added to `statistics`:
 ```json
 "trace_classes": {"closed": 812, "terminal": 0, "truncated": 187,
                   "extended_closed": 0, "extended_terminal": 0,
-                  "violated": 1, "cancelled": 0},
+                  "violated": 1, "canceled": 0},
 "properties": [
   {"name": "Liveness", "part": "temporal", "refuted_by_trace": null,
    "checked_traces": 812, "unchecked_traces": 187,
@@ -503,7 +503,7 @@ id**, so the report is identical at any worker count, including counts:
 
 - A worker that finds a violation in trace `v` does `best.fetch_min(v)`.
 - Workers claim no id above `best`, and poll `best` each step: a trace with
-  `id > best` stops and is discarded (`cancelled`).
+  `id > best` stops and is discarded (`canceled`).
 - Traces with `id < best` run to completion; one of them may lower `best`.
 - When all claimed ids below `best` are done, `best` is final.
 - Statistics sum per-trace counters over ids `0..=best` only (or over
@@ -517,7 +517,7 @@ the compat profile documents as a gap rather than reproducing.
 
 **Output and effects.** `Print` and `PrintT` output is buffered per trace and
 released in id order through a reorder buffer: trace `id`'s output is emitted
-once every lower id has finished. Output of cancelled traces is dropped.
+once every lower id has finished. Output of canceled traces is dropped.
 The output budget (`max_output_events`, `max_output_bytes`) is charged in
 commit order, so where output stops is also independent of `W`. The reorder
 window is bounded (`4 W` traces); a worker that would exceed it waits, so

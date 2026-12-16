@@ -169,14 +169,15 @@ def installed_exit(result):
 
     The worker keeps its own statuses (1 violation, 2 refused or inconclusive, 3 error, 4 stopped);
     `dive check` exits 12 or 11 for the first counterexample's invariant or deadlock, 3, 4 and 5.
-    A worker usage error (status 2 with no report row) stays 2.
+    A worker usage error (status 2 with no report row) stays 2. A proof row carries `proof`, not
+    `verdict`: an inconclusive proof is a report, so it is the CLI's 3 like a refusal.
     """
     worker, rows = result["exit"], [item for item in result["rows"] if isinstance(item, dict)]
     if worker == 1:
         first = next((item["verdict"] for item in rows if item.get("verdict") in ("invariant-violation", "deadlock")),
                      None)
         return 11 if first == "deadlock" else 12
-    if worker == 2 and not any("verdict" in item for item in rows):
+    if worker == 2 and not any("verdict" in item or "proof" in item for item in rows):
         return 2
     return {0: 0, 2: 3, 3: 4, 4: 5}.get(worker, worker)
 
@@ -253,6 +254,8 @@ def cases():
     yield "a worker refusal is the CLI's 3, its stop the CLI's 5",\
         (installed_exit(worker(2, "unsupported")), installed_exit(worker(4, "stopped"))) == (3, 5)
     yield "a worker usage error stays 2", installed_exit(worker(2)) == 2
+    inconclusive = dict(exit=2, rows=[{"proof": "inductive-safety"}, {"proof": "inconclusive"}], artifacts={})
+    yield "a worker's inconclusive proof is the CLI's 3", installed_exit(inconclusive) == 3
     violation = worker(1, "invariant-violation")
     yield "an installed row that exits Core's status agrees",\
         judge(row, violation, dict(violation, exit=12), [], installed=True)[0] == "agree"

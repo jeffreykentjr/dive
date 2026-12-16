@@ -1,0 +1,505 @@
+//! `ENABLED <<A>>_v` where `A` leaves a variable that `v` reads without a
+//! primed value (issue #1895). TLC stops with an error. The default profile
+//! decides it when `v` is that variable, a parameterless definition of it, or
+//! a tuple with it as a component, and refuses by name otherwise;
+//! `--compat=tlc` refuses by name.
+#![allow(clippy::expect_used, reason = "test fixtures")]
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use dive_api::{CheckRequest, check_file};
+use serde_json::Value;
+
+struct Spec {
+    dir: PathBuf,
+    file: PathBuf,
+}
+
+impl Drop for Spec {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// `B` reads `h` but leaves `h'` free; it is taken on the step from
+/// (x = 1, h = 2), so every fairness form below holds while `[]<>(x = 2)`
+/// fails.
+fn spec(tag: &str, fairness: &str) -> Spec {
+    let dir = std::env::temp_dir().join(format!("dive-free-primes-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join("FreePrimes.tla");
+    let module = format!(
+        "---- MODULE FreePrimes ----
+EXTENDS Integers
+VARIABLES x, h
+vars == <<x, h>>
+Id(a) == a
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+B == x = 1 /\\ x' = 0 /\\ h = 2
+Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)
+Prop == {fairness} => []<>(x = 2)
+====
+"
+    );
+    std::fs::write(&file, module).expect("module");
+    std::fs::write(
+        dir.join("FreePrimes.cfg"),
+        "SPECIFICATION Spec\nPROPERTY Prop\n",
+    )
+    .expect("cfg");
+    Spec { dir, file }
+}
+
+/// A module named `name` with `text` as its body and `cfg` as its
+/// configuration.
+fn module(tag: &str, name: &str, text: &str, cfg: &str) -> Spec {
+    let dir = std::env::temp_dir().join(format!("dive-free-primes-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let file = dir.join(format!("{name}.tla"));
+    std::fs::write(&file, format!("---- MODULE {name} ----\n{text}====\n")).expect("module");
+    std::fs::write(file.with_extension("cfg"), cfg).expect("cfg");
+    Spec { dir, file }
+}
+
+/// The `enabled-free-primes` corpus's `EnInv`: literal `ENABLED` in an
+/// invariant or an action constraint, where `B` leaves `h'` free.
+const EN_INV: &str = "EXTENDS Integers
+VARIABLES x, h
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+B == x = 1 /\\ x' = 0
+InvMod == x = 0 \\/ ENABLED <<B>>_<<h % 1>>
+InvPend == x = 0 \\/ ENABLED (<<B>>_h /\\ h' = h)
+ActC == ENABLED <<B>>_h \\/ x = 0
+";
+
+/// TLC's error for a subscript variable the action leaves free, in every
+/// placement of `ENABLED`.
+const TLC_MESSAGE: &str = "The action formula A appearing in a WF_v(A) or SF_v(A) operator \
+                           does not specify the primed value of the variable h occurring in \
+                           the state formula v.";
+
+/// `B` leaves `h'` free; the subscripts reach `h` through a `LET` value, an
+/// operator applied to arguments, or a `LET` operator.
+const EN_SHAPES: &str = "EXTENDS Integers
+VARIABLES x, h
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+B == x = 1 /\\ x' = 0
+Id(a) == a
+Sub(a) == <<h, a>>
+E1 == LET v == h IN ENABLED <<B>>_v
+E2 == ENABLED <<B>>_(Id(h))
+E3 == ENABLED <<B>>_(Sub(1))
+E4 == LET v == <<h, x>> IN ENABLED <<B>>_v
+E5 == LET S(a) == <<a, h>> IN ENABLED <<B>>_(S(x))
+";
+
+fn run(s: &Spec, compat_tlc: bool, workers: usize) -> Value {
+    let req = CheckRequest {
+        config: Some(s.file.with_extension("cfg")),
+        file: s.file.clone(),
+        compat_tlc,
+        workers: Some(workers),
+        seed: Some(0),
+        ..CheckRequest::default()
+    };
+    check_file(&req).expect("check runs").to_json()
+}
+
+fn assert_validated(s: &Spec, compat_tlc: bool, d: &Value) {
+    use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+    let trace = TraceDoc::from_json(&d["counterexample"]["trace"]).expect("trace document");
+    let model = SpecModel::load(
+        &s.file,
+        &s.file.with_extension("cfg"),
+        &TraceOptions {
+            compat_tlc,
+            ..TraceOptions::default()
+        },
+    )
+    .expect("independent model");
+    assert_eq!(
+        model.try_validate(&trace).expect("validation").validation,
+        Validation::Valid,
+        "{d}"
+    );
+}
+
+fn assert_refused(d: &Value) {
+    assert_eq!(d["verdict"], "unsupported", "{d}");
+    let text = d.to_string();
+    assert!(
+        text.contains("leaves a primed variable that v reads unspecified"),
+        "{d}"
+    );
+}
+
+/// The `--compat=tlc` refusal of a fairness `ENABLED`, whose wording does
+/// not claim anything about the subscript's shape.
+fn assert_refused_compat(d: &Value) {
+    assert_refused(d);
+    let text = d.to_string();
+    assert!(
+        text.contains("--compat=tlc: TLC reports an error here"),
+        "{d}"
+    );
+    assert!(!text.contains("v is not that variable"), "{d}");
+}
+
+#[test]
+fn a_free_variable_subscript_is_decided_in_the_default_profile() {
+    for (tag, fairness) in [
+        ("wf", "WF_h(B)"),
+        ("sf", "SF_h(B)"),
+        ("vars", "WF_vars(B)"),
+        ("tuple", "SF_<<x, h>>(B)"),
+        ("param", "WF_<<x, Id(h)>>(B)"),
+    ] {
+        let s = spec(tag, fairness);
+        for workers in [1, 4] {
+            let d = run(&s, false, workers);
+            assert_eq!(d["verdict"], "liveness-violation", "{tag}: {d}");
+            assert_eq!(d["property"], "Prop", "{tag}: {d}");
+            assert_validated(&s, false, &d);
+            assert_refused_compat(&run(&s, true, workers));
+        }
+    }
+}
+
+#[test]
+fn a_subscript_that_only_computes_from_a_free_variable_is_refused() {
+    for (tag, fairness) in [("mod", "WF_<<h % 1>>(B)"), ("record", "WF_[a |-> h](B)")] {
+        let s = spec(tag, fairness);
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                assert_refused(&run(&s, compat_tlc, workers));
+            }
+        }
+    }
+}
+
+/// Where `B` leaves `h'` free and the subscript fails on something else, the
+/// failure is reported as itself, not as the free-primes refusal: `B` sets
+/// `x' = 0`, so `IF x = 0 THEN 1 \div 0 ELSE 1` divides by zero on the
+/// successor without reading `h`.
+#[test]
+fn another_error_in_the_subscript_is_reported_as_itself() {
+    let s = spec("div", "WF_<<x, IF x = 0 THEN 1 \\div 0 ELSE 1>>(B)");
+    for compat_tlc in [false, true] {
+        let d = run(&s, compat_tlc, 1);
+        let text = d.to_string();
+        assert!(
+            !text.contains("leaves a primed variable that v reads unspecified"),
+            "{d}"
+        );
+        assert!(text.contains("TLC_MODULE_DIVISION_BY_ZERO"), "{d}");
+    }
+}
+
+/// A literal `ENABLED` in an invariant or an action constraint raises TLC's
+/// own error under `--compat=tlc`: the WF/SF message TLC prints in every
+/// placement, exit 76 for an invariant and exit 75 inside TLC's
+/// `RuntimeException` for an action constraint.
+#[test]
+fn literal_enabled_in_a_safety_check_keeps_tlcs_error_under_compat() {
+    for (cfg, exit) in [
+        ("INVARIANT InvMod", 76),
+        ("INVARIANT InvPend", 76),
+        ("ACTION_CONSTRAINT ActC", 75),
+    ] {
+        let s = module(
+            &format!("compat-{}", cfg.replace(' ', "-")),
+            "EnInv",
+            EN_INV,
+            &format!("INIT Init\nNEXT Next\n{cfg}\n"),
+        );
+        for workers in [1, 4] {
+            let d = run(&s, true, workers);
+            assert_eq!(d["verdict"], "evaluation-error", "{cfg}: {d}");
+            assert_eq!(d["tlc"]["exit_status"], exit, "{cfg}: {d}");
+            let message = d["message"].as_str().expect("message");
+            assert!(!message.contains("STARTMSG 2280"), "{cfg}: {d}");
+            assert!(message.contains(TLC_MESSAGE), "{cfg}: {d}");
+        }
+    }
+}
+
+/// In the default profile a literal `ENABLED` in a safety check is decided
+/// by the same rule as a fairness one: `ActC` holds on every step, since
+/// `ENABLED <<B>>_h` is TRUE wherever `B` is enabled, while the subscript
+/// `<<h % 1>>` and a pending conjunct that reads `h'` are refused by name.
+#[test]
+fn literal_enabled_in_a_safety_check_is_decided_in_the_default_profile() {
+    for (cfg, decided) in [
+        ("INVARIANT InvMod", false),
+        ("INVARIANT InvPend", false),
+        ("ACTION_CONSTRAINT ActC", true),
+    ] {
+        let s = module(
+            &format!("default-{}", cfg.replace(' ', "-")),
+            "EnInv",
+            EN_INV,
+            &format!("INIT Init\nNEXT Next\n{cfg}\n"),
+        );
+        for workers in [1, 4] {
+            let d = run(&s, false, workers);
+            if decided {
+                assert_eq!(d["verdict"], "success", "{cfg}: {d}");
+                assert_eq!(d["statistics"]["distinct"], 6, "{cfg}: {d}");
+            } else {
+                assert_refused(&d);
+            }
+        }
+    }
+}
+
+/// A literal `ENABLED <<B>>_g` in a state predicate of a temporal property:
+/// `B` leaves `g'` free, so it is TRUE at (x = 1, h = 2) although `g` never
+/// changes, and `[](~ENABLED <<B>>_g)` is violated there. Core and the
+/// independent trace validator decide it alike.
+#[test]
+fn literal_enabled_in_a_temporal_state_predicate_is_decided() {
+    let s = module(
+        "pd",
+        "EnPred",
+        "EXTENDS Integers
+VARIABLES x, h, g
+vars == <<x, h, g>>
+Init == x = 0 /\\ h = 0 /\\ g = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3 /\\ g' = g
+B == x = 1 /\\ x' = 0 /\\ h = 2
+Spec == Init /\\ [][Next]_vars
+PD == [](~ENABLED <<B>>_g)
+",
+        "SPECIFICATION Spec\nPROPERTY PD\n",
+    );
+    for workers in [1, 4] {
+        let d = run(&s, false, workers);
+        assert_eq!(d["verdict"], "invariant-violation", "{d}");
+        assert_eq!(d["property"], "PD", "{d}");
+        let states = d["counterexample"]["states"].as_array().expect("states");
+        let last = &states.last().expect("a state")["values"];
+        assert_eq!((&last["x"], &last["h"]), (&1.into(), &2.into()), "{d}");
+        assert_validated(&s, false, &d);
+        let compat = run(&s, true, workers);
+        assert_eq!(compat["verdict"], "evaluation-error", "{compat}");
+        assert_eq!(compat["tlc"]["exit_status"], 76, "{compat}");
+        assert!(
+            compat.to_string().contains("variable g occurring"),
+            "{compat}"
+        );
+    }
+}
+
+/// Core and the independent validator decide the same subscript shapes:
+/// a `LET` value, an operator applied to arguments and a `LET` operator are
+/// followed to `h` (#1902). `~E` is violated at (x = 1, h = 1) with a trace
+/// the validator reproduces, `E` holds on every state, and as a `Next`
+/// guard `~E` deadlocks there. Under `--compat=tlc` each stops with TLC's
+/// error.
+#[test]
+fn subscripts_through_let_and_operator_arguments_are_decided_alike() {
+    for name in ["E1", "E2", "E3", "E4", "E5"] {
+        let cases = [
+            (
+                "violated",
+                "INIT Init\nNEXT Next\nINVARIANT Inv\n".to_string(),
+                format!("Inv == x = 0 \\/ ~{name}\n"),
+            ),
+            (
+                "holds",
+                "INIT Init\nNEXT Next\nINVARIANT Inv\n".to_string(),
+                format!("Inv == x = 0 \\/ {name}\n"),
+            ),
+            (
+                "deadlock",
+                "INIT Init\nNEXT Guarded\n".to_string(),
+                format!("Guarded == (x = 0 \\/ ~{name}) /\\ Next\n"),
+            ),
+        ];
+        for (kind, cfg, extra) in cases {
+            let s = module(
+                &format!("shape-{name}-{kind}"),
+                "EnShapes",
+                &format!("{EN_SHAPES}{extra}"),
+                &cfg,
+            );
+            for workers in [1, 4] {
+                let d = run(&s, false, workers);
+                match kind {
+                    "violated" => {
+                        assert_eq!(d["verdict"], "invariant-violation", "{name}: {d}");
+                        assert_validated(&s, false, &d);
+                    }
+                    "holds" => {
+                        assert_eq!(d["verdict"], "success", "{name}: {d}");
+                        assert_eq!(d["statistics"]["distinct"], 6, "{name}: {d}");
+                    }
+                    _ => {
+                        assert_eq!(d["verdict"], "deadlock", "{name}: {d}");
+                        assert_validated(&s, false, &d);
+                    }
+                }
+                let compat = run(&s, true, workers);
+                assert_eq!(
+                    compat["verdict"], "evaluation-error",
+                    "{name} {kind}: {compat}"
+                );
+                assert!(
+                    compat.to_string().contains("WF_v(A) or SF_v(A)"),
+                    "{name} {kind}: {compat}"
+                );
+            }
+        }
+    }
+}
+
+/// `x = 0 \/ ~E` for the subscript `sub`, with `defs` before it, in a module
+/// that also has `Inner` beside it for `INSTANCE`.
+fn shape_spec(tag: &str, defs: &str, sub: &str) -> Spec {
+    let s = module(
+        tag,
+        "EnRound",
+        &format!(
+            "EXTENDS Integers
+VARIABLES x, h
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+B == x = 1 /\\ x' = 0
+{defs}
+Inv == x = 0 \\/ ~ENABLED <<B>>_({sub})
+"
+        ),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    );
+    std::fs::write(
+        s.dir.join("Inner.tla"),
+        "---- MODULE Inner ----\nVARIABLES y, z\nY == y\nYT == <<y, z>>\n====\n",
+    )
+    .expect("Inner");
+    s
+}
+
+/// Core decides a free-prime subscript only where the validator's walk
+/// does: through `INSTANCE` substitutions, a `LET` inside the subscript, a
+/// `RECURSIVE` operator with a tuple body and a chain of 64 definitions,
+/// the violation at (x = 1, h = 1) is reported and its trace validates; a
+/// chain of 65 definitions, past the shared depth, is refused by both.
+#[test]
+fn core_decides_exactly_the_shapes_the_validator_walks() {
+    let chain = |n: usize| {
+        let mut defs = format!("E{n} == h\n");
+        for i in (1..n).rev() {
+            writeln!(defs, "E{i} == E{}", i + 1).expect("write");
+        }
+        defs
+    };
+    let instance = "I == INSTANCE Inner WITH y <- h, z <- x\n\
+                    K(c) == INSTANCE Inner WITH y <- c, z <- x\nIY == I!Y\n";
+    let decided = [
+        ("inst-iy", instance.to_string(), "IY"),
+        ("inst-y", instance.to_string(), "I!Y"),
+        ("inst-yt", instance.to_string(), "I!YT"),
+        ("inst-k", instance.to_string(), "K(h)!Y"),
+        ("let-in", String::new(), "LET v == h IN v"),
+        ("let-let", String::new(), "LET v == h IN LET w == v IN w"),
+        ("let-id", "Id(a) == a\n".to_string(), "LET v == Id(h) IN v"),
+        ("id-let", "Id(a) == a\n".to_string(), "Id(LET q == h IN q)"),
+        (
+            "recursive",
+            "RECURSIVE R(_)\nR(n) == <<h, n>>\n".to_string(),
+            "R(0)",
+        ),
+        ("chain-64", chain(64), "E1"),
+    ];
+    for (tag, defs, sub) in decided {
+        let s = shape_spec(&format!("round-{tag}"), &defs, sub);
+        for workers in [1, 4] {
+            let d = run(&s, false, workers);
+            assert_eq!(d["verdict"], "invariant-violation", "{tag}: {d}");
+            assert_validated(&s, false, &d);
+        }
+    }
+    let s = shape_spec("round-chain-65", &chain(65), "E1");
+    for workers in [1, 4] {
+        assert_refused(&run(&s, false, workers));
+    }
+}
+
+/// An operator argument applied in the subscript, `<<B>>_(G(h))` inside
+/// `F(G(_))`, is followed into the argument's body: Core decides it, and the
+/// violation's trace validates.
+#[test]
+fn an_operator_argument_applied_in_the_subscript_is_decided() {
+    let s = module(
+        "oparg",
+        "EnOpArg",
+        "EXTENDS Integers
+VARIABLES x, h
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+B == x = 1 /\\ x' = 0
+Id(a) == a
+F(G(_)) == x = 0 \\/ ~ENABLED <<B>>_(G(h))
+Inv == F(Id)
+",
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    );
+    for workers in [1, 4] {
+        let d = run(&s, false, workers);
+        assert_eq!(d["verdict"], "invariant-violation", "{d}");
+        assert_validated(&s, false, &d);
+    }
+}
+
+/// A constant the cfg binds to a definition (`C <- D`) is constant-level:
+/// binding it to a state-level `D == h` is a model error before any check,
+/// so such a constant never puts a free primed variable in a subscript.
+#[test]
+fn a_constant_bound_to_a_state_level_definition_is_a_model_error() {
+    let s = module(
+        "constdef",
+        "EnConstDef",
+        "EXTENDS Integers
+CONSTANT C
+VARIABLES x, h
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+B == x = 1 /\\ x' = 0
+D == h
+Inv == x = 0 \\/ ~ENABLED <<B>>_C
+",
+        "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT C <- D\n",
+    );
+    for workers in [1, 4] {
+        let d = run(&s, false, workers);
+        assert_eq!(d["verdict"], "model-error", "{d}");
+        assert!(
+            d["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("substitutes constant C with non-constant D")),
+            "{d}"
+        );
+    }
+}
+
+/// A substitution with a primed right-hand side (`INSTANCE Inner WITH
+/// y <- h'`) is a level error (SANY 4245), so neither Core's nor the
+/// validator's subscript walk ever meets one.
+#[test]
+fn a_substitution_with_a_primed_right_hand_side_is_a_level_error() {
+    let s = shape_spec(
+        "subst-primed",
+        "I == INSTANCE Inner WITH y <- h', z <- x\n",
+        "I!Y",
+    );
+    for workers in [1, 4] {
+        let d = run(&s, false, workers);
+        assert!(d["counterexample"].is_null(), "{d}");
+        let diagnostics = d["diagnostics"].as_array().expect("diagnostics");
+        assert!(diagnostics.iter().any(|g| g["sany_code"] == 4245), "{d}");
+    }
+}

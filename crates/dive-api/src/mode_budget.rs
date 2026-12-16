@@ -56,7 +56,7 @@ impl ModeBudget {
         &mut self,
         document: &mut Value,
         exit: &mut u8,
-        cancelled: bool,
+        canceled: bool,
     ) -> Result<(), crate::ApiError> {
         document["options"]["budget"] = self.metadata.clone();
         let exhausted = if let Some(owner) = &mut self.watchdog {
@@ -66,7 +66,7 @@ impl ModeBudget {
         }
         .map_err(crate::ApiError::BudgetMeasurement)?;
         let preflight_disposition =
-            document["options"]["execution_stage"] == "preflight" && !cancelled;
+            document["options"]["execution_stage"] == "preflight" && !canceled;
         if let Some(exhausted) = exhausted
             && !preflight_disposition
         {

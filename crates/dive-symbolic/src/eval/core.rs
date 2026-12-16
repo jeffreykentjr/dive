@@ -235,12 +235,12 @@ pub fn def(cx: &mut Cx<'_>, def: DefId, env: &Env, assigned: &Assigned) -> Resul
     eval::eval(cx, body, &frame, assigned)
 }
 
-/// An application of a user operator (`Apply`).
+/// An application of a user operator (`Apply`), named directly or through
+/// an operator parameter of the current frame.
 ///
 /// # Errors
 ///
-/// A refusal of an operator parameter, constant operator or other dynamic
-/// callee; the refusals of [`call`] and of the body.
+/// The refusals of [`apply_call`] and of the body.
 pub fn apply(
     cx: &mut Cx<'_>,
     callee: &OpRef,
@@ -248,33 +248,92 @@ pub fn apply(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let OpRef::Def(def) = callee else {
-        return Err(Error::refusal(
-            "unsupported operator argument or dynamic callee",
-        ));
-    };
-    let (body, frame) = call(cx, *def, args, env, assigned)?;
+    let (body, frame) = apply_call(cx, callee, args, env, assigned)?;
     eval::eval(cx, body, &frame, assigned)
+}
+
+/// The definition an operator names: a user definition, or the definition
+/// an operator parameter of the current frame is bound to. The flag tells
+/// the second.
+///
+/// # Errors
+///
+/// A refusal of a parameter of an enclosing frame (`captured local`), of an
+/// unbound parameter, and of a standard, built-in, constant or substituted
+/// operator.
+fn callee(callee: &OpRef, env: &Env) -> Result<(DefId, bool), Error> {
+    match callee {
+        OpRef::Def(def) => Ok((*def, false)),
+        OpRef::Param(local) => {
+            require(local.up == 0, "captured local")?;
+            let def = env
+                .operators
+                .as_ref()
+                .and_then(|operators| operators.get(&local.slot))
+                .copied()
+                .ok_or_else(|| Error::refusal("unbound operator parameter"))?;
+            Ok((def, true))
+        }
+        _ => Err(Error::refusal(
+            "unsupported operator argument or dynamic callee",
+        )),
+    }
+}
+
+/// The body and frame of an application (`Apply`): [`call`] on the
+/// definition `callee` names. A `LAMBDA` is called only through the
+/// operator parameter it was passed to.
+///
+/// # Errors
+///
+/// The refusals of `callee` and of [`call`].
+pub fn apply_call(
+    cx: &mut Cx<'_>,
+    op: &OpRef,
+    args: &[Arg],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<(ExprId, Env), Error> {
+    let (def, through) = callee(op, env)?;
+    call_frame(cx, def, args, env, assigned, through)
 }
 
 /// The body of a user operator and the environment of its arguments:
 /// the Python engine's `call`. The arguments are evaluated left to right in
 /// the caller's environment; the frame binds slot `i` to argument `i` and
-/// nothing else.
+/// nothing else. An operator argument is bound by name in the frame's
+/// operators.
 ///
 /// # Errors
 ///
 /// A refusal of a definition the configuration replaces by a value, of an
 /// instantiated, recursive or standard operator or a local one other than a
-/// `LET` operator with parameters, of a wrong number of
-/// arguments, of an operator passed as an argument, and the arguments'
-/// refusals.
+/// `LET` operator with parameters, of a wrong number of arguments, of a
+/// built-in, standard, constant or substituted operator passed as an
+/// argument, and the arguments' refusals.
 pub fn call(
     cx: &mut Cx<'_>,
     def: DefId,
     args: &[Arg],
     env: &Env,
     assigned: &Assigned,
+) -> Result<(ExprId, Env), Error> {
+    call_frame(cx, def, args, env, assigned, false)
+}
+
+/// [`call`], also admitting a `LAMBDA` when `through` says the definition
+/// was reached through an operator parameter. A `LAMBDA` runs in its own
+/// frame; a name it captures from the frame of its use is refused as a
+/// `captured local`. Kept out of line, as `call` was, so that the action
+/// walker's frame stays small on long conjunctions.
+#[inline(never)]
+fn call_frame(
+    cx: &mut Cx<'_>,
+    def: DefId,
+    args: &[Arg],
+    env: &Env,
+    assigned: &Assigned,
+    through: bool,
 ) -> Result<(ExprId, Env), Error> {
     require(
         !cx.model.overrides.contains_key(&def),
@@ -291,10 +350,11 @@ pub fn call(
     // top-level one; a name it captures from the enclosing frame is
     // refused as a `captured local`.
     require(
-        matches!(
+        (matches!(
             definition.scope,
             DefScope::TopLevel | DefScope::Local { .. }
-        ) && definition.source.is_none()
+        ) || (through && matches!(definition.scope, DefScope::Inline { .. })))
+            && definition.source.is_none()
             && !definition.recursive
             && definition.std.is_none(),
         &format!(
@@ -304,14 +364,29 @@ pub fn call(
     )?;
     require(args.len() == definition.params.len(), "operator arity")?;
     let mut frame = Env::default();
+    let mut operators = OrderedMap::new();
     for (index, arg) in args.iter().enumerate() {
-        let Arg::Expr { expr, .. } = arg else {
-            return Err(Error::refusal("operator argument"));
-        };
-        let value = eval::eval(cx, *expr, env, assigned)?;
         let slot = u32::try_from(index)
             .map_err(|_| Error::Bug("an operator with more than 2^32 arguments".to_owned()))?;
-        frame.locals.insert(Slot(slot), value);
+        match arg {
+            Arg::Expr { expr, .. } => {
+                let value = eval::eval(cx, *expr, env, assigned)?;
+                frame.locals.insert(Slot(slot), value);
+            }
+            // A user definition, a `LAMBDA` or a parameter passed on is
+            // bound by name; any other operator argument is refused.
+            Arg::Op {
+                op: op @ (OpRef::Def(_) | OpRef::Param(_)),
+                ..
+            } => {
+                let (bound, _) = callee(op, env)?;
+                operators.insert(Slot(slot), bound);
+            }
+            Arg::Op { .. } => return Err(Error::refusal("operator argument")),
+        }
+    }
+    if !operators.is_empty() {
+        frame.operators = Some(Rc::new(operators));
     }
     Ok((definition.body, frame))
 }
@@ -1021,6 +1096,41 @@ fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
     })
 }
 
+/// The refusal of a value that is not a choice among integers where `Nat`
+/// or `Int` membership is decided.
+const INTEGER_ALTERNATIVES: &str = "integer membership requires finite integer alternatives";
+
+/// The alternatives of `value` other than padding, after checking that each
+/// is an integer. Padding codes are no value of the state, as `r.f` skips
+/// them.
+fn integer_alternatives(value: &Value) -> Result<Vec<(&Key, &Bdd)>, Error> {
+    let Value::Atom(atom) = value else {
+        return Err(Error::refusal(INTEGER_ALTERNATIVES));
+    };
+    let keys: Vec<(&Key, &Bdd)> = atom.0.iter().filter(|(key, _)| !key.is_padding()).collect();
+    require(
+        keys.iter().all(|(key, _)| matches!(key, Key::Int(_))),
+        INTEGER_ALTERNATIVES,
+    )?;
+    Ok(keys)
+}
+
+/// Whether `key`, an integer, is in `Int` (`signed`) or `Nat`.
+fn in_integers(key: &Key, signed: bool) -> bool {
+    signed || matches!(key, Key::Int(value) if *value >= 0)
+}
+
+/// Whether `value`, a choice among integers, is in `Int` (`signed`) or
+/// `Nat`.
+fn integer_present(cx: &mut Cx<'_>, value: &Value, signed: bool) -> Result<Bdd, Error> {
+    let terms: Vec<Bdd> = integer_alternatives(value)?
+        .into_iter()
+        .filter(|(key, _)| in_integers(key, signed))
+        .map(|(_, when)| when.clone())
+        .collect();
+    cx.manager.any(&terms)
+}
+
 /// `x \in Nat`, `x \in Int` and their negations, for `x` a choice among
 /// integers. Padding alternatives are no member.
 fn integer_membership(
@@ -1029,18 +1139,7 @@ fn integer_membership(
     value: &Value,
     signed: bool,
 ) -> Result<Value, Error> {
-    let message = "integer membership requires finite integer alternatives";
-    let Value::Atom(atom) = value else {
-        return Err(Error::refusal(message));
-    };
-    // Padding codes are no value of the state, as `r.f` skips them.
-    let keys = || atom.0.iter().filter(|(key, _)| !key.is_padding());
-    require(keys().all(|(key, _)| matches!(key, Key::Int(_))), message)?;
-    let terms: Vec<Bdd> = keys()
-        .filter(|(key, _)| signed || matches!(key, Key::Int(value) if *value >= 0))
-        .map(|(_, when)| when.clone())
-        .collect();
-    let present = cx.manager.any(&terms)?;
+    let present = integer_present(cx, value, signed)?;
     Ok(Value::Bool(if op == BuiltinOp::NotIn {
         cx.manager.not(&present)?
     } else {
@@ -1048,46 +1147,114 @@ fn integer_membership(
     }))
 }
 
-/// `f \in [S -> Nat]`, `f \in [S -> Int]` and their negations: `S` is
-/// evaluated and each value of `f` decided as [`integer_membership`] does.
-fn integer_function_membership(
+/// Whether membership in `set` is decided point by point, without
+/// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
+/// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
+/// `Int` with one bound name (`{n \in Nat : P}`), alone or as such a
+/// codomain. Bare `Nat` and `Int` are decided by [`integer_membership`].
+fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
+    match &eval::node(cx.ir, set)?.expr {
+        Expr::FcnSet { range, .. } => {
+            Ok(integer_set(cx, *range)?.is_some() || pointwise_set(cx, *range)?)
+        }
+        Expr::SetFilter { bound, .. } => Ok(!bound.tuple
+            && bound.vars.len() == 1
+            && match bound.domain {
+                Some(domain) => integer_set(cx, domain)?.is_some(),
+                None => false,
+            }),
+        _ => Ok(false),
+    }
+}
+
+/// Whether `value` is in `set`, decided point by point and never by
+/// enumerating `Nat` or `Int`. A function is in `[S -> T]` when its domain
+/// equals `S` and each of its values is in `T`; an integer is in `{n \in
+/// Nat : P}` when it is a natural and `P` holds of it, `P` being evaluated
+/// only for the alternatives in the source set, as TLC tests the source set
+/// first. A finite codomain is evaluated once and read by `contains`.
+///
+/// # Errors
+///
+/// The refusals `function-space element kind` (a value that is not a
+/// function where a function set expects one) and
+/// [`INTEGER_ALTERNATIVES`], and those of the domains, codomains and
+/// predicates.
+fn pointwise_membership(
     cx: &mut Cx<'_>,
-    op: BuiltinOp,
     value: &Value,
-    domain: ExprId,
-    signed: bool,
+    set: ExprId,
     env: &Env,
     assigned: &Assigned,
-) -> Result<Value, Error> {
-    let domain = eval::eval(cx, domain, env, assigned)?;
-    let Value::Function(function) = value else {
-        return Err(Error::refusal("function-space element kind"));
-    };
-    let truth = cx.manager.constant(true);
-    let keys: Members = function
-        .0
-        .keys()
-        .map(|key| (key.clone(), truth.clone()))
-        .collect();
-    let mut inside = dialect::same(cx, &Value::from(keys), &domain)?;
-    for member in function.0.values() {
-        let Value::Bool(term) = integer_membership(cx, BuiltinOp::In, member, signed)? else {
-            return Err(Error::Bug("integer membership is not a Boolean".to_owned()));
-        };
-        inside = cx.manager.and(&inside, &term)?;
+) -> Result<Bdd, Error> {
+    if let Some(signed) = integer_set(cx, set)? {
+        return integer_present(cx, value, signed);
     }
-    Ok(Value::Bool(if op == BuiltinOp::NotIn {
-        cx.manager.not(&inside)?
-    } else {
-        inside
-    }))
+    match &eval::node(cx.ir, set)?.expr {
+        Expr::FcnSet { domain, range } => {
+            let (domain, range) = (*domain, *range);
+            let domain = eval::eval(cx, domain, env, assigned)?;
+            let Value::Function(function) = value else {
+                return Err(Error::refusal("function-space element kind"));
+            };
+            let truth = cx.manager.constant(true);
+            let keys: Members = function
+                .0
+                .keys()
+                .map(|key| (key.clone(), truth.clone()))
+                .collect();
+            let mut inside = dialect::same(cx, &Value::from(keys), &domain)?;
+            let codomain = if integer_set(cx, range)?.is_some() || pointwise_set(cx, range)? {
+                None
+            } else {
+                Some(eval::eval(cx, range, env, assigned)?)
+            };
+            for member in function.0.values() {
+                let term = match &codomain {
+                    None => {
+                        cx.nested(|cx| pointwise_membership(cx, member, range, env, assigned))?
+                    }
+                    Some(codomain) => cx.nested(|cx| ops::contains(cx, member, codomain))?,
+                };
+                inside = cx.manager.and(&inside, &term)?;
+            }
+            Ok(inside)
+        }
+        Expr::SetFilter { bound, pred } if pointwise_set(cx, set)? => {
+            let (pred, slot) = (*pred, bound.vars[0]);
+            let signed = match bound.domain {
+                Some(domain) => integer_set(cx, domain)? == Some(true),
+                None => false,
+            };
+            let alternatives: Vec<(Key, Bdd)> = integer_alternatives(value)?
+                .into_iter()
+                .filter(|(key, when)| in_integers(key, signed) && !cx.manager.is_false(when))
+                .map(|(key, when)| (key.clone(), when.clone()))
+                .collect();
+            let mut found = cx.manager.constant(false);
+            for (key, when) in alternatives {
+                let mut scope = env.clone();
+                let element = ops::bound_value(cx, &key)?;
+                scope.locals.insert(slot, element);
+                let holds = eval::eval(cx, pred, &scope, assigned)?;
+                let holds = dialect::boolean(cx, &holds)?;
+                let term = cx.manager.and(&when, &holds)?;
+                found = cx.manager.or(&found, &term)?;
+            }
+            Ok(found)
+        }
+        _ => {
+            let space = eval::eval(cx, set, env, assigned)?;
+            ops::contains(cx, value, &space)
+        }
+    }
 }
 
 /// `BOOLEAN`, `=`, `/=`, `\in`, `\notin`, `\subseteq`, `\cup`, `\cap`, `\`,
 /// `SUBSET` and `DOMAIN` (`Builtin`). The first operand is evaluated before the
-/// arity of the operator is checked, the second after. Membership in `Nat`,
-/// `Int`, `[S -> Nat]` or `[S -> Int]` is decided without evaluating `Nat`
-/// or `Int`.
+/// arity of the operator is checked, the second after. Membership in `Nat`
+/// and `Int`, and in function sets and filters drawn from them
+/// (`pointwise_set`), is decided without evaluating `Nat` or `Int`.
 ///
 /// # Errors
 ///
@@ -1133,11 +1300,13 @@ pub fn builtin(
     {
         return integer_membership(cx, op, &a, signed);
     }
-    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn)
-        && let Expr::FcnSet { domain, range } = eval::node(cx.ir, second)?.expr
-        && let Some(signed) = integer_set(cx, range)?
-    {
-        return integer_function_membership(cx, op, &a, domain, signed, env, assigned);
+    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn) && pointwise_set(cx, second)? {
+        let inside = pointwise_membership(cx, &a, second, env, assigned)?;
+        return Ok(Value::Bool(if op == BuiltinOp::NotIn {
+            cx.manager.not(&inside)?
+        } else {
+            inside
+        }));
     }
     let b = eval::eval(cx, second, env, assigned)?;
     match op {

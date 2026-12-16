@@ -256,7 +256,7 @@ node store dominates.
 **The in-house engine, with images on several threads as an option.** At one
 thread it is as fast as oxidd or faster on every rung but the three larger
 EmergencyCall ones, where it is 14 to 22% slower; it uses less memory
-everywhere, can be cancelled inside an operation and adds no dependency. On
+everywhere, can be canceled inside an operation and adds no dependency. On
 eight threads with worker managers it stayed inside the memory criterion and
 was faster than oxidd on TCommit 160 and EmergencyCall, slower on the other
 four rungs.

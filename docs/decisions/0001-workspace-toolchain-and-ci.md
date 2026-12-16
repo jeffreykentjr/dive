@@ -51,7 +51,7 @@ The owner explicitly asked that CI not grow bloated: perf and profiling work wil
 
 Main run 38093242207 exhausted the 15-minute Workspace gate limit. Authorship
 and conformance passed; 202 of 894 tests had passed without a reported failure
-when the runner cancelled the workspace job. This is a scheduling defect, not
+when the runner canceled the workspace job. This is a scheduling defect, not
 evidence that the remaining tests passed. Issue #173 tracks the repair.
 
 The full nextest workspace suite now runs in four hash partitions on separate

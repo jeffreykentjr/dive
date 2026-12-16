@@ -70,7 +70,7 @@ pub use simulation::{StudyParams, StudyRun};
 mod temporal_bounds;
 
 /// The `dive analyze` / `dive parse` JSON schema version the harness reads.
-pub const DIVE_JSON_SCHEMA: u64 = 4;
+pub const DIVE_JSON_SCHEMA: u64 = 5;
 
 /// Exit code `dive` uses for a recognized but unimplemented request.
 const DIVE_EXIT_UNSUPPORTED: i32 = 3;
@@ -1057,7 +1057,7 @@ fn check_result_with_source(
     }
     let temporal = match v.get("schema_version").and_then(Value::as_u64) {
         Some(1) if v.get("check_kind").is_none() => None,
-        Some(version @ 2..=4) => match v.get("check_kind").and_then(Value::as_str) {
+        Some(version @ 2..=5) => match v.get("check_kind").and_then(Value::as_str) {
             Some("safety") => {
                 if !v["properties"].is_null()
                     || !v["execution"].is_null()
@@ -1118,11 +1118,12 @@ fn check_result_with_source(
     )
 }
 
-/// Whether the harness reads this report version. Schema 4 is current; schema 3
-/// differs from it only by always-zero storage metrics the harness never reads,
-/// and stays readable for recorded schema-3 producer output.
+/// Whether the harness reads this report version. Schema 5 is current; schema 4
+/// differs from it only by the `cancelled` spelling the harness never reads, and
+/// schema 3 also by always-zero storage metrics it never reads. Both stay
+/// readable for recorded producer output.
 pub(crate) fn supported_report_version(value: &Value) -> bool {
-    matches!(value["schema_version"].as_u64(), Some(3 | 4))
+    matches!(value["schema_version"].as_u64(), Some(3..=5))
 }
 
 /// Validates only the new owner-policy envelope; it establishes no verdict.
@@ -1938,7 +1939,7 @@ mod tests {
 
     #[test]
     fn schema_three_requires_its_explicit_family_and_rejects_ambiguous_safety_options() {
-        let value = serde_json::json!({"schema_version":4,"command":"check","check_kind":"safety","verdict":"success", "tlc":{"code":2193,"name":"TLC_SUCCESS","exit_status":0,"verified":true},"statistics":{"reported_by_tlc":true,"distinct":2,"generated":3,"depth":2,"left_on_queue":0}});
+        let value = serde_json::json!({"schema_version":5,"command":"check","check_kind":"safety","verdict":"success", "tlc":{"code":2193,"name":"TLC_SUCCESS","exit_status":0,"verified":true},"statistics":{"reported_by_tlc":true,"distinct":2,"generated":3,"depth":2,"left_on_queue":0}});
         assert!(
             matches!(check_result(&outcome(0,&value.to_string()),true),CheckMapping::Result(r) if r.verdict==Verdict::Success)
         );

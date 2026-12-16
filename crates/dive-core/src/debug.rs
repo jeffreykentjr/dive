@@ -395,7 +395,7 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                             unchanged(vars);
                             generators.push(*action);
                         }
-                        GNode::StepAngle { action, same } => {
+                        GNode::StepAngle { action, same, .. } => {
                             values.push(*same);
                             generators.push(*action);
                         }

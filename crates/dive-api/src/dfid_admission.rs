@@ -75,7 +75,7 @@ pub enum Outcome {
     /// Resource or collision bound reached, without a conclusion.
     Limit(String),
     /// The armed run budget stopped execution, without a conclusion.
-    Cancelled,
+    Canceled,
     /// Internal invariant failure, without a conclusion.
     Internal(String),
 }

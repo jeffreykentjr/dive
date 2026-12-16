@@ -118,7 +118,7 @@ dive does not reproduce, so `--lasso tlc` is a usage error.
 Exit statuses under TLC's convention: success 0, temporal violation 13, a
 named refusal or resource limit 3, a budget stop 5, and evaluation errors
 their TLC status. Read the verdict and `execution` stage as well as the exit.
-All reports use schema 4. `check_kind: "temporal"` names the report family;
+All reports use schema 5. `check_kind: "temporal"` names the report family;
 it is not evidence that capture completed. See
 [reports and errors](reports-and-errors.md).
 
@@ -666,6 +666,18 @@ On merged Core, three fresh processes per checker put the three-floor proof
 at 1.52 s versus Manyan’s 1.32 s. Four-floor time to an independently
 validated word was 5.32 s versus 7.66 s. Both tools checked the full
 configuration; they returned different valid words.
+
+When a fairness action leaves a variable of its subscript without a primed
+value, as `B == x = 1 /\ x' = 0 /\ h = 2` does under `WF_h(B)`, the default
+profile treats that primed value as unconstrained: if the subscript is the
+variable or a tuple containing it, directly or through a definition such as
+`vars`, an operator applied to arguments, a `LET` or an `INSTANCE`, the
+action can change it wherever it is enabled. Any other subscript that
+reads it, such as `<<h % 1>>`, is refused by name, and `--compat=tlc` refuses
+fairness of this kind; TLC stops with an error. A literal `ENABLED <<A>>_v`
+in an invariant, a constraint or a property's state predicate follows the
+same rule, and under `--compat=tlc` reports TLC's error
+([D-060](../tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free)).
 
 A fairness subscript can be a single state variable. For example, Core batches
 `WF_hr(HCnxt)` in the published LiveHourClock and uses the ordinary equality

@@ -213,7 +213,7 @@ the step where they occur; the temporal check runs when the trace ends. Each
 trace ends in one class, counted in `statistics.trace_classes`: `closed` (a
 sampled step returned to an earlier state), `terminal` (no admitted
 successor), `truncated` (cut by the depth), their `extended_*` forms (see
-below), `violated` or `cancelled`.
+below), `violated` or `canceled`.
 
 Simulation never reports that a temporal property holds. For each property,
 `statistics.properties` counts the traces on which it was checked (the
