@@ -168,11 +168,13 @@ Next == ACTION
         module.write_text(source.replace("ACTION", action))
         ordinary = explicit(module, config)
         assert ordinary["statistics"]["generated"] == count, (action, ordinary)
-        (symbolic,) = run(module, config, code=0 if supported else 2)
-        if supported:
-            compare(symbolic, ordinary)
+        # A supported shape must be checked. Another may be refused by name or,
+        # once an engine reads it, checked with Core's (and so TLC's) counts.
+        (symbolic,) = run(module, config, code=0 if supported else (0, 2))
+        if symbolic["verdict"] == "unsupported" and not supported:
+            assert "action guard" in symbolic["reason"], (action, symbolic)
         else:
-            assert symbolic["verdict"] == "unsupported" and "action guard" in symbolic["reason"]
+            compare(symbolic, ordinary)
 
 
     # TLC counts one successor after forcing p, even though both actual arms

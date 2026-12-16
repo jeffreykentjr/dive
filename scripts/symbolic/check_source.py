@@ -34,8 +34,9 @@ def main():
     runner = [*checker(), "--dive", args.dive, "--exporter", args.exporter]
 
     def run(module, config, *flags, code=0):
+        """The checker's rows; `code` is the exit status it must give, or a tuple of those it may."""
         proc = subprocess.run([*runner, module, config, *flags], text=True, capture_output=True)
-        if proc.returncode != code:
+        if proc.returncode not in (code if isinstance(code, tuple) else (code,)):
             raise RuntimeError((proc.returncode, proc.stdout, proc.stderr))
         rows = [json.loads(s) for s in proc.stdout.splitlines()]
         for row in rows:
