@@ -428,3 +428,78 @@ fn core_decides_exactly_the_shapes_the_validator_walks() {
         assert_refused(&run(&s, false, workers));
     }
 }
+
+/// An operator argument applied in the subscript, `<<B>>_(G(h))` inside
+/// `F(G(_))`, is followed into the argument's body: Core decides it, and the
+/// violation's trace validates.
+#[test]
+fn an_operator_argument_applied_in_the_subscript_is_decided() {
+    let s = module(
+        "oparg",
+        "EnOpArg",
+        "EXTENDS Integers
+VARIABLES x, h
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+B == x = 1 /\\ x' = 0
+Id(a) == a
+F(G(_)) == x = 0 \\/ ~ENABLED <<B>>_(G(h))
+Inv == F(Id)
+",
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    );
+    for workers in [1, 4] {
+        let d = run(&s, false, workers);
+        assert_eq!(d["verdict"], "invariant-violation", "{d}");
+        assert_validated(&s, false, &d);
+    }
+}
+
+/// A constant the cfg binds to a definition (`C <- D`) is constant-level:
+/// binding it to a state-level `D == h` is a model error before any check,
+/// so such a constant never puts a free primed variable in a subscript.
+#[test]
+fn a_constant_bound_to_a_state_level_definition_is_a_model_error() {
+    let s = module(
+        "constdef",
+        "EnConstDef",
+        "EXTENDS Integers
+CONSTANT C
+VARIABLES x, h
+Init == x = 0 /\\ h = 0
+Next == x' = 1 - x /\\ h' = (h + 1) % 3
+B == x = 1 /\\ x' = 0
+D == h
+Inv == x = 0 \\/ ~ENABLED <<B>>_C
+",
+        "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT C <- D\n",
+    );
+    for workers in [1, 4] {
+        let d = run(&s, false, workers);
+        assert_eq!(d["verdict"], "model-error", "{d}");
+        assert!(
+            d["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("substitutes constant C with non-constant D")),
+            "{d}"
+        );
+    }
+}
+
+/// A substitution with a primed right-hand side (`INSTANCE Inner WITH
+/// y <- h'`) is a level error (SANY 4245), so neither Core's nor the
+/// validator's subscript walk ever meets one.
+#[test]
+fn a_substitution_with_a_primed_right_hand_side_is_a_level_error() {
+    let s = shape_spec(
+        "subst-primed",
+        "I == INSTANCE Inner WITH y <- h', z <- x\n",
+        "I!Y",
+    );
+    for workers in [1, 4] {
+        let d = run(&s, false, workers);
+        assert!(d["counterexample"].is_null(), "{d}");
+        let diagnostics = d["diagnostics"].as_array().expect("diagnostics");
+        assert!(diagnostics.iter().any(|g| g["sany_code"] == 4245), "{d}");
+    }
+}
