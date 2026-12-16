@@ -173,8 +173,9 @@ apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
 such as `![home].state` (an index outside the function's domain leaves it
-unchanged), and the usual Boolean, set and arithmetic operators, including
-unary minus and `\div`. A Boolean field of a state variable, or of its
+unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
+sequence at such an index, and the usual Boolean, set and arithmetic
+operators, including unary minus and `\div`. A Boolean field of a state variable, or of its
 function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
 An `IF` may choose between a Boolean expression and a Boolean read from
 the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
