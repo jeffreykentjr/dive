@@ -563,3 +563,164 @@ INVARIANT TypeInvariant
 INVARIANT Above
 CHECK_DEADLOCK FALSE
 '''
+
+# Overlapping arms: walked inline and in an operator body over its
+# parameters, read as one value in a constant definition without arguments.
+
+[[entry]]
+id = "intguard-overlap-inline"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+
+Next == /\ \/ TRUE \/ TRUE
+        /\ x' = (x + 1) % 2
+Holds == TRUE
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Holds
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-overlap-constant-def"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+C == TRUE \/ TRUE
+Next == /\ C
+        /\ x' = (x + 1) % 2
+Holds == TRUE
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Holds
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-overlap-param-constant"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Ok(v) == \/ v \subseteq {1} \/ v = {}
+Next == /\ Ok({})
+        /\ x' = (x + 1) % 2
+Holds == TRUE
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Holds
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-overlap-param-state"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Ok(v) == \/ v \subseteq {1} \/ v = {}
+Next == /\ Ok(IF x = 0 THEN {} ELSE {1})
+        /\ x' = (x + 1) % 2
+Holds == TRUE
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Holds
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-overlap-constant-def-call"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+D == {}
+Ok(v) == \/ v \subseteq {1} \/ v = {}
+C == Ok(D)
+Next == /\ C
+        /\ x' = (x + 1) % 2
+Holds == TRUE
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Holds
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-overlap-constant-not-boolean"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+C == 3
+Next == /\ C
+        /\ x' = (x + 1) % 2
+Holds == TRUE
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Holds
+CHECK_DEADLOCK FALSE
+'''

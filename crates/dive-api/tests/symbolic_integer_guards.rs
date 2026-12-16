@@ -11,7 +11,8 @@
 use std::path::PathBuf;
 
 use dive_api::symbolic::{
-    self, CheckRequest, Json, Outcome, PathReceipt, Replay, Revision, Row, Status, Strategy,
+    self, CheckRequest, Json, Outcome, PathReceipt, ProofKey, Replay, Revision, Row, Status,
+    Strategy,
 };
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
@@ -57,6 +58,7 @@ impl Folder {
         let mut request =
             CheckRequest::new(self.file("Model.tla"), self.file("Model.cfg"), strategy);
         request.trace = Some(self.file("word.json"));
+        request.proof_key = ProofKey::None;
         let mut rows = Vec::new();
         let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
         let Outcome::Done(status) = outcome else {
@@ -119,6 +121,17 @@ impl Folder {
                 self.replay()?;
             } else {
                 assert_eq!(status, Status::Success, "{invariant} {name}: {row:?}");
+                if name == "symbolic" {
+                    // TLC's generated count follows the witnesses: one per
+                    // disjunct that holds while variables remain unassigned.
+                    for key in ["distinct", "generated", "depth"] {
+                        let expected = core["statistics"][key]
+                            .as_u64()
+                            .map(Json::from)
+                            .ok_or_else(|| format!("no {key} in {core}"))?;
+                        assert_eq!(row.get(key), Some(&expected), "{invariant} {key}: {row:?}");
+                    }
+                }
             }
         }
         Ok(())
@@ -221,8 +234,10 @@ fn an_integers_comparison_in_a_disjunct_agrees_with_core() -> Checked {
     assert_ne!(called, COUNTER);
     folder.agrees_with_core(&called, "Below4")?;
     folder.agrees_with_core(&called, "Below5")?;
-    // `IsSafe`'s arms overlap at {1}, so CARDINALITY needs arm counting.
-    let _ = CARDINALITY;
+    // {0} and {1} are safe and {2} is not, so x stops at 2. Both of
+    // `IsSafe`'s arms hold at {1}, which counts two witnesses.
+    folder.agrees_with_core(CARDINALITY, "Below2")?;
+    folder.agrees_with_core(CARDINALITY, "Below3")?;
     Ok(())
 }
 
@@ -235,5 +250,78 @@ fn integers_comparisons_hold_over_negative_values() -> Checked {
     // Down from 3: `>=` lets x reach -1, `>` stops it at 0.
     folder.agrees_with_core(&negative(3, -1, r"\/ x = -3 \/ x >= 0"), "Above")?;
     folder.agrees_with_core(&negative(3, -1, r"\/ x = -3 \/ x > 0"), "Above")?;
+    Ok(())
+}
+
+/// A counter on `0..1` whose step is guarded by `guard`, with `defs` above
+/// `Next`.
+fn counted(defs: &str, guard: &str) -> String {
+    format!(
+        r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+{defs}
+Next == /\ {guard}
+        /\ x' = (x + 1) % 2
+Holds == TRUE
+====
+"
+    )
+}
+
+#[test]
+fn overlapping_arms_count_as_tlc_walks_them() -> Checked {
+    let folder = Folder::new("overlap")?;
+    // Pinned TLC at one worker, generated states: both arms of an inline
+    // disjunction and of an operator body over its parameters are walked
+    // (5, and 4 where only `{}` makes both hold); a constant definition
+    // without arguments is evaluated once and read as one value (3).
+    for (defs, guard) in [
+        ("", r"\/ TRUE \/ TRUE"),
+        (r"C == TRUE \/ TRUE", "C"),
+        (r"Ok(v) == \/ v \subseteq {1} \/ v = {}", "Ok({})"),
+        (
+            r"Ok(v) == \/ v \subseteq {1} \/ v = {}",
+            "Ok(IF x = 0 THEN {} ELSE {1})",
+        ),
+        (
+            "D == {}\nOk(v) == \\/ v \\subseteq {1} \\/ v = {}\nC == Ok(D)",
+            "C",
+        ),
+    ] {
+        folder.agrees_with_core(&counted(defs, guard), "Holds")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_constant_guard_that_is_not_boolean_or_fails_is_never_false() -> Checked {
+    let folder = Folder::new("constant-error")?;
+    for (defs, guard) in [("C == 3", "C"), (r"C == (CHOOSE n \in {} : TRUE) = 1", "C")] {
+        folder.write(&counted(defs, guard), "Holds")?;
+        let core = folder.core()?;
+        assert_ne!(core["verdict"], "success", "{defs}: {core}");
+        for strategy in [
+            Strategy::symbolic_path(vec![BOUND], None, PathReceipt::default()),
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+        ] {
+            let name = strategy.name();
+            let (status, row) = folder.run(strategy)?;
+            // Refused by name, or Core's error: never a verdict that reads
+            // the guard as FALSE.
+            match status {
+                Status::Unsupported => {
+                    assert!(row.get("reason").is_some(), "{defs} {name}: {row:?}");
+                }
+                Status::Violation => {
+                    assert_ne!(ending(&row), "Holds", "{defs} {name}: {row:?}");
+                }
+                other => return Err(format!("{defs} {name}: {other:?} {row:?}").into()),
+            }
+        }
+    }
     Ok(())
 }
