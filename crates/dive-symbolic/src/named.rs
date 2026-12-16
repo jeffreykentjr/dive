@@ -401,7 +401,7 @@ fn from_serde(value: &serde_json::Value) -> Json {
 /// exporter.
 fn document(input: &SymbolicInput) -> Result<Json, Error> {
     let value = serde_json::to_value(input)
-        .map_err(|error| Error::Bug(format!("the document does not serialise: {error}")))?;
+        .map_err(|error| Error::Bug(format!("the document does not serialize: {error}")))?;
     Ok(from_serde(&value))
 }
 
@@ -457,7 +457,7 @@ fn digest_document(document: &Json) -> Result<String, Error> {
 ///
 /// # Errors
 ///
-/// [`Error::Bug`] if the document does not serialise.
+/// [`Error::Bug`] if the document does not serialize.
 pub fn input_sha256(input: &SymbolicInput) -> Result<String, Error> {
     digest_document(&document(input)?)
 }

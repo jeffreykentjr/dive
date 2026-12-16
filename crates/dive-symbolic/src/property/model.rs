@@ -1,6 +1,6 @@
 //! The `property` dialect.
 //!
-//! A property proof binds one configured invariant over the labelled
+//! A property proof binds one configured invariant over the labeled
 //! relation and widens the fragment of the source model:
 //!
 //! | Python override | What it adds |
@@ -21,7 +21,7 @@
 //! | `branches` | the counter assignments; state-level `\E`, `\A` and `\/` and bare state reads as one guard |
 //!
 //! The probe kind is `property`; the configuration's symmetry is dropped
-//! (the proof checks the labelled relation) and deadlock is not checked.
+//! (the proof checks the labeled relation) and deadlock is not checked.
 //!
 //! # For the slices that build on this one
 //!
@@ -980,7 +980,7 @@ fn trial(
         selected.len() == 1,
         &format!("expected one configured invariant named {property}"),
     )?;
-    // The proof checks the labelled relation. Symmetry is a search
+    // The proof checks the labeled relation. Symmetry is a search
     // reduction, so it is dropped once the exporter has bound the original
     // configuration.
     let mut doc = input.clone();

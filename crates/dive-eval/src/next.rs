@@ -462,7 +462,7 @@ impl Evaluator {
     }
 
     /// Runs the same initial generator with the diagnostic tool's source hook.
-    /// Cached/stored values are not relabelled; only actual fresh constructors
+    /// Cached/stored values are not relabeled; only actual fresh constructors
     /// acquire diagnostic sources. The current host owner remains installed.
     ///
     /// # Errors

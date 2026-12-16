@@ -38,7 +38,7 @@ impl Effects {
     /// Reads or applies a constant, which the configuration may bind to a
     /// definition with `<-`. Its effects are only known once the model is
     /// bound; `dive-model` completes the analysis. (An operator parameter
-    /// is analysed as every operator passed as an argument anywhere.)
+    /// is analyzed as every operator passed as an argument anywhere.)
     pub const OPEN: Effects = Effects(32);
 
     /// Whether every flag of `other` is set.

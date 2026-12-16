@@ -15,7 +15,7 @@
 //! substitution or effect.
 //! State-level binders, `LET` and recursive functions are ordinary values of
 //! that body. Admission uses semantic levels and effects, not expression shape.
-//! Its arguments are still analysed in the caller's context; the
+//! Its arguments are still analyzed in the caller's context; the
 //! call itself is a leaf that the core evaluator computes. Action-level
 //! recursive operators keep the named refusal.
 

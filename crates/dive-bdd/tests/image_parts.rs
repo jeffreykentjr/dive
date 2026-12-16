@@ -1,11 +1,11 @@
 //! Images whose parts rename against the variable order or quantify what an
-//! earlier part writes: the cases where the fused relabelling of an image and
+//! earlier part writes: the cases where the fused relabeling of an image and
 //! the clustering of parts must fall back.
 
 use dive_bdd::{BddError, BddManager, Config, ImageAction, ImagePart, NativeManager, Var};
 
 /// A next bit above the current bit it renames to, with another bit between
-/// them. Relabelling the product in place would put the current bit above
+/// them. Relabeling the product in place would put the current bit above
 /// that bit, out of order, so the image must substitute instead.
 #[test]
 fn image_renames_a_next_bit_above_its_current_bit() -> Result<(), BddError> {

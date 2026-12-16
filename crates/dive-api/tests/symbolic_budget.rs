@@ -262,7 +262,7 @@ fn a_cancel_at_every_poll_is_a_clean_stop() -> Checked {
             let (result, _) = polled(&folder.0, config, after)?;
             assert_eq!(
                 result,
-                Err(Error::Stopped(StopReason::Cancelled)),
+                Err(Error::Stopped(StopReason::Canceled)),
                 "{config}: a cancel at poll {after} of {total}"
             );
             after += if after < 8 || total - after <= 8 {

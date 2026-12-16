@@ -31,7 +31,7 @@ pub enum Enumeration {
     Unproved,
     /// The enumeration yields each member once.
     Unique,
-    /// A literal or an interval: normalised, and it also takes eager set
+    /// A literal or an interval: normalized, and it also takes eager set
     /// operations with other reducible sets.
     Reducible,
 }

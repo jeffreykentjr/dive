@@ -687,10 +687,7 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
                     Ok(completion)
                 },
             );
-            assert!(matches!(
-                stopped,
-                Err(Error::Stopped(StopReason::Cancelled))
-            ));
+            assert!(matches!(stopped, Err(Error::Stopped(StopReason::Canceled))));
             assert_eq!(rows, [] as [dive_symbolic::Row; 0]);
             assert_eq!(std::fs::read(&trace).as_deref().ok(), previous);
 

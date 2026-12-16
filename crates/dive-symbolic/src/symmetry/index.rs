@@ -3,7 +3,7 @@
 //! When every permuted atom only indexes functions, symmetry is a swap of
 //! bit roles. Adjacent transpositions generate the full group, so the check
 //! proves `Init`, the constraint, the invariants and the multiset of action
-//! witnesses invariant under the swap of each pair of neighbouring roles.
+//! witnesses invariant under the swap of each pair of neighboring roles.
 //!
 //! Ported from `scripts/symbolic/engine.py` (`check_equivariance`).
 
@@ -35,7 +35,7 @@ fn multiset(witnesses: impl IntoIterator<Item = Witness>) -> HashMap<Witness, us
 }
 
 /// Refuses a model that is not equivariant under the swap of each pair of
-/// neighbouring roles.
+/// neighboring roles.
 ///
 /// # Errors
 ///

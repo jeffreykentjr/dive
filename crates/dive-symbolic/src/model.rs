@@ -1,7 +1,7 @@
 //! The state of one bound model and the context every engine function takes.
 //!
 //! The Python engine keeps everything on one object, `SourceModel`, and
-//! specialises it by subclassing. The port splits that object in three:
+//! specializes it by subclassing. The port splits that object in three:
 //!
 //! - [`Model`]: the data, field for field what `SourceModel` holds;
 //! - [`Dialect`]: the methods a subclass overrides, as hooks;

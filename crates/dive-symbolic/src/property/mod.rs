@@ -1,7 +1,7 @@
 //! Property proofs.
 //!
 //! `--property-proof NAME` proves one configured invariant: it binds the
-//! labelled relation in the [`model`] dialect, closes the initial states over
+//! labeled relation in the [`model`] dialect, closes the initial states over
 //! the bits the property depends on, and certifies the closed set against
 //! every action. Ported from `scripts/symbolic/property_proof.py`.
 

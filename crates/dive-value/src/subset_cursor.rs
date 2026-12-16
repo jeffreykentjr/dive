@@ -41,7 +41,7 @@ struct Position {
 }
 
 /// Reusable preparation storage containing integers only, never Value owners.
-/// A failed or cancelled preparation leaves the original stream untouched.
+/// A failed or canceled preparation leaves the original stream untouched.
 #[derive(Default)]
 pub struct SubsetScratch {
     from: Position,

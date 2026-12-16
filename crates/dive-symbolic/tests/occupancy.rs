@@ -596,13 +596,13 @@ fn proofs_have_no_owner_limit() {
 /// The cancel hook is polled once per layer and every few thousand
 /// vectors.
 #[test]
-fn a_search_stops_when_cancelled() {
+fn a_search_stops_when_canceled() {
     let fixture = Fixture::new(MODELS);
     let model = tcommit(&fixture, 64);
-    let cancelled = Limits::default().with_cancel(Arc::new(|| true));
+    let canceled = Limits::default().with_cancel(Arc::new(|| true));
     assert_eq!(
-        search(&model, 1_000_000, &cancelled),
-        Err(Error::Stopped(StopReason::Cancelled))
+        search(&model, 1_000_000, &canceled),
+        Err(Error::Stopped(StopReason::Canceled))
     );
     let polls = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&polls);
@@ -611,7 +611,7 @@ fn a_search_stops_when_cancelled() {
     }));
     assert_eq!(
         search(&model, 1_000_000, &later),
-        Err(Error::Stopped(StopReason::Cancelled))
+        Err(Error::Stopped(StopReason::Canceled))
     );
     assert_eq!(polls.load(Ordering::Relaxed), 41);
 }

@@ -612,7 +612,7 @@ fn plain_body(
 
 /// Whether every state-level part of the temporal formula `expression`
 /// evaluates to a Boolean on `state`; TLC stops on any other value too.
-/// An unrecognised temporal shape is not total, and under `--compat=tlc`
+/// An unrecognized temporal shape is not total, and under `--compat=tlc`
 /// neither is an action outside the forms below: TLC rejects it.
 ///
 /// `outer` holds while only definitions and Boolean connectives enclose

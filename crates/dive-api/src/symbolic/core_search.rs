@@ -119,7 +119,7 @@ fn search_within(
         .as_ref()
         .is_some_and(|flag| flag.load(Ordering::Relaxed))
     {
-        return Err(Error::Stopped(StopReason::Cancelled));
+        return Err(Error::Stopped(StopReason::Canceled));
     }
     Ok(CoreReport {
         status: report.exit_code_for(ExitConvention::Native),

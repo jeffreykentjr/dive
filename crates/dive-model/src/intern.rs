@@ -77,7 +77,7 @@ pub(crate) fn feed(ir: &Ir, cfg: &ModelConfig) -> Interner {
 /// The contents of every string literal, in the order SANY's semantic
 /// analysis creates their `StringNode`s (each interns its contents): the
 /// file-level modules in semantic-analysis order (the IR's module order),
-/// and within each file in source order (inner modules are analysed where
+/// and within each file in source order (inner modules are analyzed where
 /// they appear).
 #[must_use]
 pub fn semantic_strings(ir: &Ir) -> Vec<Box<str>> {

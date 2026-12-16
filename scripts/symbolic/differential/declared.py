@@ -51,7 +51,7 @@ def render():
             if description is None:
                 python = probe["python"].rstrip(".")
                 rust = probe["rust"].rstrip(".")
-                description = f"Python behaviour — {python}. Rust behaviour — {rust}."
+                description = f"Python behavior — {python}. Rust behavior — {rust}."
             section.append(f"- `{probe['id']}` (probe). {' '.join(description.split())}")
         for mask in table.get("mask", []):
             description = mask.get("reason") or (

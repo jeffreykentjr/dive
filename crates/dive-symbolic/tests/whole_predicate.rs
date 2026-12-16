@@ -330,14 +330,14 @@ fn malformed_files_are_refused_by_name() {
 }
 
 #[test]
-fn a_cancelled_verification_stops() {
+fn a_canceled_verification_stops() {
     on_stack(|| {
         let mut options = Options::default();
         options.verify_predicate = Some(PYTHON_PREDICATE.as_bytes().to_vec());
         let limits = Limits::default().with_cancel(Arc::new(|| true));
         let error = Session::new(limits)
             .step(&both(), &options, &mut Silent)
-            .expect_err("a cancelled check ran");
+            .expect_err("a canceled check ran");
         assert!(matches!(error, Error::Stopped(_)), "{error:?}");
     });
 }

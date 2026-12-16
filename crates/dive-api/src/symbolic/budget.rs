@@ -72,7 +72,7 @@ impl Watch {
     /// `time limit`.
     pub(super) fn reason(&self, error: Error) -> Error {
         match error {
-            Error::Stopped(StopReason::Cancelled) if self.timed_out() => {
+            Error::Stopped(StopReason::Canceled) if self.timed_out() => {
                 Error::Stopped(StopReason::Budget(TIME_LIMIT.to_owned()))
             }
             other => other,
@@ -184,7 +184,7 @@ impl Monitor {
             .as_ref()
             .is_some_and(|flag| flag.load(Ordering::Relaxed))
         {
-            return Err(Error::Stopped(StopReason::Cancelled));
+            return Err(Error::Stopped(StopReason::Canceled));
         }
         if self
             .deadline
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn no_budget_never_stops() -> Result<(), Error> {
         let watch = limits(&Budget::default())?;
-        assert!(!watch.limits().cancelled() && !watch.timed_out());
+        assert!(!watch.limits().canceled() && !watch.timed_out());
         assert_eq!(stop(&watch), None);
         assert_eq!(watch.limits().node_budget, None);
         assert!(watch.bitset(u64::MAX).is_ok());
@@ -456,7 +456,7 @@ mod tests {
             },
             rows_then_wait,
         );
-        assert_eq!(result, Err(Error::Stopped(StopReason::Cancelled)));
+        assert_eq!(result, Err(Error::Stopped(StopReason::Canceled)));
         assert_eq!(printed, [r#"{"verdict": "partial"}"#]);
     }
 
@@ -477,7 +477,7 @@ mod tests {
             ..Budget::default()
         };
         let result = supervise(&request(budget), &mut |_| {}, never);
-        assert_eq!(result, Err(Error::Stopped(StopReason::Cancelled)));
+        assert_eq!(result, Err(Error::Stopped(StopReason::Canceled)));
     }
 
     #[test]

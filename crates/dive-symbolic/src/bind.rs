@@ -21,7 +21,7 @@
 //! | equivariance | [`symmetry::index::check_equivariance`] | | K5 |
 //! | merge | [`partition::merge`] | `effects[i]`, `partitions[i]` | K5 |
 //!
-//! A model class that specialises the source model (value-permutation
+//! A model class that specializes the source model (value-permutation
 //! symmetry, property proof, named induction, symbolic path, orbit proof)
 //! binds through [`source_model`] with its own dialect. The outermost binder
 //! frames the bind for the probe, as [`step`] does: [`Probe::begin`] before

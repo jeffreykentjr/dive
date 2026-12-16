@@ -1218,7 +1218,7 @@ mod tests {
             .enumerate()
             .map(|(i, a)| (a.clone(), i))
             .collect();
-        // Transpositions of neighbours generate every permutation.
+        // Transpositions of neighbors generate every permutation.
         let generators: Vec<Vec<(usize, usize)>> = (0..universe.len() - 1)
             .map(|i| vec![(i, i + 1), (i + 1, i)])
             .collect();

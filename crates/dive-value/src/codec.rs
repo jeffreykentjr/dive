@@ -7,7 +7,7 @@
 //! - [`encode`] is **lossless**. Decoding gives back the same representation, not just
 //!   an equal value: `1..3` stays an interval, an unnormalized set stays unnormalized
 //!   (with TLC's `isNorm` flag), a record literal stays a record literal. TLC's
-//!   observable behaviour depends on representation (printing, comparability), so the
+//!   observable behavior depends on representation (printing, comparability), so the
 //!   frontier and disk spill use this encoding.
 //! - [`encode_canonical`] is the **exact-store key**. Within one run (one
 //!   [`Interner`](crate::Interner) and one [`Ctx`]), two values have equal canonical

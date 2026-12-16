@@ -705,7 +705,7 @@ impl HostSlot {
         }
         // Release pairs with the Acquire load in `check_native_access`: a
         // thread whose use happens after this install (for example a worker
-        // started or signalled afterwards) observes this mode or a later one.
+        // started or signaled afterwards) observes this mode or a later one.
         // The installing thread always observes its own store (coherence).
         self.unrestricted.store(
             binding.hooks == NativeHooks::Unrestricted,

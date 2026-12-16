@@ -459,12 +459,12 @@ fn shortest_digits(value: f64) -> (String, i32) {
         .unwrap_or((scientific.as_str(), "0"));
     let exponent: i32 = exponent.parse().unwrap_or(0);
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    even_neighbour(value, &digits, exponent).unwrap_or((digits, exponent))
+    even_neighbor(value, &digits, exponent).unwrap_or((digits, exponent))
 }
 
 /// The other candidate, when `value` is exactly midway between `digits` and a
-/// neighbour whose last digit is even and which reads back as `value`.
-fn even_neighbour(value: f64, digits: &str, exponent: i32) -> Option<(String, i32)> {
+/// neighbor whose last digit is even and which reads back as `value`.
+fn even_neighbor(value: f64, digits: &str, exponent: i32) -> Option<(String, i32)> {
     if !digits.ends_with(['1', '3', '5', '7', '9']) {
         return None;
     }
@@ -500,14 +500,14 @@ fn even_neighbour(value: f64, digits: &str, exponent: i32) -> Option<(String, i3
         // value == (shown + towards) / 2 * 10^last
         &twice * &scale_under == (&shown + towards) * &scale * &twice_under
     };
-    let neighbour = [&shown - 1_u8, &shown + 1_u8]
+    let neighbor = [&shown - 1_u8, &shown + 1_u8]
         .into_iter()
-        .find(|neighbour| midway(neighbour))?;
-    let read: f64 = format!("{neighbour}e{last}").parse().ok()?;
+        .find(|neighbor| midway(neighbor))?;
+    let read: f64 = format!("{neighbor}e{last}").parse().ok()?;
     if read.to_bits() != value.to_bits() {
         return None;
     }
-    let text = neighbour.to_string();
+    let text = neighbor.to_string();
     let kept = text.trim_end_matches('0');
     let kept = if kept.is_empty() { "0" } else { kept };
     let dropped = i32::try_from(text.len() - kept.len()).ok()?;

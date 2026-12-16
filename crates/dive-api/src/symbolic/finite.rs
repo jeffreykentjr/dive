@@ -58,7 +58,7 @@ const MAX_GENERATED: u64 = 5_000_000;
 const INTERRUPTED: &str = "finite induction interrupted";
 
 /// Whether `cancel` asks to stop.
-fn cancelled(cancel: Option<&CancelHook>) -> Result<(), ExportError> {
+fn canceled(cancel: Option<&CancelHook>) -> Result<(), ExportError> {
     if cancel.is_some_and(|hook| hook()) {
         return Err(limit(INTERRUPTED));
     }
@@ -288,7 +288,7 @@ impl Coverage {
         if self.generated > MAX_GENERATED {
             return Err(limit("finite induction generated-state limit"));
         }
-        cancelled(self.cancel.as_ref())
+        canceled(self.cancel.as_ref())
     }
 }
 
@@ -406,7 +406,7 @@ fn exact_cover(
     let mut candidate = Candidate::new(model, rows, packed)?;
     initial(model, &mut candidate, &mut coverage)?;
     while let Some(source) = candidate.rows.get(coverage.expansions).cloned() {
-        cancelled(cancel)?;
+        canceled(cancel)?;
         let mut ordinal = 0;
         for (index, action) in model.actions.iter().enumerate() {
             let mut failure: Result<(), ExportError> = Ok(());
@@ -689,7 +689,7 @@ fn target_checks(
         return Err(candidate("empty finite predicate"));
     }
     for row in inside.iter().chain(&boundary) {
-        cancelled(cancel)?;
+        canceled(cancel)?;
         satisfies(model, &model.invariants, row)?;
     }
     if !model.take_output().is_empty() {
@@ -1026,7 +1026,7 @@ impl std::fmt::Debug for FiniteQuestion {
 }
 
 impl FiniteQuestion {
-    /// Binds an analysed specification to the text of a model configuration.
+    /// Binds an analyzed specification to the text of a model configuration.
     ///
     /// # Errors
     ///

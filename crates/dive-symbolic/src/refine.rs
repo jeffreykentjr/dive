@@ -219,7 +219,7 @@ pub fn kept(model: &Model) -> Result<Vec<Coord>, Error> {
 fn restartable(error: &Error) -> bool {
     match error {
         Error::Refusal(_) | Error::NeedsValuePermutation(_) => true,
-        Error::Stopped(reason) => !matches!(reason, StopReason::Cancelled),
+        Error::Stopped(reason) => !matches!(reason, StopReason::Canceled),
         _ => false,
     }
 }
@@ -282,7 +282,7 @@ pub fn step(
                 learned.clear();
                 discarded = true;
             }
-            error @ Error::Stopped(StopReason::Cancelled) => {
+            error @ Error::Stopped(StopReason::Canceled) => {
                 return Err(error);
             }
             error => {
@@ -744,7 +744,7 @@ mod tests {
         assert!(restartable(&Error::Stopped(StopReason::NodeBudget {
             budget: 1
         })));
-        assert!(!restartable(&Error::Stopped(StopReason::Cancelled)));
+        assert!(!restartable(&Error::Stopped(StopReason::Canceled)));
         assert!(!restartable(&Error::Bug("missing predecessor".into())));
     }
 }

@@ -225,7 +225,7 @@ impl Limits {
 
     /// Whether the cancel hook has fired.
     #[must_use]
-    pub fn cancelled(&self) -> bool {
+    pub fn canceled(&self) -> bool {
         self.cancel.as_ref().is_some_and(|hook| hook())
     }
 
@@ -233,10 +233,10 @@ impl Limits {
     ///
     /// # Errors
     ///
-    /// [`Error::Stopped`] with [`StopReason::Cancelled`].
+    /// [`Error::Stopped`] with [`StopReason::Canceled`].
     pub fn check(&self) -> Result<(), Error> {
-        if self.cancelled() {
-            Err(Error::Stopped(StopReason::Cancelled))
+        if self.canceled() {
+            Err(Error::Stopped(StopReason::Canceled))
         } else {
             Ok(())
         }
