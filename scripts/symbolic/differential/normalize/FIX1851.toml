@@ -3,7 +3,7 @@
 
 [[probe]]
 id = "set-map-receipt-v2"
-entries = ["set-map-sequence-path", "set-map-duplicates", "set-map-duplicates-violation", "set-map-lengths", "set-map-limit-below", "set-map-limit-at"]
+entries = ["set-map-sequence-path", "set-map-duplicates", "set-map-duplicates-violation", "set-map-lengths", "set-map-limit-below", "set-map-limit-at", "set-map-function-element"]
 stage = "result"
 field = "row.query.format"
 python = "query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary"
