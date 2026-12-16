@@ -650,3 +650,70 @@ fn replay_fixtures_equal_export_replay() -> Outcome<()> {
     }
     Ok(())
 }
+
+/// A set field wider than refinement keeps whole, over two symmetric senders.
+const WIDE_MAIL: &str = r"---- MODULE WideMail ----
+EXTENDS Naturals
+CONSTANTS Senders
+VARIABLE mail
+TypeInvariant == mail \subseteq [key : 0..199, from : Senders]
+Init == mail = {[key |-> 0, from |-> s] : s \in Senders}
+Next == UNCHANGED mail
+====
+";
+
+fn bind_learned(
+    manager: &mut Manager,
+    doc: &SymbolicInput,
+    learned: &[dive_symbolic::error::Coord],
+) -> Result<Bound, Error> {
+    let request = Request {
+        input: doc,
+        type_invariant: Some("TypeInvariant"),
+        order_by_path: false,
+        single_partition: false,
+        learned: Some(learned),
+        direct_induction: false,
+    };
+    bind::step(manager, &request, &Limits::default(), &mut Silent)
+}
+
+/// Under value-permutation symmetry a learned member brings its images:
+/// one member of Init's orbit narrows the field to the whole orbit.
+#[test]
+fn refinement_binds_every_image_of_a_learned_member() -> Outcome<()> {
+    let ir = lower(WIDE_MAIL)?;
+    let doc = SymbolicInput {
+        assumptions: Vec::new(),
+        check_deadlock: false,
+        constants: vec![Constant::Value(models(&["p", "q"]))],
+        constraints: Vec::new(),
+        explicit_deadlock: false,
+        format: InputFormat::Safety,
+        init: body(&ir, "Init")?,
+        invariants: vec![NamedExpr {
+            name: "TypeInvariant".to_owned(),
+            expr: body(&ir, "TypeInvariant")?,
+        }],
+        next: body(&ir, "Next")?,
+        overrides: BTreeMap::new(),
+        profile: dive_symbolic::input::Profile::Tlc,
+        specification: None,
+        step_properties: None,
+        symmetry: Some(one()),
+        ir,
+    };
+    let mut manager = Manager::new(&Limits::default()).map_err(text)?;
+    let grown = match bind_learned(&mut manager, &doc, &[]) {
+        Err(Error::Grow(grown)) => grown,
+        Err(other) => return Err(format!("expected growth, got {other:?}")),
+        Ok(_) => return Err("expected growth, got a bound model".to_owned()),
+    };
+    assert_eq!(grown.len(), 2, "{grown:?}");
+    let mut manager = Manager::new(&Limits::default()).map_err(text)?;
+    let mut bound = bind_learned(&mut manager, &doc, &grown[..1]).map_err(text)?;
+    let row = check(&mut manager, &mut bound)?;
+    assert_eq!(row["verdict"], json!("success"), "{row}");
+    assert_eq!(row["distinct"], json!(1), "{row}");
+    Ok(())
+}
