@@ -331,7 +331,7 @@ fn indices<'k>(keys: impl Iterator<Item = &'k Key>) -> Option<usize> {
 /// A function on `1..n` as the scalar of its tuples, which is the same
 /// TLA+ value: a tuple is a function on `1..n`, and the function with an
 /// empty domain is `<<>>`. One alternative per combination of the values'
-/// alternatives, as [`tuple`] builds it. `None`, leaving the function as it
+/// alternatives, as [`tuple()`] builds it. `None`, leaving the function as it
 /// is, when the domain is not `1..n`, a value is not a scalar, or a
 /// symmetry is configured.
 ///
