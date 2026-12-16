@@ -37,7 +37,7 @@ use std::rc::Rc;
 
 use dive_ir::{
     Arg, Bound, BuiltinOp, ConstId, DefId, DefScope, ExceptUpdate, Expr, ExprId, JunctionKind,
-    LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
+    Level, LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
 };
 
 use crate::bdd::Bdd;
@@ -109,6 +109,13 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
             var.0
         )));
     };
+    if cx.model.priming {
+        require(!primed, "prime inside a primed expression")?;
+        return assigned
+            .get(&var)
+            .cloned()
+            .ok_or_else(|| Error::refusal(format!("primed state read before assignment: {name}")));
+    }
     if cx.model.reading_init {
         let value = assigned.get(&var).filter(|_| !primed);
         return value.cloned().ok_or_else(|| {
@@ -129,6 +136,57 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
     }
 }
 
+/// `e'` (`Prime`): `e` read in the successor, each state variable as the
+/// conjuncts to its left have assigned it, as TLC reads it.
+///
+/// # Errors
+///
+/// A refusal in `Init` or the layout, of a prime inside a primed
+/// expression, of a variable not yet assigned, and the operand's refusals.
+pub fn prime(
+    cx: &mut Cx<'_>,
+    operand: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    require(!cx.model.reading_init, "prime in Init or layout")?;
+    require(!cx.model.priming, "prime inside a primed expression")?;
+    cx.model.priming = true;
+    let result = eval::eval(cx, operand, env, assigned);
+    cx.model.priming = false;
+    result
+}
+
+/// The refusal of `e'` reading an operator argument, `LET` value or `@`
+/// bound outside it to a value of the current state.
+pub const STALE_PRIME: &str = "prime of an operator argument or LET value bound outside it";
+
+/// Whether a slot bound to `expr` here holds a current-state value that
+/// `e'` must not read: `expr` is read outside `e'`, and it is above
+/// constant level or its reading, which began when
+/// [`Model::stale_reads`](crate::model::Model::stale_reads) was `before`,
+/// read a stale binding. The IR levels a parameter reference as constant,
+/// so the second test carries the mark through each call and `LET`. A lazy
+/// `LET` value is marked by its first, eager reading in the same way, so
+/// one forced inside `e'` is refused unless its definition is constant.
+/// Bound variables range over constant members and are never stale.
+#[must_use]
+pub fn stale(cx: &Cx<'_>, expr: ExprId, before: u64) -> bool {
+    !cx.model.priming
+        && (cx.ir.node(expr).level > Level::Constant || cx.model.stale_reads != before)
+}
+
+/// Inside `e'`, the refusal of a binding made outside it to a value of the
+/// current state; outside, a count of the read, so that a binding read from
+/// it is stale too.
+fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
+    if stale {
+        require(!cx.model.priming, STALE_PRIME)?;
+        cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);
+    }
+    Ok(())
+}
+
 /// A bound variable, operator argument or `LET` value (`Local`). A lazy
 /// `LET` value ([`crate::model::Lazy`]) is read here, under this use's
 /// context and assignments.
@@ -136,7 +194,8 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
 /// # Errors
 ///
 /// A refusal of a slot of an enclosing frame and of a slot the environment
-/// does not bind, and a lazy value's refusals.
+/// does not bind, inside `e'` of a slot bound outside it to a value of the
+/// current state ([`STALE_PRIME`]), and a lazy value's refusals.
 #[inline(never)]
 pub fn local(
     cx: &mut Cx<'_>,
@@ -145,6 +204,7 @@ pub fn local(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     require(local.up == 0, "captured local")?;
+    read_stale(cx, env.is_stale(local.slot))?;
     if let Some(value) = env.locals.get(&local.slot) {
         return Ok(value.clone());
     }
@@ -168,6 +228,7 @@ fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Err
         cx.model.deferring,
         cx.action_formula,
         cx.model.reading_init,
+        cx.model.priming,
     );
     let earlier = lazy.memo.borrow().get(&key).and_then(|readings| {
         readings
@@ -370,7 +431,9 @@ fn call_frame(
             .map_err(|_| Error::Bug("an operator with more than 2^32 arguments".to_owned()))?;
         match arg {
             Arg::Expr { expr, .. } => {
+                let before = cx.model.stale_reads;
                 let value = eval::eval(cx, *expr, env, assigned)?;
+                frame.mark_stale(Slot(slot), stale(cx, *expr, before));
                 frame.locals.insert(Slot(slot), value);
             }
             // A user definition, a `LAMBDA` or a parameter passed on is
@@ -737,12 +800,15 @@ pub fn set_enum(
 /// # Errors
 ///
 /// A refusal outside an update, and inside an operator the update applies,
-/// such as a `LET` operator with parameters: its body runs in its own frame.
+/// such as a `LET` operator with parameters: its body runs in its own frame;
+/// and inside `e'` of an `@` bound outside it ([`STALE_PRIME`]).
 pub fn except_at(cx: &mut Cx<'_>, env: &Env) -> Result<Value, Error> {
-    let _ = cx;
-    env.at
+    let at = env
+        .at
         .clone()
-        .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))
+        .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))?;
+    read_stale(cx, env.at_stale())?;
+    Ok(at)
 }
 
 /// The value of `value` with the member at `path[depth..]` replaced by the
@@ -757,7 +823,7 @@ fn replace(
 ) -> Result<Value, Error> {
     let Some((key, rest)) = path.split_first() else {
         let mut scope = env.clone();
-        scope.at = Some(value);
+        scope.set_at(value, !cx.model.priming);
         return eval::eval(cx, update, &scope, assigned);
     };
     if let Value::Sequence(sequence) = &value {

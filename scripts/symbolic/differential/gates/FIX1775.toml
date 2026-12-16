@@ -1,0 +1,5 @@
+# Primed expressions: both engines agree on the whole stream, including the
+# refusal.
+[[gate]]
+entries = ["prime-*"]
+through = "end"

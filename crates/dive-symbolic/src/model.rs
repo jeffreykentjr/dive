@@ -16,7 +16,7 @@
 //! only by a PR of its own.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use dive_bdd::ImagePart;
@@ -75,6 +75,20 @@ pub struct Env {
     /// pointer, so that the environments the walks keep on the stack stay
     /// small.
     pub lazy: Option<Rc<OrderedMap<Slot, Rc<Lazy>>>>,
+    /// The bindings `e'` must not read ([`Stale`]); absent when there are
+    /// none, behind one pointer for the same reason.
+    stale: Option<Rc<Stale>>,
+}
+
+/// The bindings of an [`Env`] made outside `e'` that hold a value of the
+/// current state: a primed expression reading one refuses
+/// ([`crate::eval::core::STALE_PRIME`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Stale {
+    /// Slots of eager and lazy `LET` values and operator arguments.
+    slots: BTreeSet<Slot>,
+    /// Whether `@` is one.
+    at: bool,
 }
 
 impl Env {
@@ -94,6 +108,51 @@ impl Env {
     /// Binds `slot` to a lazy `LET` value.
     pub fn bind_lazy(&mut self, slot: Slot, lazy: Lazy) {
         Rc::make_mut(self.lazy.get_or_insert_with(Rc::default)).insert(slot, Rc::new(lazy));
+    }
+
+    /// Whether `slot` holds a value of the current state bound outside
+    /// `e'`, which `e'` must not read.
+    #[must_use]
+    pub fn is_stale(&self, slot: Slot) -> bool {
+        self.stale
+            .as_ref()
+            .is_some_and(|stale| stale.slots.contains(&slot))
+    }
+
+    /// Whether `@` was bound outside `e'`.
+    #[must_use]
+    pub fn at_stale(&self) -> bool {
+        self.stale.as_ref().is_some_and(|stale| stale.at)
+    }
+
+    /// Records whether `slot` holds a value of the current state bound
+    /// outside `e'`.
+    pub fn mark_stale(&mut self, slot: Slot, stale: bool) {
+        if stale != self.is_stale(slot) {
+            self.edit_stale(|marks| {
+                if stale {
+                    marks.slots.insert(slot);
+                } else {
+                    marks.slots.remove(&slot);
+                }
+            });
+        }
+    }
+
+    /// Binds `@` to `value`; `stale` when it is bound outside `e'`.
+    pub fn set_at(&mut self, value: Value, stale: bool) {
+        self.at = Some(value);
+        if stale != self.at_stale() {
+            self.edit_stale(|marks| marks.at = stale);
+        }
+    }
+
+    fn edit_stale(&mut self, edit: impl FnOnce(&mut Stale)) {
+        let marks = Rc::make_mut(self.stale.get_or_insert_with(Rc::default));
+        edit(marks);
+        if *marks == Stale::default() {
+            self.stale = None;
+        }
     }
 }
 
@@ -123,8 +182,8 @@ pub const LAZY_READINGS_REASON: &str = "a LET value read under too many contexts
 
 /// What a [`Lazy`] reading depends on besides the use's assignments:
 /// [`Cx::context`], [`Model::choose_guard`], [`Model::deferring`],
-/// [`Cx::action_formula`] and [`Model::reading_init`].
-pub type ReadingKey = (Option<Bdd>, Option<Bdd>, Option<Deferred>, bool, bool);
+/// [`Cx::action_formula`], [`Model::reading_init`] and [`Model::priming`].
+pub type ReadingKey = (Option<Bdd>, Option<Bdd>, Option<Deferred>, bool, bool, bool);
 
 impl PartialEq for Lazy {
     fn eq(&self, other: &Self) -> bool {
@@ -229,6 +288,12 @@ pub struct Model {
     /// Whether `Init` or the layout is being read: state reads must come
     /// from the branch's assignments.
     pub reading_init: bool,
+    /// Whether `e'` is being read: every state read is of the successor, as
+    /// far as the conjuncts to its left have assigned it.
+    pub priming: bool,
+    /// How many reads of a stale binding ([`Env::is_stale`]) have been made:
+    /// a binding whose reading moved it holds a current-state value too.
+    pub stale_reads: u64,
     /// While the right side of an assignment `x' = e` (`x = e` in `Init`)
     /// is read, its path condition: the states in which Core evaluates it.
     /// `None` elsewhere, where every state counts.
@@ -323,6 +388,8 @@ impl Model {
             names,
             state: OrderedMap::new(),
             reading_init: true,
+            priming: false,
+            stale_reads: 0,
             choose_guard: None,
             symmetry: false,
             refining: false,

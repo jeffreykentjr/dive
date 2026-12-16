@@ -580,6 +580,7 @@ impl Dialect for Property {
         if !cx.model.reading_init
             && cx.model.choose_guard.is_none()
             && env.no_locals()
+            && !cx.model.priming
             && env.at.is_none()
             && assigned.is_empty()
             && self.closed_state_predicates.contains(&expr)

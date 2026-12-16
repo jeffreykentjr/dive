@@ -40,6 +40,22 @@ class ChangedRelation(Exception):
     """Rebind the edited model in a fresh manager using its surviving coordinates."""
 
 
+# The env key of the slots (and "@") bound outside `e'` to a value of the
+# current state; `e'` refuses to read them with STALE_PRIME.
+STALE = "prime-stale"
+STALE_PRIME = "prime of an operator argument or LET value bound outside it"
+
+
+def mark_stale(env, slot, stale):
+    """Record in `env` whether `slot` holds a current-state value `e'` must not read."""
+    marks = env.get(STALE, frozenset())
+    marks = marks | {slot} if stale else marks - {slot}
+    if marks:
+        env[STALE] = marks
+    else:
+        env.pop(STALE, None)
+
+
 def require(condition, message):
     if not condition:
         raise Unsupported(message)
@@ -236,6 +252,8 @@ class SourceModel(FiniteRelation):
         self.state = {}
         self.record_paths = set()
         self.reading_init = True
+        self.priming = False
+        self.stale_reads = 0
         for index, (name, expr) in enumerate(doc["assumptions"], 1):
             # Only ground operators implemented by this interpreter can discharge
             # an assumption. A false or unevaluable premise never yields Holds.
@@ -1077,7 +1095,10 @@ class SourceModel(FiniteRelation):
         frame = {}
         for i, a in enumerate(args):
             if "Expr" in a:
+                before = self.stale_reads
                 frame[i] = self.eval(a["Expr"]["expr"], env, assigned)
+                if self.stale(a["Expr"]["expr"], before):
+                    mark_stale(frame, i, True)
             else:
                 # A user definition, a LAMBDA or a parameter passed on is bound by
                 # name; any other operator argument is refused.
@@ -1085,6 +1106,25 @@ class SourceModel(FiniteRelation):
                 require("Def" in op or "Param" in op, "operator argument")
                 frame[("operator", i)] = self.callee(op, env)[0]
         return d["body"], frame
+
+    def stale(self, expr, before):
+        """Whether a slot bound to `expr` here holds a current-state value: `expr`
+        is read outside `e'`, and it is above constant level or its reading,
+        which began at stale_reads `before`, read a stale binding. A parameter's
+        own level is constant, so the second test carries the mark through each
+        call and LET. A lazy LET value is marked by its first, eager reading in
+        the same way, so one forced inside `e'` is refused unless its definition
+        is constant. Bound variables range over constant members and are never
+        stale."""
+        return not self.priming and (self.ir["exprs"][expr]["level"] != "Constant"
+                                     or self.stale_reads != before)
+
+    def read_stale(self, stale):
+        """Inside `e'`, refuse a binding made outside it to a current-state
+        value; outside, count the read, so that a binding read from it is stale too."""
+        if stale:
+            require(not self.priming, STALE_PRIME)
+            self.stale_reads += 1
 
     def member_domain(self, expr, env, assigned):
         return self.eval(expr, env, assigned)
@@ -1258,6 +1298,7 @@ class SourceModel(FiniteRelation):
                         if hasattr(self, name)}
             logs = [dict(log) for log in self.partial_logs]
             cached = self.cache_mark()
+            before = self.stale_reads
             try:
                 value = self.eval(definition["body"], local, assigned)
             except Unsupported as error:
@@ -1271,8 +1312,13 @@ class SourceModel(FiniteRelation):
                     log.clear()
                     log.update(saved)
                 self.cache_rewind(cached)
-                local[("lazy", slot)] = Lazy(definition["body"], dict(local))
+                lazy = Lazy(definition["body"], dict(local))
+                # Eager or lazy, a value bound here outside `e'` to a
+                # current-state reading is refused inside `e'`.
+                mark_stale(local, slot, self.stale(definition["body"], before))
+                local[("lazy", slot)] = lazy
                 continue
+            mark_stale(local, slot, self.stale(definition["body"], before))
             local[slot] = value
         return local
 
@@ -1881,7 +1927,8 @@ class SourceModel(FiniteRelation):
         """A lazy LET value read under the current context, or its earlier
         reading under the same context with the partial operator states that
         reading recorded joined again."""
-        key = (self.context, self.choose_guard, self.deferring, self.action_formula, self.reading_init)
+        key = (self.context, self.choose_guard, self.deferring, self.action_formula, self.reading_init,
+               self.priming)
         for forced_assigned, value, recorded in lazy.memo.get(key, ()):
             if forced_assigned == assigned:
                 for deferring, reason, bad in recorded:
@@ -1991,6 +2038,12 @@ class SourceModel(FiniteRelation):
             return self.b.true if x else self.b.false
         if tag == "Var":
             name = self.names[x["var"]]
+            if self.priming:
+                # Inside `e'`: every state read is of the successor, as far as
+                # the conjuncts to the left have assigned it.
+                require(not x["primed"], "prime inside a primed expression")
+                require(name in assigned, "primed state read before assignment: " + name)
+                return assigned[name]
             if self.reading_init:
                 require(not x["primed"] and name in assigned, "unbound state read in Init or layout: " + name)
                 return assigned[name]
@@ -2000,6 +2053,7 @@ class SourceModel(FiniteRelation):
             return self.state[name]
         if tag == "Local":
             require(x["up"] == 0, "captured local")
+            self.read_stale(x["slot"] in env.get(STALE, ()))
             if x["slot"] not in env and ("lazy", x["slot"]) in env:
                 # A lazy LET value, read under this use's context.
                 return self.force(env[("lazy", x["slot"])], assigned)
@@ -2178,6 +2232,7 @@ class SourceModel(FiniteRelation):
         if tag == "ExceptAt":
             # A LET operator applied in an update runs in its own frame, without @.
             require("@" in env, "@ outside the frame of its EXCEPT update")
+            self.read_stale("@" in env.get(STALE, ()))
             return env["@"]
         if tag == "Except":
             base = sub(x["base"])
@@ -2189,7 +2244,9 @@ class SourceModel(FiniteRelation):
 
                 def replace(value, depth, update=update, path=path):
                     if depth == len(path):
-                        return self.eval(update["value"], {**env, "@": value}, assigned)
+                        scope = {**env, "@": value}
+                        mark_stale(scope, "@", not self.priming)
+                        return self.eval(update["value"], scope, assigned)
                     k = path[depth]
                     if isinstance(value, Sequence):
                         position = self.sequence_position(value, k)
@@ -2283,6 +2340,14 @@ class SourceModel(FiniteRelation):
                     result.enumeration = self.set_enumeration(op, a, b)
                 return result
             raise Unsupported("IR builtin " + op)
+        if tag == "Prime":
+            require(not self.reading_init, "prime in Init or layout")
+            require(not self.priming, "prime inside a primed expression")
+            self.priming = True
+            try:
+                return sub(x)
+            finally:
+                self.priming = False
         raise Unsupported("IR expression " + tag)
 
     def set_enumeration(self, op, a, b):

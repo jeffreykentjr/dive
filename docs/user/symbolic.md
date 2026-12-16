@@ -188,7 +188,13 @@ decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
 source set. A primed
-variable must be assigned before it is read.
+variable must be assigned before it is read. A primed expression such as
+`terminated'` reads every variable in it as primed, so each must be assigned
+by a conjunct to its left. A prime over an operator argument or `LET` value
+that was bound outside it to a state-level expression, as in `F(a) == a'`
+applied to `x` or `LET v == x IN v'`, is refused by name; this includes a
+`LET` value read where it is used. Rewrite it as a prime of the expression
+itself, such as `x'`. A `LET` inside the prime is read in the successor.
 A guard over the current state may combine tests,
 Boolean variables and applications of a state variable's function such as
 `active[i]` with `~`,
