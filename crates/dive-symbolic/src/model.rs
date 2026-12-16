@@ -114,7 +114,9 @@ impl Env {
     /// `e'`, which `e'` must not read.
     #[must_use]
     pub fn is_stale(&self, slot: Slot) -> bool {
-        self.stale.as_ref().is_some_and(|stale| stale.slots.contains(&slot))
+        self.stale
+            .as_ref()
+            .is_some_and(|stale| stale.slots.contains(&slot))
     }
 
     /// Whether `@` was bound outside `e'`.
