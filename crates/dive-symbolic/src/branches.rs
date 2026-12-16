@@ -122,7 +122,8 @@ fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
 /// Whether `node` is a formula over the current state that TLC's successor
 /// walk, and Core's, follows along one path, so that one witness guarded
 /// by its value is exact. Its leaves are `TRUE`, constants, unprimed
-/// variables, applications of a state variable's function, `~`, `<=>` and
+/// variables, applications of a state variable's function and fields of
+/// either, `~`, `<=>` and
 /// the tests of [`guard_builtin`], joined by `/\`, by `=>` (TLC walks the
 /// conclusion where the premise holds) and by bounded `\A` (walked as the
 /// conjunction of its instances). A
@@ -143,6 +144,14 @@ fn one_path(ir: &dive_ir::Ir, node: &dive_ir::Node, depth: usize) -> Result<bool
         // `[i \in S |-> A \/ B][a]`, as an action.
         Expr::FcnApply { fcn, .. } => {
             matches!(eval::node(ir, *fcn)?.expr, Expr::Var { primed: false, .. })
+        }
+        // A field of such a value, as in `Dir.Pending` or `Proc[p].Dirty`,
+        // is one value too.
+        Expr::RecordSelect { record, .. } => {
+            let record = eval::node(ir, *record)?;
+            matches!(record.expr, Expr::Var { primed: false, .. })
+                || (matches!(record.expr, Expr::FcnApply { .. })
+                    && one_path(ir, record, depth + 1)?)
         }
         Expr::Builtin { op, .. } => guard_builtin(*op),
         Expr::Junction {
@@ -949,6 +958,35 @@ fn boolean_alternatives(
     }
 }
 
+/// The leaves of `UNCHANGED` operand `expr`, in order: definitions that are
+/// not replaced by a value are expanded and tuples flattened at every depth,
+/// since `<<a, <<b, c>>>>' = <<a, <<b, c>>>>` holds exactly when each of `a`,
+/// `b` and `c` is unchanged.
+fn unchanged_items(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    expr: ExprId,
+    items: &mut Vec<ExprId>,
+) -> Result<(), Error> {
+    let ir = cx.ir;
+    match &eval::node(ir, expr)?.expr {
+        Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
+            let body = core::call(cx, *def, &[], call.env, call.assigned)?.0;
+            cx.nested(|cx| unchanged_items(cx, call, body, items))
+        }
+        Expr::Tuple(elements) => {
+            for &element in elements {
+                unchanged_items(cx, call, element, items)?;
+            }
+            Ok(())
+        }
+        _ => {
+            items.push(expr);
+            Ok(())
+        }
+    }
+}
+
 /// `UNCHANGED v`: one witness that assigns each variable of `v` its current
 /// value, the very value the layout holds, so the encoding skips it.
 fn unchanged(
@@ -958,18 +996,8 @@ fn unchanged(
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
     require(!call.init, "UNCHANGED in Init")?;
-    let ir = cx.ir;
-    let mut target = operand;
-    while let Expr::Def(def) = &eval::node(ir, target)?.expr {
-        if cx.model.overrides.contains_key(def) {
-            break;
-        }
-        target = core::call(cx, *def, &[], call.env, call.assigned)?.0;
-    }
-    let items: Vec<ExprId> = match &eval::node(ir, target)?.expr {
-        Expr::Tuple(items) => items.to_vec(),
-        _ => vec![target],
-    };
+    let mut items = Vec::new();
+    unchanged_items(cx, call, operand, &mut items)?;
     let mut result = call.assigned.clone();
     for item in items {
         let Some((var, false)) = variable(cx, item)? else {

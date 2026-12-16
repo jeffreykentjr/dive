@@ -325,6 +325,14 @@ fn walk_refusals() -> Outcome<()> {
         ),
         (paint(r"UNCHANGED <<x, A>>"), "UNCHANGED of non-variable"),
         (
+            paint(r"UNCHANGED <<x, <<got, A>>>>"),
+            "UNCHANGED of non-variable",
+        ),
+        (
+            paint(r"x' = A /\ UNCHANGED <<got, <<x>>>>"),
+            "duplicate assignment x",
+        ),
+        (
             paint(r"x' = A /\ x' = B /\ UNCHANGED got"),
             "duplicate assignment x",
         ),

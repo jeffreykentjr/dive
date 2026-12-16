@@ -1,0 +1,312 @@
+# UNCHANGED of nested tuples and of definitions of tuples on symbolic
+# paths (#1560, APFlashWithMutex's `UNCHANGED <<InvMsg, PrevData, pendVars>>`).
+# dive-api/tests/symbolic_unchanged.rs checks the same model against Core:
+# Bad is violated after 2 steps, Fine holds on every state, and every
+# execution ends after 3 steps. A constant or a repeated variable inside a
+# nested tuple still refuses. The field entries read a state variable's
+# field, and a field of its function's value, as one guard (`Dir.Pending`);
+# the last four refuse by name.
+
+[[entry]]
+id = "unchanged-nested-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT K
+VARIABLES n, a, b, c
+pair == <<b, c>>
+rest == <<a, pair>>
+Init == n = 0 /\ a = 0 /\ b = 0 /\ c = 0
+Next == \/ n < 3 /\ n' = n + 1 /\ UNCHANGED rest
+        \/ n < 3 /\ n' = n + 1 /\ a' = 1 - a /\ UNCHANGED <<pair>>
+        \/ n < 3 /\ n' = n + 1 /\ b' = 1 /\ UNCHANGED <<a, <<c>>>>
+Bad == ~(a = 1 /\ b = 1)
+Fine == c = 0 /\ n <= 3
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+CONSTANT K = 0
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "unchanged-nested-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT K
+VARIABLES n, a, b, c
+pair == <<b, c>>
+rest == <<a, pair>>
+Init == n = 0 /\ a = 0 /\ b = 0 /\ c = 0
+Next == \/ n < 3 /\ n' = n + 1 /\ UNCHANGED rest
+        \/ n < 3 /\ n' = n + 1 /\ a' = 1 - a /\ UNCHANGED <<pair>>
+        \/ n < 3 /\ n' = n + 1 /\ b' = 1 /\ UNCHANGED <<a, <<c>>>>
+Bad == ~(a = 1 /\ b = 1)
+Fine == c = 0 /\ n <= 3
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+CONSTANT K = 0
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "unchanged-nested-constant"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT K
+VARIABLES n, a, b, c
+pair == <<b, c>>
+rest == <<a, pair>>
+Init == n = 0 /\ a = 0 /\ b = 0 /\ c = 0
+Next == \/ n < 3 /\ n' = n + 1 /\ UNCHANGED rest
+        \/ n < 3 /\ n' = n + 1 /\ a' = 1 - a /\ UNCHANGED <<pair>>
+        \/ n < 3 /\ n' = n + 1 /\ b' = 1 /\ UNCHANGED <<a, <<c, K>>>>
+Bad == ~(a = 1 /\ b = 1)
+Fine == c = 0 /\ n <= 3
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+CONSTANT K = 0
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "unchanged-nested-duplicate"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT K
+VARIABLES n, a, b, c
+pair == <<b, c>>
+rest == <<a, pair>>
+Init == n = 0 /\ a = 0 /\ b = 0 /\ c = 0
+Next == \/ n < 3 /\ n' = n + 1 /\ UNCHANGED <<rest, c>>
+        \/ n < 3 /\ n' = n + 1 /\ a' = 1 - a /\ UNCHANGED <<pair>>
+        \/ n < 3 /\ n' = n + 1 /\ b' = 1 /\ UNCHANGED <<a, <<c>>>>
+Bad == ~(a = 1 /\ b = 1)
+Fine == c = 0 /\ n <= 3
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+CONSTANT K = 0
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "field-guards-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT K
+VARIABLES n, dir, proc
+Init == n = 0 /\ dir = [pending |-> FALSE] /\ proc = [p \in {1, 2} |-> [busy |-> FALSE]]
+Next == \/ n < 3 /\ ~dir.pending /\ dir' = [pending |-> TRUE] /\ n' = n + 1 /\ UNCHANGED proc
+        \/ /\ n < 3 /\ dir.pending /\ n' = n + 1 /\ UNCHANGED dir
+           /\ \E p \in {1, 2} : proc' = [proc EXCEPT ![p] = [busy |-> TRUE]]
+        \/ n < 3 /\ proc[2].busy /\ dir' = [pending |-> FALSE] /\ n' = n + 1 /\ UNCHANGED proc
+Bad == ~(proc[2].busy /\ ~dir.pending)
+Fine == proc[1].busy => dir.pending
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+CONSTANT K = 0
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "field-guards-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT K
+VARIABLES n, dir, proc
+Init == n = 0 /\ dir = [pending |-> FALSE] /\ proc = [p \in {1, 2} |-> [busy |-> FALSE]]
+Next == \/ n < 3 /\ ~dir.pending /\ dir' = [pending |-> TRUE] /\ n' = n + 1 /\ UNCHANGED proc
+        \/ /\ n < 3 /\ dir.pending /\ n' = n + 1 /\ UNCHANGED dir
+           /\ \E p \in {1, 2} : proc' = [proc EXCEPT ![p] = [busy |-> TRUE]]
+        \/ n < 3 /\ proc[2].busy /\ dir' = [pending |-> FALSE] /\ n' = n + 1 /\ UNCHANGED proc
+Bad == ~(proc[2].busy /\ ~dir.pending)
+Fine == proc[1].busy => dir.pending
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+CONSTANT K = 0
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "field-guards-missing"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT K
+VARIABLES n, dir, proc
+Init == n = 0 /\ dir = [pending |-> FALSE] /\ proc = [p \in {1, 2} |-> [busy |-> FALSE]]
+Next == \/ n < 3 /\ ~dir.pending /\ dir' = [pending |-> TRUE] /\ n' = n + 1 /\ UNCHANGED proc
+        \/ /\ n < 3 /\ dir.absent /\ n' = n + 1 /\ UNCHANGED dir
+           /\ \E p \in {1, 2} : proc' = [proc EXCEPT ![p] = [busy |-> TRUE]]
+        \/ n < 3 /\ proc[2].busy /\ dir' = [pending |-> FALSE] /\ n' = n + 1 /\ UNCHANGED proc
+Bad == ~(proc[2].busy /\ ~dir.pending)
+Fine == proc[1].busy => dir.pending
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+CONSTANT K = 0
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "field-guards-not-record"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT K
+VARIABLES n, dir, proc
+Init == n = 0 /\ dir = [pending |-> FALSE] /\ proc = [p \in {1, 2} |-> [busy |-> FALSE]]
+Next == \/ n < 3 /\ ~n.pending /\ dir' = [pending |-> TRUE] /\ n' = n + 1 /\ UNCHANGED proc
+        \/ /\ n < 3 /\ dir.pending /\ n' = n + 1 /\ UNCHANGED dir
+           /\ \E p \in {1, 2} : proc' = [proc EXCEPT ![p] = [busy |-> TRUE]]
+        \/ n < 3 /\ proc[2].busy /\ dir' = [pending |-> FALSE] /\ n' = n + 1 /\ UNCHANGED proc
+Bad == ~(proc[2].busy /\ ~dir.pending)
+Fine == proc[1].busy => dir.pending
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+CONSTANT K = 0
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "field-guards-not-boolean"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT K
+VARIABLES n, dir, proc
+Init == n = 0 /\ dir = [pending |-> FALSE, count |-> 0] /\ proc = [p \in {1, 2} |-> [busy |-> FALSE]]
+Next == \/ n < 3 /\ ~dir.pending /\ dir' = [pending |-> TRUE, count |-> 0] /\ n' = n + 1 /\ UNCHANGED proc
+        \/ /\ n < 3 /\ dir.count /\ n' = n + 1 /\ UNCHANGED dir
+           /\ \E p \in {1, 2} : proc' = [proc EXCEPT ![p] = [busy |-> TRUE]]
+        \/ n < 3 /\ proc[2].busy /\ dir' = [pending |-> FALSE, count |-> 0] /\ n' = n + 1 /\ UNCHANGED proc
+Bad == ~(proc[2].busy /\ ~dir.pending)
+Fine == proc[1].busy => dir.pending
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+CONSTANT K = 0
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "field-guards-primed"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT K
+VARIABLES n, dir, proc
+Init == n = 0 /\ dir = [pending |-> FALSE] /\ proc = [p \in {1, 2} |-> [busy |-> FALSE]]
+Next == \/ n < 3 /\ ~dir'.pending /\ dir' = [pending |-> TRUE] /\ n' = n + 1 /\ UNCHANGED proc
+        \/ /\ n < 3 /\ dir.pending /\ n' = n + 1 /\ UNCHANGED dir
+           /\ \E p \in {1, 2} : proc' = [proc EXCEPT ![p] = [busy |-> TRUE]]
+        \/ n < 3 /\ proc[2].busy /\ dir' = [pending |-> FALSE] /\ n' = n + 1 /\ UNCHANGED proc
+Bad == ~(proc[2].busy /\ ~dir.pending)
+Fine == proc[1].busy => dir.pending
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+CONSTANT K = 0
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
