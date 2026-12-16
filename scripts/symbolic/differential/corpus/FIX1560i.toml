@@ -581,7 +581,7 @@ Init == x = 0
 
 Next == /\ \/ TRUE \/ TRUE
         /\ x' = (x + 1) % 2
-Holds == TRUE
+Holds == x \in 0..1
 ====
 '''
 [entry.files."Model.cfg"]
@@ -607,7 +607,7 @@ Init == x = 0
 C == TRUE \/ TRUE
 Next == /\ C
         /\ x' = (x + 1) % 2
-Holds == TRUE
+Holds == x \in 0..1
 ====
 '''
 [entry.files."Model.cfg"]
@@ -633,7 +633,7 @@ Init == x = 0
 Ok(v) == \/ v \subseteq {1} \/ v = {}
 Next == /\ Ok({})
         /\ x' = (x + 1) % 2
-Holds == TRUE
+Holds == x \in 0..1
 ====
 '''
 [entry.files."Model.cfg"]
@@ -659,7 +659,7 @@ Init == x = 0
 Ok(v) == \/ v \subseteq {1} \/ v = {}
 Next == /\ Ok(IF x = 0 THEN {} ELSE {1})
         /\ x' = (x + 1) % 2
-Holds == TRUE
+Holds == x \in 0..1
 ====
 '''
 [entry.files."Model.cfg"]
@@ -687,7 +687,7 @@ Ok(v) == \/ v \subseteq {1} \/ v = {}
 C == Ok(D)
 Next == /\ C
         /\ x' = (x + 1) % 2
-Holds == TRUE
+Holds == x \in 0..1
 ====
 '''
 [entry.files."Model.cfg"]
@@ -713,7 +713,7 @@ Init == x = 0
 C == 3
 Next == /\ C
         /\ x' = (x + 1) % 2
-Holds == TRUE
+Holds == x \in 0..1
 ====
 '''
 [entry.files."Model.cfg"]
