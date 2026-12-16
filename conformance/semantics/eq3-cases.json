@@ -1,5 +1,5 @@
 {
- "about": "The comparison kernel's case table (ADR 0172). Core (crates/dive-api/tests/eq3_cases.rs) and the validator's evaluator (crates/dive-eval/tests/eq3_cases.rs) evaluate every expression in the default profile. Each must give `expect`, unless `now` (both engines), `core_now` or `validator_now` records the current outcome while a later step of the ADR's plan is due (`due` names it). A row may carry an `id` (unique; the prefix names the work item) and a `context`: `inv` (the default, an invariant for Core and an ASSUME for the validator), `assume`, `init` (`Init == v = 0 /\\ (E)`) or `next` (`Next == v < 1 /\\ (E) /\\ v' = v + 1`), where TRUE means the guarded state is generated. Outcomes: TRUE, FALSE, unspecified-value (the named error), unsupported (a named refusal).",
+ "about": "The comparison kernel's case table (ADR 0172). Core (crates/dive-api/tests/eq3_cases.rs) and the validator's evaluator (crates/dive-eval/tests/eq3_cases.rs) evaluate every expression in the default profile. Each must give `expect`, unless `now` (both engines), `core_now` or `validator_now` records the current outcome while a later step of the ADR's plan is due (`due` names it). A row may carry an `id` (unique; the prefix names the work item) and a `context`: `inv` (the default, an invariant for Core and an ASSUME for the validator), `assume`, `init` (`Init == v = 0 /\\ (E)`) or `next` (`Next == v < 1 /\\ (E) /\\ v' = v + 1`), where TRUE means the guarded state is generated. A row may also record its outcome under `--compat=tlc` in `compat` (both engines), `core_compat` or `validator_compat`, where `evaluation-error` is TLC's evaluation error. Outcomes: TRUE, FALSE, unspecified-value (the named error), unsupported (a named refusal).",
  "cases": [
   {
    "expr": "1 = \"a\"",
@@ -1826,6 +1826,256 @@
    "context": "assume",
    "now": "unsupported",
    "due": "agreement across readings that assume a value is no integer"
+  },
+  {
+   "id": "m-product-scalar",
+   "expr": "1 \\in {1, 2} \\X {3}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "1 is a pair only if TLA+ says so",
+   "compat": "evaluation-error"
+  },
+  {
+   "id": "m-product-empty",
+   "expr": "1 \\in {1} \\X {}",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "a product with an empty factor is empty",
+   "compat": "evaluation-error"
+  },
+  {
+   "id": "m-fcnset-scalar",
+   "expr": "TRUE \\in [{1} -> {2}]",
+   "expect": "unspecified-value",
+   "level": 5,
+   "compat": "evaluation-error"
+  },
+  {
+   "id": "m-fcnset-empty-range",
+   "expr": "1 \\in [{1} -> {}]",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "no function maps 1 into {}"
+  },
+  {
+   "id": "m-fcnset-empty-both",
+   "expr": "1 \\in [{} -> {}]",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "[{} -> {}] is {<<>>}, and 1 = <<>> is open"
+  },
+  {
+   "id": "m-fcnset-empty-domain",
+   "expr": "1 \\in [{} -> {2}]",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "m-rcdset-scalar",
+   "expr": "1 \\in [a : {1}]",
+   "expect": "unspecified-value",
+   "level": 5,
+   "compat": "evaluation-error"
+  },
+  {
+   "id": "m-rcdset-empty",
+   "expr": "1 \\in [a : {1}, b : {}]",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "a field set is empty"
+  },
+  {
+   "id": "m-seq-scalar",
+   "expr": "1 \\in Seq({1})",
+   "expect": "unspecified-value",
+   "level": 5,
+   "compat": "evaluation-error"
+  },
+  {
+   "id": "m-seq-empty-base",
+   "expr": "1 \\in Seq({})",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "Seq({}) is {<<>>}"
+  },
+  {
+   "id": "m-subset-scalar",
+   "expr": "1 \\in SUBSET {1}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "compat": "evaluation-error"
+  },
+  {
+   "id": "m-subset-empty",
+   "expr": "1 \\in SUBSET {}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "SUBSET {} is {{}}, and 1 = {} is open"
+  },
+  {
+   "id": "m-subset-tuple",
+   "expr": "<<1>> \\in SUBSET {1}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "m-set-in-fcnset",
+   "expr": "{1} \\in [{1} -> {2}]",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "m-string-in-seq",
+   "expr": "\"ab\" \\in Seq({\"a\"})",
+   "expect": "unsupported",
+   "level": 5,
+   "why": "a string is a sequence of characters TLA+ does not name"
+  },
+  {
+   "id": "m-or-decides",
+   "expr": "(1 \\in [a : {1}]) \\/ TRUE",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "m-not-empty",
+   "expr": "~(1 \\in {1} \\X {})",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "m-assume-product-empty",
+   "expr": "1 \\in {1} \\X {}",
+   "expect": "FALSE",
+   "level": 1,
+   "context": "assume"
+  },
+  {
+   "id": "m-assume-seq-scalar",
+   "expr": "1 \\in Seq({1})",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "m-init-fcnset-empty-range",
+   "expr": "1 \\in [{1} -> {}]",
+   "expect": "FALSE",
+   "level": 1,
+   "context": "init"
+  },
+  {
+   "id": "m-init-subset-empty",
+   "expr": "1 \\in SUBSET {}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "init"
+  },
+  {
+   "id": "m-next-rcdset-empty",
+   "expr": "1 \\in [a : {}]",
+   "expect": "FALSE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "m-next-product-scalar",
+   "expr": "1 \\in {1} \\X {2}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "k-contains-equal-after-open",
+   "expr": "SE!Contains(<<TRUE, 1>>, 1)",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "1 = 1 decides it, whatever TRUE = 1 is"
+  },
+  {
+   "id": "k-contains-open",
+   "expr": "SE!Contains(<<TRUE>>, 1)",
+   "expect": "unspecified-value",
+   "level": 5,
+   "now": "unsupported",
+   "due": "library operators outside the standard modules settled under readings"
+  },
+  {
+   "id": "k-contains-none",
+   "expr": "SE!Contains(<<2, 3>>, 1)",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "k-contains-two-open",
+   "expr": "SE!Contains(<<TRUE, \"a\">>, 1)",
+   "expect": "unspecified-value",
+   "level": 5,
+   "now": "unsupported",
+   "due": "library operators outside the standard modules settled under readings"
+  },
+  {
+   "id": "k-isprefix-differ",
+   "expr": "SE!IsPrefix(<<TRUE, 2>>, <<1, 3>>)",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "2 # 3 decides it, whatever TRUE = 1 is"
+  },
+  {
+   "id": "k-isprefix-open",
+   "expr": "SE!IsPrefix(<<TRUE, 1>>, <<1, 1>>)",
+   "expect": "unspecified-value",
+   "level": 5,
+   "now": "unsupported",
+   "due": "library operators outside the standard modules settled under readings"
+  },
+  {
+   "id": "k-isprefix-joint",
+   "expr": "SE!IsPrefix(<<1, 2>>, <<TRUE, TRUE>>)",
+   "expect": "FALSE",
+   "level": 3,
+   "why": "TRUE cannot equal both 1 and 2",
+   "now": "unsupported",
+   "due": "library operators outside the standard modules settled under readings"
+  },
+  {
+   "id": "k-isinjective-equal",
+   "expr": "Fn!IsInjective(<<TRUE, 1, 1>>)",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "1 = 1 at two indices"
+  },
+  {
+   "id": "k-isinjective-open",
+   "expr": "Fn!IsInjective(<<TRUE, 1>>)",
+   "expect": "unspecified-value",
+   "level": 5,
+   "now": "unsupported",
+   "due": "library operators outside the standard modules settled under readings"
+  },
+  {
+   "id": "k-isinjective-distinct",
+   "expr": "Fn!IsInjective(<<1, 2>>)",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "m-compat-literal-normalization",
+   "expr": "Cardinality({TRUE, 1}) = 2",
+   "expect": "unspecified-value",
+   "level": 5,
+   "core_compat": "unsupported",
+   "validator_compat": "evaluation-error",
+   "why": "the literal-set-history-primary control of this name; --compat=tlc refuses by name where TLC errors"
+  },
+  {
+   "id": "m-compat-tuple-later-field",
+   "expr": "Cardinality({<<1, TRUE>>, <<1, 3>>}) = 2",
+   "expect": "unspecified-value",
+   "level": 5,
+   "core_compat": "unsupported",
+   "validator_compat": "evaluation-error",
+   "why": "the literal-set-history-primary control of this name; --compat=tlc refuses by name where TLC errors"
   }
  ]
 }

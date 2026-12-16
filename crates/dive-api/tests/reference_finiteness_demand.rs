@@ -157,6 +157,14 @@ fn original_finite_and_empty_method_order_keeps_demanded_errors_and_receivers() 
         let report =
             check_file(&request("ReceiverAfterFiniteness", compat)).expect("Core receiver error");
         let d = report.to_json();
+        if !compat {
+            // `({} \X x) \X {x}` is empty, so `x` is not in it whatever it
+            // is (ADR 0172), where TLC fails on the non-tuple.
+            assert_eq!(d["verdict"], "success", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 3);
+            assert_eq!(report.exit_code_for(ExitConvention::Tlc), 0);
+            continue;
+        }
         assert_eq!(d["verdict"], "evaluation-error");
         assert_eq!(report.exit_code_for(ExitConvention::Tlc), 75);
         assert_eq!(d["tlc"]["verified"], false);

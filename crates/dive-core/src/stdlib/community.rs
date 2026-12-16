@@ -47,12 +47,19 @@ pub(super) fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle
                 return Err(one_arg_error("Contains", "sequence"));
             };
             let x = arg(args, 1)?;
+            // A strong-Kleene disjunction in the default profile (ADR 0172):
+            // an equal element decides it, whatever else is open.
+            let tla = !m.heap.store().semantics().tlc_comparisons;
+            let mut open = crate::eval::Open::default();
             for y in t {
-                if compare::equals(&m.heap, y, x)? {
-                    return Ok(Handle::TRUE);
+                match compare::equals(&m.heap, y, x) {
+                    Ok(true) => return Ok(Handle::TRUE),
+                    Ok(false) => {}
+                    Err(e) if tla && crate::eq3::is_open(&e) => open.note(e),
+                    Err(e) => return Err(e),
                 }
             }
-            Ok(Handle::FALSE)
+            open.error().map_or(Ok(Handle::FALSE), Err)
         }
         StdOp::SequencesExtRemoveFirst => {
             let Some(t) = tuple(m, op, arg(args, 0)?)? else {
@@ -585,12 +592,19 @@ fn is_prefix(m: &mut Machine, op: StdOp, lhs: Handle, rhs: Handle) -> Result<Han
     if short.len() > long.len() {
         return Ok(Handle::FALSE);
     }
+    // A strong-Kleene conjunction in the default profile (ADR 0172): a pair
+    // that surely differs decides it, whatever else is open.
+    let tla = !m.heap.store().semantics().tlc_comparisons;
+    let mut open = crate::eval::Open::default();
     for (&x, &y) in short.iter().zip(&long) {
-        if !compare::equals(&m.heap, x, y)? {
-            return Ok(Handle::FALSE);
+        match compare::equals(&m.heap, x, y) {
+            Ok(true) => {}
+            Ok(false) => return Ok(Handle::FALSE),
+            Err(e) if tla && crate::eq3::is_open(&e) => open.note(e),
+            Err(e) => return Err(e),
         }
     }
-    Ok(Handle::TRUE)
+    open.error().map_or(Ok(Handle::TRUE), Err)
 }
 
 /// `IsInjective(f)`: no two values of `f` are equal. A comparison TLC
@@ -614,11 +628,16 @@ fn is_injective(m: &mut Machine, op: StdOp, f: Handle) -> Result<Handle, Error> 
     let Some(values) = values else {
         return Err(one_arg_error("IsInjective", "function"));
     };
+    // In the default profile (ADR 0172), a surely equal pair decides it,
+    // whatever else is open.
+    let tla = !m.heap.store().semantics().tlc_comparisons;
+    let mut open = crate::eval::Open::default();
     for (i, &x) in values.iter().enumerate() {
         for &y in &values[i + 1..] {
             match compare::equals(&m.heap, x, y) {
                 Ok(true) => return Ok(Handle::FALSE),
                 Ok(false) => {}
+                Err(e) if tla && crate::eq3::is_open(&e) => open.note(e),
                 Err(_) => {
                     return Err(refuse(
                         op,
@@ -628,7 +647,7 @@ fn is_injective(m: &mut Machine, op: StdOp, f: Handle) -> Result<Handle, Error> 
             }
         }
     }
-    Ok(Handle::TRUE)
+    open.error().map_or(Ok(Handle::TRUE), Err)
 }
 
 /// `AntiFunction(f)`: `[y \in Range(f) |-> x]`, keeping for each value the

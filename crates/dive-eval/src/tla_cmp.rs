@@ -563,14 +563,26 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
     };
     match s.kind() {
         SetKind::FcnSet | SetKind::RcdSet | SetKind::Product | SetKind::Seq => {
-            if class(elem) != Class::Fcn {
+            if matches!(elem, Value::Model(_)) {
                 return Ok(tlc::member(elem, set, core.ctx)?);
+            }
+            if class(elem) != Class::Fcn {
+                let what = match s.kind() {
+                    SetKind::FcnSet => "a set of functions",
+                    SetKind::RcdSet => "a set of records",
+                    SetKind::Product => "a set of tuples",
+                    _ => "a set of sequences",
+                };
+                return open_kind_member(core, elem, set, what, crate::eq3::Apart::Function);
             }
             Ok(structural_member(core, elem, set)?)
         }
         SetKind::Subset => {
-            if class(elem) != Class::Set {
+            if matches!(elem, Value::Model(_)) {
                 return Ok(tlc::member(elem, set, core.ctx)?);
+            }
+            if class(elem) != Class::Set {
+                return open_kind_member(core, elem, set, "a powerset", crate::eq3::Apart::Set);
             }
             let comps = s.components();
             let Some((_, base)) = comps.first() else {
@@ -623,6 +635,170 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             Ok(tlc::member(elem, set, core.ctx)?)
         }
         _ => Ok(tlc::member(elem, set, core.ctx)?),
+    }
+}
+
+/// `x \in S` where `x` is of another kind than every element of `S` (a
+/// value that is not a function in a set of functions, or not a set in
+/// `SUBSET T`): FALSE when `S` is empty, otherwise `unspecified-value`,
+/// since `x` may be one of the elements or none of them. A string, or a set
+/// that holds a function or a string through a chain of set memberships
+/// (which foundation may separate from an element), is left to the
+/// readings ([`reading_kind_member`]). Core decides the same.
+fn open_kind_member(
+    core: &Core,
+    x: &Value,
+    set: &Value,
+    what: &str,
+    kind: crate::eq3::Apart,
+) -> Result<bool> {
+    if set_empty(core, set, 0)? {
+        return Ok(false);
+    }
+    if crate::eq3::reading_active() {
+        return reading_kind_member(core, x, set, what, kind);
+    }
+    let shown = show(x, core.ctx);
+    if matches!(x, Value::Str(_)) || holds_fcn_or_str(x, 0) {
+        return Err(crate::eq3::undecided(&format!(
+            "membership of {shown} in {what}"
+        )));
+    }
+    let noun = match kind {
+        crate::eq3::Apart::Function => "function",
+        crate::eq3::Apart::Set => "set",
+    };
+    Err(crate::eq3::unspecified(&format!(
+        "membership of {shown} in {what} is TRUE if {shown}, which is not a {noun}, equals one of its elements and FALSE otherwise; TLA+ does not say which"
+    )))
+}
+
+/// [`open_kind_member`] under an assumed reading, which decides whether `x`
+/// is each element of the nonempty `set`. Past a list of elements that is
+/// not complete (`Seq(S)`, or more than 64 elements), a run that freely
+/// decides `x` is not an element assumes `x` is of no such kind at all, as
+/// `x \in Nat` assumes `x` is no integer: a partial run, which can witness
+/// an unspecified value but not an agreement. Core decides the same.
+fn reading_kind_member(
+    core: &Core,
+    x: &Value,
+    set: &Value,
+    what: &str,
+    kind: crate::eq3::Apart,
+) -> Result<bool> {
+    const LISTED: u64 = 64;
+    let shown = show(x, core.ctx);
+    let undecided = || crate::eq3::undecided(&format!("membership of {shown} in {what}"));
+    let Value::Set(s) = set else {
+        return Err(undecided());
+    };
+    let (candidates, complete) = match s.kind() {
+        // `Seq({})` is `{<<>>}`.
+        SetKind::Seq => {
+            let comps = s.components();
+            let only_empty = match comps.first() {
+                Some((_, base)) => set_empty(core, base, 0)?,
+                None => false,
+            };
+            (vec![Value::tuple(Vec::new())], only_empty)
+        }
+        SetKind::Subset if s.is_infinite() => (vec![Value::empty_set(core.ctx)], false),
+        _ if s.is_infinite() => return Err(undecided()),
+        _ => match s.size(core.ctx) {
+            Ok(n) if n <= LISTED => (s.elements(core.ctx)?.to_vec(), true),
+            _ => return Err(undecided()),
+        },
+    };
+    let none = match kind {
+        crate::eq3::Apart::Function => format!("{shown} is no function"),
+        crate::eq3::Apart::Set => format!("{shown} is no set"),
+    };
+    if !complete {
+        if crate::eq3::assumed(&none) {
+            return Ok(false);
+        }
+        if crate::eq3::identified_inside(x) {
+            return Err(undecided());
+        }
+    }
+    for k in candidates {
+        let mut kernel = Kernel::new(core.ctx);
+        let form = kernel.eq(x, &k)?;
+        match form {
+            crate::eq3::Form::F => continue,
+            crate::eq3::Form::T => return Ok(true),
+            _ => {}
+        }
+        let before = crate::eq3::decision_count();
+        if settle(&mut kernel, &form, &|| {
+            format!("{shown} = {}", show(&k, core.ctx))
+        })? {
+            return Ok(true);
+        }
+        if !complete && crate::eq3::free_since(before) {
+            crate::eq3::assume_apart(x, kind, none);
+            return Ok(false);
+        }
+    }
+    if complete {
+        Ok(false)
+    } else {
+        Err(undecided())
+    }
+}
+
+/// Whether the set `v` holds a function or a string through a chain of set
+/// memberships; TRUE for a set whose elements are not stored.
+fn holds_fcn_or_str(v: &Value, depth: u8) -> bool {
+    let Value::Set(s) = v else {
+        return false;
+    };
+    match s.kind() {
+        SetKind::Interval | SetKind::Nat | SetKind::Int => false,
+        _ => match unbuilt_raw(s).or_else(|| s.stored_elements()) {
+            Some(elems) if depth < 64 => elems.iter().any(|e| {
+                matches!(e, Value::Fcn(_) | Value::Str(_)) || holds_fcn_or_str(e, depth + 1)
+            }),
+            _ => true,
+        },
+    }
+}
+
+/// Whether the set `v` is empty, for [`open_kind_member`]: from the
+/// operands of a function, record, product, sequence or powerset set,
+/// otherwise from its elements.
+fn set_empty(core: &Core, v: &Value, depth: u8) -> Result<bool> {
+    let Value::Set(s) = v else {
+        return Ok(false);
+    };
+    if depth >= 64 {
+        return Err(crate::eq3::undecided(
+            "the emptiness of a deeply nested set",
+        ));
+    }
+    match s.kind() {
+        SetKind::Nat | SetKind::Int | SetKind::Strings | SetKind::Seq | SetKind::Subset => {
+            Ok(false)
+        }
+        SetKind::Interval => Ok(s.as_interval().is_some_and(|(lo, hi)| hi < lo)),
+        SetKind::FcnSet => {
+            let Some((d, r)) = s.as_fcn_set() else {
+                return Ok(false);
+            };
+            Ok(!set_empty(core, d, depth + 1)? && set_empty(core, r, depth + 1)?)
+        }
+        SetKind::Product | SetKind::RcdSet => {
+            for (_, factor) in s.components() {
+                if set_empty(core, &factor, depth + 1)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        _ => match unbuilt_raw(s).or_else(|| s.stored_elements()) {
+            Some(elems) => Ok(elems.is_empty()),
+            None => Ok(s.elements(core.ctx)?.is_empty()),
+        },
     }
 }
 

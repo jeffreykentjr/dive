@@ -158,12 +158,20 @@ impl Core {
                         return Err(self.one_arg_error("Contains", "sequence", s));
                     };
                     let x = v(1)?;
+                    // A strong-Kleene disjunction in the default profile
+                    // (ADR 0172): an equal element decides it, whatever
+                    // else is open. Core decides the same.
+                    let tla = self.opts.comparisons == crate::options::Comparisons::Tla;
+                    let mut open = crate::eq3::Open::default();
                     for y in t {
-                        if self.equals(y, x)? {
-                            return Ok(Value::TRUE);
+                        match self.equals(y, x) {
+                            Ok(true) => return Ok(Value::TRUE),
+                            Ok(false) => {}
+                            Err(e) if tla && crate::eq3::is_open(&e) => open.note(e),
+                            Err(e) => return Err(e),
                         }
                     }
-                    Ok(Value::FALSE)
+                    open.error().map_or(Ok(Value::FALSE), Err)
                 }
                 StdOp::SequencesExtLongestCommonPrefix => self.longest_common_prefix(op, v(0)?),
                 StdOp::SequencesExtFoldLeft
@@ -1144,12 +1152,19 @@ impl Core {
         if s.len() > t.len() {
             return Ok(Value::FALSE);
         }
+        // A strong-Kleene conjunction in the default profile (ADR 0172): a
+        // pair that surely differs decides it, whatever else is open.
+        let tla = self.opts.comparisons == crate::options::Comparisons::Tla;
+        let mut open = crate::eq3::Open::default();
         for (x, y) in s.iter().zip(t) {
-            if !self.equals(x, y)? {
-                return Ok(Value::FALSE);
+            match self.equals(x, y) {
+                Ok(true) => {}
+                Ok(false) => return Ok(Value::FALSE),
+                Err(e) if tla && crate::eq3::is_open(&e) => open.note(e),
+                Err(e) => return Err(e),
             }
         }
-        Ok(Value::TRUE)
+        open.error().map_or(Ok(Value::TRUE), Err)
     }
 
     /// `SelectInSeq`, `SelectLastInSeq` and their `SubSeq` forms over the
@@ -1259,11 +1274,16 @@ impl Core {
             _ => return Err(self.one_arg_error("IsInjective", "function", v)),
         };
         let literal_tuple = matches!(v, Value::Fcn(f) if f.is_tuple_literal());
+        // In the default profile (ADR 0172), a surely equal pair decides
+        // it, whatever else is open.
+        let tla = self.opts.comparisons == crate::options::Comparisons::Tla;
+        let mut open = crate::eq3::Open::default();
         for i in 0..values.len() {
             for j in i + 1..values.len() {
                 match self.equals(&values[i], &values[j]) {
                     Ok(true) => return Ok(Value::FALSE),
                     Ok(false) => {}
+                    Err(e) if tla && crate::eq3::is_open(&e) => open.note(e),
                     Err(err) if literal_tuple || !err.is_eval() => return Err(err),
                     Err(_) => {
                         return Err(refuse_case(
@@ -1274,7 +1294,7 @@ impl Core {
                 }
             }
         }
-        Ok(Value::TRUE)
+        open.error().map_or(Ok(Value::TRUE), Err)
     }
 
     fn anti_function(&self, op: StdOp, f: &Value) -> Result<Value> {

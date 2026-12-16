@@ -967,6 +967,18 @@ struct Reading {
     /// a later decision that identifies one with an integer is
     /// inconsistent with the run.
     no_integers: Vec<Handle>,
+    /// The values the run assumed are of no kind ([`assume_apart`]), as
+    /// `no_integers` for functions (and strings) or sets.
+    apart: Vec<(Handle, Apart)>,
+}
+
+/// A kind of value a run may assume a value is not ([`assume_apart`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Apart {
+    /// No function, and so no string.
+    Function,
+    /// No set.
+    Set,
 }
 
 thread_local! {
@@ -994,6 +1006,7 @@ pub(crate) fn begin_reading(prefix: &[bool]) {
             classes: Vec::new(),
             assumed: Vec::new(),
             no_integers: Vec::new(),
+            apart: Vec::new(),
         });
     });
 }
@@ -1102,24 +1115,46 @@ pub(crate) fn assume_no_integer(x: Handle, what: String) {
     assume_beyond(what);
 }
 
+/// Records that the current run assumes `x` is no value of the kind
+/// `kind`, in words `what` ([`assume_beyond`]), so that later decisions
+/// keep to it.
+pub(crate) fn assume_apart(x: Handle, kind: Apart, what: String) {
+    READING.with(|r| {
+        if let Some(st) = r.borrow_mut().as_mut() {
+            st.apart.push((x, kind));
+        }
+    });
+    assume_beyond(what);
+}
+
 /// Whether the identification `assign` keeps every value the run assumed
-/// is no integer apart from the integers.
+/// is no integer apart from the integers, and every value it assumed is
+/// of no kind ([`assume_apart`]) apart from the values of that kind.
 fn keeps_no_integers(
     heap: &Heap,
     kernel: &mut Kernel<'_>,
     st: &Reading,
     assign: u64,
 ) -> Consistency {
-    if st.no_integers.is_empty() {
+    if st.no_integers.is_empty() && st.apart.is_empty() {
         return Consistency::Consistent;
     }
     let Ok(classes) = kernel.identified(assign) else {
         return Consistency::Unknown;
     };
+    let of_kind = |m: Handle, kind: Apart| {
+        matches!(
+            (class(heap, m), kind),
+            (Class::Fcn | Class::Str, Apart::Function) | (Class::Set, Apart::Set)
+        )
+    };
     let broken = classes.iter().any(|c| {
-        c.iter().any(|&m| heap.is_int(m))
+        (c.iter().any(|&m| heap.is_int(m))
             && c.iter()
-                .any(|&m| st.no_integers.iter().any(|&x| heap.eq(x, m)))
+                .any(|&m| st.no_integers.iter().any(|&x| heap.eq(x, m))))
+            || st.apart.iter().any(|&(x, kind)| {
+                c.iter().any(|&m| heap.eq(x, m)) && c.iter().any(|&m| of_kind(m, kind))
+            })
     });
     if broken {
         Consistency::Inconsistent

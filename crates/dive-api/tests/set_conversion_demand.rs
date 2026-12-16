@@ -94,14 +94,11 @@ fn conversion_does_not_erase_receiver_or_later_error_demand() {
         if compat {
             refused::assert_refused(&d, core.exit_code(), MIXED_COMPAT);
         } else {
-            assert_eq!(d["verdict"], "evaluation-error");
-            assert_eq!(core.exit_code_for(ExitConvention::Tlc), 75);
-            assert_eq!(d["tlc"]["verified"], false);
-            assert!(
-                d["message"]
-                    .as_str()
-                    .is_some_and(|s| s.contains("non-tuple"))
-            );
+            // `{} \X s` is empty, so `x` is not in it whatever it is
+            // (ADR 0172), where TLC fails on the non-tuple.
+            assert_eq!(d["verdict"], "success", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 3);
+            assert_eq!(core.exit_code_for(ExitConvention::Tlc), 0);
         }
 
         for (name, cause) in [

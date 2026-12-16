@@ -1624,6 +1624,28 @@ is `unsupported: undecided-unspecified-dependence`.
   functions over an unbuilt domain such as `{TRUE, 1}`, and `\in` refuses
   for a function over that domain in such a set: the trace validator cannot
   check these comparisons.
+- *Another kind.* `x \in S`, where `x` is of another kind than every
+  element of a set of functions, records, tuples or sequences, or of
+  `SUBSET T`, is `FALSE` when `S` is empty (a product with an empty factor,
+  `[a : {}]`, `[T -> {}]` for a nonempty `T`) and `unspecified-value`
+  otherwise; `Seq(T)`, `SUBSET T` and `[{} -> T]` are never empty. A string,
+  or a set holding a function or a string (foundation can separate it from
+  an element), is left to the readings. Under a reading the test decides
+  `x` against each element, at most 64; past an incomplete list (`Seq(T)`
+  for a nonempty `T`, an infinite `SUBSET T`, a larger set) a free decision
+  that `x` is not an element assumes `x` is no function (or no set), kept
+  like the no-integer assumption, so the run is partial. Core's
+  `reading_kind_member` and the validator's `tla_cmp::reading_kind_member`
+  decide the same.
+- *Library comparisons.* `Contains`, `IsPrefix` and `IsInjective` are
+  strong-Kleene: a determined comparison that decides the result wins over
+  an open one. An open comparison that decides it stays
+  `undecided-unspecified-dependence`, since the readings do not settle
+  these SequencesExt and Functions operators yet. `RemoveFirst` and
+  `LongestCommonPrefix` stop at the first open comparison, as their results
+  depend on it. The bag operators and `@@` look a key up among a function's
+  keys, which are surely distinct, so a surely equal key leaves every other
+  comparison FALSE and their first open comparison already decides.
 - *Leibniz.* `e = e` and `e # e`, for one expression below the action level
   without effects or configurable constants, are TRUE and FALSE without
   comparing: an `unspecified-value` in evaluating `e` does not stop them, and

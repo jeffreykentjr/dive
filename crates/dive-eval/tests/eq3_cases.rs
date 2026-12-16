@@ -18,6 +18,12 @@ fn instances(expr: &str) -> String {
     if expr.replace("UG!", "").contains("G!") {
         out.push_str("G == INSTANCE Graphs\n");
     }
+    if expr.contains("SE!") {
+        out.push_str("SE == INSTANCE SequencesExt\n");
+    }
+    if expr.contains("Fn!") {
+        out.push_str("Fn == INSTANCE Functions\n");
+    }
     out
 }
 
@@ -42,13 +48,19 @@ fn load(tag: &str, src: &str) -> (std::path::PathBuf, harness::Loaded) {
     (dir, loaded)
 }
 
-fn outcome(expr: &str) -> String {
+/// The outcome of `expr` as an `ASSUME` under `opts`: under
+/// `Options::tlc()`, TLC's evaluation error is the class `evaluation-error`.
+fn outcome(expr: &str, opts: Options) -> String {
     let src = format!(
         "---- MODULE M ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\n{}v == 0\nASSUME {expr}\n====\n",
         instances(expr)
     );
-    let (dir, loaded) = load("assume", &src);
-    let opts = Options::dive();
+    let tag = if opts == Options::dive() {
+        "assume"
+    } else {
+        "assume-tlc"
+    };
+    let (dir, loaded) = load(tag, &src);
     let model = harness::bind(&loaded, None, opts).expect("binds");
     let ev = Evaluator::new(model, opts).expect("valid evaluator context");
     let result = ev.check_assumptions(|_| false);
@@ -61,15 +73,16 @@ fn outcome(expr: &str) -> String {
                 format!("unspecified-value|{}", error.message())
             }
             ErrorClass::Unsupported => format!("unsupported|{}", error.message()),
+            _ if opts != Options::dive() => format!("evaluation-error|{}", error.message()),
             other => format!("{other:?}: {}", error.message()),
         },
     }
 }
 
 /// The outcome of `expr` as an `Init` (`context` "init") or `Next` ("next")
-/// guard of a one-variable model in the default profile: TRUE when the
-/// guarded state is generated, FALSE when it is not.
-fn guarded(expr: &str, context: &str) -> String {
+/// guard of a one-variable model under `opts`: TRUE when the guarded state
+/// is generated, FALSE when it is not.
+fn guarded(expr: &str, context: &str, opts: Options) -> String {
     let (init, next) = if context == "init" {
         (format!("v = 0 /\\ ({expr})"), "UNCHANGED v".to_owned())
     } else {
@@ -82,11 +95,16 @@ fn guarded(expr: &str, context: &str) -> String {
         "---- MODULE M ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nVARIABLE v\n{}Init == {init}\nNext == {next}\n====\n",
         instances(expr)
     );
-    let (dir, loaded) = load("guard", &src);
+    let tag = if opts == Options::dive() {
+        "guard"
+    } else {
+        "guard-tlc"
+    };
+    let (dir, loaded) = load(tag, &src);
     let cfg = dive_config::parse("INIT Init\nNEXT Next\n")
         .into_config()
         .expect("config");
-    let bound = harness::model::bind_model(&loaded, &cfg, Options::dive()).expect("binds");
+    let bound = harness::model::bind_model(&loaded, &cfg, opts).expect("binds");
     let mut states = Vec::new();
     let result = bound.ev.init_states(&bound.inits, &mut |s| {
         states.push(dive_eval::next::StateVals::from(s.state));
@@ -118,6 +136,7 @@ fn guarded(expr: &str, context: &str) -> String {
         Err(e) if e.error.class() == ErrorClass::Unsupported => {
             format!("unsupported|{}", e.error.message())
         }
+        Err(e) if opts != Options::dive() => format!("evaluation-error|{}", e.error.message()),
         Err(e) => format!("{:?}: {}", e.error.class(), e.error.message()),
     }
 }
@@ -137,16 +156,30 @@ fn the_validator_follows_the_case_table() {
             .or_else(|| case["expect"].as_str())
             .expect("expect");
         let context = case["context"].as_str().unwrap_or("inv");
-        let got = match context {
-            "init" | "next" => guarded(expr, context),
-            _ => outcome(expr),
+        let run = |opts| match context {
+            "init" | "next" => guarded(expr, context, opts),
+            _ => outcome(expr, opts),
         };
+        let got = run(Options::dive());
         // An outcome may carry its message after `|`.
         let (class, message) = got.split_once('|').unwrap_or((&got, ""));
         if class != want {
             failures.push(format!(
                 "{expr} [{context}]: want {want}, got {class}: {message}"
             ));
+        }
+        // The outcome under `--compat=tlc`, where the row records it.
+        if let Some(want) = case["validator_compat"]
+            .as_str()
+            .or_else(|| case["compat"].as_str())
+        {
+            let got = run(Options::tlc());
+            let (class, message) = got.split_once('|').unwrap_or((&got, ""));
+            if class != want {
+                failures.push(format!(
+                    "{expr} [{context}, --compat=tlc]: want {want}, got {class}: {message}"
+                ));
+            }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

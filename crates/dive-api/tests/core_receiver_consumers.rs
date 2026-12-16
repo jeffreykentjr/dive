@@ -72,22 +72,33 @@ fn product_non_tuple_errors_and_demanded_mixed_query_refusals_remain()
     for compat_tlc in [false, true] {
         let request = request("SeqProductNonTuple", compat_tlc);
         let reference = check_file(&request)?;
-        assert_eq!(reference.verdict(), "evaluation-error");
-        assert_eq!(reference.to_json()["tlc"]["verified"], false);
-        for switches in ["", "-fold", "-memo", "-hashcons", "-symbolic-member"] {
-            let core = check_file_core_opts(&request, switches)?;
-            agreed::check_eq(
-                AGREED,
-                "product_non_tuple_errors_and_demanded_mixed_query_refusals_remain/0",
-                &(facts(&core)),
-                &(facts(&reference)),
-            );
-            agreed::check_eq(
-                AGREED,
-                "product_non_tuple_errors_and_demanded_mixed_query_refusals_remain/1",
-                &(core.to_json()["message"]),
-                &(reference.to_json()["message"]),
-            );
+        if compat_tlc {
+            assert_eq!(reference.verdict(), "evaluation-error");
+            assert_eq!(reference.to_json()["tlc"]["verified"], false);
+            for switches in ["", "-fold", "-memo", "-hashcons", "-symbolic-member"] {
+                let core = check_file_core_opts(&request, switches)?;
+                agreed::check_eq(
+                    AGREED,
+                    "product_non_tuple_errors_and_demanded_mixed_query_refusals_remain/0",
+                    &(facts(&core)),
+                    &(facts(&reference)),
+                );
+                agreed::check_eq(
+                    AGREED,
+                    "product_non_tuple_errors_and_demanded_mixed_query_refusals_remain/1",
+                    &(core.to_json()["message"]),
+                    &(reference.to_json()["message"]),
+                );
+            }
+        } else {
+            // `(1..0) \X 0` is empty, so `<<x>>` is in no sequence over it
+            // whatever `x` is (ADR 0172), where TLC fails on the non-tuple.
+            for switches in ["", "-fold", "-memo", "-hashcons", "-symbolic-member"] {
+                let core = check_file_core_opts(&request, switches)?;
+                assert_eq!(core.verdict(), "invariant-violation", "{switches}");
+                agreed::skip("product_non_tuple_errors_and_demanded_mixed_query_refusals_remain/0");
+                agreed::skip("product_non_tuple_errors_and_demanded_mixed_query_refusals_remain/1");
+            }
         }
         let request = self::request("MappedMixedSubsets", compat_tlc);
         let reference = check_file(&request)?;

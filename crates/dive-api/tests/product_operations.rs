@@ -112,10 +112,18 @@ fn sizing_keeps_product_membership_receiver_and_demands_nonempty_axis_sizes() {
         let default = check_file(&req).expect("Core check");
         let expected = default.to_json();
         assert_eq!(expected["verdict"], "evaluation-error");
+        // TLC fails on the non-tuple; the default profile stops because
+        // TLA+ does not say whether 0 is one of the pairs (ADR 0172).
+        let cause = if compat {
+            "non-tuple"
+        } else {
+            "unspecified-value: membership of 0 in a set of tuples"
+        };
         assert!(
             expected["message"]
                 .as_str()
-                .is_some_and(|s| s.contains("non-tuple"))
+                .is_some_and(|s| s.contains(cause)),
+            "{expected}"
         );
         assert_eq!(expected["tlc"]["verified"], false);
         for switches in ["", "-fold", "-memo", "-hashcons", "-symbolic-member"] {
