@@ -463,8 +463,9 @@ pub fn key(cx: &mut Cx<'_>, value: &Value) -> Result<Key, Error> {
 /// condition is not false, in key order, or `None` when `value` is a set or
 /// one alternative under every state (the ground case [`key`] reads). A
 /// spare layout code is no value: it is skipped only where
-/// `branches::legal_codes` rules it out, the states no
-/// search reaches, and one live in a legal state refuses with `spare`.
+/// `branches::legal_codes` or the evaluation context ([`Cx::context`])
+/// rules it out, the states no search reaches there, and one live in a
+/// legal state of the context refuses with `spare`.
 ///
 /// # Errors
 ///
@@ -496,8 +497,14 @@ pub fn live_alternatives(
     let mut out = Vec::with_capacity(live.len());
     for (key, when) in live {
         if key.is_padding() {
+            // As for a partial operator, only the evaluation context can
+            // reach the code: a binder's domain may hold a spare code that
+            // the binding's own condition rules out.
             let legal = crate::branches::legal_codes(cx)?;
-            let reached = cx.manager.and(&when, &legal)?;
+            let mut reached = cx.manager.and(&when, &legal)?;
+            if let Some(context) = cx.context.clone() {
+                reached = cx.manager.and(&reached, &context)?;
+            }
             require(cx.manager.is_false(&reached), spare)?;
             continue;
         }
