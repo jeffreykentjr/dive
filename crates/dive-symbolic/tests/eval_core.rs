@@ -215,12 +215,16 @@ T16 == BOOLEAN = {FALSE, TRUE} /\ TRUE \in BOOLEAN
 T17 == \A b \in BOOLEAN : b \/ ~b
 T18 == {b \in BOOLEAN : b} = {TRUE}
 T19 == Table \in [{"p1", "p2"} -> BOOLEAN]
+T20 == \E s \in SUBSET {1, 2} : s = {2}
+T21 == \A s \in SUBSET ({1, 2} \X {"a"}) : s \subseteq {1, 2} \X {"a"}
+T22 == {s \in SUBSET {1, 2, 3} : 2 \in s} = {{2}, {1, 2}, {2, 3}, {1, 2, 3}}
+T23 == ~\E s \in SUBSET {} : s /= {}
 F1 == \E p \in {1, 2} : p = 3
 F2 == \A p \in {1, 2} : p = 1
 F3 == {1} \subseteq {}
 "#;
     with_defs(defs, |cx| {
-        for index in 1..=19 {
+        for index in 1..=23 {
             assert!(truth(cx, &format!("T{index}"))?, "T{index}");
         }
         for index in 1..=3 {
@@ -693,7 +697,7 @@ fn binders_are_refused_as_in_python() -> Outcome<()> {
         r"
 Unbounded == \A k : TRUE
 Tuple == \A <<a, b>> \in {1} \X {1} : TRUE
-Powerset == \A s \in SUBSET {1} : TRUE
+Powerset == \A s \in SUBSET (0..12) : TRUE
 Pairs == [p, q \in {1} |-> 1]
 Many == \A a, b, c, d, e \in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10} : TRUE
 Empty == \A a, b, c, d, e, f \in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cap {} : FALSE
@@ -702,7 +706,7 @@ Choose == CHOOSE <<a, b>> \in {1} \X {1} : TRUE
         &[
             ("Unbounded", "unbounded or tuple binder"),
             ("Tuple", "unbounded or tuple binder"),
-            ("Powerset", "binder over a non-atomic set"),
+            ("Powerset", "powerset binder exceeds 4096 subsets"),
             ("Pairs", "expected a single bound variable"),
             ("Many", "quantifier exceeds 100000 bindings"),
             ("Choose", "unbounded or tuple CHOOSE"),

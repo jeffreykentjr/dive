@@ -1603,7 +1603,12 @@ type OriginalWord = (Vec<StateVals>, Vec<usize>, Vec<capture::Edge>);
 /// The accepting word of `target`'s product with every property false on it.
 /// Under a `VIEW` the word lists class representatives; it is first lifted to
 /// actual states that take its labeled steps, with the state its loop closes
-/// on when that is not the loop's first state ([`view_lift`]).
+/// on when that is not the loop's first state ([`view_lift`]), by
+/// shifting when `shift` names the certificate's variable.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the word, its owners and the VIEW certificate's shift are separate inputs"
+)]
 fn attributed_word<S: StateSource + ?Sized>(
     model: &Model,
     plans: &[PreparedProperty],
@@ -1611,6 +1616,7 @@ fn attributed_word<S: StateSource + ?Sized>(
     (lasso, reps, edges): (&crate::search::Lasso, Vec<StateVals>, Vec<capture::Edge>),
     target: &str,
     cells: usize,
+    shift: Option<crate::view::shift::Shifted>,
     (control, evaluations): (
         &dive_runtime::budget::EvaluationControl,
         &mut EvaluationErrors,
@@ -1625,6 +1631,7 @@ fn attributed_word<S: StateSource + ?Sized>(
             &reps,
             &afters,
             back_to,
+            shift,
             (control, evaluations),
         )?;
         (lifted.states, lifted.closing)
@@ -1812,6 +1819,7 @@ fn analyze_source(
         limits,
         policy,
         graph_labels,
+        None,
         stage,
         evaluations,
         control,
@@ -1832,6 +1840,7 @@ fn analyze_graph<S: StateSource + ?Sized>(
     limits: Limits,
     policy: AcceptancePolicy,
     graph_labels: GraphLabelPolicy,
+    shift: Option<crate::view::shift::Shifted>,
     stage: &mut Stage,
     evaluations: &mut EvaluationErrors,
     control: &dive_runtime::budget::EvaluationControl,
@@ -1906,6 +1915,7 @@ fn analyze_graph<S: StateSource + ?Sized>(
                         (&lasso, word_states, edges),
                         &p.name,
                         limits.atom_cells,
+                        shift,
                         (control, evaluations),
                     )
                     .map(Some);
@@ -1942,6 +1952,7 @@ fn analyze_native(
     limits: Limits,
     policy: AcceptancePolicy,
     graph_labels: GraphLabelPolicy,
+    shift: Option<crate::view::shift::Shifted>,
     stage: &mut Stage,
     evaluations: &mut EvaluationErrors,
     control: &dive_runtime::budget::EvaluationControl,
@@ -1964,6 +1975,7 @@ fn analyze_native(
         limits,
         policy,
         graph_labels,
+        shift,
         stage,
         evaluations,
         control,

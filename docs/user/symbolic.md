@@ -89,6 +89,12 @@ another with `--type-invariant NAME`. The checker verifies that every initial
 state and every successor fits the layout. A bound never silently drops a
 state: a value outside the layout is a named refusal.
 
+`--strategy symbolic-path` without `--type-invariant` or a `TypeInvariant`
+operator takes the layout from the first configured invariant that bounds
+every variable finitely, such as `TypeOK`, and otherwise infers it from Init.
+When a state leaves that invariant's layout, it checks again over an inferred
+layout. The row's `layout` is `invariant:NAME` or `inferred`.
+
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
 The layout then holds every value the bound gives for any values of those
@@ -149,6 +155,12 @@ number of initial states. `Next` may use bounded choices, disjunction,
 `UNCHANGED`, `IF`, `CASE` around actions, `EXCEPT` through known indices and
 record fields with any number of clauses, and the usual Boolean, set and
 arithmetic operators, including unary minus and `\div`.
+A quantifier or set builder may range over `SUBSET S` for a finite set of
+scalars `S`, even one that depends on the state, as in `\E S \in SUBSET
+who_is_on_bank[b]`: it walks every subset of the members `S` can have, each
+present where all its members are. A powerset of more than 12 possible
+members (4096 subsets), or of anything but a finite set of scalars, is
+refused by name.
 `\div` floors as `dive check` does, for a divisor of either sign; under
 `DIVE_COMPAT=tlc`, a module that extends `Naturals` but not `Integers`
 divides as TLC's `Naturals` module does. A divisor that can be zero is
@@ -624,6 +636,7 @@ and `SIGHUP` stop a check the same way, with reason `interrupted`.
 | Symmetry | Up to six model values per group |
 | Occupancy | 8 statuses, 8,192 processes, `--max-orbits` default 1,000,000 |
 | Portable predicate files | 100,000 nodes and 16 MiB |
+| `SUBSET` binders | 12 possible members |
 | Property proofs | 12 members per `SUBSET` choice, 16,384 tuples per expression, 65,536 functions per Init choice |
 | Initial states | 100,000 Init witnesses expanded explicitly |
 
@@ -668,6 +681,12 @@ feature:
   `dive check`'s value order, that satisfies `P`;
 - a configuration the selected strategy does not admit, such as constraints
   for `compiled` or symmetry for `symbolic-path`;
+- an `INSTANCE` substitution the strategies cannot write out. Each instance
+  that binds its module's variables and constants to root variables and
+  constants is read as if written out by hand, as `InChan` and `OutChan` in
+  InnerFIFO are. Bindings to other expressions or operators, a substituted
+  read under `ENABLED`, recursive or `LET` definitions under such an
+  instance, and more than 1,024 written-out definitions are refused;
 - the TLC profile with `--strategy finite-induction`;
 - option combinations that ask for two different checks, such as
   `--prove-inductive` with `--write-predicate`. A worker count is accepted

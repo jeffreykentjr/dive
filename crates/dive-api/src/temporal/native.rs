@@ -203,7 +203,7 @@ fn validate_word(
             ));
         }
     };
-    let trace = Trace {
+    let mut trace = Trace {
         labels: vec![None; states.len()],
         states,
         ending: Ending::Lasso {
@@ -219,8 +219,21 @@ fn validate_word(
         witnesses: Vec::new(),
         draws: Vec::new(),
     };
-    let report = dive_trace::validate_controlled(&model, &trace, control.clone())
+    let mut report = dive_trace::validate_controlled(&model, &trace, control.clone())
         .map_err(|error| interrupted(&control, error))?;
+    // A VIEW that drops the common prefix of a function of sequences closes
+    // the loop on a state with a longer prefix: the loop proof by masking
+    // fails, and the closing is a shifted one (#1848).
+    if report.validation != Validation::Valid
+        && closure == Closure::View
+        && let Some(shifted) = shifted_closing(&model, &trace)
+    {
+        report = dive_trace::validate_controlled(&model, &shifted, control.clone())
+            .map_err(|error| interrupted(&control, error))?;
+        if report.validation == Validation::Valid {
+            trace = shifted;
+        }
+    }
     if report.validation != Validation::Valid {
         return Err(rejected(word, report));
     }
@@ -341,6 +354,40 @@ pub(crate) fn core_bad_prefix_report(
             Err(failure)
         }
     }
+}
+
+/// `trace`, whose last state is a `VIEW` closing successor, as a lasso that
+/// closes on a shifted state instead ([`dive_trace::Shift`]): the closing
+/// is the loop's first state with a sequence inserted after the loop's
+/// common prefix in every sequence of one variable. `None` when no
+/// variable's sequences explain the closing that way.
+fn shifted_closing(model: &dive_model::Model, trace: &Trace) -> Option<Trace> {
+    let Ending::Lasso { back_to } = trace.ending else {
+        return None;
+    };
+    let states: Vec<Vec<dive_value::Value>> = trace
+        .states
+        .iter()
+        .map(|s| s.iter().cloned().collect::<Option<Vec<_>>>())
+        .collect::<Option<_>>()?;
+    let (closing, word) = states.split_last()?;
+    let loop_states = word.get(back_to..)?;
+    let var = (0..model.ir.vars().len()).find_map(|var| {
+        let shifted = dive_liveness::view::shift::Shifted { var };
+        dive_liveness::view::shift::inserted(model, shifted, loop_states, closing)
+            .filter(|w| !w.is_empty())
+            .map(|w| (var, w))
+    });
+    let (var, w) = var?;
+    let mut out = trace.clone();
+    out.states.pop();
+    out.labels.pop();
+    out.view_closure = false;
+    out.shift = Some(dive_trace::ShiftClosure {
+        var,
+        prefix: dive_value::Value::tuple(w),
+    });
+    Some(out)
 }
 
 /// How a lifted word's loop closes.

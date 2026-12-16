@@ -32,6 +32,13 @@ entries = [
     "reachable-partial-deadlock-control",
     "reachable-partial-constraint",
     "reachable-partial-constraint-sequence",
+    "pick-order-path",
+    "pick-unbounded-path",
+    "pick-none-path",
+    "pick-partial-path",
+    "pick-partial-inferred-path",
+    "pick-tight-path",
+    "pick-count-path",
 ]
 stage = "result"
 field = "row.query.format"

@@ -1,0 +1,28 @@
+# Layout choice: both engines agree through the last layer, refusals and
+# layout-choice retries included. The rows' query is the v2 receipt Python
+# cannot write (normalize/T1.toml, `path-receipt-v2`).
+[[gate]]
+entries = [
+    "pick-order-path",
+    "pick-unbounded-path",
+    "pick-partial-path",
+    "pick-count-path",
+]
+through = "layer"
+
+# Inferred layouts, after the invariants that do not bind or the one a
+# source leaves: compared on their last trial.
+[[gate]]
+entries = ["pick-none-path", "pick-partial-inferred-path"]
+through = "layer"
+trial = 2
+
+[[gate]]
+entries = ["pick-tight-path"]
+through = "layer"
+trial = 3
+
+# The inferred layout gives up: the whole stream, which ends in the refusal.
+[[gate]]
+entries = ["pick-count-inferred-path"]
+through = "end"

@@ -1926,6 +1926,8 @@ A `VIEW` used as an abstraction, such as `View == x % 2` over a counter `x` that
 
 Only a success is proved this way. A run that ends otherwise under a `VIEW`, with a violation or an error, reports what its search found first, as TLC does, so its result can differ from the run without the `VIEW` when an initial state the `VIEW` merges would raise an error that the search never evaluates.
 
+A `VIEW` that drops the common prefix of the sequences of one function, such as the Examples `MCDistributedReplicatedLog`'s `DropCommonPrefix`, is proved by shifting instead: dive shows that each class behaves the same whatever the dropped prefix is, and reports TLC's counts. Under `--compat=tlc` that proof refuses an action or property that reads the length of a dropped prefix, which TLC's 32-bit integers bound, so such a model runs the uncertified fallback to the state bound, as without the proof, before refusing.
+
 **Reproduce.** The `Unsound.cfg` models of `view-liveness-certificate`: `ActionReadsDropped`, `AtomReadsDropped`, `BoxReadsDropped`, `InvariantReadsDropped`, `CounterSomeMembers`, `EnabledReadsDropped`, `GuardReadsDropped` and `SuccessorDepends`.
 
 ---
