@@ -1,0 +1,11 @@
+# Slice FIX1560i: declared differences between bounded_path.py and the Rust
+# symbolic path, as in slice T2 (normalize/T2.toml).
+
+[[mask]]
+id = "intguard-receipt-v2"
+entries = ["intguard-disjunct-below4-path", "intguard-disjunct-below5-path", "intguard-call-below4-path", "intguard-call-below5-path", "intguard-cardinality-below2-path", "intguard-cardinality-below3-path", "intguard-negative-leq-negative-path", "intguard-negative-lt-negative-path", "intguard-negative-geq-above-path", "intguard-negative-gt-above-path"]
+stage = "result"
+field = "row.query"
+keys = ["format", "input_sha256", "exporter_sha256"]
+python = "query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary"
+rust = "query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest"

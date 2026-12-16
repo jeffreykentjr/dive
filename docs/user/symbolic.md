@@ -205,7 +205,9 @@ A guard over the current state may combine tests,
 Boolean variables and applications of a state variable's function such as
 `active[i]` with `~`,
 `/\`, `=>`, `<=>` and bounded `\A`, also inside a disjunction of any number
-of arms; an implication
+of arms. An arm may be an integer comparison (`<`, `=<`, `>`, `>=`) from
+`Naturals` or `Integers`, as in `\/ S \subseteq C \/ Cardinality(S) =< 2`;
+an implication
 whose conclusion is a disjunction or `\E` is refused by name.
 A `\A` or `\E` guard over a finite set, such as
 `\A q \in Proc \ {p} : beats(p, q)`, is walked as TLC walks it while a

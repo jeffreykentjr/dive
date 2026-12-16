@@ -2636,7 +2636,8 @@ class SourceModel(FiniteRelation):
         if tag == "Builtin":
             return v["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")
         if tag == "Apply":
-            return v["callee"].get("Std") in ("NaturalsLeq", "NaturalsGeq", "NaturalsLt", "NaturalsGt")
+            return v["callee"].get("Std") in ("NaturalsLeq", "NaturalsGeq", "NaturalsLt", "NaturalsGt",
+                                              "IntegersLeq", "IntegersGeq", "IntegersLt", "IntegersGt")
         if tag == "Junction":
             return v["kind"] == "And" and all(self.plain_guard(e) for e in v["items"])
         return False

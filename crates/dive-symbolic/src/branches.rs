@@ -194,7 +194,14 @@ fn plain_guard(ir: &dive_ir::Ir, expr: ExprId) -> Result<bool, Error> {
             ..
         } => matches!(
             op,
-            StdOp::NaturalsLeq | StdOp::NaturalsGeq | StdOp::NaturalsLt | StdOp::NaturalsGt
+            StdOp::NaturalsLeq
+                | StdOp::NaturalsGeq
+                | StdOp::NaturalsLt
+                | StdOp::NaturalsGt
+                | StdOp::IntegersLeq
+                | StdOp::IntegersGeq
+                | StdOp::IntegersLt
+                | StdOp::IntegersGt
         ),
         Expr::Junction {
             kind: JunctionKind::And,
