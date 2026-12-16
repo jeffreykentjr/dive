@@ -26,7 +26,7 @@ use num_traits::ToPrimitive;
 
 use crate::bdd::{Bdd, Bit};
 use crate::dialect;
-use crate::error::{Error, require};
+use crate::error::{Error, require, require_index_permutation};
 use crate::eval::structural;
 use crate::input::Profile;
 use crate::model::{Cx, Deferred};
@@ -44,7 +44,7 @@ use crate::value::{Atom, Enumeration, Function, Members, Value};
 /// A refusal of a value outside Booleans, integers in the profile's
 /// range, strings, untyped model values, finite sets of those, and
 /// functions from those to such values (written `{"fcn": ...}`, or
-/// `{"record": ...}` on strings).
+/// `{"record": ...}` on strings), and tuples of scalars (`{"seq": ...}`).
 pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Error> {
     use serde_json::Value as J;
     // A JSON integer or `{"int": "<digits>"}`; a number written as a float
@@ -108,8 +108,27 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                     }
                     Ok(Function(out).into())
                 }
+                (Some((tag, J::Array(components))), None) if tag == "seq" => {
+                    require_index_permutation(
+                        cx.model.doc.symmetry.is_none(),
+                        "symmetry on tuple-valued finite domains",
+                    )?;
+                    let mut keys = Vec::with_capacity(components.len());
+                    for component in components {
+                        let mut component = cx.nested(|cx| literal(cx, component))?;
+                        if let Value::Bool(truth) = &component {
+                            component = boolean_atom(cx, truth)?;
+                        }
+                        require(
+                            matches!(component, Value::Atom(_)),
+                            "tuple components must have finite scalar values",
+                        )?;
+                        keys.push(key(cx, &component)?);
+                    }
+                    atom(cx, &Key::Tuple(keys))
+                }
                 (Some((tag, _)), None)
-                    if ["model", "set", "record", "fcn"].contains(&tag.as_str()) =>
+                    if ["model", "set", "record", "fcn", "seq"].contains(&tag.as_str()) =>
                 {
                     Err(Error::refusal("unsupported configuration value"))
                 }

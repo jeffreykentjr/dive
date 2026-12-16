@@ -1068,3 +1068,63 @@ NEXT Next
 INVARIANT TypeInvariant
 INVARIANT Select
 '''
+
+# Configured tuple constants: a tuple of integers applied by position, and a
+# set of pairs tested with a tuple of state values (APChangRoberts,
+# APspanning).
+[[entry]]
+id = "cfg-tuples"
+kind = "source"
+revisions = [["Ring.tla", "Ring.cfg"]]
+[entry.files."Ring.tla"]
+text = '''
+---- MODULE Ring ----
+EXTENDS Naturals
+CONSTANTS Id, Edges
+VARIABLES at, best
+Node == {1, 2, 3}
+TypeInvariant == at \in Node /\ best \in {1, 2, 3}
+Init == at = 1 /\ best = Id[1]
+Next == \E n \in Node :
+          /\ <<at, n>> \in Edges
+          /\ at' = n
+          /\ best' = IF Id[n] > best THEN Id[n] ELSE best
+IdVal == <<2, 1, 3>>
+EdgesVal == {<<1, 2>>, <<2, 3>>, <<3, 1>>}
+====
+'''
+[entry.files."Ring.cfg"]
+text = '''
+CONSTANTS
+  Id <- IdVal
+  Edges <- EdgesVal
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
+
+# A tuple constant with a set component is refused by name.
+[[entry]]
+id = "cfg-tuples-set-component"
+kind = "source"
+revisions = [["Ring.tla", "Ring.cfg"]]
+[entry.files."Ring.tla"]
+text = '''
+---- MODULE Ring ----
+EXTENDS Naturals
+CONSTANTS Id
+VARIABLE x
+TypeInvariant == x \in {0, 1}
+Init == x = 0 /\ Id[1] = 2
+Next == x' = 1 - x
+IdVal == <<2, {1}, 3>>
+====
+'''
+[entry.files."Ring.cfg"]
+text = '''
+CONSTANTS
+  Id <- IdVal
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+'''
