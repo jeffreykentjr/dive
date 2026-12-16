@@ -31,7 +31,6 @@ use dive_symbolic::packed::search::{self, Failed, Outcome as Found, Violation};
 use dive_symbolic::packed::witness;
 use dive_symbolic::probe::Silent;
 use dive_symbolic::report::Ending;
-use dive_symbolic::session::DEFAULT_TYPE_INVARIANT;
 use dive_symbolic::witness::Trace;
 use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, pyjson};
 
@@ -157,12 +156,15 @@ fn check(
     )
     .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
     limits.check()?;
-    let type_invariant = request
-        .type_invariant
-        .as_deref()
-        .unwrap_or(DEFAULT_TYPE_INVARIANT);
+    // Without a named layout the bind reads TypeInvariant, or else the
+    // first configured invariant that declares one.
     let mut manager = Manager::new(limits)?;
-    let mut bound = lower::bind(&mut manager, &input, Some(type_invariant), limits)?;
+    let mut bound = lower::bind(
+        &mut manager,
+        &input,
+        request.type_invariant.as_deref(),
+        limits,
+    )?;
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut probe = Silent;
     let mut cx = Cx::new(

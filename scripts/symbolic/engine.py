@@ -223,6 +223,7 @@ class SourceModel(FiniteRelation):
                 "incompatible bound IR exporter")
         self.doc = doc
         self.ir = doc["ir"]
+        self.layout_name = None
         self.b = cudd.BDD(memory_estimate=512 << 20) if manager is None else manager
         self.b.configure(reordering=False)
         self.variables = []
@@ -421,7 +422,20 @@ class SourceModel(FiniteRelation):
         return decls[0]
 
     def layout_types(self, name):
-        return self.infer_types(self.layout_expression(name))
+        """The layout of the invariant `name`; without one, of TypeInvariant when it is configured,
+        else of the first configured invariant whose bounds read (#1820)."""
+        if name is None and any(prop == "TypeInvariant" for prop, _ in self.doc["invariants"]):
+            name = "TypeInvariant"
+        if name is not None:
+            return self.infer_types(self.layout_expression(name))
+        for prop, expr in self.doc["invariants"]:
+            try:
+                types = self.infer_types(expr)
+            except (Unsupported, ValueError, KeyError, IndexError, TypeError, RecursionError):
+                continue
+            self.layout_name = prop
+            return types
+        raise Unsupported("expected a configured finite layout invariant named TypeInvariant")
 
     def infer_types(self, role):
         """Read finite bounds from a conjunction of state-variable type declarations."""
@@ -3503,6 +3517,9 @@ def validate_finding(args, module, config, row, trace, save_trace):
 def check_revisions(args, revisions, owner):
     previous = None
     previous_whole = None
+    # The invariant the last revision chose as its layout, when none was
+    # named and no TypeInvariant is configured.
+    layout_name = None
     violated = False
     for module, config, learned in revisions:
         start = time.monotonic()
@@ -3520,16 +3537,36 @@ def check_revisions(args, revisions, owner):
                 doc, args.type_invariant, owner[0], args.order_by_path, args.single_partition,
                 learned, direct_induction=args.prove_inductive and not args.verify_predicate,
             )
+            # A revision laid out by another invariant starts afresh.
+            if model.layout_name != layout_name:
+                previous = None
+            layout_name = model.layout_name
         except Unsupported:
             # Whole-value search has a separate representation for an exhaustive closure.
             eligible = not any((args.refine_domains, args.order_by_path,
                                 args.single_partition, args.prove_inductive))
-            layout = [expr for name, expr in doc["invariants"] if name == args.type_invariant]
-            if not eligible or len(layout) != 1:
-                raise
             from finite_values import FiniteValueModel, whole_record_layout
-            if not whole_record_layout(doc, layout[0]):
-                raise
+            named = args.type_invariant
+            if named is None and any(name == "TypeInvariant" for name, _ in doc["invariants"]):
+                named = "TypeInvariant"
+            if named is not None:
+                layout = [expr for name, expr in doc["invariants"] if name == named]
+                if not eligible or len(layout) != 1:
+                    raise
+                if not whole_record_layout(doc, layout[0]):
+                    raise
+                chosen = None
+            else:
+                # The first configured invariant with a record layout.
+                found = [(name, expr) for name, expr in doc["invariants"]
+                         if eligible and whole_record_layout(doc, expr)][:1]
+                if not found:
+                    raise
+                chosen, expr = found[0]
+                layout = [expr]
+            if chosen != layout_name:
+                previous_whole = None
+            layout_name = chosen
             whole = True
             if previous_whole is not None:
                 cached = previous_whole.recheck_invariants(doc, layout[0])
@@ -3561,6 +3598,8 @@ def check_revisions(args, revisions, owner):
             )
             if whole:
                 row.update(encoding="whole-values", authorized_closure=authorized)
+            if layout_name is not None:
+                row["layout"] = "invariant:" + layout_name
             print(json.dumps(profiled(row)), flush=True)
             if failed:
                 return 2
@@ -3587,6 +3626,8 @@ def check_revisions(args, revisions, owner):
         if trace is not None:
             validate_finding(args, module, config, row, trace, not violated)
             violated = True
+        if layout_name is not None:
+            row["layout"] = "invariant:" + layout_name
         row.update(format="dive-symbolic-report-v1", module=str(module), config=str(config))
         row["seconds"] = round(time.monotonic() - start, 6)
         print(json.dumps(profiled(row)), flush=True)

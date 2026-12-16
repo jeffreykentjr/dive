@@ -194,9 +194,19 @@ entry = "crew-constraint"
 argv = ["Crew.tla", "Crew.cfg", "--occupancy", "--type-invariant", "Bounds"]
 exit = 2
 
+# Without --type-invariant or TypeInvariant, the table type is the first
+# configured invariant that admits one: Bounds (#1820).
 [[row]]
 id = "occupancy-crew-type-invariant"
 entry = "crew"
+argv = ["Crew.tla", "Crew.cfg", "--occupancy"]
+exit = 0
+
+# Without a named table type, a candidate that stops on the nesting limit
+# is passed over in the choice, and none is left (#1820).
+[[row]]
+id = "occupancy-crew-deep-choice"
+entry = "crew-deep"
 argv = ["Crew.tla", "Crew.cfg", "--occupancy"]
 exit = 2
 

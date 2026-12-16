@@ -42,6 +42,45 @@ INVARIANTS Bounds Safe
 CHECK_DEADLOCK FALSE
 '''
 
+# Every candidate table type stops on Deep's nesting: the choice passes
+# over each, as Python's RecursionError does, and refuses for TypeInvariant.
+[[entry]]
+id = "crew-deep"
+kind = "source"
+revisions = [["Crew.tla", "Crew.cfg"]]
+[entry.files."Crew.tla"]
+text = '''
+---- MODULE Crew ----
+EXTENDS TLC
+CONSTANT CrewIds, Chief
+VARIABLE job
+Bounds == job \in [CrewIds -> {"idle","waiting","busy","broken"}]
+Empty == job = [w \in CrewIds |-> "idle"]
+StartState == Empty \/ Empty
+Wait(w) == /\ job[w] = "idle" /\ job' = [job EXCEPT ![w] = "waiting"]
+NoBusy == \A person \in CrewIds : job[person] # "busy"
+Begin(w) == /\ job[w] = "waiting" /\ NoBusy /\ job' = [job EXCEPT ![w] = "busy"]
+End(w) == /\ job[w] = "busy" /\ job' = [job EXCEPT ![w] = "idle"]
+Step == \/ \E w \in CrewIds : Wait(w) \/ Wait(w) \/ Begin(w) \/ End(w) \/ UNCHANGED job
+        \/ UNCHANGED job
+Safe == \A w \in CrewIds : job[w] # "broken"
+FixedOwner == \E w \in CrewIds : /\ w = Chief /\ Wait(w)
+Partial == \E w \in {Chief} : Wait(w)
+ReadChief == job[Chief] = "idle"
+OutOfType == \E w \in CrewIds : job' = [job EXCEPT ![w] = "unknown"]
+Sym == Permutations(CrewIds)
+Deep == ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~(job[Chief] # "broken")
+====
+'''
+[entry.files."Crew.cfg"]
+text = '''
+CONSTANTS CrewIds={a,b,c} Chief=a
+INIT StartState
+NEXT Step
+INVARIANTS Bounds Safe Deep
+CHECK_DEADLOCK FALSE
+'''
+
 # Two initial statuses.
 [[entry]]
 id = "crew-two-starts"

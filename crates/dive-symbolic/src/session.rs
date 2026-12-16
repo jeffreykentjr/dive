@@ -223,6 +223,9 @@ pub struct Session {
     pub(crate) previous: Option<Bound>,
     pub(crate) previous_whole: Option<whole::Model>,
     pub(crate) violated: bool,
+    /// The invariant the last revision chose as its layout, when none was
+    /// named and no `TypeInvariant` is configured.
+    pub(crate) layout_name: Option<String>,
     pub(crate) property: property::session::State,
     pub(crate) refine: refine::State,
 }
@@ -238,6 +241,7 @@ impl Session {
             previous: None,
             previous_whole: None,
             violated: false,
+            layout_name: None,
             property: property::session::State::default(),
             refine: refine::State::default(),
         }
@@ -280,6 +284,7 @@ impl Session {
     pub fn reset(&mut self) {
         self.previous = None;
         self.previous_whole = None;
+        self.layout_name = None;
         self.manager = None;
     }
 
@@ -330,10 +335,16 @@ impl Session {
         learned: Option<&[Coord]>,
         probe: &mut dyn Probe,
     ) -> Result<Step, Error> {
-        let type_invariant = options
-            .type_invariant
-            .as_deref()
-            .unwrap_or(DEFAULT_TYPE_INVARIANT);
+        // Without a named layout, the bind reads it from TypeInvariant or
+        // from the first configured invariant that declares one
+        // (`layout::layout_types`).
+        let type_invariant = options.type_invariant.as_deref().or_else(|| {
+            input
+                .invariants
+                .iter()
+                .any(|invariant| invariant.name == DEFAULT_TYPE_INVARIANT)
+                .then_some(DEFAULT_TYPE_INVARIANT)
+        });
         let inductive = options.mode == Mode::ProveInductive;
         let proof_key = options.proof_key.as_deref();
         if self.manager.is_none() {
@@ -348,7 +359,7 @@ impl Session {
         // exhaustive closure the bit-level layout refuses.
         let request = bind::Request {
             input,
-            type_invariant: Some(type_invariant),
+            type_invariant,
             order_by_path: options.order_by_path,
             single_partition: options.single_partition,
             learned,
@@ -357,6 +368,11 @@ impl Session {
         let mut cached = None;
         let mut current = match bind::step(manager, &request, &self.limits, probe) {
             Ok(bound) => {
+                // A revision laid out by another invariant starts afresh.
+                if bound.model.layout_name != self.layout_name {
+                    self.previous = None;
+                }
+                self.layout_name.clone_from(&bound.model.layout_name);
                 self.previous_whole = None;
                 Current::Bits(Box::new(bound))
             }
@@ -365,18 +381,38 @@ impl Session {
                     || options.order_by_path
                     || options.single_partition
                     || inductive);
-                let layouts: Vec<ExprId> = input
-                    .invariants
-                    .iter()
-                    .filter(|invariant| invariant.name == type_invariant)
-                    .map(|invariant| invariant.expr)
-                    .collect();
-                let &[layout] = layouts.as_slice() else {
-                    return Err(error);
+                let (layout, chosen) = if let Some(name) = type_invariant {
+                    let layouts: Vec<ExprId> = input
+                        .invariants
+                        .iter()
+                        .filter(|invariant| invariant.name == name)
+                        .map(|invariant| invariant.expr)
+                        .collect();
+                    let &[layout] = layouts.as_slice() else {
+                        return Err(error);
+                    };
+                    if !eligible || !whole::whole_record_layout(input, layout)? {
+                        return Err(error);
+                    }
+                    (layout, None)
+                } else {
+                    // The first configured invariant with a record layout.
+                    let mut found = None;
+                    for invariant in &input.invariants {
+                        if eligible && whole::whole_record_layout(input, invariant.expr)? {
+                            found = Some((invariant.expr, Some(invariant.name.clone())));
+                            break;
+                        }
+                    }
+                    let Some(found) = found else {
+                        return Err(error);
+                    };
+                    found
                 };
-                if !eligible || !whole::whole_record_layout(input, layout)? {
-                    return Err(error);
+                if chosen != self.layout_name {
+                    self.previous_whole = None;
                 }
+                self.layout_name = chosen;
                 if let Some(previous) = self.previous_whole.as_mut() {
                     cached = whole::recheck(previous, input, layout, probe)?;
                 }
@@ -430,6 +466,9 @@ impl Session {
                 row.insert("encoding", "whole-values")
                     .insert("authorized_closure", authorized);
             }
+            if let Some(name) = &self.layout_name {
+                row.insert("layout", format!("invariant:{name}"));
+            }
             let flow = if failed.is_some() {
                 Flow::Stop(Status::Unsupported)
             } else {
@@ -443,7 +482,7 @@ impl Session {
             });
         }
 
-        let (row, trace, predicate) = match &mut current {
+        let (mut row, trace, predicate) = match &mut current {
             Current::Whole(model) => {
                 let (row, trace) = match cached {
                     Some(row) => (row, None),
@@ -499,6 +538,9 @@ impl Session {
             }
         };
 
+        if let Some(name) = &self.layout_name {
+            row.insert("layout", format!("invariant:{name}"));
+        }
         let finding = trace.map(|trace| Finding {
             trace,
             first: !std::mem::replace(&mut self.violated, true),

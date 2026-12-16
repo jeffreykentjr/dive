@@ -679,11 +679,15 @@ fn layout_inference_refusals() -> Outcome<()> {
             "{invariant}"
         );
     }
-    // Python builds the refusal text before it checks the count, so an
-    // absent name fails on the concatenation.
+    // Without a name and without TypeInvariant, the first invariant whose
+    // bounds read is the layout (#1820); here none does.
+    let unreadable = Setup {
+        invariants: &["Equality", "Disjunction", "Constant", "Incomplete"],
+        ..refused(&constants)
+    };
     assert_eq!(
-        reason(refusal(&setup, None, search)?)?,
-        "can only concatenate str (not \"NoneType\") to str"
+        reason(refusal(&unreadable, None, search)?)?,
+        "expected a configured finite layout invariant named TypeInvariant"
     );
     Ok(())
 }

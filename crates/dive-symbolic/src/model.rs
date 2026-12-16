@@ -237,6 +237,11 @@ pub struct Model {
     pub symmetry: bool,
     /// Whether wide set fields are narrowed to learned members.
     pub refining: bool,
+    /// The configured invariant chosen as the layout when none was named
+    /// and no `TypeInvariant` is configured ([`layout::layout_types`]).
+    ///
+    /// [`layout::layout_types`]: crate::layout::layout_types
+    pub layout_name: Option<String>,
     /// The full domain of each narrowed set field.
     pub whole_domains: OrderedMap<Path, Value>,
     /// Where an action emits a member outside a narrowed field, by member.
@@ -317,6 +322,7 @@ impl Model {
             choose_guard: None,
             symmetry: false,
             refining: false,
+            layout_name: None,
             whole_domains: OrderedMap::new(),
             records: Vec::new(),
             missing: OrderedMap::new(),

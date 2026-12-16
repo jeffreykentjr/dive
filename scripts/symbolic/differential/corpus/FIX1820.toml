@@ -215,3 +215,107 @@ NEXT Next
 INVARIANT Safe
 CHECK_DEADLOCK FALSE
 '''
+
+# The whole-model search without a named layout or TypeInvariant reads the
+# first configured invariant that declares one (#1820).
+
+# The whole-model search reads TypeOK, the first invariant that declares a layout.
+[[entry]]
+id = "pick-source"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x < 20 /\ x' = x + 1
+Safe == x <= 20
+Unbounded == x \in Nat
+Wide == x \in 0..30
+TypeOK == x \in 0..20
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Safe TypeOK
+CHECK_DEADLOCK FALSE
+'''
+
+# Unbounded is passed over; Wide is the first that reads.
+[[entry]]
+id = "pick-source-order"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x < 20 /\ x' = x + 1
+Safe == x <= 20
+Unbounded == x \in Nat
+Wide == x \in 0..30
+TypeOK == x \in 0..20
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Safe Unbounded Wide TypeOK
+CHECK_DEADLOCK FALSE
+'''
+
+# No invariant declares a layout: the refusal names TypeInvariant.
+[[entry]]
+id = "pick-source-none"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x < 20 /\ x' = x + 1
+Safe == x <= 20
+Unbounded == x \in Nat
+Wide == x \in 0..30
+TypeOK == x \in 0..20
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Safe Unbounded
+CHECK_DEADLOCK FALSE
+'''
+
+# Small declares a layout the counter leaves at depth 3.
+[[entry]]
+id = "pick-source-tight"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % 5
+Small == x \in 0..2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Small
+CHECK_DEADLOCK FALSE
+'''

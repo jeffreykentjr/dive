@@ -61,19 +61,54 @@ pub fn layout_expression(cx: &mut Cx<'_>, name: &str) -> Result<ExprId, Error> {
 /// The finite bound of every state variable. Base body of the
 /// [`layout_types`](crate::dialect::Dialect::layout_types) hook.
 ///
+/// Without a name the layout is the configured invariant named
+/// [`DEFAULT_TYPE_INVARIANT`] when there is one. Otherwise it is the first
+/// configured invariant, in configuration order, that declares a finite
+/// bound for every state variable ([`infer_types`]); its name is kept in
+/// the model's `layout_name`. An invariant whose bounds do not read is
+/// passed over.
+///
+/// [`DEFAULT_TYPE_INVARIANT`]: crate::session::DEFAULT_TYPE_INVARIANT
+///
 /// # Errors
 ///
-/// The refusals of [`layout_expression`] and [`infer_types`]. Without a
-/// name the Python engine fails building the refusal text of
-/// `layout_expression`; that text is given.
+/// The refusals of [`layout_expression`] and [`infer_types`], or, without a
+/// name, the refusal of [`layout_expression`] for
+/// [`DEFAULT_TYPE_INVARIANT`] when no invariant declares a layout.
 pub fn layout_types(cx: &mut Cx<'_>, name: Option<&str>) -> Result<Types, Error> {
-    let Some(name) = name else {
-        return Err(Error::refusal(
-            "can only concatenate str (not \"NoneType\") to str",
-        ));
-    };
-    let role = dialect::layout_expression(cx, name)?;
-    infer_types(cx, role)
+    let default = crate::session::DEFAULT_TYPE_INVARIANT;
+    let named = name.or_else(|| {
+        cx.model
+            .doc
+            .invariants
+            .iter()
+            .any(|invariant| invariant.name == default)
+            .then_some(default)
+    });
+    if let Some(name) = named {
+        let role = dialect::layout_expression(cx, name)?;
+        return infer_types(cx, role);
+    }
+    let candidates: Vec<(String, ExprId)> = cx
+        .model
+        .doc
+        .invariants
+        .iter()
+        .map(|invariant| (invariant.name.clone(), invariant.expr))
+        .collect();
+    for (candidate, role) in candidates {
+        match infer_types(cx, role) {
+            Ok(types) => {
+                cx.model.layout_name = Some(candidate);
+                return Ok(types);
+            }
+            Err(error) if error.is_unsupported() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(Error::refusal(format!(
+        "expected a configured finite layout invariant named {default}"
+    )))
 }
 
 /// The bounds a conjunction of `x \in S` and `x \subseteq S` declares, in

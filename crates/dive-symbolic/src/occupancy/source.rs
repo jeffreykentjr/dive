@@ -33,6 +33,10 @@ pub const BRANCH_LIMIT: usize = 256;
 /// The statuses a table may range over.
 pub const STATUS_LIMIT: usize = 8;
 
+/// The stop of a bound expression nested deeper than
+/// [`DEFAULT_DEPTH_LIMIT`], where Python raises `RecursionError`.
+pub const NESTING_LIMIT: &str = "bound expression nesting limit";
+
 /// One row of a move table: `count` action branches take an owner from the
 /// status `source` to the status `target`.
 ///
@@ -434,9 +438,7 @@ impl<'a> Reader<'a> {
     fn enter(&mut self) -> Result<(), Error> {
         self.depth += 1;
         if self.depth > DEFAULT_DEPTH_LIMIT {
-            return Err(Error::Stopped(StopReason::Budget(
-                "bound expression nesting limit".to_owned(),
-            )));
+            return Err(Error::Stopped(StopReason::Budget(NESTING_LIMIT.to_owned())));
         }
         Ok(())
     }

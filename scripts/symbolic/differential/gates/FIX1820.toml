@@ -26,3 +26,8 @@ trial = 3
 [[gate]]
 entries = ["pick-count-inferred-path"]
 through = "end"
+
+# The whole-model search: the whole stream.
+[[gate]]
+entries = ["pick-source", "pick-source-order", "pick-source-none", "pick-source-tight"]
+through = "end"
