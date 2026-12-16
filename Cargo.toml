@@ -90,8 +90,13 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# Test binaries run lightly optimized: the CI suite is CPU-bound in
+# unoptimized code. Debug assertions and overflow checks stay on, as in dev.
 [profile.test]
 debug = "line-tables-only"
+opt-level = 1
+debug-assertions = true
+overflow-checks = true
 
 [profile.test.package."*"]
 debug = false
