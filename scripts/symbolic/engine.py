@@ -1556,6 +1556,27 @@ class SourceModel(FiniteRelation):
             out.append((key[1], guard))
         return out
 
+    def live_alternatives(self, value, spare):
+        """The live alternatives of a state-dependent scalar index, or None for a
+        set or a ground index (ops.rs `live_alternatives`). A spare layout code
+        is skipped only where legal_codes rules it out; one live in a legal
+        state refuses with spare."""
+        if isinstance(value, Members):
+            return None
+        atom = self.whole_sequence(value)
+        require(isinstance(atom, Atom), "expected a ground model value")
+        live = [(k, g) for k, g in atom.items() if g != self.b.false]
+        require(live, "symbolic function index or binder element")
+        if len(live) == 1 and not self.padding(live[0][0]) and live[0][1] == self.b.true:
+            return None
+        out = []
+        for k, g in live:
+            if self.padding(k):
+                require(g & self.legal_codes() == self.b.false, spare)
+                continue
+            out.append((k, g))
+        return out
+
     def scalar_operands(self, value, name):
         if isinstance(value, cudd.Function):
             value = self.boolean_atom(value)
@@ -2243,10 +2264,28 @@ class SourceModel(FiniteRelation):
             # [f EXCEPT !p = a, !q = b] is [[f EXCEPT !p = a] EXCEPT !q = b]: each
             # clause updates the result of the one before, and its @ is the member
             # that result has at its path.
+            # A path index that depends on the state updates the function at
+            # each of its alternatives under that alternative's condition:
+            # [f EXCEPT ![k] = e] is [x \in DOMAIN f |-> IF x = k THEN e ELSE f[x]].
+            # Ported in step with core.rs `except`.
             for update in x["updates"]:
-                path = [self.key(sub(e)) for e in update["path"]]
+                steps = []
+                for e in update["path"]:
+                    index = sub(e)
+                    live = self.live_alternatives(index, "EXCEPT index on a spare layout code")
+                    steps.append(live if live is not None else [(self.key(index), self.b.true)])
+                paths = [((), self.b.true)]
+                for step in steps:
+                    longer = []
+                    for prefix, when in paths:
+                        for k, condition in step:
+                            both = when & condition
+                            if both != self.b.false:
+                                longer.append((prefix + (k,), both))
+                    require(len(longer) <= 16384, "EXCEPT path exceeds 16384 alternatives")
+                    paths = longer
 
-                def replace(value, depth, update=update, path=path):
+                def replace(value, depth, path, update=update):
                     if depth == len(path):
                         scope = {**env, "@": value}
                         mark_stale(scope, "@", not self.priming)
@@ -2257,18 +2296,27 @@ class SourceModel(FiniteRelation):
                         if not 0 <= position < len(value.slots):
                             return value
                         slots = list(value.slots)
-                        slots[position] = self.sequence_scalar(replace(value.slots[position], depth + 1))
+                        slots[position] = self.sequence_scalar(replace(value.slots[position], depth + 1, path))
                         return Sequence(value.length, slots)
                     if isinstance(value, Atom):
-                        return self.except_field(value, k, lambda field: replace(field, depth + 1))
+                        return self.except_field(value, k, lambda field: replace(field, depth + 1, path))
                     require(isinstance(value, Function), "EXCEPT through a nonfunction")
                     if k not in value:
-                        # TLC never evaluates the update here: any value will do.
-                        self.partial(self.b.true, "EXCEPT index outside finite function domain")
+                        # f itself for an index outside its domain, as Core and
+                        # TLC give, without reading the update.
                         return value
-                    return Function({**value, k: replace(value[k], depth + 1)})
+                    return Function({**value, k: replace(value[k], depth + 1, path)})
 
-                base = replace(base, 0)
+                if len(paths) == 1 and paths[0][1] == self.b.true:
+                    base = replace(base, 0, paths[0][0])
+                    continue
+                results = [(when, self.narrowed(when, lambda path=path, base=base: replace(base, 0, path)))
+                           for path, when in paths]
+                if results:
+                    chosen = results[-1][1]
+                    for when, replaced in reversed(results[:-1]):
+                        chosen = self.select(when, replaced, chosen)
+                    base = chosen
             return base
         if tag == "Junction":
             # TLC reads a conjunct only where those to its left hold, and a

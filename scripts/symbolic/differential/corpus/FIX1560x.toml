@@ -1,0 +1,269 @@
+# EXCEPT with a state-dependent index on symbolic paths (#1560, the Examples
+# FlashProtocol/APFlashWithMutex's `[Proc EXCEPT ![Home].CacheState = ...]`).
+# dive-api/tests/symbolic_except_index.rs checks the same models against Core.
+
+[[entry]]
+id = "except-index-nested-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES home, proc, n
+NODE == {"n1", "n2", "n3"}
+Init == home \in NODE /\ proc = [i \in NODE |-> [cnt |-> 0, st |-> "I"]] /\ n = 0
+Next == /\ n < 3 /\ n' = n + 1 /\ UNCHANGED home
+        /\ \/ proc' = [proc EXCEPT ![home].cnt = @ + 1]
+           \/ proc' = [proc EXCEPT ![home].st = "S", ![home].cnt = 0]
+Bad == proc[home].cnt # 2
+Fine == \A i \in NODE \ {home} : proc[i] = [cnt |-> 0, st |-> "I"]
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "except-index-nested-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES home, proc, n
+NODE == {"n1", "n2", "n3"}
+Init == home \in NODE /\ proc = [i \in NODE |-> [cnt |-> 0, st |-> "I"]] /\ n = 0
+Next == /\ n < 3 /\ n' = n + 1 /\ UNCHANGED home
+        /\ \/ proc' = [proc EXCEPT ![home].cnt = @ + 1]
+           \/ proc' = [proc EXCEPT ![home].st = "S", ![home].cnt = 0]
+Bad == proc[home].cnt # 2
+Fine == \A i \in NODE \ {home} : proc[i] = [cnt |-> 0, st |-> "I"]
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "except-index-alias-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES home, f, n
+Init == home \in {1, 2} /\ f = [i \in {1, 2} |-> 0] /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED home
+        /\ \E src \in {1, 2} : f' = [f EXCEPT ![home] = @ + 1, ![src] = @ * 2]
+Bad == ~(n = 1 /\ f[home] = 2)
+Fine == f[home] >= n
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "except-index-alias-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES home, f, n
+Init == home \in {1, 2} /\ f = [i \in {1, 2} |-> 0] /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED home
+        /\ \E src \in {1, 2} : f' = [f EXCEPT ![home] = @ + 1, ![src] = @ * 2]
+Bad == ~(n = 1 /\ f[home] = 2)
+Fine == f[home] >= n
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "except-index-whole-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES home, f, n
+Init == home \in {1, 2} /\ f = [i \in {1, 2} |-> 0] /\ n = 0
+Next == /\ n < 3 /\ n' = n + 1
+        /\ f' = [f EXCEPT ![home] = 1 - @]
+        /\ home' \in {1, 2}
+Bad == f # [i \in {1, 2} |-> 1]
+Fine == \A i \in {1, 2} : f[i] \in {0, 1}
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "except-index-whole-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES home, f, n
+Init == home \in {1, 2} /\ f = [i \in {1, 2} |-> 0] /\ n = 0
+Next == /\ n < 3 /\ n' = n + 1
+        /\ f' = [f EXCEPT ![home] = 1 - @]
+        /\ home' \in {1, 2}
+Bad == f # [i \in {1, 2} |-> 1]
+Fine == \A i \in {1, 2} : f[i] \in {0, 1}
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "except-index-unreached-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES home, f, n
+Init == home \in {1, 2, 3} /\ home # 3 /\ f = [i \in {1, 2} |-> 0] /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED home
+        /\ f' = [f EXCEPT ![home] = @ + 1]
+Bad == f[home] # 2
+Fine == f[home] = n
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "except-index-unreached-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES home, f, n
+Init == home \in {1, 2, 3} /\ home # 3 /\ f = [i \in {1, 2} |-> 0] /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED home
+        /\ f' = [f EXCEPT ![home] = @ + 1]
+Bad == f[home] # 2
+Fine == f[home] = n
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "except-index-outside-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES home, f, n
+Init == home \in {1, 2, 3} /\ f = [i \in {1, 2} |-> 0] /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED home
+        /\ f' = [f EXCEPT ![home] = @ + 1]
+Fine == n <= 2
+Bad == ~(home = 3 /\ n = 2 /\ f = [i \in {1, 2} |-> 0])
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "except-index-outside-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES home, f, n
+Init == home \in {1, 2, 3} /\ f = [i \in {1, 2} |-> 0] /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED home
+        /\ f' = [f EXCEPT ![home] = @ + 1]
+Fine == n <= 2
+Bad == ~(home = 3 /\ n = 2 /\ f = [i \in {1, 2} |-> 0])
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''

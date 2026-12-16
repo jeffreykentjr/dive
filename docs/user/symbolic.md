@@ -168,11 +168,12 @@ number of initial states. `Next` may use bounded choices, disjunction,
 `UNCHANGED` of variables and of tuples and definitions of them at any depth,
 such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions, conjuncts that
 apply a standard operator the checker reads, such as
-`IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through known indices and
-record fields with any number of clauses, and the usual Boolean, set and
-arithmetic operators, including unary minus and `\div`. A Boolean field of a
-state variable, or of its function's value, such as `Dir.Pending`, can stand
-as a conjunct of an action.
+`IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
+fields with any number of clauses, also an index that depends on the state,
+such as `![home].state` (an index outside the function's domain leaves it
+unchanged), and the usual Boolean, set and arithmetic operators, including
+unary minus and `\div`. A Boolean field of a state variable, or of its
+function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
 A quantifier or set builder may range over `SUBSET S` for a finite set of
 scalars `S`, even one that depends on the state, as in `\E S \in SUBSET
 who_is_on_bank[b]`: it walks every subset of the members `S` can have, each

@@ -1,0 +1,16 @@
+# State-dependent EXCEPT indices (#1560). Every entry agrees on the whole
+# stream; an answered path's receipt keys are masked (normalize/FIX1560x.toml).
+[[gate]]
+entries = [
+    "except-index-nested-bad",
+    "except-index-nested-fine",
+    "except-index-alias-bad",
+    "except-index-alias-fine",
+    "except-index-whole-bad",
+    "except-index-whole-fine",
+    "except-index-unreached-bad",
+    "except-index-unreached-fine",
+    "except-index-outside-bad",
+    "except-index-outside-fine",
+]
+through = "end"
