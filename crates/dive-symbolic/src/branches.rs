@@ -276,8 +276,7 @@ fn recurse(
 /// # Errors
 ///
 /// The refusals of the formulas the walk does not admit (`unsupported
-/// action guard: <tag>`, `nondeterministic standard action guard`,
-/// `UNCHANGED in Init`, `UNCHANGED of non-variable`, `duplicate assignment
+/// action guard: <tag>`, `UNCHANGED in Init`, `UNCHANGED of non-variable`, `duplicate assignment
 /// <name>`, `choice without assignment in action guard`, `unsupported action
 /// guard: overlapping boolean alternatives`, `CASE with no conditions
 /// true`), the evaluator's refusals, a
@@ -299,24 +298,16 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             let scope = let_scope(cx, call, defs)?;
             return recurse(cx, call, *body, &scope, call.action_conjunct, emit);
         }
+        // TLC calls a standard operator's Java method on the values of its
+        // arguments, never walking a definition, so the conjunct is one
+        // test: one witness under its truth. Assignments, `UNCHANGED`,
+        // `ENABLED` and the action operators are other nodes, taken below.
+        // The evaluator refuses an operator it does not implement by name,
+        // a value that is not Boolean, and a next-state value not assigned.
         Expr::Apply {
-            callee: OpRef::Std(op),
+            callee: OpRef::Std(_),
             ..
         } => {
-            require(
-                matches!(
-                    op,
-                    StdOp::NaturalsLeq
-                        | StdOp::NaturalsGeq
-                        | StdOp::NaturalsLt
-                        | StdOp::NaturalsGt
-                        | StdOp::IntegersLeq
-                        | StdOp::IntegersGeq
-                        | StdOp::IntegersLt
-                        | StdOp::IntegersGt
-                ),
-                "nondeterministic standard action guard",
-            )?;
             return yield_guard(cx, call, emit);
         }
         Expr::Def(def) if !cx.model.overrides.contains_key(def) => {

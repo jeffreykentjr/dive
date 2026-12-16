@@ -5,7 +5,8 @@
 //! the conjunction of their conditions, as the arithmetic operators do.
 //! A partial operator refuses by name when an alternative it cannot apply
 //! to is live, whatever guards the expression: `Head` and `Tail` of the
-//! empty sequence, and `SubSeq` outside the sequence. `Seq(S)` is an
+//! empty sequence, and `SubSeq` outside the sequence. `SequencesExt`'s
+//! `IsPrefix` reads as its definition. `Seq(S)` is an
 //! unbounded set and stays refused as a standard operator.
 //!
 //! Ported in step with `scripts/symbolic/engine.py` (`sequence` and the
@@ -200,6 +201,42 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
         }
     }
     Ok(Atom(out).into())
+}
+
+/// `IsPrefix(s, t)` as `SequencesExt` defines it:
+/// `Len(s) <= Len(t) /\ SubSeq(s, 1, Len(s)) = SubSeq(t, 1, Len(s))`.
+/// `SubSeq(s, 1, Len(s))` is `s`, and the prefix of `t` is read only where
+/// it fits, as the conjunction reads its right side only where the left
+/// holds. The elements are compared by the evaluator's `=`.
+///
+/// # Errors
+///
+/// A refusal of an operand that is not a sequence, the refusals of `=`, and
+/// the size refusal; a stop.
+pub fn is_prefix(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, Error> {
+    let [s, t] = args else {
+        return Err(Error::refusal(format!("standard operator arity: {name}")));
+    };
+    let short = apply(cx, StdOp::SequencesLen, name, std::slice::from_ref(s))?;
+    let long = apply(cx, StdOp::SequencesLen, name, std::slice::from_ref(t))?;
+    let Value::Bool(fits) =
+        super::numeric::numeric(cx, StdOp::NaturalsLeq, &[short.clone(), long])?
+    else {
+        return Err(Error::Bug(
+            "a comparison of lengths is not Boolean".to_owned(),
+        ));
+    };
+    let mut first = OrderedMap::new();
+    first.insert(
+        ops::integer(&BigInt::from(1), cx.model.doc.profile)?,
+        cx.manager.constant(true),
+    );
+    let first: Value = Atom(first).into();
+    let prefix = ops::narrowed(cx, &fits, |cx| {
+        apply(cx, StdOp::SequencesSubSeq, name, &[t.clone(), first, short])
+    })?;
+    let equal = crate::dialect::same(cx, s, &prefix)?;
+    Ok(Value::Bool(cx.manager.and(&fits, &equal)?))
 }
 
 /// [`apply`] with a structural sequence operand: `Len`, `Head`, `Tail` and

@@ -1,0 +1,270 @@
+# Standard operators as action guards and SequencesExt's IsPrefix on
+# symbolic paths (#1560, the Examples tcp/APtcp's
+# `IsPrefix(<<"SYN">>, network[local])`). dive-api/tests/symbolic_std_guards.rs
+# checks the same models against Core in both profiles, and Core's IsPrefix
+# against its definition. The last four entries refuse by name.
+
+[[entry]]
+id = "prefix-guard-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLES net, seen
+Msgs == {"SYN", "ACK", "FIN"}
+Init == net = <<>> /\ seen = 0
+Next == \/ Len(net) < 3 /\ \E m \in Msgs : net' = Append(net, m) /\ UNCHANGED seen
+        \/ IsPrefix(<<"SYN">>, net) /\ seen' = 1 /\ net' = Tail(net)
+        \/ IsPrefix(<<"SYN", "ACK">>, net) /\ net' = <<>> /\ seen' = 2
+        \/ IsPrefix(<<>>, net) /\ Len(net) = 3 /\ net' = <<>> /\ seen' \in {0, seen}
+Bad == seen # 2
+Fine == seen \in 0..2
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "prefix-guard-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [6]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLES net, seen
+Msgs == {"SYN", "ACK", "FIN"}
+Init == net = <<>> /\ seen = 0
+Next == \/ Len(net) < 3 /\ \E m \in Msgs : net' = Append(net, m) /\ UNCHANGED seen
+        \/ IsPrefix(<<"SYN">>, net) /\ seen' = 1 /\ net' = Tail(net)
+        \/ IsPrefix(<<"SYN", "ACK">>, net) /\ net' = <<>> /\ seen' = 2
+        \/ IsPrefix(<<>>, net) /\ Len(net) = 3 /\ net' = <<>> /\ seen' \in {0, seen}
+Bad == seen # 2
+Fine == seen \in 0..2
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "prefix-invariant-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLE s
+Init == s = <<>>
+Next == Len(s) < 3 /\ \E m \in {"a", "b"} : s' = Append(s, m)
+Bad == ~IsPrefix(<<"a", "b">>, s)
+Fine == /\ IsPrefix(<<>>, s) /\ IsPrefix(s, s)
+        /\ ~IsPrefix(s \o <<"a">>, s)
+        /\ (IsPrefix(<<"b">>, s) => ~IsPrefix(<<"a">>, s))
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "prefix-invariant-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLE s
+Init == s = <<>>
+Next == Len(s) < 3 /\ \E m \in {"a", "b"} : s' = Append(s, m)
+Bad == ~IsPrefix(<<"a", "b">>, s)
+Fine == /\ IsPrefix(<<>>, s) /\ IsPrefix(s, s)
+        /\ ~IsPrefix(s \o <<"a">>, s)
+        /\ (IsPrefix(<<"b">>, s) => ~IsPrefix(<<"a">>, s))
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "prefix-assign-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLES s, k
+Init == s = <<>> /\ k = 0
+Next == /\ k < 2
+        /\ IsPrefix(<<>>, s)
+        /\ k' = k + 1
+        /\ s' \in {Append(s, "a"), Append(s, "b")}
+Bad == s # <<"b", "a">>
+Fine == Len(s) = k
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "prefix-assign-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLES s, k
+Init == s = <<>> /\ k = 0
+Next == /\ k < 2
+        /\ IsPrefix(<<>>, s)
+        /\ k' = k + 1
+        /\ s' \in {Append(s, "a"), Append(s, "b")}
+Bad == s # <<"b", "a">>
+Fine == Len(s) = k
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "prefix-refuse-mixed"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLE s
+Init == s \in {<<1>>, <<"a">>, <<1, "a">>}
+Next == UNCHANGED s
+Fine == IsPrefix(s, <<1, 2>>) \/ ~IsPrefix(s, <<1, 2>>)
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "prefix-refuse-unimplemented"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLE s
+Init == s = <<>>
+Next == \/ Len(s) < 2 /\ s' = Append(s, "a")
+        \/ Contains(s, "a") /\ s' = <<>>
+Fine == Len(s) <= 2
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "prefix-refuse-primed"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLE s
+Init == s = <<>>
+Next == IsPrefix(<<"a">>, s') /\ s' = <<"a">>
+Fine == Len(s) <= 2
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "prefix-refuse-not-boolean"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLE s
+Init == s = <<>>
+Next == Len(s) /\ s' = s
+Fine == Len(s) <= 2
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''

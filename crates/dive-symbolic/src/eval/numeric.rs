@@ -324,6 +324,9 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
         };
         return negation(cx, value, &name);
     }
+    if op == StdOp::SequencesExtIsPrefix {
+        return super::sequences::is_prefix(cx, &name, args);
+    }
     if super::sequences::handles(op) {
         return super::sequences::apply(cx, op, &name, args);
     }

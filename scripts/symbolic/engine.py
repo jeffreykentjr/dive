@@ -1439,6 +1439,8 @@ class SourceModel(FiniteRelation):
         natural_division = op == "NaturalsDiv" and self.doc["profile"] == "tlc"
         if op.startswith("Integers"):
             op = "Naturals" + op.removeprefix("Integers")
+        if op == "SequencesExtIsPrefix":
+            return self.is_prefix(op, args)
         if op in self.SEQUENCE_OPERATORS:
             return self.sequence(op, op, args)
         if op == "NaturalsNeg":
@@ -1559,6 +1561,20 @@ class SourceModel(FiniteRelation):
             value = self.boolean_atom(value)
         require(isinstance(value, Atom), "scalar operand for " + name)
         return [(k, g) for k, g in value.items() if not self.padding(k) and g != self.b.false]
+
+    def is_prefix(self, name, args):
+        # IsPrefix(s, t) as SequencesExt defines it, Len(s) <= Len(t) /\
+        # SubSeq(s, 1, Len(s)) = SubSeq(t, 1, Len(s)), with t's prefix read
+        # only where it fits. Ported in step with sequences::is_prefix.
+        if len(args) != 2:
+            raise Unsupported("standard operator arity: " + name)
+        s, t = args
+        short = self.sequence("SequencesLen", name, [s])
+        long = self.sequence("SequencesLen", name, [t])
+        fits = self.numeric("NaturalsLeq", [short, long])
+        first = self.atom(self.integer(1))
+        prefix = self.narrowed(fits, lambda: self.sequence("SequencesSubSeq", name, [t, first, short]))
+        return fits & self.same(s, prefix)
 
     def sequence(self, op, name, args):
         # Len, Head, Tail, Append, \o and SubSeq on every live alternative.
@@ -2374,8 +2390,9 @@ class SourceModel(FiniteRelation):
             scope = self.in_action(guard, lambda: self.let_scope(x, env, assigned))
             yield from self.branches(x["body"], scope, init, guard, assigned, action_conjunct=action_conjunct)
         elif tag == "Apply" and "Std" in x["callee"]:
-            require(x["callee"]["Std"].replace("Integers", "Naturals", 1) in ("NaturalsLeq", "NaturalsGeq", "NaturalsLt", "NaturalsGt"),
-                    "nondeterministic standard action guard")
+            # TLC calls a standard operator's Java method on its argument
+            # values: one test, one witness. The evaluator refuses an
+            # operator it does not implement, by name.
             yield guard & self.boolean(self.formula(guard, i, env, assigned)), assigned
         elif tag in ("Def", "Apply") and not (tag == "Def" and x in self.overrides):
             body, args = self.in_action(guard, lambda: self.call(tag, x, env, assigned))
