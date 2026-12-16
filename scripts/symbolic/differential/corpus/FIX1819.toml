@@ -178,7 +178,9 @@ CHECK_DEADLOCK FALSE
 '''
 
 # A Boolean whose inferred layout is {TRUE} and a spare code, compared with
-# a Boolean expression: the guard holds at x = 0 and not at x = 1.
+# a Boolean expression: the guard holds at x = 0 and not at x = 1. TypeOK is
+# not configured, so the path infers the layout from Init and grows it once
+# to check Back.
 [[entry]]
 id = "record-init-spare-path"
 kind = "path"
@@ -203,8 +205,8 @@ Back == x # 0 \/ b = TRUE
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
 CHECK_DEADLOCK FALSE
+INVARIANT Back
 '''
 
 # The same, violated at x = 1 after one step.
@@ -232,7 +234,6 @@ Back == x # 0 \/ b = TRUE
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
 CHECK_DEADLOCK FALSE
 INVARIANT One
 '''
@@ -263,7 +264,6 @@ Back == x # 0 \/ b = TRUE
 text = '''
 INIT Init
 NEXT Next
-INVARIANT TypeOK
 CHECK_DEADLOCK FALSE
 INVARIANT Back
 '''

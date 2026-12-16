@@ -38,8 +38,24 @@ impl Folder {
         Ok(folder)
     }
 
+    /// The same folder with `cfg` as the path checks' configuration.
+    fn with_path_cfg(self, cfg: &str) -> std::io::Result<Self> {
+        std::fs::write(self.file("Path.cfg"), cfg)?;
+        Ok(self)
+    }
+
     fn file(&self, name: &str) -> PathBuf {
         self.0.join(name)
+    }
+
+    /// `Path.cfg` when given, `Model.cfg` otherwise.
+    fn path_cfg(&self) -> PathBuf {
+        let path = self.file("Path.cfg");
+        if path.exists() {
+            path
+        } else {
+            self.file("Model.cfg")
+        }
     }
 
     fn run(&self, mut request: CheckRequest) -> Result<(Status, Row), Box<dyn std::error::Error>> {
@@ -70,7 +86,7 @@ impl Folder {
         let _ = std::fs::remove_file(self.file("word.json"));
         let request = CheckRequest::new(
             self.file("Model.tla"),
-            self.file("Model.cfg"),
+            self.path_cfg(),
             Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
         );
         self.run(request)
@@ -80,7 +96,7 @@ impl Folder {
     fn induction(&self, bound: u32, k: u32) -> Result<(Status, Row), Box<dyn std::error::Error>> {
         let request = CheckRequest::new(
             self.file("Model.tla"),
-            self.file("Model.cfg"),
+            self.path_cfg(),
             Strategy::symbolic_path(vec![bound], Some(k), PathReceipt::default()),
         );
         self.run(request)
@@ -101,7 +117,7 @@ impl Folder {
     fn replay(&self) -> Checked {
         let text = std::fs::read_to_string(self.file("word.json"))?;
         let word = json(&serde_json::from_str(&text)?);
-        let revision = Revision::new(self.file("Model.tla"), self.file("Model.cfg"));
+        let revision = Revision::new(self.file("Model.tla"), self.path_cfg());
         symbolic::validate_trace(&revision, &word, Replay::Default)?;
         Ok(())
     }
@@ -207,9 +223,8 @@ fn an_init_choice_of_records_with_function_fields_agrees_with_core() -> Checked 
     Folder::new("record-violation", RECORD, &format!("{CFG}INVARIANT Low\n"))?.agrees_with_core(3)
 }
 
-/// `ACP_SB`'s coordinator: single-member field sets, and a layout the path
-/// route reads from `Init` because the type invariant has another name. The
-/// record keeps its `Init` value: growing an inferred record layout is #1704.
+/// `ACP_SB`'s coordinator: single-member field sets. The record keeps its
+/// `Init` value.
 const COORDINATOR: &str = r#"---- MODULE Model ----
 VARIABLES c, v
 TypeOK == c \in [alive : BOOLEAN, req : [{"p1", "p2"} -> BOOLEAN]] /\ v \in {"yes", "no"}
@@ -250,18 +265,54 @@ Back == x # 0 \/ b = TRUE
 ====
 ";
 
+/// [`SPARE`]'s path configuration: `TypeOK` is not configured, so the path
+/// infers the layout `{TRUE}` from `Init` rather than taking `TypeOK`'s.
+/// The whole check and Core keep `TypeOK`.
+const SPARE_CFG: &str = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n";
+
+/// A [`SPARE`] folder checking `invariant`.
+fn spare(name: &str, invariant: &str) -> std::io::Result<Folder> {
+    Folder::new(name, SPARE, &format!("{CFG}INVARIANT {invariant}\n"))?
+        .with_path_cfg(&format!("{SPARE_CFG}INVARIANT {invariant}\n"))
+}
+
 #[test]
 fn a_boolean_with_a_spare_code_compares_as_core_does() -> Checked {
-    Folder::new("spare", SPARE, CFG)?.agrees_with_core(1)?;
-    Folder::new("spare-violation", SPARE, &format!("{CFG}INVARIANT One\n"))?.agrees_with_core(1)?;
-    Folder::new("spare-back", SPARE, &format!("{CFG}INVARIANT Back\n"))?.agrees_with_core(1)?;
+    // A path with no configured invariant is refused by name.
+    let bare = Folder::new("spare", SPARE, CFG)?.with_path_cfg(SPARE_CFG)?;
+    let (status, row) = bare.path(1)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    let reason = text(&row, "reason");
+    assert_eq!(reason, "symbolic paths require a configured invariant");
+    spare("spare-violation", "One")?.agrees_with_core(1)?;
+    spare("spare-back", "Back")?.agrees_with_core(1)?;
     // Induction reasons about states that are not reachable; it starts from
     // the states that hold no spare code, so Core's success is proved.
-    let folder = Folder::new("spare-induction", SPARE, &format!("{CFG}INVARIANT Back\n"))?;
+    let folder = spare("spare-induction", "Back")?;
     assert_eq!(folder.core()?["verdict"], "success");
     let (status, row) = folder.induction(1, 1)?;
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(text(&row, "verdict"), "inductive-safety", "{row:?}");
+    // With `TypeOK` configured the path takes its layout, which holds
+    // `b = FALSE, x = 1`: a state that satisfies `Back` and steps to
+    // `b = FALSE, x = 0`, which does not. The step is satisfiable, so the
+    // induction is inconclusive, never a proof: the row stands for the
+    // bounded path alone.
+    let typed = Folder::new(
+        "spare-typed-induction",
+        SPARE,
+        &format!("{CFG}INVARIANT Back\n"),
+    )?;
+    let (status, row) = typed.induction(1, 1)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(row.get("model_proved"), Some(&Json::Bool(false)), "{row:?}");
+    assert_eq!(text(&row, "verdict"), "induction-inconclusive", "{row:?}");
+    assert_eq!(
+        row.get("induction")
+            .and_then(|induction| induction.get("step")),
+        Some(&Json::Str("sat".to_owned())),
+        "{row:?}"
+    );
     Ok(())
 }
 
