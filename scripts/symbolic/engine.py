@@ -3356,8 +3356,8 @@ class PermutedModel(SourceModel):
         def back(expr):
             return self.b.let(reverse, expr) if reverse else expr
 
-        # Init, the constraint and the invariants are compared on the legal
-        # states, where no field holds a padding code: no search reaches the
+        # Init, the constraint, the invariants and the witnesses' guards are
+        # compared on the legal states, where no field holds a padding code: no search reaches the
         # others, and a reading there, such as f[x] for a padding code of x,
         # need not be symmetric. The generator must map the legal states onto
         # themselves, so the comparison covers every state it can move.
@@ -3384,8 +3384,16 @@ class PermutedModel(SourceModel):
                     continue
                 if value != self.b.var(name):
                     conjugate[name] = value
-            after[(back(guard), frozenset(conjugate.items()))] += multiplicity
-        require(after == self.effects, "asymmetric action witnesses")
+            renamed = back(guard) & legal
+            if renamed != self.b.false:
+                after[(renamed, frozenset(conjugate.items()))] += multiplicity
+        # The witnesses are compared on the legal states too: a guard such as
+        # f[x] < 2 reads f at a padding code of x outside them.
+        before = Counter()
+        for (guard, update), multiplicity in self.effects.items():
+            if guard & legal != self.b.false:
+                before[(guard & legal, update)] += multiplicity
+        require(after == before, "asymmetric action witnesses")
 
     def counts(self, states, symmetry, initial_generated=1):
         if not symmetry:

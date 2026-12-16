@@ -498,8 +498,8 @@ fn back(cx: &mut Cx<'_>, reverse: &Bits, f: &Bdd) -> Result<Bdd, Error> {
 /// invariant or the multiset of merged action witnesses. The renamed update
 /// is `P o Update o P^-1`.
 ///
-/// `Init`, the constraint and the invariants are compared on the legal
-/// states, where no field holds a padding code: no search reaches the
+/// `Init`, the constraint, the invariants and the witnesses' guards are
+/// compared on the legal states, where no field holds a padding code: no search reaches the
 /// others, and a reading there, such as `f[x]` for a padding code of `x`,
 /// need not be symmetric. The generator must map the legal states onto
 /// themselves, so the comparison covers every state it can move.
@@ -561,9 +561,21 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
             }
         }
         let guard = back(cx, reverse, &guard)?;
-        *after.get_or_insert_with((guard, partition::effect(&conjugate)), || 0) += multiplicity;
+        let guard = cx.manager.and(&guard, &legal)?;
+        if !cx.manager.is_false(&guard) {
+            *after.get_or_insert_with((guard, partition::effect(&conjugate)), || 0) += multiplicity;
+        }
     }
-    require(after == cx.model.effects, "asymmetric action witnesses")
+    // The witnesses are compared on the legal states too: a guard such as
+    // `f[x] < 2` reads `f` at a padding code of `x` outside them.
+    let mut before: OrderedMap<(Bdd, Effect), u64> = OrderedMap::new();
+    for ((guard, update), multiplicity) in cx.model.effects.clone().iter() {
+        let guard = cx.manager.and(guard, &legal)?;
+        if !cx.manager.is_false(&guard) {
+            *before.get_or_insert_with((guard, update.clone()), || 0) += *multiplicity;
+        }
+    }
+    require(after == before, "asymmetric action witnesses")
 }
 
 /// The fixed-coordinate equations of every group element of a permuted
