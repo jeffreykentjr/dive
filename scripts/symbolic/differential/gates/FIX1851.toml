@@ -1,15 +1,11 @@
 # Set maps of sequences (#1851). Each answered path agrees through the last
 # layer of its answering trial; the result differs only by the receipt format
-# (normalize/FIX1851.toml). The whole-model routes and the refusals agree on
-# the whole stream.
+# (normalize/FIX1851.toml). The function-element path compares the shared
+# result fields through the end. The whole-model routes and the refusals
+# agree on the whole stream.
 
 [[gate]]
 entries = ["set-map-sequence-path"]
-through = "layer"
-trial = 3
-
-[[gate]]
-entries = ["set-map-function-element"]
 through = "layer"
 trial = 3
 
@@ -39,5 +35,5 @@ through = "layer"
 trial = 1
 
 [[gate]]
-entries = ["set-map-sequence-search", "set-map-sequence-refined", "set-map-sequence-inductive", "set-map-limit-over", "set-map-boolean-element"]
+entries = ["set-map-sequence-search", "set-map-sequence-refined", "set-map-sequence-inductive", "set-map-limit-over", "set-map-function-element", "set-map-boolean-element"]
 through = "end"
