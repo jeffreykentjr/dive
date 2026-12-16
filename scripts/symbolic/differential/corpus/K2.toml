@@ -289,7 +289,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# An operator passed as an argument: Python fails by accident.
+# An operator passed as an argument, called by name (#1805).
 [[entry]]
 id = "assume-operator-argument"
 kind = "source"

@@ -1,0 +1,160 @@
+# Operators passed as arguments (#1805), as in APCigaretteSmokers'
+# `ChooseOne(S, P(_))` called with a LAMBDA: passed by name.
+
+# A named definition applied twice through one parameter, and a LAMBDA passed
+# on from F to G; every invariant holds.
+[[entry]]
+id = "oparg-holds"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..4
+Inc(n) == (n + 1) % 5
+Twice(P(_), v) == P(P(v))
+G(Q(_), v) == Q(v) /\ Q(v + 1)
+F(P(_), v) == G(P, v)
+Init == x = 0
+Next == x' = Inc(x)
+Small == F(LAMBDA n : n < 5, x)
+Ahead == Twice(Inc, x) # 3
+Wraps == Twice(Inc, x) \in 0..4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Wraps
+CHECK_DEADLOCK FALSE
+'''
+
+# G applies the LAMBDA F passed on to `x + 1`: `Small` fails at `x = 4`.
+[[entry]]
+id = "oparg-pass-on"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..4
+Inc(n) == (n + 1) % 5
+Twice(P(_), v) == P(P(v))
+G(Q(_), v) == Q(v) /\ Q(v + 1)
+F(P(_), v) == G(P, v)
+Init == x = 0
+Next == x' = Inc(x)
+Small == F(LAMBDA n : n < 5, x)
+Ahead == Twice(Inc, x) # 3
+Wraps == Twice(Inc, x) \in 0..4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Small
+CHECK_DEADLOCK FALSE
+'''
+
+# `Twice(Inc, x)` reaches 3 from `x = 1`.
+[[entry]]
+id = "oparg-twice"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..4
+Inc(n) == (n + 1) % 5
+Twice(P(_), v) == P(P(v))
+G(Q(_), v) == Q(v) /\ Q(v + 1)
+F(P(_), v) == G(P, v)
+Init == x = 0
+Next == x' = Inc(x)
+Small == F(LAMBDA n : n < 5, x)
+Ahead == Twice(Inc, x) # 3
+Wraps == Twice(Inc, x) \in 0..4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Ahead
+CHECK_DEADLOCK FALSE
+'''
+
+# A LAMBDA guard on a primed variable inside the next-state action.
+[[entry]]
+id = "oparg-primed"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..3 /\ y \in 0..3
+Holds(P(_), v) == P(v)
+Init == x = 0 /\ y = 0
+Next == /\ x' = (x + 1) % 4
+        /\ \/ y' = x
+           \/ y' = (x + 1) % 4
+        /\ Holds(LAMBDA v : y' # v, x)
+Same == y = x
+Low == x < 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Same
+INVARIANT Low
+CHECK_DEADLOCK FALSE
+'''
+
+# A LAMBDA that reads a bound variable of the frame of its use is refused
+# as a captured local.
+[[entry]]
+id = "oparg-captured"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..4
+Inc(n) == (n + 1) % 5
+Twice(P(_), v) == P(P(v))
+G(Q(_), v) == Q(v) /\ Q(v + 1)
+F(P(_), v) == G(P, v)
+Init == x = 0
+Next == x' = Inc(x)
+Small == F(LAMBDA n : n < 5, x)
+Ahead == Twice(Inc, x) # 3
+Wraps == Twice(Inc, x) \in 0..4
+Capture == \A k \in 0..1 : F(LAMBDA n : n # k + 7, x)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Capture
+CHECK_DEADLOCK FALSE
+'''

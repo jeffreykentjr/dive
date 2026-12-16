@@ -1002,22 +1002,46 @@ class SourceModel(FiniteRelation):
     def node(self, i):
         return unpack(self.ir["exprs"][i]["expr"])
 
+    @staticmethod
+    def callee(op, env):
+        """The definition an operator names, and whether it was reached through
+        an operator parameter of the current frame, which holds it under
+        ("operator", slot): an operator argument is passed by name."""
+        if "Def" in op:
+            return op["Def"], False
+        if "Param" in op:
+            require(op["Param"]["up"] == 0, "captured local")
+            key = ("operator", op["Param"]["slot"])
+            require(key in env, "unbound operator parameter")
+            return env[key], True
+        raise Unsupported("unsupported operator argument or dynamic callee")
+
     def call(self, tag, data, env, assigned):
-        if tag == "Apply":
-            require("Def" in data["callee"], "unsupported operator argument or dynamic callee")
-        idx = data if tag == "Def" else data["callee"]["Def"]
+        idx, through = (data, False) if tag == "Def" else self.callee(data["callee"], env)
         require(idx not in self.overrides, "operator or layout body replaced by a value")
         d = self.ir["defs"][idx]
         require(
             # A LET operator with parameters runs in its own frame like a top-level
             # one; a name it captures from the enclosing frame is a captured local.
-            (d["scope"] == "TopLevel" or (isinstance(d["scope"], dict) and "Local" in d["scope"]))
+            # A LAMBDA is called only through the operator parameter it was passed to.
+            (d["scope"] == "TopLevel" or (isinstance(d["scope"], dict) and "Local" in d["scope"])
+             or (through and isinstance(d["scope"], dict) and "Inline" in d["scope"]))
             and d["source"] is None and not d["recursive"] and not d["std"],
             "local, instantiated, recursive or standard operator: " + d["name"]
         )
         args = [] if tag == "Def" else data["args"]
         require(len(args) == len(d["params"]), "operator arity")
-        return d["body"], {i: self.eval(a["Expr"]["expr"], env, assigned) for i, a in enumerate(args)}
+        frame = {}
+        for i, a in enumerate(args):
+            if "Expr" in a:
+                frame[i] = self.eval(a["Expr"]["expr"], env, assigned)
+            else:
+                # A user definition, a LAMBDA or a parameter passed on is bound by
+                # name; any other operator argument is refused.
+                op = a["Op"]["op"]
+                require("Def" in op or "Param" in op, "operator argument")
+                frame[("operator", i)] = self.callee(op, env)[0]
+        return d["body"], frame
 
     def member_domain(self, expr, env, assigned):
         return self.eval(expr, env, assigned)

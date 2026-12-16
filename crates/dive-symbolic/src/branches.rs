@@ -336,12 +336,8 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             return recurse(cx, call, lazy.body, &lazy.env, call.action_conjunct, emit);
         }
         Expr::Apply { callee, args } => {
-            let OpRef::Def(def) = callee else {
-                return Err(Error::refusal(
-                    "unsupported operator argument or dynamic callee",
-                ));
-            };
-            let (body, frame) = called(cx, call, *def, args)?;
+            let args: &[Arg] = args;
+            let (body, frame) = applied(cx, call, callee, args)?;
             return recurse(cx, call, body, &frame, call.action_conjunct, emit);
         }
         Expr::Junction { kind, items, .. } => {
@@ -464,6 +460,21 @@ fn called(
 ) -> Result<(ExprId, Env), Error> {
     in_action(cx, call, |cx| {
         core::call(cx, def, args, call.env, call.assigned)
+    })
+}
+
+/// The body and frame of `callee(args)`, where the callee may be an
+/// operator parameter bound to the definition passed, under the branch
+/// guard as [`called`].
+#[inline(never)]
+fn applied(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    callee: &OpRef,
+    args: &[Arg],
+) -> Result<(ExprId, Env), Error> {
+    in_action(cx, call, |cx| {
+        core::apply_call(cx, callee, args, call.env, call.assigned)
     })
 }
 
