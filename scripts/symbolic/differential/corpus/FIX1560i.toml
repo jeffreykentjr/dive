@@ -1,0 +1,565 @@
+# Integers comparisons as arms of a disjunction in action position (#1560,
+# the Examples MissionariesAndCannibals's IsSafe under EXTENDS Integers),
+# over negative values too. dive-api/tests/symbolic_integer_guards.rs checks
+# the same models against Core. Each model is read whole and on a path of 7
+# steps.
+
+[[entry]]
+id = "intguard-disjunct-below4-source"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..5
+Safe(v) == \/ v = 5 \/ v =< 3
+Called == x' = (x + 1) % 6 /\ Safe(x)
+Init == x = 0
+Next == /\ \/ x = 5 \/ x =< 3
+        /\ x' = (x + 1) % 6
+Below4 == x < 4
+Below5 == x < 5
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below4
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-disjunct-below4-path"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [7]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..5
+Safe(v) == \/ v = 5 \/ v =< 3
+Called == x' = (x + 1) % 6 /\ Safe(x)
+Init == x = 0
+Next == /\ \/ x = 5 \/ x =< 3
+        /\ x' = (x + 1) % 6
+Below4 == x < 4
+Below5 == x < 5
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below4
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-disjunct-below5-source"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..5
+Safe(v) == \/ v = 5 \/ v =< 3
+Called == x' = (x + 1) % 6 /\ Safe(x)
+Init == x = 0
+Next == /\ \/ x = 5 \/ x =< 3
+        /\ x' = (x + 1) % 6
+Below4 == x < 4
+Below5 == x < 5
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below5
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-disjunct-below5-path"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [7]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..5
+Safe(v) == \/ v = 5 \/ v =< 3
+Called == x' = (x + 1) % 6 /\ Safe(x)
+Init == x = 0
+Next == /\ \/ x = 5 \/ x =< 3
+        /\ x' = (x + 1) % 6
+Below4 == x < 4
+Below5 == x < 5
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below5
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-call-below4-source"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..5
+Safe(v) == \/ v = 5 \/ v =< 3
+Called == x' = (x + 1) % 6 /\ Safe(x)
+Init == x = 0
+Next == Called
+Below4 == x < 4
+Below5 == x < 5
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below4
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-call-below4-path"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [7]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..5
+Safe(v) == \/ v = 5 \/ v =< 3
+Called == x' = (x + 1) % 6 /\ Safe(x)
+Init == x = 0
+Next == Called
+Below4 == x < 4
+Below5 == x < 5
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below4
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-call-below5-source"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..5
+Safe(v) == \/ v = 5 \/ v =< 3
+Called == x' = (x + 1) % 6 /\ Safe(x)
+Init == x = 0
+Next == Called
+Below4 == x < 4
+Below5 == x < 5
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below5
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-call-below5-path"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [7]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..5
+Safe(v) == \/ v = 5 \/ v =< 3
+Called == x' = (x + 1) % 6 /\ Safe(x)
+Init == x = 0
+Next == Called
+Below4 == x < 4
+Below5 == x < 5
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below5
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-cardinality-below2-source"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..5
+IsSafe(S) == \/ S \subseteq {1}
+             \/ Cardinality(S \cap {2}) =< Cardinality(S \cap {3})
+Init == x = 0
+Next == /\ IsSafe({x})
+        /\ x' = (x + 1) % 6
+Below2 == x < 2
+Below3 == x < 3
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below2
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-cardinality-below2-path"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [7]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..5
+IsSafe(S) == \/ S \subseteq {1}
+             \/ Cardinality(S \cap {2}) =< Cardinality(S \cap {3})
+Init == x = 0
+Next == /\ IsSafe({x})
+        /\ x' = (x + 1) % 6
+Below2 == x < 2
+Below3 == x < 3
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below2
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-cardinality-below3-source"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..5
+IsSafe(S) == \/ S \subseteq {1}
+             \/ Cardinality(S \cap {2}) =< Cardinality(S \cap {3})
+Init == x = 0
+Next == /\ IsSafe({x})
+        /\ x' = (x + 1) % 6
+Below2 == x < 2
+Below3 == x < 3
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below3
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-cardinality-below3-path"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [7]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..5
+IsSafe(S) == \/ S \subseteq {1}
+             \/ Cardinality(S \cap {2}) =< Cardinality(S \cap {3})
+Init == x = 0
+Next == /\ IsSafe({x})
+        /\ x' = (x + 1) % 6
+Below2 == x < 2
+Below3 == x < 3
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Below3
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-negative-leq-negative-source"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in -3..3
+Init == x = -3
+Next == /\ \/ x = 3 \/ x =< -1
+        /\ x' = IF x + (1) \in -3..3 THEN x + (1) ELSE -3
+Negative == x < 0
+Above == x > -1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Negative
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-negative-leq-negative-path"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [7]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in -3..3
+Init == x = -3
+Next == /\ \/ x = 3 \/ x =< -1
+        /\ x' = IF x + (1) \in -3..3 THEN x + (1) ELSE -3
+Negative == x < 0
+Above == x > -1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Negative
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-negative-lt-negative-source"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in -3..3
+Init == x = -3
+Next == /\ \/ x = 3 \/ x < -1
+        /\ x' = IF x + (1) \in -3..3 THEN x + (1) ELSE -3
+Negative == x < 0
+Above == x > -1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Negative
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-negative-lt-negative-path"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [7]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in -3..3
+Init == x = -3
+Next == /\ \/ x = 3 \/ x < -1
+        /\ x' = IF x + (1) \in -3..3 THEN x + (1) ELSE -3
+Negative == x < 0
+Above == x > -1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Negative
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-negative-geq-above-source"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in -3..3
+Init == x = 3
+Next == /\ \/ x = -3 \/ x >= 0
+        /\ x' = IF x + (-1) \in -3..3 THEN x + (-1) ELSE 3
+Negative == x < 0
+Above == x > -1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Above
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-negative-geq-above-path"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [7]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in -3..3
+Init == x = 3
+Next == /\ \/ x = -3 \/ x >= 0
+        /\ x' = IF x + (-1) \in -3..3 THEN x + (-1) ELSE 3
+Negative == x < 0
+Above == x > -1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Above
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-negative-gt-above-source"
+kind = "source"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in -3..3
+Init == x = 3
+Next == /\ \/ x = -3 \/ x > 0
+        /\ x' = IF x + (-1) \in -3..3 THEN x + (-1) ELSE 3
+Negative == x < 0
+Above == x > -1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Above
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "intguard-negative-gt-above-path"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [7]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in -3..3
+Init == x = 3
+Next == /\ \/ x = -3 \/ x > 0
+        /\ x' = IF x + (-1) \in -3..3 THEN x + (-1) ELSE 3
+Negative == x < 0
+Above == x > -1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Above
+CHECK_DEADLOCK FALSE
+'''
