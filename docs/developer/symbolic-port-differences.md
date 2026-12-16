@@ -17,6 +17,10 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 - `deep-encode`. induction.encode recurses once or twice per diagram level (twice through a complement edge), so under check.py's recursion limit of 1000 a predicate with a path of 500 to 1000 decision nodes or more is refused with a RecursionError when written. The Rust writer has no such limit and writes every predicate up to the node limit.
 - `lone-surrogates`. a string with a lone surrogate (an escaped one, or one encoded in UTF-8, UTF-16 or UTF-32, which Python's surrogatepass reads) reads with U+FFFD in its place. No format name, member name or bit the reader checks contains one, so the function read is the same. A receipt is judged by its context, actions and MAC, which a lone surrogate makes invalid in both engines.
 
+## [FIX1560b](../../scripts/symbolic/differential/normalize/FIX1560b.toml)
+
+- `boolean-select-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
+
 ## [FIX1560p](../../scripts/symbolic/differential/normalize/FIX1560p.toml)
 
 - `prefix-guards-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.

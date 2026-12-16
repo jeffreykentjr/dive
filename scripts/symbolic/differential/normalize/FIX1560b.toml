@@ -1,0 +1,11 @@
+# Slice FIX1560b: declared differences between bounded_path.py and the Rust
+# symbolic path, as in slice T2 (normalize/T2.toml).
+
+[[mask]]
+id = "boolean-select-receipt-v2"
+entries = ["boolean-select-record-bad", "boolean-select-record-fine", "boolean-select-variable-bad", "boolean-select-variable-fine", "boolean-select-except-bad", "boolean-select-except-fine"]
+stage = "result"
+field = "row.query"
+keys = ["format", "input_sha256", "exporter_sha256"]
+python = "query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary"
+rust = "query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest"
