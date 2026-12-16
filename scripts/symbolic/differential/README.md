@@ -259,7 +259,7 @@ progress: the stage whose event would have come next.
 
 | stage | kinds | fields | meaning |
 | --- | --- | --- | --- |
-| `retry` | all | `cause`, `at`, `reason?`, `class?`, `escapes?` | another bind takes over. Causes: `value-permutation` (the permuted model replaces the source model), `whole-values` (the whole-value model does), `changed-relation` and `restart` (the refinement worker starts again), all with `reason` and `class`; and `layout-growth` (the next property or inferred path trial) with `escapes` as `[variable, [keys]]` and `at` equal to `support` for a property and `layer` for a path |
+| `retry` | all | `cause`, `at`, `reason?`, `class?`, `escapes?` | another bind takes over. Causes: `value-permutation` (the permuted model replaces the source model), `whole-values` (the whole-value model does), `changed-relation` and `restart` (the refinement worker starts again), `layout-choice` (a path binds the next configured invariant as its layout, or an inferred layout, after a refusal), all with `reason` and `class`; and `layout-growth` (the next property or inferred path trial) with `escapes` as `[variable, [keys]]` and `at` equal to `support` for a property and `layer` for a path |
 | `grow` | all | `at`, `members` | a refinement attempt begins with these members added: sorted keys of `(path, member)` pairs |
 | `refusal` | all | `at`, `verdict`, `reason`, `class`, `row?` | the driver gave up; `end` follows. `verdict` is `unsupported`, `stopped`, `error` or `inconclusive`; `row` holds any other fields of the refusing row |
 | `unported` | all | `at`, `feature?` | an emitter that does not implement the next stage stops here; `end` follows |
