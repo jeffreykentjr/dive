@@ -1574,8 +1574,8 @@ class SourceModel(FiniteRelation):
     def live_alternatives(self, value, spare):
         """The live alternatives of a state-dependent scalar index, or None for a
         set or a ground index (ops.rs `live_alternatives`). A spare layout code
-        is skipped only where legal_codes rules it out; one live in a legal
-        state refuses with spare."""
+        is skipped only where legal_codes or the evaluation context rules it
+        out; one live in a legal state of the context refuses with spare."""
         if isinstance(value, Members):
             return None
         atom = self.whole_sequence(value)
@@ -1587,7 +1587,12 @@ class SourceModel(FiniteRelation):
         out = []
         for k, g in live:
             if self.padding(k):
-                require(g & self.legal_codes() == self.b.false, spare)
+                # Only the evaluation context can reach the code, as for a
+                # partial operator (ops.rs `live_alternatives`).
+                bad = g & self.legal_codes()
+                if self.context is not None:
+                    bad &= self.context
+                require(bad == self.b.false, spare)
                 continue
             out.append((k, g))
         return out
