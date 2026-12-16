@@ -216,3 +216,47 @@ fn integers_comparisons_guard_actions_as_in_core() -> Checked {
     }
     Ok(())
 }
+
+/// Membership in nested function sets and in filters over `Nat` and `Int`,
+/// on the counter pair that goes negative.
+const NESTED: &str = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE dist
+Init == dist = [n \in {1, 2} |-> 0]
+Next == \E n \in {1, 2} : dist[n] > 0 - 2 /\ dist' = [dist EXCEPT ![n] = dist[n] - 1]
+Rows == [k \in {1, 2} |-> dist]
+NestedInt == Rows \in [{1, 2} -> [{1, 2} -> Int]]
+NestedNat == Rows \in [{1, 2} -> [{1, 2} -> Nat]]
+Above == dist \in [{1, 2} -> {n \in Int : n > 0 - 2}]
+NotNat == dist[1] \notin {n \in Nat : n < 5} => dist[1] < 0
+====
+";
+
+#[test]
+fn nested_and_filtered_integer_sets_agree_with_core() -> Checked {
+    let folder = Folder::new("nested")?;
+    // `NestedNat` fails after one step and `Above` after two; `NestedInt`
+    // and `NotNat` hold on every path of four steps.
+    for invariant in ["NestedInt", "NestedNat", "Above", "NotNat"] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {invariant}\nCHECK_DEADLOCK FALSE\n");
+        folder.agrees_with_core(NESTED, &cfg, 4)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_scalar_where_a_function_set_expects_a_function_is_refused() -> Checked {
+    let folder = Folder::new("scalar")?;
+    let module = NESTED.replace(
+        "NotNat ==",
+        "Scalar == dist[1] \\in [{1, 2} -> [{1, 2} -> Nat]]\nNotNat ==",
+    );
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Scalar\nCHECK_DEADLOCK FALSE\n";
+    let (status, row) = folder.check(&module, cfg, 4)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert!(
+        text(&row, "reason").contains("function-space element kind"),
+        "{row:?}"
+    );
+    Ok(())
+}

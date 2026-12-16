@@ -154,7 +154,10 @@ arithmetic operators, including unary minus and `\div`.
 divides as TLC's `Naturals` module does. A divisor that can be zero is
 refused as `division by zero`, where `dive check` stops with TLC's error.
 `x \in Nat`, `x \in Int`, `f \in [S -> Nat]` and `f \in [S -> Int]` are
-decided for integer values without enumerating `Nat` or `Int`. A primed
+decided for integer values without enumerating `Nat` or `Int`, and so are
+nested function sets such as `[S -> [T -> Nat]]` and filters such as
+`{n \in Nat : n > 0}`, whose predicate is read only for the values in its
+source set. A primed
 variable must be assigned before it is read.
 A guard over the current state may combine tests,
 Boolean variables and applications of a state variable's function such as

@@ -1255,14 +1255,68 @@ class SourceModel(FiniteRelation):
             return set_expr["callee"] == {"Std": "IntegersInt"}
         return None
 
-    def integer_membership(self, value, signed):
-        """Whether a choice among integers is in Int (signed) or Nat."""
+    def integer_alternatives(self, value):
+        """The alternatives of value other than padding, after checking each is an integer."""
         message = "integer membership requires finite integer alternatives"
         require(isinstance(value, Atom), message)
         # Padding codes are no value of the state, as `r.f` skips them.
         keys = [(key, bit) for key, bit in value.items() if not self.padding(key)]
         require(all(isinstance(key, tuple) and key[0] == "int" for key, _ in keys), message)
-        return self.any(bit for key, bit in keys if signed or key[1] >= 0)
+        return keys
+
+    def integer_membership(self, value, signed):
+        """Whether a choice among integers is in Int (signed) or Nat."""
+        return self.any(bit for key, bit in self.integer_alternatives(value) if signed or key[1] >= 0)
+
+    def pointwise_set(self, i):
+        """Whether membership in set i is decided point by point: a function set
+        whose codomain is Nat, Int or such a set again, or a filter over Nat or
+        Int with one bound name, alone or as such a codomain."""
+        kind, x = self.node(i)
+        if kind == "FcnSet":
+            return self.integer_set(x["range"]) is not None or self.pointwise_set(x["range"])
+        if kind == "SetFilter":
+            bound = x["bound"]
+            return (not bound["tuple"] and len(bound["vars"]) == 1 and bound["domain"] is not None
+                    and self.integer_set(bound["domain"]) is not None)
+        return False
+
+    def pointwise_membership(self, value, i, env, assigned):
+        """Whether value is in set i, decided point by point and never by
+        enumerating Nat or Int. A filter's predicate is evaluated only for the
+        alternatives in its source set, as TLC tests the source set first; a
+        finite codomain is evaluated once and read by contains."""
+        signed = self.integer_set(i)
+        if signed is not None:
+            return self.integer_membership(value, signed)
+        kind, x = self.node(i)
+        if kind == "FcnSet":
+            domain = self.eval(x["domain"], env, assigned)
+            require(isinstance(value, Function), "function-space element kind")
+            inside = self.same(Members((k, self.b.true) for k in value), domain)
+            range_ = x["range"]
+            codomain = None
+            if self.integer_set(range_) is None and not self.pointwise_set(range_):
+                codomain = self.eval(range_, env, assigned)
+            for member in value.values():
+                if codomain is None:
+                    term = self.pointwise_membership(member, range_, env, assigned)
+                else:
+                    term = self.contains(member, codomain)
+                inside = inside & term
+            return inside
+        if kind == "SetFilter" and self.pointwise_set(i):
+            bound = x["bound"]
+            slot = bound["vars"][0]
+            signed = self.integer_set(bound["domain"])
+            found = self.b.false
+            for key, when in self.integer_alternatives(value):
+                if not (signed or key[1] >= 0) or when == self.b.false:
+                    continue
+                scope = {**env, slot: self.bound_value(key)}
+                found = found | (when & self.boolean(self.eval(x["pred"], scope, assigned)))
+            return found
+        return self.contains(value, self.eval(i, env, assigned))
 
     def numeric(self, op, args):
         if op == "FiniteSetsCardinality":
@@ -2120,18 +2174,13 @@ class SourceModel(FiniteRelation):
             if op == "Domain" and len(x["args"]) == 1:
                 return self.domain(a)
             require(len(x["args"]) == 2, "unsupported builtin " + op)
-            kind, set_expr = self.node(x["args"][1])
             if op in ("In", "NotIn") and (signed := self.integer_set(x["args"][1])) is not None:
                 # Membership in Nat or Int, decided without evaluating the set.
                 present = self.integer_membership(a, signed)
                 return ~present if op == "NotIn" else present
-            if op in ("In", "NotIn") and kind == "FcnSet" and (signed := self.integer_set(set_expr["range"])) is not None:
-                # [S -> Nat] and [S -> Int]: the domain is evaluated, the
-                # codomain decided per value as above.
-                domain = sub(set_expr["domain"])
-                require(isinstance(a, Function), "function-space element kind")
-                inside = self.same(Members((k, self.b.true) for k in a), domain) & self.conjunction(
-                    self.integer_membership(v, signed) for v in a.values())
+            if op in ("In", "NotIn") and self.pointwise_set(x["args"][1]):
+                # [S -> Nat], [S -> [T -> Int]], {n \in Nat : P}: decided point by point.
+                inside = self.pointwise_membership(a, x["args"][1], env, assigned)
                 return ~inside if op == "NotIn" else inside
             b = sub(x["args"][1])
             if op in ("Eq", "Neq"):
