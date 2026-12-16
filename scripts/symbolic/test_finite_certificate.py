@@ -10,7 +10,33 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
+
+HERE = Path(__file__).resolve().parent
+# Far past the readers' 1000-level bound, so a reader that recursed per level
+# would overflow its stack instead of refusing (#1859).
+DEEP = 100_000
+
+
+def deep_documents():
+    """Certificates nested DEEP levels: arrays, objects, and arrays left open."""
+    return {
+        "arrays": "[" * DEEP + "]" * DEEP,
+        "objects": '{"a": ' * DEEP + "1" + "}" * DEEP,
+        "unclosed": "[" * DEEP,
+    }
+
+
+def oracle_reads(path):
+    """What the Python oracle's `induction.read` does with `path`, in a child process so that a crash shows."""
+    probe = ("import pathlib, sys; sys.path.insert(0, sys.argv[1]); import induction\n"
+             "try:\n    induction.read(pathlib.Path(sys.argv[2]))\n"
+             "except RecursionError:\n    print('RecursionError')\n"
+             "else:\n    print('read')\n")
+    completed = subprocess.run([sys.executable, "-I", "-c", probe, HERE, path],
+                               capture_output=True, text=True, timeout=60)
+    return completed.returncode, completed.stdout.strip()
 
 
 def run(dive, root):
@@ -55,6 +81,15 @@ NoBoundary == x < 2
     assert len(data["inside"]) == 2 and len(data["boundary"]) == 1
     assert checked("--verify-predicate", 0)["authorized_closure"]
     assert checked("--verify-predicate", 5, deadline="1ms")["verdict"] == "stopped"
+    for name, text in deep_documents().items():
+        artifact.write_text(text)
+        refused = checked("--verify-predicate", 3)
+        assert refused["failed_obligation"] == "JSON document nests deeper than 1000 levels", (name, refused)
+        # The oracle refuses the same document without crashing: `json.loads` raises RecursionError,
+        # which the engine reports as an unsupported result.
+        oracle = oracle_reads(artifact)
+        assert oracle == (0, "RecursionError"), (name, oracle)
+    artifact.write_bytes(first)
     cfg.write_text(base + "INVARIANT Nonnegative NoBoundary\n")
     for sign in (True, False):
         result = checked("--verify-predicate", 3, sign)
