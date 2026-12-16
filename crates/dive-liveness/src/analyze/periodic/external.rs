@@ -309,6 +309,9 @@ pub struct GraphCheck<'m> {
     policy: AcceptancePolicy,
     graph_labels: GraphLabelPolicy,
     periodic: bool,
+    /// The `VIEW` certificate's shifted variable, when the quotient was
+    /// certified by shifting ([`crate::view::shift`]).
+    view_shift: Option<crate::view::shift::Shifted>,
     d: Decisions,
 }
 
@@ -380,8 +383,17 @@ impl<'m> GraphCheck<'m> {
             policy,
             graph_labels,
             periodic: schedule.is_some(),
+            view_shift: None,
             d: Decisions::new(checks),
         })
+    }
+
+    /// Records that the `VIEW` quotient was certified by shifting
+    /// ([`crate::view::shift::certify_shift`]), so a violation's word is
+    /// lifted by shifting each step of the representatives' word to the
+    /// lifted state's prefix instead of matching the `VIEW`.
+    pub fn set_view_shift(&mut self, shifted: Option<crate::view::shift::Shifted>) {
+        self.view_shift = shifted;
     }
 
     /// Search all configured properties on each due prefix, in configuration

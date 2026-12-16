@@ -10,6 +10,14 @@
 //! on such a successor of the last state: the loop's first state itself, or
 //! another state of its class, which the trace then lists after the loop.
 //!
+//! Under a `VIEW` certified by shifting ([`crate::view::shift`]) a class
+//! holds states `σ_q(r)` that need not share the `VIEW` of their
+//! successors' classes, so a step is not matched by `VIEW`. The step from
+//! the lifted state `x = σ_q(r)` that matches the representative's step
+//! `a = σ_c(r)` to `σ_c(t)` is `σ_q(t)`: the original with the
+//! representative's prefix `c` replaced by `x`'s prefix `q`. The certificate
+//! proves it is a successor of `x` with the same action atoms.
+//!
 //! The lifted behavior has the word's labels at every position, so the
 //! properties are attributed on it, and independent validation checks it.
 
@@ -19,6 +27,7 @@ use dive_model::Model;
 
 use super::{AnalysisError, EvaluationErrors, PreparedProperty, StateContext, atom};
 use crate::formula::AtomKind;
+use crate::view::shift::{self, Shifted};
 
 /// A word lifted from class representatives to actual states.
 pub(super) struct Lifted {
@@ -31,13 +40,15 @@ pub(super) struct Lifted {
 
 /// Lifts the representatives `reps`, whose step `i` goes to the actual
 /// original `afters[i]` (the representative itself for a stutter) and whose
-/// last step closes on `reps[back_to]`'s class.
+/// last step closes on `reps[back_to]`'s class. `shifted` names the
+/// variable of a `VIEW` certified by shifting.
 pub(super) fn lift(
     model: &Model,
     plans: &[PreparedProperty],
     reps: &[StateVals],
     afters: &[StateVals],
     back_to: usize,
+    shifted: Option<Shifted>,
     evaluation: (
         &dive_runtime::budget::EvaluationControl,
         &mut EvaluationErrors,
@@ -50,6 +61,7 @@ pub(super) fn lift(
     let mut lifter = Lifter {
         model,
         plans,
+        shifted,
         control,
         errors,
     };
@@ -83,6 +95,7 @@ pub(super) fn lift(
 struct Lifter<'a> {
     model: &'a Model,
     plans: &'a [PreparedProperty],
+    shifted: Option<Shifted>,
     control: &'a dive_runtime::budget::EvaluationControl,
     errors: &'a mut EvaluationErrors,
 }
@@ -101,6 +114,9 @@ impl Lifter<'_> {
     ) -> Result<StateVals, AnalysisError> {
         if from == rep && prefer.is_none_or(|p| p == after) {
             return Ok(after.clone());
+        }
+        if let Some(shifted) = self.shifted {
+            return self.shifted_step(shifted, from, rep, after);
         }
         let want_view = self.view(after)?;
         let want_atoms = self.action_atoms(rep, after)?;
@@ -135,6 +151,47 @@ impl Lifter<'_> {
         }
         Err(AnalysisError::Inconsistent(
             "a step of the VIEW word has no matching actual step",
+        ))
+    }
+
+    /// The step of `from = σ_q(r)` matching the representative `rep =
+    /// σ_c(r)`'s step to `after = σ_c(t)`: `σ_q(t)`, which must be a
+    /// successor of `from` (or `from` itself) with the same action atoms.
+    fn shifted_step(
+        &mut self,
+        shifted: Shifted,
+        from: &StateVals,
+        rep: &StateVals,
+        after: &StateVals,
+    ) -> Result<StateVals, AnalysisError> {
+        let inconsistent = |_: String| AnalysisError::Inconsistent("a shifted VIEW state");
+        let full = |s: &StateVals| -> Result<Vec<dive_value::Value>, AnalysisError> {
+            s.iter()
+                .cloned()
+                .collect::<Option<Vec<_>>>()
+                .ok_or(AnalysisError::Inconsistent("a shifted VIEW state"))
+        };
+        let (from_full, rep_full, after_full) = (full(from)?, full(rep)?, full(after)?);
+        let var = shifted.var;
+        let (q, from_red) = shift::reduce(self.model, &from_full, var).map_err(inconsistent)?;
+        let (c, rep_red) = shift::reduce(self.model, &rep_full, var).map_err(inconsistent)?;
+        if from_red != rep_red {
+            return Err(AnalysisError::Inconsistent(
+                "a lifted state outside its shifted VIEW class",
+            ));
+        }
+        let t = shift::strip(self.model, &after_full, var, &c).map_err(inconsistent)?;
+        let want: StateVals = shift::prepend(self.model, &t, var, &q)
+            .map_err(inconsistent)?
+            .into_iter()
+            .map(Some)
+            .collect();
+        let want_atoms = self.action_atoms(rep, after)?;
+        if self.candidates(from)?.contains(&want) && self.action_atoms(from, &want)? == want_atoms {
+            return Ok(want);
+        }
+        Err(AnalysisError::Inconsistent(
+            "a step of the shifted VIEW word has no matching actual step",
         ))
     }
 

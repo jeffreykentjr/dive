@@ -1028,6 +1028,21 @@ classes. TLC instead labels two classes by the first step it generates
 between them, so its answer can depend on generation order
 ([D-059](../tlc-differences.md#d-059-liveness-under-a-view-whose-steps-into-one-class-differ)).
 
+A `VIEW` that drops the common prefix of the sequences of one function, such
+as the Examples `MCDistributedReplicatedLog`'s `DropCommonPrefix`, merges
+states whose logs differ in that prefix, and the proof above fails because
+the actions read the lengths of the logs. Core then proves instead that each
+class behaves the same whatever the dropped prefix is: every action,
+invariant and temporal formula is evaluated with the prefix opaque and must
+read only the rest of the sequences. The verdict and TLC's counts are then
+reported. A violation's loop closes on the loop's first state with a sequence
+inserted after its common prefix, which the trace validator checks for every
+such prefix ([shifted lassos](traces.md#shifted-lassos)). A formula that reads
+the prefix itself, such as `Len(cLogs[s]) < 7`, is not certified, and the
+check runs on the full state space as above. `--compat=tlc` refuses a
+property that reads the length of a dropped prefix, which TLC's 32-bit
+integers bound.
+
 Invariants (`INVARIANT`, and `PROPERTY` parts of the form `[]P`) and action
 properties `[][A]_v` are checked during the search, on the kept states and
 the steps out of them. A violation found there is reported with TLC's

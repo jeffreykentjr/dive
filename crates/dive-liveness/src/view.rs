@@ -60,6 +60,8 @@ use dive_value::Value;
 use crate::formula::AtomKind;
 use crate::plan::{AtomTest, PredicateAtom};
 
+pub mod shift;
+
 /// A complete quotient graph to certify.
 pub trait Quotient {
     /// The classes found so far. A quotient may find more as their
