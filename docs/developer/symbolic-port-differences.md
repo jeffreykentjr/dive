@@ -25,6 +25,10 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 
 - `prefix-guards-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
+## [FIX1560r](../../scripts/symbolic/differential/normalize/FIX1560r.toml)
+
+- `read-index-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
+
 ## [FIX1560u](../../scripts/symbolic/differential/normalize/FIX1560u.toml)
 
 - `unchanged-nested-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
