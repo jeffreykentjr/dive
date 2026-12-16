@@ -17,7 +17,8 @@ use dive_symbolic::input::{InputFormat, NamedExpr, Profile, SymbolicInput};
 use dive_symbolic::path::{self, Answer, OUTSIDE_LAYOUT, Query};
 use dive_symbolic::probe::{Probe, Silent};
 use dive_symbolic::pyjson::Json;
-use dive_symbolic::{Error, Limits};
+
+use dive_symbolic::{Error, Limits, Options, Session};
 
 type Outcome<T> = Result<T, String>;
 
@@ -271,5 +272,109 @@ fn a_named_layout_invariant_is_the_layout_or_the_refusal() -> Outcome<()> {
     let answer =
         check(COUNTER, &["Wide", "TypeOK"], Some("TypeOK"), 4, &mut Silent)?.map_err(text)?;
     assert_eq!(answer.layout, "invariant:TypeOK");
+    Ok(())
+}
+
+/// Limits whose cancel hook fires at poll `at` only, and the polls counted.
+/// A record whose only layout the whole-values route reads.
+const RECORD: &str = r#"---- MODULE Record ----
+VARIABLE r
+TypeOK == r \in [s : {"a", "b", "c"}]
+Init == TypeOK /\ r = [s |-> "a"]
+Next == \/ r.s = "a" /\ r' = [s |-> "b"]
+        \/ r.s = "c" /\ r' = [s |-> "d"]
+====
+"#;
+
+/// The stages, new managers and failures of a check, in order.
+#[derive(Default)]
+struct Stages(Vec<String>);
+
+impl Probe for Stages {
+    fn begin(&mut self, kind: &'static str) {
+        self.0.push(format!("begin {kind}"));
+    }
+
+    fn stage(&mut self, stage: &'static str) {
+        self.0.push(stage.to_owned());
+    }
+
+    fn failed(&mut self, error: &Error) {
+        self.0.push(format!("failed {error}"));
+    }
+
+    fn fresh(&mut self) {
+        self.0.push("fresh".to_owned());
+    }
+}
+
+/// The document of `names` behind a first invariant whose expression the
+/// specification does not have.
+fn broken(source: &str, names: &[&str]) -> Outcome<SymbolicInput> {
+    let mut input = document(source, names)?;
+    input.invariants.insert(
+        0,
+        NamedExpr {
+            name: "Broken".to_owned(),
+            expr: ExprId(u32::MAX),
+        },
+    );
+    Ok(input)
+}
+
+/// A layout candidate that fails with a bug, not a refusal, ends the check
+/// where it is read: neither the next candidate nor another route takes
+/// the check over.
+#[test]
+fn a_layout_candidate_bug_ends_the_check() -> Outcome<()> {
+    let input = broken(COUNTER, &["Wide", "TypeOK"])?;
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits).map_err(text)?;
+    let query = Query {
+        type_invariant: None,
+        bounds: &[4],
+        k_induction: None,
+    };
+    let mut stages = Stages::default();
+    match path::check(
+        &mut manager,
+        &input,
+        &query,
+        &limits,
+        &mut stages,
+        &mut || 0.0,
+    ) {
+        Err(Error::Bug(_)) => {}
+        Err(other) => return Err(format!("path: {other:?}")),
+        Ok(answer) => return Err(format!("path: answered on {}", answer.layout)),
+    }
+    assert!(
+        !stages.0.iter().any(|stage| stage == "fresh"),
+        "{:?}",
+        stages.0
+    );
+    for (what, source, names) in [
+        ("search", COUNTER, &["Wide", "TypeOK"][..]),
+        ("whole values", RECORD, &["TypeOK"][..]),
+    ] {
+        let input = broken(source, names)?;
+        let mut stages = Stages::default();
+        match Session::new(Limits::default()).step(&input, &Options::default(), &mut stages) {
+            Err(Error::Bug(_)) => {}
+            Err(other) => return Err(format!("{what}: {other:?}")),
+            Ok(_) => return Err(format!("{what}: answered")),
+        }
+        let last = stages
+            .0
+            .iter()
+            .rev()
+            .find(|stage| !stage.starts_with("failed "));
+        assert_eq!(
+            last.map(String::as_str),
+            Some("layout.types"),
+            "{what}: {:?}",
+            stages.0
+        );
+    }
     Ok(())
 }

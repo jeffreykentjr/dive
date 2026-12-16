@@ -606,7 +606,7 @@ fn write_string(out: &mut String, text: &str, ensure_ascii: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Json, Style, dumps, dumps_with, float_repr};
+    use super::{Json, Style, dumps, dumps_with, even_neighbor, float_repr};
     use crate::error::Error;
 
     fn text(value: &Json) -> String {
@@ -720,6 +720,26 @@ mod tests {
         assert_eq!(float_repr(f64::NAN), "nan");
         assert_eq!(text(&Json::Float(f64::NAN)), "NaN");
         assert_eq!(text(&Json::Float(f64::NEG_INFINITY)), "-Infinity");
+    }
+
+    /// A value exactly midway between two shortest candidates takes the one
+    /// whose last digit is even, as `CPython`'s repr does, whichever of the two
+    /// the formatter printed; a value that is not midway keeps its digits.
+    #[test]
+    fn a_midway_value_takes_its_even_neighbor() {
+        let midway = f64::from_bits(0x4314_eebc_4230_24f5);
+        assert_eq!(
+            even_neighbor(midway, "14729979664817253", 15),
+            Some(("14729979664817252".to_owned(), 15))
+        );
+        assert_eq!(even_neighbor(midway, "14729979664817252", 15), None);
+        assert_eq!(even_neighbor(0.5, "5", -1), None);
+        // Midway up: 1472997966481725.75 takes ...258, not ...257.
+        let up = f64::from_bits(0x4314_eebc_4230_24f7);
+        assert_eq!(
+            even_neighbor(up, "14729979664817257", 15),
+            Some(("14729979664817258".to_owned(), 15))
+        );
     }
 
     #[test]

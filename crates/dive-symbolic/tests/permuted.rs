@@ -719,3 +719,71 @@ fn refinement_binds_every_image_of_a_learned_member() -> Outcome<()> {
     assert_eq!(row["distinct"], json!(1), "{row}");
     Ok(())
 }
+
+/// A symmetric leader whose counter leaves `0..2` from a reached state.
+const LEADER: &str = r"---- MODULE Leader ----
+EXTENDS Naturals
+CONSTANTS Procs
+VARIABLES leader, n
+TypeInvariant == leader \in Procs /\ n \in 0..2
+Init == leader \in Procs /\ n = 0
+Next == \E p \in Procs : leader' = p /\ n' = STEP
+====
+";
+
+fn leader(step: &str, symmetry: Option<Symmetry>) -> Outcome<SymbolicInput> {
+    let ir = lower(&LEADER.replace("STEP", step))?;
+    Ok(SymbolicInput {
+        assumptions: Vec::new(),
+        check_deadlock: false,
+        constants: vec![Constant::Value(models(&["p", "q"]))],
+        constraints: Vec::new(),
+        explicit_deadlock: false,
+        format: InputFormat::Safety,
+        init: body(&ir, "Init")?,
+        invariants: vec![NamedExpr {
+            name: "TypeInvariant".to_owned(),
+            expr: body(&ir, "TypeInvariant")?,
+        }],
+        next: body(&ir, "Next")?,
+        overrides: BTreeMap::new(),
+        profile: dive_symbolic::input::Profile::Tlc,
+        specification: None,
+        step_properties: None,
+        symmetry,
+        ir,
+    })
+}
+
+fn bind_deferring(manager: &mut Manager, doc: &SymbolicInput) -> Result<Bound, Error> {
+    let request = Request {
+        input: doc,
+        type_invariant: Some("TypeInvariant"),
+        order_by_path: false,
+        single_partition: false,
+        learned: None,
+        direct_induction: false,
+        defer_escapes: true,
+    };
+    bind::step(manager, &request, &Limits::default(), &mut Silent)
+}
+
+/// The permuted route proves its generators against exact effects, so a
+/// session that defers escapes still gets the bind's refusal there, where
+/// the same escape without symmetry is deferred.
+#[test]
+fn value_permutation_refuses_an_escape_a_session_would_defer() -> Outcome<()> {
+    let mut manager = Manager::new(&Limits::default()).map_err(text)?;
+    let bound = bind_deferring(&mut manager, &leader("(n + 1) % 3", Some(one()))?).map_err(text)?;
+    permutations(&bound)?;
+    let mut manager = Manager::new(&Limits::default()).map_err(text)?;
+    let deferred = bind_deferring(&mut manager, &leader("n + 1", None)?).map_err(text)?;
+    assert!(
+        !manager.is_false(&deferred.model.invalid_sources),
+        "the escape is deferred"
+    );
+    let mut manager = Manager::new(&Limits::default()).map_err(text)?;
+    let reason = refusal(bind_deferring(&mut manager, &leader("n + 1", Some(one()))?))?;
+    assert_eq!(reason, "scalar assignment outside finite layout");
+    Ok(())
+}

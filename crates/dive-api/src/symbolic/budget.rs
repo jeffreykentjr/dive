@@ -553,4 +553,46 @@ mod tests {
             assert_eq!(half, Some((physical >> 21).max(1) << 20));
         }
     }
+
+    /// The supervisor's monitor names each stop it watches, in order: an
+    /// interrupt, then a spent deadline, then a resident size past its
+    /// ceiling; with none of them it lets the check run.
+    #[test]
+    fn the_monitor_reports_each_stop_it_watches() {
+        let idle = super::Monitor {
+            cancel: Some(Arc::new(AtomicBool::new(false))),
+            deadline: None,
+            ceiling: None,
+        };
+        assert!(idle.check().is_ok());
+        let interrupted = super::Monitor {
+            cancel: Some(Arc::new(AtomicBool::new(true))),
+            deadline: Some(std::time::Instant::now()),
+            ceiling: Some(0),
+        };
+        assert!(matches!(
+            interrupted.check(),
+            Err(Error::Stopped(StopReason::Canceled))
+        ));
+        let late = super::Monitor {
+            cancel: None,
+            deadline: Some(std::time::Instant::now()),
+            ceiling: None,
+        };
+        assert!(matches!(
+            late.check(),
+            Err(Error::Stopped(StopReason::Budget(reason))) if reason == super::TIME_LIMIT
+        ));
+        if dive_runtime::budget::resident_bytes().is_some() {
+            let full = super::Monitor {
+                cancel: None,
+                deadline: None,
+                ceiling: Some(0),
+            };
+            assert!(matches!(
+                full.check(),
+                Err(Error::Stopped(StopReason::Budget(reason))) if reason == super::MEMORY_EXHAUSTED
+            ));
+        }
+    }
 }

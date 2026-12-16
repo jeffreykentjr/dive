@@ -1308,4 +1308,30 @@ mod tests {
         assert!(!folder.path("certificate.json").exists());
         Ok(())
     }
+
+    /// The finite question's hook fires on either stop: the session's cancel
+    /// hook or a stop the caller reported. Requiring both would let the
+    /// question run on past an interrupt or deadline.
+    #[test]
+    fn the_question_hook_fires_on_either_stop() {
+        let canceled = super::Control {
+            limits: dive_symbolic::limits::Limits::default().with_cancel(Arc::new(|| true)),
+            gate: Arc::new(Gate::default()),
+            deadline: None,
+        };
+        assert!((canceled.hook())(), "a canceled session stops the question");
+        let reported = super::Control {
+            limits: dive_symbolic::limits::Limits::default(),
+            gate: Arc::new(Gate::default()),
+            deadline: None,
+        };
+        reported.gate.report();
+        assert!((reported.hook())(), "a reported stop stops the question");
+        let running = super::Control {
+            limits: dive_symbolic::limits::Limits::default(),
+            gate: Arc::new(Gate::default()),
+            deadline: None,
+        };
+        assert!(!(running.hook())(), "nothing stops a running question");
+    }
 }
