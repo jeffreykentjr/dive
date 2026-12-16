@@ -1220,6 +1220,24 @@ impl Explorer<'_> {
     }
 }
 
+/// Whether every conjunct of `c` holds, strong-Kleene across them: the
+/// computation a joint settlement of an open check repeats
+/// ([`Machine::settle_jointly`]).
+fn conjuncts_hold(m: &mut Machine, code: &Code, c: &Check) -> Result<bool, Error> {
+    let mut open = dive_core::eval::Open::default();
+    for conj in &c.conjuncts {
+        if m.eval_conjunct(code, conj.p, &mut open)? == Some(false) {
+            return Ok(false);
+        }
+    }
+    open.error().map_or(Ok(true), Err)
+}
+
+/// A Boolean as TLA+ writes it.
+fn shown(b: bool) -> String {
+    if b { "TRUE" } else { "FALSE" }.to_owned()
+}
+
 /// Evaluates a check on the state in `m.s1`. With `skip`, the variables the
 /// step changed: a conjunct that reads none of them is skipped, since the
 /// parent satisfied it.
@@ -1233,6 +1251,7 @@ pub(crate) fn eval_check(
     std::mem::swap(&mut m.s0, &mut m.s1);
     let old = m.enter(c.frame);
     let mut r = Ok(true);
+    let mut open = dive_core::eval::Open::default();
     for conj in &c.conjuncts {
         metrics.conjuncts_total += 1;
         if let Some(changed) = skip
@@ -1242,9 +1261,9 @@ pub(crate) fn eval_check(
             metrics.conjuncts_skipped += 1;
             continue;
         }
-        match m.eval_bool(code, conj.p) {
-            Ok(true) => {}
-            Ok(false) => {
+        match m.eval_conjunct(code, conj.p, &mut open) {
+            Ok(Some(true) | None) => {}
+            Ok(Some(false)) => {
                 r = Ok(false);
                 break;
             }
@@ -1253,6 +1272,11 @@ pub(crate) fn eval_check(
                 break;
             }
         }
+    }
+    if matches!(r, Ok(true))
+        && let Some(e) = open.error()
+    {
+        r = m.settle_jointly(e, |m| conjuncts_hold(m, code, c), |_, b| shown(b));
     }
     m.leave(old);
     std::mem::swap(&mut m.s0, &mut m.s1);
@@ -1408,14 +1432,24 @@ fn closed_fingerprintable(heap: &dive_core::Heap, h: Handle) -> bool {
 fn check_step(m: &mut Machine, code: &Code, c: &Check) -> Result<bool, Error> {
     let old = m.enter(c.frame);
     let mut r = Ok(true);
+    let mut open = dive_core::eval::Open::default();
     for conj in &c.conjuncts {
-        match m.eval_bool(code, conj.p) {
-            Ok(true) => {}
-            other => {
-                r = other;
+        match m.eval_conjunct(code, conj.p, &mut open) {
+            Ok(Some(true) | None) => {}
+            Ok(Some(false)) => {
+                r = Ok(false);
+                break;
+            }
+            Err(e) => {
+                r = Err(e);
                 break;
             }
         }
+    }
+    if matches!(r, Ok(true))
+        && let Some(e) = open.error()
+    {
+        r = m.settle_jointly(e, |m| conjuncts_hold(m, code, c), |_, b| shown(b));
     }
     m.leave(old);
     r
@@ -3444,7 +3478,10 @@ mod tests {
                     // A tuple built from the checked state: always transient.
                     Node::Tuple(vec![1; WIDTH].into_boxed_slice()),
                     Node::Lazy { slot: 0, body: 2 },
-                    Node::Eq(3, 3),
+                    // Two reads of the slot: `Eq(3, 3)` would evaluate the
+                    // one plan once (by Leibniz), leaving no read to hit.
+                    Node::Eq(3, 5),
+                    Node::Lazy { slot: 0, body: 2 },
                 ],
                 gnodes: vec![
                     GNode::AssignIn { var: 0, set: 0 },

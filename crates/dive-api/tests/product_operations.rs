@@ -129,6 +129,8 @@ fn sizing_keeps_product_membership_receiver_and_demands_nonempty_axis_sizes() {
         let req = request("DemandedRawProductSize", compat);
         assert!(!root().join("conformance/golden/tlc-2026.10.06.014338/product-operations/specifications/DemandedRawProductSize/DemandedRawProductSize.cfg.json").exists());
         if !compat {
+            // `{x, TRUE} \X {x}` has one or two elements whatever TRUE = x
+            // means, so its size is positive under every reading.
             let expected = json!({"verdict":"success", "code":2193, "exit":0, "distinct":3, "generated":3, "depth":3});
             for switches in ["", "-fold", "-memo", "-hashcons", "-symbolic-member"] {
                 let core = check_file_core_opts(&req, switches).expect("canonical Core check");

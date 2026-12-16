@@ -537,10 +537,15 @@ impl Set {
     /// The order-independent hash (see [`Value::hash64`]).
     #[must_use]
     pub fn hash64(&self) -> u64 {
-        *self
-            .0
-            .hash
-            .get_or_init(|| crate::order::compute_set_hash(self))
+        if let Some(&h) = self.0.hash.get() {
+            return h;
+        }
+        let before = quiet::suppressed();
+        let h = crate::order::compute_set_hash(self);
+        if quiet::suppressed() == before {
+            let _ = self.0.hash.set(h);
+        }
+        h
     }
 
     pub(crate) fn repr(&self) -> &SetRepr {
@@ -1615,6 +1620,31 @@ impl Value {
     /// function domain.`).
     pub fn fcn(pairs: Vec<(Self, Self)>, ctx: Ctx) -> Result<Self> {
         crate::order::make_fcn(pairs, ctx)
+    }
+
+    /// The function with the given `(argument, value)` pairs, its domain
+    /// sorted in `ctx.order` whatever the kinds of its arguments: unlike
+    /// [`Self::fcn`], arguments TLC cannot compare, such as `1` and `"a"`,
+    /// are accepted. Arguments are distinct when they differ structurally.
+    ///
+    /// ```
+    /// use dive_value::{Ctx, Interner, Value};
+    /// let names = Interner::new();
+    /// let ctx = Ctx::dive();
+    /// let pairs = vec![
+    ///     (Value::string(&names, "a"), Value::Int(2)),
+    ///     (Value::Int(1), Value::Int(1)),
+    /// ];
+    /// assert!(Value::fcn(pairs.clone(), ctx).is_err());
+    /// let f = Value::fcn_canonical(pairs, ctx)?;
+    /// assert!(matches!(f, Value::Fcn(_)));
+    /// # Ok::<(), dive_value::ValueError>(())
+    /// ```
+    ///
+    /// # Errors
+    /// [`ErrorKind::Duplicate`] when an argument repeats.
+    pub fn fcn_canonical(pairs: Vec<(Self, Self)>, ctx: Ctx) -> Result<Self> {
+        crate::order::make_fcn_canonical(pairs, ctx)
     }
 
     /// Constructs a function with the controls and symbolic fallback

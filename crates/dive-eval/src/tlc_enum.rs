@@ -260,6 +260,11 @@ impl Core {
     /// in TLC's order and multiplicity (`Enumerable.elements()`). Under
     /// `--explore-order=value` the run's value order instead.
     pub(crate) fn in_elements(self: &Arc<Self>, set: &dive_value::Set) -> Result<Arc<[Value]>> {
+        // `x' \in S` is `\E v \in S : x' = v`, which binds the elements of
+        // an unbuilt literal as written (ADR 0172 rule 1).
+        if let Some(elems) = crate::tla_cmp::unbuilt_elements(set) {
+            return Ok(elems.into());
+        }
         self.tlc_elements(set, "x' \\in S")
     }
 
@@ -275,6 +280,11 @@ impl Core {
             return self.explore(set);
         }
         let raw = self.tlc_raw(&Value::Set(set.clone()))?;
+        if raw.is_empty() {
+            // Every order of no elements is the same; normalizing could only
+            // ask an unbuilt axis for an identity it does not need (ADR 0172).
+            return Ok(raw.into());
+        }
         let mut norm = raw.clone();
         norm.sort_by(|a, b| a.cmp_with(b, TLC_ORDER));
         norm.dedup_by(|a, b| a.cmp_with(b, TLC_ORDER) == Ordering::Equal);
@@ -337,6 +347,9 @@ impl Core {
             SetKind::RcdSet => {
                 self.enum_guard(s)?;
                 let comps = s.components();
+                if self.some_axis_empty(&comps)? {
+                    return Ok(Vec::new());
+                }
                 let mut names = Vec::with_capacity(comps.len());
                 let mut cols = Vec::with_capacity(comps.len());
                 for (name, set) in comps {
@@ -358,8 +371,12 @@ impl Core {
             }
             SetKind::Product => {
                 self.enum_guard(s)?;
+                let comps = s.components();
+                if self.some_axis_empty(&comps)? {
+                    return Ok(Vec::new());
+                }
                 let mut cols = Vec::new();
-                for (_, set) in s.components() {
+                for (_, set) in comps {
                     cols.push(self.tlc_raw(&set)?);
                 }
                 let columns: Vec<&[Value]> = cols.iter().map(Vec::as_slice).collect();
@@ -368,28 +385,63 @@ impl Core {
                     .map(Value::tuple)
                     .collect())
             }
-            SetKind::Deferred => {
-                let Some(any) = s.as_deferred().and_then(|d| d.as_any()) else {
-                    return Err(EvalError::unsupported(
-                        "enumerating a lazily represented set of an unknown kind for x' \\in S",
-                    ));
-                };
-                if let Some(f) = any.downcast_ref::<Filter>() {
-                    let elems = if is_enumerable(&f.in_val) {
-                        self.tlc_raw(&f.in_val)?
-                    } else {
-                        Vec::new()
-                    };
-                    return self.filter_elements_of(f, &elems);
-                }
-                if let Some(op) = any.downcast_ref::<SetOp>() {
-                    return self.setop_raw(op);
-                }
-                Err(EvalError::unsupported(
-                    "enumerating a lazily represented set of an unknown kind for x' \\in S",
-                ))
+            // Enumerating an unbuilt literal (ADR 0172 rule 1) inside a lazy
+            // set demands its identity, as building it does.
+            SetKind::Deferred => self.deferred_raw(s),
+        }
+    }
+
+    /// [`Self::tlc_raw`] of a lazily represented set.
+    fn deferred_raw(self: &Arc<Self>, s: &dive_value::Set) -> Result<Vec<Value>> {
+        // Enumerating an unbuilt literal (ADR 0172 rule 1) inside a lazy set
+        // demands its identity, as building it does.
+        if crate::tla_cmp::unbuilt_elements(s).is_some() {
+            return match crate::tla_cmp::built(s, self.ctx)? {
+                Value::Set(built) => Ok(self.explore(&built)?.to_vec()),
+                _ => Err(EvalError::bug("an unbuilt literal built as a non-set")),
+            };
+        }
+        let Some(any) = s.as_deferred().and_then(|d| d.as_any()) else {
+            return Err(EvalError::unsupported(
+                "enumerating a lazily represented set of an unknown kind for x' \\in S",
+            ));
+        };
+        if let Some(f) = any.downcast_ref::<Filter>() {
+            let elems = if is_enumerable(&f.in_val) {
+                self.tlc_raw(&f.in_val)?
+            } else {
+                Vec::new()
+            };
+            return self.filter_elements_of(f, &elems);
+        }
+        if let Some(op) = any.downcast_ref::<SetOp>() {
+            return self.setop_raw(op);
+        }
+        Err(EvalError::unsupported(
+            "enumerating a lazily represented set of an unknown kind for x' \\in S",
+        ))
+    }
+
+    /// Whether a product or record set is empty because one of its axes is,
+    /// looking only at axes whose identity is settled: an unbuilt literal
+    /// axis (ADR 0172 rule 1) has elements whatever its size, so
+    /// `{1, TRUE} \X {}` is empty although `{1, TRUE}` is never built.
+    fn some_axis_empty<N>(self: &Arc<Self>, comps: &[(N, Value)]) -> Result<bool> {
+        if !comps.iter().any(|(_, set)| {
+            matches!(set, Value::Set(s) if crate::tla_cmp::unbuilt_elements(s).is_some())
+        }) {
+            return Ok(false);
+        }
+        for (_, set) in comps {
+            let Value::Set(s) = set else { continue };
+            if crate::tla_cmp::unbuilt_elements(s).is_some() {
+                continue;
+            }
+            if self.tlc_raw(set)?.is_empty() {
+                return Ok(true);
             }
         }
+        Ok(false)
     }
 
     /// `SetCupValue`, `SetCapValue`, `SetDiffValue` and `UnionValue`

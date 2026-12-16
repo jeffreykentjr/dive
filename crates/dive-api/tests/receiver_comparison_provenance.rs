@@ -37,9 +37,14 @@ fn actual_initial_receivers_match_pinned_source_wrappers() {
                 })
                 .expect("run");
                 let doc = report.to_json();
-                unchanged_counts(name, compat, &doc);
-                let expected = if compat { "unsupported" } else { "success" };
-                assert_eq!(doc["verdict"], expected, "{name}/{workers}: {doc}");
+                unchanged_counts(name, &doc);
+                // The default profile reports the comparison TLA+ leaves
+                // open (`<<0>> = [a |-> 0]` holds iff `1 = "a"`, ADR 0172).
+                if compat {
+                    assert_eq!(doc["verdict"], "unsupported", "{name}/{workers}: {doc}");
+                } else {
+                    assert_unspecified(&doc, name);
+                }
             }
         }
     }
@@ -70,9 +75,12 @@ fn cached_and_stored_receivers_do_not_acquire_a_diagnostic_source() {
                     })
                     .expect("run");
                     let doc = report.to_json();
-                    unchanged_counts(name, compat, &doc);
-                    let expected = if compat { "unsupported" } else { "success" };
-                    assert_eq!(doc["verdict"], expected, "{name}: {doc}");
+                    unchanged_counts(name, &doc);
+                    if compat {
+                        assert_eq!(doc["verdict"], "unsupported", "{name}: {doc}");
+                    } else {
+                        assert_unspecified(&doc, name);
+                    }
                 }
             }
         }
@@ -112,13 +120,22 @@ fn unrelated_tool_errors_and_later_errors_keep_their_existing_primary_contract()
                 })
                 .expect("run");
                 let doc = report.to_json();
-                unchanged_counts(name, compat, &doc);
+                unchanged_counts(name, &doc);
                 if matches!(
                     name,
                     "InitialOverride" | "SubsequentInvariant" | "NextLiteral"
                 ) && !compat
                 {
-                    assert_eq!(doc["verdict"], "success", "{name}: {doc}");
+                    // `Cardinality({<<0>>, <<TRUE>>})` and `<<1>> = [a |-> 1]`
+                    // depend on equalities TLA+ leaves open (ADR 0172).
+                    assert_unspecified(&doc, name);
+                    let (code, exit) = if name == "SubsequentInvariant" {
+                        (2111, 76)
+                    } else {
+                        (2103, 75)
+                    };
+                    assert_eq!(doc["tlc"]["code"], code, "{name}: {doc}");
+                    assert_eq!(report.exit_code_for(ExitConvention::Tlc), exit, "{name}");
                     continue;
                 }
                 if name == "InitialOverride"
@@ -236,28 +253,31 @@ fn later_initial_rows_and_unproved_state_history_do_not_gain_a_certificate() {
     std::fs::remove_dir_all(dir).expect("cleanup");
 }
 
+/// The default profile's `unspecified-value` error for a comparison TLA+
+/// leaves open (ADR 0172), never TLC's fingerprint error.
+fn assert_unspecified(doc: &Value, name: &str) {
+    assert_eq!(doc["verdict"], "evaluation-error", "{name}: {doc}");
+    assert!(
+        doc["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("unspecified-value: ")),
+        "{name}: {doc}"
+    );
+    assert_ne!(doc["tlc"]["code"], 2147, "{name}: {doc}");
+}
+
 // Preserved original16-case API counts, including queue-at-error semantics.
-// New scoped initial constructors have the same three-state counter control.
-fn unchanged_counts(name: &str, compat: bool, doc: &Value) {
+// Both profiles stop where TLC stops: the default profile at the comparison
+// TLA+ leaves open (ADR 0172), --compat=tlc at TLC's error.
+fn unchanged_counts(name: &str, doc: &Value) {
     if doc["verdict"] == "unsupported" {
         return;
     }
-    let (generated, distinct, depth, queue) = if compat {
-        match name {
-            "InitGeneration" => (0, 0, 0, 0),
-            "SubsequentInvariant" => (2, 2, 2, 0),
-            "NextConstant" | "NextDivZero" | "NextLiteral" | "NextStateLeft" => (1, 1, 1, 0),
-            _ => (1, 1, 1, 1),
-        }
-    } else {
-        match name {
-            "InitGeneration" | "InitialStateLeft" | "InitialStateRight" | "NextStateLeft" => {
-                (2, 1, 1, 0)
-            }
-            "InitialDivZero" | "InitialTool" => (1, 1, 1, 1),
-            "NextDivZero" => (1, 1, 1, 0),
-            _ => (3, 3, 3, 0),
-        }
+    let (generated, distinct, depth, queue) = match name {
+        "InitGeneration" => (0, 0, 0, 0),
+        "SubsequentInvariant" => (2, 2, 2, 0),
+        "NextConstant" | "NextDivZero" | "NextLiteral" | "NextStateLeft" => (1, 1, 1, 0),
+        _ => (1, 1, 1, 1),
     };
     for (field, expected) in [
         ("generated", generated),
@@ -265,9 +285,6 @@ fn unchanged_counts(name: &str, compat: bool, doc: &Value) {
         ("depth", depth),
         ("left_on_queue", queue),
     ] {
-        assert_eq!(
-            doc["statistics"][field], expected,
-            "{name}/{compat}/{field}: {doc}"
-        );
+        assert_eq!(doc["statistics"][field], expected, "{name}/{field}: {doc}");
     }
 }

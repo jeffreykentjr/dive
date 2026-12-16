@@ -54,6 +54,7 @@ mod core;
 pub use context::{ContextError, ContextErrorKind, validate_ir};
 mod concrete_update;
 mod env;
+mod eq3;
 mod error;
 mod eval;
 mod finite;
@@ -609,6 +610,18 @@ impl Evaluator {
         self.core.equals(a, b)
     }
 
+    /// Whether two values of a temporal subscript, read in two stored
+    /// states, are the same: [`Self::equal_values`], except that in the
+    /// default profile two values whose equality TLA+ leaves open (such as
+    /// `<<TRUE>>` and `<<1>>`) differ, since each is its own stored state.
+    /// `[A]_v`, `<<A>>_v`, `WF`, `SF` and `ENABLED` compare subscripts so.
+    ///
+    /// # Errors
+    /// As [`Self::equal_values`], apart from the open case.
+    pub fn same_state_values(&self, a: &Value, b: &Value) -> Result<bool> {
+        self.core.same_state(a, b)
+    }
+
     /// The configured binding of a root constant. This exposes the actual
     /// value or definition for conservative scoped preflight; it evaluates
     /// nothing and does not resolve instance substitutions.
@@ -621,6 +634,17 @@ impl Evaluator {
     #[must_use]
     pub fn options(&self) -> &Options {
         &self.core.opts
+    }
+
+    /// Requires the identity of every value a state stores, as successor
+    /// generation does before a state is emitted: a set literal whose
+    /// identity TLA+ leaves open (ADR 0172 rule 1) anywhere inside a value
+    /// fails with its `unspecified-value` error.
+    ///
+    /// # Errors
+    /// That error, or a named refusal where the kernel cannot decide.
+    pub fn require_state_identity(&self, state: &[Option<Value>]) -> Result<(), EvalError> {
+        crate::tla_cmp::require_stored_identity(state, self.core.ctx)
     }
 
     /// First actual external-input refusal, including one caught during startup

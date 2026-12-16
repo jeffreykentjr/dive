@@ -22,7 +22,7 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
-use dive_ir::{Arg, Expr, ExprId, StdKind, StdOp, StdSupport};
+use dive_ir::{Arg, Expr, ExprId, OpRef, StdKind, StdOp, StdSupport};
 use dive_value::{Atom, Int, IntMode, Set, SetKind, Value, print, tlc};
 
 use crate::core::{Core, is_enumerable, java_class};
@@ -111,6 +111,88 @@ impl Core {
     }
 
     /// Evaluates an application of a Java-overridden operator.
+    /// `Cardinality(S) < k` and the other integer comparisons, in the
+    /// default profile, where `S`'s size depends on an equality TLA+ leaves
+    /// open (ADR 0172): decided when every size `S` may have gives the same
+    /// answer. `None` to evaluate the comparison as usual.
+    fn sized_comparison(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        op: StdOp,
+        args: &[Arg],
+    ) -> Result<Option<bool>> {
+        if self.opts.comparisons != crate::options::Comparisons::Tla
+            || !matches!(
+                op,
+                StdOp::NaturalsLt
+                    | StdOp::NaturalsLeq
+                    | StdOp::NaturalsGt
+                    | StdOp::NaturalsGeq
+                    | StdOp::IntegersLt
+                    | StdOp::IntegersLeq
+                    | StdOp::IntegersGt
+                    | StdOp::IntegersGeq
+            )
+        {
+            return Ok(None);
+        }
+        let [Arg::Expr { expr: a, .. }, Arg::Expr { expr: b, .. }] = args else {
+            return Ok(None);
+        };
+        let mut ends = Vec::with_capacity(2);
+        let mut open = None;
+        for &x in [a, b] {
+            match self.eval_v(env, st, x) {
+                Ok(v) => {
+                    let Some(i) = v.as_int().and_then(|i| i.to_i64()) else {
+                        return Ok(None);
+                    };
+                    ends.push((i128::from(i), i128::from(i)));
+                }
+                Err(error) if crate::eq3::is_open(&error) => {
+                    let Some(set) = self.cardinality_operand(x) else {
+                        return Err(error);
+                    };
+                    let s = self.eval_v(env, st, set)?;
+                    let Some((lo, hi)) = crate::tla_cmp::size_bounds(&s, self.ctx, 0) else {
+                        return Err(error);
+                    };
+                    ends.push((i128::from(lo), i128::from(hi)));
+                    open.get_or_insert(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let Some(error) = open else {
+            return Ok(None);
+        };
+        let ((xl, xh), (yl, yh)) = (ends[0], ends[1]);
+        let decided = match op {
+            StdOp::NaturalsLt | StdOp::IntegersLt => decide(xh < yl, xl >= yh),
+            StdOp::NaturalsLeq | StdOp::IntegersLeq => decide(xh <= yl, xl > yh),
+            StdOp::NaturalsGt | StdOp::IntegersGt => decide(xl > yh, xh <= yl),
+            _ => decide(xl >= yh, xh < yl),
+        };
+        decided.map(Some).ok_or(error)
+    }
+
+    /// The set `S` of an operand `Cardinality(S)`.
+    fn cardinality_operand(&self, e: ExprId) -> Option<ExprId> {
+        let Expr::Apply { callee, args } = self.ir.expr(e) else {
+            return None;
+        };
+        let std = match callee {
+            OpRef::Std(op) => Some(*op),
+            OpRef::Def(d) => self.ir.def(self.redirect(*d)).std,
+            _ => None,
+        };
+        match (std, args.as_ref()) {
+            (Some(StdOp::FiniteSetsCardinality), [Arg::Expr { expr, .. }]) => Some(*expr),
+            _ => None,
+        }
+    }
+
     pub(crate) fn eval_std(
         self: &Arc<Self>,
         env: &mut Env,
@@ -190,6 +272,9 @@ impl Core {
                 if op == StdOp::SvgPointOnLine {
                     return self.eval_svg_point(env, st, args, e);
                 }
+                if let Some(answer) = self.sized_comparison(env, st, op, args)? {
+                    return Ok(Ev::V(Value::Bool(answer)));
+                }
                 let mut vals = Vec::with_capacity(args.len());
                 for a in args {
                     vals.push(match a {
@@ -202,6 +287,9 @@ impl Core {
                             }
                         }
                     });
+                }
+                if crate::eq3::reading_active() {
+                    return self.call_under_reading(env, st, op, &vals, e).map(Ev::V);
                 }
                 let _g = self.enter(e)?;
                 self.call_value_op(env, st, op, &vals, e)
@@ -281,6 +369,131 @@ impl Core {
                 err.tool_text()
             ),
         )
+    }
+
+    /// A value override under an assumed reading: an operator with effects
+    /// refuses; one that reads a value's representation runs as
+    /// [`Self::per_representative`] says once the reading identifies a
+    /// value its arguments hold, before the call or through a decision the
+    /// call takes. Core's `stdlib::call` is the same.
+    fn call_under_reading(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        op: StdOp,
+        vals: &[StdArg],
+        e: ExprId,
+    ) -> Result<Value> {
+        if op.impure() {
+            return Err(crate::eq3::undecided(&format!(
+                "{} under an assumed identification of values",
+                op.qualified_name()
+            )));
+        }
+        let identified = || {
+            op.reads_representation()
+                && vals.iter().any(|a| match a {
+                    StdArg::V(v) => crate::eq3::identified_inside(v),
+                    StdArg::Op(_) => false,
+                })
+        };
+        if identified() {
+            return self.per_representative(env, st, op, vals, e);
+        }
+        let before = crate::eq3::decision_count();
+        let r = {
+            let _g = self.enter(e)?;
+            self.call_value_op(env, st, op, vals, e)
+                .map_err(|err| self.wrap_override(op, err))
+        };
+        if crate::eq3::decision_count() > before && identified() {
+            return self.per_representative(env, st, op, vals, e);
+        }
+        r
+    }
+
+    /// Under a reading that identifies a value `args` hold with another,
+    /// `op` called once for each way of writing every class by one of its
+    /// members ([`crate::eq3::representatives`]): its result when every
+    /// call gives the same value under the reading, else the undecided
+    /// refusal. Core's `stdlib::per_representative` is the same.
+    fn per_representative(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        op: StdOp,
+        args: &[StdArg],
+        e: ExprId,
+    ) -> Result<Value> {
+        let refusal = || {
+            crate::eq3::undecided(&format!(
+                "{} under an assumed identification of values",
+                op.qualified_name()
+            ))
+        };
+        let ways = crate::eq3::representatives().ok_or_else(refusal)?;
+        let mut first: Option<Value> = None;
+        let mut failed: Option<EvalError> = None;
+        for map in ways {
+            if !dive_value::readings::charge_call() {
+                return Err(refusal());
+            }
+            let mut written = Vec::with_capacity(args.len());
+            for a in args {
+                written.push(match a {
+                    StdArg::V(v) => {
+                        StdArg::V(crate::eq3::substitute(v, &map, self.ctx, 0).ok_or_else(refusal)?)
+                    }
+                    StdArg::Op(o) => StdArg::Op(o.clone()),
+                });
+            }
+            // A call that fails under one way of writing the classes and
+            // not another, fails in another class, or gives a value another
+            // way does not, is not congruent. Every way failing in one class
+            // is that failure, the first way's. Core's is the same.
+            let r = {
+                let _g = self.enter(e)?;
+                match self.call_value_op(env, st, op, &written, e) {
+                    Err(err) if crate::eq3::is_open(&err) => return Err(refusal()),
+                    r => r,
+                }
+            };
+            let r = match (r, &failed, &first) {
+                (Ok(r), None, _) => r,
+                (Err(err), None, None) => {
+                    failed = Some(err);
+                    continue;
+                }
+                (Err(err), Some(f), None) if err.class() == f.class() && err.ec() == f.ec() => {
+                    continue;
+                }
+                _ => return Err(refusal()),
+            };
+            match &first {
+                None => first = Some(r),
+                Some(f) => {
+                    let mut kernel = crate::eq3::Kernel::new(self.ctx);
+                    let same = kernel.eq(f, &r).map_err(|_| refusal())?;
+                    let same = match same.constant() {
+                        Some(b) => b,
+                        None => matches!(
+                            kernel
+                                .resolve(&same, "a library result")
+                                .map_err(|_| refusal())?,
+                            crate::eq3::Resolved::Bool(true)
+                        ),
+                    };
+                    if !same {
+                        return Err(refusal());
+                    }
+                }
+            }
+        }
+        match (first, failed) {
+            (Some(f), None) => Ok(f),
+            (None, Some(err)) => Err(err),
+            _ => Err(refusal()),
+        }
     }
 
     #[allow(clippy::too_many_lines, reason = "one arm per Java method")]
@@ -394,6 +607,9 @@ impl Core {
                 let Value::Set(set) = s else {
                     return Err(EvalError::bug("enumerable non-set"));
                 };
+                if let Some(n) = crate::tla_cmp::unbuilt_size(set, self.ctx)? {
+                    return Ok(Value::int(Int::from(n)));
+                }
                 self.size_guard(set)?;
                 if self.ctx.int_mode == IntMode::Big
                     && let Some((lo, hi)) = set.as_interval()
@@ -565,10 +781,19 @@ impl Core {
                 ))
             }
             StdOp::TlcMakeFcn => {
+                let mut key = v(0)?.clone();
                 if self.opts.comparisons == crate::options::Comparisons::Tla {
-                    v(0)?.require_materialized(self.ctx)?;
+                    // A key that is an unbuilt literal (ADR 0172 rule 1) is
+                    // built: `{TRUE, 1} :> 7` has one point whose identity
+                    // the readings settle. Core's `:>` is the same.
+                    if let Value::Set(s) = &key
+                        && crate::tla_cmp::is_unbuilt(&key)
+                    {
+                        key = crate::tla_cmp::built(s, self.ctx)?;
+                    }
+                    key.require_materialized(self.ctx)?;
                 }
-                Ok(Value::fcn(vec![(v(0)?.clone(), v(1)?.clone())], self.ctx)?)
+                Ok(Value::fcn(vec![(key, v(1)?.clone())], self.ctx)?)
             }
             StdOp::TlcCombineFcn => self.combine_fcn(v(0)?, v(1)?),
             StdOp::TlcSortSeq => {
@@ -1031,7 +1256,7 @@ impl Core {
             }
         }
         if self.opts.comparisons == crate::options::Comparisons::Tla {
-            Ok(Value::set_canonical(fcns, self.ctx)?)
+            crate::tla_cmp::checked_set(fcns, self.ctx)
         } else {
             Ok(Value::set_raw(fcns, self.ctx))
         }
@@ -1054,6 +1279,11 @@ impl Core {
                 _ => Ok(true),
             };
         };
+        // An unbuilt literal (ADR 0172 rule 1) is finite whatever its
+        // identity, as in Core.
+        if crate::tla_cmp::unbuilt_elements(s).is_some() {
+            return Ok(true);
+        }
         let comps = self.finiteness_components(s)?;
         let finite_empty = |x: &Value| -> Result<(bool, bool)> {
             let f = self.is_finite_set(x)?;
@@ -1532,5 +1762,16 @@ mod selectseq_native_tests {
                 Value::tuple(vec![])
             );
         }
+    }
+}
+
+/// TRUE when `yes` holds, FALSE when `no` does, else undecided.
+fn decide(yes: bool, no: bool) -> Option<bool> {
+    if yes {
+        Some(true)
+    } else if no {
+        Some(false)
+    } else {
+        None
     }
 }

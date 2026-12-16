@@ -38,6 +38,16 @@ pub(super) fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle
     match op {
         StdOp::TlcMakeFcn => {
             let (d, e) = (arg(args, 0)?, arg(args, 1)?);
+            // In the default profile a key holding an unbuilt literal (ADR
+            // 0172 rule 1) is built: `{TRUE, 1} :> 7` has one point whose
+            // identity the readings settle.
+            let d = if m.heap.store().semantics().tlc_comparisons
+                || crate::compare::materialized(&m.heap, d, 0)?
+            {
+                d
+            } else {
+                m.work_norm(d)?
+            };
             crate::compare::require_materialized(&m.heap, &[d])?;
             Ok(m.heap.fcn_sorted(&[d], &[e]))
         }

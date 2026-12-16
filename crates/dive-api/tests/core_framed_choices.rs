@@ -70,7 +70,9 @@ fn framed_choices_preserve_checks_output_and_independent_replay() {
             "invariant-violation",
         ),
         ("Init", "PrintBeforeFrame", "", "success"),
-        ("InitOutside", "ErrorBeforeFrame", "", "unsupported"),
+        // `R \cup {7}` holds 7 and `<<>>`, whose equality TLA+ leaves open
+        // (ADR 0172 rule 1): the default profile stops with unspecified-value.
+        ("InitOutside", "ErrorBeforeFrame", "", "evaluation-error"),
         ("InitOutside", "MissingPrefixKey", "", "evaluation-error"),
     ] {
         fs::write(

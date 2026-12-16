@@ -265,6 +265,7 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                         Node::Implies(a, b)
                         | Node::Equiv(a, b)
                         | Node::Eq(a, b)
+                        | Node::SameState(a, b)
                         | Node::Neq(a, b)
                         | Node::In(a, b)
                         | Node::NotIn(a, b)

@@ -1237,13 +1237,23 @@ fn dup_domain(v: &Value, ctx: Ctx) -> ValueError {
 /// Builds a function in canonical form (see [`Fcn`]), normalizing the domain as
 /// `FcnRcdValue.normalize` does. A string domain gives a record that is not a record
 /// literal (TLC keeps such functions as `FcnRcdValue`).
-pub(crate) fn make_fcn(mut pairs: Vec<(Value, Value)>, ctx: Ctx) -> Result<Value> {
+pub(crate) fn make_fcn(pairs: Vec<(Value, Value)>, ctx: Ctx) -> Result<Value> {
+    build_fcn(pairs, ctx, false)
+}
+
+/// [`make_fcn`] with the domain sorted in `ctx.order` whatever the kinds of
+/// its values, without TLC's comparability rules.
+pub(crate) fn make_fcn_canonical(pairs: Vec<(Value, Value)>, ctx: Ctx) -> Result<Value> {
+    build_fcn(pairs, ctx, true)
+}
+
+fn build_fcn(mut pairs: Vec<(Value, Value)>, ctx: Ctx, canonical: bool) -> Result<Value> {
     if pairs.is_empty() {
         return Ok(Value::tuple_fcn(Vec::new()));
     }
     if pairs.len() > 1 {
         let doms: Vec<Value> = pairs.iter().map(|(d, _)| d.clone()).collect();
-        if all_comparable(&doms) {
+        if canonical || all_comparable(&doms) {
             pairs.sort_by(|a, b| total_cmp(&a.0, &b.0, ctx.order));
             for w in pairs.windows(2) {
                 if total_cmp(&w[0].0, &w[1].0, ctx.order) == Ordering::Equal {

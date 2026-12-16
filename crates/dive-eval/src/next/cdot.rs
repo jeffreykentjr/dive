@@ -388,7 +388,7 @@ impl Gen<'_, '_, '_> {
                 for successor in self.core.bounded_cdot_tail(env, intermediate, b)? {
                     self.core.loop_work()?;
                     self.s1 = successor;
-                    if self.emit() == Flow::Stop {
+                    if self.emit()? == Flow::Stop {
                         self.s1 = vec![None; self.core.ir.vars().len()].into();
                         return Ok(Flow::Stop);
                     }

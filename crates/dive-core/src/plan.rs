@@ -199,6 +199,10 @@ pub enum Node {
     Case(Box<[(P, P)]>, Option<P>),
     /// `a = b`
     Eq(P, P),
+    /// `a = b` for a temporal subscript `a` and its primed copy `b` in the
+    /// default profile: two stored values TLA+ leaves open compare as
+    /// different, since each is its own stored state (ADR 0172 rule 3).
+    SameState(P, P),
     /// `e = e'` for a subscript `e` compiled to a tuple, possibly nested and
     /// behind thunks, of state variables (`changed_test`). `eq` is that
     /// `Eq`. Outside TLC comparisons, when no thunk on the way is forced and

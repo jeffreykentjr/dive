@@ -572,7 +572,11 @@ impl EvalError {
     /// `TLC_MODULE_VALUE_JAVA_METHOD_OVERRIDE`.
     #[must_use]
     pub(crate) fn passes_override(&self) -> bool {
-        self.0.eval_exception || self.0.class != ErrorClass::Eval
+        // An `unspecified-value` error is about the operator's argument, not
+        // a failure of the operator's Java method (ADR 0172).
+        self.0.eval_exception
+            || self.0.class != ErrorClass::Eval
+            || self.0.message.starts_with("unspecified-value: ")
     }
 
     /// The error as TLC prints it nested in another `-tool` message: the bare

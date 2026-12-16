@@ -162,8 +162,14 @@ impl Machine {
                 Ok(Domain::BigInterval { low, len })
             }
             Kind::Set | Kind::SetEnum => {
-                // Preserve real local construction normalization before indexing.
-                let set = self.work_norm(value)?;
+                // Preserve real local construction normalization before
+                // indexing; an unbuilt enumeration (ADR 0172 rule 1) is
+                // indexed as written.
+                let set = if self.written(value).is_some() {
+                    value
+                } else {
+                    self.work_norm(value)?
+                };
                 let len = u64::try_from(self.heap.view(set).data.len())
                     .map_err(|_| Error::unsupported("constructive stored-domain size"))?;
                 Ok(Domain::Stored { set, len })

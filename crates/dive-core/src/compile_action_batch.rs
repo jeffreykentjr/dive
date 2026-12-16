@@ -34,7 +34,7 @@ impl Compiler<'_> {
                     Some(mask | 1u64.checked_shl(var.into())?)
                 })?)
             }
-            Node::Eq(x, y) => {
+            Node::Eq(x, y) | Node::SameState(x, y) => {
                 let (Node::Var(v), Node::Primed(n)) =
                     (&self.code.nodes[*x as usize], &self.code.nodes[*y as usize])
                 else {

@@ -122,11 +122,21 @@ fn conversion_does_not_erase_receiver_or_later_error_demand() {
                     // mixed-shape set under --compat=tlc.
                     refused::assert_refused(&d, core.exit_code(), MIXED_COMPAT);
                 } else {
+                    // The size or order of `{x, TRUE}` depends on whether
+                    // TRUE = 0, which TLA+ leaves open (ADR 0172, owner
+                    // ruling 1): dive stops where TLC does, with
+                    // unspecified-value.
                     assert_eq!(
                         facts(&core),
-                        json!({"verdict":"success", "code":2193, "class":"TLC_SUCCESS",
-                            "distinct":3, "generated":3, "depth":3, "exit":0}),
+                        json!({"verdict":"evaluation-error", "code":2103, "class":"TLC_NESTED_EXPRESSION",
+                            "distinct":1, "generated":1, "depth":1, "exit":75}),
                         "{name}"
+                    );
+                    assert!(
+                        d["message"]
+                            .as_str()
+                            .is_some_and(|m| m.contains("unspecified-value: ")),
+                        "{name}: {d}"
                     );
                 }
                 continue;

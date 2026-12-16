@@ -1399,6 +1399,20 @@ impl Heap {
         }
     }
 
+    /// The set of `elems`. In the default profile its identity must not
+    /// depend on an equality TLA+ leaves open: an unbuilt enumeration is
+    /// one whose identity does, and any enumeration demands it (ADR 0172
+    /// rule 1).
+    fn identified_set(&mut self, mut elems: Vec<Handle>) -> Result<Handle, Error> {
+        let set = self.set_from(&mut elems);
+        if !self.store.semantics().tlc_comparisons
+            && let Some(mut kept) = crate::compare::check_identity(self, self.view(set).data)?
+        {
+            return Ok(self.set_from(&mut kept));
+        }
+        Ok(set)
+    }
+
     /// A cursor over a set's elements in canonical order.
     ///
     /// # Errors
@@ -1478,15 +1492,14 @@ impl Heap {
                 }
             }
             Kind::SetEnum => {
-                let mut v = data;
-                let set = self.set_from(&mut v);
+                let set = self.identified_set(data)?;
                 Cursor::Array { set, i: 0 }
             }
             Kind::Union => {
                 let (a, b) = (self.norm(data[0])?, self.norm(data[1])?);
                 let mut v = self.elements(a)?;
                 v.extend(self.elements(b)?);
-                let set = self.set_from(&mut v);
+                let set = self.identified_set(v)?;
                 Cursor::Array { set, i: 0 }
             }
             Kind::Nat | Kind::Int | Kind::SeqSet => {

@@ -276,3 +276,29 @@ fn an_unreachable_stuck_state_in_the_proved_set_leaves_deadlock_unchecked() -> C
     assert_eq!(text(&row, "deadlock"), Some("proved"), "{row:?}");
     Ok(())
 }
+
+/// An invariant whose value TLA+ leaves open on the proved set is not
+/// implied by it: `[a |-> x] = <<x>>` holds if `"a" = 1` (D-062), so a
+/// proof may not read the differing domains as FALSE. Core stops with
+/// `unspecified-value`.
+#[test]
+fn an_invariant_over_an_open_domain_comparison_is_unchecked() -> Checked {
+    let dir = folder("open-domain")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Rec\nINVARIANT Safe\n";
+    write(&dir.0, &module(AROUND, "Rec == ~([a |-> x] = <<x>>)"), cfg)?;
+    let found = core(&dir.0)?;
+    assert_eq!(found["verdict"], "evaluation-error", "{found}");
+    assert!(
+        found["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("unspecified-value: ")),
+        "{found}"
+    );
+    let (status, row) = proof(&dir.0, "Safe")?;
+    assert_ne!(status, Status::Success, "{row:?}");
+    assert!(
+        !names(&row, "implied_invariants").contains(&"Rec".to_owned()),
+        "{row:?}"
+    );
+    Ok(())
+}

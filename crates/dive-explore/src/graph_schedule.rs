@@ -57,7 +57,7 @@ fn simple_value(code: &Code, node: P, fuel: &mut usize) -> bool {
             simple_value(code, *p, fuel)
         }
         Some(Node::Arith(_, a, b) | Node::Cmp(_, a, b) | Node::Eq(a, b)
-            | Node::Neq(a, b) | Node::Equiv(a, b) | Node::Implies(a, b)) => {
+            | Node::SameState(a, b) | Node::Neq(a, b) | Node::Equiv(a, b) | Node::Implies(a, b)) => {
             simple_value(code, *a, fuel) && simple_value(code, *b, fuel)
         }
         Some(Node::In(p, domain)) => {

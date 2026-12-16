@@ -227,6 +227,9 @@ pub fn set_map(
             Ok(())
         },
     )?;
+    // A mapped set whose elements are of different kinds has a size TLA+
+    // leaves open (ADR 0172), as a set literal does.
+    ops::comparable([items.keys()])?;
     Ok(Value::Members(Rc::new(Members::new(
         items,
         Enumeration::Reducible,

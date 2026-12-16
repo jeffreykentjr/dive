@@ -51,10 +51,8 @@ fn run(ev: &Evaluator, name: &str) -> dive_eval::Result<Value> {
     ev.eval_in(def, ev.ir().def(def).body, &St::constant())
 }
 fn interrupted(ev: &Evaluator, name: &str) {
-    assert_eq!(
-        run(ev, name).expect_err("interruption").class(),
-        ErrorClass::Interrupted
-    );
+    let error = run(ev, name).expect_err("interruption");
+    assert_eq!(error.class(), ErrorClass::Interrupted, "{name}: {error:?}");
 }
 
 #[test]
@@ -226,14 +224,21 @@ fn default_mixed_membership_cannot_skip_interrupted_lazy_equality() {
 
 #[test]
 fn ordinary_comparison_refusals_and_earlier_argument_errors_keep_their_class() {
-    for (options, anti_error) in [
-        (Options::tlc(), ErrorClass::Unsupported),
-        (Options::dive(), ErrorClass::Eval),
+    // In the default profile `{1} \in DOMAIN ((3 :> 1) @@ (4 :> 1))` is
+    // `unspecified-value` (ADR 0172), an evaluation error decided without
+    // long work, not TLC's order-dependent refusal.
+    for (options, bag_error, anti_error) in [
+        (
+            Options::tlc(),
+            ErrorClass::Unsupported,
+            ErrorClass::Unsupported,
+        ),
+        (Options::dive(), ErrorClass::Eval, ErrorClass::Eval),
     ] {
         let ev = comparison_evaluator(options);
         let control = Control::new(true);
         let _scope = ev.host_control(Some(control.clone())).expect("owner");
-        for (name, expected) in [("BadBag", ErrorClass::Unsupported), ("BadAnti", anti_error)] {
+        for (name, expected) in [("BadBag", bag_error), ("BadAnti", anti_error)] {
             assert_eq!(
                 run(&ev, name).expect_err("ordinary refusal").class(),
                 expected,
