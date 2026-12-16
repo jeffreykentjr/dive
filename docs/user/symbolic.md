@@ -230,7 +230,9 @@ covering every variable, are accepted. A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. `SYMMETRY` over up to six model values is
 supported: the search runs on labeled states and the report counts symmetry
-classes.
+classes. `Init`, the constraint and the invariants must be symmetric on every state
+whose fields hold real values; an asymmetric one is refused as `asymmetric Init,
+constraint or invariant`.
 
 ## Search the reachable states
 

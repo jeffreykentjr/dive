@@ -351,3 +351,76 @@ fn an_unreached_set_valued_read_outside_the_domain_agrees_with_core() -> Checked
     folder.agrees_with_core(&module, GUARDED_CFG, 5)?;
     search_agrees_with_core(&folder, &module)
 }
+
+/// The issue's model (#1774): `Inv` reads `f[x]` through the state's model
+/// value `x`. Three model values leave padding codes unused; four fill
+/// them. `Asym` names one value, so it is asymmetric on reachable states.
+const PADDED: &str = r"---- MODULE Model ----
+EXTENDS Naturals, TLC
+CONSTANTS P, Preferred
+VARIABLES x, f
+TypeInvariant == x \in P /\ f \in [P -> 0..2]
+Init == x \in P /\ f = [p \in P |-> 0]
+Next == (\E p \in P : x' = p /\ UNCHANGED f)
+     \/ (f[x] < 2 /\ f' = [p \in P |-> IF p = x THEN f[p] + 1 ELSE f[p]] /\ UNCHANGED x)
+Sym == Permutations(P)
+Inv == f[x] < 2 \/ \A p \in P : f[p] > 0
+Asym == f[x] < 2 \/ x # Preferred
+====
+";
+
+fn padded_cfg(values: &str, invariant: &str) -> String {
+    format!(
+        "CONSTANT P = {{{values}}}\nCONSTANT Preferred = p1\nSYMMETRY Sym\nINIT Init\nNEXT Next\n\
+         INVARIANT TypeInvariant\nINVARIANT {invariant}\n"
+    )
+}
+
+#[test]
+fn a_symmetric_read_through_a_padded_model_value_index_agrees_with_core() -> Checked {
+    let folder = Folder::new("padded")?;
+    for values in ["p1, p2, p3", "p1, p2, p3, p4"] {
+        let cfg = padded_cfg(values, "Inv");
+        std::fs::write(folder.file("Model.tla"), PADDED)?;
+        std::fs::write(folder.file("Model.cfg"), &cfg)?;
+        let _ = std::fs::remove_file(folder.file("word.json"));
+        let mut request = CheckRequest::new(
+            folder.file("Model.tla"),
+            folder.file("Model.cfg"),
+            Strategy::Symbolic,
+        );
+        request.proof_key = ProofKey::None;
+        request.trace = Some(folder.file("word.json"));
+        let mut rows = Vec::new();
+        let Outcome::Done(status) = symbolic::check(&request, &mut |row| rows.push(row.clone()))?
+        else {
+            return Err(format!("{values}: no row").into());
+        };
+        let row = rows.pop().ok_or("no row")?;
+        let core = folder.core()?;
+        assert_eq!(core["verdict"], "invariant-violation", "{values}: {core}");
+        assert_eq!(core["property"], "Inv", "{values}: {core}");
+        assert_eq!(status, Status::Violation, "{values}: {row:?}");
+        assert_eq!(ending(&row), "Inv", "{values}: {row:?}");
+        let expected = core["statistics"]["depth"].as_u64().map(Json::from);
+        assert_eq!(row.get("depth"), expected.as_ref(), "{values}: {core}");
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)), "{values}");
+        folder.replay()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn an_asymmetric_read_through_a_padded_model_value_index_is_refused() -> Checked {
+    let folder = Folder::new("padded-asymmetric")?;
+    for values in ["p1, p2, p3", "p1, p2, p3, p4"] {
+        let (status, row) = folder.exact(PADDED, &padded_cfg(values, "Asym"), Strategy::Symbolic)?;
+        assert_eq!(status, Status::Unsupported, "{values}: {row:?}");
+        assert_eq!(
+            text(&row, "reason"),
+            "asymmetric Init, constraint or invariant",
+            "{values}: {row:?}"
+        );
+    }
+    Ok(())
+}

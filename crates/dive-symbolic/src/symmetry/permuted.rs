@@ -24,6 +24,7 @@ use num_traits::Zero;
 use crate::allocate::Plan;
 use crate::bdd::{Bdd, Bit, Manager};
 use crate::bind::{self, Request, SEARCH_BIT_LIMIT};
+use crate::branches;
 use crate::count;
 use crate::dialect::{self, Dialect};
 use crate::error::{Coord, Error, require};
@@ -496,22 +497,28 @@ fn back(cx: &mut Cx<'_>, reverse: &Bits, f: &Bdd) -> Result<Bdd, Error> {
 /// Refuses a generator that does not preserve `Init`, the constraint, an
 /// invariant or the multiset of merged action witnesses. The renamed update
 /// is `P o Update o P^-1`.
+///
+/// `Init`, the constraint and the invariants are compared on the legal
+/// states, where no field holds a padding code: no search reaches the
+/// others, and a reading there, such as `f[x]` for a padding code of `x`,
+/// need not be symmetric. The generator must map the legal states onto
+/// themselves, so the comparison covers every state it can move.
 fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(), Error> {
-    let initial = cx.model.initial.clone();
-    let constraint = cx.model.constraint.clone();
-    let properties: Vec<Bdd> = cx
-        .model
-        .properties
-        .iter()
-        .map(|(_, property)| property.clone())
-        .collect();
-    let mut symmetric =
-        back(cx, reverse, &initial)? == initial && back(cx, reverse, &constraint)? == constraint;
-    for property in &properties {
-        if !symmetric {
+    let legal = branches::legal_codes(cx)?;
+    require(
+        back(cx, reverse, &legal)? == legal,
+        "a symmetry generator that moves a padding code",
+    )?;
+    let mut preserved = vec![cx.model.initial.clone(), cx.model.constraint.clone()];
+    preserved.extend(cx.model.properties.iter().map(|(_, property)| property.clone()));
+    let mut symmetric = true;
+    for predicate in &preserved {
+        let renamed = back(cx, reverse, predicate)?;
+        let renamed = cx.manager.and(&renamed, &legal)?;
+        if renamed != cx.manager.and(predicate, &legal)? {
+            symmetric = false;
             break;
         }
-        symmetric = back(cx, reverse, property)? == *property;
     }
     require(symmetric, "asymmetric Init, constraint or invariant")?;
 
