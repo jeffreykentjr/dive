@@ -1055,8 +1055,10 @@ fn choose(
     Ok(chosen)
 }
 
-/// `IF cond THEN then ELSE other` on values of one kind. A chosen set is a
-/// new set: its enumeration is unproved.
+/// `IF cond THEN then ELSE other` on values of one kind. A Boolean
+/// expression against a scalar is first lifted into the scalar, which tags
+/// each alternative's kind by its key. A chosen set is a new set: its
+/// enumeration is unproved.
 ///
 /// # Errors
 ///
@@ -1070,6 +1072,17 @@ pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Resul
             return Err(Error::refusal("mixed-type IF"));
         };
         return Ok(structural::select(cx, cond, &a, &b)?.into());
+    }
+    // A Boolean expression and a scalar over FALSE and TRUE, such as a state
+    // read of a BOOLEAN cell, are one value in two forms: lift the expression
+    // into the scalar, whose keys already tag each alternative's kind.
+    if let (Value::Atom(_), Value::Bool(function)) = (then, other) {
+        let lifted = boolean_atom(cx, function)?;
+        return select(cx, cond, then, &lifted);
+    }
+    if let (Value::Bool(function), Value::Atom(_)) = (then, other) {
+        let lifted = boolean_atom(cx, function)?;
+        return select(cx, cond, &lifted, other);
     }
     require(then.same_kind(other), "mixed-type IF")?;
     match (then, other) {

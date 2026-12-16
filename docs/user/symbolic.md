@@ -174,6 +174,11 @@ such as `![home].state` (an index outside the function's domain leaves it
 unchanged), and the usual Boolean, set and arithmetic operators, including
 unary minus and `\div`. A Boolean field of a state variable, or of its
 function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
+An `IF` may choose between a Boolean expression and a Boolean read from
+the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
+alternatives of different scalar kinds make a value of either kind, but
+comparing such a value with a scalar of another kind is refused by name, and
+so is an `IF` between a set or function and a scalar.
 A quantifier or set builder may range over `SUBSET S` for a finite set of
 scalars `S`, even one that depends on the state, as in `\E S \in SUBSET
 who_is_on_bank[b]`: it walks every subset of the members `S` can have, each

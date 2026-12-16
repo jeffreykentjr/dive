@@ -1051,6 +1051,13 @@ class SourceModel(FiniteRelation):
             a, b = self.as_sequence(a), self.as_sequence(b)
             require(a is not None and b is not None, "mixed-type IF")
             return self.select_sequence(cond, a, b)
+        # A Boolean expression and a scalar over FALSE and TRUE, such as a
+        # state read of a BOOLEAN cell, are one value in two forms: lift the
+        # expression into the scalar, whose keys already tag each kind.
+        if isinstance(a, Atom) and isinstance(b, cudd.Function):
+            b = self.boolean_atom(b)
+        elif isinstance(a, cudd.Function) and isinstance(b, Atom):
+            a = self.boolean_atom(a)
         require(type(a) is type(b), "mixed-type IF")
         if isinstance(a, (Atom, Members, Function)):
             require(not isinstance(a, Function) or a.keys() == b.keys(), "varying function domain")

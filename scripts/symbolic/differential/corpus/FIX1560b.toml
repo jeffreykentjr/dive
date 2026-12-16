@@ -1,0 +1,223 @@
+# A Boolean expression and a Boolean read from the state as alternatives of
+# IF and of a state-dependent EXCEPT on symbolic paths (#1560, the Examples
+# FlashProtocol/APFlashWithMutex and Disruptor/APDisruptor_MPMC).
+# dive-api/tests/symbolic_boolean_select.rs checks the same models against
+# Core. The last two entries refuse by name.
+
+[[entry]]
+id = "boolean-select-record-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES d, n
+Init == d = [dirty |-> FALSE, valid |-> FALSE, who |-> {}] /\ n = 0
+Next == /\ n < 3
+        /\ n' = n + 1
+        /\ d' = IF d.dirty
+                THEN [d EXCEPT !.dirty = FALSE, !.valid = TRUE, !.who = @ \cup {n}]
+                ELSE [d EXCEPT !.dirty = TRUE]
+Bad == ~(d.valid /\ d.dirty)
+Fine == d.valid => n >= 2
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "boolean-select-record-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES d, n
+Init == d = [dirty |-> FALSE, valid |-> FALSE, who |-> {}] /\ n = 0
+Next == /\ n < 3
+        /\ n' = n + 1
+        /\ d' = IF d.dirty
+                THEN [d EXCEPT !.dirty = FALSE, !.valid = TRUE, !.who = @ \cup {n}]
+                ELSE [d EXCEPT !.dirty = TRUE]
+Bad == ~(d.valid /\ d.dirty)
+Fine == d.valid => n >= 2
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "boolean-select-variable-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y, n
+Init == x = FALSE /\ y \in BOOLEAN /\ n = 0
+Next == /\ n < 2
+        /\ n' = n + 1
+        /\ y' = ~y
+        /\ x' = IF n = 1 THEN TRUE ELSE y
+Bad == ~x
+Fine == n = 2 => x
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "boolean-select-variable-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y, n
+Init == x = FALSE /\ y \in BOOLEAN /\ n = 0
+Next == /\ n < 2
+        /\ n' = n + 1
+        /\ y' = ~y
+        /\ x' = IF n = 1 THEN TRUE ELSE y
+Bad == ~x
+Fine == n = 2 => x
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "boolean-select-except-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES b, i, n
+Init == b = [k \in 1..2 |-> FALSE] /\ i \in 1..2 /\ n = 0
+Next == /\ n < 2
+        /\ n' = n + 1
+        /\ b' = [b EXCEPT ![i] = ~@]
+        /\ i' \in 1..2
+Bad == ~(b[1] /\ b[2])
+Fine == n = 0 => ~(b[1] \/ b[2])
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "boolean-select-except-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES b, i, n
+Init == b = [k \in 1..2 |-> FALSE] /\ i \in 1..2 /\ n = 0
+Next == /\ n < 2
+        /\ n' = n + 1
+        /\ b' = [b EXCEPT ![i] = ~@]
+        /\ i' \in 1..2
+Bad == ~(b[1] /\ b[2])
+Fine == n = 0 => ~(b[1] \/ b[2])
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "boolean-select-refuse-union"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, n
+Init == x = "a" /\ n = 0
+Next == n < 2 /\ n' = n + 1 /\ x' = IF n = 1 THEN TRUE ELSE "a"
+Fine == x = "a" \/ n # 2
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "boolean-select-refuse-set"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, n
+Init == x = 3 /\ n = 0
+Next == n < 2 /\ n' = n + 1 /\ x' = IF n = 0 THEN {1} ELSE 3
+Fine == n <= 2
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
