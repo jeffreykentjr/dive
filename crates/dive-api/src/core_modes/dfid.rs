@@ -63,7 +63,7 @@ fn outcome(value: dive_sim::Outcome) -> Outcome {
         dive_sim::Outcome::Exit(message) => {
             Outcome::Internal(format!("stop request in DFID: {message}"))
         }
-        dive_sim::Outcome::Cancelled => Outcome::Cancelled,
+        dive_sim::Outcome::Canceled => Outcome::Canceled,
         dive_sim::Outcome::Sampled => Outcome::Internal("sampled result in DFID".into()),
     }
 }
@@ -165,7 +165,7 @@ impl Search<'_> {
     fn checkpoint(&self) -> Result<(), Outcome> {
         match self.options.check.budget.poll() {
             Ok(None) => Ok(()),
-            Ok(Some(_)) => Err(Outcome::Cancelled),
+            Ok(Some(_)) => Err(Outcome::Canceled),
             Err(error) => Err(Outcome::Internal(error.to_string())),
         }
     }

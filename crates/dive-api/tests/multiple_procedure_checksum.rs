@@ -32,7 +32,7 @@ fn genuine_source_population_preserves_body_crc_and_artifact_acceptance()
             };
             let report = rewrite_source(&format!("{id}.tla"), &source, &request);
             let doc = report.to_json();
-            assert_eq!(doc["schema_version"], 4);
+            assert_eq!(doc["schema_version"], 5);
             assert!(doc.get("model_proved").is_none());
             assert!(doc.get("exhaustive").is_none());
             assert!(doc.get("pending").is_none());

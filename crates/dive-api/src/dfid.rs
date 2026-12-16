@@ -327,7 +327,7 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
         ),
         Outcome::Unsupported(s) => ("unsupported", None, Some(s.clone()), 3),
         Outcome::Limit(s) => ("resource-limit", None, Some(s.clone()), 3),
-        Outcome::Cancelled => (
+        Outcome::Canceled => (
             "resource-limit",
             None,
             Some("DFID run budget exhausted".to_owned()),
@@ -405,7 +405,7 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
     run_budget.finish(
         &mut document,
         &mut exit,
-        matches!(report.outcome, Outcome::Cancelled),
+        matches!(report.outcome, Outcome::Canceled),
     )?;
     Ok(DfidReport { document, exit })
 }

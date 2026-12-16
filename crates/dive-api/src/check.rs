@@ -272,13 +272,13 @@ pub struct CheckRequest {
     ///
     /// ```no_run
     /// use std::sync::{Arc, atomic::AtomicBool};
-    /// let cancelled = Arc::new(AtomicBool::new(false));
+    /// let canceled = Arc::new(AtomicBool::new(false));
     /// let request = dive_api::CheckRequest {
     ///     file: "Counter.tla".into(),
-    ///     cancel: Some(cancelled.clone()),
+    ///     cancel: Some(canceled.clone()),
     ///     ..dive_api::CheckRequest::default()
     /// };
-    /// // Another thread can set `cancelled` while `check_file` runs.
+    /// // Another thread can set `canceled` while `check_file` runs.
     /// let report = dive_api::check_file(&request)?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -1880,7 +1880,7 @@ impl CheckReport {
     /// retain the temporal family and their actual execution evidence:
     ///
     /// ```text
-    /// { "schema_version": 4, "command": "check", "file", "config",
+    /// { "schema_version": 5, "command": "check", "file", "config",
     ///   "verdict": "success" | "invariant-violation" | "property-violation"
     ///            | "action-property-violation" | "deadlock" | "assumption-failure"
     ///            | "postcondition-failure" | "assertion-failure" | "overflow"
@@ -1918,7 +1918,7 @@ impl CheckReport {
     /// `TLC_INVARIANT_EVALUATION_FAILED`, for example); `verified: false`
     /// means dive does not yet reproduce TLC's error class at that site and
     /// does not claim it. `reported_by_tlc` is false where TLC prints no statistics
-    /// (a stop while generating initial states). Explicit final-only schema 4
+    /// (a stop while generating initial states). Explicit final-only schema 5
     /// also declares the schedule/selection, fixed entry/work bounds and actual
     /// failure stage. Periodic traces include all configured property names and
     /// a stuttering ending or one-based lasso target; independent replay precedes

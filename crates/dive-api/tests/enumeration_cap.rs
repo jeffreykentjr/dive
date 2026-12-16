@@ -115,7 +115,7 @@ fn a_limit_in_next_is_a_refusal() {
 /// A constant invariant that reaches the cap at start-up is evaluated again
 /// on the checking path, which streams the set as TLC does: the cap is not a
 /// verdict there either. (It runs for a long time, so only the start-up
-/// outcome is checked: the check is cancelled, not refused.)
+/// outcome is checked: the check is canceled, not refused.)
 #[test]
 fn the_cap_at_start_up_is_not_final() {
     let file = spec(

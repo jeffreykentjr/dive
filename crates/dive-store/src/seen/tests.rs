@@ -12,7 +12,7 @@ use std::io::{Seek, SeekFrom, Write};
 use super::*;
 
 #[test]
-fn cancelled_audit_discards_files_without_claiming_validation() {
+fn canceled_audit_discards_files_without_claiming_validation() {
     let mut disk = make(StoreMode::Fingerprint);
     disk.insert(Key::Fingerprint(7)).unwrap();
     let directory = disk.directory.clone();

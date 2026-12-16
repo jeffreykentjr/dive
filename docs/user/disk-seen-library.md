@@ -7,7 +7,7 @@ seen states in memory. Frontier and predecessor spill have budgets of their
 own.
 
 For batched fingerprint lookups, `seen::sorted::SortedFingerprints` exposes
-`prefetch`, `contains`, ordered `insert` and `close_controlled`. A cancelled
+`prefetch`, `contains`, ordered `insert` and `close_controlled`. A canceled
 prefetch discards its hints. A failed speculative read is retried at the
 deciding key. Pass a cancellation callback during insert and close so that
 long merges can stop and owned files can be removed. The [checker guide](disk-seen-safety.md#multi-worker-fingerprint-membership)
@@ -49,7 +49,7 @@ not checkpoints.
 
 A driver that owns the run may call `close_controlled(validate, proceed)`.
 It returns what cleanup did and whether the audit of the retained records
-completed. Cancelling, or passing `validate = false`, still removes the owned
+completed. Canceling, or passing `validate = false`, still removes the owned
 files, but the audit flag is false and says nothing about their contents. A
 later `close()` cannot turn a discarded store into an audited one. The first
 storage failure stays the reported cause, with any later cleanup failure

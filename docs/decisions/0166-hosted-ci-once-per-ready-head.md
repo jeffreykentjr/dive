@@ -20,7 +20,7 @@ Measured on 2026-11-30 with read-only `gh api` calls:
   repository stays public on standard runners.
 - Usage. About 29,600 Linux minutes in November. In the last 30 days, of the
   most recent 1,000 runs (the API limit), 615 were pull-request runs, 355
-  pushes to `main` and 21 nightlies; 292 runs were cancelled, mostly PR runs
+  pushes to `main` and 21 nightlies; 292 runs were canceled, mostly PR runs
   superseded by another push. The workspace gate took 64% of job minutes and
   the conformance gate 29%.
 - Nightlies. Of the ten most recent scheduled runs, four re-checked a `main`

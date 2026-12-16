@@ -600,10 +600,10 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         // A stop the specification requested reports like a run-budget stop
         // (exit 5), never as success or a refusal (D-057).
         Outcome::Exit(s) => ("stopped", None, Some(s.clone()), 5),
-        Outcome::Cancelled => (
+        Outcome::Canceled => (
             "resource-limit",
             None,
-            Some("simulation cancelled by caller".to_owned()),
+            Some("simulation canceled by caller".to_owned()),
             3,
         ),
         Outcome::Internal(s) => ("internal-error", None, Some(s.clone()), 4),
@@ -859,7 +859,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         document["statistics"]["trace_classes"] = json!({
             "closed": classes.closed, "terminal": classes.terminal, "truncated": classes.truncated,
             "extended_closed": classes.extended_closed, "extended_terminal": classes.extended_terminal,
-            "violated": classes.violated, "cancelled": classes.cancelled,
+            "violated": classes.violated, "canceled": classes.canceled,
         });
         document["statistics"]["properties"] = Value::Array(
             temporal
@@ -951,7 +951,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     run_budget.finish(
         &mut document,
         &mut exit,
-        matches!(result.outcome, Outcome::Cancelled),
+        matches!(result.outcome, Outcome::Canceled),
     )?;
     let mut report = SimulateReport {
         document,

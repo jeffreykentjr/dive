@@ -392,7 +392,7 @@ impl SortedFingerprints {
     /// Prefetches membership of keys in already committed sorted runs. A prefetch fault
     /// drops the hint. Ordered lookup retries and attributes faults to the deciding key.
     /// Ordered insertions update the hint before any later flush can remove a hot key.
-    /// Returns false when cancelled. In that case no partial hints survive.
+    /// Returns false when canceled. In that case no partial hints survive.
     pub fn prefetch(
         &mut self,
         keys: impl IntoIterator<Item = u64>,

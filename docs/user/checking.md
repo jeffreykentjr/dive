@@ -709,7 +709,7 @@ model: it is never a success, a violation or `unsupported`. Rust callers set
 `CheckRequest::time_limit` and `CheckRequest::max_memory`
 (`dive_api::BudgetSetting`). Set `CheckRequest::cancel` to a shared atomic
 flag and set the flag to `true` to stop a running check. The report names the
-resource `cancelled`. On the command line, Ctrl-C, `SIGTERM` or `SIGHUP`
+resource `canceled`. On the command line, Ctrl-C, `SIGTERM` or `SIGHUP`
 does the same: `dive check` stops with this report and exit 5. A second
 signal of the same kind ends the process at once. `options.budget` reports each resolved limit and
 whether it came from the default, an explicit setting or none. See

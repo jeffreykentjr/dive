@@ -22,6 +22,6 @@
 # - publish-error-text: a trace file that cannot be published is an `error`
 #   row reading "OSError: " and Rust's io::Error text; Python names the
 #   OSError subclass and its temporary file.
-# - cancelled-publication: Rust commits a staged trace only after accepting
+# - canceled-publication: Rust commits a staged trace only after accepting
 #   the completed result. A stop preserves the destination even if the
 #   worker finished preparing the trace (#1557).

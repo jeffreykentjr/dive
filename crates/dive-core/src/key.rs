@@ -14,7 +14,7 @@ pub enum KeyError {
     Limit(String),
     /// A value has no admitted closed mathematical encoding.
     Unsupported(String),
-    /// The actual run owner cancelled the traversal.
+    /// The actual run owner canceled the traversal.
     Interrupted,
     /// An invalid internal value was supplied.
     Internal(String),

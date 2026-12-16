@@ -174,11 +174,11 @@ def supervise(args):
         script = "bounded_path.py"
     worker = Path(__file__).with_name(script)
     args.workers = args.workers or 1
-    class Cancelled(Exception):
+    class Canceled(Exception):
         """Cancel without the extra grace in Popen.wait for KeyboardInterrupt."""
 
     def interrupted(signum, _frame):
-        raise Cancelled(signum)
+        raise Canceled(signum)
 
     watched = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
     # Defer cancellation until the supervisor owns the new process group.
@@ -193,7 +193,7 @@ def supervise(args):
     try:
         signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
         status = process.wait(timeout=args.time_limit)
-    except (subprocess.TimeoutExpired, Cancelled) as error:
+    except (subprocess.TimeoutExpired, Canceled) as error:
         signal.pthread_sigmask(signal.SIG_BLOCK, watched)
         try:
             os.killpg(process.pid, signal.SIGKILL)
