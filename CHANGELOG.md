@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies read through instances that bind one module's variable to different root variables, such as `InChan == INSTANCE Channel WITH chan <- in` and `OutChan` in InnerFIFO. They refused these as `unsupported captured role`. Each instance is written out as by hand; bindings to expressions or operators, `ENABLED`, recursion and `LET` under such an instance keep a refusal that names them. See [what is refused by name](docs/user/symbolic.md#what-is-refused-by-name).
 - `dive check` with several workers expands a level with fewer states than workers on one thread instead of waking the worker pool for it. A 1,100,000-state counter, one state per level, took 7.8, 9.1 and 13.2 seconds at two, four and eight workers against 0.4 at one, and now takes 0.4 at each.
 - `dive check` no longer measures the whole value store after every breadth-first level to decide whether to reclaim it; it keeps a running bound and measures only when the bound passes the trigger. A 1,100,000-state counter, one state per level, took 8.7 seconds at one worker and now takes 0.4; at four workers it took 21 and now takes 9.
 - `dive check` certifies a safety-only `VIEW` from the search's own graph instead of a second search over the `VIEW` classes. A 1,100,000-state counter with deadlock checking took 13 seconds at one worker and now takes 4.5; at four workers it took 25 and now takes 12.
