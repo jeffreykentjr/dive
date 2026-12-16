@@ -344,21 +344,30 @@ fn run(c: &mut Certifier<'_>, graph: &mut dyn Quotient) -> Result<Shifted, Uncer
     let model = c.model;
     // Pass 1: the representatives, Core's successors checked against the
     // generated ones and the merge (obligation 1), and the alphabet.
+    // The variable must be a function of sequences in every representative;
+    // the candidates narrow as each one is read, so a VIEW of another shape
+    // fails at the first representative that rules the last one out.
+    let not_shifted = |v| {
+        class_error(
+            v,
+            "the VIEW's classes are not those of one function of sequences",
+        )
+    };
     let mut reps: Vec<Vec<Value>> = Vec::new();
+    let mut candidates: Vec<usize> = (0..model.ir.vars().len()).collect();
     let mut v = 0;
     while v < graph.vertices() {
         c.halt()?;
-        reps.push(graph.representative(v).map_err(Uncertified::Read)?);
+        let r = graph.representative(v).map_err(Uncertified::Read)?;
+        candidates.retain(|var| r.get(*var).and_then(logs).is_some());
+        if candidates.is_empty() {
+            return Err(not_shifted(v));
+        }
+        reps.push(r);
         v += 1;
     }
-    let candidates: Vec<usize> = (0..model.ir.vars().len())
-        .filter(|var| reps.iter().all(|r| r.get(*var).and_then(logs).is_some()))
-        .collect();
     let [var] = candidates[..] else {
-        return Err(class_error(
-            0,
-            "the VIEW's classes are not those of one function of sequences",
-        ));
+        return Err(not_shifted(0));
     };
     let mut alphabet = Vec::new();
     let mut reduced = Vec::with_capacity(reps.len());
