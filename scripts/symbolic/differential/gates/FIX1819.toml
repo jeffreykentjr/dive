@@ -1,0 +1,29 @@
+# Record Init choices: both engines agree on the whole stream, refusals included.
+[[gate]]
+entries = [
+    "record-init",
+    "record-init-violation",
+    "record-init-coordinator",
+    "record-init-coordinator-violation",
+    "record-init-wide",
+    "record-init-wide-field",
+]
+through = "end"
+
+# The bounded paths agree through their last layer, or the induction step;
+# their rows' query is the v2 receipt Python cannot write (normalize/T1.toml,
+# `path-receipt-v2`). The spare-code paths grow their inferred layout once,
+# so they are compared on the second trial.
+[[gate]]
+entries = ["record-init-coordinator-path"]
+through = "layer"
+
+[[gate]]
+entries = ["record-init-spare-path", "record-init-spare-violation-path"]
+through = "layer"
+trial = 1
+
+[[gate]]
+entries = ["record-init-spare-induction-path"]
+through = "induction"
+trial = 1

@@ -160,7 +160,9 @@ functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals
 `[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
 inside a set, or as a function argument, is refused by name. Init may choose from
-finite sets, use bounded `\E` and have several branches; each enabled branch
+finite sets, from sets of functions, and from sets of records whose fields are
+sets of functions, such as `c \in [alive : {TRUE}, req : [P -> {FALSE}]]`: every
+record, the product of what each field offers, use bounded `\E` and have several branches; each enabled branch
 must assign every variable. The checker expands at most 100,000 initial
 choices, except for an `Init` that gives each variable its own `x \in S` or
 `x = e` over values of the layout: that one is built directly, whatever the

@@ -1,0 +1,269 @@
+# Init choices from sets of records with function fields in both engines
+# (#1819): the product of what each field offers.
+
+# A record with a function-valued field and a Boolean field.
+[[entry]]
+id = "record-init"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE r
+TypeInvariant == r \in [flag : BOOLEAN, f : [{1, 2} -> {0, 1}]]
+Init == r \in [flag : BOOLEAN, f : [{1, 2} -> {0, 1}]]
+Next == r' = [r EXCEPT !.flag = ~@]
+Low == ~(r.flag /\ r.f[1] = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''
+
+# The same, violated in an initial state.
+[[entry]]
+id = "record-init-violation"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLE r
+TypeInvariant == r \in [flag : BOOLEAN, f : [{1, 2} -> {0, 1}]]
+Init == r \in [flag : BOOLEAN, f : [{1, 2} -> {0, 1}]]
+Next == r' = [r EXCEPT !.flag = ~@]
+Low == ~(r.flag /\ r.f[1] = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+INVARIANT Low
+'''
+
+# ACP_SB's coordinator: single-member field sets.
+[[entry]]
+id = "record-init-coordinator"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLES c, v
+TypeInvariant == c \in [alive : BOOLEAN, req : [{"p1", "p2"} -> BOOLEAN]] /\ v \in {"yes", "no"}
+Init == c \in [alive : {TRUE}, req : [{"p1", "p2"} -> {FALSE}]] /\ v \in {"yes", "no"}
+Next == /\ c.alive = TRUE
+        /\ c.req["p1"] = FALSE
+        /\ c' = c
+        /\ v' = IF v = "yes" THEN "no" ELSE "yes"
+Yes == v = "yes"
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''
+
+# The same, violated in an initial state.
+[[entry]]
+id = "record-init-coordinator-violation"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLES c, v
+TypeInvariant == c \in [alive : BOOLEAN, req : [{"p1", "p2"} -> BOOLEAN]] /\ v \in {"yes", "no"}
+Init == c \in [alive : {TRUE}, req : [{"p1", "p2"} -> {FALSE}]] /\ v \in {"yes", "no"}
+Next == /\ c.alive = TRUE
+        /\ c.req["p1"] = FALSE
+        /\ c' = c
+        /\ v' = IF v = "yes" THEN "no" ELSE "yes"
+Yes == v = "yes"
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+INVARIANT Yes
+'''
+
+# The same on a bounded path whose layout is read from Init: {TRUE} names
+# its one member.
+[[entry]]
+id = "record-init-coordinator-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+VARIABLES c, v
+TypeOK == c \in [alive : BOOLEAN, req : [{"p1", "p2"} -> BOOLEAN]] /\ v \in {"yes", "no"}
+Init == c \in [alive : {TRUE}, req : [{"p1", "p2"} -> {FALSE}]] /\ v \in {"yes", "no"}
+Next == /\ c.alive = TRUE
+        /\ c.req["p1"] = FALSE
+        /\ c' = c
+        /\ v' = IF v = "yes" THEN "no" ELSE "yes"
+Yes == v = "yes"
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+CHECK_DEADLOCK FALSE
+INVARIANT Yes
+'''
+
+# 10^6 initial records: refused.
+[[entry]]
+id = "record-init-wide"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE r
+TypeInvariant == r \in [f : [1..3 -> 0..9], g : [1..3 -> 0..9]]
+Init == r \in [f : [1..3 -> 0..9], g : [1..3 -> 0..9]]
+Next == r' = r
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''
+
+# One field alone offers 7^6 functions: refused.
+[[entry]]
+id = "record-init-wide-field"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE r
+TypeInvariant == r \in [f : [1..6 -> 0..6], b : BOOLEAN]
+Init == r \in [f : [1..6 -> 0..6], b : BOOLEAN]
+Next == r' = r
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''
+
+# A Boolean whose inferred layout is {TRUE} and a spare code, compared with
+# a Boolean expression: the guard holds at x = 0 and not at x = 1. TypeOK is
+# not configured, so the path infers the layout from Init and grows it once
+# to check Back.
+[[entry]]
+id = "record-init-spare-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [1]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES b, x
+TypeOK == b \in BOOLEAN /\ x \in {0, 1}
+Init == b \in {TRUE} /\ x \in {0}
+Next == /\ b = (x = 0)
+        /\ x' = 1 - x
+        /\ b' = b
+One == x # 1
+Back == x # 0 \/ b = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+CHECK_DEADLOCK FALSE
+INVARIANT Back
+'''
+
+# The same, violated at x = 1 after one step.
+[[entry]]
+id = "record-init-spare-violation-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [1]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES b, x
+TypeOK == b \in BOOLEAN /\ x \in {0, 1}
+Init == b \in {TRUE} /\ x \in {0}
+Next == /\ b = (x = 0)
+        /\ x' = 1 - x
+        /\ b' = b
+One == x # 1
+Back == x # 0 \/ b = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+CHECK_DEADLOCK FALSE
+INVARIANT One
+'''
+
+# The same with a one-step induction over the states that hold no spare code.
+[[entry]]
+id = "record-init-spare-induction-path"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [1]
+k_induction = 1
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES b, x
+TypeOK == b \in BOOLEAN /\ x \in {0, 1}
+Init == b \in {TRUE} /\ x \in {0}
+Next == /\ b = (x = 0)
+        /\ x' = 1 - x
+        /\ b' = b
+One == x # 1
+Back == x # 0 \/ b = TRUE
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+CHECK_DEADLOCK FALSE
+INVARIANT Back
+'''

@@ -886,11 +886,13 @@ class SourceModel(FiniteRelation):
         return keys[0]
 
     def static_set(self, value):
+        """The members of a constant set in repr order; a candidate absent in every state is no member."""
         require(
-            isinstance(value, Members) and all(v == self.b.true for v in value.values()), "nonconstant domain"
+            isinstance(value, Members) and all(v in (self.b.true, self.b.false) for v in value.values()),
+            "nonconstant domain",
         )
         self.comparable(value)
-        return sorted(value, key=repr)
+        return sorted((k for k, v in value.items() if v == self.b.true), key=repr)
 
     def boolean(self, value):
         # A scalar over FALSE and TRUE, such as a variable whose layout is
@@ -936,8 +938,10 @@ class SourceModel(FiniteRelation):
         # representations. Preserve the full alternatives when comparing them.
         if isinstance(a, cudd.Function) and isinstance(b, Atom):
             a, b = b, a
+        # A spare layout code is no value, so it does not stop the bridge.
         if (isinstance(a, Atom) and isinstance(b, cudd.Function)
-                and a and a.keys() <= {("boolean", False), ("boolean", True)}):
+                and any(k in (("boolean", False), ("boolean", True)) for k in a)
+                and all(k in (("boolean", False), ("boolean", True)) or self.padding(k) for k in a)):
             b = self.boolean_atom(b)
         if isinstance(a, Sequence) or isinstance(b, Sequence):
             a, b = self.as_sequence(a), self.as_sequence(b)
@@ -2756,6 +2760,24 @@ class SourceModel(FiniteRelation):
                 for _, when in combination:
                     included &= when
                 yield included, Function(zip(keys, (value for value, _ in combination)))
+            return
+        if isinstance(domain, RecordSpace):
+            # Every record of [f : S, ...], one witness each, the first field
+            # varying slowest; each field offers what x \in S would.
+            fields = []
+            for name, values in domain.fields:
+                choices = []
+                for included, value in self.initial_choices(values):
+                    require(len(choices) < 100000, "Init exceeds 100000 expanded witnesses")
+                    choices.append((value, included))
+                if not choices:
+                    return
+                fields.append((name, choices))
+            for combination in itertools.product(*(choices for _, choices in fields)):
+                included = self.b.true
+                for _, when in combination:
+                    included &= when
+                yield included, Function(zip((name for name, _ in fields), (value for value, _ in combination)))
             return
         require(isinstance(domain, Members), "Init choice over a non-atomic set")
         require(domain.enumeration != Enumeration.UNPROVED,

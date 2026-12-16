@@ -1,0 +1,348 @@
+//! `Init` choices from sets of records with function fields on the symbolic
+//! routes.
+//!
+//! `x \in [f : S, g : T]`, where a field set is a set of functions, offers
+//! every record, the product of what each field offers on its own; the
+//! counts, depths and replayed counterexamples are Core's. A field set such
+//! as `{TRUE}` names its one member when the layout is read from `Init`. More
+//! than 100000 initial records are refused by name. The Python engine
+//! (`scripts/symbolic/engine.py`) reads them the same way.
+
+use std::path::PathBuf;
+
+use dive_api::symbolic::{
+    self, CheckRequest, Json, Outcome, PathReceipt, ProofKey, Replay, Revision, Row, Status,
+    Strategy,
+};
+
+type Checked = Result<(), Box<dyn std::error::Error>>;
+
+struct Folder(PathBuf);
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Folder {
+    /// A folder holding `Model.tla` and `Model.cfg`.
+    fn new(name: &str, module: &str, cfg: &str) -> std::io::Result<Self> {
+        let path =
+            std::env::temp_dir().join(format!("dive-record-init-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path)?;
+        let folder = Self(path);
+        std::fs::write(folder.file("Model.tla"), module)?;
+        std::fs::write(folder.file("Model.cfg"), cfg)?;
+        Ok(folder)
+    }
+
+    /// The same folder with `cfg` as the path checks' configuration.
+    fn with_path_cfg(self, cfg: &str) -> std::io::Result<Self> {
+        std::fs::write(self.file("Path.cfg"), cfg)?;
+        Ok(self)
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    /// `Path.cfg` when given, `Model.cfg` otherwise.
+    fn path_cfg(&self) -> PathBuf {
+        let path = self.file("Path.cfg");
+        if path.exists() {
+            path
+        } else {
+            self.file("Model.cfg")
+        }
+    }
+
+    fn run(&self, mut request: CheckRequest) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let mut rows = Vec::new();
+        request.trace = Some(self.file("word.json"));
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        let Outcome::Done(status) = outcome else {
+            return Err(format!("no row: {outcome:?}").into());
+        };
+        Ok((status, rows.pop().ok_or("no row")?))
+    }
+
+    /// The full symbolic check, in the TLC profile when `tlc`.
+    fn whole(&self, tlc: bool) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let mut request = CheckRequest::new(
+            self.file("Model.tla"),
+            self.file("Model.cfg"),
+            Strategy::Symbolic,
+        );
+        request.proof_key = ProofKey::None;
+        request.type_invariant = Some("TypeOK".to_owned());
+        request.compat_tlc = tlc;
+        self.run(request)
+    }
+
+    /// Symbolic paths of up to `bound` steps.
+    fn path(&self, bound: u32) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let _ = std::fs::remove_file(self.file("word.json"));
+        let request = CheckRequest::new(
+            self.file("Model.tla"),
+            self.path_cfg(),
+            Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
+        );
+        self.run(request)
+    }
+
+    /// A symbolic path of up to `bound` steps with a `k`-step induction.
+    fn induction(&self, bound: u32, k: u32) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let request = CheckRequest::new(
+            self.file("Model.tla"),
+            self.path_cfg(),
+            Strategy::symbolic_path(vec![bound], Some(k), PathReceipt::default()),
+        );
+        self.run(request)
+    }
+
+    /// Core's report at one worker.
+    fn core(&self) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+        let request = dive_api::CheckRequest {
+            file: self.file("Model.tla"),
+            config: Some(self.file("Model.cfg")),
+            workers: Some(1),
+            ..dive_api::CheckRequest::default()
+        };
+        Ok(dive_api::check_file(&request)?.to_json())
+    }
+
+    /// Replays the word the last path check wrote, independently of it.
+    fn replay(&self) -> Checked {
+        let text = std::fs::read_to_string(self.file("word.json"))?;
+        let word = json(&serde_json::from_str(&text)?);
+        let revision = Revision::new(self.file("Model.tla"), self.path_cfg());
+        symbolic::validate_trace(&revision, &word, Replay::Default)?;
+        Ok(())
+    }
+
+    /// Both symbolic checks give Core's answer: its counts where it
+    /// succeeds, its depth and a replayed word where it finds a violation.
+    fn agrees_with_core(&self, bound: u32) -> Checked {
+        let core = self.core()?;
+        let (status, row) = self.whole(false)?;
+        let (path_status, path_row) = self.path(bound)?;
+        match core["verdict"].as_str() {
+            Some("success") => {
+                assert_eq!(status, Status::Success, "{row:?}");
+                for key in ["distinct", "generated", "depth"] {
+                    assert_eq!(row.get(key), Some(&number(&core, key)?), "{key}: {core}");
+                }
+                assert_eq!(path_status, Status::Success, "{path_row:?}");
+                assert_eq!(text(&path_row, "verdict"), "bounded-safe");
+            }
+            Some("invariant-violation") => {
+                assert_eq!(status, Status::Violation, "{row:?}");
+                assert_eq!(row.get("depth"), Some(&number(&core, "depth")?), "{core}");
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                assert_eq!(path_status, Status::Violation, "{path_row:?}");
+                let length = core["counterexample"]["trace"]["states"]
+                    .as_array()
+                    .ok_or("no Core word")?
+                    .len();
+                let depth = path_row
+                    .get("path_depth")
+                    .and_then(Json::as_int)
+                    .and_then(|depth| i64::try_from(depth).ok());
+                assert_eq!(depth, Some(i64::try_from(length)? - 1), "{core}");
+                assert_eq!(path_row.get("trace_validated"), Some(&Json::Bool(true)));
+                self.replay()?;
+            }
+            other => return Err(format!("Core answered {other:?}: {core}").into()),
+        }
+        Ok(())
+    }
+
+    /// The path check refuses with `reason`. The whole check refuses too;
+    /// it reports the refusal of its explicit-values fallback, which reads
+    /// the layout only from an `Init` that requires it.
+    fn refuses_on_path(&self, reason: &str) -> Checked {
+        let (status, row) = self.whole(false)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        let (status, row) = self.path(3)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), reason, "{row:?}");
+        Ok(())
+    }
+}
+
+/// Core's `statistics` member `key`.
+fn number(report: &serde_json::Value, key: &str) -> Result<Json, String> {
+    report["statistics"][key]
+        .as_u64()
+        .map(Json::from)
+        .ok_or_else(|| format!("no {key} in {report}"))
+}
+
+/// `value` as the engine's JSON.
+fn json(value: &serde_json::Value) -> Json {
+    match value {
+        serde_json::Value::Null => Json::Null,
+        serde_json::Value::Bool(flag) => Json::Bool(*flag),
+        serde_json::Value::Number(number) => number
+            .as_i64()
+            .map_or_else(|| Json::Float(number.as_f64().unwrap_or(0.0)), Json::from),
+        serde_json::Value::String(text) => Json::Str(text.clone()),
+        serde_json::Value::Array(items) => Json::Array(items.iter().map(json).collect()),
+        serde_json::Value::Object(members) => Json::object(
+            members
+                .iter()
+                .map(|(key, value)| (key.clone(), json(value))),
+        ),
+    }
+}
+
+fn text(row: &Row, key: &str) -> String {
+    row.get(key)
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+const CFG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+
+/// A record with a function-valued field and a Boolean field.
+const RECORD: &str = r"---- MODULE Model ----
+VARIABLE r
+TypeOK == r \in [flag : BOOLEAN, f : [{1, 2} -> {0, 1}]]
+Init == r \in [flag : BOOLEAN, f : [{1, 2} -> {0, 1}]]
+Next == r' = [r EXCEPT !.flag = ~@]
+Low == ~(r.flag /\ r.f[1] = 1)
+====
+";
+
+#[test]
+fn an_init_choice_of_records_with_function_fields_agrees_with_core() -> Checked {
+    Folder::new("record", RECORD, CFG)?.agrees_with_core(3)?;
+    Folder::new("record-violation", RECORD, &format!("{CFG}INVARIANT Low\n"))?.agrees_with_core(3)
+}
+
+/// `ACP_SB`'s coordinator: single-member field sets. The record keeps its
+/// `Init` value.
+const COORDINATOR: &str = r#"---- MODULE Model ----
+VARIABLES c, v
+TypeOK == c \in [alive : BOOLEAN, req : [{"p1", "p2"} -> BOOLEAN]] /\ v \in {"yes", "no"}
+Init == c \in [alive : {TRUE}, req : [{"p1", "p2"} -> {FALSE}]] /\ v \in {"yes", "no"}
+Next == /\ c.alive = TRUE
+        /\ c.req["p1"] = FALSE
+        /\ c' = c
+        /\ v' = IF v = "yes" THEN "no" ELSE "yes"
+Yes == v = "yes"
+====
+"#;
+
+#[test]
+fn single_member_field_sets_agree_with_core() -> Checked {
+    Folder::new("coordinator", COORDINATOR, CFG)?.agrees_with_core(3)?;
+    Folder::new(
+        "coordinator-violation",
+        COORDINATOR,
+        &format!("{CFG}INVARIANT Yes\n"),
+    )?
+    .agrees_with_core(3)
+}
+
+/// A Boolean whose inferred path layout is `{TRUE}` and a spare code,
+/// compared with a Boolean expression that is TRUE at `x = 0` and FALSE at
+/// `x = 1`: the sides differ only where one has the spare code and the other
+/// FALSE, so the guard holds at `x = 0` and blocks the step at `x = 1`.
+const SPARE: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES b, x
+TypeOK == b \in BOOLEAN /\ x \in {0, 1}
+Init == b \in {TRUE} /\ x \in {0}
+Next == /\ b = (x = 0)
+        /\ x' = 1 - x
+        /\ b' = b
+One == x # 1
+Back == x # 0 \/ b = TRUE
+====
+";
+
+/// [`SPARE`]'s path configuration: `TypeOK` is not configured, so the path
+/// infers the layout `{TRUE}` from `Init` rather than taking `TypeOK`'s.
+/// The whole check and Core keep `TypeOK`.
+const SPARE_CFG: &str = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n";
+
+/// A [`SPARE`] folder checking `invariant`.
+fn spare(name: &str, invariant: &str) -> std::io::Result<Folder> {
+    Folder::new(name, SPARE, &format!("{CFG}INVARIANT {invariant}\n"))?
+        .with_path_cfg(&format!("{SPARE_CFG}INVARIANT {invariant}\n"))
+}
+
+#[test]
+fn a_boolean_with_a_spare_code_compares_as_core_does() -> Checked {
+    // A path with no configured invariant is refused by name.
+    let bare = Folder::new("spare", SPARE, CFG)?.with_path_cfg(SPARE_CFG)?;
+    let (status, row) = bare.path(1)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    let reason = text(&row, "reason");
+    assert_eq!(reason, "symbolic paths require a configured invariant");
+    spare("spare-violation", "One")?.agrees_with_core(1)?;
+    spare("spare-back", "Back")?.agrees_with_core(1)?;
+    // Induction reasons about states that are not reachable; it starts from
+    // the states that hold no spare code, so Core's success is proved.
+    let folder = spare("spare-induction", "Back")?;
+    assert_eq!(folder.core()?["verdict"], "success");
+    let (status, row) = folder.induction(1, 1)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "inductive-safety", "{row:?}");
+    // With `TypeOK` configured the path takes its layout, which holds
+    // `b = FALSE, x = 1`: a state that satisfies `Back` and steps to
+    // `b = FALSE, x = 0`, which does not. The step is satisfiable, so the
+    // induction is inconclusive, never a proof: the row stands for the
+    // bounded path alone.
+    let typed = Folder::new(
+        "spare-typed-induction",
+        SPARE,
+        &format!("{CFG}INVARIANT Back\n"),
+    )?;
+    let (status, row) = typed.induction(1, 1)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(row.get("model_proved"), Some(&Json::Bool(false)), "{row:?}");
+    assert_eq!(text(&row, "verdict"), "induction-inconclusive", "{row:?}");
+    assert_eq!(
+        row.get("induction")
+            .and_then(|induction| induction.get("step")),
+        Some(&Json::Str("sat".to_owned())),
+        "{row:?}"
+    );
+    Ok(())
+}
+
+/// 10^6 initial records: refused rather than expanded.
+const WIDE: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE r
+TypeOK == r \in [f : [1..3 -> 0..9], g : [1..3 -> 0..9]]
+Init == r \in [f : [1..3 -> 0..9], g : [1..3 -> 0..9]]
+Next == r' = r
+====
+";
+
+#[test]
+fn more_than_100000_initial_records_are_refused() -> Checked {
+    Folder::new("wide", WIDE, CFG)?.refuses_on_path("Init exceeds 100000 expanded witnesses")
+}
+
+/// One field alone offers 7^6 functions.
+const WIDE_FIELD: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE r
+TypeOK == r \in [f : [1..6 -> 0..6], b : BOOLEAN]
+Init == r \in [f : [1..6 -> 0..6], b : BOOLEAN]
+Next == r' = r
+====
+";
+
+#[test]
+fn a_field_of_more_than_100000_functions_is_refused() -> Checked {
+    Folder::new("wide-field", WIDE_FIELD, CFG)?
+        .refuses_on_path("Init exceeds 100000 expanded witnesses")
+}
