@@ -271,10 +271,10 @@ fn an_init_through_an_operator_argument_validates_core_s_word() -> Checked {
     let core = folder.core()?;
     assert_eq!(core["verdict"], "invariant-violation", "{core}");
     assert_eq!(core["property"], "Inv");
-    let states = core["counterexample"]["trace"]["states"]
+    let word = core["counterexample"]["trace"]["states"]
         .as_array()
         .ok_or("no Core word")?;
-    let xs: Vec<_> = states.iter().map(|s| s["values"]["x"].clone()).collect();
+    let xs: Vec<_> = word.iter().map(|s| s["values"]["x"].clone()).collect();
     assert_eq!(xs, [1, 2, 3, 4].map(serde_json::Value::from), "{core}");
     let model = SpecModel::load(
         &folder.file("Model.tla"),
