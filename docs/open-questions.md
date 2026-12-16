@@ -152,18 +152,20 @@ Tests, the gate and the harness pass explicit budgets.
   right after this policy merges. Each model that exceeds its budget is filed
   as a performance issue.
 
-## R2 fixed-set geomean
+## R2 fixed-set geomean, answered by the owner, 2026-12-16
 
 The R2 procedure (`docs/developer/performance.md`) reports two geomeans: the
 gate's mean over agreeing models, and a fixed-set mean over every model with a
 TLC time that counts a stop at max(2, its lower bound) and a refused or
 excluded model at 2. Dropping a slow model lowers only the first.
 
-- **Recommended:** report both; only the agreeing-model mean gates, as
-  `docs/RELEASE.md` says now. Open for the owner: should the fixed-set mean
-  also have to be below 1x?
+**Decision:** the fixed-set mean is not a gate; the owner calls a mean that
+counts refused or stopped models at 2x questionable at best. The gate stays
+the agreeing-model mean, as `docs/RELEASE.md` says. The standing goal is to
+beat TLC. Staying near parity for a while is an acceptable tactic, but it is
+tracked: every model at or above 1x gets a performance issue.
 
-## A deadlock that depends on a draw
+## A deadlock that depends on a draw, answered by the owner, 2026-12-16
 
 `Next == LET r == RandomElement({0, 1}) IN r = 0 /\ x' = 1 - x` has a
 successor from every state for one result of the draw and none for the other.
@@ -183,6 +185,11 @@ successor from every state for one result of the draw and none for the other.
   seed and the state would need its own fingerprint, stream and selection
   code, since it may not depend on the checker. **Recommended:** keep `valid`
   with the note until (a) is decided.
+
+**Decision:** both recommendations stand for 0.3. The owner calls the current
+handling underdeveloped; designing deadlock handling under draws properly, in
+`dive check` and `dive validate-trace` together, is
+[#1922](https://github.com/jeffreykentjr/dive/issues/1922).
 
 ## What counts as one draw (#1471)
 
@@ -212,7 +219,7 @@ independent evidence for accepted obligations, and an accountable maintainer.
 Approve a full implementation and its trust contract separately.
 [Options and acceptance tests](internal/survey/verification-workloads.md#tlaps-options-and-evidence)
 
-## Symbolic `--max-memory` on tiny models
+## Symbolic `--max-memory` on tiny models, answered by the owner, 2026-12-16
 
 On the Rust symbolic engine, `--max-memory` bounds what the check adds. The
 decision diagrams get half of it as a node budget. The check stops with
@@ -231,6 +238,9 @@ Rust at 32 MiB. `test_fragment.py` (`--max-memory 1`) and `test_compiled.py`
   as 1 MiB, still stops.
 - **Alternative:** stop any check whose budget is below a fixed floor. That
   would reproduce an artifact of the Python process.
+
+**Decision:** the recommended default stands: `--max-memory` keeps the Rust
+meaning.
 
 ## Liveness under a VIEW, answered by the owner, 2026-12-12
 
