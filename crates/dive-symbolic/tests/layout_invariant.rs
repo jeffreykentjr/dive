@@ -17,9 +17,8 @@ use dive_symbolic::input::{InputFormat, NamedExpr, Profile, SymbolicInput};
 use dive_symbolic::path::{self, Answer, OUTSIDE_LAYOUT, Query};
 use dive_symbolic::probe::{Probe, Silent};
 use dive_symbolic::pyjson::Json;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-use dive_symbolic::{Error, Limits, Options, Session, StopReason};
+use dive_symbolic::{Error, Limits, Options, Session};
 
 type Outcome<T> = Result<T, String>;
 
@@ -277,35 +276,6 @@ fn a_named_layout_invariant_is_the_layout_or_the_refusal() -> Outcome<()> {
 }
 
 /// Limits whose cancel hook fires at poll `at` only, and the polls counted.
-fn cancel_once(at: usize) -> (Limits, Arc<AtomicUsize>) {
-    let polls = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&polls);
-    let limits = Limits::default()
-        .with_cancel(Arc::new(move || counted.fetch_add(1, Ordering::Relaxed) == at));
-    (limits, polls)
-}
-
-/// Every poll position of `run`, and that a cancel at each one ends the
-/// check as a stop: a layout candidate whose bind is stopped must not hand
-/// the check to the next candidate or to another route.
-fn every_cancel_stops(
-    what: &str,
-    run: &dyn Fn(Limits) -> Result<(), Error>,
-) -> Outcome<()> {
-    let (limits, polls) = cancel_once(usize::MAX);
-    run(limits).map_err(|error| format!("{what}, uncanceled: {error:?}"))?;
-    let total = polls.load(Ordering::Relaxed);
-    assert!(total > 0, "{what} never polls");
-    for at in 0..total {
-        let (limits, _) = cancel_once(at);
-        match run(limits) {
-            Err(Error::Stopped(StopReason::Canceled)) => {}
-            other => return Err(format!("{what}: a cancel at poll {at} of {total} gave {other:?}")),
-        }
-    }
-    Ok(())
-}
-
 /// A record whose only layout the whole-values route reads.
 const RECORD: &str = r#"---- MODULE Record ----
 VARIABLE r
@@ -316,29 +286,75 @@ Next == \/ r.s = "a" /\ r' = [s |-> "b"]
 ====
 "#;
 
+/// The stages, new managers and failures of a check, in order.
+#[derive(Default)]
+struct Stages(Vec<String>);
+
+impl Probe for Stages {
+    fn begin(&mut self, kind: &'static str) {
+        self.0.push(format!("begin {kind}"));
+    }
+
+    fn stage(&mut self, stage: &'static str) {
+        self.0.push(stage.to_owned());
+    }
+
+    fn failed(&mut self, error: &Error) {
+        self.0.push(format!("failed {error}"));
+    }
+
+    fn fresh(&mut self) {
+        self.0.push("fresh".to_owned());
+    }
+}
+
+/// The document of `names` behind a first invariant whose expression the
+/// specification does not have.
+fn broken(source: &str, names: &[&str]) -> Outcome<SymbolicInput> {
+    let mut input = document(source, names)?;
+    input.invariants.insert(
+        0,
+        NamedExpr {
+            name: "Broken".to_owned(),
+            expr: ExprId(u32::MAX),
+        },
+    );
+    Ok(input)
+}
+
+/// A layout candidate that fails with a bug, not a refusal, ends the check
+/// where it is read: neither the next candidate nor another route takes
+/// the check over.
 #[test]
-fn a_stopped_layout_candidate_stops_the_check() -> Outcome<()> {
-    let names = ["Safe", "Wide", "TypeOK"];
-    let path_input = document(COUNTER, &names)?;
-    every_cancel_stops("path", &|limits| {
-        let mut manager = Manager::new(&limits)?;
-        let query = Query {
-            type_invariant: None,
-            bounds: &[4],
-            k_induction: None,
-        };
-        path::check(&mut manager, &path_input, &query, &limits, &mut Silent, &mut || 0.0).map(|_| ())
-    })?;
+fn a_layout_candidate_bug_ends_the_check() -> Outcome<()> {
+    let input = broken(COUNTER, &["Wide", "TypeOK"])?;
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits).map_err(text)?;
+    let query = Query {
+        type_invariant: None,
+        bounds: &[4],
+        k_induction: None,
+    };
+    let mut stages = Stages::default();
+    match path::check(&mut manager, &input, &query, &limits, &mut stages, &mut || 0.0) {
+        Err(Error::Bug(_)) => {}
+        Err(other) => return Err(format!("path: {other:?}")),
+        Ok(answer) => return Err(format!("path: answered on {}", answer.layout)),
+    }
+    assert!(!stages.0.iter().any(|stage| stage == "fresh"), "{:?}", stages.0);
     for (what, source, names) in [
-        ("search", COUNTER, &names[..]),
+        ("search", COUNTER, &["Wide", "TypeOK"][..]),
         ("whole values", RECORD, &["TypeOK"][..]),
     ] {
-        let input = document(source, names)?;
-        every_cancel_stops(what, &|limits| {
-            Session::new(limits)
-                .step(&input, &Options::default(), &mut Silent)
-                .map(|_| ())
-        })?;
+        let input = broken(source, names)?;
+        let mut stages = Stages::default();
+        match Session::new(Limits::default()).step(&input, &Options::default(), &mut stages) {
+            Err(Error::Bug(_)) => {}
+            Err(other) => return Err(format!("{what}: {other:?}")),
+            Ok(_) => return Err(format!("{what}: answered")),
+        }
+        let last = stages.0.iter().rev().find(|stage| !stage.starts_with("failed "));
+        assert_eq!(last.map(String::as_str), Some("layout.types"), "{what}: {:?}", stages.0);
     }
     Ok(())
 }

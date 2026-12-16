@@ -734,6 +734,9 @@ mod tests {
         );
         assert_eq!(even_neighbor(midway, "14729979664817252", 15), None);
         assert_eq!(even_neighbor(0.5, "5", -1), None);
+        // Midway up: 1472997966481725.75 takes ...258, not ...257.
+        let up = f64::from_bits(0x4314_eebc_4230_24f7);
+        assert_eq!(even_neighbor(up, "14729979664817257", 15), Some(("14729979664817258".to_owned(), 15)));
     }
 
     #[test]

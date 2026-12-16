@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use dive_ir::{ExprId, Ir};
 use dive_symbolic::probe::Silent;
@@ -100,12 +101,19 @@ struct Checked {
 /// The rows of one refined session, as `--refine-domains` with each later
 /// revision given by `--recheck` checks them; `trace_file` as `--trace`.
 /// The session ends at the first row that stops it.
+/// The wall time after which a test session is canceled.
+const PASS_LIMIT: Duration = Duration::from_secs(10);
+
 fn session(revisions: &[Revision<'_>], trace_file: bool) -> Outcome<Vec<Checked>> {
     let mut options = Options::default();
     options.refine_domains = true;
     options.keep_refined_layers = revisions.len() > 1;
     options.trace_file = trace_file;
-    let mut session = Session::new(Limits::default());
+    // Each session here takes well under a second; one that loops, as one
+    // that keeps a stale manager between passes does, is canceled.
+    let started = Instant::now();
+    let limits = Limits::default().with_cancel(Arc::new(move || started.elapsed() > PASS_LIMIT));
+    let mut session = Session::new(limits);
     let mut rows = Vec::new();
     for revision in revisions {
         let doc = document(revision)?;
