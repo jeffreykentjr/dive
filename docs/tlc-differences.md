@@ -681,7 +681,7 @@ weakness for fair algorithms is kept. See [PlusCal](user/pluscal.md) and the
 | | |
 |---|---|
 | **Kind** | Different answer |
-| **Default** | **TLA+ answers** for `=` and `\in` between functions, records, tuples and sets. The error is kept only where TLA+ leaves the answer unspecified, such as `1 = "a"`. Finite sets are built canonically ([D-028](#d-028-canonical-finite-sets)); direct scalar type errors are unchanged. |
+| **Default** | **TLA+ answers** for `=` and `\in` between functions, records, tuples and sets. Where TLA+ leaves the answer unspecified, such as `1 = "a"` or `<<1>> \in [a : {1}]`, dive stops with `unspecified-value` ([D-062](#d-062-values-tla-leaves-unspecified)). Finite sets are built canonically ([D-028](#d-028-canonical-finite-sets)). |
 | **TLC behavior** | `--compat=tlc`. The JSON report's `options.comparisons` reads `"tlc"`, and `"tla"` by default |
 | **Status** | default; TLC's comparisons are implemented under `--compat=tlc` |
 
@@ -708,7 +708,7 @@ The refusal also depends on *how* the function was built:
 
 Whether TLC rejects a set also depends on which pairs its insertion sort compares, and so on the string order. `{[fx |-> "qzb", fy |-> 0], <<1>>, [fx |-> "qza", fy |-> 0]}` is a set in TLC (`RvCanonAsym`), but the same elements in another order are an error.
 
-In TLA+, tuples and records are functions. Two functions with different domains are unequal, and a function is not a member of a set of functions with another domain. So each error above has a defined answer, `FALSE`. And `=` should not depend on which side a value is written on, or on how the function was built.
+In TLA+, tuples and records are functions. Two functions whose domains have different sizes are unequal, so `[a |-> 1, b |-> 1] = <<1>>` and `[a |-> 1] \in {1} \X {2}` are `FALSE`, both orders of the two-element set are sets, and `1 \in {1, "a"}` is `TRUE` by reflexivity. Whether `<<1>>` is in `[a : {1}]`, or `"a"` in `{1, 2}`, depends on whether `1 = "a"`, which TLA+ does not say. And `=` should not depend on which side a value is written on, or on how the function was built.
 
 **What dive does.**
 
@@ -716,9 +716,11 @@ In TLA+, tuples and records are functions. Two functions with different domains 
 - **In the default profile.** Functions and sets compare extensionally, and
   membership in function, record and sequence sets is structural, so the
   defined mixed cases get symmetric answers. Where TLA+ leaves the answer
-  unspecified, TLC's answer or error is kept. Both `{<<1>>, [a |-> 1, b |-> 1]}`
-  and the reverse order are checked, including under a `VIEW` that projects the
-  set away, and the resulting counterexamples validate.
+  unspecified, dive stops with `unspecified-value`
+  ([D-062](#d-062-values-tla-leaves-unspecified)). Both
+  `{<<1>>, [a |-> 1, b |-> 1]}` and the reverse order are checked, including
+  under a `VIEW` that projects the set away, and the resulting counterexamples
+  validate.
 
 This changes results where TLC stops with an evaluation error on a defined
 comparison. Some heterogeneous set literals still refuse; see
@@ -727,11 +729,12 @@ comparison. Some heterogeneous set literals still refuse; see
 For example, with a configured model value `a`, `a \in {1,a}` is `TRUE` by
 reflexivity: the default finishes with two states, while TLC hits a
 typed-model comparison error before reaching that element and exits 75 after
-one state (`ModelBadPrefix`). Eleven more comparison models in
-`conformance/corpus/comparison-receiver-primary/`, with tuple and record
-domains and nested tuple values, complete by default where TLC stops at
-construction-dependent comparison errors; its `Next` division-by-zero control
-agrees with TLC.
+one state (`ModelBadPrefix`). Ten comparison models in
+`conformance/corpus/comparison-receiver-primary/` compare a tuple with a
+record of the same size, or nested integer and Boolean tuples: dive stops
+with `unspecified-value` where TLC stops with a fingerprint error, at the same
+exit code and counts. Its `Next` division-by-zero control and
+`SubsequentInvariant` agree with TLC.
 
 **Reproduce.** In `crates/dive-value/tests/fixtures/`: `AsymSetRecFirst`,
 `AsymSetTupleFirst`, `AsymEqTupleRec`, `AsymEqRecTuple`, `ErrMemRcdTuple`,
@@ -1652,7 +1655,18 @@ construction order, repeated elements and TLC's earlier normalization of the
 same object do not change their identity. Both orders of
 `{<<1>>, [a |-> 1, b |-> 1]}` are accepted in the default profile. This extends
 [D-009](#d-009-comparisons-that-tlc-refuses-although-tla-answers-them).
-Undefined direct scalar comparisons, such as `1 = "a"`, still report an error.
+A set whose identity depends on an equality TLA+ leaves open, such as
+`{TRUE, 1}`, is never built: `x \in {TRUE, 1}` and `\A x \in {TRUE, 1} : P`
+read its elements as written, and any other use, such as its `Cardinality`,
+stops with `unspecified-value` ([D-062](#d-062-values-tla-leaves-unspecified)).
+Comparing a set of functions over such a domain, as in
+`[{TRUE, 1} -> {0}] = [{1, TRUE} -> {0}]`, or testing whether a function over
+it belongs to one, refuses, because the trace validator cannot check the
+answer.
+A set holding two forms of one value keeps one of them: a string is a
+sequence, so `""` and `<<>>` are one value and `Cardinality({"", <<>>}) = 1`
+is TRUE. `e = e` is TRUE for any expression `e` without effects, even when
+its value is one TLA+ leaves unspecified, such as `ToString({TRUE, 1})`.
 
 Canonical enumeration can also reduce generated counts. `NxInLazyCup`
 (`r' \in [a : {1}] \cup [a : {1, 2}]`) generates 10 states in TLC and 7 in
@@ -1676,11 +1690,11 @@ traces that claim an evaluation error.
 
 ### Default outcomes and real errors
 
-The validator builds sets the same way. Mixed-set normalization no longer
-hides a mathematical result: `graph-demand/DemandedEdges` is a validated
-initial `Inv` violation, and the finite graph, product and projection controls
-in the [registry](divergences.md#d-028-canonical-finite-set-construction)
-complete with tested counts. Malformed graph fields, non-function arguments to
+The validator builds sets the same way. The graph, product and projection
+controls in the [registry](divergences.md#d-028-canonical-finite-set-construction)
+whose answer depends on a set such as `{<<1>>, <<TRUE>>}` stop with
+`unspecified-value` where TLC also stops; a product or record set with an empty
+axis is empty whatever its other axes hold. Malformed graph fields, non-function arguments to
 `AntiFunction` and empty arguments to `LongestCommonPrefix` still report their
 errors. dive also reaches the non-set operand error in `UnknownFirstProjection`
 and `PrefixUnknownFirst`, and refuses the infinite enumeration in
@@ -1694,8 +1708,8 @@ the selected comparison semantics.
 
 ### Compat gaps
 
-Building a set can refuse before an operation TLC would never perform:
-`graph-demand/SelfDemand`, `graph-empty-product/LazyEmptyProduct`,
+Under `--compat=tlc`, building a set can refuse before an operation TLC would
+never perform: `graph-demand/SelfDemand`, `graph-empty-product/LazyEmptyProduct`,
 `product-operations/FiniteRawAxisHistory` and
 `set-conversion-demand/NormalizedProjectionSkipRaw` refuse with the mixed-shape
 comparison gap. `--compat=tlc` keeps TLC's integer and name order but uses the
@@ -1861,6 +1875,98 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 **Reproduce.** `enabled-free-primes` `FreePrimes/Weak.cfg` and `EnPred/PD.cfg`.
 
 ---
+
+## D-062: Values TLA+ leaves unspecified
+
+| | |
+|---|---|
+| **Kind** | Different answer |
+| **Default** | Answer what TLA+ determines; stop with `unspecified-value` where the result depends on an identity TLA+ leaves open |
+| **TLC behavior** | `--compat=tlc` |
+| **Status** | default |
+
+TLA+ does not say whether `TRUE = 1`, `1 = "a"` or `<<1>> = [a |-> 1]`. A
+correct spec's meaning must not depend on such silly expressions (Specifying
+Systems §6.2). TLC errors on some of them and on some comparisons TLA+ does
+answer, and builds other sets, such as `{<<1>>, <<TRUE>>}`, as if their
+elements were distinct.
+
+dive answers when TLA+ determines the result:
+
+| Expression | dive | Why |
+|---|---|---|
+| `{1} = 1` | `FALSE` | no set contains itself (foundation) |
+| `[a \|-> 1, b \|-> 1] = <<1>>` | `FALSE` | the domains differ in size |
+| `TRUE \in {1, TRUE}` | `TRUE` | reflexivity |
+| `\E x \in {TRUE, 1} : x = 1` | `TRUE` | `1 = 1` is a witness |
+| `<<TRUE, TRUE>> = <<1, 2>>` | `FALSE` | `TRUE` cannot equal both 1 and 2 |
+| `(TRUE = 1) /\ FALSE` | `FALSE` | `FALSE` decides the conjunction |
+| `Cardinality({TRUE, 1}) > 0` | `TRUE` | the size is 1 or 2 |
+| `Cardinality({{TRUE, 1}, {2}}) = 2` | `TRUE` | the two elements differ either way |
+| `(TRUE = 1) /\ (TRUE # 1)` | `FALSE` | the conjuncts cannot both hold |
+
+It stops with the `unspecified-value` error when TLA+ does not:
+
+| Expression | Why |
+|---|---|
+| `TRUE = 1`, `1 = "a"` | TLA+ does not say |
+| `<<1, TRUE>> = <<1, 3>>` | depends on whether `TRUE = 3` |
+| `Cardinality({TRUE, 1})` | 1 if `TRUE = 1`, 2 otherwise |
+| `{TRUE} \ {1}` | `{}` or `{TRUE}` |
+
+The error names the expression and both outcomes, for example "a set holding
+TRUE and 1 has no determined size: they are one element if TRUE = 1 and two if
+TRUE # 1; TLA+ does not say which". It uses TLC's evaluation-error exit code,
+so the verdict agrees with TLC wherever TLC also errors. Its class is dive's
+general `TLC_NESTED_EXPRESSION` (2103), reported with `tlc.verified` false. Some specs that TLC completes now stop with it because their result
+depends on such a set: the controls listed under
+[D-028](#d-028-canonical-finite-sets).
+
+This holds wherever a formula is evaluated, including `Init`, `Next` and
+`ASSUME`: a conjunct, disjunct or `\E` binding whose value depends on such an
+equality stops the check only when the others do not decide the result.
+
+When connectives alone do not decide, dive evaluates the expression again
+under each consistent way of deciding the equalities it meets: `TRUE = 1`
+true, and also `{TRUE} = {1}` and `<<TRUE>> = <<1>>` with it, or `TRUE = 1`
+false. If every way gives one answer, that is the answer:
+`{TRUE, 1} \in SUBSET {TRUE, 1}` and
+`Cardinality({TRUE, 1}) \in {1, 2}` are `TRUE`. If two ways give different
+answers, dive stops with `unspecified-value` naming both:
+`"a" \in Nat` is `TRUE` if `"a" = 0` and `FALSE` if `"a"` is no integer.
+If an answer may depend on which of two identified values an operator
+sees, as with `ToString`, or if the search
+needs more than 10 such equalities or 64 ways, dive stops with
+`unsupported: undecided-unspecified-dependence` instead of guessing. An
+operator with an effect, such as `TLCSet` or `Print`, in a branch of an `IF`
+whose condition TLA+ leaves open stops with
+`unsupported: effect-in-unspecified-branch` before it runs. An
+action whose next value depends on such an equality, such as
+`v' = IF TRUE = 1 THEN 1 ELSE 2`, stops with
+`unsupported: state identity depends on an unspecified value`.
+
+States that store `<<TRUE>>` and `<<1>>` are two states, as in TLC, and a
+step between them changes `v` for `[A]_v`, `<<A>>_v`, `WF_v`, `SF_v` and
+`ENABLED <<A>>_v`. A subscript whose own value is open but kept by the step,
+such as `x = 1` with `x = TRUE` and `x' = x`, does not change.
+
+A set such as `{TRUE, 1}` can still be part of another value: a set element,
+a tuple item, a record field, a function's value or a function-set domain.
+Uses that do not need its size answer: `TRUE \in [e |-> {TRUE, 1}].e`
+is `TRUE`, and `Cardinality([{TRUE, 1} -> {0}])` is 1 because there is one
+function into `{0}` whatever the domain. `Cardinality([e |-> {TRUE, 1}].e)`,
+`Cardinality([{TRUE, 1} -> {0, 1}])` and a state that stores such a record
+stop with `unspecified-value`.
+
+Set operators keep such a set as written. `\cup`, `\cap`, `\`, `UNION`,
+`{x \in S : P}` and `{e : x \in S}` over it give a set whose membership is
+strong-Kleene: `TRUE \in {1, 2} \cup {TRUE}`, `"none" \in Nat \cup {"none"}`,
+`2 \in {TRUE, 2} \ {1}` and `TRUE \in {x \in {TRUE, 1} : x = TRUE}` are
+`TRUE`, and `\A x \in {TRUE} \cup {1} : x \in {TRUE, 1}` holds.
+`Cardinality({TRUE} \cup {1})` and `{TRUE, 1, 2} \subseteq {TRUE, 1}` stop
+with `unspecified-value`.
+
+`--compat=tlc` keeps TLC's comparisons and errors.
 
 ## D-059: Liveness under a VIEW whose steps into one class differ
 

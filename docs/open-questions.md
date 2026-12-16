@@ -283,3 +283,37 @@ the D-028-pinned successes become errors; an overlapping CASE with different
 values is an error by default (first arm under `--compat=tlc`); `{1} = 1` is
 FALSE; the chooser stays declared, with `--choice-audit` as the opt-in check;
 the state-identity audit is opt-in until a full-tier run measures it.
+
+## Undetermined sets inside records and function-set domains (ADR 0172)
+
+**Ruled (2026-12-15).** A literal whose identity TLA+ leaves open stays
+unbuilt as a record field or a function-set domain, and is read element by
+element there; sizing, enumerating, comparing or storing it in a state stops
+with `unspecified-value`. `|[S -> T]|` is 1 when `|T| = 1` or `S` is empty,
+and 0 when `T` is empty and `S` is not, without `S`'s identity.
+`graph-demand/SelfDemand`, `EmptyDemand` and
+`product-operations/SingletonFunctionDomainHistory` keep TLC's answers.
+
+**Follow-up.** The literal also stays unbuilt as a set element, tuple item
+or function value. A record holding an unbuilt field is compared and hashed
+only where the kernel fails closed (a named refusal for a set of such
+records or a function over them); answering those needs an identity-aware
+fingerprint for nested unbuilt values. The symbolic engines refuse such
+literals.
+
+## Four D-028 controls keep their completed answers (ADR 0172)
+
+**Answered (2026-12-15).** Owner ruling 1 listed `graph-demand/DemandedEdges`
+and `SimpleEmpty`, `graph-empty-product/LazyDemandedProduct` and
+`product-operations/DemandedRawProductSize` among the controls that would
+stop with `unspecified-value`. Each has one answer in every model of TLA+, so
+by the ruling's own rule they keep the answers dive gave before:
+`DemandedEdges` violates its invariant (`G!AreConnectedIn` over the edges
+`{<<1>>, <<TRUE>>}`, which hold no pair however they are identified), `SimpleEmpty` and
+`LazyDemandedProduct` succeed (a graph with no nodes is answered without
+its edges), and `DemandedRawProductSize` succeeds (`Cardinality({v, TRUE} \X
+{v}) > 0` holds for both sizes). Rows `d-graph-demanded-edges`,
+`d-graph-simple-empty`, `d-graph-lazy-product` and `d-raw-product-size` of
+`conformance/semantics/eq3-cases.json` pin them in both engines.
+`LazyProductHistory` still stops: its `Cardinality({x, TRUE}) = 2` depends on
+whether `TRUE = x`.
