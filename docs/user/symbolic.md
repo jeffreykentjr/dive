@@ -165,10 +165,14 @@ must assign every variable. The checker expands at most 100,000 initial
 choices, except for an `Init` that gives each variable its own `x \in S` or
 `x = e` over values of the layout: that one is built directly, whatever the
 number of initial states. `Next` may use bounded choices, disjunction,
-`UNCHANGED`, `IF`, `CASE` around actions, conjuncts that apply a standard
-operator the checker reads, such as `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through known indices and
+`UNCHANGED` of variables and of tuples and definitions of them at any depth,
+such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions, conjuncts that
+apply a standard operator the checker reads, such as
+`IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through known indices and
 record fields with any number of clauses, and the usual Boolean, set and
-arithmetic operators, including unary minus and `\div`.
+arithmetic operators, including unary minus and `\div`. A Boolean field of a
+state variable, or of its function's value, such as `Dir.Pending`, can stand
+as a conjunct of an action.
 A quantifier or set builder may range over `SUBSET S` for a finite set of
 scalars `S`, even one that depends on the state, as in `\E S \in SUBSET
 who_is_on_bank[b]`: it walks every subset of the members `S` can have, each

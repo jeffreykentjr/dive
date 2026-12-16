@@ -2315,6 +2315,17 @@ class SourceModel(FiniteRelation):
             formula, _ = self.call(tag, x, env, assigned)
         return False
 
+    def unchanged_items(self, i, env, assigned):
+        """The leaves of UNCHANGED operand i: definitions not replaced by a
+        value are expanded and tuples flattened at every depth."""
+        kind, data = self.node(i)
+        if kind == "Def" and data not in self.overrides:
+            body, _ = self.call(kind, data, env, assigned)
+            return self.unchanged_items(body, env, assigned)
+        if kind == "Tuple":
+            return [leaf for item in data for leaf in self.unchanged_items(item, env, assigned)]
+        return [i]
+
     def branches(self, i, env, init, guard, assigned, *, action_conjunct=False):
         if guard == self.b.false:
             return
@@ -2423,12 +2434,8 @@ class SourceModel(FiniteRelation):
                 require(rest == self.b.false, "CASE with no conditions true")
         elif tag == "Unchanged":
             require(not init, "UNCHANGED in Init")
-            kind, items = self.node(x)
-            while kind == "Def" and items not in self.overrides:
-                x, _ = self.call(kind, items, env, assigned)
-                kind, items = self.node(x)
             result = assigned.copy()
-            for item in items if kind == "Tuple" else [x]:
+            for item in self.unchanged_items(x, env, assigned):
                 kind, v = self.node(item)
                 require(kind == "Var" and not v["primed"], "UNCHANGED of non-variable")
                 name = self.names[v["var"]]
@@ -2595,6 +2602,10 @@ class SourceModel(FiniteRelation):
             # walks the body of a function constructor as an action.
             ftag, f = self.node(x["fcn"])
             return ftag == "Var" and not f["primed"]
+        if tag == "RecordSelect":
+            # A field of such a value, as in Dir.Pending or Proc[p].Dirty.
+            rtag, r = self.node(x["record"])
+            return (rtag == "Var" and not r["primed"]) or (rtag == "FcnApply" and self.one_path(x["record"], depth + 1))
         if tag == "Builtin":
             return x["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")
         if tag == "Junction":
