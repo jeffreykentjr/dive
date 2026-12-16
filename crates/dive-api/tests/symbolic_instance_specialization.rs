@@ -15,7 +15,7 @@ struct Folder(PathBuf);
 impl Folder {
     fn new(name: &str) -> std::io::Result<Self> {
         let path = std::env::temp_dir().join(format!(
-            "dive-instance-specialisation-{name}-{}",
+            "dive-instance-specialization-{name}-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&path);
@@ -314,7 +314,7 @@ fn two_instances_with_primed_references_agree_with_core() -> Checked {
     for invariant in ["NotBoth", "Bounded", "Ordered"] {
         for roles in ["INIT Init\nNEXT Next", "SPECIFICATION Spec"] {
             let cfg = format!("{roles}\nINVARIANT {invariant}\nCHECK_DEADLOCK FALSE\n");
-            // Every behaviour stops after four steps.
+            // Every behavior stops after four steps.
             folder.agrees_with_core(TWO, &cfg, 4)?;
         }
     }
@@ -348,7 +348,7 @@ fn what_cannot_be_written_out_is_refused_by_name() -> Checked {
         ),
         (
             "W == INSTANCE Wide WITH c <- a\nINVARIANT_ROLE == W!Low",
-            "instance specialisation past 1024 definitions",
+            "instance specialization past 1024 definitions",
         ),
     ];
     for (extra, reason) in cases {

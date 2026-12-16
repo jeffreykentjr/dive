@@ -55,7 +55,7 @@ pub mod origin;
 mod prefix;
 mod pretty;
 mod renaming;
-pub mod specialise;
+pub mod specialize;
 pub mod std_op;
 pub mod subscript;
 pub mod validate;
@@ -70,7 +70,7 @@ pub use ids::{ConstId, DeclId, DefId, ExprId, FileId, ModuleId, Slot, VarId};
 pub use lower::{LowerError, lower};
 pub use origin::{FileInfo, Origin};
 pub use prefix::PrefixEquation;
-pub use specialise::{MAX_SPECIALISED_DEFINITIONS, Unspecialised};
+pub use specialize::{MAX_SPECIALIZED_DEFINITIONS, Unspecialized};
 pub use std_op::{StdKind, StdOp, StdSupport};
 
 use serde::{Deserialize, Serialize};

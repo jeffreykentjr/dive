@@ -1,4 +1,4 @@
-//! Instance substitutions of plain variables and constants, specialised
+//! Instance substitutions of plain variables and constants, specialized
 //! away.
 //!
 //! `InChan == INSTANCE Channel WITH chan <- in` and `OutChan == INSTANCE
@@ -6,7 +6,7 @@
 //! [`Ir::with_renamings_resolved`] cannot write `chan` as either. Evaluating
 //! `InChan!Send(m)` reads `chan` through the dynamic substitution context:
 //! in `Send`'s body and in every definition of `Channel` it calls.
-//! [`Ir::with_instances_specialised`] writes each such evaluation out: the
+//! [`Ir::with_instances_specialized`] writes each such evaluation out: the
 //! substitution node becomes its body with `chan` written as `in`, and every
 //! definition that body reaches and that reads `chan` is cloned with the
 //! same rewrite.
@@ -16,8 +16,8 @@
 //! reads must not sit under an `ENABLED` the binding is outside of (TLC cuts
 //! the lookup off there), and a definition is cloned only when it is a
 //! non-recursive top-level one without `LET` or `LAMBDA` definitions. Anything
-//! else is an [`Unspecialised`] reason, and at most
-//! [`MAX_SPECIALISED_DEFINITIONS`] definitions are cloned.
+//! else is an [`Unspecialized`] reason, and at most
+//! [`MAX_SPECIALIZED_DEFINITIONS`] definitions are cloned.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -25,13 +25,13 @@ use crate::{
     Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, Node, OpRef, Origin, VarId,
 };
 
-/// The most definitions [`Ir::with_instances_specialised`] clones before it
+/// The most definitions [`Ir::with_instances_specialized`] clones before it
 /// gives up.
-pub const MAX_SPECIALISED_DEFINITIONS: usize = 1024;
+pub const MAX_SPECIALIZED_DEFINITIONS: usize = 1024;
 
-/// Why [`Ir::with_instances_specialised`] left a substitution in place.
+/// Why [`Ir::with_instances_specialized`] left a substitution in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Unspecialised {
+pub enum Unspecialized {
     /// A binding substitutes an operator, or a substituted definition is
     /// passed as an operator argument.
     OperatorBinding(String),
@@ -46,11 +46,11 @@ pub enum Unspecialised {
     /// A definition to clone has `LET` or `LAMBDA` definitions, is one, or
     /// is one the configuration replaces by another definition.
     Local(String),
-    /// More than [`MAX_SPECIALISED_DEFINITIONS`] definitions would be cloned.
+    /// More than [`MAX_SPECIALIZED_DEFINITIONS`] definitions would be cloned.
     TooMany,
 }
 
-impl std::fmt::Display for Unspecialised {
+impl std::fmt::Display for Unspecialized {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::OperatorBinding(name) => write!(f, "operator instance binding of {name}"),
@@ -70,13 +70,13 @@ impl std::fmt::Display for Unspecialised {
             ),
             Self::TooMany => write!(
                 f,
-                "instance specialisation past {MAX_SPECIALISED_DEFINITIONS} definitions"
+                "instance specialization past {MAX_SPECIALIZED_DEFINITIONS} definitions"
             ),
         }
     }
 }
 
-impl std::error::Error for Unspecialised {}
+impl std::error::Error for Unspecialized {}
 
 /// What a substituted declaration is written as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -169,7 +169,7 @@ fn reads(ir: &Ir) -> Vec<Reads> {
     }
 }
 
-struct Specialiser<'a> {
+struct Specializer<'a> {
     original: &'a Ir,
     out: Ir,
     reads: Vec<Reads>,
@@ -185,7 +185,7 @@ struct Specialiser<'a> {
     cloned: usize,
 }
 
-impl Specialiser<'_> {
+impl Specializer<'_> {
     fn decl_name(&self, decl: DeclId) -> String {
         self.original
             .decls
@@ -232,7 +232,7 @@ impl Specialiser<'_> {
 
     /// `def` as evaluated under `env`: itself, or a clone that reads the
     /// bindings directly.
-    fn def(&mut self, def: DefId, env: &Env) -> Result<DefId, Unspecialised> {
+    fn def(&mut self, def: DefId, env: &Env) -> Result<DefId, Unspecialized> {
         // A Java override's body is never evaluated, nor is that of a
         // definition the consumer replaces by its value.
         let opaque = self
@@ -254,13 +254,13 @@ impl Specialiser<'_> {
         }
         let d = &self.original.defs[def.index()];
         if d.recursive {
-            return Err(Unspecialised::Recursive(d.name.clone()));
+            return Err(Unspecialized::Recursive(d.name.clone()));
         }
         if d.scope != DefScope::TopLevel || self.original.bound_defs.contains_key(&def) {
-            return Err(Unspecialised::Local(d.name.clone()));
+            return Err(Unspecialized::Local(d.name.clone()));
         }
         if key.1.iter().any(|(_, b)| b.cut) {
-            return Err(Unspecialised::Enabled);
+            return Err(Unspecialized::Enabled);
         }
         let inner: Env = key.1.iter().copied().collect();
         let body = self.expr(d.body, &inner)?;
@@ -269,11 +269,11 @@ impl Specialiser<'_> {
             return Ok(def);
         }
         if self.local_definitions(body) {
-            return Err(Unspecialised::Local(self.def_name(def)));
+            return Err(Unspecialized::Local(self.def_name(def)));
         }
         self.cloned += 1;
-        if self.cloned > MAX_SPECIALISED_DEFINITIONS {
-            return Err(Unspecialised::TooMany);
+        if self.cloned > MAX_SPECIALIZED_DEFINITIONS {
+            return Err(Unspecialized::TooMany);
         }
         let mut clone: Def = d.clone();
         clone.body = body;
@@ -307,25 +307,25 @@ impl Specialiser<'_> {
         false
     }
 
-    fn op(&mut self, op: &OpRef, env: &Env, argument: bool) -> Result<OpRef, Unspecialised> {
+    fn op(&mut self, op: &OpRef, env: &Env, argument: bool) -> Result<OpRef, Unspecialized> {
         Ok(match op {
             OpRef::Def(d) => {
                 let new = self.def(*d, env)?;
                 if argument && new != *d {
                     // An operator argument is applied in another context.
-                    return Err(Unspecialised::OperatorBinding(self.def_name(*d)));
+                    return Err(Unspecialized::OperatorBinding(self.def_name(*d)));
                 }
                 OpRef::Def(new)
             }
             OpRef::Subst(decl) if env.contains_key(decl) => {
-                return Err(Unspecialised::OperatorBinding(self.decl_name(*decl)));
+                return Err(Unspecialized::OperatorBinding(self.decl_name(*decl)));
             }
             other => other.clone(),
         })
     }
 
     /// The tree at `e` under `env`: itself when nothing in it changes.
-    fn expr(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialised> {
+    fn expr(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialized> {
         let key = (e, env.iter().map(|(d, b)| (*d, *b)).collect::<Vec<_>>());
         if let Some(&done) = self.exprs.get(&key) {
             return Ok(done);
@@ -335,12 +335,12 @@ impl Specialiser<'_> {
         Ok(done)
     }
 
-    fn written(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialised> {
+    fn written(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialized> {
         let node = self.original.exprs[e.index()].expr.clone();
         match node {
             Expr::SubstRef { decl, primed } => match env.get(&decl) {
                 None => Ok(e),
-                Some(bound) if bound.cut => Err(Unspecialised::Enabled),
+                Some(bound) if bound.cut => Err(Unspecialized::Enabled),
                 Some(bound) => Ok(self.push(
                     e,
                     match bound.target {
@@ -354,7 +354,7 @@ impl Specialiser<'_> {
                 let mut inner = env.clone();
                 for b in &bindings {
                     let Arg::Expr { expr, .. } = &b.value else {
-                        return Err(Unspecialised::OperatorBinding(self.decl_name(b.decl)));
+                        return Err(Unspecialized::OperatorBinding(self.decl_name(b.decl)));
                     };
                     // The value is evaluated outside the substitution.
                     let value = self.expr(*expr, env)?;
@@ -362,7 +362,7 @@ impl Specialiser<'_> {
                         Expr::Var { var, primed: false } => Target::Var(var),
                         Expr::Const(c) => Target::Const(c),
                         _ => {
-                            return Err(Unspecialised::ExpressionBinding(self.decl_name(b.decl)));
+                            return Err(Unspecialized::ExpressionBinding(self.decl_name(b.decl)));
                         }
                     };
                     inner.insert(b.decl, Bound { target, cut: false });
@@ -563,8 +563,8 @@ impl Ir {
     /// A copy in which evaluating each of `roots` from the root module's
     /// context reads no instance substitution of a plain variable or
     /// constant, with the root each one now is, in order. Existing nodes and
-    /// definitions keep their ids and meaning; the specialised ones are
-    /// appended (see [`crate::specialise`]). The definitions in `bodies`
+    /// definitions keep their ids and meaning; the specialized ones are
+    /// appended (see [`crate::specialize`]). The definitions in `bodies`
     /// are the exception: each one's body is written out in place, so that
     /// a consumer reading it, such as the `SPECIFICATION` that names the
     /// next-state relation, finds the same written-out roots. The definitions in `fixed`,
@@ -575,7 +575,7 @@ impl Ir {
     /// consumers that do not model dynamic substitution.
     ///
     /// # Errors
-    /// [`Unspecialised`] names the first substitution reached from a root
+    /// [`Unspecialized`] names the first substitution reached from a root
     /// that cannot be written out exactly.
     ///
     /// ```
@@ -586,33 +586,33 @@ impl Ir {
     /// let outer = "---- MODULE Two ----\nEXTENDS Naturals\nVARIABLES a, b\n\
     ///              A == INSTANCE Cell WITH c <- a\nB == INSTANCE Cell WITH c <- b\n\
     ///              Next == A!Inc /\\ B!Inc\n====\n";
-    /// let dir = std::env::temp_dir().join(format!("dive-ir-specialise-{}", std::process::id()));
+    /// let dir = std::env::temp_dir().join(format!("dive-ir-specialize-{}", std::process::id()));
     /// std::fs::create_dir_all(&dir)?;
     /// std::fs::write(dir.join("Cell.tla"), inner)?;
     /// std::fs::write(dir.join("Two.tla"), outer)?;
     /// let analysis = dive_sema::analyze_file(&dir.join("Two.tla"), &Options::default())?;
     /// let ir = lower(&analysis).map_err(|e| format!("{e:?}"))?.with_renamings_resolved();
     /// let next = ir.def(ir.root_def("Next").ok_or("Next")?).body;
-    /// let (specialised, roots) = ir.with_instances_specialised(&[next], &[], &Default::default())?;
+    /// let (specialized, roots) = ir.with_instances_specialized(&[next], &[], &Default::default())?;
     /// let mut stack = vec![roots[0]];
     /// while let Some(e) = stack.pop() {
-    ///     let node = specialised.expr(e);
+    ///     let node = specialized.expr(e);
     ///     assert!(!matches!(node, Expr::Subst { .. } | Expr::SubstRef { .. }));
     ///     if let Expr::Def(d) = node {
-    ///         stack.push(specialised.def(*d).body);
+    ///         stack.push(specialized.def(*d).body);
     ///     }
     ///     stack.extend(node.children());
     /// }
     /// # std::fs::remove_dir_all(&dir)?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn with_instances_specialised(
+    pub fn with_instances_specialized(
         &self,
         roots: &[ExprId],
         bodies: &[DefId],
         fixed: &BTreeSet<DefId>,
-    ) -> Result<(Ir, Vec<ExprId>), Unspecialised> {
-        let mut s = Specialiser {
+    ) -> Result<(Ir, Vec<ExprId>), Unspecialized> {
+        let mut s = Specializer {
             original: self,
             out: self.clone(),
             reads: reads(self),

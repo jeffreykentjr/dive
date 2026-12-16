@@ -384,12 +384,12 @@ fn fairness(
 struct Exported {
     /// The specification with its renamings resolved
     /// ([`Ir::with_renamings_resolved`]) and the instances the roles reach
-    /// specialised ([`Ir::with_instances_specialised`]).
+    /// specialized ([`Ir::with_instances_specialized`]).
     ir: Arc<Ir>,
     /// Each role's expression, by its expression in the model's IR.
     written: std::collections::HashMap<ExprId, ExprId>,
     /// Why the instances were left in place, if they were.
-    unspecialised: Option<dive_ir::Unspecialised>,
+    unspecialized: Option<dive_ir::Unspecialized>,
 }
 
 /// The expression of a role, evaluated in the exported specification.
@@ -403,7 +403,7 @@ fn role(
     // A role found under an instance keeps its substitutions in its scope.
     // They cannot change its value once nothing it evaluates reads one.
     if !def.params.is_empty() || reaches_substitution(&exported.ir, expr) {
-        if let Some(why) = &exported.unspecialised
+        if let Some(why) = &exported.unspecialized
             && def.params.is_empty()
         {
             return Err(unsupported(why.to_string()));
@@ -671,16 +671,16 @@ fn exported(
         .and_then(|name| resolved.root_def(&name.text))
         .into_iter()
         .collect();
-    match resolved.with_instances_specialised(&roots, &bodies, &fixed) {
-        Ok((specialised, written)) => Exported {
-            ir: Arc::new(specialised),
+    match resolved.with_instances_specialized(&roots, &bodies, &fixed) {
+        Ok((specialized, written)) => Exported {
+            ir: Arc::new(specialized),
             written: roots.into_iter().zip(written).collect(),
-            unspecialised: None,
+            unspecialized: None,
         },
         Err(why) => Exported {
             ir: Arc::new(resolved),
             written: std::collections::HashMap::new(),
-            unspecialised: Some(why),
+            unspecialized: Some(why),
         },
     }
 }
