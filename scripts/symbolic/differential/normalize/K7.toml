@@ -36,6 +36,9 @@ is Rust's Debug print of its `Err(String)` (`Error: "..."`)."""
 #   up to 1000 levels and refuses deeper documents by name. An integer token
 #   beyond 64 bits is refused as "JSON integer beyond 64 bits", where
 #   json.loads reads it exactly; an exact one is written {"int": "..."}.
+#   Like json.loads on bytes it skips a leading UTF-8 byte order mark and
+#   reads -0 as the integer 0; it refuses UTF-16 and UTF-32 text, NaN,
+#   Infinity and lone surrogates, which json.loads reads.
 # - validation-tail: a rejected candidate quotes the validator's JSON report
 #   (its last 1500 characters on the engine route), as `dive validate-trace`
 #   prints it; when the model cannot be loaded or replayed, the reason is

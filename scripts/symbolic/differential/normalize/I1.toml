@@ -56,10 +56,10 @@ Neither engine authenticates the other's seal."""
 #   phase after its search, so a stop during Core's search runs on in the
 #   background until Core returns.
 # - certificate-read: a certificate is read as UTF-8 JSON (files.rs, see
-#   normalize/K7.toml's capped-json-read). Python's json.loads also reads a
-#   UTF-8 BOM, UTF-16 and UTF-32, and NaN or Infinity, so a certificate
-#   with a BOM, or with NaN or Infinity outside its predicate table,
-#   proves in Python and is inconclusive in Rust. NaN or Infinity inside
+#   normalize/K7.toml's capped-json-read). Python's json.loads also reads
+#   UTF-16 and UTF-32, and NaN or Infinity, so a certificate in UTF-16 or
+#   UTF-32, or with NaN or Infinity outside its predicate table, proves in
+#   Python and is inconclusive in Rust. NaN or Infinity inside
 #   the table is inconclusive in both: Python's finite question refuses the
 #   table it is handed.
 # - deep-table: Python hands the table to the finite question through a
