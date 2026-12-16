@@ -327,6 +327,21 @@ std_ops! {
 }
 
 impl StdOp {
+    /// Whether a native implementation may observe how a value is
+    /// represented rather than which value it is: its order among values,
+    /// its printed form, or its kind. Every operator outside the standard
+    /// modules (`Naturals`, `Integers`, `Sequences`, `FiniteSets`, `Bags`,
+    /// `Strings`) counts, except `:>`, which only builds a function. Both
+    /// evaluators refuse such a call on a value that an assumed reading of
+    /// open equalities identifies with another (ADR 0172).
+    #[must_use]
+    pub fn reads_representation(self) -> bool {
+        !matches!(
+            self.module(),
+            "Naturals" | "Integers" | "Sequences" | "FiniteSets" | "Bags" | "Strings"
+        ) && self != Self::TlcMakeFcn
+    }
+
     /// Whether the native implementation can intern string values or record
     /// field names during evaluation. TLC encounter ordering therefore needs
     /// the complete evaluation history, not only a supplied state or trace.

@@ -102,6 +102,7 @@ fn reads(code: &Code, p: P, depth: u8) -> Option<u64> {
             list(items)
         }
         &Node::Eq(a, b)
+        | &Node::SameState(a, b)
         | &Node::Neq(a, b)
         | &Node::In(a, b)
         | &Node::NotIn(a, b)

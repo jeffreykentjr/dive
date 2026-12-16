@@ -1,0 +1,231 @@
+//! The validator's evaluator against the comparison kernel's case table
+//! (ADR 0172, `conformance/semantics/eq3-cases.json`), in the default
+//! profile. Core runs the same table in `dive-api`'s `eq3_cases` test.
+
+#![allow(clippy::expect_used, clippy::panic, reason = "test code")]
+
+mod harness;
+
+use dive_eval::{AssumptionOutcome, ErrorClass, Evaluator, Options};
+
+/// The instances a case's expression names (`G!` for Graphs, `UG!` for
+/// `UndirectedGraphs`), as module definitions.
+fn instances(expr: &str) -> String {
+    let mut out = String::new();
+    if expr.contains("UG!") {
+        out.push_str("UG == INSTANCE UndirectedGraphs\n");
+    }
+    if expr.replace("UG!", "").contains("G!") {
+        out.push_str("G == INSTANCE Graphs\n");
+    }
+    out
+}
+
+/// The community modules' directory, for the graph cases.
+fn community() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/community-modules")
+}
+
+/// Writes `src` as `M.tla` in a fresh directory and loads it.
+fn load(tag: &str, src: &str) -> (std::path::PathBuf, harness::Loaded) {
+    let dir = std::env::temp_dir().join(format!(
+        "dive-eq3-{tag}-{}-{:016x}",
+        std::process::id(),
+        src.bytes()
+            .fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b))
+                .wrapping_mul(0x0100_0000_01b3))
+    ));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let path = dir.join("M.tla");
+    std::fs::write(&path, src).expect("spec");
+    let loaded = harness::load(&path, &[community()]).expect("loads");
+    (dir, loaded)
+}
+
+fn outcome(expr: &str) -> String {
+    let src = format!(
+        "---- MODULE M ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\n{}v == 0\nASSUME {expr}\n====\n",
+        instances(expr)
+    );
+    let (dir, loaded) = load("assume", &src);
+    let opts = Options::dive();
+    let model = harness::bind(&loaded, None, opts).expect("binds");
+    let ev = Evaluator::new(model, opts).expect("valid evaluator context");
+    let result = ev.check_assumptions(|_| false);
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    match result {
+        AssumptionOutcome::AllTrue => "TRUE".to_owned(),
+        AssumptionOutcome::False { .. } => "FALSE".to_owned(),
+        AssumptionOutcome::Error { error, .. } => match error.class() {
+            ErrorClass::Eval if error.message().starts_with("unspecified-value: ") => {
+                format!("unspecified-value|{}", error.message())
+            }
+            ErrorClass::Unsupported => format!("unsupported|{}", error.message()),
+            other => format!("{other:?}: {}", error.message()),
+        },
+    }
+}
+
+/// The outcome of `expr` as an `Init` (`context` "init") or `Next` ("next")
+/// guard of a one-variable model in the default profile: TRUE when the
+/// guarded state is generated, FALSE when it is not.
+fn guarded(expr: &str, context: &str) -> String {
+    let (init, next) = if context == "init" {
+        (format!("v = 0 /\\ ({expr})"), "UNCHANGED v".to_owned())
+    } else {
+        (
+            "v = 0".to_owned(),
+            format!("v < 1 /\\ ({expr}) /\\ v' = v + 1"),
+        )
+    };
+    let src = format!(
+        "---- MODULE M ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nVARIABLE v\n{}Init == {init}\nNext == {next}\n====\n",
+        instances(expr)
+    );
+    let (dir, loaded) = load("guard", &src);
+    let cfg = dive_config::parse("INIT Init\nNEXT Next\n")
+        .into_config()
+        .expect("config");
+    let bound = harness::model::bind_model(&loaded, &cfg, Options::dive()).expect("binds");
+    let mut states = Vec::new();
+    let result = bound.ev.init_states(&bound.inits, &mut |s| {
+        states.push(dive_eval::next::StateVals::from(s.state));
+        dive_eval::next::Flow::Continue
+    });
+    let result = result.map(|_| states.len()).and_then(|n| {
+        if context == "init" {
+            return Ok(n);
+        }
+        let mut successors = 0usize;
+        for action in &bound.actions {
+            for s0 in &states {
+                bound.ev.next_states(action, s0, 0, &mut |_| {
+                    successors += 1;
+                    dive_eval::next::Flow::Continue
+                })?;
+            }
+        }
+        Ok(successors)
+    });
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    match result {
+        Ok(1) => "TRUE".to_owned(),
+        Ok(0) => "FALSE".to_owned(),
+        Ok(n) => format!("{n} states"),
+        Err(e) if e.error.message().starts_with("unspecified-value: ") => {
+            format!("unspecified-value|{}", e.error.message())
+        }
+        Err(e) if e.error.class() == ErrorClass::Unsupported => {
+            format!("unsupported|{}", e.error.message())
+        }
+        Err(e) => format!("{:?}: {}", e.error.class(), e.error.message()),
+    }
+}
+
+#[test]
+fn the_validator_follows_the_case_table() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/semantics/eq3-cases.json");
+    let table: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("case table")).expect("JSON");
+    let mut failures = Vec::new();
+    for case in table["cases"].as_array().expect("cases") {
+        let expr = case["expr"].as_str().expect("expr");
+        let want = case["validator_now"]
+            .as_str()
+            .or_else(|| case["now"].as_str())
+            .or_else(|| case["expect"].as_str())
+            .expect("expect");
+        let context = case["context"].as_str().unwrap_or("inv");
+        let got = match context {
+            "init" | "next" => guarded(expr, context),
+            _ => outcome(expr),
+        };
+        // An outcome may carry its message after `|`.
+        let (class, message) = got.split_once('|').unwrap_or((&got, ""));
+        if class != want {
+            failures.push(format!(
+                "{expr} [{context}]: want {want}, got {class}: {message}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Numbers the calls of [`initial`]: tests run in parallel in one process,
+/// and a per-call number keeps two inputs from sharing a directory.
+static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The outcome of a model's initial states in the default profile: their
+/// number, or the `unspecified-value` error.
+fn initial(init: &str) -> String {
+    let src = format!(
+        "---- MODULE M ----\nEXTENDS Integers, FiniteSets\nVARIABLE v\nInit == {init}\n====\n"
+    );
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("dive-eq3-store-{}-{call}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let path = dir.join("M.tla");
+    std::fs::write(&path, &src).expect("spec");
+    let loaded = harness::load(&path, &[]).expect("loads");
+    let cfg = dive_config::parse("INIT Init\nNEXT Init\n")
+        .into_config()
+        .expect("config");
+    let bound = harness::model::bind_model(&loaded, &cfg, Options::dive()).expect("binds");
+    let mut states = 0usize;
+    let result = bound.ev.init_states(&bound.inits, &mut |_| {
+        states += 1;
+        dive_eval::next::Flow::Continue
+    });
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    match result {
+        Ok(_) => format!("{states} states"),
+        Err(e) if e.error.message().starts_with("unspecified-value: ") => {
+            "unspecified-value".to_owned()
+        }
+        Err(e) => format!("{:?}: {}", e.error.class(), e.error.message()),
+    }
+}
+
+/// A record field or function-set domain whose identity TLA+ leaves open
+/// stays unbuilt until something needs it; a state that would store one
+/// stops with `unspecified-value`.
+#[test]
+fn a_state_storing_an_undetermined_set_stops() {
+    assert_eq!(initial("v = [a |-> {1, TRUE}]"), "unspecified-value");
+    assert_eq!(initial("v = <<[a |-> {1, TRUE}]>>"), "unspecified-value");
+    assert_eq!(initial("v = [{1, TRUE} -> {0}]"), "unspecified-value");
+    assert_eq!(
+        initial("v = Cardinality([{1, TRUE} -> {0}]) /\\ TRUE \\in [a |-> {1, TRUE}].a"),
+        "1 states"
+    );
+    assert_eq!(initial("v = [a |-> {1, TRUE}] /\\ FALSE"), "0 states");
+}
+
+/// `v \in S` binds the elements of a set whose identity TLA+ leaves open as
+/// written (ADR 0172 rule 1); a state that would store such a set stops.
+/// Core's `eq3_cases` test checks the same models.
+#[test]
+fn initial_states_enumerate_undetermined_sets_as_written() {
+    let cases = [
+        ("v \\in {TRUE, 1}", "2 states"),
+        ("v \\in ({0} \\ {TRUE, 1, 0})", "0 states"),
+        ("v \\in {TRUE, 1} \\cup {2}", "3 states"),
+        ("v \\in UNION {{TRUE}, {1}}", "2 states"),
+        ("v \\in {x \\in {TRUE, 1} : TRUE}", "2 states"),
+        ("v \\in {x : x \\in {TRUE, 1}}", "2 states"),
+        ("v = SUBSET {TRUE, 1}", "unspecified-value"),
+        ("v = {TRUE, 1} \\X {2}", "unspecified-value"),
+        ("v = {{TRUE, 1}, {2}}", "unspecified-value"),
+        ("v = Cardinality({{TRUE, 1}, {2}})", "1 states"),
+        ("v = [e |-> {1} \\X {TRUE, 1}]", "unspecified-value"),
+        ("v = <<{1} \\X {TRUE, 1}>>", "unspecified-value"),
+        (
+            "v = (<<1, TRUE>> \\in [e |-> {1} \\X {TRUE, 1}].e)",
+            "1 states",
+        ),
+    ];
+    for (init, want) in cases {
+        assert_eq!(initial(init), want, "{init}");
+    }
+}

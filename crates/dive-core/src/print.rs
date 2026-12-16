@@ -504,7 +504,14 @@ fn print_with(
             "printing without the model's names (M1 core)",
         ));
     };
-    let v = to_value(heap, &p.names, h, p.ctx, Conversion::Print).map_err(Error::unsupported)?;
+    let v = to_value(heap, &p.names, h, p.ctx, Conversion::Print).map_err(|why| {
+        // A value TLA+ leaves open prints no determined text: the open
+        // error stands, so that the readings can settle it.
+        match why.strip_prefix("unspecified-value: ") {
+            Some(text) => crate::eq3::unspecified(crate::TlcClass::GENERAL, text),
+            None => Error::unsupported(why),
+        }
+    })?;
     f(&v, p.ctx)
         .map_err(|e| Error::unsupported(format!("an error while printing a value (M1 core): {e}")))
 }

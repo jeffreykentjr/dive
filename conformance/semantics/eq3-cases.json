@@ -1,0 +1,1831 @@
+{
+ "about": "The comparison kernel's case table (ADR 0172). Core (crates/dive-api/tests/eq3_cases.rs) and the validator's evaluator (crates/dive-eval/tests/eq3_cases.rs) evaluate every expression in the default profile. Each must give `expect`, unless `now` (both engines), `core_now` or `validator_now` records the current outcome while a later step of the ADR's plan is due (`due` names it). A row may carry an `id` (unique; the prefix names the work item) and a `context`: `inv` (the default, an invariant for Core and an ASSUME for the validator), `assume`, `init` (`Init == v = 0 /\\ (E)`) or `next` (`Next == v < 1 /\\ (E) /\\ v' = v + 1`), where TRUE means the guarded state is generated. Outcomes: TRUE, FALSE, unspecified-value (the named error), unsupported (a named refusal).",
+ "cases": [
+  {
+   "expr": "1 = \"a\"",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "TRUE = 1",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{1} = 1",
+   "expect": "FALSE",
+   "level": 0,
+   "why": "foundation"
+  },
+  {
+   "expr": "1 = {1}",
+   "expect": "FALSE",
+   "level": 0,
+   "why": "foundation"
+  },
+  {
+   "expr": "{{TRUE}} = TRUE",
+   "expect": "FALSE",
+   "level": 0,
+   "why": "foundation through a chain"
+  },
+  {
+   "expr": "[a |-> {1}] = [a |-> 1]",
+   "expect": "FALSE",
+   "level": 0,
+   "why": "foundation at a point"
+  },
+  {
+   "expr": "{2} = 1",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{1} = {TRUE}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{1, 2} = {TRUE}",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "sizes differ"
+  },
+  {
+   "expr": "[a |-> 1, b |-> 1] = <<1>>",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "domain sizes differ"
+  },
+  {
+   "expr": "<<1>> = [a |-> 1, b |-> 1]",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "expr": "[a |-> 1] = [x \\in {\"a\"} |-> 1]",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "[a |-> 1] = <<1>>",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "holds iff 1 = \"a\""
+  },
+  {
+   "expr": "[a |-> TRUE] = <<1>>",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "<<1>> \\in [a : {1}]",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "holds iff 1 = \"a\""
+  },
+  {
+   "expr": "<<1>> \\in [a : {2}]",
+   "expect": "FALSE",
+   "level": 3,
+   "why": "1 is not in {2} under any identification"
+  },
+  {
+   "expr": "<<1>> \\in [{\"a\"} -> {1}]",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "<<1>> \\in [{\"a\"} -> {2}]",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "expr": "[a |-> 1] \\in {1} \\X {2}",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "expr": "<<1, TRUE>> = <<1, 3>>",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "holds iff TRUE = 3"
+  },
+  {
+   "expr": "<<1, TRUE>> = <<2, 3>>",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "expr": "<<TRUE, 1>> = <<3, 2>>",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "expr": "<<TRUE, TRUE>> = <<1, 2>>",
+   "expect": "FALSE",
+   "level": 3,
+   "why": "TRUE cannot equal both 1 and 2"
+  },
+  {
+   "expr": "<<{1}, {1}>> = <<2, 3>>",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "expr": "Cardinality({TRUE, 1}) = 2",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "owner ruling 1"
+  },
+  {
+   "expr": "Cardinality({<<1, TRUE>>, <<1, 3>>}) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "Cardinality({<<1, TRUE>>, <<2, 3>>}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality({<<TRUE, TRUE>>, <<1, 2>>}) = 2",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "expr": "Cardinality({[a |-> 1, b |-> 2], <<1>>}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality({1, {1}}) = 2",
+   "expect": "TRUE",
+   "level": 0
+  },
+  {
+   "expr": "Cardinality({\"a\", 1} \\cup {2}) = 3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "Cardinality({1} \\cup {TRUE}) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "1 \\in {1, \"a\"}",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "reflexive hit, lazy path"
+  },
+  {
+   "expr": "TRUE \\in {1, TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "<<TRUE>> \\in {<<1>>, <<TRUE>>}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "\"a\" \\in {1, 2}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{TRUE} \\ {1} = {TRUE}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "\"a\" \\in Nat",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "TRUE \\in 1..3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "\"ab\" = <<\"a\", \"b\">>",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "strings against functions of equal length"
+  },
+  {
+   "expr": "\"ab\" = <<1>>",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "lengths differ"
+  },
+  {
+   "expr": "\"\" = <<>>",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality({\"\", <<>>}) = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "(CHOOSE x \\in {1, 2} : TRUE) = 1",
+   "expect": "TRUE",
+   "level": 4
+  },
+  {
+   "expr": "ToString(TRUE) = ToString(1)",
+   "expect": "FALSE",
+   "level": 4,
+   "why": "the declared chooser"
+  },
+  {
+   "expr": "Cardinality(SUBSET {1, \"a\"}) = 4",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{1} \\in SUBSET {1, \"a\"}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "(TRUE = \"a\") \\/ TRUE",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "expr": "\\A x \\in {TRUE, 1} : x = x",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "\\E x \\in {TRUE, 1} : x = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "LET s == {v, TRUE} IN v \\in s",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "LET s == {v, TRUE} IN Cardinality(s) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "LET s == {TRUE, 1} IN {x \\in s : TRUE} = s",
+   "expect": "TRUE",
+   "level": 5
+  },
+  {
+   "expr": "Cardinality({1, 2} \\cup {TRUE}) = 3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "{{1}, <<1>>} = {{1}, <<1>>}",
+   "expect": "TRUE",
+   "level": 1,
+   "id": "c-eq-open-pair-reflexive"
+  },
+  {
+   "expr": "Cardinality({[a |-> 1], [b |-> 1]}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality({[type |-> \"1a\", bal |-> 1], [type |-> \"2a\", bal |-> 1, val |-> 2]}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality([e |-> {TRUE, 1}].e) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "LET G == [node |-> {TRUE, 1}, edge |-> {}] IN Cardinality(G.node) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "Cardinality([{TRUE, 1} -> {0, 1}]) = 4",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "expr": "Cardinality([{TRUE, 1} -> {0}]) = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "Cardinality([{TRUE, 1} -> {}]) = 0",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "LET s == {v, TRUE} IN Cardinality([s -> {v}] \\X {v}) = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "expr": "TRUE \\in [e |-> {TRUE, 1}].e /\\ 1 \\in [e |-> {TRUE, 1}].e",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "a-union-fcnsets-eq",
+   "expr": "[{1} -> {0}] \\cup [{TRUE} -> {0}] = [{1} -> {0}]",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "a-union-rcdset-eq",
+   "expr": "[a : {0}] \\cup [{1} -> {0}] = [a : {0}]",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "a-union-tuple-fcnset-eq",
+   "expr": "{<<0>>} \\cup [{TRUE} -> {0}] = {<<0>>}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "a-union-fcnset-tuple-eq",
+   "expr": "[{TRUE} -> {0}] \\cup {<<0>>} = {<<0>>}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "a-union-fcnsets-string-eq",
+   "expr": "[{1} -> {0}] \\cup [{\"a\"} -> {0}] = [{1} -> {0}]",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "a-union-fcnsets-member",
+   "expr": "[TRUE |-> 0] \\in [{1} -> {0}] \\cup [{2} -> {0}]",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "a-union-disjoint-eq",
+   "expr": "[{1} -> {0}] \\cup [{2} -> {0}] = [{1} -> {0}]",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "a-graph-record-edge",
+   "expr": "G!AreConnectedIn(1, 2, [node |-> {1, 2}, edge |-> {[a |-> 1, b |-> 2]}])",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "a-graph-string-edge",
+   "expr": "G!AreConnectedIn(1, 2, [node |-> {1, 2}, edge |-> {\"ab\"}])",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "a-graph-set-edge",
+   "expr": "G!AreConnectedIn(1, 2, [node |-> {1, 2}, edge |-> {{1, 2}}])",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "a-graph-record-strong",
+   "expr": "G!IsStronglyConnected([node |-> {1, 2}, edge |-> {[a |-> 1, b |-> 2], [a |-> 2, b |-> 1]}])",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "a-graph-record-paths",
+   "expr": "Cardinality(G!SimplePath([node |-> {1, 2}, edge |-> {[a |-> 1, b |-> 2]}])) = 2",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "a-graph-mixed-reached",
+   "expr": "G!AreConnectedIn(1, 3, [node |-> {1, 2, 3}, edge |-> {<<1, 2>>, <<2, 3>>, [a |-> 2, b |-> 3]}])",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "a-graph-mixed-unreached",
+   "expr": "G!AreConnectedIn(1, 3, [node |-> {1, 2, 3}, edge |-> {<<1, 2>>, [a |-> 2, b |-> 3]}])",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "a-graph-open-endpoint-reached",
+   "expr": "G!AreConnectedIn(1, 2, [node |-> {1, 2}, edge |-> {<<1, 2>>, <<TRUE, 1>>}])",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "a-graph-short-tuple-edges",
+   "expr": "G!AreConnectedIn(1, 2, [node |-> {1, 2}, edge |-> {<<1>>, <<1, 2, 3>>}])",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "a-ugraph-tuple-edge",
+   "expr": "UG!AreConnectedIn(1, 2, [node |-> {1, 2}, edge |-> {<<1, 2>>}])",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "a-ugraph-set-edge",
+   "expr": "UG!AreConnectedIn(1, 2, [node |-> {1, 2}, edge |-> {{1, 2}}])",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "a-ugraph-tuple-components",
+   "expr": "UG!ConnectedComponents([node |-> {1, 2}, edge |-> {<<1, 2>>}]) = {{1}, {2}}",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "c-and-open-false",
+   "expr": "(TRUE = 1) /\\ FALSE",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "c-implies-open-true",
+   "expr": "(TRUE = 1) => TRUE",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "c-implies-open-false",
+   "expr": "(TRUE = 1) => FALSE",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-two-open",
+   "expr": "(TRUE = 1) \\/ (TRUE = 2)",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-if-same",
+   "expr": "(IF TRUE = 1 THEN 3 ELSE 3) = 3",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "c-if-differ",
+   "expr": "(IF TRUE = 1 THEN 3 ELSE 4) = 3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-if-bool-same",
+   "expr": "IF TRUE = 1 THEN TRUE ELSE TRUE",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "c-exists-open-then-true",
+   "expr": "\\E x \\in 1..2 : (IF x = 1 THEN TRUE ELSE 3) = 3",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "c-forall-open-then-false",
+   "expr": "\\A x \\in 1..2 : (IF x = 1 THEN TRUE ELSE 3) = 4",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "c-exists-all-open",
+   "expr": "\\E x \\in 1..2 : (IF x = 1 THEN TRUE ELSE \"a\") = 3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-next-or",
+   "expr": "(TRUE = 1) \\/ TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-and",
+   "expr": "(TRUE = 1) /\\ FALSE",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-implies",
+   "expr": "(TRUE = 1) => TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-if-same",
+   "expr": "IF TRUE = 1 THEN TRUE ELSE TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-if-differ",
+   "expr": "IF TRUE = 1 THEN TRUE ELSE FALSE",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "c-next-exists-open-then-true",
+   "expr": "\\E x \\in 1..2 : (IF x = 1 THEN TRUE ELSE 3) = 3",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-forall-open-then-false",
+   "expr": "\\A x \\in 1..2 : (IF x = 1 THEN TRUE ELSE 3) = 4",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-next-exists-all-open",
+   "expr": "\\E x \\in 1..2 : (IF x = 1 THEN TRUE ELSE \"a\") = 3",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "c-init-or",
+   "expr": "(TRUE = 1) \\/ TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "init"
+  },
+  {
+   "id": "c-init-and",
+   "expr": "(TRUE = 1) /\\ FALSE",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "init"
+  },
+  {
+   "id": "c-assume-or",
+   "expr": "(TRUE = 1) \\/ TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "assume"
+  },
+  {
+   "id": "c-assume-and",
+   "expr": "(TRUE = 1) /\\ FALSE",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "assume"
+  },
+  {
+   "id": "c-eq-record-tuple",
+   "expr": "[e |-> {TRUE, 1}] = <<1, 2>>",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-record-other-field",
+   "expr": "[e |-> {TRUE, 1}] # [f |-> {TRUE, 1}]",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-record-two-fields",
+   "expr": "[e |-> {TRUE, 1}, g |-> 2] = [e |-> {TRUE, 1}, g |-> 3]",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-field-empty",
+   "expr": "[e |-> {TRUE, 1}].e = {}",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-field-three",
+   "expr": "[e |-> {TRUE, 1}].e = {2, 3, 4}",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-record-reflexive",
+   "expr": "[e |-> {TRUE, 1}] = [e |-> {TRUE, 1}]",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-field-reordered",
+   "expr": "[e |-> {TRUE, 1}].e = [e |-> {1, TRUE}].e",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-eq-field-one-inclusion",
+   "expr": "[e |-> {TRUE, 1}].e = [e |-> {2, 3}].e",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-subseteq-field",
+   "expr": "[e |-> {TRUE, 1}].e \\subseteq [e |-> {1, TRUE}].e",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-subseteq-field-false",
+   "expr": "[e |-> {TRUE, 1}].e \\subseteq {2, 3}",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-subseteq-field-open",
+   "expr": "[e |-> {TRUE, 1}].e \\subseteq {1, 2}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-ext-tuple",
+   "expr": "<<TRUE, {TRUE}, {1}>> = <<1, 2, 3>>",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "c-ext-tuple-open",
+   "expr": "<<TRUE, {TRUE}>> = <<1, {1}>>",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-fcnset-domain-size",
+   "expr": "<<0, 0, 0>> \\in [{TRUE, 1} -> {0}]",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-member-record-self",
+   "expr": "[e |-> {TRUE, 1}] \\in {[e |-> {TRUE, 1}]}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-assume-member-record-self",
+   "expr": "[e |-> {TRUE, 1}] \\in {[e |-> {TRUE, 1}]}",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "assume"
+  },
+  {
+   "id": "c-assume-record-field-set",
+   "expr": "[e |-> {TRUE, 1}] \\in [e : {{2}}]",
+   "expect": "FALSE",
+   "level": 1,
+   "context": "assume"
+  },
+  {
+   "id": "c-record-field-set",
+   "expr": "[e |-> {TRUE, 1}] \\in [e : {{2}}]",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "c-assume-record-pair-size",
+   "expr": "Cardinality({[e |-> {TRUE, 1}], [e |-> {2}]}) = 2",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "assume"
+  },
+  {
+   "id": "c-record-pair-size",
+   "expr": "Cardinality({[e |-> {TRUE, 1}], [e |-> {2}]}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-next-eq-record-tuple",
+   "expr": "[e |-> {TRUE, 1}] = <<1, 2>>",
+   "expect": "FALSE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "c-fcnset-singleton-codomain",
+   "expr": "Cardinality([{1, 2} -> {{TRUE, 1}}]) = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-set-of-unbuilt-pair-size",
+   "expr": "Cardinality({{TRUE, 1}, {2}}) = 2",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "d-graph-demanded-edges",
+   "expr": "G!AreConnectedIn(v, v + 1, [node |-> {v, v + 1}, edge |-> {<<1>>, <<TRUE>>}])",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
+   "id": "d-graph-simple-empty",
+   "expr": "G!SimplePath([node |-> {}, edge |-> {<<v>>, <<TRUE>>}]) = {}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "d-graph-lazy-product",
+   "expr": "G!IsStronglyConnected([node |-> {}, edge |-> ({v} \\X {v, TRUE})])",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "d-raw-product-size",
+   "expr": "Cardinality({v, TRUE} \\X {v}) > 0",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-sized-bound-holds",
+   "expr": "Cardinality({TRUE, 1}) > 0",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "c-sized-bound-open",
+   "expr": "Cardinality({TRUE, 1}) < 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-tuple-item-unbuilt",
+   "expr": "TRUE \\in <<{TRUE, 1}>>[1]",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-function-value-unbuilt",
+   "expr": "TRUE \\in [i \\in {1} |-> {TRUE, 1}][1]",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "c-independent-open-conjuncts",
+   "expr": "(TRUE = 1) /\\ (\"a\" = 2)",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "c-dependent-open-conjuncts",
+   "expr": "(TRUE = 1) /\\ (TRUE # 1)",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "c-next-if-nonbool-branch-open",
+   "expr": "IF v = 0 THEN (TRUE = 1) \\/ TRUE ELSE FALSE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-interval-subseteq-pigeonhole",
+   "expr": "1..3 \\subseteq {TRUE, FALSE}",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "c-init-interval-subseteq-pigeonhole",
+   "expr": "1..3 \\subseteq {TRUE, FALSE}",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "init"
+  },
+  {
+   "id": "c-init-forall-pigeonhole",
+   "expr": "\\A x \\in 1..3 : x \\in {1, TRUE}",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "init"
+  },
+  {
+   "id": "c-next-forall-unbuilt-domain",
+   "expr": "\\A x \\in {v, TRUE} : x = \"a\" \\/ TRUE",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "c-assume-joint-proof",
+   "expr": "(\"a\" # FALSE) \\/ (\"a\" = 0)",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "c-next-joint-if-branches",
+   "expr": "\\A x \\in {(IF \"ab\" = 2 THEN \"ab\" ELSE 0), TRUE} : x \\in {1, TRUE}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "b-cup-member-interval",
+   "expr": "TRUE \\in {TRUE} \\cup (1..10)",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "reflexive hit in one operand; the union is read as written"
+  },
+  {
+   "id": "b-cup-member-right",
+   "expr": "TRUE \\in {1, 2} \\cup {TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-cup-forall",
+   "expr": "\\A x \\in {TRUE} \\cup {1} : x \\in {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-cup-nat-string",
+   "expr": "\"none\" \\in Nat \\cup {\"none\"}",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "strong-Kleene OR over the operands"
+  },
+  {
+   "id": "b-cup-nat-int",
+   "expr": "1 \\in Nat \\cup {\"none\"}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-cup-size",
+   "expr": "Cardinality({TRUE} \\cup {1}) = 2",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "b-cap-member",
+   "expr": "TRUE \\in {TRUE, 1} \\cap {TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-cap-size-open",
+   "expr": "Cardinality({TRUE, 1} \\cap {2}) = 0",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "{2} if TRUE = 2, else {}"
+  },
+  {
+   "id": "b-minus-member",
+   "expr": "2 \\in ({TRUE, 2} \\ {1})",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-minus-empty",
+   "expr": "({0} \\ {TRUE, 1, 0}) = {}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-union-member",
+   "expr": "TRUE \\in UNION {{TRUE}, {1}}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-filter-true",
+   "expr": "TRUE \\in {x \\in {TRUE, 1} : TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-filter-open-pred",
+   "expr": "TRUE \\in {x \\in {TRUE, 1} : x = TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-filter-subseteq",
+   "expr": "{TRUE} \\subseteq {x \\in {TRUE, 1} : x = TRUE}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-filter-let",
+   "expr": "LET s == {x \\in {TRUE, 1} : x = TRUE} IN TRUE \\in s",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-map-member",
+   "expr": "TRUE \\in {x : x \\in {TRUE, 1}}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-map-size",
+   "expr": "Cardinality({0 : x \\in {TRUE, 1}}) = 1",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-subseteq-self",
+   "expr": "{TRUE, 1} \\subseteq {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-subseteq-false",
+   "expr": "{TRUE, 1, 3} \\subseteq {1, 2}",
+   "expect": "FALSE",
+   "level": 1,
+   "why": "3 is outside whatever TRUE = 1 means"
+  },
+  {
+   "id": "b-subseteq-open",
+   "expr": "{TRUE, 1, 2} \\subseteq {TRUE, 1}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "b-finite",
+   "expr": "IsFiniteSet({TRUE, 1})",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-subset-member",
+   "expr": "{1} \\in SUBSET ({TRUE} \\cup {1})",
+   "expect": "TRUE",
+   "level": 1
+  },
+  {
+   "id": "b-next-forall-unbuilt",
+   "expr": "\\A x \\in {TRUE, 1} : x = x",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "b-next-forall-cup",
+   "expr": "\\A x \\in {TRUE} \\cup {1} : x \\in {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "b-next-filter-member",
+   "expr": "TRUE \\in {x \\in {TRUE, 1} : x = TRUE}",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "b-next-cup-nat",
+   "expr": "\"none\" \\in Nat \\cup {\"none\"}",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "next"
+  },
+  {
+   "id": "b-init-minus-member",
+   "expr": "2 \\in ({TRUE, 2} \\ {1})",
+   "expect": "TRUE",
+   "level": 1,
+   "context": "init"
+  },
+  {
+   "id": "c-joint-fcnset-pigeonhole",
+   "expr": "\\A x \\in [{1} -> {0, 1}] : <<x>> = <<1>>",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "assume",
+   "why": "<<0>> and <<1>> differ, so they cannot both equal 1"
+  },
+  {
+   "id": "c-next-joint-product-pigeonhole",
+   "expr": "\\A x \\in {1, 2} \\X {TRUE} : <<x>> = <<1>>",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-joint-product-pigeonhole",
+   "expr": "\\A x \\in {1, 2} \\X {TRUE} : <<x>> = <<1>>",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "c-joint-exists-pigeonhole",
+   "expr": "\\E x \\in {1, 2} \\X {TRUE} : x # 1",
+   "expect": "TRUE",
+   "level": 3,
+   "why": "two distinct tuples cannot both equal 1"
+  },
+  {
+   "id": "c-next-joint-exists-pigeonhole",
+   "expr": "\\E x \\in [{1} -> {0, 1}] : x # 1",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "c-joint-fcnset-single-open",
+   "expr": "\\A x \\in [{1} -> {0}] : <<x>> = <<1>>",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume",
+   "why": "one function, which may or may not be 1"
+  },
+  {
+   "id": "c-joint-product-all-differ-open",
+   "expr": "\\A x \\in {1, 2} \\X {TRUE} : x # 1",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "all differ from 1, or one of them is 1"
+  },
+  {
+   "id": "c-next-joint-exists-open",
+   "expr": "\\E x \\in [{1} -> {0, 1}] : x = 1",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "d-subset-own",
+   "expr": "{TRUE, 1} \\in SUBSET {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 3,
+   "why": "S is a subset of S under every reading"
+  },
+  {
+   "id": "d-next-subset-own",
+   "expr": "{TRUE, 1} \\in SUBSET {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "d-subset-wider",
+   "expr": "{1, \"a\"} \\in SUBSET {1, \"a\", 2}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-subset-field",
+   "expr": "[e |-> {TRUE, 1}].e \\in SUBSET [e |-> {TRUE, 1}].e",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "init"
+  },
+  {
+   "id": "d-subset-exists-empty",
+   "expr": "\\E S \\in SUBSET {TRUE, 1} : S = {}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-subset-forall",
+   "expr": "\\A s \\in SUBSET [e |-> {TRUE, 1}].e : s \\subseteq [e |-> {TRUE, 1}].e",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-recset-subset",
+   "expr": "[e |-> {TRUE, 1}] \\in [e : SUBSET {TRUE, 1}]",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-fcnset-member",
+   "expr": "[x \\in {TRUE, 1} |-> 0] \\in [{TRUE, 1} -> {0}]",
+   "expect": "TRUE",
+   "level": 3,
+   "now": "unsupported",
+   "due": "comparisons of functions over a domain of undetermined size, which the trace validator cannot check"
+  },
+  {
+   "id": "d-fcnset-forall",
+   "expr": "\\A f \\in [{TRUE, 1} -> {0}] : f[TRUE] = 0",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-next-fcnset-forall",
+   "expr": "\\A f \\in [{TRUE, 1} -> {0, 1}] : f[1] \\in {0, 1}",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "d-fcnset-exists",
+   "expr": "\\E f \\in [{TRUE, 1} -> {0, 1}] : f[1] = 1",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-fcnset-choose",
+   "expr": "DOMAIN (CHOOSE f \\in [{TRUE, 1} -> {0}] : TRUE) = {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-fcnset-eq",
+   "expr": "[{TRUE, 1} -> {0}] = [{1, TRUE} -> {0}]",
+   "expect": "TRUE",
+   "level": 3,
+   "now": "unsupported",
+   "due": "comparisons of functions over a domain of undetermined size, which the trace validator cannot check"
+  },
+  {
+   "id": "d-fcnset-eq-singleton",
+   "expr": "[{TRUE, 1} -> {0}] = {[x \\in {TRUE, 1} |-> 0]}",
+   "expect": "TRUE",
+   "level": 3,
+   "now": "unsupported",
+   "due": "comparisons of functions over a domain of undetermined size, which the trace validator cannot check"
+  },
+  {
+   "id": "d-domain-member",
+   "expr": "TRUE \\in DOMAIN [x \\in {TRUE, 1} |-> 0]",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-next-domain-member",
+   "expr": "TRUE \\in DOMAIN [x \\in {TRUE, 1} |-> 0]",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "d-except-apply",
+   "expr": "[[x \\in {TRUE, 1} |-> 0] EXCEPT ![TRUE] = 5][TRUE] = 5",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-init-except-apply",
+   "expr": "[[x \\in {TRUE, 1} |-> 0] EXCEPT ![TRUE] = 5][TRUE] = 5",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "init"
+  },
+  {
+   "id": "d-domain-eq",
+   "expr": "DOMAIN [x \\in {TRUE, 1} |-> 0] = {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-field-in-own-singleton",
+   "expr": "[e |-> {TRUE, 1}].e \\in {[e |-> {TRUE, 1}].e}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-next-field-in-own-singleton",
+   "expr": "[e |-> {TRUE, 1}].e \\in {[e |-> {TRUE, 1}].e}",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "d-literal-in-literal",
+   "expr": "{TRUE, 1} \\in {{1, TRUE}}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-fcn-at-set-key",
+   "expr": "[s \\in {[e |-> {TRUE, 1}].e} |-> 7][[e |-> {TRUE, 1}].e] = 7",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-let-apply",
+   "expr": "LET f == [x \\in [e |-> {TRUE, 1}].e |-> x] IN f[1] = 1",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-next-fcnset-codomain",
+   "expr": "Cardinality([{TRUE, 1} -> {{TRUE, 1}}]) = 1",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "d-mkfcn-apply",
+   "expr": "([e |-> {TRUE, 1}].e :> 7)[[e |-> {TRUE, 1}].e] = 7",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-card-ne-3",
+   "expr": "Cardinality({TRUE, 1}) # 3",
+   "expect": "TRUE",
+   "level": 3,
+   "why": "the size is 1 or 2"
+  },
+  {
+   "id": "d-card-in-range",
+   "expr": "Cardinality({TRUE, 1}) \\in {1, 2}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-card-times-zero",
+   "expr": "Cardinality({TRUE, 1}) * 0 = 0",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-card-let-reflexive",
+   "expr": "LET n == Cardinality({TRUE, 1}) IN n = n",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-card-three-ge-2",
+   "expr": "Cardinality({TRUE, 1, 2}) >= 2",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-card-sets-ge-2",
+   "expr": "Cardinality({{TRUE}, {1}, {2}}) >= 2",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-card-one-or-two",
+   "expr": "Cardinality({TRUE, 1}) = 1 \\/ Cardinality({TRUE, 1}) = 2",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-card-union-field",
+   "expr": "Cardinality([e |-> {TRUE, 1}].e \\cup {TRUE}) = Cardinality([e |-> {TRUE, 1}].e)",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-outdegree",
+   "expr": "LET H == [node |-> {TRUE, 1}, edge |-> {<<TRUE, 1>>}] IN Cardinality({e \\in H.edge : e[1] = TRUE}) = 1",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-choose-member",
+   "expr": "(CHOOSE x \\in [e |-> {TRUE, 1}].e : TRUE) \\in {TRUE, 1}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-choose-unique",
+   "expr": "(CHOOSE x \\in {TRUE, 1} : x = 1) = 1",
+   "expect": "TRUE",
+   "level": 3,
+   "why": "one element satisfies x = 1 under every reading"
+  },
+  {
+   "id": "d-graph-successors",
+   "expr": "G!Successors([node |-> {TRUE, 1}, edge |-> {<<TRUE, 1>>}], TRUE) = {1}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-graph-predecessors",
+   "expr": "G!Predecessors([node |-> {TRUE, 1}, edge |-> {<<TRUE, 1>>}], 1) = {TRUE}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-graph-connected-self",
+   "expr": "G!AreConnectedIn(1, 1, [node |-> {TRUE, 1}, edge |-> {}])",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-graph-connected-open",
+   "expr": "G!AreConnectedIn(TRUE, 1, [node |-> {TRUE, 1}, edge |-> {}])",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "d-graph-demanded-endpoint",
+   "expr": "G!AreConnectedIn(0, 1, [node |-> {0, 1}, edge |-> {<<TRUE, 1>>}])",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "d-tostring-literal-reflexive",
+   "expr": "ToString({TRUE, 1}) # ToString({TRUE, 1})",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "d-empty-string-set-eq",
+   "expr": "{\"\", <<>>} = {<<>>}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-fcnset-negated-1",
+   "expr": "~([x \\in {TRUE, 1} |-> 0] \\in [{TRUE, 1} -> {0}])",
+   "expect": "FALSE",
+   "level": 3,
+   "now": "unsupported",
+   "due": "comparisons of functions over a domain of undetermined size, which the trace validator cannot check"
+  },
+  {
+   "id": "d-fcnset-negated-2",
+   "expr": "~([{TRUE, 1} -> {0}] = [{1, TRUE} -> {0}])",
+   "expect": "FALSE",
+   "level": 3,
+   "now": "unsupported",
+   "due": "comparisons of functions over a domain of undetermined size, which the trace validator cannot check"
+  },
+  {
+   "id": "d-fcnset-negated-3",
+   "expr": "~([{TRUE, 1} -> {0}] = {[x \\in {TRUE, 1} |-> 0]})",
+   "expect": "FALSE",
+   "level": 3,
+   "now": "unsupported",
+   "due": "comparisons of functions over a domain of undetermined size, which the trace validator cannot check"
+  },
+  {
+   "id": "d-filter-eq",
+   "expr": "{x \\in {TRUE, 1} : x = TRUE} = {TRUE}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-filter-card",
+   "expr": "Cardinality({x \\in {TRUE, 1} : x = TRUE}) = 1",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-filter-int",
+   "expr": "{y \\in {TRUE, 1} : y = 1} = {1}",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-equiv-symmetric",
+   "expr": "(TRUE = 1) <=> (1 = TRUE)",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-cap-card",
+   "expr": "Cardinality({TRUE, FALSE} \\cap {1, 2, 3}) <= 2",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-selectseq",
+   "expr": "Len(SelectSeq(<<[e |-> {TRUE, 1}].e, {2}>>, LAMBDA s : 2 \\in s)) >= 1",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-tostring-reflexive",
+   "expr": "ToString([e |-> {TRUE, 1}].e) = ToString([e |-> {TRUE, 1}].e)",
+   "expect": "TRUE",
+   "level": 3
+  },
+  {
+   "id": "d-next-successor-open",
+   "expr": "v' = IF TRUE = 1 THEN 1 ELSE 2",
+   "expect": "unsupported",
+   "level": 6,
+   "context": "next",
+   "why": "state identity depends on an unspecified value"
+  },
+  {
+   "id": "g-s0059",
+   "expr": "~(\\E x \\in SUBSET {1, 2} : <<x>> = <<1>>)",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "init"
+  },
+  {
+   "id": "g-s0489",
+   "expr": "\\A x \\in {<<1>>, <<TRUE>>} : <<x>> = <<1>>",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s0326",
+   "expr": "\\A x \\in {\"ab\", \"a\"} : x \\in Nat",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s0016",
+   "expr": "IF [{1} -> {0, 1}] \\subseteq {1} \\cup {TRUE} THEN \\E x \\in {TRUE, 1} : x \\in Nat ELSE [e |-> {TRUE, 1}].e \\subseteq {x \\in {1, 2, 3} : x > 1}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0061",
+   "expr": "{{1}, {2}} \\subseteq 1..3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0124",
+   "expr": "IF IF 2 # \"ab\" THEN 0 # 2 ELSE \"ab\" # FALSE THEN FALSE = \"a\" ELSE v = \"ab\"",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s0147",
+   "expr": "{1, 2} \\X {TRUE} \\subseteq {x \\in {1, 2, 3} : x > 1}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s0220",
+   "expr": "{FALSE, TRUE} \\subseteq {{1}, {2}}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s0347",
+   "expr": "(\"ab\" \\notin DOMAIN [x \\in {1, 2} |-> 0]) \\/ (<<2, FALSE>> = v)",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s0366",
+   "expr": "\\A x \\in [{1} -> {0, 1}] : x \\in Nat",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0383",
+   "expr": "(\\E x \\in [{1} -> {0, 1}] : x = 1) /\\ (IF \\A x \\in {x + 1 : x \\in {1, 2}} : <<x>> = <<1>> THEN (TRUE = \"ab\") /\\ (0 # TRUE) ELSE \\E x \\in {x \\in {1, 2, 3} : x > 1} : x # TRUE)",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0393",
+   "expr": "\\A x \\in {<<1>>, <<TRUE>>} : x \\in {1, TRUE}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "init"
+  },
+  {
+   "id": "g-s0410",
+   "expr": "(<<TRUE>> # (IF 0 # \"ab\" THEN 2 ELSE FALSE)) => (IF \"ab\" # 2 THEN FALSE \\in Nat \\cup {\"none\"} ELSE \\A x \\in {{1}, {2}} : x \\in {1, TRUE})",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0426",
+   "expr": "{\"a\", \"b\"} \\subseteq {{v}, [e |-> {1, 2}].e}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0479",
+   "expr": "\\E x \\in [{1} -> {0, 1}] : x = 1",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0482",
+   "expr": "{[a |-> 1], [e |-> {TRUE, 1}]} \\subseteq {1} \\cup {TRUE}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0495",
+   "expr": "\\E x \\in {{1}, {2}} : x \\in Nat",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0513",
+   "expr": "{1, 2} \\X {TRUE} \\subseteq 1..3",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0514",
+   "expr": "SUBSET {1, 2} \\subseteq Nat \\cup {\"none\"}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume",
+   "now": "unsupported",
+   "due": "readings past ten equalities"
+  },
+  {
+   "id": "g-s0525",
+   "expr": "FALSE \\in Nat \\cup {\"none\"}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0559",
+   "expr": "(IF (CHOOSE x \\in {\"a\", \"b\"} : TRUE) = (CHOOSE x \\in {<<1>>, <<TRUE>>} : TRUE) THEN <<0, 0>> ELSE 1) \\notin {TRUE, FALSE}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0566",
+   "expr": "\\E x \\in [{1} -> {0, 1}] : x \\in Nat",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0568",
+   "expr": "\\E x \\in [{1} -> {0, 1}] : x # TRUE",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0573",
+   "expr": "{v} \\in Nat \\cup {\"none\"}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0595",
+   "expr": "\\A x \\in SUBSET {1, 2} : x \\in Nat",
+   "expect": "unspecified-value",
+   "level": 5,
+   "now": "unsupported",
+   "due": "readings past ten equalities"
+  },
+  {
+   "id": "g-s0596",
+   "expr": "~((\\E x \\in 1..3 : x # TRUE) /\\ (\\A x \\in SUBSET {1, 2} : x # TRUE))",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0616",
+   "expr": "[{1} -> {0, 1}] \\subseteq Nat \\cup {\"none\"}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0675",
+   "expr": "\\E x \\in {{1}, {2}} : x \\in Nat",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0695",
+   "expr": "SUBSET {1, 2} \\subseteq 1..3",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "init"
+  },
+  {
+   "id": "g-s0699",
+   "expr": "\\A x \\in {1, 2} \\X {TRUE} : x \\in {1, TRUE}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s0734",
+   "expr": "{TRUE, FALSE} \\subseteq DOMAIN [x \\in {1, 2} |-> 0]",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0775",
+   "expr": "[{1} -> {0, 1}] \\subseteq {1} \\cup {TRUE}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0804",
+   "expr": "{TRUE, 2} \\subseteq {<<1>>, <<TRUE>>}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "init"
+  },
+  {
+   "id": "g-s0841",
+   "expr": "{1, 2} \\X {TRUE} \\subseteq {2, \"ab\"}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0847",
+   "expr": "\\A x \\in {{1}, {2}} : x \\in Nat",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0850",
+   "expr": "([e |-> {1, 2}].e # v) => ((CHOOSE x \\in {<<1>>, <<TRUE>>} : TRUE) = (CHOOSE x \\in {x \\in {1, 2, 3} : x > 1} : TRUE))",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "init"
+  },
+  {
+   "id": "g-s0854",
+   "expr": "SUBSET {1, 2} \\subseteq {v, TRUE}",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "g-s0883",
+   "expr": "\\A x \\in {<<1>>, <<TRUE>>} : x = 1",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0899",
+   "expr": "IF 0 # 0 THEN \"ab\" # 0 ELSE \\E x \\in {1, 2} \\X {TRUE} : x \\in {1, TRUE}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0951",
+   "expr": "(1 # \"ab\") /\\ (\\A x \\in SUBSET {1, 2} : x # TRUE)",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s0971",
+   "expr": "\\E x \\in {{1}, {2}} : x \\in {1, TRUE}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s0982",
+   "expr": "{{1}, {2}} \\subseteq DOMAIN [x \\in {1, 2} |-> 0]",
+   "expect": "FALSE",
+   "level": 3
+  },
+  {
+   "id": "g-s1075",
+   "expr": "{<<1>>, <<TRUE>>} \\subseteq Nat \\cup {\"none\"}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "init"
+  },
+  {
+   "id": "g-s1100",
+   "expr": "{{1}, [e |-> {TRUE, 1}].e} \\subseteq {1, 2} \\cup {\"a\"}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s1116",
+   "expr": "{{1}, {2}} \\subseteq {x \\in {1, 2, 3} : x > 1}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s1122",
+   "expr": "({TRUE} # [e |-> {TRUE, 1}]) \\/ (~(IF \"ab\" = FALSE THEN 2 # TRUE ELSE 0 = \"a\"))",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "g-s1130",
+   "expr": "\\A x \\in SUBSET {1, 2} : x # TRUE",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s1144",
+   "expr": "\\E x \\in {{1, 2}, <<TRUE, 2>>} : x \\in Nat",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s1163",
+   "expr": "{<<1>>, <<TRUE>>} \\subseteq 1..3",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s1177",
+   "expr": "[{1} -> {0, 1}] \\subseteq DOMAIN [x \\in {1, 2} |-> 0]",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s1182",
+   "expr": "[{1} -> {0, 1}] \\subseteq {\"a\", \"b\"}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "next"
+  },
+  {
+   "id": "g-s0312",
+   "expr": "\\A x \\in [{1} -> {0, 1}] : <<x>> = <<1>>",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "assume"
+  },
+  {
+   "id": "g-s0612",
+   "expr": "\\A x \\in {1, 2} \\X {TRUE} : <<x>> = <<1>>",
+   "expect": "FALSE",
+   "level": 3,
+   "context": "next"
+  },
+  {
+   "id": "g-s0900",
+   "expr": "\\A x \\in {1, 2} \\X {TRUE} : x \\in {1, TRUE}",
+   "expect": "unspecified-value",
+   "level": 5
+  },
+  {
+   "id": "g-s1023",
+   "expr": "\\A x \\in {<<1>>, <<TRUE>>} : x = 1",
+   "expect": "unspecified-value",
+   "level": 5,
+   "context": "assume"
+  },
+  {
+   "id": "d-open-if-effect",
+   "expr": "(IF 0 = \"a\" THEN TLCSet(1, 1) ELSE TLCSet(1, 2)) /\\ TLCGet(1) = 1",
+   "expect": "unsupported",
+   "level": 5,
+   "context": "assume",
+   "why": "only one branch of the IF runs, and TLA+ does not say which"
+  },
+  {
+   "id": "d-inv-open-if-effect",
+   "expr": "(IF 0 = \"a\" THEN TLCSet(1, 1) ELSE TLCSet(1, 2)) /\\ TLCGet(1) = 1",
+   "expect": "unsupported",
+   "level": 5
+  },
+  {
+   "id": "d-no-integer-later-atom",
+   "expr": "(TRUE \\in Nat) \\/ (TRUE # 7)",
+   "expect": "TRUE",
+   "level": 3,
+   "now": "unsupported",
+   "due": "agreement across readings that assume a value is no integer",
+   "why": "if TRUE is no integer, TRUE # 7"
+  },
+  {
+   "id": "d-assume-no-integer-later-atom",
+   "expr": "(TRUE \\in Nat) \\/ (TRUE # 7)",
+   "expect": "TRUE",
+   "level": 3,
+   "context": "assume",
+   "now": "unsupported",
+   "due": "agreement across readings that assume a value is no integer"
+  }
+ ]
+}

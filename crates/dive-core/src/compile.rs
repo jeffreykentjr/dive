@@ -396,6 +396,7 @@ fn push_operands(n: &Node, out: &mut Vec<P>) {
         Node::Implies(a, b)
         | Node::Equiv(a, b)
         | Node::Eq(a, b)
+        | Node::SameState(a, b)
         | Node::Neq(a, b)
         | Node::In(a, b)
         | Node::NotIn(a, b)
@@ -1392,6 +1393,7 @@ impl Compiler<'_> {
             Node::Implies(a, b)
             | Node::Equiv(a, b)
             | Node::Eq(a, b)
+            | Node::SameState(a, b)
             | Node::Neq(a, b)
             | Node::In(a, b)
             | Node::NotIn(a, b)
@@ -3590,7 +3592,7 @@ impl Compiler<'_> {
                 let a = self.p(action, env, mode)?;
                 let x = self.p(sub, env, Mode::Plain)?;
                 let y = self.p(sub, env, Mode::Primed)?;
-                let same = self.push(Node::Eq(x, y))?;
+                let same = self.subscript_eq(x, y)?;
                 if boxed {
                     self.push(Node::Or([a, same].into()))
                 } else {
@@ -5772,6 +5774,19 @@ impl Compiler<'_> {
                     Node::In(x, set)
                 } else {
                     Node::NotIn(x, set)
+                }
+            }
+            // In the default profile one plan for both operands marks
+            // `e = e` (Leibniz, `Machine::eval_eq`).
+            B::Eq | B::Neq
+                if !self.m.heap.store().semantics().tlc_comparisons
+                    && matches!(args, [x, y] if self.ir.same_pure_expression(*x, *y)) =>
+            {
+                let p = a(0)?;
+                if op == B::Eq {
+                    Node::Eq(p, p)
+                } else {
+                    Node::Neq(p, p)
                 }
             }
             B::Eq => Node::Eq(a(0)?, a(1)?),

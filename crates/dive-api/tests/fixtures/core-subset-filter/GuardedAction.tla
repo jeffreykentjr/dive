@@ -28,8 +28,8 @@ PartialNext == /\ ~done
                /\ done' = TRUE
                /\ UNCHANGED inbox
 MixedInit ==
-    /\ inbox = {[ok |-> TRUE, payload |-> 1], [ok |-> TRUE, payload |-> "a"],
-                [ok |-> TRUE, payload |-> "b"], [ok |-> FALSE, payload |-> 2]}
+    /\ inbox = {[ok |-> TRUE, payload |-> 1], [ok |-> TRUE, payload |-> {1}],
+                [ok |-> TRUE, payload |-> {{1}}], [ok |-> FALSE, payload |-> 2]}
     /\ seen = {}
     /\ done = FALSE
 MixedNext == /\ ~done

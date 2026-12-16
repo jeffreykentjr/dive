@@ -2016,6 +2016,10 @@ class SourceModel(FiniteRelation):
                     require(isinstance(elem, Atom), "set map of compound values")
                     for k, g in elem.items():
                         result[k] = result.get(k, self.b.false) | (active & g)
+            if tag == "SetMap":
+                # Elements of different kinds give a size TLA+ leaves open
+                # (ADR 0172), as for a set literal.
+                self.comparable(result)
             return result
         if tag == "Num":
             return self.atom(self.integer(int(x)))

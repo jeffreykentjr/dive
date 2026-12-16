@@ -727,6 +727,18 @@ fn unproved_initial_invariant(v: &Value, code: i32) -> bool {
         && v["error_witness"].is_null()
 }
 
+/// A default-profile evaluation error whose result depends on a value TLA+
+/// leaves unspecified (ADR 0172, D-062). Its class is Core's, never a claim
+/// about TLC's.
+fn unspecified_value(v: &Value, tlc_profile: bool) -> bool {
+    !tlc_profile
+        && v["verdict"] == "evaluation-error"
+        && v["tlc"]["verified"] == false
+        && v["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("unspecified-value: "))
+}
+
 fn unclassified(exit_code: Option<i32>, note: String) -> CheckMapping {
     CheckMapping::Result(Box::new(bare(Verdict::Unclassified, exit_code, note)))
 }
@@ -1289,11 +1301,12 @@ fn map_check_document(
         let refusal = format!(
             "TLC's error class for this result{site} is not reproduced yet (WP-C4); dive found {verdict} ({code}): {message}"
         );
-        // Only an initial invariant's runtime error is read with its own
-        // class; the pipeline scores it only where the registry pins the
-        // exact class pair (D-061), and refuses it with this reason
+        // Only an initial invariant's runtime error (D-061), and a
+        // default-profile `unspecified-value` error (D-062), are read with
+        // their own class; the pipeline scores them only where the registry
+        // pins the exact class pair, and refuses them with this reason
         // everywhere else.
-        if !unproved_initial_invariant(v, code) {
+        if !unproved_initial_invariant(v, code) && !unspecified_value(v, tlc_profile) {
             return CheckMapping::Refused(refusal);
         }
         Some(refusal)
@@ -2084,6 +2097,43 @@ mod tests {
             "statistics":{"generated":1,"distinct":1,"left_on_queue":1,"depth":1,"initial_generated":1,"reported_by_tlc":true},
             "counterexample":null,"diagnostic_witness":null,"error_witness":null,
             "collision":null,"warnings":[],"notes":[]})
+    }
+
+    #[test]
+    #[allow(clippy::panic, reason = "test code")]
+    fn a_default_unspecified_value_class_is_read_with_its_refusal() {
+        let mut report = unproved_initial_invariant_report();
+        report["error_site"] = serde_json::json!("initial-states");
+        report["tlc"]["reported"] = serde_json::json!(1000);
+        report["message"] = serde_json::json!(
+            "unspecified-value: TRUE = 1 is TRUE if TRUE = 1 and FALSE if TRUE # 1; TLA+ does not say which"
+        );
+        let read = |report: &serde_json::Value, compat: bool| {
+            check_result_with_source(
+                &outcome(75, &report.to_string()),
+                compat,
+                None,
+                None,
+                None,
+                dive_api::ExitConvention::Tlc,
+            )
+        };
+        // Read with Core's class only in the default profile (D-062), and
+        // only by the pipeline; the public reader keeps the refusal.
+        let CheckMapping::Result(r) = read(&report, false) else {
+            panic!("a result");
+        };
+        assert_eq!(r.verdict, Verdict::EvaluationError);
+        assert_eq!(r.error_class.as_deref(), Some("TLC_NESTED_EXPRESSION"));
+        assert!(r.native_unverified_class.is_some());
+        assert!(matches!(
+            check_result(&outcome(75, &report.to_string()), false),
+            CheckMapping::Refused(_)
+        ));
+        assert!(matches!(read(&report, true), CheckMapping::Refused(_)));
+        // Another unverified error keeps the refusal.
+        report["message"] = serde_json::json!("Attempted to compare TRUE with 1");
+        assert!(matches!(read(&report, false), CheckMapping::Refused(_)));
     }
 
     #[test]

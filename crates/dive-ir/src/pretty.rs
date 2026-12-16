@@ -177,6 +177,15 @@ fn list(ir: &Ir, head: &str, items: &[ExprId], out: &mut String) {
     out.push(')');
 }
 
+/// `e` as the dump writes it: definitions and slots by number, so two
+/// expressions in one scope print alike only when they are written alike
+/// and refer to the same things.
+pub(crate) fn expr_text(ir: &Ir, e: ExprId) -> String {
+    let mut out = String::new();
+    expr(ir, e, &mut out);
+    out
+}
+
 #[allow(clippy::too_many_lines, reason = "one arm per expression kind")]
 fn expr(ir: &Ir, e: ExprId, out: &mut String) {
     let Some(node) = ir.exprs.get(e.index()) else {

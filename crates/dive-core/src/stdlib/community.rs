@@ -251,7 +251,13 @@ fn all_sub_seqs(m: &mut Machine, op: StdOp, s: Handle) -> Result<Handle, Error> 
     if m.heap.store().semantics().tlc_comparisons {
         Ok(m.heap.set_enum(&out))
     } else {
-        Ok(m.heap.set_from(&mut out))
+        // Subsequences of `<<TRUE, 1>>` are one value or two depending on
+        // whether `TRUE = 1` (ADR 0172).
+        let set = m.heap.set_from(&mut out);
+        match crate::compare::check_identity(&m.heap, m.heap.view(set).data)? {
+            Some(mut kept) => Ok(m.heap.set_from(&mut kept)),
+            None => Ok(set),
+        }
     }
 }
 

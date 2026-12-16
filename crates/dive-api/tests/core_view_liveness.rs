@@ -757,6 +757,7 @@ NextS == x = 0 /\\ x' = 1 /\\ h' \\in {\"a\", \"b\"}
 StrPlus == (IF h = \"b\" THEN h + 1 = 0 ELSE TRUE) \\/ x >= 0
 NextK == x = 0 /\\ x' = 1 /\\ (h' = 1 \\/ h' = \"a\")
 MixEq == h # 2 \\/ x >= 0
+MixOpen == h # 2 \\/ x < 0
 F == [i \\in {1} |-> 0]
 ApplyOut == F[h] = F[h]
 Op(a, b) == a \\/ b
@@ -769,7 +770,7 @@ RecTwice == RecOr(1)
 ====
 ";
 
-const HIDDEN_ERROR_CASES: [(&str, &str); 11] = [
+const HIDDEN_ERROR_CASES: [(&str, &str); 12] = [
     (
         "err-len",
         "INIT Init\nNEXT Next\nINVARIANT ErrLen\nCHECK_DEADLOCK FALSE\n",
@@ -818,6 +819,12 @@ const HIDDEN_ERROR_CASES: [(&str, &str); 11] = [
         "mixed-eq",
         "INIT Init\nNEXT NextK\nINVARIANT MixEq\nCHECK_DEADLOCK FALSE\n",
     ),
+    // As `mixed-eq`, with no disjunct that decides: whether `"a" = 2` is
+    // unspecified (ADR 0172), so the default profile stops there too.
+    (
+        "mixed-eq-open",
+        "INIT Init\nNEXT NextK\nINVARIANT MixOpen\nCHECK_DEADLOCK FALSE\n",
+    ),
 ];
 
 #[test]
@@ -829,6 +836,16 @@ fn an_error_only_a_merged_state_raises_is_reported() {
             for workers in [1, 4] {
                 let at = format!("{tag} {compat_tlc}/W{workers}");
                 let want = run(&plain, compat_tlc, workers);
+                if tag == "mixed-eq" && !compat_tlc {
+                    // `"a" # 2` is no error in the default profile but a
+                    // value TLA+ leaves unspecified, and `x >= 0` makes the
+                    // disjunction TRUE in every model (strong Kleene, ADR
+                    // 0172): with or without the VIEW the check succeeds.
+                    assert_eq!(want["verdict"], "success", "{at}: {want}");
+                    let d = run(&viewed, compat_tlc, workers);
+                    assert_eq!(d["verdict"], "success", "{at}: {d}");
+                    continue;
+                }
                 assert_ne!(want["verdict"], "success", "{at}: {want}");
                 let d = run(&viewed, compat_tlc, workers);
                 assert_eq!(d["verdict"], want["verdict"], "{at}: {d}");
@@ -1800,4 +1817,37 @@ Inv == {inv}
     // profiles, and comparisons Core refuses under TLC comparisons.
     assert!(certified[0] > 0 && certified[1] > 0, "{certified:?}");
     assert!(refused[1] > 0, "{refused:?}");
+}
+
+/// A comparison TLA+ leaves open on data the `VIEW` drops: `"a" = 1` decides
+/// whether `[a |-> f] = <<k>>`, so the certificate may not answer FALSE for
+/// the merged state from the domains alone. With and without the VIEW the
+/// check stops with `unspecified-value` (D-062).
+#[test]
+fn an_open_domain_comparison_on_dropped_data_is_not_certified() {
+    let module = "---- MODULE ViewLive ----
+EXTENDS Integers, FiniteSets
+VARIABLES x, h, k
+View == x
+Init == x = 0 /\\ h = {\"t\"} /\\ k = 1
+Next == /\\ x' = 1 - x
+        /\\ h' = {\"t\"} \\/ h' = {1}
+        /\\ k' = 1 \\/ k' = 2
+Inv == ~([a |-> [s \\in {\"a\", \"b\"} |-> IF s = \"a\" THEN k ELSE x]] = <<k>>)
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    let plain = spec("open-domain-plain", module, cfg);
+    let viewed = spec("open-domain", module, &format!("{cfg}VIEW View\n"));
+    let want = run(&plain, false, 1);
+    assert_eq!(want["verdict"], "evaluation-error", "{want}");
+    assert!(
+        want["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("unspecified-value: ")),
+        "{want}"
+    );
+    let d = run(&viewed, false, 1);
+    assert_eq!(d["verdict"], want["verdict"], "{d}");
+    assert_eq!(d["message"], want["message"], "{d}");
 }

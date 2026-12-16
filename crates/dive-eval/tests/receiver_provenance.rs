@@ -100,6 +100,17 @@ fn fresh_literal_catches_preserve_scopes_unused_arguments_and_warm_cache_lifetim
                     1000,
                     "unused division must stay unforced"
                 );
+                if options.comparisons == dive_eval::Comparisons::Tla {
+                    // ADR 0172: whether a 1-tuple or record equals FALSE is
+                    // left open by TLA+; the kernel reports it, not a TLC
+                    // value method.
+                    assert!(
+                        original.message().starts_with("unspecified-value: "),
+                        "{original:?}"
+                    );
+                    assert!(original.value_method().is_none());
+                    continue;
+                }
                 let receiver = original
                     .value_method()
                     .expect("actual literal receiver catch");

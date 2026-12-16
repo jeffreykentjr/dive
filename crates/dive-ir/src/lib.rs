@@ -529,6 +529,32 @@ impl Ir {
         analysis::effect_tables(self, |i| fixed.contains(&DefId::from_index(i))).0
     }
 
+    /// Whether `a` and `b`, two operands in one scope, are the same
+    /// expression with one value: written alike and referring to the same
+    /// definitions, variables and bound names, below the action level, and
+    /// without effects or a constant the configuration may bind. By Leibniz
+    /// `a = b` is then TRUE, whatever that value is.
+    ///
+    /// ```
+    /// # fn example(ir: &dive_ir::Ir, a: dive_ir::ExprId, b: dive_ir::ExprId) {
+    /// if ir.same_pure_expression(a, b) {
+    ///     // `a = b` holds without comparing the two values.
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn same_pure_expression(&self, a: ExprId, b: ExprId) -> bool {
+        let unfit = Effects::IMPURE
+            .union(Effects::LIVE_TLCGET)
+            .union(Effects::OPEN);
+        let fit = |e: ExprId| {
+            self.exprs
+                .get(e.index())
+                .is_some_and(|n| n.level <= Level::State && !n.effects.intersects(unfit))
+        };
+        fit(a) && fit(b) && pretty::expr_text(self, a) == pretty::expr_text(self, b)
+    }
+
     /// Every expression node.
     #[must_use]
     pub fn nodes(&self) -> &[Node] {

@@ -17,6 +17,8 @@
 //! - [`fp64`]: TLC's FP64 fingerprints.
 //! - [`json`]: TLC's JSON form of values.
 //! - [`codec`]: compact, deterministic byte encodings of values for state storage.
+//! - [`readings`]: the search over identifications of values TLA+ leaves
+//!   open, which the evaluators use to settle a judgment that depends on them.
 //!
 //! ```
 //! use dive_value::{Ctx, Interner, Value, print::print_value, tlc};
@@ -60,6 +62,7 @@ pub mod ops;
 mod order;
 mod pprint;
 pub mod print;
+pub mod readings;
 mod receiver;
 mod stream;
 pub mod tlc;

@@ -14,6 +14,12 @@ use crate::opts::Opts;
 use crate::plan::{Arith, Bind, Cmp, Code, LibArg, Node, P, Quant, SetOp, StdFn, Update};
 use crate::store::Store;
 
+/// The refusal for comparing a function, or a set of functions, over an
+/// unbuilt domain such as `{TRUE, 1}` (ADR 0172 rule 1): the trace validator
+/// cannot check such a comparison, so Core does not report one.
+const OPEN_DOMAIN_FUNCTIONS: &str =
+    "comparing functions over a domain whose size TLA+ leaves unspecified";
+
 #[path = "eval_product.rs"]
 mod product;
 #[path = "eval_work.rs"]
@@ -133,6 +139,10 @@ pub struct Machine {
     /// in forcing order ([`Machine::thunk_mark`]). A position at or past
     /// the frame's length names a slot that has left the frame.
     transient_slots: Vec<usize>,
+    /// Branches of an `IF` whose condition TLA+ leaves open being
+    /// evaluated ([`Self::open_if`]): an operator with an effect refuses
+    /// there before it runs.
+    pub(crate) open_branches: u32,
     depth: usize,
     /// Nested generator rules on the stack.
     pub(crate) gen_depth: u32,
@@ -164,6 +174,9 @@ pub struct Machine {
     /// Results of calls, kept only while the compiler evaluates start-up
     /// constant definitions (see [`CallCache`]).
     pub(crate) calls: Option<CallCache>,
+    /// Summaries of the stored sets this machine has unioned
+    /// ([`compare::union_settled`]).
+    union_memo: compare::UnionMemo,
     /// The most transient bytes an evaluation may hold
     /// ([`crate::compile::STARTUP_TRANSIENT_BYTES`] while the compiler
     /// evaluates start-up constant definitions); unbounded otherwise.
@@ -254,7 +267,9 @@ fn one_arg(op: &str, what: &str) -> Error {
 /// An error raised inside `Node::Spec`: an evaluation error TLC might not
 /// raise, because TLC would not have evaluated the expression yet.
 fn speculative(e: Error) -> Error {
-    if e.kind() == crate::ErrorKind::Eval {
+    // An open result is no TLC error: the enclosing computation settles it
+    // under the readings (ADR 0172).
+    if e.kind() == crate::ErrorKind::Eval && !crate::eq3::is_open(&e) {
         Error::unsupported(format!(
             "an evaluation error in an expression TLC evaluates lazily, where it may not fail: {}",
             e.message()
@@ -333,20 +348,107 @@ impl Machine {
     /// `a = b`. Two intervals are compared by their ends ([`Self::by_ends`]);
     /// otherwise both sides are normalized and compared.
     fn eval_eq(&mut self, code: &Code, a: P, b: P) -> Result<bool, Error> {
+        if a == b && !self.heap.store().semantics().tlc_comparisons {
+            // One plan for both sides: `e = e` holds by Leibniz whatever
+            // the value, even one TLA+ leaves unspecified. An error that
+            // is no unspecified value stands, as when the sides compare.
+            return match self.eval(code, a) {
+                Ok(_) => Ok(true),
+                Err(e) if crate::eq3::is_open(&e) => Ok(true),
+                Err(e) => Err(e),
+            };
+        }
         let x0 = self.eval(code, a)?;
         let x = if self.by_ends(x0) {
             x0
         } else {
-            self.work_norm(x0)?
+            self.norm_operand(x0)?
         };
         let y0 = self.eval(code, b)?;
+        self.eq_evaluated(x0, x, y0)
+    }
+
+    /// [`Self::eval_eq`] past evaluating its operands: `x0` and `y0` as
+    /// evaluated, `x` the left one as normalized before `y0` was.
+    fn eq_evaluated(&mut self, x0: Handle, x: Handle, y0: Handle) -> Result<bool, Error> {
+        if !self.heap.store().semantics().tlc_comparisons
+            && (self.open_domain_functions(x0) || self.open_domain_functions(y0))
+        {
+            return Err(Error::unsupported(OPEN_DOMAIN_FUNCTIONS));
+        }
         if let Some(eq) = self.range_eq(x0, y0) {
             self.charge(1)?;
             return Ok(eq);
         }
-        let x = self.work_norm(x)?;
-        let y = self.work_norm(y0)?;
-        compare::equals(&self.heap, x, y)
+        let x = self.norm_operand(x)?;
+        let y = self.norm_operand(y0)?;
+        self.equals_closed(x, y)
+    }
+
+    /// Whether a subscript's values in two states are one stored value
+    /// (D-062): its operands are evaluated as `=`'s are, and an error in
+    /// evaluating them stands; only comparing the two values, when TLA+
+    /// leaves their equality open, counts as a change, as TLC counts two
+    /// states. A refusal stands too.
+    fn same_state(&mut self, code: &Code, a: P, b: P) -> Result<bool, Error> {
+        let x0 = self.eval(code, a)?;
+        let x = if self.by_ends(x0) {
+            x0
+        } else {
+            self.norm_operand(x0)?
+        };
+        let y0 = self.eval(code, b)?;
+        match self.eq_evaluated(x0, x, y0) {
+            Err(e) if crate::eq3::is_unspecified(&e) => Ok(false),
+            r => r,
+        }
+    }
+
+    /// Whether `h` is a set of functions over an unbuilt domain (ADR 0172
+    /// rule 1), such as `[{TRUE, 1} -> {0}]`.
+    fn open_domain_functions(&self, h: Handle) -> bool {
+        h.is_compound() && {
+            let v = self.heap.view(h);
+            v.kind == Kind::FcnSet && self.heap.kind(v.data[0]) == Some(Kind::SetEnum)
+        }
+    }
+
+    /// [`Self::work_norm`] for an equality operand, except that in the
+    /// default profile an unbuilt literal (ADR 0172 rule 1) stays as
+    /// written: the kernel compares it so.
+    fn norm_operand(&mut self, h: Handle) -> Result<Handle, Error> {
+        if self.heap.kind(h) == Some(Kind::SetEnum)
+            && !self.heap.store().semantics().tlc_comparisons
+        {
+            return Ok(h);
+        }
+        self.work_norm(h)
+    }
+
+    /// [`compare::equals`], except that in the default profile a refusal
+    /// for an operand holding an unbuilt literal (ADR 0172 rule 1) becomes
+    /// the literal's `unspecified-value` error, which closing the operand
+    /// raises.
+    fn equals_closed(&mut self, x: Handle, y: Handle) -> Result<bool, Error> {
+        match compare::equals(&self.heap, x, y) {
+            Err(e)
+                if e.kind() == crate::ErrorKind::Unsupported
+                    && !self.heap.store().semantics().tlc_comparisons =>
+            {
+                for h in [x, y] {
+                    if !holds_unbuilt(&self.heap, h, 0) {
+                        continue;
+                    }
+                    if let Err(open) = self.heap.close_identity_local(h)
+                        && crate::eq3::is_open(&open)
+                    {
+                        return Err(open);
+                    }
+                }
+                Err(e)
+            }
+            other => other,
+        }
     }
 
     /// `x \subseteq y` from the ends for an interval `x` decided from its
@@ -432,6 +534,7 @@ impl Machine {
             saved: Vec::new(),
             scratch: Vec::new(),
             transient_slots: Vec::new(),
+            open_branches: 0,
             depth: 0,
             gen_depth: 0,
             gen_base: 0,
@@ -446,6 +549,7 @@ impl Machine {
             bounded_countdown: 0,
             debugger: None,
             calls: None,
+            union_memo: compare::UnionMemo::default(),
             transient_bound: usize::MAX,
         }
     }
@@ -974,18 +1078,40 @@ impl Machine {
     }
 
     pub(crate) fn demand_equals(&mut self, a: Handle, b: Handle) -> Result<bool, Error> {
-        let a = self.work_norm(a)?;
-        let b = self.work_norm(b)?;
-        compare::equals(&self.heap, a, b)
+        let a = self.norm_operand(a)?;
+        let b = self.norm_operand(b)?;
+        self.equals_closed(a, b)
     }
 
     pub(crate) fn eval_component(&mut self, code: &Code, p: P) -> Result<Handle, Error> {
         let value = self.eval(code, p)?;
-        if self.heap.kind(value) == Some(Kind::Product) {
+        self.eval_component_value(value)
+    }
+
+    /// [`Self::eval_component`] of an evaluated value. In the default
+    /// profile a set enumeration whose identity TLA+ leaves open stays
+    /// unbuilt inside the set, tuple, record or function it becomes part of
+    /// (ADR 0172 rule 1); storing or comparing that value demands it.
+    fn eval_component_value(&mut self, value: Handle) -> Result<Handle, Error> {
+        match self.heap.kind(value) {
             // Keep symbolic products lazy until an operator demands their elements.
-            Ok(value)
-        } else {
-            self.work_norm(value)
+            Some(Kind::Product) => Ok(value),
+            // So is a function set, record set or powerset over an unbuilt
+            // axis (ADR 0172 rule 1): a state holding one is emitted, and
+            // storing it demands the axis's identity, as in the validator.
+            Some(Kind::FcnSet | Kind::RecSet | Kind::Subset)
+                if !self.heap.store().semantics().tlc_comparisons
+                    && axes_unbuilt(&self.heap, value, 0) =>
+            {
+                Ok(value)
+            }
+            Some(Kind::SetEnum) if !self.heap.store().semantics().tlc_comparisons => {
+                match self.work_norm(value) {
+                    Err(e) if crate::eq3::is_open(&e) => Ok(value),
+                    other => other,
+                }
+            }
+            _ => self.work_norm(value),
         }
     }
 
@@ -995,7 +1121,24 @@ impl Machine {
     /// Evaluation errors, refusals and resource limits.
     pub fn eval(&mut self, code: &Code, p: P) -> Result<Handle, Error> {
         let Some(observer) = &self.debugger else {
-            return self.eval_inner(code, p);
+            return match self.eval_inner(code, p) {
+                // A wrapper's value is its body's, which settled already.
+                // An operator with an effect (`PrintT`) shows its
+                // arguments, so their open value is its result's.
+                Err(e)
+                    if match code.nodes.get(p as usize) {
+                        Some(Node::Lazy { .. } | Node::Scope { .. } | Node::Memo { .. }) => true,
+                        Some(Node::Lib { op, .. }) => op.impure(),
+                        _ => false,
+                    } =>
+                {
+                    Err(e)
+                }
+                Err(e) if crate::eq3::is_open(&e) && !crate::eq3::reading_active() => {
+                    self.settle_node(code, p, e)
+                }
+                r => r,
+            };
         };
         let instruction = crate::debug::Instruction::Value(p);
         let guard = crate::debug::Guard::enter(observer, instruction, code, self)?;
@@ -1067,27 +1210,21 @@ impl Machine {
                 Ok(v)
             }
             Node::Not(a) => Ok(Handle::bool(!self.eval_bool(code, *a)?)),
-            Node::And(items) => {
-                for &i in items {
-                    if !self.eval_bool(code, i)? {
-                        return Ok(Handle::FALSE);
-                    }
-                }
-                Ok(Handle::TRUE)
-            }
-            Node::Or(items) => {
-                for &i in items {
-                    if self.eval_bool(code, i)? {
-                        return Ok(Handle::TRUE);
-                    }
-                }
-                Ok(Handle::FALSE)
-            }
+            Node::And(items) => self.junction(code, items, true),
+            Node::Or(items) => self.junction(code, items, false),
             Node::Implies(a, b) => {
-                if self.eval_bool(code, *a)? {
-                    Ok(Handle::bool(self.eval_bool(code, *b)?))
-                } else {
-                    Ok(Handle::TRUE)
+                let kleene = self.kleene();
+                let mut open = Open::default();
+                match self.kleene_bool(code, *a, kleene, &mut open)? {
+                    Some(false) => Ok(Handle::TRUE),
+                    Some(true) => Ok(Handle::bool(self.eval_bool(code, *b)?)),
+                    // `U => TRUE` is TRUE.
+                    None => match self.kleene_bool(code, *b, kleene, &mut open)? {
+                        Some(true) => Ok(Handle::TRUE),
+                        _ => Err(open.error().unwrap_or_else(|| {
+                            Error::internal("an open implication without an error")
+                        })),
+                    },
                 }
             }
             Node::Equiv(a, b) => {
@@ -1096,10 +1233,12 @@ impl Machine {
                 Ok(Handle::bool(x == y))
             }
             Node::If(c, a, b) => {
-                if self.eval_bool(code, *c)? {
-                    self.eval(code, *a)
-                } else {
-                    self.eval(code, *b)
+                let kleene = self.kleene();
+                let mut open = Open::default();
+                match self.kleene_bool(code, *c, kleene, &mut open)? {
+                    Some(true) => self.eval(code, *a),
+                    Some(false) => self.eval(code, *b),
+                    None => self.open_if(code, *a, *b, open),
                 }
             }
             Node::Case(arms, other) => {
@@ -1114,29 +1253,54 @@ impl Machine {
                 }
             }
             Node::Eq(a, b) => Ok(Handle::bool(self.eval_eq(code, *a, *b)?)),
+            // Stored identity (ADR 0172 rule 3): two stored values whose
+            // equality TLA+ leaves open are two states.
+            Node::SameState(a, b) => Ok(Handle::bool(self.same_state(code, *a, *b)?)),
             Node::SameVars { eq, leaves, thunks } => {
                 if self.same_vars_direct(leaves, thunks)? {
-                    let same = leaves.iter().all(|&(v, _)| {
+                    // Each leaf through the kernel, as `Eq` compares the
+                    // tuples point by point (ADR 0172). Any open or failing
+                    // leaf takes the `Eq` itself, for its exact answer.
+                    let mut same = Some(true);
+                    for &(v, _) in leaves {
                         let v = usize::from(v);
-                        match (self.s0.get(v), self.s1.get(v)) {
-                            (Some(&a), Some(&b)) => self.heap.eq(a, b),
-                            _ => false,
+                        let (Some(&a), Some(&b)) = (self.s0.get(v), self.s1.get(v)) else {
+                            same = Some(false);
+                            break;
+                        };
+                        if self.heap.eq(a, b) {
+                            continue;
                         }
-                    });
-                    return Ok(Handle::bool(same));
+                        match compare::equals(&self.heap, a, b) {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                if same == Some(true) {
+                                    same = Some(false);
+                                }
+                            }
+                            Err(_) => same = None,
+                        }
+                    }
+                    if let Some(same) = same {
+                        return Ok(Handle::bool(same));
+                    }
                 }
                 self.eval(code, *eq)
             }
             Node::Neq(a, b) => Ok(Handle::bool(!self.eval_eq(code, *a, *b)?)),
             Node::In(a, s) => {
                 let x = self.eval_norm(code, *a)?;
-                let set = self.eval(code, *s)?;
-                Ok(Handle::bool(self.member(x, set)?))
+                if let Some(found) = self.member_literal(code, x, *s)? {
+                    return Ok(Handle::bool(found));
+                }
+                Ok(Handle::bool(self.member_or_lazy(code, x, *s)?))
             }
             Node::NotIn(a, s) => {
                 let x = self.eval_norm(code, *a)?;
-                let set = self.eval(code, *s)?;
-                Ok(Handle::bool(!self.member(x, set)?))
+                if let Some(found) = self.member_literal(code, x, *s)? {
+                    return Ok(Handle::bool(!found));
+                }
+                Ok(Handle::bool(!self.member_or_lazy(code, x, *s)?))
             }
             Node::Subseteq(a, b) => {
                 let x = self.eval(code, *a)?;
@@ -1149,12 +1313,24 @@ impl Machine {
                     let x = self.work_norm(x)?;
                     let elems = self.work_elements(x)?;
                     self.charge(elems.len())?;
+                    // Each element is a strong-Kleene operand in the
+                    // default profile, as in `subseteq_kleene`.
+                    let kleene = self.kleene();
+                    let mut open = Open::default();
                     for e in elems {
-                        if !self.member(e, y)? {
+                        let held = if kleene {
+                            self.kleene_try(&mut open, |m| m.member(e, y))?
+                        } else {
+                            Some(self.member(e, y)?)
+                        };
+                        if held == Some(false) {
                             return Ok(Handle::FALSE);
                         }
                     }
-                    return Ok(Handle::TRUE);
+                    return open.error().map_or(Ok(Handle::TRUE), Err);
+                }
+                if self.kleene() {
+                    return self.subseteq_kleene(code, x, *b);
                 }
                 let x = self.work_norm(x)?;
                 let y = self.eval(code, *b)?;
@@ -1187,6 +1363,9 @@ impl Machine {
                 self.heap.int_arith(int_op(*op), x, y)
             }
             Node::Cmp(op, a, b) => {
+                if self.kleene() {
+                    return self.sized_cmp(code, *op, *a, *b);
+                }
                 let x = self.eval(code, *a)?;
                 let y = self.eval(code, *b)?;
                 let o = match (x.as_int(), y.as_int()) {
@@ -1231,15 +1410,15 @@ impl Machine {
                     }
                 }
                 for value in &mut v {
-                    *value = self.work_norm(*value)?;
+                    *value = self.norm_operand(*value)?;
                 }
-                if let Err(error) = compare::require_materialized(&self.heap, &v) {
+                if let Err(error) = compare::require_comparable(&self.heap, &v) {
                     self.give_scratch(v);
                     return Err(error);
                 }
                 let r = self.heap.set_from(&mut v);
                 self.give_scratch(v);
-                self.checked_set(r)
+                self.built_or_unbuilt(r)
             }
             Node::SetBin(op, a, b) => {
                 let x = self.eval(code, *a)?;
@@ -1251,7 +1430,20 @@ impl Machine {
                 Ok(self.heap.symbolic(Kind::Subset, 0, &[x]))
             }
             Node::BigUnion(a) => {
-                let x = self.eval_norm(code, *a)?;
+                let x = self.eval(code, *a)?;
+                if self.written(x).is_some()
+                    || (x.is_compound()
+                        && self.heap.kind(x) == Some(Kind::Set)
+                        && self
+                            .heap
+                            .view(x)
+                            .data
+                            .iter()
+                            .any(|&m| self.written(m).is_some()))
+                {
+                    return self.big_union_written(x);
+                }
+                let x = self.work_norm(x)?;
                 let members = self.work_elements(x)?;
                 // TLC's `UnionValue` stays lazy: membership tests the
                 // members in turn. The core keeps it lazy only when some
@@ -1282,24 +1474,38 @@ impl Machine {
                 for &i in items {
                     v.push(self.eval(code, i)?);
                 }
+                self.settle_empty_axes(&mut v, false);
                 Ok(self.heap.symbolic(Kind::Product, 0, &v))
             }
             Node::FcnSet(d, r) => {
-                let x = self.eval_component(code, *d)?;
+                // An unbuilt domain (ADR 0172 rule 1) waits for the range:
+                // `[{1, TRUE} -> {}]` is empty whatever its identity.
+                let x = self.eval(code, *d)?;
+                let x = if self.heap.kind(x) == Some(Kind::SetEnum)
+                    && !self.heap.store().semantics().tlc_comparisons
+                {
+                    x
+                } else {
+                    self.eval_component_value(x)?
+                };
                 let y = self.eval(code, *r)?;
-                Ok(self.heap.symbolic(Kind::FcnSet, 0, &[x, y]))
+                let mut v = [x, y];
+                self.settle_empty_axes(&mut v, true);
+                v[0] = self.eval_component_value(v[0])?;
+                Ok(self.heap.symbolic(Kind::FcnSet, 0, &v))
             }
             Node::RecSet(fields) => {
                 let mut v: Vec<Handle> = fields.iter().map(|f| f.0).collect();
                 for &(_, s) in fields {
                     v.push(self.eval(code, s)?);
                 }
+                self.settle_empty_axes(&mut v[fields.len()..], false);
                 Ok(self.heap.symbolic(Kind::RecSet, 0, &v))
             }
             Node::Filter { bind, pred, subset } => self.filter(code, bind, *pred, *subset),
             Node::Map { binds, body } => {
                 let mut out = Vec::new();
-                self.for_each_binding(code, binds, &mut |m: &mut Self| {
+                self.forall_bindings(code, binds, &mut |m: &mut Self| {
                     let v = m.eval_component(code, *body)?;
                     let v = m.work_norm(v)?;
                     m.charge(1)?;
@@ -1308,9 +1514,7 @@ impl Machine {
                     out.push(v);
                     Ok(true)
                 })?;
-                compare::require_materialized(&self.heap, &out)?;
-                let r = self.heap.set_from(&mut out);
-                self.checked_set(r)
+                self.written_set(out)
             }
             Node::FcnCons { binds, body } => self.fcn_cons(code, binds, *body),
             Node::PrefixFcn {
@@ -1387,7 +1591,10 @@ impl Machine {
                 let mut vals = self.take_scratch();
                 for &(k, e) in fields {
                     keys.push(k);
-                    match self.eval_component(code, e) {
+                    match self
+                        .eval(code, e)
+                        .and_then(|v| self.eval_component_value(v))
+                    {
                         Ok(v) => vals.push(v),
                         Err(e) => {
                             self.give_scratch(keys);
@@ -1629,6 +1836,15 @@ impl Machine {
         match code.nodes.get(set as usize) {
             // TLC's `SetPredValue.member`: the domain first, then the
             // predicate on the element.
+            Some(Node::Filter { bind, pred, .. })
+                if !self.heap.store().semantics().tlc_comparisons =>
+            {
+                // Strong-Kleene in the default profile (ADR 0172).
+                let (domain, pred) = (bind.domain, *pred);
+                self.kleene_and(&mut |m| m.member_lazy(code, x, domain), &mut |m| {
+                    m.filter_pred(code, bind, pred, x)
+                })
+            }
             Some(Node::Filter { bind, pred, .. }) => {
                 if !self.member_lazy(code, x, bind.domain)? {
                     return Ok(false);
@@ -1666,6 +1882,18 @@ impl Machine {
             }
             // `SetCupValue`, `SetCapValue`, `SetDiffValue`: short-circuit, left
             // operand first.
+            Some(Node::SetBin(op, a, b)) if !self.heap.store().semantics().tlc_comparisons => {
+                // Strong-Kleene in the default profile (ADR 0172).
+                let (op, a, b) = (*op, *a, *b);
+                let mut left = |m: &mut Self| m.member_lazy(code, x, a);
+                match op {
+                    SetOp::Cup => self.kleene_or(&mut left, &mut |m| m.member_lazy(code, x, b)),
+                    SetOp::Cap => self.kleene_and(&mut left, &mut |m| m.member_lazy(code, x, b)),
+                    SetOp::Minus => {
+                        self.kleene_and(&mut left, &mut |m| m.member_lazy(code, x, b).map(|r| !r))
+                    }
+                }
+            }
             Some(Node::SetBin(op, a, b)) => {
                 let (op, a, b) = (*op, *a, *b);
                 let left = self.member_lazy(code, x, a)?;
@@ -1889,12 +2117,223 @@ impl Machine {
 
     /// Refuses a just-built set whose elements TLC cannot all compare
     /// (`compare::check_set`).
-    fn checked_set(&self, s: Handle) -> Result<Handle, Error> {
+    fn checked_set(&mut self, s: Handle) -> Result<Handle, Error> {
         compare::require_materialized(&self.heap, &[s])?;
-        if self.heap.store().semantics().tlc_comparisons && s.is_compound() {
-            compare::check_set(&self.heap, self.heap.view(s).data)?;
+        if s.is_compound() {
+            if self.heap.store().semantics().tlc_comparisons {
+                compare::check_set(&self.heap, self.heap.view(s).data)?;
+            } else if let Some(mut kept) =
+                compare::check_identity(&self.heap, self.heap.view(s).data)?
+            {
+                return Ok(self.heap.set_from(&mut kept));
+            }
         }
         Ok(s)
+    }
+
+    /// The set `r` (just built by [`Heap::set_from`], unchecked) as the
+    /// default profile keeps it: built when its element identity is
+    /// settled, otherwise an unbuilt enumeration (ADR 0172 rule 1) of the
+    /// same elements, which membership, `\A`/`\E` and the set operators
+    /// read as written and any other use demands. Under TLC's comparisons,
+    /// [`Self::checked_set`].
+    fn built_or_unbuilt(&mut self, r: Handle) -> Result<Handle, Error> {
+        if self.heap.store().semantics().tlc_comparisons || !r.is_compound() {
+            return self.checked_set(r);
+        }
+        compare::require_comparable(&self.heap, &[r])?;
+        // An enumeration whose identity needs an equality TLA+ leaves
+        // open, or one the user's typing forbids, stays unbuilt.
+        match compare::check_identity(&self.heap, self.heap.view(r).data) {
+            Ok(None) => Ok(r),
+            Ok(Some(mut kept)) => Ok(self.heap.set_from(&mut kept)),
+            Err(_) => {
+                let data = self.heap.view(r).data.to_vec();
+                Ok(self.heap.set_enum(&data))
+            }
+        }
+    }
+
+    /// The set of the normalized `elems`, as [`Self::built_or_unbuilt`]
+    /// keeps it.
+    fn written_set(&mut self, mut elems: Vec<Handle>) -> Result<Handle, Error> {
+        compare::require_comparable(&self.heap, &elems)?;
+        let r = self.heap.set_from(&mut elems);
+        self.built_or_unbuilt(r)
+    }
+
+    /// The elements of an unbuilt enumeration (ADR 0172 rule 1) as written:
+    /// sorted and distinct as values. `None` for any other value, and under
+    /// TLC's comparisons, which never leave one unbuilt.
+    pub(crate) fn written(&self, h: Handle) -> Option<Vec<Handle>> {
+        (!self.heap.store().semantics().tlc_comparisons
+            && self.heap.kind(h) == Some(Kind::SetEnum)
+            && !crate::eq3::reading_active())
+        .then(|| self.heap.view(h).data.to_vec())
+    }
+
+    /// The elements of a finite set, an unbuilt enumeration's as written.
+    pub(crate) fn written_elements(&mut self, h: Handle) -> Result<Vec<Handle>, Error> {
+        match self.written(h) {
+            Some(elems) => Ok(elems),
+            None => self.work_elements(h),
+        }
+    }
+
+    /// `x \in s`. In the default profile, when building `s` stops on an
+    /// identity TLA+ leaves open, membership is decided on the set's
+    /// expression instead ([`Self::member_lazy`]): `TRUE \in {y \in {TRUE,
+    /// 1} : y = TRUE}` holds whatever `TRUE = 1` means (ADR 0172 rule 1).
+    fn member_or_lazy(&mut self, code: &Code, x: Handle, s: P) -> Result<bool, Error> {
+        let set = match self.eval(code, s) {
+            Ok(set) => set,
+            Err(e)
+                if crate::eq3::is_open(&e)
+                    && self.debugger.is_none()
+                    && !self.heap.store().semantics().tlc_comparisons =>
+            {
+                return self.member_lazy(code, x, s);
+            }
+            Err(e) => return Err(e),
+        };
+        self.member(x, set)
+    }
+
+    /// A filter's predicate on `x`, with the bound slots restored after.
+    fn filter_pred(&mut self, code: &Code, bind: &Bind, pred: P, x: Handle) -> Result<bool, Error> {
+        let mark = self.saved.len();
+        for &s in &bind.slots {
+            let v = self.slot(s);
+            self.saved.push(v);
+        }
+        let r = self
+            .bind_one(bind, x)
+            .and_then(|()| self.eval_bool(code, pred));
+        for (k, &s) in bind.slots.iter().enumerate() {
+            let v = self.saved.get(mark + k).copied().unwrap_or(Handle::EMPTY);
+            self.set_slot(s, v);
+        }
+        self.saved.truncate(mark);
+        r
+    }
+
+    /// Strong-Kleene `a \/ b` over two membership tests (ADR 0172): TRUE
+    /// when either side is TRUE, whatever the other; FALSE when both are;
+    /// otherwise open, as a connective's open operands are ([`Open`]).
+    fn kleene_or(
+        &mut self,
+        a: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+        b: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        self.kleene_pair(a, b, true)
+    }
+
+    /// Strong-Kleene `a /\ b` over two membership tests (ADR 0172), as
+    /// [`Self::kleene_or`].
+    fn kleene_and(
+        &mut self,
+        a: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+        b: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        self.kleene_pair(a, b, false)
+    }
+
+    /// `a \/ b` (`or`) or `a /\ b`: the first side that decides wins, the
+    /// right side evaluated only when the left one does not.
+    fn kleene_pair(
+        &mut self,
+        a: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+        b: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+        or: bool,
+    ) -> Result<bool, Error> {
+        let mut open = Open::default();
+        if self.kleene_try(&mut open, |m| a(m))? == Some(or) {
+            return Ok(or);
+        }
+        if self.kleene_try(&mut open, |m| b(m))? == Some(or) {
+            return Ok(or);
+        }
+        open.error().map_or(Ok(!or), Err)
+    }
+
+    /// `x \in S` in the default profile for a function `x` and a set `S` of
+    /// functions on the domain `names` whose value at `names[i]` lies in
+    /// `set_at(i)`, where the domains of `x` and `S` may be one set only
+    /// under an identification TLA+ leaves open (`<<1>> \in [a : {1}]`
+    /// holds iff `1 = "a"`).
+    fn open_fcn_member(
+        &mut self,
+        x: Handle,
+        names: &[Handle],
+        set_at: &dyn Fn(usize) -> Handle,
+        what: &str,
+    ) -> Result<bool, Error> {
+        compare::require_materialized(&self.heap, &[x])?;
+        let v = self.heap.view(x);
+        let (keys, vals): (Vec<Handle>, Vec<Handle>) = if v.kind == Kind::IntFcn {
+            (v.lo..)
+                .zip(v.data.iter().copied())
+                .filter_map(|(k, x)| Handle::int(k).map(|k| (k, x)))
+                .unzip()
+        } else {
+            (v.keys().to_vec(), v.values().to_vec())
+        };
+        let (atoms, domain, matrix) = {
+            let mut kernel = crate::eq3::Kernel::new(&self.heap);
+            let (domain, matrix) = kernel.domain_match(&keys, names)?;
+            (kernel.into_atoms(), domain, matrix)
+        };
+        if domain == crate::eq3::Form::F {
+            return Ok(false);
+        }
+        let mut parts = vec![domain];
+        for (j, row) in matrix.into_iter().enumerate() {
+            for (i, k) in row.into_iter().enumerate() {
+                if k == crate::eq3::Form::F {
+                    continue;
+                }
+                let inside = self.member(vals[j], set_at(i))?;
+                parts.push(crate::eq3::Form::or(vec![
+                    k.not(),
+                    crate::eq3::Form::of(inside),
+                ]));
+            }
+        }
+        let form = crate::eq3::Form::and(parts);
+        let mut kernel = crate::eq3::Kernel::with_atoms(&self.heap, atoms);
+        compare::settle(
+            &mut kernel,
+            &form,
+            &|| format!("{} \\in {what}", crate::eq3::show(&self.heap, x)),
+            crate::TlcClass::GENERAL,
+        )
+    }
+
+    /// `x \in {e1, ..., en}` in the default profile without building the
+    /// set (ADR 0172 rule 1): `TRUE \in {1, TRUE}` holds whatever `TRUE = 1`
+    /// means, although the set's own identity is open. `None` when `s` is
+    /// not a set enumeration, under TLC's comparisons, or while a debugger
+    /// observes the evaluation.
+    fn member_literal(&mut self, code: &Code, x: Handle, s: P) -> Result<Option<bool>, Error> {
+        if self.debugger.is_some() || self.heap.store().semantics().tlc_comparisons {
+            return Ok(None);
+        }
+        let Some(Node::SetEnum(items)) = code.nodes.get(s as usize) else {
+            return Ok(None);
+        };
+        let mut v = Vec::with_capacity(items.len());
+        for &i in items {
+            let e = self.eval_component(code, i)?;
+            v.push(self.work_norm(e)?);
+        }
+        compare::require_materialized(&self.heap, &v)?;
+        compare::require_materialized(&self.heap, &[x])?;
+        if v.iter().any(|&e| self.heap.eq(e, x)) {
+            return Ok(Some(true));
+        }
+        v.sort_unstable_by(|&a, &b| self.heap.cmp(a, b));
+        v.dedup_by(|a, b| self.heap.eq(*a, *b));
+        compare::member3(&self.heap, x, &v).map(Some)
     }
 
     /// TLC's error for a membership test of a value that is not a function
@@ -1955,9 +2394,31 @@ impl Machine {
         if self.fuel != u64::MAX && kind == Kind::SetEnum {
             self.domain_work(set, false, 0)?;
         }
+        if kind == Kind::SetEnum && !self.heap.store().semantics().tlc_comparisons {
+            // An unbuilt enumeration (ADR 0172 rule 1): its elements are
+            // sorted and distinct as values, and membership needs no
+            // identity between them.
+            compare::require_comparable(&self.heap, &[x])?;
+            let data = self.heap.view(set).data.to_vec();
+            compare::require_comparable(&self.heap, &data)?;
+            if data.iter().any(|&e| self.heap.eq(e, x)) {
+                return Ok(true);
+            }
+            return compare::member3(&self.heap, x, &data);
+        }
+        // A union over an unbuilt enumeration (ADR 0172 rule 1) is tested
+        // side by side, never built.
+        let unbuilt_union = kind == Kind::Union
+            && self
+                .heap
+                .view(set)
+                .data
+                .iter()
+                .any(|&h| self.written(h).is_some());
         if kind != Kind::Set
             && kind != Kind::Product
             && kind != Kind::Subset
+            && !unbuilt_union
             && !self.opts.symbolic_member
             && self.heap.is_finite(set)
             && !self.heap.is_lazy(set)
@@ -1985,7 +2446,7 @@ impl Machine {
                             flags & crate::node::flags::CONCRETE != 0 || self.proven(h)
                         });
                         if !proved {
-                            compare::require_materialized(&self.heap, &[h])?;
+                            compare::require_comparable(&self.heap, &[h])?;
                         }
                     }
                 }
@@ -2009,6 +2470,9 @@ impl Machine {
                 if found {
                     return Ok(true);
                 }
+                if !self.heap.store().semantics().tlc_comparisons {
+                    return compare::member3(&self.heap, x, v.data);
+                }
                 compare::miss_cached(&self.heap, &mut self.memo, x, set, v.data)?;
                 Ok(false)
             }
@@ -2027,6 +2491,14 @@ impl Machine {
                     }
                     // Bounds are inline, so a big integer is outside.
                     None if self.heap.is_int(x) => Ok(false),
+                    None if !self.heap.store().semantics().tlc_comparisons => compare::int_member3(
+                        &self.heap,
+                        x,
+                        (lo..=hi).take(64).filter_map(Handle::int),
+                        &format!("{lo}..{hi}"),
+                        hi.saturating_sub(lo) < 64,
+                        crate::TlcClass::GENERAL,
+                    ),
                     None => Err(general(
                         "Attempted to check if the value:\na value that is not an integer\nis in the integer interval",
                     )),
@@ -2059,6 +2531,16 @@ impl Machine {
                 }
             }),
             Kind::Nat | Kind::Int if x.as_model_id().is_some() => self.mv_member(x),
+            Kind::Nat | Kind::Int if !self.heap.store().semantics().tlc_comparisons => {
+                compare::int_member3(
+                    &self.heap,
+                    x,
+                    (0..64).filter_map(Handle::int),
+                    if v.kind == Kind::Nat { "Nat" } else { "Int" },
+                    false,
+                    crate::TlcClass::eval_exception(2158),
+                )
+            }
             Kind::Nat | Kind::Int => Err(eval_exc(
                 2158,
                 "Attempted to check if the value:\na value that is not an integer\nis an element of Nat or Int.",
@@ -2088,6 +2570,16 @@ impl Machine {
                     return self.non_fcn_member(x, "a set of sequences");
                 }
                 let xv = self.heap.view(x);
+                if (xv.kind != Kind::IntFcn || xv.lo != 1)
+                    && !self.heap.store().semantics().tlc_comparisons
+                {
+                    let n = xv.len();
+                    let names: Vec<Handle> = (1..=n)
+                        .filter_map(|i| i64::try_from(i).ok().and_then(Handle::int))
+                        .collect();
+                    return self.open_fcn_member(x, &names, &|_| base, "Seq");
+                }
+                let xv = self.heap.view(x);
                 if xv.kind != Kind::IntFcn || xv.lo != 1 {
                     // TLC fails on a function it cannot view as a tuple.
                     compare::guard_kind_member(
@@ -2106,6 +2598,28 @@ impl Machine {
             }
             Kind::FcnSet => {
                 let (dom, rng) = (v.data[0], v.data[1]);
+                if !self.heap.store().semantics().tlc_comparisons
+                    && x.is_compound()
+                    && self.heap.view(x).kind.is_fcn()
+                {
+                    let d = self.domain(x)?;
+                    let d = self.work_norm(d)?;
+                    if self.heap.kind(dom) == Some(Kind::SetEnum) {
+                        // An unbuilt domain (ADR 0172 rule 1): the kernel
+                        // compares `DOMAIN x` with it as written.
+                        if !compare::equals(&self.heap, d, dom)? {
+                            return Ok(false);
+                        }
+                        // `x` is itself a function over that domain, which
+                        // the trace validator does not compare.
+                        return Err(Error::unsupported(OPEN_DOMAIN_FUNCTIONS));
+                    }
+                    let dom_n = self.work_norm(dom)?;
+                    if !self.heap.eq(d, dom_n) {
+                        let names = self.work_elements(dom_n)?;
+                        return self.open_fcn_member(x, &names, &|_| rng, "a set of functions");
+                    }
+                }
                 let Some(vals) = self.fcn_set_values(x, dom)? else {
                     return Ok(false);
                 };
@@ -2121,6 +2635,14 @@ impl Machine {
                 let (names, sets) = (v.data[..n].to_vec(), v.data[n..].to_vec());
                 if !x.is_compound() || !self.heap.view(x).kind.is_fcn() {
                     return self.non_fcn_member(x, "a set of records");
+                }
+                let xv = self.heap.view(x);
+                if (xv.kind != Kind::Fcn || xv.keys().iter().any(|k| k.as_str_id().is_none()))
+                    && xv.len() == names.len()
+                    && !self.heap.store().semantics().tlc_comparisons
+                {
+                    let sets_at = sets.clone();
+                    return self.open_fcn_member(x, &names, &|i| sets_at[i], "a set of records");
                 }
                 let xv = self.heap.view(x);
                 if xv.kind != Kind::Fcn || xv.keys().iter().any(|k| k.as_str_id().is_none()) {
@@ -2151,6 +2673,18 @@ impl Machine {
                 let sets = v.data.to_vec();
                 if !x.is_compound() || !self.heap.view(x).kind.is_fcn() {
                     return self.non_fcn_member(x, "a set of tuples");
+                }
+                let xv = self.heap.view(x);
+                if xv.kind == Kind::Fcn
+                    && xv.keys().iter().any(|k| k.as_int().is_none())
+                    && xv.len() == sets.len()
+                    && !self.heap.store().semantics().tlc_comparisons
+                {
+                    let names: Vec<Handle> = (1..=sets.len())
+                        .filter_map(|i| i64::try_from(i).ok().and_then(Handle::int))
+                        .collect();
+                    let sets_at = sets.clone();
+                    return self.open_fcn_member(x, &names, &|i| sets_at[i], "a set of tuples");
                 }
                 let xv = self.heap.view(x);
                 if xv.kind == Kind::Fcn && xv.keys().iter().any(|k| k.as_int().is_none()) {
@@ -2189,6 +2723,12 @@ impl Machine {
                     result => result,
                 }
             }
+            Kind::Union if !self.heap.store().semantics().tlc_comparisons => {
+                // Strong-Kleene in the default profile (ADR 0172): a side
+                // that holds `x` decides it, whatever the other side says.
+                let (a, b) = (v.data[0], v.data[1]);
+                self.kleene_or(&mut |m| m.member(x, a), &mut |m| m.member(x, b))
+            }
             Kind::Union => {
                 let (a, b) = (v.data[0], v.data[1]);
                 Ok(self.member(x, a)? || self.member(x, b)?)
@@ -2219,6 +2759,9 @@ impl Machine {
     }
 
     fn set_bin(&mut self, op: SetOp, x: Handle, y: Handle) -> Result<Handle, Error> {
+        if self.written(x).is_some() || self.written(y).is_some() {
+            return self.set_bin_written(op, x, y);
+        }
         let (x, y) = (self.work_norm(x)?, self.work_norm(y)?);
         let fx = self.heap.is_finite(x);
         let fy = self.heap.is_finite(y);
@@ -2236,12 +2779,20 @@ impl Machine {
                     return Ok(self.heap.union(x, y));
                 }
                 if let Some(union) = self.union_concrete(x, y)? {
-                    return self.checked_set(union);
+                    // Two sets of flat functions whose summaries agree: the
+                    // union is settled and every element is materialized,
+                    // so [`Self::built_or_unbuilt`] would keep it as built.
+                    if union.is_compound()
+                        && compare::union_settled(&self.heap, &mut self.union_memo, x, y)
+                    {
+                        return Ok(union);
+                    }
+                    return self.built_or_unbuilt(union);
                 }
                 let mut v = self.work_elements(x)?;
                 v.extend(self.work_elements(y)?);
                 let r = self.heap.set_from(&mut v);
-                self.checked_set(r)
+                self.built_or_unbuilt(r)
             }
             SetOp::Cap => {
                 let (a, b) = if fx {
@@ -2275,6 +2826,76 @@ impl Machine {
                 Ok(self.heap.set_sorted(&out))
             }
         }
+    }
+
+    /// `UNION x` where `x` or one of its members is an unbuilt enumeration
+    /// (ADR 0172 rule 1), read as written: the enumeration of the members'
+    /// elements, kept as a union while some member is infinite.
+    fn big_union_written(&mut self, x: Handle) -> Result<Handle, Error> {
+        let mut members = Vec::new();
+        for m in self.written_elements(x)? {
+            members.push(if self.written(m).is_some() {
+                m
+            } else {
+                self.work_norm(m)?
+            });
+        }
+        if members.iter().any(|&m| !self.heap.is_finite(m)) {
+            let mut it = members.into_iter();
+            let Some(first) = it.next() else {
+                return Err(Error::internal("an empty UNION with an infinite member"));
+            };
+            return Ok(it.fold(first, |acc, m| self.heap.union(acc, m)));
+        }
+        let mut out = Vec::new();
+        for m in members {
+            let es = self.written_elements(m)?;
+            self.charge(es.len())?;
+            out.extend(es);
+        }
+        self.written_set(out)
+    }
+
+    /// [`Self::set_bin`] with an unbuilt enumeration (ADR 0172 rule 1) among
+    /// its operands, read as written: a union of finite sets is the
+    /// enumeration of both operands' elements, and `\cap` and `\` keep the
+    /// elements of a finite operand by their membership in the other. The
+    /// result is built when its identity is settled, else left unbuilt.
+    fn set_bin_written(&mut self, op: SetOp, x: Handle, y: Handle) -> Result<Handle, Error> {
+        let x = if self.written(x).is_some() {
+            x
+        } else {
+            self.work_norm(x)?
+        };
+        let y = if self.written(y).is_some() {
+            y
+        } else {
+            self.work_norm(y)?
+        };
+        let (fx, fy) = (self.heap.is_finite(x), self.heap.is_finite(y));
+        let (keep, a, b) = match op {
+            SetOp::Cup if fx && fy => {
+                let mut v = self.written_elements(x)?;
+                v.extend(self.written_elements(y)?);
+                self.charge(v.len())?;
+                return self.written_set(v);
+            }
+            // Membership is either side's (`Machine::member`).
+            SetOp::Cup => return Ok(self.heap.union(x, y)),
+            SetOp::Cap if fx => (true, x, y),
+            SetOp::Cap if fy => (true, y, x),
+            SetOp::Cap => return Err(Error::unsupported("intersection of infinite sets")),
+            SetOp::Minus if fx => (false, x, y),
+            SetOp::Minus => return Err(Error::unsupported("difference of an infinite set")),
+        };
+        let mut out = Vec::new();
+        for e in self.written_elements(a)? {
+            self.charge(1)?;
+            if self.member(e, b)? == keep {
+                out.push(e);
+            }
+        }
+        self.written_set(out)
     }
 
     /// Merge canonical explicit operands; the caller retains identity/class checks.
@@ -2363,7 +2984,7 @@ impl Machine {
         Ok(Some(self.heap.set_sorted(&out)))
     }
 
-    fn filter(
+    pub(crate) fn filter(
         &mut self,
         code: &Code,
         bind: &Bind,
@@ -2381,6 +3002,24 @@ impl Machine {
         // The cursor enumerates a symbolic domain in canonical order without
         // materializing it.
         let dom = self.eval(code, bind.domain)?;
+        if let Some(elems) = self.written(dom) {
+            // An unbuilt domain (ADR 0172 rule 1) is filtered as written.
+            let mut out = Vec::new();
+            for e in elems {
+                self.charge(1)?;
+                let before = self.heap.mark();
+                let forced = self.thunk_mark();
+                self.bind_one(bind, e)?;
+                let keep = self.eval_bool(code, pred)?;
+                if self.thunks_released(forced) {
+                    self.heap.rollback(before);
+                }
+                if keep {
+                    out.push(e);
+                }
+            }
+            return self.written_set(out);
+        }
         if self.heap.interval_exceeds(dom, MAX_ENUMERATE) {
             return Err(Error::unsupported(
                 "filtering an interval larger than dive's enumeration limit of 2147483647 elements",
@@ -2434,6 +3073,13 @@ impl Machine {
         let before = self.heap.mark();
         let forced = self.thunk_mark();
         match self.eval_norm(code, set) {
+            // An unbuilt literal (ADR 0172 rule 1) is bound as written.
+            Ok(f)
+                if self.heap.kind(f) == Some(Kind::SetEnum)
+                    && !self.heap.store().semantics().tlc_comparisons =>
+            {
+                Ok(None)
+            }
             Ok(f) => {
                 let powerset = self.heap.symbolic(Kind::Subset, 0, &[f]);
                 self.work_cursor(powerset).map(Some)
@@ -2468,25 +3114,104 @@ impl Machine {
 
     /// The binding units of bound groups: one per variable of a plain group,
     /// one per tuple-pattern group; each with its domain's elements.
+    /// The axes of a product, record set or function set whose value is
+    /// empty whatever an unbuilt axis's identity (ADR 0172 rule 1), with each
+    /// unbuilt axis built as written, so enumeration and size need no
+    /// identity: `{1, TRUE} \X {}` and `[a : {1, TRUE}, b : {}]` are empty,
+    /// and `[{} -> {1, TRUE}]` is `{<<>>}`. An unbuilt literal is never empty.
+    fn settle_empty_axes(&mut self, axes: &mut [Handle], function_set: bool) {
+        if self.heap.store().semantics().tlc_comparisons {
+            return;
+        }
+        let unbuilt = |m: &Self, h: Handle| m.heap.kind(h) == Some(Kind::SetEnum);
+        if !axes.iter().any(|&h| unbuilt(self, h)) {
+            return;
+        }
+        let empty = |m: &Self, h: Handle| match m.heap.kind(h) {
+            Some(Kind::Set) => m.heap.view(h).data.is_empty(),
+            Some(Kind::Interval) => {
+                let v = m.heap.view(h);
+                v.data
+                    .first()
+                    .and_then(|hi| hi.as_int())
+                    .is_some_and(|hi| hi < v.lo)
+            }
+            _ => false,
+        };
+        let settled = if function_set {
+            empty(self, axes[0]) || (empty(self, axes[1]) && unbuilt(self, axes[0]))
+        } else {
+            axes.iter().any(|&h| empty(self, h))
+        };
+        if !settled {
+            return;
+        }
+        for axis in axes.iter_mut() {
+            if unbuilt(self, *axis) {
+                let mut data = self.heap.view(*axis).data.to_vec();
+                *axis = self.heap.set_from(&mut data);
+            }
+        }
+    }
+
+    /// Whether a `\A` binds over unbuilt enumerations: the default profile
+    /// outside folding.
+    fn unbuilt_domains(&self) -> bool {
+        self.fuel == u64::MAX && !self.heap.store().semantics().tlc_comparisons
+    }
+
+    /// [`Self::units`] for a `\A` or `\E`, whose answer does not depend on
+    /// whether two elements of a domain are one value: an unbuilt
+    /// enumeration (ADR 0172 rule 1) binds its elements as written.
+    fn units_unbuilt(
+        &mut self,
+        code: &Code,
+        binds: &[Bind],
+    ) -> Result<Vec<(Unit, Vec<Handle>)>, Error> {
+        // Under an assumed reading every enumeration is built: the reading
+        // decides which written elements are one.
+        self.units_as(code, binds, !crate::eq3::reading_active())
+    }
+
     pub(crate) fn units(
         &mut self,
         code: &Code,
         binds: &[Bind],
+    ) -> Result<Vec<(Unit, Vec<Handle>)>, Error> {
+        self.units_as(code, binds, false)
+    }
+
+    fn units_as(
+        &mut self,
+        code: &Code,
+        binds: &[Bind],
+        unbuilt: bool,
     ) -> Result<Vec<(Unit, Vec<Handle>)>, Error> {
         let mut out = Vec::new();
         for (bi, b) in binds.iter().enumerate() {
             let d = match code.nodes.get(b.domain as usize) {
                 // A plan constant's enumeration is built once (bosco's
                 // `\E r \in SUBSET (P \X M)`).
+                Some(Node::Const(h)) if unbuilt && self.heap.kind(*h) == Some(Kind::SetEnum) => *h,
                 Some(Node::Const(h)) if self.fuel == u64::MAX => {
                     self.heap.enumerate_constant(*h)?
                 }
                 _ => {
                     let d = self.eval(code, b.domain)?;
-                    self.work_norm(d)?
+                    if unbuilt && self.heap.kind(d) == Some(Kind::SetEnum) {
+                        d
+                    } else {
+                        self.work_norm(d)?
+                    }
                 }
             };
-            let elems = self.work_elements(d)?;
+            let elems = if unbuilt && self.heap.kind(d) == Some(Kind::SetEnum) {
+                let data = self.heap.view(d).data.to_vec();
+                self.charge(data.len())?;
+                data
+            } else {
+                self.work_elements(d)?
+            };
             if b.tuple {
                 out.push((
                     Unit {
@@ -2535,6 +3260,25 @@ impl Machine {
         }
         let units = self.units(code, binds)?;
         self.each_unit_binding(binds, &units, f)
+    }
+
+    /// The bindings of a `\A`: in the default profile outside folding an
+    /// unbuilt enumeration (ADR 0172 rule 1) binds its elements as written,
+    /// since the answer does not depend on whether two are one value.
+    ///
+    /// # Errors
+    /// As [`Self::for_each_binding`].
+    pub(crate) fn forall_bindings(
+        &mut self,
+        code: &Code,
+        binds: &[Bind],
+        f: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        if self.unbuilt_domains() {
+            let units = self.units_unbuilt(code, binds)?;
+            return self.each_unit_binding(binds, &units, f);
+        }
+        self.for_each_binding(code, binds, f)
     }
 
     /// Runs `f` under each combination of `units`' elements, the first unit
@@ -2607,6 +3351,10 @@ impl Machine {
                 return Ok(true);
             }
         }
+        if self.fuel == u64::MAX && !self.heap.store().semantics().tlc_comparisons {
+            let units = self.units_unbuilt(code, binds)?;
+            return self.each_unit_binding(binds, &units, visit);
+        }
         self.for_each_binding(code, binds, visit)
     }
 
@@ -2617,28 +3365,43 @@ impl Machine {
         binds: &[Bind],
         body: P,
     ) -> Result<Handle, Error> {
-        match kind {
+        // In the default profile a body that depends on an equality TLA+
+        // leaves open is U, and the quantifier is the strong-Kleene OR or
+        // AND over its bindings (ADR 0172): a later determining binding
+        // decides it, otherwise the first open one's error stands.
+        let kleene = !self.heap.store().semantics().tlc_comparisons;
+        let mut open = Open::default();
+        let answer = match kind {
+            Quant::Forall if self.unbuilt_domains() => {
+                let units = self.units_unbuilt(code, binds)?;
+                self.each_unit_binding(binds, &units, &mut |m: &mut Self| {
+                    m.kleene_bool(code, body, kleene, &mut open)
+                        .map(|b| b.unwrap_or(true))
+                })?
+            }
             Quant::Exists => {
                 let mut found = false;
                 self.existential_bindings(code, binds, &mut |m: &mut Self| {
-                    if m.eval_bool(code, body)? {
+                    if m.kleene_bool(code, body, kleene, &mut open)? == Some(true) {
                         found = true;
                         return Ok(false);
                     }
                     Ok(true)
                 })?;
-                Ok(Handle::bool(found))
+                found
             }
-            Quant::Forall => {
-                let all = self
-                    .for_each_binding(code, binds, &mut |m: &mut Self| m.eval_bool(code, body))?;
-                Ok(Handle::bool(all))
-            }
+            Quant::Forall => self.for_each_binding(code, binds, &mut |m: &mut Self| {
+                m.kleene_bool(code, body, kleene, &mut open)
+                    .map(|b| b.unwrap_or(true))
+            })?,
             Quant::Choose => {
                 if binds.len() != 1 || (!binds[0].tuple && binds[0].slots.len() != 1) {
                     return Err(Error::unsupported("CHOOSE with several bound variables"));
                 }
                 let d = self.eval(code, binds[0].domain)?;
+                if crate::eq3::reading_active() && crate::eq3::identified_inside(&self.heap, d) {
+                    return self.choose_unique(code, &binds[0], d, body);
+                }
                 // An interval beyond dive's enumeration limit, or the
                 // powerset of one (the empty set first, then singletons), is
                 // searched in order for at most that many candidates.
@@ -2670,10 +3433,425 @@ impl Machine {
                         self.heap.rollback(before);
                     }
                 }
-                Err(general(
+                return Err(general(
                     "Attempted to compute the value of an expression of form\nCHOOSE x \\in S: P, but no element of S satisfied P.",
+                ));
+            }
+        };
+        // FALSE decides `\A` and TRUE decides `\E` whatever the open
+        // bindings mean; otherwise an open binding leaves the result open.
+        let decided = match kind {
+            Quant::Exists => answer,
+            _ => !answer,
+        };
+        match open.error() {
+            Some(e) if !decided => Err(e),
+            _ => Ok(Handle::bool(answer)),
+        }
+    }
+
+    /// `CHOOSE x \in d : body` under an assumed reading that identifies
+    /// some value in `d` with another: the canonical order of `d`'s
+    /// elements then depends on which representative stands for each, so
+    /// the choice is determined only when exactly one element satisfies
+    /// `body`.
+    fn choose_unique(
+        &mut self,
+        code: &Code,
+        bind: &Bind,
+        d: Handle,
+        body: P,
+    ) -> Result<Handle, Error> {
+        let d = self.work_norm(d)?;
+        let elems = self.work_elements(d)?;
+        let mut found = None;
+        for e in elems {
+            self.charge(1)?;
+            self.bind_one(bind, e)?;
+            if self.eval_bool(code, body)? {
+                if found.is_some() {
+                    return Err(crate::eq3::undecided(
+                        "a CHOOSE among several values whose order an assumed identification changes",
+                    ));
+                }
+                found = Some(e);
+            }
+        }
+        found.ok_or_else(|| {
+            general(
+                "Attempted to compute the value of an expression of form\nCHOOSE x \\in S: P, but no element of S satisfied P.",
+            )
+        })
+    }
+
+    /// A quantifier body: `Some` answer, or `None` when `kleene` and the
+    /// body depends on an equality TLA+ leaves open, keeping the first such
+    /// error in `open` and discarding the body's transients.
+    fn kleene_bool(
+        &mut self,
+        code: &Code,
+        body: P,
+        kleene: bool,
+        open: &mut Open,
+    ) -> Result<Option<bool>, Error> {
+        if !kleene {
+            return self.eval_bool(code, body).map(Some);
+        }
+        self.kleene_try(open, |m| m.eval_bool(code, body))
+    }
+
+    /// An integer comparison in the default profile. An operand
+    /// `Cardinality(S)` whose size depends on an equality TLA+ leaves open
+    /// (ADR 0172) stands for every size `S` may have: the comparison is
+    /// decided when they all give the same answer, and is otherwise the
+    /// size's error.
+    fn sized_cmp(&mut self, code: &Code, op: Cmp, lhs: P, rhs: P) -> Result<Handle, Error> {
+        let mut ends = [(0i128, 0i128); 2];
+        let mut open = None;
+        for (k, p) in [lhs, rhs].into_iter().enumerate() {
+            match self.eval(code, p) {
+                Ok(value) => {
+                    if let Some(n) = value.as_int() {
+                        ends[k] = (i128::from(n), i128::from(n));
+                        continue;
+                    }
+                    if open.is_none() {
+                        // Not an inline integer: the ordinary comparison.
+                        let x = if k == 0 { value } else { self.eval(code, lhs)? };
+                        let y = if k == 1 { value } else { self.eval(code, rhs)? };
+                        let o = self
+                            .heap
+                            .int_cmp(x, y)
+                            .ok_or_else(|| eval_err("expected an integer"))?;
+                        return Ok(Handle::bool(cmp_holds(op, o)));
+                    }
+                    return Err(open.unwrap_or_else(|| Error::internal("an open size")));
+                }
+                Err(err) if crate::eq3::is_open(&err) => {
+                    let Some(Node::Std(StdFn::Cardinality, args)) = code.nodes.get(p as usize)
+                    else {
+                        return Err(err);
+                    };
+                    let Some(&set) = args.first() else {
+                        return Err(err);
+                    };
+                    let set = self.eval(code, set)?;
+                    let Some((lo, hi)) = self.size_bounds(set, 0) else {
+                        return Err(err);
+                    };
+                    ends[k] = (i128::from(lo), i128::from(hi));
+                    open.get_or_insert(err);
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        let ((xl, xh), (yl, yh)) = (ends[0], ends[1]);
+        let Some(err) = open else {
+            return Ok(Handle::bool(cmp_holds(op, xl.cmp(&yl))));
+        };
+        let decided = match op {
+            Cmp::Lt => decide(xh < yl, xl >= yh),
+            Cmp::Le => decide(xh <= yl, xl > yh),
+            Cmp::Gt => decide(xl > yh, xh <= yl),
+            Cmp::Ge => decide(xl >= yh, xh < yl),
+        };
+        decided.map(Handle::bool).ok_or(err)
+    }
+
+    /// The least and greatest sizes a finite set may have whatever TLA+
+    /// leaves open (ADR 0172): exact for a built set or interval; for an
+    /// unbuilt literal, its certainly distinct and its written elements;
+    /// for products, record sets, function sets and powersets, their
+    /// operands' bounds combined. `None` when no bound is known.
+    fn size_bounds(&mut self, h: Handle, depth: u8) -> Option<(u64, u64)> {
+        if depth > 16 {
+            return None;
+        }
+        if !h.is_compound() {
+            // The empty set.
+            return Some((0, 0));
+        }
+        let view = self.heap.view(h);
+        let (kind, data) = (view.kind, view.data.to_vec());
+        let product = |m: &mut Self, sets: &[Handle]| {
+            let (mut lo, mut hi) = (1u64, 1u64);
+            for &c in sets {
+                let (l, h) = m.size_bounds(c, depth + 1)?;
+                lo = lo.checked_mul(l)?;
+                hi = hi.checked_mul(h)?;
+            }
+            Some((lo, hi))
+        };
+        match kind {
+            Kind::Set => {
+                let n = u64::try_from(data.len()).ok()?;
+                Some((n, n))
+            }
+            Kind::SetEnum => {
+                let kernel = crate::eq3::Kernel::new(&self.heap);
+                let (lo, hi) = kernel.size_bounds(&data, true);
+                Some((u64::try_from(lo).ok()?, u64::try_from(hi).ok()?))
+            }
+            Kind::Interval | Kind::BigRange => {
+                let n = self.range_cardinality(h)?.as_int()?;
+                let n = u64::try_from(n).ok()?;
+                Some((n, n))
+            }
+            Kind::Product => product(self, &data),
+            Kind::RecSet => product(self, &data[data.len() / 2..]),
+            Kind::FcnSet => {
+                let (dl, dh) = self.size_bounds(data[0], depth + 1)?;
+                let (rl, rh) = self.size_bounds(data[1], depth + 1)?;
+                if rl == 1 && rh == 1 {
+                    return Some((1, 1));
+                }
+                // `|R|^|D|` is monotone in each once `R` is nonempty.
+                if rl == 0 {
+                    return None;
+                }
+                let (dl, dh) = (u32::try_from(dl).ok()?, u32::try_from(dh).ok()?);
+                Some((rl.checked_pow(dl)?, rh.checked_pow(dh)?))
+            }
+            Kind::Subset => {
+                let (bl, bh) = self.size_bounds(data[0], depth + 1)?;
+                Some((
+                    2u64.checked_pow(u32::try_from(bl).ok()?)?,
+                    2u64.checked_pow(u32::try_from(bh).ok()?)?,
                 ))
             }
+            _ => None,
+        }
+    }
+
+    /// `x \subseteq y` in the default profile: each element of `x`, as
+    /// written for an unbuilt literal (ADR 0172 rule 1), is a Kleene
+    /// operand, and one outside `y` decides FALSE.
+    fn subseteq_kleene(&mut self, code: &Code, x: Handle, b: P) -> Result<Handle, Error> {
+        let elems = if self.heap.kind(x) == Some(Kind::SetEnum) {
+            self.heap.view(x).data.to_vec()
+        } else {
+            let x = self.work_norm(x)?;
+            self.work_elements(x)?
+        };
+        // A `y` whose building stops on an open identity is tested on its
+        // expression, as `x \in y` is ([`Self::member_or_lazy`]).
+        let y = match self.eval(code, b) {
+            Ok(y) => Some(y),
+            Err(e) if crate::eq3::is_open(&e) && self.debugger.is_none() => None,
+            Err(e) => return Err(e),
+        };
+        self.charge(elems.len())?;
+        let mut open = Open::default();
+        for e in elems {
+            let member = |m: &mut Self| match y {
+                Some(y) => m.member(e, y),
+                None => m.member_lazy(code, e, b),
+            };
+            if self.kleene_try(&mut open, member)? == Some(false) {
+                return Ok(Handle::FALSE);
+            }
+        }
+        open.error().map_or(Ok(Handle::TRUE), Err)
+    }
+
+    /// `IF c THEN a ELSE b` whose condition is open: the branches' common
+    /// value when they are equal whatever TLA+ leaves open, else the
+    /// condition's error (the result then differs as the condition does).
+    fn open_if(&mut self, code: &Code, a: P, b: P, open: Open) -> Result<Handle, Error> {
+        let cond = open
+            .error()
+            .unwrap_or_else(|| Error::internal("an open condition without an error"));
+        self.open_branches += 1;
+        let (x, y) = (self.eval(code, a), self.eval(code, b));
+        self.open_branches -= 1;
+        // An effect in a branch would depend on which branch TLA+ leaves
+        // open: the refusal stands, before any effect ran.
+        for r in [&x, &y] {
+            if let Err(e) = r
+                && crate::stdlib::is_effect_in_open_branch(e)
+            {
+                return Err(e.clone());
+            }
+        }
+        let (Ok(x), Ok(y)) = (x, y) else {
+            return Err(cond);
+        };
+        if self.heap.eq(x, y) {
+            return Ok(x);
+        }
+        let (Ok(x), Ok(y)) = (self.work_norm(x), self.work_norm(y)) else {
+            return Err(cond);
+        };
+        match compare::equals(&self.heap, x, y) {
+            Ok(true) => Ok(x),
+            Ok(false) => Err(cond),
+            // Both the condition and the branches' equality are open: the
+            // value depends on both, settled jointly when they relate
+            // known scalars.
+            Err(branches) if crate::eq3::is_open(&branches) => {
+                let mut both = Open::default();
+                both.note(cond);
+                both.note(branches);
+                Err(both
+                    .error()
+                    .unwrap_or_else(|| Error::internal("an open condition without an error")))
+            }
+            Err(_) => Err(crate::eq3::undecided(
+                "an IF whose condition and branches compare values",
+            )),
+        }
+    }
+
+    /// Whether connectives and `IF` are strong-Kleene in their open
+    /// operands (ADR 0172): the default profile, outside folding.
+    pub(crate) fn kleene(&self) -> bool {
+        self.unbuilt_domains()
+    }
+
+    /// One conjunct of a check whose conjuncts are evaluated in order:
+    /// `None` when, in the default profile, it depends on an equality TLA+
+    /// leaves open (ADR 0172), its error kept in `open`. A later FALSE
+    /// conjunct decides the check; otherwise `open`'s error is its result.
+    ///
+    /// # Errors
+    /// As [`Self::eval_bool`], for any other error.
+    pub fn eval_conjunct(
+        &mut self,
+        code: &Code,
+        p: P,
+        open: &mut Open,
+    ) -> Result<Option<bool>, Error> {
+        let kleene = self.kleene();
+        self.kleene_bool(code, p, kleene, open)
+    }
+
+    /// A node whose value depends on an equality TLA+ leaves open, settled
+    /// under each reading ([`Self::settle_jointly`]). Only a scalar value
+    /// can be compared across readings; a compound one keeps the error.
+    fn settle_node(&mut self, code: &Code, p: P, error: Error) -> Result<Handle, Error> {
+        self.settle_jointly(
+            error,
+            |m| {
+                let h = m.eval_inner(code, p)?;
+                if h.is_compound() {
+                    return Err(crate::eq3::not_comparable());
+                }
+                Ok(h)
+            },
+            |m, h| crate::eq3::show(&m.heap, h),
+        )
+    }
+
+    /// Settles `error`, an open result of the computation `run`, by running
+    /// it under every consistent reading of the equalities it meets (see
+    /// [`dive_value::readings`]), with nothing it computes kept: the frame's
+    /// thunks, the heap and the caches are as before. One value under every
+    /// reading is the result; one error under every reading is that error;
+    /// two values under two readings shown realizable are the
+    /// `unspecified-value` error naming both readings; anything else is the
+    /// undecided refusal.
+    ///
+    /// # Errors
+    /// The common error, `unspecified-value`, or the undecided refusal.
+    pub fn settle_jointly<T: Copy + PartialEq>(
+        &mut self,
+        error: Error,
+        mut run: impl FnMut(&mut Self) -> Result<T, Error>,
+        show: impl Fn(&Self, T) -> String,
+    ) -> Result<T, Error> {
+        use dive_value::readings::{Leaf, Outcome, Verdict};
+        if self.debugger.is_some() || crate::eq3::reading_active() {
+            return Err(error);
+        }
+        let frame = self.frame.clone();
+        let slots = self.transient_slots.len();
+        let mark = self.heap.mark();
+        let speculative = self.heap.set_speculative(true);
+        let mut aborted = false;
+        let verdict = dive_value::readings::explore(|prefix| {
+            crate::eq3::begin_reading(prefix);
+            let defer = std::mem::replace(&mut self.heap.defer_reclamation, true);
+            let r = run(self);
+            let outcome = match r {
+                Ok(v) => Outcome::Value(Shown(v, show(self, v))),
+                Err(e) if crate::eq3::is_not_comparable(&e) => {
+                    aborted = true;
+                    Outcome::Abort
+                }
+                Err(e) if crate::eq3::is_open(&e) => Outcome::Open,
+                Err(e) => Outcome::Error(Failure(e)),
+            };
+            let finished = crate::eq3::end_reading(&self.heap);
+            self.heap.defer_reclamation = defer;
+            self.frame.clone_from(&frame);
+            self.transient_slots.truncate(slots);
+            self.heap.rollback(mark);
+            Leaf {
+                outcome,
+                decisions: finished.decisions,
+                realizable: finished.realizable,
+                dead: finished.dead,
+                partial: finished.partial,
+                reading: finished.reading,
+            }
+        });
+        self.heap.set_speculative(speculative);
+        match verdict {
+            Verdict::Agreed(Shown(v, _)) => Ok(v),
+            Verdict::Error(Failure(e)) => Err(e),
+            // The readings show the result depends; the comparison's own
+            // `unspecified-value` names the cause and both of its outcomes.
+            Verdict::Unspecified(..) if crate::eq3::is_unspecified(&error) => Err(error),
+            Verdict::Unspecified((Shown(_, va), ra), (Shown(_, vb), rb)) => {
+                Err(crate::eq3::unspecified(
+                    error.tlc().unwrap_or(crate::TlcClass::GENERAL),
+                    &format!(
+                        "the result is {va} if {ra} and {vb} if {rb}; TLA+ does not say which"
+                    ),
+                ))
+            }
+            Verdict::Undecided if aborted => Err(error),
+            Verdict::Undecided => Err(crate::eq3::undecided_after(&error)),
+        }
+    }
+
+    /// Runs `f`, which decides a boolean: an error that depends on an
+    /// equality TLA+ leaves open is kept in `open` and gives `None`, its
+    /// transients discarded.
+    pub(crate) fn kleene_try(
+        &mut self,
+        open: &mut Open,
+        f: impl FnOnce(&mut Self) -> Result<bool, Error>,
+    ) -> Result<Option<bool>, Error> {
+        let before = self.heap.mark();
+        let forced = self.thunk_mark();
+        match f(self) {
+            Ok(b) => Ok(Some(b)),
+            Err(e) if crate::eq3::is_open(&e) => {
+                if self.thunks_released(forced) {
+                    self.heap.rollback(before);
+                }
+                open.note(e);
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `a /\ b /\ ...` (`conj`) or `a \/ b \/ ...`: the first determining
+    /// operand decides; an open one leaves the result open only when no
+    /// later operand determines it.
+    fn junction(&mut self, code: &Code, items: &[P], conj: bool) -> Result<Handle, Error> {
+        let kleene = self.kleene();
+        let mut open = Open::default();
+        for &i in items {
+            if self.kleene_bool(code, i, kleene, &mut open)? == Some(!conj) {
+                return Ok(Handle::bool(!conj));
+            }
+        }
+        match open.error() {
+            Some(e) => Err(e),
+            None => Ok(Handle::bool(conj)),
         }
     }
 
@@ -2849,6 +4027,18 @@ impl Machine {
         }
     }
 
+    /// The domain of an explicit function, as keys in canonical order.
+    fn domain_keys(&self, f: Handle) -> Vec<Handle> {
+        let v = self.heap.view(f);
+        match v.kind {
+            Kind::IntFcn => (v.lo..)
+                .take(v.data.len())
+                .filter_map(Handle::int)
+                .collect(),
+            _ => v.keys().to_vec(),
+        }
+    }
+
     /// `f[a]`.
     ///
     /// # Errors
@@ -2862,6 +4052,13 @@ impl Machine {
             return Ok(v.values()[i]);
         }
         let msg = "Attempted to apply function to an argument not in its domain";
+        if crate::eq3::reading_active() && matches!(v.kind, Kind::Fcn | Kind::IntFcn) {
+            let keys = self.domain_keys(f);
+            if let Some(i) = compare::reading_key(&self.heap, a, &keys)? {
+                return Ok(self.heap.view(f).values()[i]);
+            }
+        }
+        let v = self.heap.view(f);
         match v.kind {
             // TLC compares the argument with the domain on the way: a value
             // of another class fails that comparison first.
@@ -3104,6 +4301,16 @@ impl Machine {
             let view = self.heap.view(f);
             self.fcn_index(view, key)?.map(|i| (i, view.values()[i]))
         };
+        let entry = match entry {
+            None if crate::eq3::reading_active()
+                && matches!(self.heap.kind(f), Some(Kind::Fcn | Kind::IntFcn)) =>
+            {
+                let keys = self.domain_keys(f);
+                compare::reading_key(&self.heap, key, &keys)?
+                    .map(|i| (i, self.heap.view(f).values()[i]))
+            }
+            entry => entry,
+        };
         let Some((i, old)) = entry else {
             // TLC leaves the function unchanged when the key is outside its
             // domain, but fails when it had to compare the key with a domain
@@ -3338,7 +4545,7 @@ impl Machine {
                     Err(s) => s,
                 };
                 if self.heap.kind(s) == Some(Kind::Set) {
-                    compare::require_materialized(&self.heap, &[s])?;
+                    compare::require_comparable(&self.heap, &[s])?;
                 }
                 if self.heap.kind(s) == Some(Kind::Product) {
                     return self.product_cardinality(s);
@@ -3373,6 +4580,120 @@ impl Machine {
             | StdFn::BagIn
             | StdFn::CopiesIn => self.bag(f, &a),
         }
+    }
+}
+
+/// The open operands of a strong-Kleene connective or quantifier
+/// (ADR 0172): the first one's error, and whether there were several. One
+/// open operand beside determined ones decides the result as it does, so
+/// its proof of dependence carries over; with several, dive has no such
+/// proof, and the result is the undecided refusal, which the evaluator
+/// settles by running the whole judgment under each reading
+/// ([`Machine::settle_jointly`]).
+#[derive(Debug, Default)]
+pub struct Open {
+    first: Option<Error>,
+    several: bool,
+}
+
+impl Open {
+    /// Records an open operand's error.
+    pub fn note(&mut self, e: Error) {
+        if self.first.is_some() {
+            self.several = true;
+        } else {
+            self.first = Some(e);
+        }
+    }
+
+    /// The error of an undecided result, if any operand was open.
+    #[must_use]
+    pub fn error(self) -> Option<Error> {
+        let first = self.first?;
+        if !self.several {
+            return Some(first);
+        }
+        Some(crate::eq3::undecided(
+            "a result that combines several comparisons",
+        ))
+    }
+}
+
+/// A value of a run under one reading, with its text; runs compare by
+/// value.
+#[derive(Clone)]
+struct Shown<T>(T, String);
+
+impl<T: PartialEq> PartialEq for Shown<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+/// An error of a run under one reading; runs compare by class and text.
+/// A reading's error. Two readings that stop alike stop in one class: the
+/// same kind and TLC error class. Their messages may differ, as when each
+/// prints its own representative; the combined result is the first
+/// reading's (ADR 0172).
+#[derive(Clone)]
+struct Failure(Error);
+
+impl PartialEq for Failure {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.kind() == other.0.kind() && self.0.tlc() == other.0.tlc()
+    }
+}
+
+/// Whether the comparison `op` holds for an ordering `o` of its operands.
+const fn cmp_holds(op: Cmp, o: std::cmp::Ordering) -> bool {
+    match op {
+        Cmp::Lt => o.is_lt(),
+        Cmp::Le => o.is_le(),
+        Cmp::Gt => o.is_gt(),
+        Cmp::Ge => o.is_ge(),
+    }
+}
+
+/// TRUE when `yes` holds, FALSE when `no` does, else undecided.
+const fn decide(yes: bool, no: bool) -> Option<bool> {
+    if yes {
+        Some(true)
+    } else if no {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Whether a product, record set, function set or powerset has an unbuilt
+/// literal ([`Kind::SetEnum`]) among its axes, at some depth.
+fn axes_unbuilt(heap: &Heap, h: Handle, depth: u8) -> bool {
+    if depth == 64 || !h.is_compound() {
+        return false;
+    }
+    let v = heap.view(h);
+    match v.kind {
+        Kind::SetEnum => true,
+        Kind::Product | Kind::FcnSet | Kind::RecSet | Kind::Subset => {
+            v.data.iter().any(|&c| axes_unbuilt(heap, c, depth + 1))
+        }
+        _ => false,
+    }
+}
+
+/// Whether an explicit set, function or record holds an unbuilt literal
+/// ([`Kind::SetEnum`]) at some depth.
+fn holds_unbuilt(heap: &Heap, h: Handle, depth: u8) -> bool {
+    if depth == 64 || !h.is_compound() {
+        return false;
+    }
+    let v = heap.view(h);
+    match v.kind {
+        Kind::SetEnum => true,
+        Kind::Set | Kind::IntFcn | Kind::Fcn => {
+            v.data.iter().any(|&c| holds_unbuilt(heap, c, depth + 1))
+        }
+        _ => false,
     }
 }
 

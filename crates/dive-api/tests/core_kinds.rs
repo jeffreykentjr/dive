@@ -9,9 +9,10 @@
 //! that a run TLC stops with an error reported success or a deadlock. Each
 //! case runs on Core; the core must give the agreed verdict, counts and exit
 //! (its error endings are classified by `dive_runtime::classify`,
-//! `crates/dive-api/src/core_ending.rs`). Mixed sets
-//! use canonical construction under D-028; their consumers still preserve
-//! undefined scalar comparisons.
+//! `crates/dive-api/src/core_ending.rs`). Under ADR 0172 an answer that
+//! depends on an equality TLA+ leaves open, at any depth (`{0} # {"a"}`,
+//! `<<1>> # [a |-> 1]`), is the `unspecified-value` error, and one TLA+
+//! decides (`"a" \notin {"b", "c"}`) is answered.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 #[path = "support/agreed.rs"]
 mod agreed;

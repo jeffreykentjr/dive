@@ -161,6 +161,9 @@ fn demanded_comparisons_and_argument_diagnostics_retain_errors_or_guarded_refusa
                 continue;
             }
             if !compat && matches!(name, "DemandedEdges" | "SimpleEmpty") {
+                // Every reading of the edge set `{<<1>>, <<TRUE>>}` (or
+                // `{<<x>>, <<TRUE>>}`) gives the same answer: no edge joins
+                // two nodes, and the empty graph has no path.
                 let expected = if name == "DemandedEdges" {
                     json!({"verdict":"invariant-violation", "property":"Inv", "distinct":1, "generated":1,
                         "depth":1, "code":2107, "class":"TLC_INVARIANT_VIOLATED_INITIAL", "exit":12})
@@ -175,6 +178,22 @@ fn demanded_comparisons_and_argument_diagnostics_retain_errors_or_guarded_refusa
             assert_eq!(doc["verdict"], "evaluation-error", "{name}: {doc}");
             assert_eq!(core.exit_code_for(ExitConvention::Tlc), 75);
             assert_eq!(doc["tlc"]["verified"], false);
+            if !compat && name == "DemandedEndpoint" {
+                // Whether `<<TRUE, x + 1>>` joins `x` to `x + 1` is TRUE if
+                // `TRUE = x` and FALSE otherwise (ADR 0172).
+                assert!(
+                    doc["message"]
+                        .as_str()
+                        .is_some_and(|m| m.contains("unspecified-value: ")),
+                    "{name}: {doc}"
+                );
+                continue;
+            }
+            // FieldPriority's node set `{1, TRUE}` depends on `TRUE = 1`, but
+            // every reading stops at the edge field `x`, which is no set:
+            // with `TRUE # 1` on `{TRUE, 1}`, and with `TRUE = 1` on `{1}`
+            // and on `{TRUE}`. The messages differ, the class does not, so
+            // the default profile reports that error, the first reading's.
             let nested = if name == "SelfEdgeType" || (!compat && name == "FieldPriority") {
                 2169
             } else {

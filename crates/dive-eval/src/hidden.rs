@@ -1557,7 +1557,7 @@ impl Session {
                 let x = self.eval_in(env, st, *sub)?;
                 let y = self.eval_in(env, &prime(st), *sub)?;
                 let _ = s1;
-                match self.equal(&x, &y)? {
+                match self.equal_state(&x, &y)? {
                     Some(same) => Ok(Abs::Known(Value::Bool(!same))),
                     None => Err(Fail::Undecided {
                         expr: e,
@@ -1571,7 +1571,7 @@ impl Session {
                 }
                 let x = self.eval_in(env, st, *sub)?;
                 let y = self.eval_in(env, &prime(st), *sub)?;
-                match self.equal(&x, &y)? {
+                match self.equal_state(&x, &y)? {
                     Some(same) => Ok(Abs::Known(Value::Bool(same))),
                     None => Err(Fail::Undecided {
                         expr: e,
@@ -2309,6 +2309,18 @@ impl Session {
         }
     }
 
+    /// [`Self::equal`] for a temporal subscript read in two states: two
+    /// known values compare by stored identity ([`crate::Evaluator::same_state_values`]).
+    ///
+    /// # Errors
+    /// An evaluation error comparing two known parts.
+    pub fn equal_state(&self, a: &Abs, b: &Abs) -> R<Option<bool>> {
+        if let (Abs::Known(x), Abs::Known(y)) = (a, b) {
+            return Ok(Some(self.core.same_state(x, y)?));
+        }
+        self.equal(a, b)
+    }
+
     /// Equality: `Some` when it holds or fails for every value of the hidden
     /// parts, `None` otherwise.
     ///
@@ -2343,6 +2355,18 @@ impl Session {
                 let mut unknown = false;
                 for (k, v) in &p.entries {
                     let Some(w) = entry(&q, k) else {
+                        // Under TLA+ comparisons a key written differently
+                        // may still be one of `q`'s, as `"a"` may be `1`
+                        // (ADR 0172): the domains differ only when the key
+                        // is unequal to each of them.
+                        if !self.tlc_comparisons()
+                            && !q
+                                .entries
+                                .iter()
+                                .all(|(j, _)| matches!(self.core.equals(k, j), Ok(false)))
+                        {
+                            return Ok(None);
+                        }
                         return Ok(Some(false));
                     };
                     match self.equal(v, w)? {
@@ -2838,7 +2862,7 @@ impl Session {
                 let st1 = ASt::new(Some(s1.clone().into()), None, control::PRIMED);
                 let v1 = self.eval_in(&mut item.env.clone(), &st0, item.expr)?;
                 let v2 = self.eval_in(&mut item.env.clone(), &st1, item.expr)?;
-                match self.equal(&v1, &v2)? {
+                match self.equal_state(&v1, &v2)? {
                     Some(true) => Ok(false),
                     Some(false) => self.econt(&item.next, s0, s1),
                     None => Err(Fail::Undecided {
@@ -3456,7 +3480,9 @@ impl Session {
             let mut fresh = Env::new(d, def.depth, def.frame.len(), None, Dyn::default());
             match self.core.eval(&mut fresh, &St::constant(), def.body) {
                 Ok(crate::env::Ev::V(v)) => {
-                    let _ = self.core.def_cache[d.index()].set(v.clone());
+                    if !crate::eq3::reading_active() {
+                        let _ = self.core.def_cache[d.index()].set(v.clone());
+                    }
                     return Ok(ETarget::Value(Abs::Known(v)));
                 }
                 Ok(_) => {

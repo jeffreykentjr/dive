@@ -111,6 +111,9 @@ impl Materialized {
 
     /// Records the function materialized in cache `domain`.
     pub(crate) fn set(&self, domain: u64, v: Value) {
+        if crate::eq3::reading_active() {
+            return;
+        }
         if domain == 0 {
             let _ = self.ordinary.set(v);
         } else {
@@ -273,6 +276,66 @@ pub fn deferred_filter_normalization_operand(provider: &dyn DeferredSet) -> Opti
     }
 }
 
+impl SetOp {
+    /// Membership in `S \cup T`, `S \cap T` or `S \ T` under TLA+
+    /// comparisons (ADR 0172): each operand's membership through the
+    /// kernel, combined strong-Kleene, so an open operand is the answer only
+    /// when the other cannot decide.
+    fn kleene_member(&self, elem: &Value) -> crate::error::Result<bool> {
+        let core = &*self.core;
+        let a = crate::tla_cmp::member(core, elem, &self.a);
+        let decided = |r: &crate::error::Result<bool>, v: bool| matches!(r, Ok(x) if *x == v);
+        match self.kind {
+            DeferredKind::Cup => {
+                if decided(&a, true) {
+                    return Ok(true);
+                }
+                let b = crate::tla_cmp::member(core, elem, &self.b);
+                kleene(a, b, true)
+            }
+            DeferredKind::Cap => {
+                if decided(&a, false) {
+                    return Ok(false);
+                }
+                let b = crate::tla_cmp::member(core, elem, &self.b);
+                kleene(a, b, false)
+            }
+            _ => {
+                if decided(&a, false) {
+                    return Ok(false);
+                }
+                let b = crate::tla_cmp::member(core, elem, &self.b).map(|m| !m);
+                kleene(a, b, false)
+            }
+        }
+    }
+}
+
+/// Strong-Kleene disjunction (`absorbing` true) or conjunction (false) of
+/// two results whose open errors (ADR 0172) are unknowns: `absorbing`
+/// decides, both the other value decide, and otherwise the first open
+/// error stands. Any other error is returned first.
+fn kleene(
+    a: crate::error::Result<bool>,
+    b: crate::error::Result<bool>,
+    absorbing: bool,
+) -> crate::error::Result<bool> {
+    match (a, b) {
+        (Err(e), _) | (_, Err(e)) if !crate::eq3::is_open(&e) => Err(e),
+        (Ok(x), _) | (_, Ok(x)) if x == absorbing => Ok(absorbing),
+        (Ok(_), Ok(_)) => Ok(!absorbing),
+        (Err(e), Err(f)) => {
+            let mut open = crate::eq3::Open::default();
+            open.note(e);
+            open.note(f);
+            Err(open
+                .error()
+                .unwrap_or_else(|| crate::eq3::undecided("a membership")))
+        }
+        (Err(e), _) | (_, Err(e)) => Err(e),
+    }
+}
+
 impl DeferredSet for SetOp {
     fn kind(&self) -> DeferredKind {
         self.kind
@@ -283,6 +346,14 @@ impl DeferredSet for SetOp {
     }
 
     fn member(&self, elem: &Value, ctx: Ctx) -> Option<VResult<bool>> {
+        if self.core.opts.comparisons == crate::options::Comparisons::Tla
+            && matches!(
+                self.kind,
+                DeferredKind::Cup | DeferredKind::Cap | DeferredKind::Diff
+            )
+        {
+            return Some(self.kleene_member(elem).map_err(to_value_error));
+        }
         Some(match self.kind {
             DeferredKind::Cup => tlc::member(elem, &self.a, ctx).and_then(|m| {
                 if m {

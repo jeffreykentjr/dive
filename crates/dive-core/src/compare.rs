@@ -28,6 +28,13 @@ use crate::node::Kind;
 
 /// The materialized-tree invariant required by mathematical identity consumers.
 pub(crate) fn materialized(heap: &Heap, value: Handle, depth: u8) -> Result<bool, Error> {
+    materialized_in(heap, value, depth, false)
+}
+
+/// [`materialized`], also accepting (`unbuilt`) a set literal TLA+ leaves
+/// unbuilt ([`Kind::SetEnum`], ADR 0172 rule 1) whose written elements are
+/// materialized: the default profile's kernel compares it as written.
+fn materialized_in(heap: &Heap, value: Handle, depth: u8, unbuilt: bool) -> Result<bool, Error> {
     heap.work_poll()?;
     if depth == 64 || value.is_empty() {
         return Ok(false);
@@ -43,10 +50,10 @@ pub(crate) fn materialized(heap: &Heap, value: Handle, depth: u8) -> Result<bool
         return Ok(true);
     }
     if view.is_lazy()
-        || !matches!(
+        || !(matches!(
             view.kind,
             Kind::Set | Kind::IntFcn | Kind::Fcn | Kind::BigInt
-        )
+        ) || (unbuilt && view.kind == Kind::SetEnum))
     {
         return Ok(false);
     }
@@ -54,11 +61,26 @@ pub(crate) fn materialized(heap: &Heap, value: Handle, depth: u8) -> Result<bool
         return Ok(true);
     }
     for &child in view.data {
-        if !materialized(heap, child, depth + 1)? {
+        if !materialized_in(heap, child, depth + 1, unbuilt)? {
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+/// [`require_materialized`], except that the default profile also accepts
+/// an unbuilt literal ([`Kind::SetEnum`], ADR 0172 rule 1), which its
+/// kernel compares as written.
+pub(crate) fn require_comparable(heap: &Heap, values: &[Handle]) -> Result<(), Error> {
+    let unbuilt = !heap.store().semantics().tlc_comparisons;
+    for &value in values {
+        if !materialized_in(heap, value, 0, unbuilt)? {
+            return Err(Error::unsupported(
+                "mathematical identity of a symbolic or unclosed value (including nested set/function children)",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Requires mathematical identities rather than structural symbolic fallback.
@@ -155,7 +177,7 @@ pub(crate) fn mv_type(heap: &Heap, h: Handle) -> Option<u16> {
 
 /// Whether TLC can compare `a` and `b` when either is a model value
 /// (`ModelValue.compareTo`/`equals`): `None` when neither is one.
-fn mv_comparable(heap: &Heap, a: Handle, b: Handle) -> Option<bool> {
+pub(crate) fn mv_comparable(heap: &Heap, a: Handle, b: Handle) -> Option<bool> {
     let (ma, mb) = (a.as_model_id().is_some(), b.as_model_id().is_some());
     if !ma && !mb {
         return None;
@@ -168,7 +190,7 @@ fn mv_comparable(heap: &Heap, a: Handle, b: Handle) -> Option<bool> {
     })
 }
 
-fn mv_error(heap: &Heap, a: Handle, b: Handle) -> Error {
+pub(crate) fn mv_error(heap: &Heap, a: Handle, b: Handle) -> Error {
     let both = a.as_model_id().is_some() && b.as_model_id().is_some();
     let name = |h: Handle| {
         h.as_model_id()
@@ -196,6 +218,15 @@ fn mv_error(heap: &Heap, a: Handle, b: Handle) -> Error {
 /// # Errors
 /// TLC's error for values of different classes.
 pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
+    if !heap.store().semantics().tlc_comparisons {
+        // The kernel compares an unbuilt literal as written: identity,
+        // domains, sizes and both inclusions decide what they can.
+        require_comparable(heap, &[a, b])?;
+        if a == b {
+            return Ok(true);
+        }
+        return equals3(heap, a, b);
+    }
     require_materialized(heap, &[a, b])?;
     if a == b {
         return Ok(true);
@@ -222,8 +253,430 @@ pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
 /// Elements are sorted by class (booleans, integers, strings, then
 /// compounds), so the first and last elements decide.
 pub(crate) fn miss(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<(), Error> {
+    if !heap.store().semantics().tlc_comparisons {
+        if member3(heap, x, elems)? {
+            return Err(identified(heap, x));
+        }
+        return Ok(());
+    }
     guard_member(heap, x, elems)?;
     miss_scalars(heap, x, elems)
+}
+
+/// Under an assumed reading ([`crate::eq3::reading_active`]), the position
+/// of the key among `keys` that the reading makes equal to `x`, which a
+/// lookup by representation missed; `None` outside a reading or when no key
+/// is equal.
+///
+/// # Errors
+/// As [`member3`].
+pub(crate) fn reading_key(heap: &Heap, x: Handle, keys: &[Handle]) -> Result<Option<usize>, Error> {
+    if !crate::eq3::reading_active() {
+        return Ok(None);
+    }
+    let probe = crate::eq3::Kernel::new(heap);
+    for (i, &k) in keys.iter().enumerate() {
+        if probe.quick_unequal(x, k) || x.as_model_id().is_some() || k.as_model_id().is_some() {
+            continue;
+        }
+        let mut kernel = crate::eq3::Kernel::new(heap);
+        let form = kernel.eq(x, k)?;
+        let what = || {
+            format!(
+                "{} = {}",
+                crate::eq3::show(heap, x),
+                crate::eq3::show(heap, k)
+            )
+        };
+        if settle(&mut kernel, &form, &what, crate::TlcClass::GENERAL)? {
+            return Ok(Some(i));
+        }
+    }
+    Ok(None)
+}
+
+/// The refusal for a value TLA+ proves equal to a stored value of another
+/// representation (`""` and `<<>>`, until they share one).
+fn identified(heap: &Heap, x: Handle) -> Error {
+    Error::unsupported(format!(
+        "a lookup of {} where TLA+ identifies it with a differently represented value",
+        crate::eq3::show(heap, x)
+    ))
+}
+
+/// Settles a kernel formula about `what` into a Boolean, or the
+/// `unspecified-value` error in TLC's class `tlc`.
+pub(crate) fn settle(
+    kernel: &mut crate::eq3::Kernel<'_>,
+    form: &crate::eq3::Form,
+    what: &dyn Fn() -> String,
+    tlc: crate::TlcClass,
+) -> Result<bool, Error> {
+    use crate::eq3::Resolved;
+    if let Some(b) = form.constant() {
+        return Ok(b);
+    }
+    let text = what();
+    match kernel.resolve(form, &text)? {
+        Resolved::Bool(b) => Ok(b),
+        Resolved::Unspecified { yes, no } => Err(crate::eq3::unspecified(
+            tlc,
+            &kernel.explain(&text, yes, no, "TRUE", "FALSE"),
+        )),
+    }
+}
+
+/// `a = b` in the default profile, through the three-valued kernel
+/// (ADR 0172): TRUE or FALSE where TLA+ decides it, otherwise the
+/// `unspecified-value` error or a named refusal.
+fn equals3(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
+    if heap.eq(a, b) {
+        return Ok(true);
+    }
+    if a.as_model_id().is_none() && b.as_model_id().is_none() {
+        let (ca, cb) = (class(heap, a), class(heap, b));
+        if ca == cb && ca.is_scalar() {
+            return Ok(false);
+        }
+    }
+    let mut kernel = crate::eq3::Kernel::new(heap);
+    let form = kernel.eq(a, b)?;
+    settle(
+        &mut kernel,
+        &form,
+        &|| {
+            format!(
+                "{} = {}",
+                crate::eq3::show(heap, a),
+                crate::eq3::show(heap, b)
+            )
+        },
+        crate::TlcClass::GENERAL,
+    )
+}
+
+/// Whether `x` is equal to one of `elems` (a canonical set's sorted
+/// elements or a function's sorted keys) that is not its identical value,
+/// in the default profile: FALSE when TLA+ proves it different from all of
+/// them, otherwise through the kernel. The caller has already looked `x` up
+/// by identity.
+///
+/// # Errors
+/// `unspecified-value` when membership depends on an equality TLA+ leaves
+/// open, a named refusal when the kernel cannot decide, or TLC's error for
+/// a typed model value outside its type.
+pub(crate) fn member3(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<bool, Error> {
+    if let Some(answer) = scalar_miss(heap, x, elems) {
+        return Ok(answer);
+    }
+    let mut kernel = crate::eq3::Kernel::new(heap);
+    let form = kernel.member(x, elems)?;
+    settle(
+        &mut kernel,
+        &form,
+        &|| {
+            format!(
+                "{} \\in {}",
+                crate::eq3::show(heap, x),
+                show_set(heap, elems)
+            )
+        },
+        crate::TlcClass::GENERAL,
+    )
+}
+
+/// `x \in S` for an integer set `S` and a value `x` that is not an
+/// integer, in the default profile. `x` may be any of the integers in
+/// `candidates` (a prefix of `S`, all of it when `complete`) unless
+/// foundation separates them, so the answer is `unspecified-value` as soon
+/// as one candidate is open, and FALSE when every one of a complete list is
+/// separated.
+///
+/// # Errors
+/// `unspecified-value` in TLC's class `tlc`, or a named refusal.
+pub(crate) fn int_member3(
+    heap: &Heap,
+    x: Handle,
+    candidates: impl Iterator<Item = Handle>,
+    set: &str,
+    complete: bool,
+    tlc: crate::TlcClass,
+) -> Result<bool, Error> {
+    require_materialized(heap, &[x])?;
+    if crate::eq3::reading_active() {
+        // The reading decides whether `x` is each candidate. Past a list
+        // that is not complete, a run that freely decides `x` is not a
+        // candidate assumes `x` is no integer at all, which some model
+        // realizes when nothing identifies `x` with another value: a
+        // partial run, which can witness an unspecified value but not an
+        // agreement. A candidate the reading already rules out is skipped.
+        if !complete {
+            let what = || format!("{} \\in {set}", crate::eq3::show(heap, x));
+            let none = format!("{} is no integer", crate::eq3::show(heap, x));
+            if crate::eq3::assumed(&none) {
+                return Ok(false);
+            }
+            if crate::eq3::identified_inside(heap, x) {
+                return Err(crate::eq3::undecided(&what()));
+            }
+            for k in candidates {
+                let mut kernel = crate::eq3::Kernel::new(heap);
+                let form = kernel.eq(x, k)?;
+                match form.constant() {
+                    Some(false) => continue,
+                    Some(true) => return Ok(true),
+                    None => {}
+                }
+                let atom = || {
+                    format!(
+                        "{} = {}",
+                        crate::eq3::show(heap, x),
+                        crate::eq3::show(heap, k)
+                    )
+                };
+                let before = crate::eq3::decision_count();
+                if settle(&mut kernel, &form, &atom, tlc)? {
+                    return Ok(true);
+                }
+                if crate::eq3::free_since(before) {
+                    crate::eq3::assume_no_integer(x, none);
+                    return Ok(false);
+                }
+            }
+            return Err(crate::eq3::undecided(&what()));
+        }
+        for k in candidates {
+            let mut kernel = crate::eq3::Kernel::new(heap);
+            let form = kernel.eq(x, k)?;
+            if form.constant() == Some(false) {
+                continue;
+            }
+            let what = || {
+                format!(
+                    "{} = {}",
+                    crate::eq3::show(heap, x),
+                    crate::eq3::show(heap, k)
+                )
+            };
+            if settle(&mut kernel, &form, &what, tlc)? {
+                return Ok(true);
+            }
+        }
+        return Ok(false);
+    }
+    let mut kernel = crate::eq3::Kernel::new(heap);
+    for k in candidates {
+        if let crate::eq3::Form::Atom(_) = kernel.eq(x, k)? {
+            let shown = crate::eq3::show(heap, x);
+            return Err(crate::eq3::unspecified(
+                tlc,
+                &format!(
+                    "{shown} \\in {set} is TRUE if {shown} = {} and FALSE if {shown} is no integer; TLA+ does not say which",
+                    crate::eq3::show(heap, k)
+                ),
+            ));
+        }
+    }
+    if complete {
+        return Ok(false);
+    }
+    Err(crate::eq3::undecided(&format!(
+        "{} \\in {set}",
+        crate::eq3::show(heap, x)
+    )))
+}
+
+/// A miss the sorted order alone settles: an untyped model value, or a
+/// scalar among elements of its own kind and untyped model values only.
+fn scalar_miss(heap: &Heap, x: Handle, elems: &[Handle]) -> Option<bool> {
+    if x.as_model_id().is_some() {
+        return mv_type(heap, x).is_none().then_some(false);
+    }
+    let k = elems.partition_point(|e| e.as_model_id().is_some());
+    let (mvs, rest) = elems.split_at(k);
+    if mvs.iter().any(|&m| mv_type(heap, m).is_some()) {
+        return None;
+    }
+    let cx = class(heap, x);
+    if !cx.is_scalar() {
+        return None;
+    }
+    match (rest.first(), rest.last()) {
+        (None, _) | (_, None) => Some(false),
+        (Some(&f), Some(&l)) => (class(heap, f) == cx && class(heap, l) == cx).then_some(false),
+    }
+}
+
+fn show_set(heap: &Heap, elems: &[Handle]) -> String {
+    let mut out = String::from("{");
+    for (i, &e) in elems.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        if i == 8 {
+            out.push_str("...");
+            break;
+        }
+        out.push_str(&crate::eq3::show(heap, e));
+    }
+    out.push('}');
+    out
+}
+
+/// The fail-closed canonical builder check of the default profile
+/// (ADR 0172 rule 1): refuses a set whose element identity depends on an
+/// equality TLA+ leaves open, such as `{TRUE, 1}` (one element if
+/// `TRUE = 1`, two otherwise). `elems` are the sorted, distinct elements.
+///
+/// Under an assumed reading ([`crate::eq3::reading_active`]) the reading
+/// decides every pair, and the result is the elements that stay apart: the
+/// least of each class, when some are one value (`Some`).
+///
+/// # Errors
+/// `unspecified-value` naming the pair, a named refusal when the kernel
+/// cannot decide or two representations are equal in TLA+, or TLC's error
+/// for a typed model value outside its type.
+pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec<Handle>>, Error> {
+    if elems.len() < 2 {
+        return Ok(None);
+    }
+    let k = elems.partition_point(|e| e.as_model_id().is_some());
+    let (mvs, rest) = elems.split_at(k);
+    let typed = mvs.iter().any(|&m| mv_type(heap, m).is_some());
+    if !typed {
+        // Untyped model values differ from everything; one scalar kind
+        // settles every pair by value.
+        match (rest.first(), rest.last()) {
+            (None, _) | (_, None) => return Ok(None),
+            (Some(&f), Some(&l)) => {
+                let cf = class(heap, f);
+                if cf.is_scalar() && class(heap, l) == cf {
+                    return Ok(None);
+                }
+            }
+        }
+        // Elements whose comparison shapes unify are compared within one
+        // kind at every position, so no pair is open.
+        if scalar_function_shapes(heap, rest[0], &rest[1..])
+            || scalar_fields(heap, rest)
+            || Groups::of(heap, rest).is_some()
+        {
+            return Ok(None);
+        }
+        let unified = || {
+            let mut acc = Shape::Hole;
+            for &e in rest {
+                include_shape(heap, &mut acc, e)?;
+            }
+            Some(acc)
+        };
+        match sized_groups(heap, rest) {
+            Sized::Apart => return Ok(None),
+            Sized::Other if unified().is_some() => return Ok(None),
+            Sized::Other | Sized::Mixed => {}
+        }
+    }
+    if crate::eq3::reading_active() {
+        return reading_classes(heap, elems);
+    }
+    let probe = crate::eq3::Kernel::new(heap);
+    for (i, &a) in elems.iter().enumerate() {
+        for &b in &elems[i + 1..] {
+            heap.work_poll()?;
+            // A model value is unequal to every other value; a typed one is
+            // TLC's error only where the spec compares it outside its type,
+            // which building a set does not (TLC builds `{A_x, 1}`).
+            if a.as_model_id().is_some() || b.as_model_id().is_some() {
+                continue;
+            }
+            if probe.quick_unequal(a, b) {
+                continue;
+            }
+            let mut kernel = crate::eq3::Kernel::new(heap);
+            let form = kernel.eq(a, b)?;
+            let what = || {
+                format!(
+                    "whether the set {} has one element or two for {} and {}",
+                    show_set(heap, elems),
+                    crate::eq3::show(heap, a),
+                    crate::eq3::show(heap, b)
+                )
+            };
+            if let Some(false) = form.constant() {
+                continue;
+            }
+            let text = what();
+            match kernel.resolve(&form, &text)? {
+                crate::eq3::Resolved::Bool(false) => {}
+                // Two representations of one value (`""` and `<<>>`): the
+                // set keeps the least of each class, as under a reading.
+                crate::eq3::Resolved::Bool(true) => return reading_classes(heap, elems),
+                crate::eq3::Resolved::Unspecified { yes, no } => {
+                    let error = crate::eq3::unspecified(
+                        crate::TlcClass::GENERAL,
+                        &format!(
+                            "the set {} has no determined size: {} and {} are one element if {} and two if {}; TLA+ does not say which",
+                            show_set(heap, elems),
+                            crate::eq3::show(heap, a),
+                            crate::eq3::show(heap, b),
+                            kernel.describe(yes),
+                            kernel.describe(no)
+                        ),
+                    );
+                    return Err(error);
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// [`check_identity`] under an assumed reading: the least element of each
+/// class of the sorted `elems` the reading makes one value, or `None` when
+/// all stay apart.
+fn reading_classes(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec<Handle>>, Error> {
+    let probe = crate::eq3::Kernel::new(heap);
+    let mut root: Vec<usize> = (0..elems.len()).collect();
+    let mut merged = false;
+    for (i, &a) in elems.iter().enumerate() {
+        if root[i] != i {
+            continue;
+        }
+        for (j, &b) in elems.iter().enumerate().skip(i + 1) {
+            heap.work_poll()?;
+            if root[j] != j
+                || a.as_model_id().is_some()
+                || b.as_model_id().is_some()
+                || probe.quick_unequal(a, b)
+            {
+                continue;
+            }
+            let mut kernel = crate::eq3::Kernel::new(heap);
+            let form = kernel.eq(a, b)?;
+            if form.constant() == Some(false) {
+                continue;
+            }
+            let what = || {
+                format!(
+                    "whether {} and {} are one element",
+                    crate::eq3::show(heap, a),
+                    crate::eq3::show(heap, b)
+                )
+            };
+            if settle(&mut kernel, &form, &what, crate::TlcClass::GENERAL)? {
+                root[j] = i;
+                merged = true;
+            }
+        }
+    }
+    Ok(merged.then(|| {
+        elems
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| root[i] == i)
+            .map(|(_, &e)| e)
+            .collect()
+    }))
 }
 
 /// A demanded explicit-set miss. A certificate replaces the complete shape
@@ -519,6 +972,60 @@ fn unify(a: Shape, b: Shape) -> Option<Shape> {
 /// Adds a value's comparison constraints to one accumulated shape. This is
 /// `unify(acc, shape(value))` without constructing a second tree or removing
 /// and reinserting keys already present in the accumulator.
+/// How the elements of a set fall into groups by domain size
+/// ([`sized_groups`]).
+#[derive(PartialEq, Eq)]
+enum Sized {
+    /// Every element is a record or tuple, and each group's shapes unify.
+    Apart,
+    /// Some element is no record or tuple.
+    Other,
+    /// Some group's shapes do not unify, so neither does the whole set's.
+    Mixed,
+}
+
+/// Whether `elems` are records and tuples that fall into groups by domain
+/// size, where each group's shapes unify: no pair inside a group is open,
+/// as with one unified shape, and two functions whose domains differ in
+/// size differ (ADR 0172 rule 8). A set mixing tuples `<<a, b, v>>` and
+/// records `[acc |-> a, b |-> b]` is checked so without comparing pairs.
+/// The validator's `sized_groups_apart` decides the same.
+fn sized_groups(heap: &Heap, elems: &[Handle]) -> Sized {
+    const GROUPS: usize = 16;
+    let mut groups: Vec<(usize, Shape)> = Vec::new();
+    for &e in elems {
+        if !e.is_compound() {
+            return Sized::Other;
+        }
+        let v = heap.view(e);
+        let size = match v.kind {
+            Kind::IntFcn if !v.is_lazy() => v.data.len(),
+            Kind::Fcn if !v.is_lazy() => {
+                let keys = v.keys();
+                if !(keys.iter().all(|k| k.as_str_id().is_some())
+                    || keys.iter().all(|k| k.as_int().is_some()))
+                {
+                    return Sized::Other;
+                }
+                keys.len()
+            }
+            _ => return Sized::Other,
+        };
+        let g = match groups.iter().position(|(n, _)| *n == size) {
+            Some(g) => g,
+            None if groups.len() < GROUPS => {
+                groups.push((size, Shape::Hole));
+                groups.len() - 1
+            }
+            None => return Sized::Other,
+        };
+        if include_shape(heap, &mut groups[g].1, e).is_none() {
+            return Sized::Mixed;
+        }
+    }
+    Sized::Apart
+}
+
 fn include_shape(heap: &Heap, acc: &mut Shape, h: Handle) -> Option<()> {
     use Shape as S;
     // The first value supplies the tree. An empty function can acquire the
@@ -681,6 +1188,84 @@ fn tuple_tree_valid(heap: &Heap, query: Handle) -> bool {
         }
         Tag::Empty => false,
     }
+}
+
+/// Whether every pair of `elems` is decided by domains and scalar values:
+/// each is a nonempty function over keys of one scalar kind (all integers or
+/// all strings), and every key carries a scalar of one kind in every element
+/// that has it. Two such functions with different key sets have different
+/// domains, and two with the same keys differ or agree at each key by value,
+/// so no pair is open (records of several shapes, such as message sets).
+fn scalar_fields(heap: &Heap, elems: &[Handle]) -> bool {
+    const KEYS: usize = 32;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Key {
+        Int(i64),
+        Str(u32),
+    }
+
+    // Every string handle is an interned id, so equal ids are equal texts.
+    fn scalar(h: Handle) -> bool {
+        matches!(h.tag(), Tag::Bool | Tag::Int | Tag::Str)
+    }
+
+    fn note(fields: &mut Vec<(Key, Tag)>, key: Key, value: Tag) -> bool {
+        match fields.iter().find(|(k, _)| *k == key) {
+            Some(&(_, t)) => t == value,
+            None if fields.len() < KEYS => {
+                fields.push((key, value));
+                true
+            }
+            None => false,
+        }
+    }
+
+    let mut fields: Vec<(Key, Tag)> = Vec::new();
+    let mut strings = None;
+    for &h in elems {
+        if !h.is_compound() {
+            return false;
+        }
+        let v = heap.view(h);
+        if !v.kind.is_fcn()
+            || v.flags
+                & !(crate::node::flags::RECORD
+                    | crate::node::flags::TUPLE
+                    | crate::node::flags::CONCRETE)
+                != 0
+            || v.is_empty()
+            || !v.values().iter().all(|&x| scalar(x))
+        {
+            return false;
+        }
+        match v.kind {
+            Kind::IntFcn => {
+                if *strings.get_or_insert(false) {
+                    return false;
+                }
+                for (i, &x) in (v.lo..).zip(v.values()) {
+                    if !note(&mut fields, Key::Int(i), x.tag()) {
+                        return false;
+                    }
+                }
+            }
+            Kind::Fcn => {
+                for (&k, &x) in v.keys().iter().zip(v.values()) {
+                    let key = match (k.as_int(), k.as_str_id()) {
+                        (Some(i), _) if !*strings.get_or_insert(false) => Key::Int(i),
+                        (None, Some(id)) if *strings.get_or_insert(true) => Key::Str(id),
+                        _ => return false,
+                    };
+                    if !note(&mut fields, key, x.tag()) {
+                        return false;
+                    }
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// A success-only alternative to building `Shape::IntKeyed` maps. Every
@@ -868,6 +1453,281 @@ pub(crate) fn guard_kind_member(heap: &Heap, what: &str) -> Result<(), Error> {
         return Err(guard_refusal(what));
     }
     Ok(())
+}
+
+/// A key of a flat function in a [`Groups`] summary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FlatKey {
+    Int(i64),
+    Str(u32),
+}
+
+/// One domain size of a [`Groups`] summary: the key kind every function of
+/// that size uses, and the scalar tag each key carries (`None` while only
+/// untyped model values have been seen there).
+#[derive(Clone, Debug)]
+struct FlatGroup {
+    size: usize,
+    strings: bool,
+    fields: Vec<(FlatKey, Option<Tag>)>,
+}
+
+/// A proof, built in one pass and extended element by element, that no
+/// pair of a set's elements is open: every element is a
+/// nonempty eager function whose keys are all integers or all strings and
+/// whose values are scalars or untyped model values, and among the
+/// functions of one domain size, all use one key kind and each key carries
+/// one scalar kind. It is the case of [`sized_groups`] where every value is
+/// flat: two functions whose domains differ in size differ, two of one size
+/// with different key sets have different domains, and two with the same
+/// keys are decided at each key by value or because an untyped model value
+/// differs from every other value (ADR 0172 rule 8). Where it holds,
+/// [`check_identity`] answers `Ok(None)` through [`sized_groups`] too.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Groups(Vec<FlatGroup>);
+
+impl Groups {
+    const GROUPS: usize = 16;
+    const KEYS: usize = 32;
+
+    /// The summary of the sorted elements `elems`, or `None` when some
+    /// element is not such a flat function or two disagree.
+    fn of(heap: &Heap, elems: &[Handle]) -> Option<Self> {
+        let mut groups = Self::default();
+        for &e in elems {
+            groups.include(heap, e)?;
+        }
+        Some(groups)
+    }
+
+    fn group(&mut self, size: usize, strings: bool) -> Option<&mut FlatGroup> {
+        let g = match self.0.iter().position(|g| g.size == size) {
+            Some(g) => g,
+            None if self.0.len() < Self::GROUPS => {
+                self.0.push(FlatGroup {
+                    size,
+                    strings,
+                    fields: Vec::new(),
+                });
+                self.0.len() - 1
+            }
+            None => return None,
+        };
+        let group = &mut self.0[g];
+        (group.strings == strings).then_some(group)
+    }
+
+    fn note(group: &mut FlatGroup, key: FlatKey, tag: Option<Tag>) -> Option<()> {
+        match group.fields.iter().position(|(k, _)| *k == key) {
+            Some(i) => match (group.fields[i].1, tag) {
+                (_, None) => Some(()),
+                (None, Some(t)) => {
+                    group.fields[i].1 = Some(t);
+                    Some(())
+                }
+                (Some(s), Some(t)) => (s == t).then_some(()),
+            },
+            None if group.fields.len() < Self::KEYS => {
+                group.fields.push((key, tag));
+                Some(())
+            }
+            None => None,
+        }
+    }
+
+    /// The tag a flat value contributes: its scalar kind, [`Tag::Model`]
+    /// for an untyped model value (which constrains nothing), and no
+    /// summary for anything else.
+    fn tag(heap: &Heap, h: Handle) -> Option<Tag> {
+        match h.tag() {
+            t @ (Tag::Bool | Tag::Int | Tag::Str) => Some(t),
+            Tag::Model => mv_type(heap, h).is_none().then_some(Tag::Model),
+            Tag::Persistent | Tag::Transient | Tag::Empty => None,
+        }
+    }
+
+    /// The flat function `h` as its domain size, key kind and key/tag
+    /// pairs, or `None` when it is not one.
+    fn flat(heap: &Heap, h: Handle) -> Option<(usize, bool, crate::node::View<'_>)> {
+        if !h.is_compound() {
+            return None;
+        }
+        let v = heap.view(h);
+        if v.is_empty()
+            || v.flags
+                & !(crate::node::flags::RECORD
+                    | crate::node::flags::TUPLE
+                    | crate::node::flags::CONCRETE)
+                != 0
+        {
+            return None;
+        }
+        match v.kind {
+            Kind::IntFcn => Some((v.data.len(), false, v)),
+            Kind::Fcn => {
+                let strings = v.keys().first()?.as_str_id().is_some();
+                Some((v.keys().len(), strings, v))
+            }
+            _ => None,
+        }
+    }
+
+    /// Calls `f` with each key and tag of the flat function `v` (`None`
+    /// for an untyped model value); `None` at the first key or value that
+    /// is not flat, or when `f` returns `None`.
+    fn each(
+        heap: &Heap,
+        strings: bool,
+        v: &crate::node::View<'_>,
+        mut f: impl FnMut(FlatKey, Option<Tag>) -> Option<()>,
+    ) -> Option<()> {
+        let wild = |t: Tag| (t != Tag::Model).then_some(t);
+        if v.kind == Kind::IntFcn {
+            for (i, &x) in (v.lo..).zip(v.data) {
+                f(FlatKey::Int(i), wild(Self::tag(heap, x)?))?;
+            }
+            return Some(());
+        }
+        for (&k, &x) in v.keys().iter().zip(v.values()) {
+            let key = match (strings, k.as_int(), k.as_str_id()) {
+                (false, Some(i), _) => FlatKey::Int(i),
+                (true, None, Some(id)) => FlatKey::Str(id),
+                _ => return None,
+            };
+            f(key, wild(Self::tag(heap, x)?))?;
+        }
+        Some(())
+    }
+
+    /// Whether [`Self::include`] of `h` would succeed, leaving `self` as it
+    /// is.
+    fn admits(&self, heap: &Heap, h: Handle) -> bool {
+        let Some((size, strings, v)) = Self::flat(heap, h) else {
+            return false;
+        };
+        let group = self.0.iter().find(|g| g.size == size);
+        if group.is_some_and(|g| g.strings != strings)
+            || (group.is_none() && self.0.len() >= Self::GROUPS)
+        {
+            return false;
+        }
+        let mut new = group.map_or(0, |g| g.fields.len());
+        Self::each(heap, strings, &v, |key, tag| {
+            match group.and_then(|g| g.fields.iter().find(|(k, _)| *k == key)) {
+                Some(&(_, Some(seen))) if tag.is_some_and(|t| t != seen) => return None,
+                Some(_) => {}
+                None => new += 1,
+            }
+            Some(())
+        })
+        .is_some()
+            && new <= Self::KEYS
+    }
+
+    fn include(&mut self, heap: &Heap, h: Handle) -> Option<()> {
+        let (size, strings, v) = Self::flat(heap, h)?;
+        let group = self.group(size, strings)?;
+        Self::each(heap, strings, &v, |key, tag| Self::note(group, key, tag))
+    }
+
+    /// Makes `self` a copy of `other`, reusing its allocations.
+    fn copy_from(&mut self, other: &Self) {
+        self.0.truncate(other.0.len());
+        for (i, g) in other.0.iter().enumerate() {
+            match self.0.get_mut(i) {
+                Some(d) => {
+                    d.size = g.size;
+                    d.strings = g.strings;
+                    d.fields.clone_from(&g.fields);
+                }
+                None => self.0.push(g.clone()),
+            }
+        }
+    }
+}
+
+/// The [`Groups`] summaries of the last persistent sets a machine has
+/// unioned, so that a union with a stored set (`msgs \cup {m}` for each
+/// action from one state) reads only the other operand (ADR 0172 rule 8).
+/// A persistent handle names one node for the life of its store (the store
+/// is append-only and hash-consed), so an entry stays true while the store
+/// does; the entries are dropped when the store changes.
+#[derive(Debug, Default)]
+pub(crate) struct UnionMemo {
+    store: usize,
+    sets: Vec<(Handle, Option<Groups>)>,
+    next: usize,
+    scratch: Groups,
+}
+
+impl UnionMemo {
+    const ENTRIES: usize = 8;
+
+    /// The kept summary of the stored eager set `set`, made when missing;
+    /// `None` when it has none.
+    fn stored(&mut self, heap: &Heap, set: Handle) -> Option<&Groups> {
+        let store = std::sync::Arc::as_ptr(heap.store()).addr();
+        if self.store != store {
+            self.sets.clear();
+            self.next = 0;
+            self.store = store;
+        }
+        let slot = if let Some(slot) = self.sets.iter().position(|(h, _)| *h == set) {
+            slot
+        } else {
+            let entry = (set, Groups::of(heap, heap.view(set).data));
+            if self.sets.len() < Self::ENTRIES {
+                self.sets.push(entry);
+                self.sets.len() - 1
+            } else {
+                let slot = self.next;
+                self.next = (slot + 1) % Self::ENTRIES;
+                self.sets[slot] = entry;
+                slot
+            }
+        };
+        self.sets[slot].1.as_ref()
+    }
+}
+
+/// Whether the union of the eager sets `x` and `y` is settled by [`Groups`]
+/// summaries, in the default profile outside an assumed reading: then
+/// [`check_identity`] of the union answers `Ok(None)`, and the caller keeps
+/// the union as built. The summary of a stored `x` is kept, so only the
+/// elements of `y` are read. `false` leaves the union to
+/// [`check_identity`].
+pub(crate) fn union_settled(heap: &Heap, memo: &mut UnionMemo, x: Handle, y: Handle) -> bool {
+    if heap.store().semantics().tlc_comparisons || crate::eq3::reading_active() {
+        return false;
+    }
+    let (x, y) = if !x.is_persistent() && y.is_persistent() {
+        (y, x)
+    } else {
+        (x, y)
+    };
+    let elems = heap.view(y).data;
+    if x.is_persistent() {
+        let Some(kept) = memo.stored(heap, x) else {
+            return false;
+        };
+        if let [e] = *elems {
+            return kept.admits(heap, e);
+        }
+        let mut scratch = std::mem::take(&mut memo.scratch);
+        if let Some(kept) = memo.stored(heap, x) {
+            scratch.copy_from(kept);
+        }
+        let settled = elems.iter().all(|&e| scratch.include(heap, e).is_some());
+        memo.scratch = scratch;
+        return settled;
+    }
+    let scratch = &mut memo.scratch;
+    scratch.0.clear();
+    heap.view(x)
+        .data
+        .iter()
+        .chain(elems)
+        .all(|&e| scratch.include(heap, e).is_some())
 }
 
 #[cfg(test)]
@@ -1349,7 +2209,8 @@ mod tests {
         let s = h.set_from(&mut vec![one]);
         let t = h.tuple(&[one]);
         assert!(equals(&h, one, a).is_err());
-        assert!(equals(&h, s, one).is_err());
+        // Foundation (ADR 0172, owner ruling 3): `{1} = 1` is FALSE.
+        assert!(!equals(&h, s, one).unwrap());
         assert!(equals(&h, t, s).is_err());
         assert_eq!(
             equals(&h, one, a).unwrap_err().tlc(),
@@ -1358,7 +2219,12 @@ mod tests {
         assert!(equals(&h, Handle::TRUE, one).is_err());
         assert!(equals(&h, one, one).unwrap());
         let sa = h.set_from(&mut vec![a]);
-        assert!(!equals(&h, s, sa).unwrap(), "nested classes are unequal");
+        // `{1} = {"a"}` holds iff `1 = "a"`, which TLA+ leaves open.
+        let open = equals(&h, s, sa).unwrap_err();
+        assert!(
+            open.message().starts_with("unspecified-value: "),
+            "{open:?}"
+        );
     }
 
     #[test]
@@ -1370,15 +2236,11 @@ mod tests {
         assert!(miss(&h, a, &[one, two]).is_err());
         assert!(miss(&h, s, &[one, two]).is_err());
         assert!(miss(&h, Handle::int(3).unwrap(), &[one, two]).is_ok());
-        assert!(
-            miss(&h, one, &[s]).is_err(),
-            "TLC compares the integer with the set"
-        );
+        // Foundation: 1 is not `{1}`.
+        assert!(miss(&h, one, &[s]).is_ok());
         let t = h.tuple(&[one]);
-        assert!(
-            miss(&h, t, &[s]).is_ok(),
-            "a function is unequal to a set element"
-        );
+        // Whether `<<1>>` is `{1}` is left open by TLA+.
+        assert!(miss(&h, t, &[s]).is_err());
         assert!(miss(&h, a, &[]).is_ok());
     }
 
@@ -1419,10 +2281,18 @@ mod tests {
         let a = d.string("a").unwrap();
         let t = d.tuple(&[one]);
         let r = d.fcn_sorted(&[a], &[one]);
-        assert!(!equals(&d, t, r).unwrap(), "D-009: a tuple is not a record");
+        // ADR 0172: `<<1>> = [a |-> 1]` holds iff `1 = "a"`.
+        let open = equals(&d, t, r).unwrap_err();
+        assert!(
+            open.message().starts_with("unspecified-value: "),
+            "{open:?}"
+        );
         let s1 = d.set_from(&mut vec![one]);
         let sa = d.set_from(&mut vec![a]);
-        assert!(!equals(&d, s1, sa).unwrap());
+        assert!(equals(&d, s1, sa).is_err());
+        let b = d.string("b").unwrap();
+        let r2 = d.fcn_sorted(&[a, b], &[one, one]);
+        assert!(!equals(&d, t, r2).unwrap(), "domain sizes differ");
     }
 
     #[test]
@@ -1554,5 +2424,117 @@ mod tests {
         let s = h.set_from(&mut v);
         let elems = h.view(s).data.to_vec();
         assert!(check_set(&h, &elems).is_ok());
+    }
+
+    #[test]
+    fn a_settled_union_is_one_check_identity_settles() {
+        let mut h = heap();
+        let int = |n| Handle::int(n).unwrap();
+        let (one, two) = (int(1), int(2));
+        let text = h.string("s").unwrap();
+        let [ka, kb] = ["a", "b"].map(|k| h.string(k).unwrap());
+        let mv = |h: &Heap, name| Handle::model(h.store().strings().intern(name).unwrap());
+        let (u, typed) = (mv(&h, "u"), mv(&h, "A_x"));
+        let inner = h.set_from(&mut vec![one]);
+        let pool = [
+            h.record(&[ka], &[one]),
+            h.record(&[ka], &[text]),
+            h.record(&[ka], &[u]),
+            h.record(&[ka, kb], &[one, two]),
+            h.record(&[ka, kb], &[u, text]),
+            h.tuple(&[one]),
+            h.tuple(&[text]),
+            h.tuple(&[u, one, two]),
+            h.tuple(&[one, two]),
+            h.fcn_sorted(&[two], &[one]),
+            h.tuple(&[typed]),
+            h.tuple(&[inner]),
+            h.tuple(&[Handle::TRUE]),
+        ];
+        let mut memo = UnionMemo::default();
+        let mut settled = 0;
+        for (i, &a) in pool.iter().enumerate() {
+            for &b in &pool[i + 1..] {
+                for &c in &pool {
+                    let x = h.set_from(&mut vec![a, b]);
+                    let y = h.set_from(&mut vec![c]);
+                    if !x.is_compound() || !y.is_compound() || h.view(x).len() < 2 {
+                        continue;
+                    }
+                    let mut grown = Groups::of(&h, h.view(x).data);
+                    let admitted = grown.as_ref().is_some_and(|g| g.admits(&h, c));
+                    let grown = grown.as_mut().is_some_and(|g| g.include(&h, c).is_some());
+                    assert_eq!(admitted, grown, "{}", show_set(&h, &[a, b, c]));
+                    if !union_settled(&h, &mut memo, x, y) {
+                        continue;
+                    }
+                    settled += 1;
+                    let union = h.set_from(&mut vec![a, b, c]);
+                    let elems = h.view(union).data.to_vec();
+                    assert!(
+                        matches!(check_identity(&h, &elems), Ok(None)),
+                        "{}",
+                        show_set(&h, &elems)
+                    );
+                }
+            }
+        }
+        assert!(settled > 0);
+        let set = |h: &mut Heap, v: &[Handle]| h.set_from(&mut v.to_vec());
+        // Message records of two shapes, and the tuples and records of a
+        // vote set, are settled.
+        let (r1, r2) = (pool[0], pool[3]);
+        let (x, y) = (set(&mut h, &[r1, pool[2]]), set(&mut h, &[r2]));
+        assert!(union_settled(&h, &mut memo, x, y));
+        let (x, y) = (set(&mut h, &[pool[7], r1]), set(&mut h, &[pool[4]]));
+        assert!(union_settled(&h, &mut memo, x, y));
+        // A stored operand's summary is kept, past more stored sets than
+        // the memo holds.
+        let stored: Vec<Handle> = (0..12)
+            .map(|n| {
+                let r = h.record(&[ka], &[int(n)]);
+                let s = set(&mut h, &[r, pool[3]]);
+                h.intern(s).unwrap()
+            })
+            .collect();
+        assert!(stored.iter().all(|s| s.is_persistent()));
+        let (fits, clash) = (set(&mut h, &[pool[2]]), set(&mut h, &[pool[4]]));
+        for _ in 0..2 {
+            for &s in &stored {
+                assert!(union_settled(&h, &mut memo, s, fits));
+                assert!(union_settled(&h, &mut memo, fits, s));
+                assert!(!union_settled(&h, &mut memo, s, clash));
+            }
+        }
+        // A stored set rebuilt with one more element is another handle,
+        // summarized on its own.
+        let mut grown = h.view(stored[0]).data.to_vec();
+        grown.push(pool[4]);
+        let rebuilt = h.set_from(&mut grown);
+        let rebuilt = h.intern(rebuilt).unwrap();
+        assert!(rebuilt.is_persistent() && rebuilt != stored[0]);
+        assert!(!union_settled(&h, &mut memo, rebuilt, fits));
+        assert!(union_settled(&h, &mut memo, stored[0], fits));
+        let pair = set(&mut h, &[pool[2], pool[7]]);
+        let clashing_pair = set(&mut h, &[pool[2], pool[4]]);
+        assert!(union_settled(&h, &mut memo, stored[0], pair));
+        assert!(!union_settled(&h, &mut memo, stored[0], clashing_pair));
+        // A tuple and a record of one size, a key holding two kinds, a
+        // typed model value and a nested set are left to the full check.
+        for (a, b) in [
+            (pool[8], pool[3]),
+            (pool[5], pool[6]),
+            (pool[0], pool[1]),
+            (pool[5], pool[10]),
+            (pool[5], pool[11]),
+            (pool[5], pool[12]),
+        ] {
+            let (x, y) = (set(&mut h, &[a, pool[9]]), set(&mut h, &[b]));
+            assert!(
+                !union_settled(&h, &mut memo, x, y),
+                "{}",
+                show_set(&h, &[a, b])
+            );
+        }
     }
 }

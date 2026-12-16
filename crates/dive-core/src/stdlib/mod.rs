@@ -163,7 +163,48 @@ pub enum Ho<'a> {
 /// # Errors
 /// As [`call`].
 pub fn call_ho(m: &mut Machine, op: StdOp, args: &[Ho<'_>]) -> Result<Handle, Error> {
+    let values: Vec<Handle> = args
+        .iter()
+        .filter_map(|a| match a {
+            Ho::Value(h) => Some(*h),
+            Ho::Op(_) => None,
+        })
+        .collect();
+    reading_guard(m, op, &values)?;
     higher::call(m, op, args)
+}
+
+/// Under an assumed reading ([`crate::eq3::reading_active`]), the refusal
+/// of a call that could observe which representative stands for a value
+/// the reading identifies with another, or that has an effect: library
+/// operators order their work by canonical order and print by
+/// representation, and a reading's run is repeated.
+fn reading_guard(m: &Machine, op: StdOp, args: &[Handle]) -> Result<(), Error> {
+    if !crate::eq3::reading_active() {
+        return Ok(());
+    }
+    if op.impure()
+        || (op.reads_representation()
+            && args
+                .iter()
+                .any(|&a| crate::eq3::identified_inside(&m.heap, a)))
+    {
+        return Err(crate::eq3::undecided(&format!(
+            "{} under an assumed identification of values",
+            op.qualified_name()
+        )));
+    }
+    Ok(())
+}
+
+/// The start of the refusal of an operator with an effect in a branch of
+/// an `IF` whose condition TLA+ leaves open.
+const EFFECT_IN_OPEN_BRANCH: &str = "effect-in-unspecified-branch: ";
+
+/// Whether `e` is the refusal of an operator with an effect in a branch of
+/// an `IF` whose condition TLA+ leaves open ([`call`]).
+pub(crate) fn is_effect_in_open_branch(e: &Error) -> bool {
+    e.kind() == crate::ErrorKind::Unsupported && e.message().starts_with(EFFECT_IN_OPEN_BRANCH)
 }
 
 /// Calls `op` on normalized arguments.
@@ -175,6 +216,99 @@ pub fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
     if deferred(op) {
         return Err(deferred_refusal(op));
     }
+    if op.impure() && m.open_branches > 0 {
+        return Err(Error::unsupported(format!(
+            "{EFFECT_IN_OPEN_BRANCH}{} in a branch of an IF whose condition TLA+ leaves unspecified",
+            op.qualified_name()
+        )));
+    }
+    if crate::eq3::reading_active() && !op.impure() && op.reads_representation() {
+        let identified = |m: &Machine| {
+            args.iter()
+                .any(|&a| crate::eq3::identified_inside(&m.heap, a))
+        };
+        if identified(m) {
+            return per_representative(m, op, args);
+        }
+        // A call that itself decides an atom, so that the reading then
+        // identifies a value its arguments hold, ran on them as written.
+        let before = crate::eq3::decision_count();
+        let r = native(m, op, args);
+        if crate::eq3::decision_count() > before && identified(m) {
+            return per_representative(m, op, args);
+        }
+        return r;
+    }
+    reading_guard(m, op, args)?;
+    native(m, op, args)
+}
+
+/// Under a reading that identifies a value `args` hold with another, `op`
+/// called once for each way of writing every class by one of its members
+/// ([`crate::eq3::representatives`]): its result when every call gives
+/// the same value under the reading, else the undecided refusal. An
+/// operator that could tell the members apart (by their order or printed
+/// form) so gives a result only when that does not matter.
+fn per_representative(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error> {
+    let refusal = || {
+        crate::eq3::undecided(&format!(
+            "{} under an assumed identification of values",
+            op.qualified_name()
+        ))
+    };
+    let ways = crate::eq3::representatives().ok_or_else(refusal)?;
+    let mut first: Option<Handle> = None;
+    let mut failed: Option<Error> = None;
+    for map in ways {
+        if !dive_value::readings::charge_call() {
+            return Err(refusal());
+        }
+        let mut written = Vec::with_capacity(args.len());
+        for &a in args {
+            written.push(crate::eq3::substitute(&mut m.heap, a, &map, 0).ok_or_else(refusal)?);
+        }
+        // A call that fails under one way of writing the classes and not
+        // another, fails in another class, or gives a value another way
+        // does not, is not congruent. Every way failing in one class is
+        // that failure, the first way's.
+        let r = match native(m, op, &written) {
+            Err(e) if crate::eq3::is_open(&e) => return Err(refusal()),
+            r => r,
+        };
+        let r = match (r, &failed, &first) {
+            (Ok(r), None, _) => r,
+            (Err(e), None, None) => {
+                failed = Some(e);
+                continue;
+            }
+            (Err(e), Some(f), None) if e.kind() == f.kind() && e.tlc() == f.tlc() => continue,
+            _ => return Err(refusal()),
+        };
+        match first {
+            None => first = Some(r),
+            Some(f) => {
+                let mut kernel = crate::eq3::Kernel::new(&m.heap);
+                let same = kernel.eq(f, r).map_err(|_| refusal())?;
+                if !matches!(
+                    kernel
+                        .resolve(&same, "a library result")
+                        .map_err(|_| refusal())?,
+                    crate::eq3::Resolved::Bool(true)
+                ) {
+                    return Err(refusal());
+                }
+            }
+        }
+    }
+    match (first, failed) {
+        (Some(f), None) => Ok(f),
+        (None, Some(e)) => Err(e),
+        _ => Err(refusal()),
+    }
+}
+
+/// [`call`] past its guards.
+fn native(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error> {
     if bags::implements(op) {
         return bags::call(m, op, args);
     }

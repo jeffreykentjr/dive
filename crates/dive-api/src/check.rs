@@ -946,11 +946,18 @@ fn check_file_on_stack(
             ..
         } = &result.verdict
     {
-        report.next_error_endpoint = if *verified && cause.exception_kind().is_some() {
-            dive_trace::NextStateEndpoint::from_ordered_error(&ir, cause, *reported, *code)
-        } else {
-            dive_trace::NextStateEndpoint::from_error(&ir, cause)
-        };
+        // A default-profile `unspecified-value` error (ADR 0172, D-062)
+        // carries Core's general class, which the word claims too, so the
+        // independent replay must establish it.
+        let unspecified = profile != Profile::Tlc
+            && cause.is_eval()
+            && cause.message().starts_with("unspecified-value: ");
+        report.next_error_endpoint =
+            if (*verified && cause.exception_kind().is_some()) || unspecified {
+                dive_trace::NextStateEndpoint::from_ordered_error(&ir, cause, *reported, *code)
+            } else {
+                dive_trace::NextStateEndpoint::from_error(&ir, cause)
+            };
     }
     if let Phase::Checked(result) = &report.phase
         && let Verdict::EvaluationError {

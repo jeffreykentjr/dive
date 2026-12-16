@@ -5,7 +5,8 @@ acceptance evidence and remaining gaps are in `m1-status.md`. Every citation
 below was read at the time of writing. When a rule here and the
 reference engine disagree, the pinned golden decides except for owner-approved
 registered divergences. ADR 0153 governs canonical construction and nominal
-compatibility; TLC receiver/normalization history below is background, not a
+compatibility; ADR 0172 governs values TLA+ leaves unspecified (D-062), with
+`conformance/semantics/eq3-cases.json` as the case table both engines follow; TLC receiver/normalization history below is background, not a
 requirement to rebuild that machinery.
 
 ## 1. Purpose and scope

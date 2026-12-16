@@ -45,6 +45,10 @@ const REFUSED: &[(&str, &str)] = &[
     // evaluate a function constructor's body lazily (`PrLazy`).
     ("PrViol", "does not end in success"),
     ("PrLazy", "function constructor"),
+    // `BagUnion({<<1>>, 2})` is the bag `<<1>>` if `2 = <<1>>`, and an error
+    // for a non-bag otherwise: an answer under one reading and an error
+    // under the other decide nothing (ADR 0172).
+    ("ErBagUnionNonBag", "undecided-unspecified-dependence"),
 ];
 
 fn repo() -> PathBuf {

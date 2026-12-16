@@ -449,7 +449,7 @@ impl Compiler<'_> {
     ) -> Result<(P, Box<[u16]>, P), Error> {
         let x = self.p(e, env, Mode::Plain)?;
         let y = self.p(e, env, Mode::Primed)?;
-        let eq = self.push(Node::Eq(x, y))?;
+        let eq = self.subscript_eq(x, y)?;
         let mut free = Vec::new();
         if self.subscript_vars(e, env, 0, &mut free).is_err() {
             free.clear();
@@ -607,6 +607,18 @@ impl Compiler<'_> {
             }
         }
         self.subscript_vars(body, inner, depth + 1, out)
+    }
+
+    /// The comparison of a temporal subscript `x` with its primed copy `y`:
+    /// [`Node::SameState`] in the default profile, so a step between
+    /// stored values TLA+ leaves open counts as a change, and TLC's `Eq`
+    /// in the TLC profile.
+    pub(super) fn subscript_eq(&mut self, x: P, y: P) -> Result<P, Error> {
+        if self.m.heap.store().semantics().tlc_comparisons {
+            self.push(Node::Eq(x, y))
+        } else {
+            self.push(Node::SameState(x, y))
+        }
     }
 
     /// Whether `x` is a tuple whose elements are state variables or such

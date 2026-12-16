@@ -478,14 +478,16 @@ exit 5 and no verdict.
 ### Sets, functions and CHOOSE
 
 - Finite literals and mapped sets are built canonically. Mixed structured
-  sets, such as a set holding both a tuple and a record, have an
-  order-independent identity and can appear in validated counterexamples.
-  Direct undefined scalar comparisons still report errors.
-- Compound sets whose nested comparison shapes do not unify refuse, including
-  `Cardinality({<<1>>, <<TRUE>>})`. This also covers some sets TLC can sort by
-  an earlier field or size. A reversed heterogeneous set may refuse even in the
-  default profile, and a forward one can give a report whose structured trace
-  then fails decoding. Treat that report as an unvalidated witness.
+  sets, such as a set holding both a tuple and a record of a different size,
+  have an order-independent identity and can appear in validated
+  counterexamples.
+- A comparison TLA+ leaves unspecified, such as `TRUE = 1` or
+  `<<1>> = [a |-> 1]`, stops with the `unspecified-value` error, which names
+  both outcomes. A set whose identity depends on one, such as `{<<1>>, <<TRUE>>}`,
+  is never built: `x \in S` and `\A x \in S`/`\E x \in S` read its elements as
+  written, and any other use, such as `Cardinality(S)` or storing it in a
+  record or a state, stops with that error. `--compat=tlc` keeps TLC's
+  comparisons. See [D-062](../tlc-differences.md#d-062-values-tla-leaves-unspecified).
 - When an equality, set element, function key or stored state needs a symbolic
   identity dive cannot resolve, the check refuses. It never infers inequality
   or reports the limit as a specification error.
