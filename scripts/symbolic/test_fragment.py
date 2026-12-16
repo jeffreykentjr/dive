@@ -147,7 +147,7 @@ Next == ACTION
         (rf"UNCHANGED x /\ ({state_guard} /\ UNCHANGED got)", 3, True),
         (rf"({state_guard} /\ {keep}) \/ {keep}", 4, True),
         (rf"{keep} /\ {state_guard}", 2, False),
-        (rf"StateGuard /\ {keep}", 3, False),
+        (rf"StateGuard /\ {keep}", 3, True),
         (rf"({state_guard} = TRUE) /\ {keep}", 2, True),
         (rf"\E i \in Colors : {keep}", 3, True),
         (rf"{keep} /\ ((TRUE \/ TRUE) = TRUE)", 2, True),
@@ -168,13 +168,11 @@ Next == ACTION
         module.write_text(source.replace("ACTION", action))
         ordinary = explicit(module, config)
         assert ordinary["statistics"]["generated"] == count, (action, ordinary)
-        # A supported shape must be checked. Another may be refused by name or,
-        # once an engine reads it, checked with Core's (and so TLC's) counts.
-        (symbolic,) = run(module, config, code=0 if supported else (0, 2))
-        if symbolic["verdict"] == "unsupported" and not supported:
-            assert "action guard" in symbolic["reason"], (action, symbolic)
-        else:
+        (symbolic,) = run(module, config, code=0 if supported else 2)
+        if supported:
             compare(symbolic, ordinary)
+        else:
+            assert symbolic["verdict"] == "unsupported" and "action guard" in symbolic["reason"]
 
 
     # TLC counts one successor after forcing p, even though both actual arms
