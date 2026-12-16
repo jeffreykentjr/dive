@@ -27,7 +27,7 @@ use num_traits::ToPrimitive;
 use crate::bdd::{Bdd, Bit};
 use crate::dialect;
 use crate::error::{Error, require, require_index_permutation};
-use crate::eval::structural;
+use crate::eval::{records, structural};
 use crate::input::Profile;
 use crate::model::{Cx, Deferred};
 use crate::ordered::OrderedMap;
@@ -798,8 +798,11 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
         _ => right,
     };
     if matches!(left, Value::Sequence(_)) || matches!(right, Value::Sequence(_)) {
-        let a = structural::as_sequence(cx, left)?;
-        let b = structural::as_sequence(cx, right)?;
+        // A function on `1..n` is the tuple of its values.
+        let left = records::tuple_of(cx, left.clone())?;
+        let right = records::tuple_of(cx, right.clone())?;
+        let a = structural::as_sequence(cx, &left)?;
+        let b = structural::as_sequence(cx, &right)?;
         let (Some(a), Some(b)) = (a, b) else {
             return Err(Error::refusal("mixed-type equality"));
         };
@@ -816,6 +819,10 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
                 return over_records(cx, &records, |cx, record| {
                     dialect::same(cx, record, &function)
                 });
+            }
+            // A function on `1..n` is the tuple of its values.
+            if let Some(tuples) = records::function_tuple(cx, function)? {
+                return dialect::same(cx, &Value::Atom(atom.clone()), &tuples.into());
             }
         }
         _ => {}

@@ -193,6 +193,19 @@ Low == x < 3
 ====
 ";
 
+/// A `LAMBDA` that reads a bound variable of the frame of its use.
+const CAPTURE: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..4
+G(Q(_), v) == Q(v) /\ Q(v + 1)
+F(P(_), v) == G(P, v)
+Init == x = 0
+Next == x' = (x + 1) % 5
+Capture == \A k \in 0..1 : F(LAMBDA n : n # k + 3, x)
+====
+";
+
 #[test]
 fn operator_arguments_agree_with_core() -> Checked {
     let folder = Folder::new("agree")?;
@@ -202,6 +215,7 @@ fn operator_arguments_agree_with_core() -> Checked {
         (OPERATORS, "TypeInvariant Wraps"),
         (OPERATORS, "TypeInvariant Small"),
         (OPERATORS, "TypeInvariant Ahead"),
+        (CAPTURE, "TypeInvariant Capture"),
         (PRIMED, "TypeInvariant Same"),
         (PRIMED, "TypeInvariant Low"),
     ] {
@@ -212,26 +226,18 @@ fn operator_arguments_agree_with_core() -> Checked {
 }
 
 #[test]
-fn a_captured_lambda_and_a_builtin_argument_are_refused() -> Checked {
+fn a_builtin_argument_is_refused() -> Checked {
     let folder = Folder::new("refused")?;
-    // A `LAMBDA` that reads a bound variable of the frame of its use, and a
-    // built-in operator passed as an argument, are refused by name.
-    for (definition, reason) in [
-        (
-            "Capture == \\A k \\in 0..1 : F(LAMBDA n : n # k + 7, x)",
-            "captured local",
-        ),
-        (
-            "Pair(B(_, _)) == B({x}, {2})\nCapture == Pair(\\cup) # {}",
-            "operator argument",
-        ),
-    ] {
-        let module = OPERATORS.replace("====", &format!("{definition}\n===="));
-        let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Capture\nCHECK_DEADLOCK FALSE\n";
-        let (status, row) = folder.check(&module, cfg, 5)?;
-        assert_eq!(status, Status::Unsupported, "{row:?}");
-        assert!(text(&row, "reason").contains(reason), "{row:?}");
-    }
+    // A built-in operator passed as an argument is refused by name.
+    let definition = "Pair(B(_, _)) == B({x}, {2})\nCapture == Pair(\\cup) # {}";
+    let module = OPERATORS.replace("====", &format!("{definition}\n===="));
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Capture\nCHECK_DEADLOCK FALSE\n";
+    let (status, row) = folder.check(&module, cfg, 5)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert!(
+        text(&row, "reason").contains("operator argument"),
+        "{row:?}"
+    );
     Ok(())
 }
 

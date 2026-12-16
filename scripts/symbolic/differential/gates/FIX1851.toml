@@ -9,6 +9,11 @@ through = "layer"
 trial = 3
 
 [[gate]]
+entries = ["set-map-function-element"]
+through = "layer"
+trial = 3
+
+[[gate]]
 entries = ["set-map-duplicates"]
 through = "layer"
 trial = 2
@@ -34,5 +39,5 @@ through = "layer"
 trial = 1
 
 [[gate]]
-entries = ["set-map-sequence-search", "set-map-sequence-refined", "set-map-sequence-inductive", "set-map-limit-over", "set-map-function-element", "set-map-boolean-element"]
+entries = ["set-map-sequence-search", "set-map-sequence-refined", "set-map-sequence-inductive", "set-map-limit-over", "set-map-boolean-element"]
 through = "end"

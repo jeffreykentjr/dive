@@ -63,13 +63,13 @@ pub struct Env {
     /// Bound variables, operator arguments and `LET` values of the current
     /// frame, by slot.
     pub locals: OrderedMap<Slot, Value>,
-    /// The definitions bound to the operator parameters of the current
-    /// frame (`P` in `Op(P(_)) == P(1)`), by slot: an operator argument is
-    /// passed by name. Shared and absent when there are none, so that an
-    /// environment stays small on the action walk's stack.
-    pub operators: Option<Rc<OrderedMap<Slot, DefId>>>,
-    /// The value `@` stands for inside an `EXCEPT` update.
-    pub at: Option<Value>,
+    /// The operator arguments of the current frame and the frame that
+    /// encloses it ([`Scope`]). Shared and absent for a frame with neither,
+    /// so that an environment stays small on the action walk's stack.
+    pub scope: Option<Rc<Scope>>,
+    /// What `@` stands for inside an `EXCEPT` update ([`At`]), behind one
+    /// pointer so that an environment stays small.
+    pub at: Option<Rc<At>>,
     /// `LET` values read where they are used, by slot: a definition whose
     /// eager reading met a partial operator ([`Lazy`]). Boxed behind one
     /// pointer, so that the environments the walks keep on the stack stay
@@ -78,6 +78,51 @@ pub struct Env {
     /// The bindings `e'` must not read ([`Stale`]); absent when there are
     /// none, behind one pointer for the same reason.
     stale: Option<Rc<Stale>>,
+}
+
+/// The value `@` stands for inside an `EXCEPT` update, and which update
+/// bound it: each update read has its own number ([`Model::updates`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct At {
+    /// The old value of the member the update replaces.
+    pub value: Value,
+    /// The update's number.
+    pub update: u64,
+}
+
+/// What a frame binds besides values.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Scope {
+    /// Whether this is the frame of a `LET` operator or `LAMBDA` called
+    /// under an update other than the one it was written in. TLC reads `@`
+    /// in such a body as the caller's, where TLA+ reads the enclosing
+    /// update's, so `@` read through this frame is refused
+    /// ([`crate::eval::core::AT_HIDDEN`]).
+    pub at_hidden: bool,
+    /// The operators bound to the frame's operator parameters (`P` in
+    /// `Op(P(_)) == P(1)`), by slot.
+    pub operators: OrderedMap<Slot, Closure>,
+    /// The frame a `LET` operator or `LAMBDA` was created in, which its
+    /// body's names of enclosing frames (`up > 0`) read: `None` for the
+    /// frame of a top-level definition.
+    pub parent: Option<Rc<Env>>,
+    /// The `LET` operators with parameters defined in this frame, each with
+    /// the frame as it stood where it was defined: its earlier `LET`
+    /// definitions, bound variables and `@`. A call of one encloses its
+    /// frame in that snapshot, so its names are read lexically.
+    pub closures: OrderedMap<DefId, Rc<Env>>,
+}
+
+/// An operator as a value: a user definition with the frame it was created
+/// in. A top-level definition has none; a `LET` operator has the frame of
+/// its `LET` and a `LAMBDA` the frame of its use, so that the names it
+/// captures are read where it was written, never where it is called.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Closure {
+    /// The definition.
+    pub def: DefId,
+    /// The frame that encloses the definition's own frame.
+    pub parent: Option<Rc<Env>>,
 }
 
 /// The bindings of an [`Env`] made outside `e'` that hold a value of the
@@ -93,10 +138,83 @@ struct Stale {
 
 impl Env {
     /// Whether no bound variable, operator argument or `LET` value is in
-    /// scope.
+    /// scope, in this frame or an enclosing one.
     #[must_use]
     pub fn no_locals(&self) -> bool {
-        self.locals.is_empty() && self.lazy.is_none()
+        self.locals.is_empty() && self.lazy.is_none() && self.scope.is_none()
+    }
+
+    /// The frame that encloses this one.
+    #[must_use]
+    pub fn parent(&self) -> Option<&Env> {
+        self.scope.as_deref()?.parent.as_deref()
+    }
+
+    /// The frame `up` frames out: this one for 0, `None` past the
+    /// outermost one.
+    #[must_use]
+    pub fn frame(&self, up: u32) -> Option<&Env> {
+        let mut frame = self;
+        for _ in 0..up {
+            frame = frame.parent()?;
+        }
+        Some(frame)
+    }
+
+    /// How many frames enclose this one: the IR's frame depth
+    /// ([`dive_ir::Def::depth`]) of the definition it belongs to.
+    #[must_use]
+    pub fn depth(&self) -> u32 {
+        let mut depth = 0;
+        let mut frame = self;
+        while let Some(parent) = frame.parent() {
+            depth += 1;
+            frame = parent;
+        }
+        depth
+    }
+
+    /// The operator bound to the operator parameter in `slot` of this frame.
+    #[must_use]
+    pub fn operator(&self, slot: Slot) -> Option<&Closure> {
+        self.scope.as_deref()?.operators.get(&slot)
+    }
+
+    /// Records that the `LET` operator `def` is defined here, enclosing
+    /// the frame as it stands now.
+    pub fn bind_closure(&mut self, def: DefId) {
+        let snapshot = Rc::new(self.clone());
+        let scope = Rc::make_mut(self.scope.get_or_insert_with(Rc::default));
+        scope.closures.insert(def, snapshot);
+    }
+
+    /// The frame recorded for the `LET` operator `def` in this frame.
+    #[must_use]
+    pub fn closure(&self, def: DefId) -> Option<Rc<Env>> {
+        self.scope.as_deref()?.closures.get(&def).cloned()
+    }
+
+    /// The update whose `@` an `@` here stands for in both TLA+ and TLC:
+    /// `None` outside every update and past a frame where the two differ
+    /// ([`Scope::at_hidden`]).
+    #[must_use]
+    pub fn at_update(&self) -> Option<u64> {
+        let mut frame = self;
+        loop {
+            if let Some(at) = &frame.at {
+                return Some(at.update);
+            }
+            if frame.at_hidden() {
+                return None;
+            }
+            frame = frame.parent()?;
+        }
+    }
+
+    /// Whether `@` read through this frame is refused ([`Scope::at_hidden`]).
+    #[must_use]
+    pub fn at_hidden(&self) -> bool {
+        self.scope.as_ref().is_some_and(|scope| scope.at_hidden)
     }
 
     /// The lazy `LET` value of `slot`, if any.
@@ -139,9 +257,10 @@ impl Env {
         }
     }
 
-    /// Binds `@` to `value`; `stale` when it is bound outside `e'`.
-    pub fn set_at(&mut self, value: Value, stale: bool) {
-        self.at = Some(value);
+    /// Binds `@` to `value` for update number `update`; `stale` when it is
+    /// bound outside `e'`.
+    pub fn set_at(&mut self, value: Value, update: u64, stale: bool) {
+        self.at = Some(Rc::new(At { value, update }));
         if stale != self.at_stale() {
             self.edit_stale(|marks| marks.at = stale);
         }
@@ -294,6 +413,9 @@ pub struct Model {
     /// How many reads of a stale binding ([`Env::is_stale`]) have been made:
     /// a binding whose reading moved it holds a current-state value too.
     pub stale_reads: u64,
+    /// How many `EXCEPT` updates have been read: the number of the next
+    /// one's `@` binding ([`Env::at_update`]).
+    pub updates: u64,
     /// While the right side of an assignment `x' = e` (`x = e` in `Init`)
     /// is read, its path condition: the states in which Core evaluates it.
     /// `None` elsewhere, where every state counts.
@@ -390,6 +512,7 @@ impl Model {
             reading_init: true,
             priming: false,
             stale_reads: 0,
+            updates: 0,
             choose_guard: None,
             symmetry: false,
             refining: false,

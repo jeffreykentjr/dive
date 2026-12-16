@@ -124,7 +124,10 @@ can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 [0..3 -> SUBSET R]]`; it is the function on its field names, so it equals
 `[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
 inside a set, or as a function argument, is refused by name. A
-sequence is a tuple: `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
+sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
+v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
+on another domain compared with a tuple is refused as `mixed-type equality`.
+`Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
 `SelectSeq` with a defined test operator, and `SequencesExt`'s `IsPrefix`,
 work on sequences the layout bounds, also when the sequence depends on the state; a test that reads the
 state is refused by name. `DOMAIN s` of a sequence is `1..Len(s)` in each
@@ -221,9 +224,13 @@ finite function domain` only where TLC would apply the function there, so
 `IF x < 2 THEN f[x] = 0 ELSE TRUE` over `f \in [0..1 -> 0..1]` is read.
 An operator may be passed to an operator parameter, as in `Twice(P(_), v) ==
 P(P(v))` called with `Inc` or `LAMBDA n : n + 1`, and passed on to another
-operator. Each application calls the definition passed. A `LAMBDA` that
-reads a bound name of the expression it appears in is refused as `captured
-local`, and a built-in or standard operator passed as an argument is refused
+operator. Each application calls the definition passed. A `LET` operator or
+`LAMBDA` reads the names of the expression it is written in, its bound
+variables, `LET` values and `@`, as they stand there, wherever it is
+applied. TLC reads `@` in such a body as the caller's, so one applied inside
+another `EXCEPT` update than the one it was written in is refused where it
+reads `@` (`@ in a LET operator or LAMBDA applied under another EXCEPT
+update`). A built-in or standard operator passed as an argument is refused
 as `operator argument`.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},

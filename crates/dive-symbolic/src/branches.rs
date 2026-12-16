@@ -326,11 +326,15 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         // A lazy `LET` value stands where its use does, as an operator body
         // does: TLC walks its definition there.
         Expr::Local(local)
-            if local.up == 0
-                && !call.env.locals.contains_key(&local.slot)
-                && call.env.lazy(local.slot).is_some() =>
+            if call.env.frame(local.up).is_some_and(|frame| {
+                !frame.locals.contains_key(&local.slot) && frame.lazy(local.slot).is_some()
+            }) =>
         {
-            let Some(lazy) = call.env.lazy(local.slot) else {
+            let Some(lazy) = call
+                .env
+                .frame(local.up)
+                .and_then(|frame| frame.lazy(local.slot))
+            else {
                 return Err(Error::Bug("a lazy LET value vanished".to_owned()));
             };
             return recurse(cx, call, lazy.body, &lazy.env, call.action_conjunct, emit);
