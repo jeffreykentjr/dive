@@ -326,6 +326,13 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         } => {
             return yield_guard(cx, call, emit);
         }
+        // TLC evaluates a constant-level module definition without
+        // arguments once, before the search (`processConstantDefns`), and
+        // reads its value wherever it stands: one test, one witness, however
+        // many of its disjuncts hold. A `LET` definition is walked.
+        Expr::Def(_) if node.level == Level::Constant => {
+            return yield_guard(cx, call, emit);
+        }
         Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
             let (body, frame) = called(cx, call, *def, &[])?;
             return recurse(cx, call, body, &frame, call.action_conjunct, emit);
@@ -925,9 +932,14 @@ fn boolean_alternatives(
 ) -> Result<(), Error> {
     // A literal disjunction inside an action conjunction enumerates its arms
     // until all variables are bound. A completed assignment can instead
-    // evaluate a pending state predicate as one Boolean.
-    let can_count_arms =
-        call.action_conjunct && call.assigned.len() < cx.model.names.len() && level == Level::State;
+    // evaluate a pending state predicate as one Boolean. A constant-level
+    // disjunction, as in an operator body over its parameters such as
+    // `IsSafe(S) == \/ S \subseteq C \/ ...`, is walked the same way; only a
+    // constant definition without arguments is read as one value, before
+    // its body is reached.
+    let can_count_arms = call.action_conjunct
+        && call.assigned.len() < cx.model.names.len()
+        && matches!(level, Level::State | Level::Constant);
     let mut alternatives = Vec::with_capacity(items.len());
     let mut overlapping = false;
     let mut combined = cx.manager.constant(false);
