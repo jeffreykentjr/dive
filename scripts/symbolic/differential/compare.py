@@ -770,7 +770,7 @@ def check_contract(name, events, contract):
         if not (whole or (segment["cut"] and exhausted)):
             raise Harness(f"{name}: segment {segment['key']} does not fit README.md's sequence for {kind}: "
                           f"{' '.join(stages)}")
-        if (stages[0] == "input") == (segment["opened"] in ("value-permutation", "whole-values", "layout-growth")):
+        if (stages[0] == "input") == (segment["opened"] in ("value-permutation", "whole-values", "layout-growth", "layout-choice")):
             raise Harness(f"{name}: segment {segment['key']} opened by {segment['opened']} "
                           f"{'has' if stages[0] == 'input' else 'lacks'} an input event")
 

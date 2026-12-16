@@ -936,7 +936,7 @@ fn check_configured_inner(
         // generated state and step, also on one that leaves the model, so
         // the quotient is certified for them there too (D-058).
         let safety_atoms = crate::core_engine::view_safety_atoms(&model);
-        if let Err(stop) = crate::core_view::certify(
+        let mut certified = crate::core_view::certify(
             &model,
             graph_check.native_predicates(),
             &safety_atoms,
@@ -944,7 +944,34 @@ fn check_configured_inner(
             &mut values,
             options,
             &control,
-        ) {
+        );
+        // A VIEW that drops the common prefix of a function of sequences
+        // is certified by shifting instead (#1848).
+        let mut shifted = None;
+        if let Err(Ok(masked)) = &certified {
+            certified = match crate::core_view::certify_shift(
+                &model,
+                graph_check.native_predicates(),
+                &safety_atoms,
+                &graph,
+                &mut values,
+                options,
+                &control,
+            ) {
+                // A violation's word is lifted by shifting, and its loop
+                // closes on a shifted state, which the report finds from
+                // the lifted word (`crate::temporal::native`).
+                Ok(s) => {
+                    shifted = Some(s);
+                    Ok(())
+                }
+                // The masked certificate's reason names the construct; the
+                // shifted one's, the shape it needs.
+                Err(Ok(why)) => Err(Ok(format!("{masked}; {why}"))),
+                Err(stop) => Err(stop),
+            };
+        }
+        if let Err(stop) = certified {
             record_metrics(run, &graph, &values, &atoms);
             return match stop {
                 Ok(reason) => refused(
@@ -969,6 +996,7 @@ fn check_configured_inner(
                 ),
             };
         }
+        graph_check.set_view_shift(shifted);
     }
     let captured_safety = safety.clone();
     let checks = graph_check.periodic_checks();

@@ -266,7 +266,7 @@ class Stream:
         elif pending is not None:
             cause = pending["cause"]
             if cause == "refusal":
-                cause = "whole-values" if kind == "whole" else "restart"
+                cause = {"whole": "whole-values", "path": "layout-choice"}.get(kind, "restart")
             self.emit("retry", cause=cause, at=pending["at"], reason=pending["reason"],
                       **{"class": pending["class"]})
         return pending is not None

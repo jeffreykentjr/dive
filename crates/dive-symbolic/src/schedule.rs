@@ -90,7 +90,7 @@ mod tests {
 
     use num_bigint::BigUint;
 
-    use super::Forward;
+    use super::{Forward, history_budget};
     use crate::Limits;
     use crate::bdd::Manager;
     use crate::bind;
@@ -98,7 +98,7 @@ mod tests {
     use crate::error::{Error, StopReason};
     use crate::input::{InputFormat, NamedExpr, SymbolicInput};
     use crate::model::Cx;
-    use crate::probe::Silent;
+    use crate::probe::{Probe, Silent};
 
     type Checked<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -221,6 +221,66 @@ Next == \E i \in 0..4 :
         }
         assert!(stopped > 0, "no budget was small enough to stop");
         assert!(retried > 0, "no budget exercised the raw retry");
+        Ok(())
+    }
+
+    /// A probe that wants events.
+    struct Listening;
+
+    impl Probe for Listening {
+        fn enabled(&self) -> bool {
+            true
+        }
+    }
+
+    /// A one-shot check without a probe drops layers past 2^20 nodes,
+    /// or past half of a smaller node budget, and never below one node; a
+    /// retained revision or a listening probe keeps every layer.
+    #[test]
+    fn history_budget_follows_the_node_budget() -> Checked<()> {
+        let input = input()?;
+        let unbounded = Limits::default();
+        let mut manager = Manager::new(&unbounded)?;
+        let request = bind::Request {
+            input: &input,
+            type_invariant: Some("TypeInvariant"),
+            order_by_path: false,
+            single_partition: false,
+            learned: None,
+            direct_induction: false,
+        };
+        let mut bound = bind::step(&mut manager, &request, &unbounded, &mut Silent)?;
+        let ir = Arc::clone(&input.ir);
+        let mut budget_of = |node_budget: Option<usize>, adaptive: bool, listening: bool| {
+            let limits = node_budget.map_or_else(Limits::default, |nodes| {
+                Limits::default().with_node_budget(nodes)
+            });
+            let (mut silent, mut listener) = (Silent, Listening);
+            let probe: &mut dyn Probe = if listening {
+                &mut listener
+            } else {
+                &mut silent
+            };
+            let mut cx = Cx::new(
+                &ir,
+                &mut manager,
+                &mut bound.model,
+                &*bound.dialect,
+                &limits,
+                probe,
+            );
+            cx.adaptive_layers = adaptive;
+            history_budget(&cx)
+        };
+        assert_eq!(budget_of(None, true, false), Some(1 << 20));
+        assert_eq!(budget_of(Some(1_000), true, false), Some(500));
+        assert_eq!(budget_of(Some(1_001), true, false), Some(500));
+        assert_eq!(budget_of(Some(1), true, false), Some(1));
+        assert_eq!(budget_of(Some((2 << 20) + 6), true, false), Some(1 << 20));
+        assert_eq!(budget_of(Some(1_000), false, false), None);
+        assert_eq!(budget_of(None, false, false), None);
+        assert_eq!(budget_of(Some(1_000), true, true), None);
+        assert_eq!(budget_of(None, false, true), None);
         Ok(())
     }
 }
