@@ -314,7 +314,7 @@ fn walk_refusals() -> Outcome<()> {
         (
             paint(r"(1 + 1) /\ UNCHANGED <<x, got>>")
                 .replace("CONSTANTS", "EXTENDS Naturals\nCONSTANTS"),
-            "nondeterministic standard action guard",
+            "expected a Boolean expression",
         ),
         (
             paint(KEEP).replace(

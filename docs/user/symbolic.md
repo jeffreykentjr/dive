@@ -125,8 +125,8 @@ can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 `[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
 inside a set, or as a function argument, is refused by name. A
 sequence is a tuple: `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
-`SelectSeq` with a defined test operator work on sequences the layout
-bounds, also when the sequence depends on the state; a test that reads the
+`SelectSeq` with a defined test operator, and `SequencesExt`'s `IsPrefix`,
+work on sequences the layout bounds, also when the sequence depends on the state; a test that reads the
 state is refused by name. `DOMAIN s` of a sequence is `1..Len(s)` in each
 state, `DOMAIN r` of a record is its field names, and `DOMAIN f` of a
 function is its fixed domain, so `ToSet(s) == {s[i] : i \in DOMAIN s}` is
@@ -165,7 +165,8 @@ must assign every variable. The checker expands at most 100,000 initial
 choices, except for an `Init` that gives each variable its own `x \in S` or
 `x = e` over values of the layout: that one is built directly, whatever the
 number of initial states. `Next` may use bounded choices, disjunction,
-`UNCHANGED`, `IF`, `CASE` around actions, `EXCEPT` through known indices and
+`UNCHANGED`, `IF`, `CASE` around actions, conjuncts that apply a standard
+operator the checker reads, such as `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through known indices and
 record fields with any number of clauses, and the usual Boolean, set and
 arithmetic operators, including unary minus and `\div`.
 A quantifier or set builder may range over `SUBSET S` for a finite set of
