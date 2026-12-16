@@ -459,6 +459,53 @@ pub fn key(cx: &mut Cx<'_>, value: &Value) -> Result<Key, Error> {
     }
 }
 
+/// The live alternatives of a state-dependent scalar index: every key whose
+/// condition is not false, in key order, or `None` when `value` is a set or
+/// one alternative under every state (the ground case [`key`] reads). A
+/// spare layout code is no value: it is skipped only where
+/// `branches::legal_codes` rules it out, the states no
+/// search reaches, and one live in a legal state refuses with `spare`.
+///
+/// # Errors
+///
+/// A refusal of a value that is not a scalar, of one with no live
+/// alternative, and `spare`; a stop.
+pub fn live_alternatives(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    spare: &str,
+) -> Result<Option<Vec<(Key, Bdd)>>, Error> {
+    if matches!(value, Value::Members(_)) {
+        return Ok(None);
+    }
+    let whole = structural::whole(cx, value)?;
+    let Value::Atom(atom) = &whole else {
+        return Err(Error::refusal("expected a ground model value"));
+    };
+    let live: Vec<(Key, Bdd)> = atom
+        .0
+        .iter()
+        .filter(|(_, when)| !cx.manager.is_false(when))
+        .map(|(key, when)| (key.clone(), when.clone()))
+        .collect();
+    match live.as_slice() {
+        [] => return Err(Error::refusal("symbolic function index or binder element")),
+        [(key, when)] if !key.is_padding() && cx.manager.is_true(when) => return Ok(None),
+        _ => {}
+    }
+    let mut out = Vec::with_capacity(live.len());
+    for (key, when) in live {
+        if key.is_padding() {
+            let legal = crate::branches::legal_codes(cx)?;
+            let reached = cx.manager.and(&when, &legal)?;
+            require(cx.manager.is_false(&reached), spare)?;
+            continue;
+        }
+        out.push((key, when));
+    }
+    Ok(Some(out))
+}
+
 /// The value a bound variable takes for `key`.
 ///
 /// # Errors

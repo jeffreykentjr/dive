@@ -844,9 +844,9 @@ fn replace(
         _ => return Err(Error::refusal("EXCEPT through a nonfunction")),
     };
     let Some(member) = function.0.get(key) else {
-        let truth = cx.manager.constant(true);
-        ops::partial(cx, &truth, "EXCEPT index outside finite function domain")?;
-        // TLC never evaluates the update here: any value will do.
+        // `[f EXCEPT ![k] = e]` is `[x \in DOMAIN f |-> IF x = k THEN e ELSE
+        // f[x]]`: `f` itself for `k` outside its domain, as Core and TLC
+        // give, without reading `e`.
         return Ok(Value::Function(function));
     };
     let replaced = replace(cx, member.clone(), rest, update, env, assigned)?;
@@ -938,7 +938,8 @@ fn replace_field(
 /// first; then each clause in turn, its path left to right and then its
 /// value, applies to the result of the clauses before it, as
 /// `[[f EXCEPT ![a] = e] EXCEPT ![b] = d]` does. A path step into a record
-/// replaces its field.
+/// replaces its field. A path index that depends on the state updates `f`
+/// at each of its alternatives under that alternative's condition.
 ///
 /// # Errors
 ///
@@ -953,14 +954,76 @@ pub fn except(
 ) -> Result<Value, Error> {
     let mut value = eval::eval(cx, base, env, assigned)?;
     for update in updates {
-        let mut path = Vec::with_capacity(update.path.len());
+        let mut steps = Vec::with_capacity(update.path.len());
         for &step in &update.path {
             let index = eval::eval(cx, step, env, assigned)?;
-            path.push(ops::key(cx, &index)?);
+            let alternatives =
+                ops::live_alternatives(cx, &index, "EXCEPT index on a spare layout code")?;
+            steps.push(match alternatives {
+                Some(alternatives) => alternatives,
+                None => vec![(ops::key(cx, &index)?, cx.manager.constant(true))],
+            });
         }
-        value = replace(cx, value, &path, update.value, env, assigned)?;
+        let mut paths: Vec<(Vec<Key>, Bdd)> = vec![(Vec::new(), cx.manager.constant(true))];
+        for step in &steps {
+            let mut longer = Vec::new();
+            for (path, when) in &paths {
+                for (key, condition) in step {
+                    let both = cx.manager.and(when, condition)?;
+                    if cx.manager.is_false(&both) {
+                        continue;
+                    }
+                    let mut extended = path.clone();
+                    extended.push(key.clone());
+                    longer.push((extended, both));
+                }
+            }
+            require(
+                longer.len() <= EXCEPT_PATH_LIMIT,
+                "EXCEPT path exceeds 16384 alternatives",
+            )?;
+            paths = longer;
+        }
+        value = replace_paths(cx, value, &paths, update.value, env, assigned)?;
     }
     Ok(value)
+}
+
+/// The most index combinations one `EXCEPT` clause may take.
+const EXCEPT_PATH_LIMIT: usize = 16_384;
+
+/// `value` with one `EXCEPT` clause applied along each path, each under
+/// its condition: `[f EXCEPT ![k] = e]` is
+/// `[x \in DOMAIN f |-> IF x = k THEN e ELSE f[x]]`, so a state-dependent
+/// index `k` selects, for each of its alternatives, `f` updated there, with
+/// `@` that alternative's member and `e` read under its condition.
+fn replace_paths(
+    cx: &mut Cx<'_>,
+    value: Value,
+    paths: &[(Vec<Key>, Bdd)],
+    update: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    if let [(path, when)] = paths
+        && cx.manager.is_true(when)
+    {
+        return replace(cx, value, path, update, env, assigned);
+    }
+    let mut results = Vec::with_capacity(paths.len());
+    for (path, when) in paths {
+        let replaced = ops::narrowed(cx, when, |cx| {
+            replace(cx, value.clone(), path, update, env, assigned)
+        })?;
+        results.push((when.clone(), replaced));
+    }
+    let Some((_, mut chosen)) = results.pop() else {
+        return Ok(value);
+    };
+    for (when, replaced) in results.iter().rev() {
+        chosen = ops::select(cx, when, replaced, &chosen)?;
+    }
+    Ok(chosen)
 }
 
 /// A conjunction or disjunction list (`Junction`). Every item is evaluated,

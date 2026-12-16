@@ -244,16 +244,14 @@ Sets == [p \in {1} |-> {1}]
 Both == [Zero EXCEPT ![1] = 1, ![2] = 1] = [p \in {1, 2} |-> 1]
 Chained == [Sets EXCEPT ![1] = @ \cup {2}, ![1] = @ \cup {3}][1] = {1, 2, 3}
 Later == [Zero EXCEPT ![1] = 1, ![1] = 2][1] = 2
-Outside == [Zero EXCEPT ![1] = 1, ![3] = 1]
+Outside == [Zero EXCEPT ![1] = 1, ![3] = 1] = [Zero EXCEPT ![1] = 1]
 ";
     with_defs(defs, |cx| {
-        for name in ["Both", "Chained", "Later"] {
+        // An index outside the domain leaves the function as it is, as Core
+        // and TLC give.
+        for name in ["Both", "Chained", "Later", "Outside"] {
             assert!(truth(cx, name)?, "{name}");
         }
-        assert_eq!(
-            refusal(value(cx, "Outside"))?,
-            "EXCEPT index outside finite function domain"
-        );
         Ok(())
     })
 }
@@ -320,10 +318,11 @@ T3 == [[a |-> 1, b |-> 2] EXCEPT !.a = @ + 1, !.b = 0] = [a |-> 2, b |-> 0]
 T4 == [[p \in {1} |-> [a |-> 1]] EXCEPT ![1].a = 5][1].a = 5
 T5 == \A r \in [a : {1, 2}, b : {3}] : [r EXCEPT !.a = 3 - @].a = 3 - r.a
 T6 == [[a |-> 1, b |-> 2] EXCEPT !.a = 1] = [a |-> 1, b |-> 2]
+T7 == [Zero EXCEPT ![1] = 1, ![3] = 2] = [Zero EXCEPT ![1] = 1]
 F1 == [Zero EXCEPT ![1] = 1, ![1] = 0] = [Zero EXCEPT ![1] = 1]
 ";
     with_defs(defs, |cx| {
-        for index in 1..=6 {
+        for index in 1..=7 {
             assert!(truth(cx, &format!("T{index}"))?, "T{index}");
         }
         assert!(!truth(cx, "F1")?, "F1");
@@ -334,12 +333,10 @@ F1 == [Zero EXCEPT ![1] = 1, ![1] = 0] = [Zero EXCEPT ![1] = 1]
 Zero == [p \in {1, 2} |-> 0]
 Missing == [[a |-> 1] EXCEPT !.b = 2]
 Scalar == [1 EXCEPT ![1] = 2]
-Later == [Zero EXCEPT ![1] = 1, ![3] = 2]
 ",
         &[
             ("Missing", "EXCEPT index outside finite function domain"),
             ("Scalar", "EXCEPT through a nonfunction"),
-            ("Later", "EXCEPT index outside finite function domain"),
         ],
     )
 }
@@ -731,7 +728,6 @@ Index == [p \in {1} |-> TRUE][2]
 Symbolic == [p \in {1} |-> TRUE][[q \in {1} |-> 1]]
 Nonscalars == {[p \in {1} |-> 1]}
 Through == [[p \in {1} |-> 1] EXCEPT ![1][2] = 2]
-Outside == [[p \in {1} |-> 1] EXCEPT ![2] = 2]
 Unary == UNION {1}
 NotAFunction == DOMAIN 1
 SetKind == {1} \cup [p \in {1} |-> 1]
@@ -744,7 +740,6 @@ Case == CASE TRUE -> TRUE
             ("Symbolic", "expected a ground model value"),
             ("Nonscalars", "set of nonscalars"),
             ("Through", "EXCEPT through a nonfunction"),
-            ("Outside", "EXCEPT index outside finite function domain"),
             ("Unary", "unsupported builtin BigUnion"),
             ("NotAFunction", "DOMAIN of a value that is not a function"),
             ("SetKind", "set operation kind"),
