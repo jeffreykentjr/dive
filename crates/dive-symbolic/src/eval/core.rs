@@ -739,13 +739,14 @@ pub fn quant(
 /// `f[x]` (`FcnApply`). The function is evaluated and checked before the
 /// argument. An argument whose value depends on the state, such as
 /// `who_is_on_bank[bank_of_boat]`, selects `f[k]` under the condition of
-/// each alternative `k`; padding alternatives are skipped, as in `r.f`.
+/// each live alternative `k` ([`ops::live_alternatives`]), for a function,
+/// a tuple or a sequence alike.
 ///
 /// # Errors
 ///
 /// A refusal of a value that is not a function, of an argument that is not
-/// a scalar, of an alternative outside the domain, and the refusals of
-/// [`ops::select`].
+/// a scalar, of an alternative outside the domain, of a spare layout code
+/// in a legal state, and the refusals of [`ops::select`].
 pub fn fcn_apply(
     cx: &mut Cx<'_>,
     fcn: ExprId,
@@ -758,20 +759,20 @@ pub fn fcn_apply(
         Value::Function(function) => function,
         Value::Atom(tuples) => {
             let argument = eval::eval(cx, arg, env, assigned)?;
-            let key = ops::key(cx, &argument)?;
-            return super::records::component(cx, &tuples, &key);
+            return by_index(cx, &argument, |cx, key| {
+                super::records::component(cx, &tuples, key)
+            });
         }
         Value::Sequence(sequence) => {
             let argument = eval::eval(cx, arg, env, assigned)?;
-            let key = ops::key(cx, &argument)?;
-            return super::structural::apply(cx, &sequence, &key);
+            return by_index(cx, &argument, |cx, key| {
+                super::structural::apply(cx, &sequence, key)
+            });
         }
         _ => return Err(Error::refusal("function application")),
     };
     let argument = eval::eval(cx, arg, env, assigned)?;
-    if let Value::Atom(atom) = &argument
-        && let Some(value) = state_index(cx, &function, atom)?
-    {
+    if let Some(value) = state_index(cx, &function, &argument)? {
         return Ok(value);
     }
     let key = ops::key(cx, &argument)?;
@@ -784,37 +785,64 @@ pub fn fcn_apply(
     Ok(Atom(OrderedMap::new()).into())
 }
 
+/// The refusal of a function index live on a spare layout code.
+const SPARE_INDEX: &str = "function index on a spare layout code";
+
+/// `read(k)` under the condition of each live alternative `k` of a
+/// state-dependent index, the last one standing for the rest; `read` of
+/// the key of a ground index. `read` records or refuses its own partial
+/// operators under the narrowed context.
+fn by_index(
+    cx: &mut Cx<'_>,
+    argument: &Value,
+    read: impl Fn(&mut Cx<'_>, &Key) -> Result<Value, Error>,
+) -> Result<Value, Error> {
+    let Some(alternatives) = ops::live_alternatives(cx, argument, SPARE_INDEX)? else {
+        let key = ops::key(cx, argument)?;
+        return read(cx, &key);
+    };
+    // Python reads every alternative before it selects.
+    let mut values = Vec::with_capacity(alternatives.len());
+    for (key, when) in &alternatives {
+        let value = ops::narrowed(cx, when, |cx| read(cx, key))?;
+        values.push((when, value));
+    }
+    let Some((_, mut value)) = values.pop() else {
+        // Only spare codes no legal state holds: any value will do.
+        return Ok(Atom::default().into());
+    };
+    for (when, chosen) in values.iter().rev() {
+        value = ops::select(cx, when, chosen, &value)?;
+    }
+    Ok(value)
+}
+
 /// `f[x]` for a scalar `x` with more than one live alternative, or one
 /// that is not certain: `f[k]` under the condition of each alternative `k`
 /// in turn, the last one standing for the rest. An alternative outside the
 /// domain is a partial operator, recorded or refused where TLC applies `f`
-/// there ([`ops::partial`]), and left out. `None` when `x` is a ground
-/// scalar, which [`ops::key`] reads.
-fn state_index(cx: &mut Cx<'_>, function: &Function, atom: &Atom) -> Result<Option<Value>, Error> {
-    let live: Vec<(&Key, &Bdd)> = atom
-        .0
-        .iter()
-        .filter(|(key, when)| !key.is_padding() && !cx.manager.is_false(when))
-        .collect();
-    if let [(_, when)] = live.as_slice()
-        && cx.manager.is_true(when)
-    {
+/// there ([`ops::partial`]), and left out. `None` when `x` is a set or a
+/// ground scalar, which [`ops::key`] reads.
+fn state_index(
+    cx: &mut Cx<'_>,
+    function: &Function,
+    argument: &Value,
+) -> Result<Option<Value>, Error> {
+    let Some(live) = ops::live_alternatives(cx, argument, SPARE_INDEX)? else {
         return Ok(None);
-    }
+    };
     // Python checks every alternative before it selects.
     let mut members = Vec::with_capacity(live.len());
-    for &(key, when) in &live {
+    for (key, when) in &live {
         match function.0.get(key) {
             Some(member) => members.push((when, member.clone())),
             None => ops::partial(cx, when, "index outside finite function domain")?,
         }
     }
     let Some((_, mut value)) = members.pop() else {
-        if live.is_empty() {
-            return Ok(None);
-        }
-        // Every alternative was recorded: any value will do, and a member
-        // of `f` has the kind its reader expects.
+        // Every alternative was recorded, or only spare codes no legal
+        // state holds are live: any value will do, and a member of `f` has
+        // the kind its reader expects.
         return Ok(Some(match function.0.values().next() {
             Some(member) => member.clone(),
             None => Atom(OrderedMap::new()).into(),

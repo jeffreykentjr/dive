@@ -1,0 +1,11 @@
+# Slice FIX1560r: declared differences between bounded_path.py and the Rust
+# symbolic path, as in slice T2 (normalize/T2.toml).
+
+[[mask]]
+id = "read-index-receipt-v2"
+entries = ["read-index-tuple-bad", "read-index-tuple-fine", "read-index-sequence-bad", "read-index-sequence-fine", "read-index-nested-bad", "read-index-nested-fine", "read-index-unreached-bad", "read-index-unreached-fine", "read-index-guarded-bad", "read-index-guarded-fine"]
+stage = "result"
+field = "row.query"
+keys = ["format", "input_sha256", "exporter_sha256"]
+python = "query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary"
+rust = "query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest"

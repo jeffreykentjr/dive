@@ -261,6 +261,10 @@ class Lazy:
         self.readings = 0
 
 
+# The refusal of a function index live on a spare layout code.
+SPARE_INDEX = "function index on a spare layout code"
+
+
 class SourceModel(FiniteRelation):
     cluster_record_fields = False
     # How many times a partial operator's failing alternative was met, refused
@@ -1741,6 +1745,41 @@ class SourceModel(FiniteRelation):
             out.append((k, g))
         return out
 
+    def by_index(self, index, read):
+        """read(k) under the condition of each live alternative k of a
+        state-dependent index, the last standing for the rest; read of the key
+        of a ground index (core.rs `by_index`)."""
+        live = self.live_alternatives(index, SPARE_INDEX)
+        if live is None:
+            return read(self.key(index))
+        # Every alternative is read before the selection.
+        values = [(g, self.narrowed(g, lambda k=k: read(k))) for k, g in live]
+        if not values:
+            # Only spare codes no legal state holds: any value will do.
+            return Atom()
+        value = values[-1][1]
+        for g, chosen in reversed(values[:-1]):
+            value = self.select(g, chosen, value)
+        return value
+
+    def tuple_component(self, tuples, index):
+        """t[i] on a scalar: the i-th component of each tuple alternative
+        (records.rs `component`)."""
+        result = Atom()
+        for value, guard in tuples.items():
+            if self.padding(value):
+                continue
+            if not (isinstance(value, tuple) and value[0] == "tuple"):
+                self.partial(guard, "function application")
+                continue
+            position = index[1] if isinstance(index, tuple) and index[0] == "int" else 0
+            if not 1 <= position <= len(value[1]):
+                self.partial(guard, "index outside finite function domain")
+                continue
+            chosen = value[1][position - 1]
+            result[chosen] = result.get(chosen, self.b.false) | guard
+        return result
+
     def scalar_operands(self, value, name):
         if isinstance(value, cudd.Function):
             value = self.boolean_atom(value)
@@ -2368,47 +2407,35 @@ class SourceModel(FiniteRelation):
             )
         if tag == "FcnApply":
             f = sub(x["fcn"])
+            # A state-dependent index selects f[k] under the condition of each
+            # live alternative k (live_alternatives), for a function, a tuple
+            # or a sequence alike; the last stands for the rest. Ported in
+            # step with core.rs `fcn_apply`.
             if isinstance(f, Sequence):
-                return self.sequence_apply(f, self.key(sub(x["arg"])))
+                return self.by_index(sub(x["arg"]), lambda k: self.sequence_apply(f, k))
             if isinstance(f, Atom):
                 # t[i]: the i-th component of each tuple alternative.
-                index = self.key(sub(x["arg"]))
-                result = Atom()
-                for value, guard in f.items():
-                    if self.padding(value):
-                        continue
-                    if not (isinstance(value, tuple) and value[0] == "tuple"):
-                        self.partial(guard, "function application")
-                        continue
-                    position = index[1] if isinstance(index, tuple) and index[0] == "int" else 0
-                    if not 1 <= position <= len(value[1]):
-                        self.partial(guard, "index outside finite function domain")
-                        continue
-                    chosen = value[1][position - 1]
-                    result[chosen] = result.get(chosen, self.b.false) | guard
-                return result
+                return self.by_index(sub(x["arg"]), lambda k: self.tuple_component(f, k))
             require(isinstance(f, Function), "function application")
             arg = sub(x["arg"])
-            if isinstance(arg, Atom):
-                # An index that depends on the state selects f[k] under the
-                # condition of each alternative k; the last stands for the rest.
+            live = self.live_alternatives(arg, SPARE_INDEX)
+            if live is not None:
                 # An alternative outside the domain is a partial operator: it
                 # is recorded or refused where TLC applies f there (partial),
                 # and left out of the selection.
-                live = [(k, g) for k, g in arg.items() if not self.padding(k) and g != self.b.false]
-                if live and not (len(live) == 1 and live[0][1] == self.b.true):
-                    for k, g in live:
-                        if k not in f:
-                            self.partial(g, "index outside finite function domain")
-                    inside = [(k, g) for k, g in live if k in f]
-                    if not inside:
-                        # Every alternative was recorded: any value will do, and a
-                        # member of f has the kind its reader expects.
-                        return next(iter(f.values()), Atom())
-                    value = f[inside[-1][0]]
-                    for k, g in reversed(inside[:-1]):
-                        value = self.select(g, f[k], value)
-                    return value
+                for k, g in live:
+                    if k not in f:
+                        self.partial(g, "index outside finite function domain")
+                inside = [(k, g) for k, g in live if k in f]
+                if not inside:
+                    # Every alternative was recorded, or only spare codes no
+                    # legal state holds are live: any value will do, and a
+                    # member of f has the kind its reader expects.
+                    return next(iter(f.values()), Atom())
+                value = f[inside[-1][0]]
+                for k, g in reversed(inside[:-1]):
+                    value = self.select(g, f[k], value)
+                return value
             key = self.key(arg)
             if key not in f:
                 # TLC never applies the function here: any value will do.
