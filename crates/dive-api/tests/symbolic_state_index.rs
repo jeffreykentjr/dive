@@ -404,7 +404,11 @@ fn a_symmetric_read_through_a_padded_model_value_index_agrees_with_core() -> Che
         assert_eq!(ending(&row), "Inv", "{values}: {row:?}");
         let expected = core["statistics"]["depth"].as_u64().map(Json::from);
         assert_eq!(row.get("depth"), expected.as_ref(), "{values}: {core}");
-        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)), "{values}");
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::Bool(true)),
+            "{values}"
+        );
         folder.replay()?;
     }
     Ok(())
@@ -414,7 +418,8 @@ fn a_symmetric_read_through_a_padded_model_value_index_agrees_with_core() -> Che
 fn an_asymmetric_read_through_a_padded_model_value_index_is_refused() -> Checked {
     let folder = Folder::new("padded-asymmetric")?;
     for values in ["p1, p2, p3", "p1, p2, p3, p4"] {
-        let (status, row) = folder.exact(PADDED, &padded_cfg(values, "Asym"), Strategy::Symbolic)?;
+        let (status, row) =
+            folder.exact(PADDED, &padded_cfg(values, "Asym"), Strategy::Symbolic)?;
         assert_eq!(status, Status::Unsupported, "{values}: {row:?}");
         assert_eq!(
             text(&row, "reason"),

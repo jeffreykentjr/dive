@@ -510,7 +510,12 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
         "a symmetry generator that moves a padding code",
     )?;
     let mut preserved = vec![cx.model.initial.clone(), cx.model.constraint.clone()];
-    preserved.extend(cx.model.properties.iter().map(|(_, property)| property.clone()));
+    preserved.extend(
+        cx.model
+            .properties
+            .iter()
+            .map(|(_, property)| property.clone()),
+    );
     let mut symmetric = true;
     for predicate in &preserved {
         let renamed = back(cx, reverse, predicate)?;
