@@ -24,6 +24,7 @@ use num_traits::Zero;
 use crate::allocate::Plan;
 use crate::bdd::{Bdd, Bit, Manager};
 use crate::bind::{self, Request, SEARCH_BIT_LIMIT};
+use crate::branches;
 use crate::count;
 use crate::dialect::{self, Dialect};
 use crate::error::{Coord, Error, require};
@@ -496,22 +497,33 @@ fn back(cx: &mut Cx<'_>, reverse: &Bits, f: &Bdd) -> Result<Bdd, Error> {
 /// Refuses a generator that does not preserve `Init`, the constraint, an
 /// invariant or the multiset of merged action witnesses. The renamed update
 /// is `P o Update o P^-1`.
+///
+/// `Init`, the constraint, the invariants and the witnesses' guards are
+/// compared on the legal states, where no field holds a padding code: no search reaches the
+/// others, and a reading there, such as `f[x]` for a padding code of `x`,
+/// need not be symmetric. The generator must map the legal states onto
+/// themselves, so the comparison covers every state it can move.
 fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(), Error> {
-    let initial = cx.model.initial.clone();
-    let constraint = cx.model.constraint.clone();
-    let properties: Vec<Bdd> = cx
-        .model
-        .properties
-        .iter()
-        .map(|(_, property)| property.clone())
-        .collect();
-    let mut symmetric =
-        back(cx, reverse, &initial)? == initial && back(cx, reverse, &constraint)? == constraint;
-    for property in &properties {
-        if !symmetric {
+    let legal = branches::legal_codes(cx)?;
+    require(
+        back(cx, reverse, &legal)? == legal,
+        "a symmetry generator that moves a padding code",
+    )?;
+    let mut preserved = vec![cx.model.initial.clone(), cx.model.constraint.clone()];
+    preserved.extend(
+        cx.model
+            .properties
+            .iter()
+            .map(|(_, property)| property.clone()),
+    );
+    let mut symmetric = true;
+    for predicate in &preserved {
+        let renamed = back(cx, reverse, predicate)?;
+        let renamed = cx.manager.and(&renamed, &legal)?;
+        if renamed != cx.manager.and(predicate, &legal)? {
+            symmetric = false;
             break;
         }
-        symmetric = back(cx, reverse, property)? == *property;
     }
     require(symmetric, "asymmetric Init, constraint or invariant")?;
 
@@ -549,9 +561,21 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
             }
         }
         let guard = back(cx, reverse, &guard)?;
-        *after.get_or_insert_with((guard, partition::effect(&conjugate)), || 0) += multiplicity;
+        let guard = cx.manager.and(&guard, &legal)?;
+        if !cx.manager.is_false(&guard) {
+            *after.get_or_insert_with((guard, partition::effect(&conjugate)), || 0) += multiplicity;
+        }
     }
-    require(after == cx.model.effects, "asymmetric action witnesses")
+    // The witnesses are compared on the legal states too: a guard such as
+    // `f[x] < 2` reads `f` at a padding code of `x` outside them.
+    let mut before: OrderedMap<(Bdd, Effect), u64> = OrderedMap::new();
+    for ((guard, update), multiplicity) in cx.model.effects.clone().iter() {
+        let guard = cx.manager.and(guard, &legal)?;
+        if !cx.manager.is_false(&guard) {
+            *before.get_or_insert_with((guard, update.clone()), || 0) += *multiplicity;
+        }
+    }
+    require(after == before, "asymmetric action witnesses")
 }
 
 /// The fixed-coordinate equations of every group element of a permuted

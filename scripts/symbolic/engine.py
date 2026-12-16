@@ -3360,8 +3360,15 @@ class PermutedModel(SourceModel):
         def back(expr):
             return self.b.let(reverse, expr) if reverse else expr
 
-        require(back(self.initial) == self.initial and back(self.constraint) == self.constraint
-                and all(back(prop) == prop for _, prop in self.properties),
+        # Init, the constraint, the invariants and the witnesses' guards are
+        # compared on the legal states, where no field holds a padding code: no search reaches the
+        # others, and a reading there, such as f[x] for a padding code of x,
+        # need not be symmetric. The generator must map the legal states onto
+        # themselves, so the comparison covers every state it can move.
+        legal = self.legal_codes()
+        require(back(legal) == legal, "a symmetry generator that moves a padding code")
+        require(all(back(p) & legal == p & legal
+                    for p in (self.initial, self.constraint, *(prop for _, prop in self.properties))),
                 "asymmetric Init, constraint or invariant")
         after = Counter()
         for (guard, update), multiplicity in self.effects.items():
@@ -3381,8 +3388,16 @@ class PermutedModel(SourceModel):
                     continue
                 if value != self.b.var(name):
                     conjugate[name] = value
-            after[(back(guard), frozenset(conjugate.items()))] += multiplicity
-        require(after == self.effects, "asymmetric action witnesses")
+            renamed = back(guard) & legal
+            if renamed != self.b.false:
+                after[(renamed, frozenset(conjugate.items()))] += multiplicity
+        # The witnesses are compared on the legal states too: a guard such as
+        # f[x] < 2 reads f at a padding code of x outside them.
+        before = Counter()
+        for (guard, update), multiplicity in self.effects.items():
+            if guard & legal != self.b.false:
+                before[(guard & legal, update)] += multiplicity
+        require(after == before, "asymmetric action witnesses")
 
     def counts(self, states, symmetry, initial_generated=1):
         if not symmetry:

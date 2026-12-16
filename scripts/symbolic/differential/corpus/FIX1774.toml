@@ -1,0 +1,102 @@
+# A symmetric invariant reading `f[x]` through a state-dependent model-value
+# index (#1774): the symmetry check compares Init, the constraint and the
+# invariants only on states without padding codes.
+
+# Three model values leave padding codes of `x` and `f`'s index unused.
+[[entry]]
+id = "symmetric-padded-index-three"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, TLC
+CONSTANTS P, Preferred
+VARIABLES x, f
+TypeInvariant == x \in P /\ f \in [P -> 0..2]
+Init == x \in P /\ f = [p \in P |-> 0]
+Next == (\E p \in P : x' = p /\ UNCHANGED f)
+     \/ (f[x] < 2 /\ f' = [p \in P |-> IF p = x THEN f[p] + 1 ELSE f[p]] /\ UNCHANGED x)
+Sym == Permutations(P)
+Inv == f[x] < 2 \/ \A p \in P : f[p] > 0
+Asym == f[x] < 2 \/ x # Preferred
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT P = {p1, p2, p3}
+CONSTANT Preferred = p1
+SYMMETRY Sym
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+'''
+
+# Four model values fill the two-bit codes.
+[[entry]]
+id = "symmetric-padded-index-four"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, TLC
+CONSTANTS P, Preferred
+VARIABLES x, f
+TypeInvariant == x \in P /\ f \in [P -> 0..2]
+Init == x \in P /\ f = [p \in P |-> 0]
+Next == (\E p \in P : x' = p /\ UNCHANGED f)
+     \/ (f[x] < 2 /\ f' = [p \in P |-> IF p = x THEN f[p] + 1 ELSE f[p]] /\ UNCHANGED x)
+Sym == Permutations(P)
+Inv == f[x] < 2 \/ \A p \in P : f[p] > 0
+Asym == f[x] < 2 \/ x # Preferred
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT P = {p1, p2, p3, p4}
+CONSTANT Preferred = p1
+SYMMETRY Sym
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+'''
+
+# A control that is asymmetric on reachable states, with padding: still refused.
+[[entry]]
+id = "symmetric-padded-index-asymmetric"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeInvariant"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, TLC
+CONSTANTS P, Preferred
+VARIABLES x, f
+TypeInvariant == x \in P /\ f \in [P -> 0..2]
+Init == x \in P /\ f = [p \in P |-> 0]
+Next == (\E p \in P : x' = p /\ UNCHANGED f)
+     \/ (f[x] < 2 /\ f' = [p \in P |-> IF p = x THEN f[p] + 1 ELSE f[p]] /\ UNCHANGED x)
+Sym == Permutations(P)
+Inv == f[x] < 2 \/ \A p \in P : f[p] > 0
+Asym == f[x] < 2 \/ x # Preferred
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT P = {p1, p2, p3}
+CONSTANT Preferred = p1
+SYMMETRY Sym
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Asym
+'''
