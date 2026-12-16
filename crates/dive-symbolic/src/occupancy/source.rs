@@ -960,3 +960,39 @@ impl<'a> Reader<'a> {
 fn distinct<T: Eq + std::hash::Hash>(items: &[T]) -> bool {
     items.iter().collect::<HashSet<_>>().len() == items.len()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{NESTING_LIMIT, Reader};
+    use crate::error::{Error, StopReason};
+    use crate::limits::DEFAULT_DEPTH_LIMIT;
+
+    /// The reader admits recursion down to the depth limit itself and stops
+    /// one level below it, where Python raises `RecursionError`.
+    #[test]
+    fn the_nesting_limit_admits_its_own_depth() -> Result<(), String> {
+        let analysis = dive_sema::analyze_source(
+            "Empty.tla",
+            "---- MODULE Empty ----\n====\n",
+            &dive_sema::Options::default(),
+        );
+        let ir = dive_ir::lower(&analysis).map_err(|error| format!("{error:?}"))?;
+        let mut reader = Reader {
+            ir: &ir,
+            visits: 0,
+            next_slot: 0,
+            depth: 0,
+            domain: None,
+            statuses: Vec::new(),
+        };
+        for level in 1..=DEFAULT_DEPTH_LIMIT {
+            reader
+                .enter()
+                .map_err(|error| format!("level {level}: {error:?}"))?;
+        }
+        match reader.enter() {
+            Err(Error::Stopped(StopReason::Budget(reason))) if reason == NESTING_LIMIT => Ok(()),
+            other => Err(format!("one level past the limit: {other:?}")),
+        }
+    }
+}

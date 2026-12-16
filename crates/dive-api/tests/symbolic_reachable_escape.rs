@@ -306,3 +306,28 @@ fn a_record_layout_keeps_the_whole_values_route() -> Checked {
     assert_eq!(text(&row, "encoding"), "whole-values", "{row:?}");
     Ok(())
 }
+
+/// The whole-values route is a plain search: a refinement, an ablation or an
+/// induction proof keeps the bit-level bind, whose escape stays deferred.
+#[test]
+fn options_the_whole_values_route_cannot_honor_keep_the_bind() -> Checked {
+    let folder = Folder::new("record-options", RECORD, &format!("{CFG}INVARIANT TypeOK\n"))?;
+    let mut ordered = folder.request(Strategy::Symbolic);
+    ordered.ablation.order_by_path = true;
+    let mut single = folder.request(Strategy::Symbolic);
+    single.ablation.single_partition = true;
+    let mut refined = folder.request(Strategy::Symbolic);
+    refined.refine_domains = true;
+    let mut inductive = folder.request(Strategy::Symbolic);
+    inductive.mode = Mode::ProveInductive;
+    for (name, request) in [
+        ("order-by-path", ordered),
+        ("single-partition", single),
+        ("refine-domains", refined),
+        ("prove-inductive", inductive),
+    ] {
+        let (_, row) = Folder::run(&request)?;
+        assert_ne!(text(&row, "encoding"), "whole-values", "{name}: {row:?}");
+    }
+    Ok(())
+}

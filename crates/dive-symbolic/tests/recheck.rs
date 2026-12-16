@@ -15,7 +15,7 @@ use dive_symbolic::bind::{self, Request};
 use dive_symbolic::model::Cx;
 use dive_symbolic::probe::Silent;
 use dive_symbolic::{
-    Error, Flow, InputFormat, Limits, NamedExpr, Options, Session, SymbolicInput, recheck,
+    Error, Flow, InputFormat, Limits, Mode, NamedExpr, Options, Session, SymbolicInput, recheck,
 };
 use serde_json::{Value, json};
 
@@ -439,5 +439,37 @@ fn encoding_and_admission_are_compared_within_one_manager() -> Outcome<()> {
     assert!(!recheck::same_relation(&mut cx, &first).map_err(text)?);
     assert!(!recheck::same_encoding_and_admission(&mut cx, &elsewhere).map_err(text)?);
     assert!(!recheck::same_encoding_and_admission(&mut cx, &restricted).map_err(text)?);
+    Ok(())
+}
+
+/// The row of `revision` checked with `options`, after `before` was checked
+/// in the same session, or in a fresh session when `before` is empty.
+fn after(before: &[Revision<'_>], revision: &Revision<'_>, options: &Options) -> Outcome<String> {
+    let ir = lower(LAYER_EDITS)?;
+    let mut session = Session::new(Limits::default());
+    for earlier in before {
+        let doc = document(&ir, earlier)?;
+        session.step(&doc, &Options::default(), &mut Silent).map_err(text)?;
+    }
+    let doc = document(&ir, revision)?;
+    let step = session.step(&doc, options, &mut Silent).map_err(text)?;
+    step.row.dumps().map_err(text)
+}
+
+/// A proof starts from a fresh manager: what an earlier revision bound and
+/// closed in the session does not reach it, so its row is a new session's.
+#[test]
+fn a_proof_after_other_revisions_answers_as_a_fresh_session() -> Outcome<()> {
+    let mut inductive = Options::default();
+    inductive.mode = Mode::ProveInductive;
+    let safe = Revision {
+        init: "Init",
+        next: "Grow",
+        invariants: &["TypeInvariant", "Safe"],
+        constraints: &[],
+    };
+    let fresh = after(&[], &safe, &inductive)?;
+    let reused = after(&[walk("Walk"), walk("Jump")], &safe, &inductive)?;
+    assert_eq!(reused, fresh);
     Ok(())
 }

@@ -17,7 +17,9 @@ use dive_symbolic::input::{InputFormat, NamedExpr, Profile, SymbolicInput};
 use dive_symbolic::path::{self, Answer, OUTSIDE_LAYOUT, Query};
 use dive_symbolic::probe::{Probe, Silent};
 use dive_symbolic::pyjson::Json;
-use dive_symbolic::{Error, Limits};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use dive_symbolic::{Error, Limits, Options, Session, StopReason};
 
 type Outcome<T> = Result<T, String>;
 
@@ -271,5 +273,72 @@ fn a_named_layout_invariant_is_the_layout_or_the_refusal() -> Outcome<()> {
     let answer =
         check(COUNTER, &["Wide", "TypeOK"], Some("TypeOK"), 4, &mut Silent)?.map_err(text)?;
     assert_eq!(answer.layout, "invariant:TypeOK");
+    Ok(())
+}
+
+/// Limits whose cancel hook fires at poll `at` only, and the polls counted.
+fn cancel_once(at: usize) -> (Limits, Arc<AtomicUsize>) {
+    let polls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&polls);
+    let limits = Limits::default()
+        .with_cancel(Arc::new(move || counted.fetch_add(1, Ordering::Relaxed) == at));
+    (limits, polls)
+}
+
+/// Every poll position of `run`, and that a cancel at each one ends the
+/// check as a stop: a layout candidate whose bind is stopped must not hand
+/// the check to the next candidate or to another route.
+fn every_cancel_stops(
+    what: &str,
+    run: &dyn Fn(Limits) -> Result<(), Error>,
+) -> Outcome<()> {
+    let (limits, polls) = cancel_once(usize::MAX);
+    run(limits).map_err(|error| format!("{what}, uncanceled: {error:?}"))?;
+    let total = polls.load(Ordering::Relaxed);
+    assert!(total > 0, "{what} never polls");
+    for at in 0..total {
+        let (limits, _) = cancel_once(at);
+        match run(limits) {
+            Err(Error::Stopped(StopReason::Canceled)) => {}
+            other => return Err(format!("{what}: a cancel at poll {at} of {total} gave {other:?}")),
+        }
+    }
+    Ok(())
+}
+
+/// A record whose only layout the whole-values route reads.
+const RECORD: &str = r#"---- MODULE Record ----
+VARIABLE r
+TypeOK == r \in [s : {"a", "b", "c"}]
+Init == TypeOK /\ r = [s |-> "a"]
+Next == \/ r.s = "a" /\ r' = [s |-> "b"]
+        \/ r.s = "c" /\ r' = [s |-> "d"]
+====
+"#;
+
+#[test]
+fn a_stopped_layout_candidate_stops_the_check() -> Outcome<()> {
+    let names = ["Safe", "Wide", "TypeOK"];
+    let path_input = document(COUNTER, &names)?;
+    every_cancel_stops("path", &|limits| {
+        let mut manager = Manager::new(&limits)?;
+        let query = Query {
+            type_invariant: None,
+            bounds: &[4],
+            k_induction: None,
+        };
+        path::check(&mut manager, &path_input, &query, &limits, &mut Silent, &mut || 0.0).map(|_| ())
+    })?;
+    for (what, source, names) in [
+        ("search", COUNTER, &names[..]),
+        ("whole values", RECORD, &["TypeOK"][..]),
+    ] {
+        let input = document(source, names)?;
+        every_cancel_stops(what, &|limits| {
+            Session::new(limits)
+                .step(&input, &Options::default(), &mut Silent)
+                .map(|_| ())
+        })?;
+    }
     Ok(())
 }
