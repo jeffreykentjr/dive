@@ -1,0 +1,535 @@
+# Primed expressions (#1775): `e'` reads the successor as far as the
+# conjuncts to its left have assigned it.
+
+# Termination detection on two nodes, after SyncTerminationDetection. The
+# probe ladder cannot hold `done' \in {done, terminated'}` (Python reads an
+# action's `x' \in S` as a guard, normalize/K4.toml `primed-membership`),
+# so detection is an assignment here; symbolic_prime.rs keeps the membership.
+[[entry]]
+id = "prime-sync"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES active, done
+Node == {1, 2}
+terminated == \A n \in Node : ~active[n]
+TypeInvariant == active \in [Node -> BOOLEAN] /\ done \in BOOLEAN
+Init == active = [n \in Node |-> TRUE] /\ done = FALSE
+Stop(i) == /\ active[i] = TRUE
+           /\ active' = [active EXCEPT ![i] = FALSE]
+           /\ done' = (done \/ terminated')
+Wake(i, j) == active[i] = TRUE /\ active' = [active EXCEPT ![j] = TRUE] /\ UNCHANGED done
+Detect == active[1] = FALSE /\ active[2] = FALSE /\ done' = TRUE /\ UNCHANGED active
+Next == Detect \/ \E i \in Node : Stop(i) \/ \E j \in Node : Wake(i, j)
+Correct == done => terminated
+Never == ~done
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Correct
+CHECK_DEADLOCK FALSE
+'''
+
+# A detection is reached.
+[[entry]]
+id = "prime-sync-violated"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES active, done
+Node == {1, 2}
+terminated == \A n \in Node : ~active[n]
+TypeInvariant == active \in [Node -> BOOLEAN] /\ done \in BOOLEAN
+Init == active = [n \in Node |-> TRUE] /\ done = FALSE
+Stop(i) == /\ active[i] = TRUE
+           /\ active' = [active EXCEPT ![i] = FALSE]
+           /\ done' = (done \/ terminated')
+Wake(i, j) == active[i] = TRUE /\ active' = [active EXCEPT ![j] = TRUE] /\ UNCHANGED done
+Detect == active[1] = FALSE /\ active[2] = FALSE /\ done' = TRUE /\ UNCHANGED active
+Next == Detect \/ \E i \in Node : Stop(i) \/ \E j \in Node : Wake(i, j)
+Correct == done => terminated
+Never == ~done
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Never
+CHECK_DEADLOCK FALSE
+'''
+
+# Each action assigns the primed definition's variables in its own order.
+[[entry]]
+id = "prime-order"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, z
+D == (x + y) % 3
+Dx == x
+TypeInvariant == x \in 0..2 /\ y \in 0..2 /\ z \in 0..2
+Init == x = 0 /\ y = 0 /\ z = 0
+A == x' = (x + 1) % 3 /\ y' = y /\ z' = D'
+B == y' = (y + 1) % 3 /\ x' = x /\ z' = D'
+C == x' = (x + 2) % 3 /\ z' = Dx' /\ y' = y
+Next == A \/ B \/ C
+Lag == z = (x + y) % 3 \/ z = x
+Never == z # 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Lag
+CHECK_DEADLOCK FALSE
+'''
+
+# The same model reaches z = 2.
+[[entry]]
+id = "prime-order-violated"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, z
+D == (x + y) % 3
+Dx == x
+TypeInvariant == x \in 0..2 /\ y \in 0..2 /\ z \in 0..2
+Init == x = 0 /\ y = 0 /\ z = 0
+A == x' = (x + 1) % 3 /\ y' = y /\ z' = D'
+B == y' = (y + 1) % 3 /\ x' = x /\ z' = D'
+C == x' = (x + 2) % 3 /\ z' = Dx' /\ y' = y
+Next == A \/ B \/ C
+Lag == z = (x + y) % 3 \/ z = x
+Never == z # 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Never
+CHECK_DEADLOCK FALSE
+'''
+
+# A primed definition read before its variables are assigned is refused by
+# name; TLC reports an error there.
+[[entry]]
+id = "prime-before-assignment"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, z
+D == (x + y) % 3
+TypeInvariant == x \in 0..2 /\ y \in 0..2 /\ z \in 0..2
+Init == x = 0 /\ y = 0 /\ z = 0
+Next == /\ z' = D'
+        /\ x' = (x + 1) % 3
+        /\ y' = y
+Small == z < 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Small
+'''
+
+# `v'` over `LET v == x` bound outside the prime is refused by name; TLC reads x'.
+[[entry]]
+id = "prime-stale-let"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ LET v == x IN y' = v'
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `a'` over an operator argument `x` is refused by name.
+[[entry]]
+id = "prime-stale-parameter"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+F(a) == a'
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ y' = F(x)
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `Changed(a) == a' # a` applied to a state variable is refused by name.
+[[entry]]
+id = "prime-stale-changed"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Changed(a) == a' # a
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ y' = IF Changed(x) THEN 1 ELSE 0
+Inv == y = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# A constant argument and a LET value bound inside the prime are read in the successor.
+[[entry]]
+id = "prime-inside"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, z
+TypeInvariant == x \in 0..1 /\ y \in 0..1 /\ z \in 0..1
+G(c) == ((x + c) % 2)'
+Init == x = 0 /\ y = 0 /\ z = 1
+Next == x' = (x + 1) % 2 /\ y' = (LET v == x IN v)' /\ z' = G(1)
+Follow == y = x /\ z # x
+Never == x = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Follow
+CHECK_DEADLOCK FALSE
+'''
+
+# The same model leaves x = 0.
+[[entry]]
+id = "prime-inside-violated"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, z
+TypeInvariant == x \in 0..1 /\ y \in 0..1 /\ z \in 0..1
+G(c) == ((x + c) % 2)'
+Init == x = 0 /\ y = 0 /\ z = 1
+Next == x' = (x + 1) % 2 /\ y' = (LET v == x IN v)' /\ z' = G(1)
+Follow == y = x /\ z # x
+Never == x = 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Never
+CHECK_DEADLOCK FALSE
+'''
+
+# The property proof reads `T'` in the successor, not from its cache of `T`; TLC reports an error.
+[[entry]]
+id = "prime-property-before-assignment"
+kind = "property"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+property = "Inv"
+type_invariant = "TypeOK"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x
+T == x > 0
+TypeOK == x \in 0..3
+Init == x = 0
+Next == x' = IF T' THEN 0 ELSE (x + 1) % 4
+Inv == x < 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `G(b) == b'` reached through `F(a) == G(a)`.
+[[entry]]
+id = "prime-stale-hop"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+G(b) == b'
+F(a) == G(a)
+Next == x' = (x + 1) % 3 /\ y' = F(x)
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `G(b) == b'` reached through `F(a) == G(a + 1)`.
+[[entry]]
+id = "prime-stale-hop-sum"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+G(b) == b'
+F(a) == G(a + 1)
+Next == x' = (x + 1) % 3 /\ y' = F(x) % 3
+Inv == ~(x = 1 /\ y = 2)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `F(a) == LET w == a IN w'`.
+[[entry]]
+id = "prime-stale-hop-let"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+F(a) == LET w == a IN w'
+Next == x' = (x + 1) % 3 /\ y' = F(x)
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `LET v == x IN LET w == v IN w'`.
+[[entry]]
+id = "prime-stale-let-let"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 3 /\ y' = LET v == x IN LET w == v IN w'
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `LET v == x IN F(v)` with `F(a) == a'`.
+[[entry]]
+id = "prime-stale-let-call"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+F(a) == a'
+Next == x' = (x + 1) % 3 /\ y' = LET v == x IN F(v)
+Inv == ~(x = 1 /\ y = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# `[f EXCEPT ![1] = G(@)]` with `G(b) == b'`.
+[[entry]]
+id = "prime-stale-at"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES f, y
+TypeInvariant == f \in [{1} -> 0..2] /\ y \in [{1} -> 0..2]
+Init == f = [i \in {1} |-> 0] /\ y = f
+G(b) == b'
+Next == f' = [f EXCEPT ![1] = (@ + 1) % 3] /\ y' = [f EXCEPT ![1] = G(@)]
+Inv == ~(f[1] = 1 /\ y[1] = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# A lazy LET value bound outside the prime: `r`'s first reading meets its
+# choice's missing witness, so it is read at each use, and `r'` over it is
+# refused by name as above constant level; TLC reads the choice over s'.
+[[entry]]
+id = "prime-stale-lazy-let"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, y
+TypeInvariant == s \in [{1, 2} -> 0..1] /\ y \in 0..2
+Init == s = [i \in {1, 2} |-> 0] /\ y = 0
+Next == LET r == CHOOSE i \in {1, 2} : s[i] = 1
+        IN \/ s[1] = 0 /\ s' = [s EXCEPT ![1] = 1] /\ y' = y
+           \/ s[1] = 1 /\ s' = s /\ y' = r'
+Inv == y # 1
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''
+
+# A lazy LET value bound inside the prime is read in the successor, at its
+# use under the IF.
+[[entry]]
+id = "prime-inside-lazy-let"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES s, y
+TypeInvariant == s \in [{1, 2} -> 0..1] /\ y \in 0..2
+Init == s = [i \in {1, 2} |-> 0] /\ y = 0
+Next == \/ s[1] = 0 /\ s' = [s EXCEPT ![1] = 1] /\ y' = y
+        \/ s[1] = 1 /\ s' = [s EXCEPT ![1] = 0]
+           /\ y' = (LET r == CHOOSE i \in {1, 2} : s[i] = 1 IN IF s[2] = 1 THEN r ELSE 2)'
+Inv == y # 1
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Inv
+CHECK_DEADLOCK FALSE
+'''

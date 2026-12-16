@@ -13,7 +13,7 @@ use dive_ir::{Bound, DefId, DefScope, ExprId};
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder};
 use crate::error::Error;
-use crate::eval;
+use crate::eval::{self, core};
 use crate::model::{Assigned, Cx, Env, Lazy};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -75,7 +75,11 @@ pub fn let_scope(
         );
         let logs = cx.model.partial_logs.clone();
         let cached = cx.dialect.cache_mark();
+        let before = cx.model.stale_reads;
         let value = eval::eval(cx, definition.body, &local, assigned);
+        // Eager or lazy, a value bound here outside `e'` to a current-state
+        // reading is refused inside `e'` (`core::stale`).
+        local.mark_stale(slot, core::stale(cx, definition.body, before));
         if cx.model.partials_met != met && matches!(value, Ok(_) | Err(Error::Refusal(_))) {
             (cx.model.invariant_partials, cx.model.action_partials) = recorded;
             cx.model.partial_logs = logs;

@@ -249,8 +249,8 @@ class PropertyModel(SourceModel):
         # there are no lexical arguments or pending primed assignments, and
         # outside an assignment's right side, where a CHOOSE in it is checked
         # against the assignment's path condition only.
-        if (not self.reading_init and self.choose_guard is None and not env and not assigned
-                and i in self.closed_state_predicates):
+        if (not self.reading_init and not self.priming and self.choose_guard is None and not env
+                and not assigned and i in self.closed_state_predicates):
             if i in self.closed_guard_values:
                 return self.closed_guard_values[i]
             # The retained value is read under every context and in action
