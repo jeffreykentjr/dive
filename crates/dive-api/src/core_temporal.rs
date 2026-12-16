@@ -1041,6 +1041,14 @@ fn check_configured_inner(
         }
         return refused(VIEW_FAILURE, options, ir);
     }
+    // ENABLED with a subscript that reads a free primed variable it cannot
+    // decide (#1895) is that refusal.
+    if let Err(failure) = &analysis
+        && let Some(state) = failure.failure.state_evaluation()
+        && state.cause().is_free_primes()
+    {
+        return refused(format!("{} (core)", state.cause().message()), options, ir);
+    }
     if analysis.as_ref().is_err_and(|failure| {
         !report_analysis_error(
             &failure.failure.failure().error,

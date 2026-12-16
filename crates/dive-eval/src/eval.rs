@@ -732,7 +732,9 @@ impl Core {
         EvalError::coded(
             Ec::UndefinedOrNoOperator,
             format!(
-                "In evaluation, the identifier {name} is either undefined or not an operator.\n{location}"
+                "{}{name}{}{location}",
+                crate::error::UNDEFINED_PREFIX,
+                crate::error::UNDEFINED_SUFFIX
             ),
         )
     }

@@ -56,6 +56,7 @@ mod prefix;
 mod pretty;
 mod renaming;
 pub mod std_op;
+pub mod subscript;
 pub mod validate;
 
 pub use dive_sema::hashtable;

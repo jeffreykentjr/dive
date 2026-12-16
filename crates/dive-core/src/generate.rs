@@ -76,8 +76,9 @@ pub(crate) enum Item {
     /// An `\A` body under one later binding, whose slot values start at
     /// `vals` in `Machine::cvals`.
     Under { g: G, vals: u32 },
-    /// `<<A>>_v`'s `CHANGED v`: `v = v'`, which must be false.
-    Changed(P),
+    /// `<<A>>_v`'s `CHANGED v`: `v = v'`, which must be false, and the
+    /// `GNode::StepAngle` it comes from.
+    Changed(P, G),
 }
 
 /// A node of the continuation stack.
@@ -296,8 +297,9 @@ impl Machine {
                     }
                 }
                 Item::Unch { g, from } => return self.unchanged(code, g, from, c.next, sink),
-                Item::Changed(same) => {
-                    if !self.changed(code, same)? {
+                Item::Changed(same, g) => {
+                    let free = c.next == NONE && self.free_subscript(code, g)?;
+                    if !free && !self.changed(code, same)? {
                         return Ok(());
                     }
                 }
@@ -490,7 +492,7 @@ impl Machine {
                     }
                 }
                 Item::Unch { g, from } => return self.unchanged(code, g, from, c.next, sink),
-                Item::Changed(same) => {
+                Item::Changed(same, _) => {
                     if !self.changed(code, same)? {
                         return Ok(());
                     }
@@ -527,6 +529,28 @@ impl Machine {
     /// current state) differ.
     fn changed(&mut self, code: &Code, same: P) -> Result<bool, Error> {
         Ok(!self.eval_bool(code, same)?)
+    }
+
+    /// D-060: inside `ENABLED`, whether the subscript of the
+    /// `GNode::StepAngle` `g` is, or has as a tuple component, a variable
+    /// the partial successor leaves unassigned. In TLA+ its primed value is
+    /// then unconstrained, so a value different from the current one exists
+    /// and the subscript can change. The caller asks only at the last
+    /// pending item, where nothing else reads that primed value.
+    fn free_subscript(&mut self, code: &Code, g: G) -> Result<bool, Error> {
+        if self.in_enabled == 0 || !self.heap.store.semantics().free_primes {
+            return Ok(false);
+        }
+        let Some(GNode::StepAngle { free, plain, .. }) = code.gnodes.get(g as usize) else {
+            return Ok(false);
+        };
+        let unassigned = free
+            .iter()
+            .any(|&v| self.s1.get(usize::from(v)).is_some_and(|h| h.is_empty()));
+        if unassigned {
+            self.eval(code, *plain)?;
+        }
+        Ok(unassigned)
     }
 
     fn unchanged(
@@ -825,9 +849,9 @@ impl Machine {
                 self.gen_node(code, *action, acts, sink)?;
                 self.unchanged(code, g, 0, acts, sink)
             }
-            GNode::StepAngle { action, same } => {
+            GNode::StepAngle { action, same, .. } => {
                 let mark = self.conts.len();
-                let head = self.push_cont(Item::Changed(*same), acts);
+                let head = self.push_cont(Item::Changed(*same, g), acts);
                 let r = self.gen_node(code, *action, head, sink);
                 self.conts.truncate(mark);
                 r

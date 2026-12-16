@@ -1165,3 +1165,23 @@ error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTE
 generated_count_pair = { expected = 3, actual = 1 }
 justification = "Nominal compat gap (ADR 0153), D-061 and D-056: Inv fails to evaluate on the first initial state (<<1>>[s] with s \\in {1, 0, 2}). Core reports its general class 2103 with TLC's message, state (2102) and exit 75, and 1 generated, 1 distinct, 1 queued at depth 1; TLC reports 2147 from its diagnostic second pass and counts 3 initial states generated."
 link = "docs/tlc-differences.md#d-061-general-class-at-an-initial-invariant-error"
+
+[[divergence]]
+id = "d060-freeprimes-weak-dive"
+pattern = "specifications/FreePrimes/Weak.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 255, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
+justification = "D-060: B leaves h' free, so ENABLED <<B>>_h holds wherever B is enabled and the step from (x = 1, h = 2) is a <<B>>_h step; WF_h(B) holds while []<>(x = 2) fails. TLC stops with an error because B does not specify h'. No trace validation is excused."
+link = "docs/divergences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free"
+
+[[divergence]]
+id = "d060-enpred-pd-dive"
+pattern = "specifications/EnPred/PD.cfg"
+profile = "dive"
+expected_verdict = "safety-violation"
+exit_code_pair = { expected = 76, actual = 12 }
+fields = ["verdict", "error_class", "violated_property"]
+justification = "D-060: B leaves g' free, so ENABLED <<B>>_g is TRUE at (x = 1, h = 2) although g never changes, and [](~ENABLED <<B>>_g) is violated there. TLC stops at the same state with its WF/SF message: B does not specify the primed value of g. No trace validation is excused."
+link = "docs/divergences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free"

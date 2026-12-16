@@ -202,6 +202,14 @@ path = "conformance/corpus/view-liveness-certificate"
 license = "MIT"
 layout = "examples-manifest"
 
+# ENABLED <<A>>_v where A leaves a primed variable of v free (#1895): TLC
+# stops with an error; the default profile decides it (D-060).
+[[corpus]]
+id = "enabled-free-primes"
+path = "conformance/corpus/enabled-free-primes"
+license = "MIT"
+layout = "examples-manifest"
+
 # Raw first-state compound-domain probes; separate from established populations.
 [[corpus]]
 id = "compound-domain-streaming"
