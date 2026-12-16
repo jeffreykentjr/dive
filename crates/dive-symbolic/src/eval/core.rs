@@ -442,6 +442,12 @@ pub fn bindings(
                 Error::Bug("a binder with fewer known domains than bounds".to_owned())
             })?,
         };
+        // `SUBSET S` is walked as its subsets, each a set whose members do
+        // not depend on the state.
+        let domain = match domain {
+            Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
+            other => other,
+        };
         let Value::Members(members) = domain else {
             return Err(Error::refusal("binder over a non-atomic set"));
         };
