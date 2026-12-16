@@ -326,7 +326,8 @@ mod tests {
     /// bug, not a candidate to pass over.
     #[test]
     fn a_malformed_candidate_is_reported() -> Result<(), String> {
-        let folder = std::env::temp_dir().join(format!("dive-occupancy-admit-{}", std::process::id()));
+        let folder =
+            std::env::temp_dir().join(format!("dive-occupancy-admit-{}", std::process::id()));
         std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
         let module = folder.join("Machines.tla");
         let config = folder.join("Machines.cfg");
@@ -340,16 +341,17 @@ mod tests {
                 "CONSTANT Ids = {a, b}\nINIT Init\nNEXT Next\nINVARIANT Table\nCHECK_DEADLOCK FALSE\n",
             )
         });
-        let request = CheckRequest::new(&module, &config, Strategy::occupancy(None));
-        let exported = written
-            .map_err(|error| error.to_string())
-            .and_then(|()| {
-                export_file(&module, &config, InputFormat::Safety, request.profile())
-                    .map_err(|error| error.message().to_owned())
-            });
+        let request = CheckRequest::new(module.clone(), config.clone(), Strategy::occupancy(None));
+        let exported = written.map_err(|error| error.to_string()).and_then(|()| {
+            export_file(&module, &config, InputFormat::Safety, request.profile())
+                .map_err(|error| error.message().to_owned())
+        });
         let _ = std::fs::remove_dir_all(&folder);
         let mut input = exported?;
-        assert!(admit(&request, &input).is_ok(), "the well-formed candidate is admitted");
+        assert!(
+            admit(&request, &input).is_ok(),
+            "the well-formed candidate is admitted"
+        );
         input.constants.clear();
         match admit(&request, &input) {
             Err(Error::Bug(reason)) => assert!(reason.contains("constant"), "{reason}"),

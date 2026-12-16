@@ -778,7 +778,10 @@ fn value_permutation_refuses_an_escape_a_session_would_defer() -> Outcome<()> {
     permutations(&bound)?;
     let mut manager = Manager::new(&Limits::default()).map_err(text)?;
     let deferred = bind_deferring(&mut manager, &leader("n + 1", None)?).map_err(text)?;
-    assert!(!manager.is_false(&deferred.model.invalid_sources), "the escape is deferred");
+    assert!(
+        !manager.is_false(&deferred.model.invalid_sources),
+        "the escape is deferred"
+    );
     let mut manager = Manager::new(&Limits::default()).map_err(text)?;
     let reason = refusal(bind_deferring(&mut manager, &leader("n + 1", Some(one()))?))?;
     assert_eq!(reason, "scalar assignment outside finite layout");

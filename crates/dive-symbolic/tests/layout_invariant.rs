@@ -336,12 +336,23 @@ fn a_layout_candidate_bug_ends_the_check() -> Outcome<()> {
         k_induction: None,
     };
     let mut stages = Stages::default();
-    match path::check(&mut manager, &input, &query, &limits, &mut stages, &mut || 0.0) {
+    match path::check(
+        &mut manager,
+        &input,
+        &query,
+        &limits,
+        &mut stages,
+        &mut || 0.0,
+    ) {
         Err(Error::Bug(_)) => {}
         Err(other) => return Err(format!("path: {other:?}")),
         Ok(answer) => return Err(format!("path: answered on {}", answer.layout)),
     }
-    assert!(!stages.0.iter().any(|stage| stage == "fresh"), "{:?}", stages.0);
+    assert!(
+        !stages.0.iter().any(|stage| stage == "fresh"),
+        "{:?}",
+        stages.0
+    );
     for (what, source, names) in [
         ("search", COUNTER, &["Wide", "TypeOK"][..]),
         ("whole values", RECORD, &["TypeOK"][..]),
@@ -353,8 +364,17 @@ fn a_layout_candidate_bug_ends_the_check() -> Outcome<()> {
             Err(other) => return Err(format!("{what}: {other:?}")),
             Ok(_) => return Err(format!("{what}: answered")),
         }
-        let last = stages.0.iter().rev().find(|stage| !stage.starts_with("failed "));
-        assert_eq!(last.map(String::as_str), Some("layout.types"), "{what}: {:?}", stages.0);
+        let last = stages
+            .0
+            .iter()
+            .rev()
+            .find(|stage| !stage.starts_with("failed "));
+        assert_eq!(
+            last.map(String::as_str),
+            Some("layout.types"),
+            "{what}: {:?}",
+            stages.0
+        );
     }
     Ok(())
 }

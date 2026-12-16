@@ -311,7 +311,11 @@ fn a_record_layout_keeps_the_whole_values_route() -> Checked {
 /// induction proof keeps the bit-level bind, whose escape stays deferred.
 #[test]
 fn options_the_whole_values_route_cannot_honor_keep_the_bind() -> Checked {
-    let folder = Folder::new("record-options", RECORD, &format!("{CFG}INVARIANT TypeOK\n"))?;
+    let folder = Folder::new(
+        "record-options",
+        RECORD,
+        &format!("{CFG}INVARIANT TypeOK\n"),
+    )?;
     let mut ordered = folder.request(Strategy::Symbolic);
     ordered.ablation.order_by_path = true;
     let mut single = folder.request(Strategy::Symbolic);
