@@ -1,0 +1,1 @@
+{"format": "dive-trace", "version": 1, "variables": ["v", "w"], "length": 2, "states": [{"action": null, "values": {"v": 0, "w": 0}}, {"action": {"name": "Next"}, "values": {"v": {"record": {"a": {"set": [1, true]}}}, "w": 1}}], "ending": {"kind": "deadlock"}}
