@@ -655,6 +655,18 @@ impl<'a> Run<'a> {
             if k.is_multiple_of(1024) {
                 self.poll(Some(k), None)?;
             }
+            if let Err(error) = m.evaluator.require_decoded_state_identity(&trace.states[k]) {
+                let check = if k == 0 { Check::Init } else { Check::Next };
+                return Err(if error.class() == ErrorClass::Eval {
+                    invalid(
+                        k,
+                        check,
+                        format!("the state cannot be stored: {}", error.message()),
+                    )
+                } else {
+                    self.evaluation_refusal(&error, Some(k), check)
+                });
+            }
             if k == 1
                 && let Some(watch) = &path_level
             {
@@ -1794,11 +1806,11 @@ impl<'a> Run<'a> {
                 dive_eval::next::Flow::Stop
             };
             let outcome = m.evaluator.next_states(action, state, 0, &mut sink);
-            if successor.is_some() {
-                break;
-            }
             if let Err(failed) = outcome {
                 error = Some(failed.error);
+                break;
+            }
+            if successor.is_some() {
                 break;
             }
         }
@@ -2051,9 +2063,6 @@ impl<'a> Run<'a> {
                 }
             };
             let outcome = m.evaluator.next_states(action, state, ordinal, &mut sink);
-            if let Some(found) = found {
-                return Err(self.refuted_ending(found, last, what));
-            }
             match outcome {
                 Ok(o) => ordinal = ordinal.saturating_add(o.emitted),
                 Err(e) => {
@@ -2069,6 +2078,9 @@ impl<'a> Run<'a> {
                         _ => self.evaluation_refusal(&e.error, Some(last), Check::Ending),
                     });
                 }
+            }
+            if let Some(found) = found {
+                return Err(self.refuted_ending(found, last, what));
             }
         }
         if m.has_runtime_names() {

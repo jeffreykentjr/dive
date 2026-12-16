@@ -244,11 +244,11 @@ fn generate(
         Flow::Continue
     });
     poll()?;
-    if let Some(why) = refused {
-        return Ok(Err(why));
-    }
     if let Err(failure) = outcome {
         return passed_on(failure.error).map(|why| Err(format!("the search fails: {why}")));
+    }
+    if let Some(why) = refused {
+        return Ok(Err(why));
     }
     Ok(Ok(states))
 }

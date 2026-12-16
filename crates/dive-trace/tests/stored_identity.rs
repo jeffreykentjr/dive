@@ -25,18 +25,22 @@ fn validation(
     ending: Ending,
     properties: &[&str],
 ) -> Result<Validation, Box<dyn std::error::Error>> {
-    let analysis = dive_sema::analyze_source("Hole.tla", source, &dive_sema::Options::default());
-    assert!(analysis.accepted(), "{analysis:?}");
-    let ir = Arc::new(dive_ir::lower(&analysis)?);
-    let config = dive_config::parse(cfg).into_config().ok_or("config")?;
-    let session = Session::new(
-        dive_model::Recipe::new(ir, config, dive_eval::Options::dive(), false),
-        None,
-    );
+    let session = session(source, cfg)?;
     let doc = TraceDoc::behavior(states)?
         .with_ending(ending)
         .with_properties(properties.iter().map(|name| (*name).into()).collect());
     Ok(session.try_read(&doc)?.0.validation)
+}
+
+fn session(source: &str, cfg: &str) -> Result<Session, Box<dyn std::error::Error>> {
+    let analysis = dive_sema::analyze_source("Hole.tla", source, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{analysis:?}");
+    let ir = Arc::new(dive_ir::lower(&analysis)?);
+    let config = dive_config::parse(cfg).into_config().ok_or("config")?;
+    Ok(Session::new(
+        dive_model::Recipe::new(ir, config, dive_eval::Options::dive(), false),
+        None,
+    ))
 }
 
 #[test]
@@ -113,6 +117,18 @@ fn a_storable_set_with_members_of_different_kinds_validates() -> TestResult {
             &[],
         )?,
         Validation::Valid
+    );
+    Ok(())
+}
+
+#[test]
+fn sampled_deadlock_reports_generation_failure_after_emission() -> TestResult {
+    let session = session(SPEC, "INIT Init\nNEXT Next\n")?;
+    let doc = TraceDoc::behavior(vec![json!({"v": 0, "w": 0})])?.with_ending(Ending::Deadlock);
+    let result = session.read_sampled_deadlock(&doc, None)?.0.validation;
+    assert!(
+        matches!(result, Validation::Invalid(ref failure) if failure.check == Check::Ending && failure.detail.contains("unspecified-value")),
+        "{result:?}"
     );
     Ok(())
 }
