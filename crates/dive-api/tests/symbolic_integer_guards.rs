@@ -265,7 +265,7 @@ Init == x = 0
 {defs}
 Next == /\ {guard}
         /\ x' = (x + 1) % 2
-Holds == TRUE
+Holds == x \in 0..1
 ====
 "
     )
