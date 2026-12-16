@@ -448,7 +448,9 @@ current model.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and
-`freshly_checked`. Finite induction uses the default profile and refuses the
+`freshly_checked`. A certificate is UTF-8 JSON, optionally with a leading
+byte order mark; `-0` reads as the integer 0. UTF-16 and UTF-32 text, `NaN`,
+`Infinity` and lone surrogates are refused. Finite induction uses the default profile and refuses the
 TLC profile, `--compat=tlc` or `DIVE_COMPAT=tlc`. It also refuses modules whose operators depend on how
 values are represented.
 

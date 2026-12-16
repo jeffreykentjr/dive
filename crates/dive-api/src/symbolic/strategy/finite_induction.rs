@@ -900,6 +900,37 @@ mod tests {
     }
 
     #[test]
+    fn a_certificate_reads_as_json_loads_reads_bytes() -> Checked {
+        let folder = Folder::new("bytes", BOUNDED, &format!("{BASE}INVARIANT Nonnegative\n"))?;
+        one(&written(&folder))?;
+        let compact =
+            serde_json::from_slice::<Value>(&std::fs::read(folder.path("certificate.json"))?)?
+                .to_string();
+        // Every integer token 0 written as `-0`.
+        let mut negated = String::new();
+        let mut previous = ' ';
+        let mut characters = compact.chars().peekable();
+        while let Some(character) = characters.next() {
+            let next = characters.peek().copied().unwrap_or(' ');
+            if character == '0' && "[,:".contains(previous) && ",]}".contains(next) {
+                negated.push('-');
+            }
+            negated.push(character);
+            previous = character;
+        }
+        assert!(negated.contains("-0"), "{compact}");
+        folder.write("negated.json", &negated)?;
+        folder.write("marked.json", &format!("\u{feff}{compact}"))?;
+        for name in ["negated.json", "marked.json"] {
+            let (status, row) = one(&verified(&folder, name))?;
+            assert_eq!(status, Status::Success, "{name}: {row}");
+            assert_eq!(row["authorized_closure"], true, "{name}");
+            assert_eq!(row["reused_obligations"], 1, "{name}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn the_tlc_profile_is_refused() -> Checked {
         let folder = Folder::new(
             "profile",
