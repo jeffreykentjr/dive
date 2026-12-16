@@ -152,6 +152,7 @@ fn bind_doc(
         single_partition,
         learned: None,
         direct_induction: false,
+        defer_escapes: false,
     };
     bind::step(manager, &request, &Limits::default(), &mut Silent)
 }

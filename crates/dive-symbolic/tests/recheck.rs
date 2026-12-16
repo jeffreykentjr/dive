@@ -416,6 +416,7 @@ fn encoding_and_admission_are_compared_within_one_manager() -> Outcome<()> {
             single_partition: false,
             learned: None,
             direct_induction: false,
+            defer_escapes: false,
         };
         bind::step(manager, &request, &limits, &mut Silent).map_err(text)
     };

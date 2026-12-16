@@ -4,7 +4,8 @@
 //! `count < 2 /\ count' = count + 1` with `count \in 0..2` offers 3 only at
 //! `count = 2`, where TLC and Core never take the step. The symbolic route
 //! binds it and agrees with Core's counts; an assignment that leaves the
-//! layout where its guard holds is still refused by name. The Python engine
+//! layout where its guard holds is refused by name once the search reaches
+//! a state where it does. The Python engine
 //! (`scripts/symbolic/engine.py`) applies the same rule.
 
 use std::path::{Path, PathBuf};
@@ -135,7 +136,8 @@ fn guarded_assignment_violations_replay_at_cores_depth() -> Checked {
 }
 
 /// Where the guard holds, the step does leave the layout: Core reports the
-/// type invariant false at 3, and the symbolic route still refuses.
+/// type invariant false at 3, and the symbolic route refuses once it
+/// reaches 2, a source of the step (#1847).
 #[test]
 fn an_assignment_leaving_the_layout_under_its_guard_is_refused() -> Checked {
     let dir = folder("refused")?;
@@ -146,7 +148,7 @@ fn an_assignment_leaving_the_layout_under_its_guard_is_refused() -> Checked {
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(
         field(&row, "reason")?,
-        &Json::from("scalar assignment outside finite layout")
+        &Json::from("reachable source emits an assignment outside finite layout")
     );
     Ok(())
 }

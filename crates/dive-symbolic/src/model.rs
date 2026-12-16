@@ -237,6 +237,10 @@ pub struct Model {
     pub symmetry: bool,
     /// Whether wide set fields are narrowed to learned members.
     pub refining: bool,
+    /// Whether an action's assignment outside the layout records its
+    /// sources in `invalid_sources` rather than refusing the bind: the
+    /// search refuses later, only when a reached state is one of them.
+    pub defer_escapes: bool,
     /// The configured invariant chosen as the layout when none was named
     /// and no `TypeInvariant` is configured ([`layout::layout_types`]).
     ///
@@ -322,6 +326,7 @@ impl Model {
             choose_guard: None,
             symmetry: false,
             refining: false,
+            defer_escapes: false,
             layout_name: None,
             whole_domains: OrderedMap::new(),
             records: Vec::new(),

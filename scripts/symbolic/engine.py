@@ -218,7 +218,7 @@ class SourceModel(FiniteRelation):
     deferring = None
 
     def __init__(self, doc, type_invariant, manager=None, order_by_path=False, single_partition=False,
-                 learned=None, table_order="inner", state_bit_limit=512):
+                 learned=None, table_order="inner", state_bit_limit=512, defer_escapes=False):
         require(doc["format"] == "dive-symbolic-input-v3" and doc.get("profile") in ("tlc", "dive"),
                 "incompatible bound IR exporter")
         self.doc = doc
@@ -256,6 +256,10 @@ class SourceModel(FiniteRelation):
                 "expected a full finite permutation group",
             )
         self.refining = learned is not None
+        # An action's escape from the layout records its sources for a
+        # checker that refuses only a reached one; symmetry proofs read the
+        # effects as exact.
+        self.defer_escapes = defer_escapes and not self.symmetry
         self.whole_domains = {}
         self.missing = {}
         self.initial_missing = set()
@@ -2736,7 +2740,8 @@ class SourceModel(FiniteRelation):
         invalid = self.any(outside.values())
         if guard is None:
             require(invalid == self.b.false, reason)
-        elif self.refining:
+        elif self.refining or self.defer_escapes:
+            # Recorded, the sources are refused only once one is reached.
             self.invalid_sources |= guard & invalid
         else:
             # In an action, an alternative outside the layout matters only
@@ -3305,7 +3310,8 @@ class PermutedModel(SourceModel):
                 and super().same_encoding_and_admission(other))
 
 
-def bind_source_model(doc, type_invariant, manager, order_by_path, single_partition, learned, direct_induction=False):
+def bind_source_model(doc, type_invariant, manager, order_by_path, single_partition, learned, direct_induction=False,
+                      defer_escapes=False):
     args = (doc, type_invariant, manager, order_by_path, single_partition, learned)
     try:
         # Direct induction never stores breadth-first layers, counts the
@@ -3313,7 +3319,7 @@ def bind_source_model(doc, type_invariant, manager, order_by_path, single_partit
         # Keep those paths and refined/compound symmetry on their own bounds.
         direct = direct_induction and learned is None
         return SourceModel(*args, table_order="outer" if direct_induction else "inner",
-                           state_bit_limit=2048 if direct else 512)
+                           state_bit_limit=2048 if direct else 512, defer_escapes=defer_escapes)
     except NeedsValuePermutation:
         return PermutedModel(*args)
 
@@ -3525,6 +3531,30 @@ def validate_finding(args, module, config, row, trace, save_trace):
         row["trace"] = trace
 
 
+def whole_layout(doc, named, eligible):
+    """The whole-values layout when the bit-level bind refuses or defers an escape.
+
+    The named layout invariant if it has a record layout, or else the first
+    configured invariant with one, with the chosen name when none was named;
+    None when the route does not apply.
+    """
+    from finite_values import whole_record_layout
+    if not eligible:
+        return None
+    if named is None and any(name == "TypeInvariant" for name, _ in doc["invariants"]):
+        named = "TypeInvariant"
+    if named is not None:
+        layout = [expr for name, expr in doc["invariants"] if name == named]
+        if len(layout) != 1 or not whole_record_layout(doc, layout[0]):
+            return None
+        return layout[0], None
+    # The first configured invariant with a record layout.
+    for name, expr in doc["invariants"]:
+        if whole_record_layout(doc, expr):
+            return expr, name
+    return None
+
+
 def check_revisions(args, revisions, owner):
     previous = None
     previous_whole = None
@@ -3543,52 +3573,46 @@ def check_revisions(args, revisions, owner):
         model = None
         whole = False
         cached = None
+        eligible = not any((args.refine_domains, args.order_by_path,
+                            args.single_partition, args.prove_inductive))
         try:
+            # Every check below conjoins invalid_sources: the search and
+            # induction through violations().
             model = bind_source_model(
                 doc, args.type_invariant, owner[0], args.order_by_path, args.single_partition,
                 learned, direct_induction=args.prove_inductive and not args.verify_predicate,
+                defer_escapes=True,
             )
+            found = None
+            # A bind that deferred an escape takes the whole-values route
+            # where that route took the refused bind before.
+            if not model.refining and model.invalid_sources != model.b.false:
+                found = whole_layout(doc, args.type_invariant, eligible)
+        except Unsupported:
+            found = whole_layout(doc, args.type_invariant, eligible)
+            if found is None:
+                raise
+        if found is None:
             # A revision laid out by another invariant starts afresh.
             if model.layout_name != layout_name:
                 previous = None
             layout_name = model.layout_name
-        except Unsupported:
-            # Whole-value search has a separate representation for an exhaustive closure.
-            eligible = not any((args.refine_domains, args.order_by_path,
-                                args.single_partition, args.prove_inductive))
-            from finite_values import FiniteValueModel, whole_record_layout
-            named = args.type_invariant
-            if named is None and any(name == "TypeInvariant" for name, _ in doc["invariants"]):
-                named = "TypeInvariant"
-            if named is not None:
-                layout = [expr for name, expr in doc["invariants"] if name == named]
-                if not eligible or len(layout) != 1:
-                    raise
-                if not whole_record_layout(doc, layout[0]):
-                    raise
-                chosen = None
-            else:
-                # The first configured invariant with a record layout.
-                found = [(name, expr) for name, expr in doc["invariants"]
-                         if eligible and whole_record_layout(doc, expr)][:1]
-                if not found:
-                    raise
-                chosen, expr = found[0]
-                layout = [expr]
+            previous_whole = None
+        else:
+            from finite_values import FiniteValueModel
+            expr, chosen = found
             if chosen != layout_name:
                 previous_whole = None
             layout_name = chosen
             whole = True
             if previous_whole is not None:
-                cached = previous_whole.recheck_invariants(doc, layout[0])
+                cached = previous_whole.recheck_invariants(doc, expr)
             previous = None
             if cached is not None:
                 model = previous_whole
             else:
                 previous_whole = None
-                model = FiniteValueModel(doc, layout[0])
-        else:
-            previous_whole = None
+                model = FiniteValueModel(doc, expr)
         if args.verify_predicate or args.prove_inductive:
             if whole:
                 failed, authorized = model.verify_predicate(args.verify_predicate, args.exporter)

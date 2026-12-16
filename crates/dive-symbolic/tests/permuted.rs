@@ -159,6 +159,7 @@ fn bind_doc(
         single_partition,
         learned: None,
         direct_induction: false,
+        defer_escapes: false,
     };
     bind::step(manager, &request, &Limits::default(), &mut Silent)
 }
@@ -674,6 +675,7 @@ fn bind_learned(
         single_partition: false,
         learned: Some(learned),
         direct_induction: false,
+        defer_escapes: false,
     };
     bind::step(manager, &request, &Limits::default(), &mut Silent)
 }

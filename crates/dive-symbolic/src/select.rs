@@ -154,6 +154,7 @@ pub fn admit(
             single_partition: false,
             learned: None,
             direct_induction: false,
+            defer_escapes: false,
         };
         match bind::step(&mut manager, &request, limits, &mut Silent) {
             Ok(mut bound) => {

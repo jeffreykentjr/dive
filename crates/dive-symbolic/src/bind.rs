@@ -59,6 +59,10 @@ pub const WITNESS_LIMIT: usize = 100_000;
 
 /// What to bind.
 #[derive(Clone, Copy, Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of one bind, each named by its caller"
+)]
 pub struct Request<'a> {
     /// The document.
     pub input: &'a SymbolicInput,
@@ -73,6 +77,11 @@ pub struct Request<'a> {
     pub learned: Option<&'a [Coord]>,
     /// Whether the model is bound for direct induction.
     pub direct_induction: bool,
+    /// Whether an action's assignment outside the layout is recorded as an
+    /// invalid source instead of refused, for a checker that refuses only
+    /// a reached one ([`search::first_violation`](crate::search::first_violation)).
+    /// Ignored under symmetry, whose proofs read the effects as exact.
+    pub defer_escapes: bool,
 }
 
 /// Whether `declaration` is the full permutation group of two to six model
@@ -165,6 +174,7 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
         )?;
     }
     cx.model.refining = request.learned.is_some();
+    cx.model.defer_escapes = request.defer_escapes && !cx.model.symmetry;
     if let Some(learned) = request.learned {
         refine::narrow(cx, &mut types, learned)?;
     }

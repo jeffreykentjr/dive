@@ -277,6 +277,7 @@ fn prove_roles(
         single_partition: false,
         learned: None,
         direct_induction: false,
+        defer_escapes: false,
     };
     let plan = Plan {
         order_by_path: false,
