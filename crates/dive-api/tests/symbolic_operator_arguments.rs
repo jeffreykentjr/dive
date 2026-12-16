@@ -35,14 +35,25 @@ impl Folder {
         cfg: &str,
         bound: u32,
     ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        self.run(
+            module,
+            cfg,
+            Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
+        )
+    }
+
+    /// Writes `Model.tla` and `Model.cfg` and checks them with `strategy`.
+    fn run(
+        &self,
+        module: &str,
+        cfg: &str,
+        strategy: Strategy,
+    ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
         std::fs::write(self.file("Model.tla"), module)?;
         std::fs::write(self.file("Model.cfg"), cfg)?;
         let _ = std::fs::remove_file(self.file("word.json"));
-        let mut request = CheckRequest::new(
-            self.file("Model.tla"),
-            self.file("Model.cfg"),
-            Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
-        );
+        let mut request =
+            CheckRequest::new(self.file("Model.tla"), self.file("Model.cfg"), strategy);
         request.trace = Some(self.file("word.json"));
         let mut rows = Vec::new();
         let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
@@ -221,5 +232,82 @@ fn a_captured_lambda_and_a_builtin_argument_are_refused() -> Checked {
         assert_eq!(status, Status::Unsupported, "{row:?}");
         assert!(text(&row, "reason").contains(reason), "{row:?}");
     }
+    Ok(())
+}
+
+/// Issue #1817's shape: `Init` assigns the state variable inside a `LAMBDA`
+/// passed to an operator.
+const INIT_LAMBDA: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+Set(P(_)) == P(1)
+Init == Set(LAMBDA v : x = v)
+Next == x' = x + 1
+Inv == x < 4
+====
+";
+
+/// [`INIT_LAMBDA`] with the counter saturating at 8 and a finite layout, so
+/// the exhaustive strategies can represent it.
+const INIT_LAMBDA_BOUNDED: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..8
+Set(P(_)) == P(1)
+Init == Set(LAMBDA v : x = v)
+Next == x' = IF x < 8 THEN x + 1 ELSE x
+Inv == x < 4
+====
+";
+
+#[test]
+fn an_init_through_an_operator_argument_validates_core_s_word() -> Checked {
+    use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+    let folder = Folder::new("init-lambda")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    // Core's word x = 1, 2, 3, 4, which the independent validator accepts
+    // and symbolic-path reproduces.
+    folder.agrees_with_core(INIT_LAMBDA, cfg, 6)?;
+    let core = folder.core()?;
+    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    assert_eq!(core["property"], "Inv");
+    let word = core["counterexample"]["trace"]["states"]
+        .as_array()
+        .ok_or("no Core word")?;
+    let xs: Vec<_> = word.iter().map(|s| s["values"]["x"].clone()).collect();
+    assert_eq!(xs, [1, 2, 3, 4].map(serde_json::Value::from), "{core}");
+    let model = SpecModel::load(
+        &folder.file("Model.tla"),
+        &folder.file("Model.cfg"),
+        &TraceOptions::default(),
+    )?;
+    let genuine = TraceDoc::from_json(&core["counterexample"]["trace"])?;
+    assert_eq!(model.validate(&genuine).validation, Validation::Valid);
+    // `Init` admits only x = 1, so a word from x = 2 is forged.
+    let mut forged = genuine.clone();
+    forged.states.remove(0);
+    let validation = model.validate(&forged).validation;
+    assert!(
+        matches!(validation, Validation::Invalid(_)),
+        "{validation:?}"
+    );
+
+    // Bounded, both exhaustive strategies report Core's violation at depth 4
+    // with a validated word.
+    let cfg =
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let name = strategy.name();
+        let (status, row) = folder.run(INIT_LAMBDA_BOUNDED, cfg, strategy)?;
+        assert_eq!(status, Status::Violation, "{name}: {row:?}");
+        assert_eq!(ending(&row), "Inv", "{name}");
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::Bool(true)),
+            "{name}"
+        );
+        folder.replay()?;
+    }
+    folder.agrees_with_core(INIT_LAMBDA_BOUNDED, cfg, 6)?;
     Ok(())
 }
