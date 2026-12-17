@@ -1,49 +1,14 @@
-#!/usr/bin/env bash
-# Usage: scripts/aws/gate-node.sh [--review]
-# Launches a Linux gate node (c7i.16xlarge) that runs `cargo xtask gate --fast|--full`,
-# or a focused clippy and nextest run for named crates, for revisions pushed to origin.
-# Up to three gates run at once, one per slot. Slot K has a lock (~/slot-K.lock), a
-# worktree (~/wt/slot-K, replaced for each run) and a persistent target directory
-# (~/targets/slot-K) that setup warms by building origin/main, so a gate rebuilds only
-# what its revision changed. Each slot gets CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS
-# of 20. Drive it with scripts/aws/remote-gate.sh. Prints the instance id; export it as
-# DIVE_GATE_NODE. Gates are accepted about 10 minutes after launch; slot warming
-# finishes later, and a gate queued before then waits for its slot.
-# The node powers off, and so terminates, after DIVE_GATE_HOURS (default 24) hours.
-# Extend with `scripts/aws/remote-run.py <id> --raw shutdown -h +<minutes>`. Terminate it when done.
-# --review (what scripts/aws/review-node.sh runs) launches a review node instead: no
-# slots, warming or cargo-deny; it adds a plain Python 3.11 venv for the
-# symbolic regression suite (~/symbolic-python, via uv), the Examples corpus
-# and the Recomp-Verify inputs, and terminates after DIVE_REVIEW_HOURS (default 8).
-# Drive it with scripts/aws/remote-run.sh. Core dumps are off on both kinds of node.
-# DRY_RUN=1 prints the generated user data instead of launching.
-# Required environment: AWS_PROFILE, DIVE_AWS_AMI (AMI id), DIVE_AWS_INSTANCE_PROFILE
-# (IAM instance profile) and DIVE_AWS_GH_TOKEN_PARAM (SSM SecureString parameter
-# name holding a GitHub token). The token is never printed.
-set -eu
-: "${AWS_PROFILE:?set AWS_PROFILE}"
-: "${DIVE_AWS_AMI:?set DIVE_AWS_AMI to an Ubuntu x86_64 AMI id}"
-: "${DIVE_AWS_INSTANCE_PROFILE:?set DIVE_AWS_INSTANCE_PROFILE to an IAM instance profile that can read the token parameter}"
-: "${DIVE_AWS_GH_TOKEN_PARAM:?set DIVE_AWS_GH_TOKEN_PARAM to the SSM SecureString parameter holding a GitHub token}"
-REVIEW=; KIND=gate; HOURS=${DIVE_GATE_HOURS:-24}
-case ${1:-} in
-  '') ;;
-  --review) REVIEW=1; KIND=review; HOURS=${DIVE_REVIEW_HOURS:-8} ;;
-  *) echo "usage: $0 [--review]" >&2; exit 2 ;;
-esac
-[[ $HOURS =~ ^[1-9][0-9]*$ ]] || { echo "DIVE_${KIND^^}_HOURS must be a positive whole number" >&2; exit 2; }
-export AWS_REGION=${AWS_REGION:-us-east-1} AWS_PAGER=""
-UD=$(mktemp)
-trap 'rm -f "$UD"' EXIT
-{
-  echo '#!/bin/bash'
-  printf 'AWS_REGION=%q\n' "$AWS_REGION"
-  printf 'TOKEN_PARAM=%q\n' "$DIVE_AWS_GH_TOKEN_PARAM"
-  printf 'CAP_MINUTES=%q\n' "$((HOURS * 60))"
-  printf 'REVIEW=%q\n' "$REVIEW"
-} > "$UD"
-cat >> "$UD" <<'OUTER'
-exec > /var/log/dive-bootstrap.log 2>&1
+#!/usr/bin/env python3
+"""Launch a capped Linux gate or review node."""
+
+from __future__ import annotations
+
+import argparse
+
+from node_launcher import cap_minutes, environment, launch, preamble
+
+
+BOOTSTRAP = r'''exec > /var/log/dive-bootstrap.log 2>&1
 # Hard cap first, so a failed bootstrap cannot leave the node running.
 shutdown -h +"$CAP_MINUTES"
 set -eu
@@ -160,12 +125,29 @@ INNER
 chmod 644 /home/gate/slots.sh; chmod 755 /home/gate/setup.sh /home/gate/gate.sh
 chown gate: /home/gate/slots.sh /home/gate/setup.sh /home/gate/gate.sh
 systemd-run --unit=dive-gate-setup --uid=gate --setenv=HOME=/home/gate --setenv=REVIEW="$REVIEW" -p LimitCORE=0 --working-directory=/home/gate /home/gate/setup.sh
-OUTER
-[ -n "${DRY_RUN:-}" ] && { cat "$UD"; exit 0; }
-aws ec2 run-instances --image-id "$DIVE_AWS_AMI" --instance-type c7i.16xlarge \
-  --iam-instance-profile Name="$DIVE_AWS_INSTANCE_PROFILE" \
-  --instance-initiated-shutdown-behavior terminate \
-  --block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=400,VolumeType=gp3}' \
-  --user-data "file://$UD" \
-  --tag-specifications "ResourceType=instance,Tags=[{Key=project,Value=dive},{Key=Name,Value=dive-$KIND}]" \
-  --query 'Instances[0].InstanceId' --output text
+'''
+
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--review", action="store_true", help="launch a review node with pinned corpora")
+    args = parser.parse_args(argv)
+    try:
+        env = environment()
+        kind, lifetime, default = ("review", "DIVE_REVIEW_HOURS", "8") if args.review else ("gate", "DIVE_GATE_HOURS", "24")
+        settings = {
+            "AWS_REGION": env["AWS_REGION"],
+            "TOKEN_PARAM": env["DIVE_AWS_GH_TOKEN_PARAM"],
+            "CAP_MINUTES": cap_minutes(env, lifetime, default),
+            "REVIEW": "1" if args.review else "",
+        }
+        return launch(env, kind, "c7i.16xlarge", 400, preamble(settings) + BOOTSTRAP)
+    except KeyError as error:
+        parser.exit(1, f"set {error.args[0]}\n")
+    except ValueError as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

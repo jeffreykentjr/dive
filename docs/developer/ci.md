@@ -52,7 +52,7 @@ the Conformance gate 8 minutes. Some hosted runners are about 1.8 times slower o
 the same tests; judge the budget on the typical runs, not those. A PR that takes either past its budget moves tests
 to the slow tier in the same PR (the nextest `ci` profile filter, or the
 regression suite's `slow` tier). Do not add a hosted job instead. The slow
-tier runs locally or on an AWS gate node (`scripts/aws/remote-gate.sh`) at
+tier runs locally or on an AWS gate node (`scripts/aws/remote-gate.py`) at
 milestones. Push a PR's fixes in one batch: every push to a ready PR is a full
 run. The scheduled `conformance.yml` run is weekly. The Conformance gate builds with the release profile's
 optimization but without fat LTO, one codegen unit or line tables, so it
@@ -76,7 +76,7 @@ Every job runs on GitHub-hosted `ubuntu-latest` runners
 
 Heavy review work runs on an AWS review node, never on a workstation: review
 lenses, regression and corpus campaigns, release builds and anything
-memory-hungry or meant to crash. `scripts/aws/review-node.sh` launches one
+memory-hungry or meant to crash. `scripts/aws/review-node.py` launches one
 (c7i.16xlarge, terminates itself after `DIVE_REVIEW_HOURS`, default 8), and
 `scripts/aws/remote-run.py <node> <ref> <name> -- <command>` runs a command in a
 worktree of a pushed ref with a target kept per name; different names run at
