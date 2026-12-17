@@ -248,7 +248,7 @@ jobs:
           python-version: "3.11"
       - name: Symbolic regression suite (fast and slow tiers)
         run: |
-          scripts/symbolic/run-differential.sh --tier all --impl native \
+          scripts/symbolic/run-differential.py --tier all --impl native \
             --install "${CARGO_TARGET_DIR:-target}/release" --python "$(command -v python3.11)" \
             --logs "$RUNNER_TEMP/symbolic-differential"
       - name: Frozen Rust probe digests at four image threads
