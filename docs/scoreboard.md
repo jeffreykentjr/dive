@@ -7,10 +7,10 @@ a measurement is repeated; history is in git.
 
 | Gate | Status | Evidence |
 |---|---|---|
-| R1 Coverage | **Met on `983235bea`.** Core alone, one worker, full Examples tier without the 12 long-tier models (221 models). Default profile: 158 covered (151 agree, 7 registered expected divergences), 0 disagreements, 6 named refusals and no stops. TLC profile: 150 covered (149 agree, 1 registered expected divergence), 0 disagreements, 14 named refusals. The frozen historical floor on the same selection rule is 140 (see the [R1 gate](RELEASE.md#gates)); 0.1.0 covered 169 with the long tier included. 48 models are out of scope and 9 have no TLC golden. | `conformance/baselines/full-examples-core-dive-w1.json`, `conformance/baselines/full-examples-core-tlc-w1.json` (#1425); #1418 |
+| R1 Coverage | **The 0.3.0 candidate passed.** Core covered 161 Examples configurations in the default profile at one worker, above the floor of 140. Both profiles completed without disagreements or budget stops. | [Default baseline](../conformance/baselines/full-examples-core-dive-w1.json), [TLC-profile baseline](../conformance/baselines/full-examples-core-tlc-w1.json) |
 | R2 Speed | **Met on the 0.2.0 candidate `5bb88063`** (#1418) under the [R2 measurement procedure](developer/performance.md#r2-measurement-procedure): one checker at a time on quiet nodes, small models as the median of six alternating repetitions. Geomean 0.170x TLC over the 169 agreeing models (fixed-set geomean 0.185x, counting the six excluded models at 2x); no model above 1x. The highest is `EWD998Chan` at 0.87x. | `conformance/reports/perf/2026-11-27-r2-procedure-5bb88063.json`; [release results](developer/release-performance-results.md) |
 | R3 Bare use | **Met on Core.** All ten smoke models resolve with no library flags and check. The CI conformance gate and the x86_64 release archive with an empty `PATH` both pass on main. | #803; #784 |
-| R4 Compat exists | **Met.** `cargo xtask gate --full` passes on main. In that run Core in the TLC profile ran the small tier with 142 agreements, 13 named refusals, one registered gap and no internal errors; the committed TLC-profile baseline, refreshed from a later run with the same counts, records them as the ratchet floor. | #810; #784 |
+| R4 Compat exists | **The 0.3.0 candidate passed.** Core in the TLC profile passed the small-tier ratchet with no internal errors. | [Models](../conformance/baselines/small-core-tlc-w1.models.json), [modules](../conformance/baselines/small-core-tlc-w1.modules.json) |
 | R5 Stable surface | **Met.** Command help, `--version` naming the source commit, hidden unimplemented commands (`lsp`); the help and schema-4 JSON-report golden tests pass on main. | #802, #804; #784 |
 | R6 Shipped | **Met.** v0.2.0 is released: the GitHub Release has both Linux archives with checksums, all 18 crates are on crates.io at `0.2.0`, and `CHANGELOG.md` has a curated `0.2.0` section with measured numbers. | #794; [v0.2.0](https://github.com/jeffreykentjr/dive/releases/tag/v0.2.0) (#1418) |
 | R7 Sail with dive | **Met.** Through Sail 0.3.1 with dive 0.2.0, a fresh DieHard check is 36.8x faster than TLC (12.3 ms against 453 ms) and a 100-check MCP session is 13.8x faster, with golden verdicts and counts throughout ([S7 results](developer/release-performance-results.md)). | #1011 |
@@ -22,28 +22,22 @@ and ratchets the Core-only small tier nightly (#806).
 
 | Tier | Profile | Engine | Agree | Expected divergence | Refused | Budget stop | Missing golden | Disagree | Measured |
 |---|---|---|---:|---:|---:|---:|---:|---:|---|
-| Full Examples (185 in scope) | default | Core alone | 148 | 5 | 17 | 6 | 9 | 0 | 2026-11-06, committed baseline |
-| Full Examples (185 in scope) | TLC | Core alone | 128 | 0 | 42 | 6 | 9 | 0 | 2026-11-05, committed baseline |
+| Examples without long tier (173 in scope) | default | Core | 152 | 9 | 3 | 0 | 9 | 0 | 2026-12-17 |
+| Examples without long tier (173 in scope) | TLC | Core | 154 | 5 | 5 | 0 | 9 | 0 | 2026-12-17 |
 | Full Examples (185 in scope) | default | Reference (retired) | 146 | 4 | 13 | 13 | 9 | 0 | 2026-11-06 |
 | Full Examples (185 in scope) | TLC | Reference (retired) | 150 | 0 | 15 | 11 | 9 | 0 | 2026-11-06 |
-| Small (156) | default | Core | 141 | 9 | 6 | 0 | 0 | 0 | 2026-11-07, committed baseline |
-| Small (156) | TLC | Core | 142 | 1 | 13 | 0 | 0 | 0 | 2026-11-09, committed baseline |
-| SANY front end | | | 458/458 | | | | | 0 | 2026-11-09, committed baseline |
+| Small (344) | default | Core | 259 | 41 | 44 | 0 | 0 | 0 | 2026-12-17 |
+| Small (344) | TLC | Core | 261 | 19 | 64 | 0 | 0 | 0 | 2026-12-17 |
+| Examples SANY (424) | default | Front end | 424 | 0 | 0 | 0 | 0 | 0 | 2026-12-17 |
+| Small SANY (619) | TLC | Front end | 619 | 0 | 0 | 0 | 0 | 0 | 2026-12-17 |
 
-Full Examples selects 233 rows: 48 are out of scope (Apalache models and
-similar). The full-tier runs use one worker and TLC-derived budgets capped at
-900 seconds per model. The nine missing goldens are listed in #338. The Core
-rows come from the committed baselines in `conformance/baselines/`
-(`full-examples-core-*-w1.json` and `small-core-*-w1.json`); the small-tier
-baselines are the floor the full gate and the nightly job ratchet against
-([conformance snapshot](conformance.md)). The Reference rows are the retired
-engine's last measurement. The two "Core alone" full-tier rows are
-those committed baselines: an earlier measurement under the 900-second cap,
-where six models stop on budget. They are not the release measurement. The R1 row above comes
-from the later quiet-node run (#784), which caps each model at 2x the same-host
-TLC time instead of 900 seconds and includes the long tier: 162 agree, 7 match
-a registered divergence and 7 refuse by name. Read R1 for the current Core
-coverage and these rows for the ratchet floor.
+The Examples inventory has 233 model configurations. R1 excludes the 12
+long-tier models and reports 48 configurations as out of scope. Its nine
+missing goldens are tracked in #338. The coverage run uses one worker and
+TLC-derived budgets capped at 900 seconds per model. The 34-corpus small tier
+uses the shared Core selection and its committed baselines are the floor for
+the full gate and the nightly ratchet. The Reference rows record that retired
+engine's last measurement.
 
 ## Real-world holdout (#854)
 
