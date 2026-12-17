@@ -385,6 +385,53 @@ pub(crate) fn member3(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<bool, 
     )
 }
 
+/// Reuses a successful membership miss's tuple comparison proof for a
+/// materialized, persistent set of tuples and scalars. With a proved shape,
+/// all comparisons agree with identity and the previous lookup settles
+/// membership.
+///
+/// # Errors
+/// The errors and refusals of [`member3`].
+pub(crate) fn member3_cached(
+    heap: &Heap,
+    memo: &mut crate::memo::Memo,
+    x: Handle,
+    set: Handle,
+    elems: &[Handle],
+) -> Result<bool, Error> {
+    if !memo.members_active()
+        || !set.is_persistent()
+        || !(4..=64).contains(&elems.len())
+        || !x.is_compound()
+        || crate::eq3::reading_active()
+    {
+        return member3(heap, x, elems);
+    }
+    let query = heap.view(x);
+    if query.kind != Kind::IntFcn || query.lo != 1 || !bounded_tuple_tree(heap, x, &mut 64) {
+        return member3(heap, x, elems);
+    }
+    if let Some(witness) = memo.member_witness(heap.store(), set) {
+        return if tuple_proof(heap, x, witness) {
+            heap.work_poll()?;
+            Ok(false)
+        } else {
+            member3(heap, x, elems)
+        };
+    }
+    let answer = member3(heap, x, elems)?;
+    if !answer
+        && elems
+            .iter()
+            .all(|&member| bounded_tuple_tree(heap, member, &mut 64))
+        && let Some(witness) = member_witness(heap, elems)
+        && tuple_proof(heap, x, witness)
+    {
+        memo.remember_member(heap.store(), set, witness);
+    }
+    Ok(answer)
+}
+
 /// `x \in S` for an integer set `S` and a value `x` that is not an
 /// integer, in the default profile. `x` may be any of the integers in
 /// `candidates` (a prefix of `S`, all of it when `complete`) unless
@@ -1175,16 +1222,31 @@ fn tuple_proof(heap: &Heap, query: Handle, witness: Handle) -> bool {
                 .all(|(&x, &y)| tuple_proof(heap, x, y)))
 }
 
-/// Whether the query has a shape in the deliberately narrow tuple-tree
-/// subset. Used when an untyped witness model value supplies no constraints.
+/// Whether the value contains only inline scalars and tuples. Used for
+/// membership certificates and when a witness model value adds no shape
+/// constraints.
 fn tuple_tree_valid(heap: &Heap, query: Handle) -> bool {
+    let mut remaining = usize::MAX;
+    bounded_tuple_tree(heap, query, &mut remaining)
+}
+
+/// Checks every node, including repeated subtrees, against a work budget.
+fn bounded_tuple_tree(heap: &Heap, query: Handle, remaining: &mut usize) -> bool {
+    let Some(rest) = remaining.checked_sub(1) else {
+        return false;
+    };
+    *remaining = rest;
     match query.tag() {
         Tag::Bool | Tag::Int | Tag::Str | Tag::Model => true,
         Tag::Persistent | Tag::Transient => {
             let value = heap.view(query);
             value.kind == Kind::IntFcn
                 && value.lo == 1
-                && value.data.iter().all(|&x| tuple_tree_valid(heap, x))
+                && !value.is_lazy()
+                && value
+                    .data
+                    .iter()
+                    .all(|&field| bounded_tuple_tree(heap, field, remaining))
         }
         Tag::Empty => false,
     }

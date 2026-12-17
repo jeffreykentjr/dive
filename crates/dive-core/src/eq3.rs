@@ -32,7 +32,7 @@ use crate::Error;
 use crate::compare::{Class, class, mv_comparable, mv_error};
 use crate::handle::{Handle, Tag};
 use crate::heap::Heap;
-use crate::node::Kind;
+use crate::node::{Kind, View};
 
 /// The most distinct silly atoms the Level-3 enumeration examines. It is
 /// normative: `dive-eval`'s kernel uses the same bound, so every engine
@@ -161,6 +161,55 @@ pub(crate) struct Kernel<'h> {
     heap: &'h Heap,
     atoms: Vec<(Handle, Handle)>,
     steps: usize,
+}
+
+/// Whether every point of a dense integer domain has an inline handle.
+fn inline_integer_domain(view: &View<'_>) -> bool {
+    if view.kind != Kind::IntFcn {
+        return false;
+    }
+    let Some((_, prefix)) = view.data.split_last() else {
+        return true;
+    };
+    Handle::int(view.lo).is_some()
+        && i64::try_from(prefix.len())
+            .ok()
+            .and_then(|offset| view.lo.checked_add(offset))
+            .and_then(Handle::int)
+            .is_some()
+}
+
+/// Compares aligned tuple fields in the kernel's demand order. A failed
+/// proof falls through before passing any open field or typed-model error.
+fn tuple_eq(heap: &Heap, left: &View<'_>, right: &View<'_>, remaining: &mut usize) -> Option<bool> {
+    let tuple = |value: &View<'_>| value.kind == Kind::IntFcn && value.lo == 1 && !value.is_lazy();
+    if !tuple(left) || !tuple(right) {
+        return None;
+    }
+    if left.data.len() != right.data.len() {
+        return Some(false);
+    }
+    *remaining = remaining.checked_sub(left.data.len())?;
+    for (&a, &b) in left.data.iter().zip(right.data) {
+        if a == b {
+            continue;
+        }
+        match (a.tag(), b.tag()) {
+            (Tag::Bool, Tag::Bool) | (Tag::Int, Tag::Int) | (Tag::Str, Tag::Str) => {
+                return Some(false);
+            }
+            (Tag::Model, _) | (_, Tag::Model) => {
+                return (mv_comparable(heap, a, b) == Some(true)).then_some(false);
+            }
+            _ if a.is_compound() && b.is_compound() => {
+                if !tuple_eq(heap, &heap.view(a), &heap.view(b), remaining)? {
+                    return Some(false);
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(true)
 }
 
 /// The refusal for an identity the kernel cannot settle.
@@ -452,15 +501,29 @@ impl<'h> Kernel<'h> {
     /// function), each compared through the kernel.
     pub(crate) fn member(&mut self, x: Handle, elems: &[Handle]) -> Result<Form, Error> {
         let mut parts = Vec::new();
+        let heap = self.heap;
+        let tuple = x
+            .is_compound()
+            .then(|| heap.view(x))
+            .filter(|view| view.kind == Kind::IntFcn && view.lo == 1 && !view.is_lazy());
         for &e in elems {
+            if e.is_compound()
+                && tuple.as_ref().is_some_and(|query| {
+                    let mut remaining = 64;
+                    tuple_eq(heap, query, &heap.view(e), &mut remaining) == Some(false)
+                })
+            {
+                self.step()?;
+                continue;
+            }
             if self.quick_unequal(x, e) {
                 continue;
             }
-            let f = self.eq(x, e)?;
-            if f == Form::T {
-                return Ok(Form::T);
+            match self.eq(x, e)? {
+                Form::T => return Ok(Form::T),
+                Form::F => {}
+                open => parts.push(open),
             }
-            parts.push(f);
         }
         Ok(Form::or(parts))
     }
@@ -530,8 +593,7 @@ impl<'h> Kernel<'h> {
     }
 
     /// The domain of a function as (key, value) pairs.
-    fn entries(&self, f: Handle) -> Vec<(Handle, Handle)> {
-        let v = self.heap.view(f);
+    fn entries(v: &View<'_>) -> Vec<(Handle, Handle)> {
         match v.kind {
             Kind::IntFcn => (v.lo..)
                 .zip(v.data)
@@ -553,25 +615,21 @@ impl<'h> Kernel<'h> {
         reason = "operand names as in the semantics"
     )]
     fn fcn_eq(&mut self, a: Handle, b: Handle) -> Result<Form, Error> {
-        let (fa, fb) = (self.entries(a), self.entries(b));
+        let heap = self.heap;
+        let (a, b) = (heap.view(a), heap.view(b));
+        if inline_integer_domain(&a) && inline_integer_domain(&b) {
+            if a.data.len() != b.data.len() || (!a.data.is_empty() && a.lo != b.lo) {
+                return Ok(Form::F);
+            }
+            return self.pointwise(a.data.iter().copied().zip(b.data.iter().copied()));
+        }
+        let (fa, fb) = (Self::entries(&a), Self::entries(&b));
         if fa.len() != fb.len() {
             return Ok(Form::F);
         }
-        let same_keys = fa.len() == fb.len()
-            && fa
-                .iter()
-                .zip(&fb)
-                .all(|(&(x, _), &(y, _))| self.heap.eq(x, y));
+        let same_keys = fa.iter().zip(&fb).all(|(&(x, _), &(y, _))| heap.eq(x, y));
         if same_keys {
-            let mut parts = Vec::new();
-            for (&(_, x), &(_, y)) in fa.iter().zip(&fb) {
-                let f = self.eq(x, y)?;
-                if f == Form::F {
-                    return Ok(Form::F);
-                }
-                parts.push(f);
-            }
-            return Ok(Form::and(parts));
+            return self.pointwise(fa.iter().zip(&fb).map(|(&(_, x), &(_, y))| (x, y)));
         }
         // Keys that may be equal: the domains' equality, then agreement at
         // every pair of keys that may be one point.
@@ -610,6 +668,19 @@ impl<'h> Kernel<'h> {
                     return Ok(Form::F);
                 }
                 parts.push(f);
+            }
+        }
+        Ok(Form::and(parts))
+    }
+
+    /// Compares values at matching domain points in domain order.
+    fn pointwise(&mut self, values: impl Iterator<Item = (Handle, Handle)>) -> Result<Form, Error> {
+        let mut parts = Vec::new();
+        for (left, right) in values {
+            match self.eq(left, right)? {
+                Form::F => return Ok(Form::F),
+                Form::T => {}
+                open => parts.push(open),
             }
         }
         Ok(Form::and(parts))

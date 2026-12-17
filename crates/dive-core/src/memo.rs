@@ -205,8 +205,8 @@ impl Memo {
     }
 
     /// Reserves part of the existing cap for exact membership certificates.
-    /// No new allowance is added; disabled/default-profile machines reserve
-    /// nothing. Allocation stays lazy, and the size is a power of two for
+    /// Machines with memoization disabled reserve nothing. Allocation
+    /// stays lazy, and the size is a power of two for
     /// two-way indexing. Machine construction and public cap changes
     /// configure this reservation.
     pub(crate) fn reserve_members(&mut self, enabled: bool) {

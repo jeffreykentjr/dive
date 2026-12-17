@@ -110,6 +110,13 @@ than evaluating the body. The engine reports per-site statistics with
 
 ### 2.2a Exact explicit-set membership certificates
 
+In the default profile, a successful miss on a persistent set of 4 to 64
+scalars or nested scalar tuples can also supply the certificate for a tuple
+query. Each member and the query must have at most 64 tuple and scalar nodes,
+counting repeated subtrees. The original identity lookup still runs. A shape
+that decides every comparison in agreement with identity makes that lookup
+sufficient. A failed proof or an assumed reading uses the three-valued kernel.
+
 Under TLC comparisons with `Opts::memo`, a worker can reuse a successful
 compound-membership miss's comparison proof for a persistent explicit set.
 This is derived comparison metadata, not a cached membership answer: the

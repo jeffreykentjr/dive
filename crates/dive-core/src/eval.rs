@@ -500,7 +500,7 @@ impl Machine {
     #[must_use]
     pub fn new(store: Arc<Store>, nvars: usize, opts: Opts, mut memo: Memo) -> Self {
         memo.set_cap(opts.memo_cap);
-        memo.reserve_members(opts.memo && store.semantics().tlc_comparisons);
+        memo.reserve_members(opts.memo);
         memo.reserve_member_index(opts.member_index && !store.semantics().tlc_comparisons);
         Self {
             heap: Heap::new(store, !opts.arena, !opts.delta_hash),
@@ -2682,7 +2682,7 @@ impl Machine {
                     return Ok(true);
                 }
                 if !self.heap.store().semantics().tlc_comparisons {
-                    return compare::member3(&self.heap, x, v.data);
+                    return compare::member3_cached(&self.heap, &mut self.memo, x, set, v.data);
                 }
                 compare::miss_cached(&self.heap, &mut self.memo, x, set, v.data)?;
                 Ok(false)
@@ -5161,6 +5161,48 @@ mod tests {
     }
 
     #[test]
+    fn default_tuple_membership_certificate_preserves_open_values() {
+        let store = Arc::new(Store::with_semantics(true, crate::Semantics::default()));
+        let mut m = Machine::new(store, 0, Opts::default(), Memo::new(&[]));
+        let mut members: Vec<_> = (1..=4)
+            .map(|n| m.heap.tuple(&[Handle::int(n).unwrap()]))
+            .collect();
+        let set = m.heap.set_from(&mut members);
+        let set = m.heap.intern_exact(set).unwrap();
+        let absent = m.heap.tuple(&[Handle::int(5).unwrap()]);
+        assert_eq!(m.member(absent, set), Ok(false));
+        assert!(m.memo.member_witness(m.heap.store(), set).is_some());
+        assert_eq!(m.member(absent, set), Ok(false));
+        let open = m.heap.tuple(&[Handle::TRUE]);
+        assert!(
+            m.member(open, set)
+                .is_err_and(|error| crate::eq3::is_unspecified(&error))
+        );
+
+        let mut members: Vec<_> = (1..=4)
+            .map(|n| {
+                let singleton = m.heap.set_from(&mut vec![Handle::int(n).unwrap()]);
+                m.heap.tuple(&[singleton])
+            })
+            .collect();
+        let nested = m.heap.set_from(&mut members);
+        let nested = m.heap.intern_exact(nested).unwrap();
+        let singleton = m.heap.set_from(&mut vec![Handle::int(5).unwrap()]);
+        let absent = m.heap.tuple(&[singleton]);
+        assert_eq!(m.member(absent, nested), Ok(false));
+        assert_eq!(m.memo.member_witness(m.heap.store(), nested), None);
+
+        let mut members: Vec<_> = (1..=4)
+            .map(|n| m.heap.tuple(&[Handle::int(n).unwrap(); 64]))
+            .collect();
+        let wide = m.heap.set_from(&mut members);
+        let wide = m.heap.intern_exact(wide).unwrap();
+        let absent = m.heap.tuple(&[Handle::int(5).unwrap(); 64]);
+        assert_eq!(m.member(absent, wide), Ok(false));
+        assert_eq!(m.memo.member_witness(m.heap.store(), wide), None);
+    }
+
+    #[test]
     fn prepopulated_public_memo_keeps_membership_allocation_within_its_cap() {
         let one = Handle::int(1).unwrap();
         let two = Handle::int(2).unwrap();
@@ -5169,6 +5211,7 @@ mod tests {
                 (crate::Semantics::tlc(), true),
                 (crate::Semantics::default(), true),
                 (crate::Semantics::tlc(), false),
+                (crate::Semantics::default(), false),
             ] {
                 let mut memo = Memo::new(&[1]);
                 memo.set_cap(cap);
@@ -5182,14 +5225,16 @@ mod tests {
                     ..Opts::default()
                 };
                 let mut m = Machine::new(store, 0, opts, memo);
-                let vertex = m.heap.tuple(&[one]);
-                let set = m.heap.set_from(&mut vec![vertex]);
+                let mut vertices: Vec<_> = (1..=4)
+                    .map(|n| m.heap.tuple(&[Handle::int(n).unwrap()]))
+                    .collect();
+                let set = m.heap.set_from(&mut vertices);
                 let set = m.heap.intern_exact(set).unwrap();
-                let query = m.heap.tuple(&[two]);
+                let query = m.heap.tuple(&[Handle::int(5).unwrap()]);
                 assert_eq!(m.member(query, set), Ok(false));
                 assert!(m.memo.bytes() <= cap);
                 assert_eq!(m.memo.get(0, &[one]), Some(two), "keep the body result");
-                if cap == 2048 || cap == 2079 || !memo_enabled || !semantics.tlc_comparisons {
+                if cap == 2048 || cap == 2079 || !memo_enabled {
                     assert!(!m.memo.members_active());
                     assert_eq!(m.memo.bytes(), body_bytes);
                 } else {
@@ -5324,7 +5369,7 @@ mod tests {
                 },
                 Memo::new(&[]),
             );
-            assert!(!m.memo.members_active());
+            assert_eq!(m.memo.members_active(), memo_enabled);
             let vertex = m.heap.tuple(&[one]);
             let set = m.heap.set_from(&mut vec![vertex]);
             let set = m.heap.intern_exact(set).unwrap();
