@@ -198,18 +198,21 @@ fn shapes() -> Vec<(String, Option<u32>)> {
         (format!(r"({STATE_GUARD} = TRUE) /\ {KEEP}"), Some(2)),
         (format!(r"\E i \in Colors : {KEEP}"), Some(3)),
         (format!(r"{KEEP} /\ ((TRUE \/ TRUE) = TRUE)"), Some(2)),
-        (format!(r"{GUARD} /\ {KEEP}"), None),
+        (format!(r"{GUARD} /\ {KEEP}"), Some(3)),
         (format!(r"{SOME} /\ {KEEP}"), None),
         (format!(r"{KEEP} /\ {GUARD}"), None),
         (format!(r"{KEEP} /\ {SOME}"), None),
-        (format!(r"G /\ {KEEP}"), None),
+        (format!(r"G /\ {KEEP}"), Some(2)),
         (format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"), None),
         (format!(r"Identity({GUARD}) /\ {KEEP}"), None),
         (format!(r"Twice((x=x \/ x=x)) /\ {KEEP}"), None),
-        (format!(r"(IF x=x THEN {GUARD} ELSE FALSE) /\ {KEEP}"), None),
+        (
+            format!(r"(IF x=x THEN {GUARD} ELSE FALSE) /\ {KEEP}"),
+            Some(3),
+        ),
         (format!(r"(x=x => {GUARD}) /\ {KEEP}"), None),
         (format!(r"(\A i \in Colors : {GUARD}) /\ {KEEP}"), None),
-        (format!(r"UNCHANGED x /\ {GUARD} /\ UNCHANGED got"), None),
+        (format!(r"UNCHANGED x /\ {GUARD} /\ UNCHANGED got"), Some(3)),
         (format!(r"UNCHANGED x /\ UNCHANGED got /\ {GUARD}"), None),
     ]
 }
@@ -262,10 +265,6 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
             "unsupported action guard: overlapping boolean alternatives",
         ),
         (
-            format!(r"{GUARD} /\ {KEEP}"),
-            "unsupported action guard: overlapping boolean alternatives",
-        ),
-        (
             format!(r"{SOME} /\ {KEEP}"),
             "choice without assignment in action guard",
         ),
@@ -273,12 +272,6 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
             // TLC walks the body of a function constructor as an action.
             format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"),
             "unsupported action guard: FcnApply",
-        ),
-        (
-            // The walk enters the arm the condition selects, as TLC does,
-            // and refuses the arm.
-            format!(r"(IF x=x THEN {GUARD} ELSE FALSE) /\ {KEEP}"),
-            "unsupported action guard: overlapping boolean alternatives",
         ),
         (
             format!(r"CASE x = A -> {KEEP}"),
