@@ -5,4 +5,3 @@ scripts/aws/bench-node.sh
 scripts/aws/gate-node.sh
 scripts/aws/remote-gate.sh
 scripts/aws/review-node.sh
-scripts/symbolic/run-differential.sh

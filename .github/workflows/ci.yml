@@ -137,6 +137,8 @@ jobs:
         run: python3 -I scripts/perf/scale/test_scale_recipes.py
       - name: Probe document tests
         run: python3 -I scripts/symbolic/test_probe_documents.py
+      - name: Symbolic regression runner tests
+        run: python3 -I scripts/symbolic/test-regression-runner.py
       - name: Pre-commit hook and ai-markers pin tests
         run: |
           python3 -I tools/test_pre_commit.py
@@ -259,7 +261,7 @@ jobs:
           cargo build --release --locked -p dive-api --example symbolic_input --example symbolic_worker \
             --example named_induction
           cargo build --release --locked -p dive-symbolic --example probe
-          scripts/symbolic/run-differential.sh --tier fast --impl native \
+          scripts/symbolic/run-differential.py --tier fast --impl native \
             --install "${CARGO_TARGET_DIR:-target}/release" \
             --python "$(command -v python3.11)" --logs "$RUNNER_TEMP/symbolic-differential"
       - name: Check frozen Rust probe digests

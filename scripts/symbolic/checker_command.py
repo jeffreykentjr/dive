@@ -8,7 +8,7 @@ import shlex
 def checker():
     """Return the argv prefix of the checker under test.
 
-    DIVE_SYMBOLIC_CHECKER names it; run-differential.sh sets it from
+    DIVE_SYMBOLIC_CHECKER names it; run-differential.py sets it from
     --rust-checker. The default is the `symbolic_worker` example of the
     release target directory (CARGO_TARGET_DIR, or target/ in the checkout).
     """

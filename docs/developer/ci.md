@@ -25,7 +25,7 @@ xtask protect-main`:
   agree with the TLC goldens or match a registered expected divergence),
   the bare-use smoke (`scripts/bare-use-smoke.py`), whose every report must
   name `engine: core`, the fast tier of the symbolic regression suite
-  (`scripts/symbolic/run-differential.sh --tier fast --impl native`; see
+  (`scripts/symbolic/run-differential.py --tier fast --impl native`; see
   [Run the differential tests](symbolic-preview.md#run-the-differential-tests)),
   and the frozen probe digests (`scripts/symbolic/probe_documents.py`, then
   `cargo test -p dive-symbolic --test probes`). The suite runs on plain
@@ -358,7 +358,7 @@ gate checks them at one. It then runs the ignored KVS growth control of
 binaries and pinned corpora already built and fetched:
 
 ```sh
-scripts/symbolic/run-differential.sh --tier all --impl native \
+scripts/symbolic/run-differential.py --tier all --impl native \
   --python "$(command -v python3.11)"
 ```
 

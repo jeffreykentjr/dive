@@ -856,9 +856,9 @@ export CARGO_TARGET_DIR=target
 cargo build --release --locked -p dive-cli --bin dive
 cargo build --release --locked -p dive-api --example symbolic_input --example symbolic_worker \
     --example named_induction --example orbit_graph --example orbit_proof
-scripts/symbolic/run-differential.sh --impl native
-scripts/symbolic/run-differential.sh --impl native --tier all
-scripts/symbolic/run-differential.sh --impl native test_auto test_compiled
+scripts/symbolic/run-differential.py --impl native
+scripts/symbolic/run-differential.py --impl native --tier all
+scripts/symbolic/run-differential.py --impl native test_auto test_compiled
 ```
 
 The default tier is `fast`; `slow` is the remainder and `all` runs both.
