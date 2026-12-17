@@ -137,8 +137,8 @@ cargo xtask gate --full --skip-corpus   # without the small corpus tier
 
 `--full` keeps going after a failure and writes `target/gate-report.md` (under
 `CARGO_TARGET_DIR` if set): each step's result and duration, and the corpus
-tier's outcome counts per profile. The corpus tier runs the small
-selection of the ratchet corpora (the `CORPUS_ARGS` list in `xtask/src/gate.rs`)
+tier's outcome counts per profile. The full gate and the nightly ratchet
+read the same corpus IDs from `conformance/gates/core-small-corpora.txt`. They run this selection
 on Core at one worker in the `tlc` profile (models and modules) and the default
 `dive` profile (models), each with `run --baseline` against its committed Core baseline
 (see [Corpus baselines](#corpus-baselines)). A regression fails the step. Run it
