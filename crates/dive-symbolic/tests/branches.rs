@@ -258,6 +258,17 @@ fn action_guard_shapes_have_tlc_generated_counts() -> Outcome<()> {
 }
 
 #[test]
+fn a_function_field_read_contributes_one_witness_per_enabled_arm() -> Outcome<()> {
+    let source = include_str!("fixtures/stored-guard/StoredGuard.tla");
+    let doc = document(source, &[model("Key")])?;
+    let mut record = Record::default();
+    let bound = bind_with(&doc, &mut record).map_err(text)?;
+    assert_eq!(bound.model.initial_generated, 1_u32.into());
+    assert_eq!(live_witnesses(&record), 2);
+    Ok(())
+}
+
+#[test]
 fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
     let cases = [
         (

@@ -122,8 +122,8 @@ fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
 /// Whether `node` is a formula over the current state that TLC's successor
 /// walk, and Core's, follows along one path, so that one witness guarded
 /// by its value is exact. Its leaves are `TRUE`, constants, unprimed
-/// variables, applications of a state variable's function and fields of
-/// either, `~`, `<=>` and
+/// variables, function applications and field selections rooted at a state
+/// variable, `~`, `<=>` and
 /// the tests of [`guard_builtin`], joined by `/\`, by `=>` (TLC walks the
 /// conclusion where the premise holds) and by bounded `\A` (walked as the
 /// conjunction of its instances). A
@@ -139,19 +139,17 @@ fn one_path(ir: &dive_ir::Ir, node: &dive_ir::Node, depth: usize) -> Result<bool
         | Expr::Not(_)
         | Expr::Equiv(..)
         | Expr::Var { primed: false, .. } => true,
-        // TLC evaluates a state variable's function as one value, as in
-        // `active[i]`, but walks the body of a function constructor, as in
-        // `[i \in S |-> A \/ B][a]`, as an action.
-        Expr::FcnApply { fcn, .. } => {
-            matches!(eval::node(ir, *fcn)?.expr, Expr::Var { primed: false, .. })
-        }
-        // A field of such a value, as in `Dir.Pending` or `Proc[p].Dirty`,
-        // is one value too.
-        Expr::RecordSelect { record, .. } => {
-            let record = eval::node(ir, *record)?;
-            matches!(record.expr, Expr::Var { primed: false, .. })
-                || (matches!(record.expr, Expr::FcnApply { .. })
-                    && one_path(ir, record, depth + 1)?)
+        // A stored value can be read through any chain of fields and indices.
+        // A constructed function can branch when TLC walks its body as an action.
+        Expr::FcnApply { fcn: receiver, .. }
+        | Expr::RecordSelect {
+            record: receiver, ..
+        } => {
+            let receiver = eval::node(ir, *receiver)?;
+            matches!(
+                receiver.expr,
+                Expr::Var { .. } | Expr::FcnApply { .. } | Expr::RecordSelect { .. }
+            ) && one_path(ir, receiver, depth + 1)?
         }
         Expr::Builtin { op, .. } => guard_builtin(*op),
         Expr::Junction {

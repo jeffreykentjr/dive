@@ -1,0 +1,10 @@
+# Pinned TLC and Core generate three states and find one distinct state.
+# Each arm of Next reads a stored Boolean through a record field, even though
+# the function assigned in Init computes the Boolean from a disjunction.
+[[entry]]
+id = "stored-function-field-guard"
+kind = "source"
+revisions = [["StoredGuard.tla", "StoredGuard.cfg"]]
+[entry.files]
+"StoredGuard.tla" = "repo:crates/dive-symbolic/tests/fixtures/stored-guard/StoredGuard.tla"
+"StoredGuard.cfg" = "repo:crates/dive-symbolic/tests/fixtures/stored-guard/StoredGuard.cfg"

@@ -209,9 +209,8 @@ that was bound outside it to a state-level expression, as in `F(a) == a'`
 applied to `x` or `LET v == x IN v'`, is refused by name; this includes a
 `LET` value read where it is used. Rewrite it as a prime of the expression
 itself, such as `x'`. A `LET` inside the prime is read in the successor.
-A guard over the current state may combine tests,
-Boolean variables and applications of a state variable's function such as
-`active[i]` with `~`,
+A guard over the current state may combine tests, Boolean variables and reads
+through fields and indices such as `coordinator.request[i]` with `~`,
 `/\`, `=>`, `<=>` and bounded `\A`, also inside a disjunction of any number
 of arms. An arm may be an integer comparison (`<`, `=<`, `>`, `>=`) from
 `Naturals` or `Integers`, as in `\/ S \subseteq C \/ Cardinality(S) =< 2`;
