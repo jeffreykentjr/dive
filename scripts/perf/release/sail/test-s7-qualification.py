@@ -15,6 +15,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 QUALIFY = runpy.run_path(HERE / "s7-qualify.py")
 RUNNER = runpy.run_path(HERE / "s7.py")
+CHAIN = runpy.run_path(HERE / "s7-chain-0.3.py")
 BENCHMARK = RUNNER["st"]
 
 
@@ -23,6 +24,58 @@ def measure(**fields):
             "outcome": "refuted", "agrees": True, "cache_hit": False,
             "trace_validated": True, "execution": "completed", "completion": "none",
             "distinct": None, **fields}
+
+
+class ReleaseChain(unittest.TestCase):
+    def test_every_linked_dive_crate_uses_the_exact_revision(self):
+        revision = "a" * 40
+        url = f"git+https://github.com/jeffreykentjr/dive?rev={revision}#{revision}"
+        metadata = {"packages": [{"name": "dive-api", "source": url},
+                                 {"name": "dive-trace", "source": url}]}
+        CHAIN["linked_revision"](metadata, revision)
+        for source in (None, url.replace("/dive?", "/dive-other?"), url.replace(f"#{revision}", "#" + "b" * 40)):
+            metadata["packages"][1]["source"] = source
+            with self.assertRaisesRegex(ValueError, "dive-trace does not link"):
+                CHAIN["linked_revision"](metadata, revision)
+
+    def test_native_smoke_checks_cold_and_warm_results_with_an_empty_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            out = Path(temporary)
+            data = out / "data"
+            golden = {"violated_property": "Safety", "distinct": 4}
+            digest = "b" * 64
+            response = {"outcome": "refuted",
+                        "native_report": {"property": "Safety", "statistics": {"distinct": 4}},
+                        "validations": [{"result": "valid"}]}
+
+            def run(command, *, env=None, artifact=None):
+                if command[2] == HERE / "s7.py":
+                    fixture = data / "fixtures/DieHard"
+                    fixture.mkdir(parents=True)
+                    (fixture / "fixture.json").write_text(json.dumps({"golden": golden}))
+                    return
+                self.assertEqual(env.get("PATH"), "")
+                warm = artifact.stem.endswith("warm")
+                if command[2] == "symbolic-check":
+                    key = Path(env["DIVE_SYMBOLIC_PROOF_KEY"])
+                    self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+                    self.assertEqual(len(key.read_bytes()), 32)
+                    row = ({"format": "dive-property-proof-v1", "proof": "inductive-safety",
+                            "reused_obligations": int(warm)} if "--property-proof" in command else
+                           {"format": "dive-source-obligations-v1", "result": "proved", "retained": int(warm)})
+                else:
+                    row = {"output": {"result": {"outcome": "completed", "cache_hit": warm, "cache_key": digest,
+                                                 "worker_sha256": digest, "request_sha256": digest, "response": response}}}
+                artifact.write_text(json.dumps(row))
+
+            CHAIN["smoke"](run, out, data, out / "dive", out / "sail")
+            self.assertFalse((out / "proofs/key").exists())
+            self.assertTrue((out / "temporal-receipt/warm.json").exists())
+            cold = json.loads((out / "temporal-receipt/cold.json").read_text())["output"]["result"]
+            warm = json.loads((out / "temporal-receipt/warm.json").read_text())["output"]["result"]
+            warm["request_sha256"] = "c" * 64
+            with self.assertRaisesRegex(ValueError, "changed its request_sha256"):
+                CHAIN["matching_receipts"](cold, warm, golden)
 
 
 class Qualification(unittest.TestCase):
