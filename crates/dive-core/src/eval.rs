@@ -5191,6 +5191,15 @@ mod tests {
         let absent = m.heap.tuple(&[singleton]);
         assert_eq!(m.member(absent, nested), Ok(false));
         assert_eq!(m.memo.member_witness(m.heap.store(), nested), None);
+
+        let mut members: Vec<_> = (1..=4)
+            .map(|n| m.heap.tuple(&[Handle::int(n).unwrap(); 64]))
+            .collect();
+        let wide = m.heap.set_from(&mut members);
+        let wide = m.heap.intern_exact(wide).unwrap();
+        let absent = m.heap.tuple(&[Handle::int(5).unwrap(); 64]);
+        assert_eq!(m.member(absent, wide), Ok(false));
+        assert_eq!(m.memo.member_witness(m.heap.store(), wide), None);
     }
 
     #[test]

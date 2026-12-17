@@ -408,11 +408,12 @@ pub(crate) fn member3_cached(
         return member3(heap, x, elems);
     }
     let query = heap.view(x);
-    if query.kind != Kind::IntFcn || query.lo != 1 {
+    if query.kind != Kind::IntFcn || query.lo != 1 || !bounded_tuple_tree(heap, x, &mut 64) {
         return member3(heap, x, elems);
     }
     if let Some(witness) = memo.member_witness(heap.store(), set) {
         return if tuple_proof(heap, x, witness) {
+            heap.work_poll()?;
             Ok(false)
         } else {
             member3(heap, x, elems)
@@ -420,7 +421,9 @@ pub(crate) fn member3_cached(
     }
     let answer = member3(heap, x, elems)?;
     if !answer
-        && elems.iter().all(|&member| tuple_tree_valid(heap, member))
+        && elems
+            .iter()
+            .all(|&member| bounded_tuple_tree(heap, member, &mut 64))
         && let Some(witness) = member_witness(heap, elems)
         && tuple_proof(heap, x, witness)
     {
@@ -1223,13 +1226,27 @@ fn tuple_proof(heap: &Heap, query: Handle, witness: Handle) -> bool {
 /// membership certificates and when a witness model value adds no shape
 /// constraints.
 fn tuple_tree_valid(heap: &Heap, query: Handle) -> bool {
+    let mut remaining = usize::MAX;
+    bounded_tuple_tree(heap, query, &mut remaining)
+}
+
+/// Checks every node, including repeated subtrees, against a work budget.
+fn bounded_tuple_tree(heap: &Heap, query: Handle, remaining: &mut usize) -> bool {
+    let Some(rest) = remaining.checked_sub(1) else {
+        return false;
+    };
+    *remaining = rest;
     match query.tag() {
         Tag::Bool | Tag::Int | Tag::Str | Tag::Model => true,
         Tag::Persistent | Tag::Transient => {
             let value = heap.view(query);
             value.kind == Kind::IntFcn
                 && value.lo == 1
-                && value.data.iter().all(|&x| tuple_tree_valid(heap, x))
+                && !value.is_lazy()
+                && value
+                    .data
+                    .iter()
+                    .all(|&field| bounded_tuple_tree(heap, field, remaining))
         }
         Tag::Empty => false,
     }
