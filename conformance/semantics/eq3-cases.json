@@ -675,6 +675,12 @@
    "level": 5
   },
   {
+   "id": "c-dense-integer-domains-shifted",
+   "expr": "[i \\in 2..3 |-> TRUE] = [i \\in 1..2 |-> 1]",
+   "expect": "FALSE",
+   "level": 1
+  },
+  {
    "id": "c-fcnset-domain-size",
    "expr": "<<0, 0, 0>> \\in [{TRUE, 1} -> {0}]",
    "expect": "FALSE",
