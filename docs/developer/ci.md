@@ -76,7 +76,7 @@ Every job runs on GitHub-hosted `ubuntu-latest` runners
 
 Heavy review work runs on an AWS review node, never on a workstation: review
 lenses, regression and corpus campaigns, release builds and anything
-memory-hungry or meant to crash. `scripts/aws/review-node.sh` launches one
+memory-hungry or meant to crash. `scripts/aws/review-node.py` launches one
 (c7i.16xlarge, terminates itself after `DIVE_REVIEW_HOURS`, default 8), and
 `scripts/aws/remote-run.py <node> <ref> <name> -- <command>` runs a command in a
 worktree of a pushed ref with a target kept per name; different names run at

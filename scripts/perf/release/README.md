@@ -30,7 +30,7 @@ The operator side needs the AWS CLI (SSO login), `jq`, Python 3 with
 | `AWS_REGION` | same | defaults to `us-east-1` |
 | `DIVE_PERF_STATE` | `scripts/aws/remote-run.py`, `ops/nodes.py` | a private file of `name=instance-id` lines (`small=...`, `shard1=...`, `spot1=...`); keep it outside the repository |
 | `DIVE_EVIDENCE_BUCKET`, `DIVE_PERF_PREFIX` | `ops/presign.py` | evidence bucket name and the campaign prefix, for example `release-perf/2026-11-18/` |
-| `DIVE_AWS_AMI`, `DIVE_AWS_INSTANCE_PROFILE`, `DIVE_AWS_GH_TOKEN_PARAM` | `scripts/aws/bench-node.sh` | as documented in `bench-node.sh` |
+| `DIVE_AWS_AMI`, `DIVE_AWS_INSTANCE_PROFILE`, `DIVE_AWS_GH_TOKEN_PARAM` | `scripts/aws/bench-node.py` | as documented in `bench-node.py` |
 | `DIVE_REV` | `node/chains.py` | revision passed to `dive-bench --dive-revision`; defaults to the checkout's `HEAD` |
 | `DIVE_REPO` | `records/d4record.py` | dive checkout holding `conformance/expected-divergences.toml`; defaults to this repository |
 
@@ -48,18 +48,18 @@ D7, and one c7i.8xlarge for S7.
 
 ```sh
 DIVE_BENCH_LINGER_MINUTES=none DIVE_BENCH_HOURS=<campaign hours> \
-  scripts/aws/bench-node.sh <rev> --list    # once per node; prints the instance id
+  scripts/aws/bench-node.py <rev> --list    # once per node; prints the instance id
 echo "small=<instance-id>" >> "$DIVE_PERF_STATE"   # and shard1..shard4
 scripts/perf/release/ops/nodes.py vol small --modify   # 16000 IOPS, 1000 MiB/s; repeat per node
 ```
 
-`bench-node.sh` turns SMT and turbo off, fixes 2.4 GHz and the `performance`
+`bench-node.py` turns SMT and turbo off, fixes 2.4 GHz and the `performance`
 governor, builds `<rev>`, and fetches the oracle and corpora; `--list` makes
 its own `dive-bench` run a no-op. The node terminates itself
 `DIVE_BENCH_HOURS` after boot (default 24); `DIVE_BENCH_LINGER_MINUTES=none`
 stops it also powering off an hour after that no-op run. Extend the cap with
 `scripts/aws/remote-run.py <id> --raw shutdown -h +<minutes>`. For spot nodes, `DRY_RUN=1
-scripts/aws/bench-node.sh <rev> --list` prints the same user data, which was
+scripts/aws/bench-node.py <rev> --list` prints the same user data, which was
 passed to `aws ec2 run-instances` with `--instance-market-options
 MarketType=spot`.
 
@@ -304,5 +304,5 @@ One-off probes and glue from the 0.1.0 campaign were left out: three scripts
 that moved the tail of D2's second liveness batch from the small node to
 shard 2 (`d2one.py` does the same job), Sail smoke and busy-refusal probes,
 two Sail simulation probes, the script that assembled the results page from a
-scratch template, and the generated spot-node user data (`bench-node.sh`
+scratch template, and the generated spot-node user data (`bench-node.py`
 with `DRY_RUN=1` prints it).

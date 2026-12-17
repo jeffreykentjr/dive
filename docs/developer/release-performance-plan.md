@@ -62,7 +62,7 @@ measurement is fetched, and confirm with `aws ec2 describe-instances`.
 
 ### dive nodes
 
-[`scripts/aws/bench-node.sh`](../../scripts/aws/bench-node.sh) launches a
+[`scripts/aws/bench-node.py`](../../scripts/aws/bench-node.py) launches a
 c7i.metal-24xl, sets SMT off, turbo off, the performance governor and
 2.4 GHz minimum and maximum frequency, stops snapd and the apt timers, builds
 the given revision with `cargo build --release --locked -p dive-cli -p
@@ -80,7 +80,7 @@ node and `--fetch` fetches files. Both need:
 
 `DRY_RUN=1` prints the generated user data without launching.
 
-Two properties of `bench-node.sh` do not meet the R2 procedure, so D1 uses
+Two properties of `bench-node.py` do not meet the R2 procedure, so D1 uses
 the node differently from the other measurements:
 
 - It runs `dive-bench` under `taskset -c 0-15 numactl --membind=0`. The R2
@@ -216,7 +216,7 @@ The gate run. It follows the
 [R2 measurement procedure](performance.md#r2-measurement-procedure) exactly;
 where this section and the procedure differ, the procedure wins.
 
-- **Host.** c7i.metal-24xl nodes bootstrapped by `bench-node.sh <sha> --list`,
+- **Host.** c7i.metal-24xl nodes bootstrapped by `bench-node.py <sha> --list`,
   volume raised to 16000 IOPS and 1000 MiB/s, nothing else running. The
   2026-11-10 run used five nodes: one for the small class and four large
   shards.
@@ -272,7 +272,7 @@ Two parts, on one quiet bench node.
 at 1 and 8 workers, both profiles, with TLC for comparison:
 
 ```sh
-scripts/aws/bench-node.sh <sha> --dive-bin ~/bins/dive --dive-revision <sha> \
+scripts/aws/bench-node.py <sha> --dive-bin ~/bins/dive --dive-revision <sha> \
   --profile both --workers 1,8 --reps 5 --tlc --timeout 900 --xmx 3g
 ```
 

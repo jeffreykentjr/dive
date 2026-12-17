@@ -9,7 +9,7 @@ Usage:
   scripts/aws/remote-run.py <instance> --raw [--timeout S] [--] <command...>
   scripts/aws/remote-run.py <instance> --push <local-path> <remote-path> [--owner U]
 
-Runs a command on a review node (scripts/aws/review-node.sh) as user `gate`, in
+Runs a command on a review node (scripts/aws/review-node.py) as user `gate`, in
 the worktree ~/wt/<name> checked out at <ref>: a branch pushed to origin, a sha,
 origin/<branch> or pr/<number>. CARGO_TARGET_DIR is ~/targets/<name>, kept
 between calls with the same name, so a rerun rebuilds only what changed. Calls

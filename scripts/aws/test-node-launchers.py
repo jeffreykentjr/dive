@@ -10,9 +10,9 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
-GATE = "gate-node.sh"
-REVIEW = "review-node.sh"
-BENCH = "bench-node.sh"
+GATE = "gate-node.py"
+REVIEW = "review-node.py"
+BENCH = "bench-node.py"
 AWS_STUB = '''
 import json
 import os
@@ -100,6 +100,18 @@ class NodeLaunchers(unittest.TestCase):
                 result, receipt = self.invoke(script, *args, **options)
                 self.assertEqual(result.returncode, 2)
                 self.assertEqual(receipt, {})
+
+    def test_benchmark_arguments_round_trip_as_data(self) -> None:
+        args = ["--dive-bin", "~/bins/a named build", "--dive-revision", "test $HOME tag"]
+        result, receipt = self.invoke(BENCH, "example-revision", *args, DRY_RUN="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(receipt)
+        argv, = [line for line in result.stdout.splitlines() if line.startswith("ARGS=(")]
+        decoded = subprocess.check_output(
+            ["bash", "-c", 'source /dev/stdin; printf "%s\\0" "${ARGS[@]}"'],
+            input=argv, text=True,
+        )
+        self.assertEqual(decoded.split("\0"), [*args, ""])
 
 
 if __name__ == "__main__":

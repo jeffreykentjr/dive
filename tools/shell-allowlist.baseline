@@ -1,6 +1,3 @@
 # Committed baseline for tools/shell-allowlist.txt: every allowlist entry must
 # be listed here too. `ai-markers shell` checks growth against it when there
 # is no git history. Delete lines when scripts are ported; never add.
-scripts/aws/bench-node.sh
-scripts/aws/gate-node.sh
-scripts/aws/review-node.sh

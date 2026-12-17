@@ -1,5 +1,2 @@
 # Tracked shell scripts not yet ported. This list only shrinks: port a script
 # (tests pinning its behavior first), then delete its line. No new shell.
-scripts/aws/bench-node.sh  # waits for #1588
-scripts/aws/gate-node.sh  # waits for #1588
-scripts/aws/review-node.sh  # waits for #1588

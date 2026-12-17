@@ -21,7 +21,7 @@ counter cannot see lock contention, atomics or cache misses: #495, the largest
   (`docs/developer/performance.md`).
 - It is launched for a campaign and terminated afterwards.
 - Every milestone gate is decided on this host.
-- Launch it with `scripts/aws/bench-node.sh <sha> <dive-bench arguments>`
+- Launch it with `scripts/aws/bench-node.py <sha> <dive-bench arguments>`
   (an SSO `AWS_PROFILE`; nodes are tagged `project=dive`). Both node
   scripts require `DIVE_AWS_AMI` (an Ubuntu x86_64 AMI id),
   `DIVE_AWS_INSTANCE_PROFILE` (an IAM instance profile that can read the
@@ -37,7 +37,7 @@ counter cannot see lock contention, atomics or cache misses: #495, the largest
   upload of `out/` to a presigned PUT URL in `DIVE_BENCH_UPLOAD_URL`. See the
   script header.
 
-**Linux gate node.** `scripts/aws/gate-node.sh` starts a c7i.16xlarge that
+**Linux gate node.** `scripts/aws/gate-node.py` starts a c7i.16xlarge that
 runs `cargo xtask gate --fast|--full` for pushed revisions;
 `scripts/aws/remote-gate.py <branch-or-sha> <fast|full>` drives it and prints
 the gate report. Use it when local gates are slow. It is not a benchmark host.
