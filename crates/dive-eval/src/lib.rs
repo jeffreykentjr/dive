@@ -652,6 +652,15 @@ impl Evaluator {
     /// Decoding establishes a representation but does not run the TLA+ set
     /// constructor. TLC comparisons use the source replay's existing checks.
     ///
+    /// ```
+    /// use dive_eval::{EvalError, Evaluator};
+    /// use dive_value::Value;
+    ///
+    /// fn check_row(evaluator: &Evaluator, row: &[Option<Value>]) -> Result<(), EvalError> {
+    ///     evaluator.require_decoded_state_identity(row)
+    /// }
+    /// ```
+    ///
     /// # Errors
     /// Returns an `unspecified-value` error for a set with ambiguous identity,
     /// or a named refusal where the kernel cannot decide.

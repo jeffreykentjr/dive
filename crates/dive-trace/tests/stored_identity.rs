@@ -123,7 +123,9 @@ fn a_storable_set_with_members_of_different_kinds_validates() -> TestResult {
 
 #[test]
 fn sampled_deadlock_reports_generation_failure_after_emission() -> TestResult {
-    let session = session(SPEC, "INIT Init\nNEXT Next\n")?;
+    // A constraint selects the sampled successor replay instead of ENABLED.
+    let source = SPEC.replace("Inv == w = 0", "Inside == w \\in 0..1\nInv == w = 0");
+    let session = session(&source, "INIT Init\nNEXT Next\nCONSTRAINT Inside\n")?;
     let doc = TraceDoc::behavior(vec![json!({"v": 0, "w": 0})])?.with_ending(Ending::Deadlock);
     let result = session.read_sampled_deadlock(&doc, None)?.0.validation;
     assert!(
