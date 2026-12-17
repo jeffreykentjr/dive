@@ -4,7 +4,7 @@
 
 ```toml
 [dependencies]
-dive-api = "0.2"
+dive-api = "0.3"
 serde_json = "1"
 ```
 

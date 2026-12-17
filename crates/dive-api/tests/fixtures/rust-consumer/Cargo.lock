@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "dive-api"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-config",
  "dive-core",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "dive-bdd"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "num-bigint",
  "num-traits",
@@ -149,7 +149,7 @@ dependencies = [
 
 [[package]]
 name = "dive-config"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-syntax",
  "num-bigint",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "dive-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-ir",
  "dive-value",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "dive-eval"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-ir",
  "dive-value",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "dive-explore"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-core",
  "dive-store",
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "dive-ir"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-sema",
  "dive-syntax",
@@ -202,7 +202,7 @@ dependencies = [
 
 [[package]]
 name = "dive-liveness"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-config",
  "dive-eval",
@@ -215,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "dive-model"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-config",
  "dive-eval",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "dive-pluscal"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-syntax",
  "serde",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "dive-runtime"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-config",
  "dive-eval",
@@ -259,14 +259,14 @@ dependencies = [
 
 [[package]]
 name = "dive-sema"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-syntax",
 ]
 
 [[package]]
 name = "dive-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-eval",
  "dive-ir",
@@ -277,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "dive-stdlib"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-eval",
  "dive-ir",
@@ -288,14 +288,14 @@ dependencies = [
 
 [[package]]
 name = "dive-store"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-value",
 ]
 
 [[package]]
 name = "dive-symbolic"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-bdd",
  "dive-ir",
@@ -309,14 +309,14 @@ dependencies = [
 
 [[package]]
 name = "dive-syntax"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rowan",
 ]
 
 [[package]]
 name = "dive-trace"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dive-eval",
  "dive-ir",
@@ -328,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "dive-value"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "num-bigint",
  "num-integer",
