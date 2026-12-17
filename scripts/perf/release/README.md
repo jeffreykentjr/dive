@@ -239,13 +239,15 @@ KVS and TCommit formulas, and the failure paths of the runner and builders.
 
 ## Sail (S1 to S7)
 
-S1 to S6 compare Sail with the dive CLI; S7 compares Sail+dive with a fresh
-TLC process per check. The Sail node is bootstrapped with
-`sail/s7-node-ud.sh` as EC2 user data (S1 to S6 used `sail/sail-node-ud.sh`,
-which commit 44235db35 holds), after prepending `AWS_REGION=`, `TOKEN_PARAM=` and
-`SAIL_REF=` lines; everything else is driven through
-`scripts/aws/remote-run.py <name> --raw` with the node's name in the state
-file. Copy `sail/*` to `~/tools/` on the node.
+S1 to S6 compare Sail with the dive CLI. S7 compares Sail+dive with a fresh
+TLC process per check. Use a dedicated Sail measurement host as described in
+[the release performance plan](../../../docs/developer/release-performance-plan.md#sail-hosts).
+Stage the pinned Sail and dive checkouts at `~/sail` and `~/dive`, install the
+pinned Rust toolchain, and copy the Sail drivers from this directory to
+`~/tools/` on the host. Fetch the pinned JRE, TLC jar and Examples with
+`dive-conformance oracle fetch` and `dive-conformance corpus fetch --corpus examples`.
+Point `~/examples` at the Examples checkout in the harness cache. The 0.3
+driver verifies the input pins before running the smoke and taking measurements.
 
 - For S1 to S6, `sail/sail-build.sh` (in commit 44235db35) built one Sail checkout,
   the staged worker, the `temporal_bench` example, and the dive CLI at the

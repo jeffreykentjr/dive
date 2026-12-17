@@ -5,5 +5,4 @@ scripts/aws/bench-node.sh
 scripts/aws/gate-node.sh
 scripts/aws/remote-gate.sh
 scripts/aws/review-node.sh
-scripts/perf/release/sail/s7-node-ud.sh
 scripts/symbolic/run-differential.sh
