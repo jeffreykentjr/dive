@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run focused named-induction regressions using the bound-IR exporter."""
+"""Run focused named-induction regressions against the Rust `named_induction` example."""
 
 import argparse
 import json
@@ -9,7 +9,6 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-CHECK = Path(__file__).with_name("check_named_induction.py")
 PANEL = Path(__file__).resolve().parents[1] / "perf/scale"
 MODULE = r"""---- MODULE Bounds ----
 EXTENDS Naturals
@@ -36,7 +35,9 @@ def check(args, expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exporter", type=Path, required=True)
-    exporter = parser.parse_args().exporter.resolve()
+    parser.add_argument("--checker", type=Path, required=True, help="the named_induction example")
+    args = parser.parse_args()
+    exporter, checker = args.exporter.resolve(), args.checker.resolve()
     with TemporaryDirectory() as temp:
         base = Path(temp)
         source = base / "one"
@@ -47,7 +48,7 @@ def main():
         shutil.copytree(source, other)
         for optimize in (["-E"], ["-E", "-O"]):
             def command(directory, candidate="All"):
-                return [sys.executable, *optimize, CHECK, directory / "Bounds.tla", directory / "Bounds.cfg",
+                return [checker, directory / "Bounds.tla", directory / "Bounds.cfg",
                         "--exporter", exporter, "--layout", "Layout", "--property", "Safety",
                         "--candidate", candidate]
 

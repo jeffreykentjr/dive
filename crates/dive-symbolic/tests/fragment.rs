@@ -1,23 +1,18 @@
 //! The Dialect audit (slices K8a and K8b).
 //!
-//! The Python engine specializes `SourceModel` by subclassing. A scan of
-//! `scripts/symbolic/*.py` lists every member a subclass of `SourceModel`
-//! overrides (methods and class attributes, constructors aside), and
-//! [`OVERRIDES`] says where each one lives in Rust: a hook of
-//! `dive_symbolic::dialect::Dialect`, or the whole-values model, which is
-//! not a dialect. The tests check that the table and the scan agree in both
-//! directions, that every hook exists in the trait with its dispatcher, that
-//! every hook serves an override, and that every hook is asked on the base
-//! path outside `dialect.rs`.
+//! The Python engine specialized `SourceModel` by subclassing. [`OVERRIDES`]
+//! is the frozen list of every member a subclass of `SourceModel` overrode
+//! (methods and class attributes, constructors aside) and says where each one
+//! lives in Rust: a hook of `dive_symbolic::dialect::Dialect`, or the
+//! whole-values model, which is not a dialect. The tests check that every
+//! hook exists in the trait with its dispatcher, that every hook serves an
+//! override, and that every hook is asked on the base path outside
+//! `dialect.rs`.
 //!
 //! `replay_tiny_binds_to_the_python_fixture` binds `ReplayTiny` through the
 //! whole pipeline and compares its replay fixture with
 //! `scripts/symbolic/fixtures/replay-tiny.json`, the full-fragment control
-//! of slice K8b; the probe ladder gates the rest (`corpus/K8b.toml`).
-//!
-//! The scan reads the Python source as text: class headers, then `def`s and
-//! attribute assignments at the class body's indentation, skipping
-//! triple-quoted strings. It runs until the Python engine is deleted (X7).
+//! of slice K8b.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -154,7 +149,7 @@ const OVERRIDES: &[(&str, &str, Home)] = &[
 
 /// The hooks that are not overrides: the model kind, the downcast, and
 /// whether a large product `Init` may be built as a predicate, which has no
-/// Python counterpart (normalize/K4.toml `large-product-init`).
+/// Python counterpart (`fixtures/declared/K4.toml` `large-product-init`).
 const NOT_OVERRIDES: &[&str] = &["kind", "as_any", "initial_predicate"];
 
 fn crate_dir() -> PathBuf {
@@ -165,193 +160,11 @@ fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-/// A class of the Python source.
-#[derive(Debug)]
-struct Class {
-    file: String,
-    line: usize,
-    bases: Vec<String>,
-    members: BTreeSet<String>,
-}
-
-fn indent(line: &str) -> usize {
-    line.len() - line.trim_start().len()
-}
-
 fn identifier(text: &str) -> &str {
     let end = text
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .unwrap_or(text.len());
     &text[..end]
-}
-
-/// The member a line at a class body's indentation defines, if any.
-fn member(code: &str) -> Option<&str> {
-    let code = code.strip_prefix("async ").unwrap_or(code);
-    if let Some(rest) = code.strip_prefix("def ") {
-        let name = identifier(rest);
-        return (!name.is_empty()).then_some(name);
-    }
-    let name = identifier(code);
-    if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
-        return None;
-    }
-    let rest = code[name.len()..].trim_start();
-    let assignment = (rest.starts_with('=') && !rest.starts_with("=="))
-        || (rest.starts_with(':') && rest.contains('='));
-    assignment.then_some(name)
-}
-
-/// The classes of one Python file, keyed by name.
-fn scan(file: &str, source: &str, classes: &mut Vec<(String, Class)>) -> Result<(), String> {
-    // Open classes: (header indentation, body indentation once known, index).
-    let mut open: Vec<(usize, Option<usize>, usize)> = Vec::new();
-    let mut in_string = false;
-    for (number, line) in source.lines().enumerate() {
-        let quotes = line.matches("\"\"\"").count() + line.matches("'''").count();
-        let toggles = quotes % 2 == 1;
-        if in_string {
-            in_string ^= toggles;
-            continue;
-        }
-        let code = line.trim_start();
-        if code.is_empty() || code.starts_with('#') {
-            continue;
-        }
-        let depth = indent(line);
-        while open.last().is_some_and(|&(header, _, _)| depth <= header) {
-            open.pop();
-        }
-        if let Some(last) = open.last_mut() {
-            let body = *last.1.get_or_insert(depth);
-            if depth == body
-                && let Some(name) = member(code)
-            {
-                classes[last.2].1.members.insert(name.to_owned());
-            }
-        }
-        if let Some(rest) = code.strip_prefix("class ") {
-            let name = identifier(rest).to_owned();
-            let header = rest[name.len()..].trim_end();
-            let bases = if let Some(inner) = header.strip_prefix('(') {
-                let inner = inner
-                    .strip_suffix("):")
-                    .ok_or_else(|| format!("{file}:{}: class header spans lines", number + 1))?;
-                inner
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|base| !base.is_empty() && !base.contains('='))
-                    .map(|base| base.rsplit('.').next().unwrap_or(base).to_owned())
-                    .collect()
-            } else if header == ":" {
-                Vec::new()
-            } else {
-                return Err(format!("{file}:{}: unreadable class header", number + 1));
-            };
-            open.push((depth, None, classes.len()));
-            classes.push((
-                name,
-                Class {
-                    file: file.to_owned(),
-                    line: number + 1,
-                    bases,
-                    members: BTreeSet::new(),
-                },
-            ));
-        }
-        in_string ^= toggles;
-    }
-    Ok(())
-}
-
-fn python_classes() -> Result<Vec<(String, Class)>, String> {
-    let dir = crate_dir().join("../../scripts/symbolic");
-    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
-        .map_err(|error| format!("{}: {error}", dir.display()))?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "py"))
-        .collect();
-    files.sort();
-    let mut classes = Vec::new();
-    for path in &files {
-        let name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        scan(&name, &read(path)?, &mut classes)?;
-    }
-    Ok(classes)
-}
-
-/// Adds the members `class` inherits, through every base the scan knows.
-fn inherited(
-    by_name: &BTreeMap<&str, Vec<&Class>>,
-    class: &Class,
-    out: &mut BTreeSet<String>,
-) -> Result<(), String> {
-    for base in &class.bases {
-        match by_name.get(base.as_str()).map(Vec::as_slice) {
-            None => {}
-            Some([parent]) => {
-                out.extend(parent.members.iter().cloned());
-                inherited(by_name, parent, out)?;
-            }
-            Some(_) => {
-                return Err(format!(
-                    "{}:{}: ambiguous base {base}",
-                    class.file, class.line
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// `(class, member)` for every override in the subtree of `SourceModel`.
-fn python_overrides() -> Result<BTreeSet<(String, String)>, String> {
-    let classes = python_classes()?;
-    let mut by_name: BTreeMap<&str, Vec<&Class>> = BTreeMap::new();
-    for (name, class) in &classes {
-        by_name.entry(name.as_str()).or_default().push(class);
-    }
-    let Some(root) = by_name.get("SourceModel") else {
-        return Err("no class SourceModel in scripts/symbolic".to_owned());
-    };
-    if root.len() != 1 {
-        return Err("more than one class SourceModel".to_owned());
-    }
-    // The subtree, by class name.
-    let mut subtree: BTreeSet<&str> = BTreeSet::from(["SourceModel"]);
-    loop {
-        let before = subtree.len();
-        for (name, class) in &classes {
-            if class
-                .bases
-                .iter()
-                .any(|base| subtree.contains(base.as_str()))
-            {
-                subtree.insert(name.as_str());
-            }
-        }
-        if subtree.len() == before {
-            break;
-        }
-    }
-    let mut overrides = BTreeSet::new();
-    for (name, class) in &classes {
-        if name == "SourceModel" || !subtree.contains(name.as_str()) {
-            continue;
-        }
-        let mut from_bases = BTreeSet::new();
-        inherited(&by_name, class, &mut from_bases)?;
-        for member in class.members.intersection(&from_bases) {
-            if member != "__init__" {
-                overrides.insert((name.clone(), member.clone()));
-            }
-        }
-    }
-    Ok(overrides)
 }
 
 fn table() -> BTreeSet<(String, String)> {
@@ -403,21 +216,12 @@ fn engine_sources(dir: &Path, out: &mut String) -> Result<(), String> {
 }
 
 #[test]
-fn every_python_override_is_in_the_table_and_no_other() -> Result<(), String> {
-    let scanned = python_overrides()?;
-    let listed = table();
-    if listed.len() != OVERRIDES.len() {
-        return Err("OVERRIDES lists a (class, member) twice".to_owned());
-    }
-    let missing: Vec<_> = scanned.difference(&listed).collect();
-    let stale: Vec<_> = listed.difference(&scanned).collect();
-    if missing.is_empty() && stale.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
-            "overrides without a Rust home: {missing:?}; table entries Python no longer overrides: {stale:?}"
-        ))
-    }
+fn the_table_lists_each_override_once() {
+    assert_eq!(
+        table().len(),
+        OVERRIDES.len(),
+        "OVERRIDES lists a (class, member) twice"
+    );
 }
 
 #[test]
@@ -501,40 +305,6 @@ fn every_hook_has_a_base_path_call_site() -> Result<(), String> {
         Ok(())
     } else {
         Err(errors.join("\n"))
-    }
-}
-
-#[test]
-fn the_scanner_reads_members_and_skips_strings() -> Result<(), String> {
-    let source = "class SourceModel(FiniteRelation):\n    \"\"\"Doc.\n    def hidden(self):\n    \"\"\"\n    flag = False\n\n    def run(self):\n        x = 1\n        def inner():\n            pass\n\n\ndef helper():\n    class Local(engine.SourceModel):\n        def run(self, a,\n                b):\n            return a == b\n        flag = True\n    return Local\n";
-    let mut classes = Vec::new();
-    scan("t.py", source, &mut classes)?;
-    let summary: Vec<(String, Vec<String>, Vec<String>)> = classes
-        .iter()
-        .map(|(name, class)| {
-            (
-                name.clone(),
-                class.bases.clone(),
-                class.members.iter().cloned().collect(),
-            )
-        })
-        .collect();
-    let expected = vec![
-        (
-            "SourceModel".to_owned(),
-            vec!["FiniteRelation".to_owned()],
-            vec!["flag".to_owned(), "run".to_owned()],
-        ),
-        (
-            "Local".to_owned(),
-            vec!["SourceModel".to_owned()],
-            vec!["flag".to_owned(), "run".to_owned()],
-        ),
-    ];
-    if summary == expected {
-        Ok(())
-    } else {
-        Err(format!("{summary:?}"))
     }
 }
 

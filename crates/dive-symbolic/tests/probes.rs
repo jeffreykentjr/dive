@@ -5,23 +5,23 @@
 //! gates moved, the digests of the oracle's probe stream through that gate:
 //! one record per group of events (a run of one stage in one segment; each
 //! control event and `end` alone), with a rolling SHA-256 over the canonical
-//! events. `scripts/symbolic/differential/digest.py` writes the files and
-//! documents the digest; a slice regenerates its own file when it merges
-//! (`digest.py write --slice NAME`), and nobody edits one by hand.
+//! events. The files are frozen records of the Python engine's streams:
+//! nobody edits or adds one.
 //!
 //! - `digest_files_are_well_formed` and `digests_match_the_python_vectors`
 //!   need no inputs: the second recomputes `fixtures/probes/vectors.json`, so
-//!   the digest here cannot drift from `digest.py`'s.
+//!   the digest here cannot drift from the one that froze the files.
 //! - `frozen_digests_hold` runs the `probe` example on every frozen entry at
 //!   one and at four image threads (`--image-threads`), and names the first
 //!   group whose digest differs. An entry whose stream still matches but
 //!   whose exported document no longer has its recorded digest is reported
-//!   apart, as documents-only drift, with the `digest.py refresh` command
-//!   that rewrites only those digests. It needs the exported documents, which
-//!   `digest.py documents` writes without running an engine:
+//!   apart, as documents-only drift, with the `probe_documents.py refresh`
+//!   command that rewrites only those digests. It needs the exported
+//!   documents, which `scripts/symbolic/probe_documents.py documents` writes
+//!   without running an engine:
 //!
 //! ```sh
-//! scripts/symbolic/differential/digest.py documents --out target/probe-documents
+//! scripts/symbolic/probe_documents.py documents --out target/probe-documents
 //! cargo build -p dive-symbolic --example probe
 //! DIVE_PROBE_DOCUMENTS=$PWD/target/probe-documents cargo test -p dive-symbolic --test probes
 //! ```
@@ -318,7 +318,7 @@ fn drops(list: &Value) -> Vec<Drop> {
 }
 
 /// The drops of one frozen record: the file's, and the keys the record's
-/// own `drop` masks for its entry (`digest.py`, normalize `[[mask]]`).
+/// own `drop` masks for its entry (frozen with the record).
 fn record_drops(file: &Value, record: &Value) -> Vec<Drop> {
     let mut all = drops(file);
     if !record["drop"].is_null() {
@@ -598,7 +598,7 @@ fn digests_match_the_python_vectors() {
             .map(|line| line.as_str().expect("an event line"))
             .collect();
         let events = parse_stream(&lines.join("\n"));
-        // A stream cut at a gate position inside a group, as digest.py freezes one.
+        // A stream cut at a gate position inside a group, as the files freeze one.
         let limit = stream.get("limit").map_or(events.len(), |limit| {
             usize::try_from(limit.as_u64().expect("a limit")).expect("a small limit")
         });
@@ -811,7 +811,7 @@ fn frozen_digests_hold() {
     let Some(documents) = std::env::var_os("DIVE_PROBE_DOCUMENTS") else {
         eprintln!(
             "frozen_digests_hold: DIVE_PROBE_DOCUMENTS is not set, so no probe ran \
-             (scripts/symbolic/differential/digest.py documents --out DIR writes them)"
+             (scripts/symbolic/probe_documents.py documents --out DIR writes them)"
         );
         return;
     };
@@ -834,7 +834,7 @@ fn frozen_digests_hold() {
             let folder = documents.join(name);
             assert!(
                 folder.is_dir(),
-                "{} has no documents for {name}; rerun digest.py documents",
+                "{} has no documents for {name}; rerun probe_documents.py documents",
                 documents.display()
             );
             let drift = document_drift(record, &folder);
@@ -887,7 +887,7 @@ fn frozen_digests_hold() {
         "documents-only drift in {} frozen entries: their streams still match the frozen \
          digests, but the exported documents changed since freezing. This is not a \
          behavior change. Refresh their documents digests, which runs no engine and \
-         moves nothing else:\n  scripts/symbolic/differential/digest.py refresh {}\n{}",
+         moves nothing else:\n  scripts/symbolic/probe_documents.py refresh {}\n{}",
         documents_only.len(),
         stale
             .iter()

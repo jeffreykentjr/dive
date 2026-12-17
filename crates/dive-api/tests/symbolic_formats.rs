@@ -2,8 +2,8 @@
 //! version of each stored format, as the Python preview wrote it, and the
 //! capabilities a caller probes for.
 //!
-//! `fixtures/symbolic-formats/make_python_preview.py` documents the
-//! artifacts. The node lists, receipts, caches and seals are read in
+//! The artifacts under `fixtures/symbolic-formats/` are frozen records;
+//! its generator was removed with the Python engine. The node lists, receipts, caches and seals are read in
 //! `crates/dive-symbolic/tests/formats.rs`; this file covers the ones that
 //! need the exporter. A driver slice adds the read test of its own format
 //! here when it lands.
@@ -64,26 +64,9 @@ fn a_preview_occupancy_support_reads_and_verifies_as_python_did() {
 
 #[test]
 fn capabilities_list_what_the_python_installation_listed() {
-    // package-worker.py marks each capability in its CAPABILITIES tuple with an
-    // empty file under capabilities/; capabilities() replaces that directory.
-    let script = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/symbolic/package-worker.py"),
-    )
-    .expect("the packaging script");
-    let (_, block) = script
-        .split_once("CAPABILITIES = (\n")
-        .expect("the CAPABILITIES tuple");
-    let (block, _) = block.split_once("\n)").expect("the end of CAPABILITIES");
-    let marked: Vec<&str> = block
-        .lines()
-        .map(|line| line.trim().trim_end_matches(',').trim_matches('"'))
-        .filter(|name| !name.is_empty())
-        .collect();
-    assert!(
-        !marked.is_empty(),
-        "CAPABILITIES lists at least one capability"
-    );
-    assert_eq!(symbolic::capabilities(), marked.as_slice());
+    // The Python installation marked each capability with an empty file
+    // under libexec/dive-symbolic/capabilities/; it listed exactly this one.
+    assert_eq!(symbolic::capabilities(), ["named-predicate-repair-v1"]);
 }
 
 /// A scratch copy of the preview's `Families` model and its closure file.
@@ -129,7 +112,7 @@ fn rows(request: &symbolic::CheckRequest) -> (symbolic::Outcome, Vec<serde_json:
     (outcome, printed)
 }
 
-/// The stable fields of a row, as `make_python_preview.py` keeps them. The
+/// The stable fields of a row, as the frozen preview rows keep them. The
 /// preview's rows predate the `profile` member, which this run names as
 /// the default profile, and the other checks' members, which name none
 /// here and prove deadlock freedom.

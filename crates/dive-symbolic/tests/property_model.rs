@@ -1,7 +1,7 @@
 //! The property-proof dialect (slice R1).
 //!
 //! The differential ladder compares the bind of a property proof with the
-//! Python engine stage by stage (`scripts/symbolic/differential/corpus/R1.toml`
+//! Python engine stage by stage (`fixtures/probe-corpus/R1.toml`
 //! and the property entries of `H1.toml`). These tests pin what the ladder
 //! does not reach yet: the counters replayed onto a counterexample
 //! (`CounterTrace`, values 7, 10, 4), the Init enumeration counts, and the

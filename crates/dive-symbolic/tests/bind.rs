@@ -3,8 +3,8 @@
 //!
 //! The differential ladder compares `effects[i]` and `partitions[i]` with
 //! the Python engine on the corpus. These tests pin the replay fixture body
-//! against `export_replay.py` (`fixtures/replay-bodies.json`, from
-//! `fixtures/make_replay_bodies.py`), the refusal order of the whole bind
+//! against `export_replay.py` (`fixtures/replay-bodies.json`, a frozen
+//! record; its generator was removed with the Python engine), the refusal order of the whole bind
 //! (one model per step that would also fail every later step), and the
 //! equivariance refusals.
 

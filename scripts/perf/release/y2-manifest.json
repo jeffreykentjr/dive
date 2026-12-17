@@ -1,17 +1,15 @@
 {
  "schema": "dive-y2-manifest-v1",
- "about": "Gate Y2 (docs/RELEASE.md): each headline scale result of docs/developer/large-models.md that the Python worker produced, with its command, the counts the committed record holds and a timeout. node/y2-chain.sh runs the rows and records/y2record.py builds the record; a count that differs from expect is a failure, never a slower number. counts_from names where each expected value comes from, python_baseline the best recorded Python figure (reference_host is false when it was not measured on the R2 reference host, so the quiet-node session measures it again). timeout_s is about twice that figure, at least 120 s; tier long marks rows whose recorded Python run took 20 minutes or more.",
+ "about": "Gate Y2 (docs/RELEASE.md): each headline scale result of docs/developer/large-models.md that the Python worker produced, with its command, the counts the committed record holds and a timeout. node/chains.py y2 runs the rows and records/y2record.py builds the record; a count that differs from expect is a failure, never a slower number. counts_from names where each expected value comes from, python_baseline the best recorded Python figure (reference_host is false when it was not measured on the R2 reference host). timeout_s is about twice that figure, at least 120 s; tier long marks rows whose recorded Python run took 20 minutes or more.",
  "placeholders": {
   "dive": "the dive binary under test",
   "repo": "the dive checkout the chain runs from",
   "work": "a new directory for this row's derived inputs and outputs",
-  "exporter": "the symbolic_input exporter (libexec/dive-symbolic/symbolic_input beside dive, or target/release/examples/symbolic_input)",
-  "worker_python": "the Python of the packaged worker (libexec/dive-symbolic/python/bin/python3.11), which has dd and CUDD",
-  "z3_python": "a Python 3.12 with z3-solver==5.4.1.0 (Y2_Z3_PYTHON)",
+  "exporter": "the symbolic_input exporter (target/release/examples/symbolic_input)",
   "ewd998_ring": "the dive-symbolic ewd998_ring example (target/release/examples/ewd998_ring)",
   "named_induction": "the dive-api named_induction example (target/release/examples/named_induction)",
   "threads": "the thread count of this run",
-  "thread_args": "the engine's thread arguments for this run (engines.*.thread_args), or nothing",
+  "thread_args": "the engine's thread arguments for this run (engines.rust.thread_args), or nothing",
   "time_limit_args": "--time-limit <timeout_s>s",
   "max_memory": "max_memory below",
   "examples": "sources.examples",
@@ -21,18 +19,8 @@
   "scimitar": "sources.scimitar"
  },
  "engines": {
-  "python": {
-   "env": {},
-   "thread_args": [],
-   "threads": [
-    1
-   ],
-   "worker": "required: the Python/CUDD worker in libexec/dive-symbolic beside dive (scripts/symbolic/package-worker.sh)"
-  },
   "rust": {
-   "env": {
-    "DIVE_SYMBOLIC_ENGINE": "rust"
-   },
+   "env": {},
    "thread_args": [
     "--workers",
     "{threads}"
@@ -41,8 +29,7 @@
     1,
     4,
     8
-   ],
-   "worker": "forbidden: no libexec/dive-symbolic beside dive, so a run cannot reach the Python worker"
+   ]
   }
  },
  "max_memory": "24g",
@@ -1435,27 +1422,16 @@
    "workload": "EWD998 ring, 3 nodes, invariants and both temporal properties",
    "kind": "ring",
    "tier": "short",
-   "commands": {
-    "python": [
-     "{worker_python}",
-     "{repo}/scripts/perf/scale/ewd998.py",
-     "{examples}/ewd998",
-     "--modules",
-     "{modules}",
-     "--nodes",
-     "3"
-    ],
-    "rust": [
-     "{ewd998_ring}",
-     "{examples}/ewd998",
-     "--modules",
-     "{modules}",
-     "--nodes",
-     "3",
-     "--image-threads",
-     "{threads}"
-    ]
-   },
+   "command": [
+    "{ewd998_ring}",
+    "{examples}/ewd998",
+    "--modules",
+    "{modules}",
+    "--nodes",
+    "3",
+    "--image-threads",
+    "{threads}"
+   ],
    "timeout_s": 120,
    "expect": {
     "initial": 192,
@@ -1489,27 +1465,16 @@
    "workload": "EWD998 ring, 4 nodes, invariants and both temporal properties",
    "kind": "ring",
    "tier": "short",
-   "commands": {
-    "python": [
-     "{worker_python}",
-     "{repo}/scripts/perf/scale/ewd998.py",
-     "{examples}/ewd998",
-     "--modules",
-     "{modules}",
-     "--nodes",
-     "4"
-    ],
-    "rust": [
-     "{ewd998_ring}",
-     "{examples}/ewd998",
-     "--modules",
-     "{modules}",
-     "--nodes",
-     "4",
-     "--image-threads",
-     "{threads}"
-    ]
-   },
+   "command": [
+    "{ewd998_ring}",
+    "{examples}/ewd998",
+    "--modules",
+    "{modules}",
+    "--nodes",
+    "4",
+    "--image-threads",
+    "{threads}"
+   ],
    "timeout_s": 300,
    "expect": {
     "initial": 1024,
@@ -1543,27 +1508,16 @@
    "workload": "EWD998 ring, 5 nodes, invariants and both temporal properties",
    "kind": "ring",
    "tier": "long",
-   "commands": {
-    "python": [
-     "{worker_python}",
-     "{repo}/scripts/perf/scale/ewd998.py",
-     "{examples}/ewd998",
-     "--modules",
-     "{modules}",
-     "--nodes",
-     "5"
-    ],
-    "rust": [
-     "{ewd998_ring}",
-     "{examples}/ewd998",
-     "--modules",
-     "{modules}",
-     "--nodes",
-     "5",
-     "--image-threads",
-     "{threads}"
-    ]
-   },
+   "command": [
+    "{ewd998_ring}",
+    "{examples}/ewd998",
+    "--modules",
+    "{modules}",
+    "--nodes",
+    "5",
+    "--image-threads",
+    "{threads}"
+   ],
    "timeout_s": 9240,
    "expect": {
     "initial": 5120,
@@ -1597,32 +1551,17 @@
    "workload": "MongoLoglessDynamicRaft Safety by named induction (IndAuto), 2 and 3 servers, with relocated verification and controls",
    "kind": "induction",
    "tier": "short",
-   "commands": {
-    "python": [
-     "{worker_python}",
-     "{repo}/scripts/perf/scale/certify_reconfiguration.py",
-     "{i3dp}/benchmarks/MongoLoglessDynamicRaft",
-     "--dive",
-     "{dive}",
-     "--exporter",
-     "{exporter}",
-     "--named-induction",
-     "{repo}/scripts/symbolic/check_named_induction.py",
-     "--python",
-     "{worker_python}"
-    ],
-    "rust": [
-     "python3",
-     "{repo}/scripts/perf/scale/certify_reconfiguration.py",
-     "{i3dp}/benchmarks/MongoLoglessDynamicRaft",
-     "--dive",
-     "{dive}",
-     "--exporter",
-     "{exporter}",
-     "--named-induction",
-     "{named_induction}"
-    ]
-   },
+   "command": [
+    "python3",
+    "{repo}/scripts/perf/scale/certify_reconfiguration.py",
+    "{i3dp}/benchmarks/MongoLoglessDynamicRaft",
+    "--dive",
+    "{dive}",
+    "--exporter",
+    "{exporter}",
+    "--named-induction",
+    "{named_induction}"
+   ],
    "output": "jsonl",
    "timeout_s": 240,
    "expect": {
@@ -1659,22 +1598,7 @@
    "workload": "AsyncRaft H_PrimaryHasEntriesItCreated by source induction, 2 servers, 2 messages per channel",
    "kind": "induction",
    "tier": "short",
-   "commands": {
-    "python": [
-     "{z3_python}",
-     "{repo}/scripts/perf/scale/raft_induction/check.py",
-     "{scimitar}/benchmarks",
-     "--exporter",
-     "{exporter}",
-     "--servers",
-     "2",
-     "--max-messages",
-     "2",
-     "--save",
-     "{work}/proof.json"
-    ],
-    "rust": null
-   },
+   "command": null,
    "timeout_s": 120,
    "expect": {
     "result": "proved",
@@ -1702,22 +1626,7 @@
    "workload": "AsyncRaft H_PrimaryHasEntriesItCreated by source induction, 3 servers, 2 messages per channel",
    "kind": "induction",
    "tier": "short",
-   "commands": {
-    "python": [
-     "{z3_python}",
-     "{repo}/scripts/perf/scale/raft_induction/check.py",
-     "{scimitar}/benchmarks",
-     "--exporter",
-     "{exporter}",
-     "--servers",
-     "3",
-     "--max-messages",
-     "2",
-     "--save",
-     "{work}/proof.json"
-    ],
-    "rust": null
-   },
+   "command": null,
    "timeout_s": 120,
    "expect": {
     "result": "proved",
@@ -1745,22 +1654,7 @@
    "workload": "AsyncRaft H_PrimaryHasEntriesItCreated by source induction, 3 servers, 3 messages per channel",
    "kind": "induction",
    "tier": "short",
-   "commands": {
-    "python": [
-     "{z3_python}",
-     "{repo}/scripts/perf/scale/raft_induction/check.py",
-     "{scimitar}/benchmarks",
-     "--exporter",
-     "{exporter}",
-     "--servers",
-     "3",
-     "--max-messages",
-     "3",
-     "--save",
-     "{work}/proof.json"
-    ],
-    "rust": null
-   },
+   "command": null,
    "timeout_s": 120,
    "expect": {
     "result": "proved",

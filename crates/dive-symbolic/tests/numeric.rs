@@ -2,7 +2,7 @@
 //!
 //! The differential ladder compares the constant cases with the Python
 //! engine through `assume[i]` and `spec`
-//! (`scripts/symbolic/differential/corpus/E1.toml`). These tests pin every
+//! (`fixtures/probe-corpus/E1.toml`). These tests pin every
 //! refusal of the ported range, the evaluation order, and what an ASSUME
 //! cannot reach: alternatives under state-dependent guards, spare bit
 //! patterns, the empty scalar an interval returns when no operand pair is

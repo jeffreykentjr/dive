@@ -1,5 +1,0 @@
-# Slice K7b: `--strategy symbolic` end to end. The engine is K6b's; the
-# entry K7b adds agrees through its row.
-[[gate]]
-entries = ["frontend-view"]
-through = "end"

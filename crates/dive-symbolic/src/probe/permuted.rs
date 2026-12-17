@@ -4,7 +4,7 @@
 //! [`symmetry::permuted::bind`](crate::symmetry::permuted::bind) once the
 //! model is bound, after [`bind::bound`](crate::bind::bound) has reported its
 //! effects and partitions, where the Python probe
-//! (`scripts/symbolic/differential/probe.py`, `Stream.bound`) emits them. The
+//! (`Stream.bound`) emitted them. The
 //! protocol is described in [`crate::probe`].
 
 use crate::bdd::Manager;

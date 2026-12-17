@@ -3,8 +3,8 @@
 //! The witness walk binds a primed variable not yet assigned to each member
 //! of `S`, as TLC's `getNextStates` enumerates it, so the counts, depths and
 //! replayed counterexamples agree with Core's on the same files and with the
-//! `\E p \in S : x' = p` form. The Python engine binds it the same way;
-//! the probe ladder's `FIX1807` slice compares the two engines' streams.
+//! `\E p \in S : x' = p` form. The Python engine bound it the same way;
+//! dive-symbolic's frozen `FIX1807` probe records hold that stream.
 
 use std::path::{Path, PathBuf};
 

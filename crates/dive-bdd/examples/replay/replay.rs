@@ -1,7 +1,7 @@
 //! The `dive-symbolic-replay-v1` schedule over any [`BddManager`].
 //!
 //! The format and the schedule are documented in
-//! `docs/developer/symbolic-preview.md`; `scripts/symbolic/replay_reference.py`
+//! `docs/developer/symbolic-preview.md`; `scripts/perf/scale/replay_reference.py`
 //! is the same loop on CUDD. This file is shared by the `replay` example and
 //! the `replay` integration test.
 

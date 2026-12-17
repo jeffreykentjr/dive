@@ -1,7 +1,7 @@
 //! Records, record sets and field selection.
 //!
 //! The differential ladder compares the same code with the Python engine
-//! through `assume[i]` and `spec` (`scripts/symbolic/differential/corpus/E2.toml`);
+//! through `assume[i]` and `spec` (`fixtures/probe-corpus/E2.toml`);
 //! these tests pin what the ladder cannot see: every refusal of the ported
 //! arms and the order in which they are met, symbolic guards, padding, and
 //! the symmetry refusal that sends the bind to value permutation.

@@ -6,7 +6,7 @@ name: conformance
 # small tier on Core, the default engine, in both profiles and fails on any
 # regression against the committed Core baselines in conformance/baselines/
 # (`run --baseline`), and the `symbolic` job runs the whole symbolic
-# differential suite on the release worker layout, unless the last successful
+# regression suite against the Rust checker, unless the last successful
 # nightly already checked the same main commit (ADR 0166). The
 # dispatched `conformance` job runs the pinned TLC against the
 # committed goldens, with worker-count invariance (charter rule 7) and the
@@ -203,9 +203,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
   symbolic:
-    # Fast and slow tiers use the installed Rust CLI and a separate
-    # Python oracle with CUDD built from source.
-    name: Symbolic differential suite and installed Rust CLI
+    # Fast and slow tiers of the regression suite on plain Python 3.11
+    # against the Rust CLI and worker examples.
+    name: Symbolic regression suite
     needs: [freshness]
     if: >-
       ${{ !cancelled() && (
@@ -221,7 +221,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
       - name: Install pinned toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -233,44 +232,28 @@ jobs:
           path: ${{ env.DIVE_CACHE_DIR }}
           key: dive-cache-${{ runner.os }}-${{ hashFiles('conformance/oracles.toml', 'conformance/corpora.toml') }}
           restore-keys: dive-cache-${{ runner.os }}-
-      - name: Cache the worker's CPython and CUDD build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/symbolic-runtime
-          key: dive-symbolic-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/symbolic/package-worker.py', 'scripts/symbolic/release-requirements.txt') }}
-      - name: Build the harness and both symbolic checkers
+      - name: Build the harness, dive and the symbolic examples
         run: |
           cargo build --release --locked -p dive-conformance -p dive-cli
           cargo build --release --locked -p dive-api --example symbolic_input --example symbolic_worker \
-            --example orbit_graph --example orbit_proof
+            --example named_induction --example orbit_graph --example orbit_proof
           cargo build --release --locked -p dive-symbolic --example probe
       - name: Fetch and verify the examples corpus
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: target/release/dive-conformance corpus fetch --corpus examples
-      - name: Prepare the Python oracle separately from the installed CLI
-        env:
-          DIVE_SYMBOLIC_RUNTIME_CACHE: ${{ runner.temp }}/symbolic-runtime
-        run: |
-          python3 -I scripts/symbolic/package-worker.py target/release/examples/symbolic_input \
-            "$RUNNER_TEMP/python-oracle"
-      - name: Symbolic differential suite (fast and slow tiers)
-        run: |
-          scripts/symbolic/run-differential.sh --tier all --impl both --base 'HEAD^1' --install "${CARGO_TARGET_DIR:-target}/release" \
-            --python "$RUNNER_TEMP/python-oracle/python/bin/python3.11" \
-            --logs "$RUNNER_TEMP/symbolic-differential"
-      - name: Set up Python for the native symbolic regressions
+      - name: Set up Python for the symbolic regression suite
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - name: Native symbolic regressions without the Python worker
+      - name: Symbolic regression suite (fast and slow tiers)
         run: |
           scripts/symbolic/run-differential.sh --tier all --impl native \
-            --install "${CARGO_TARGET_DIR:-target}/release" --python "$(command -v python3.11)" --logs "$RUNNER_TEMP/symbolic-native"
+            --install "${CARGO_TARGET_DIR:-target}/release" --python "$(command -v python3.11)" \
+            --logs "$RUNNER_TEMP/symbolic-differential"
       - name: Frozen Rust probe digests at four image threads
         run: |
-          "$RUNNER_TEMP/python-oracle/python/bin/python3.11" scripts/symbolic/differential/digest.py documents \
-            --out "$RUNNER_TEMP/probe-documents"
+          python3.11 -I scripts/symbolic/probe_documents.py documents --out "$RUNNER_TEMP/probe-documents"
           DIVE_PROBE_DOCUMENTS="$RUNNER_TEMP/probe-documents" DIVE_PROBE_WIDTHS=4 \
             cargo test --release --locked -p dive-symbolic --test probes
       - name: Rust symbolic KVS growth controls
@@ -282,9 +265,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: symbolic-differential-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/symbolic-differential
-            ${{ runner.temp }}/symbolic-native
+          path: ${{ runner.temp }}/symbolic-differential
           if-no-files-found: warn
           retention-days: 7
   conformance:

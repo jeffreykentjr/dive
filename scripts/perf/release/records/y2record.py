@@ -86,8 +86,8 @@ def main():
         "host": c.get("host") if args.standing == "release" else
         {k: info["host"][k] for k in ("cpu", "machine", "kernel")},
         "y2": c.data.get("y2", {}),
-        "command": "scripts/perf/release/node/chains.py y2 --engine {} --tier {}{}{} OUT".format(
-            info["engine"], info["tier"], f" --only {info['only']}" if info["only"] else "",
+        "command": "scripts/perf/release/node/chains.py y2 --tier {}{}{} OUT".format(
+            info["tier"], f" --only {info['only']}" if info["only"] else "",
             f" --threads {','.join(map(str, info['threads']))}"),
         "timeout_factor": info["timeout_factor"],
         "notes": args.note,

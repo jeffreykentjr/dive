@@ -1,5 +1,0 @@
-# The probe checks the underlying Cells relation. rows/A1.toml grades
-# the selector's packed, symbolic, occupancy and Core routes.
-[[gate]]
-entries = ["auto-cells"]
-through = "end"

@@ -4,13 +4,11 @@
 //! probe [--image-threads N] [--initial-predicate-above N] [--dump-seq N --dump-dir DIR] REQUEST.json
 //! ```
 //!
-//! A development tool for the differential ladder; it is not shipped. The
-//! request and the stream are those of
-//! `scripts/symbolic/differential/README.md`, and
-//! `scripts/symbolic/differential/compare.py run --mode port` runs this
-//! program beside the Python probe. It is the driver `probe.py` is for the
-//! Python engine: it reads each revision's document, runs the engine with a
-//! [`Stream`] as its probe and reports what the engine returned. A part of
+//! A development tool; it is not shipped. `tests/probes.rs` runs it on the
+//! documents `scripts/symbolic/probe_documents.py` writes and compares the
+//! stream with the frozen digests. It reads each revision's document, runs
+//! the engine with a [`Stream`] as its probe and reports what the engine
+//! returned. A part of
 //! the engine that is not ported ends the stream with `unported` at the
 //! stage in progress, then `end`. With `--dump-seq N --dump-dir DIR` every
 //! diagram of event `N` is also written to `DIR` as a node list, `0.json`,

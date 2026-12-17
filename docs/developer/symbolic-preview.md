@@ -5,20 +5,26 @@ route, with nothing else to install
 ([#1417](https://github.com/jeffreykentjr/dive/issues/1417)). The
 [symbolic checking guide](../user/symbolic.md) is the reference for flags,
 reports, exit codes and limits. This page keeps the measurements, the
-reproduction commands and the differential tests. Some reproductions use the
-Python oracle in `scripts/symbolic/`, which stays the differential reference
-until it is deleted; each such command says so.
+reproduction commands, the test seams and the regression suite.
 
-The `symbolic_input` example prints the JSON form of
-`dive_api::symbolic::SymbolicInput`, which the Python oracle reads:
+Build the CLI and the test-seam examples from the checkout:
 
 ```sh
-cargo build --release --locked -p dive-api --example symbolic_input
+export CARGO_TARGET_DIR=target
+cargo build --release --locked -p dive-cli --bin dive
+cargo build --release --locked -p dive-api --example symbolic_input --example symbolic_worker --example named_induction
 ```
 
-A Rust caller builds the same document in process with
-`dive_api::symbolic::export` or `export_file`, and the finite-induction
-reports with `dive_api::symbolic::finite::FiniteQuestion`.
+The `symbolic_input` example prints the JSON form of
+`dive_api::symbolic::SymbolicInput`. A Rust caller builds the same document
+in process with `dive_api::symbolic::export` or `export_file`, and the
+finite-induction reports with `dive_api::symbolic::finite::FiniteQuestion`.
+The other examples are test seams and are not shipped:
+`symbolic_worker` runs the checker from a flat command line, `named_induction`
+checks a named inductive predicate, `export_replay` writes replay fixtures,
+`orbit_proof` and `orbit_graph` serve the orbit certificate drivers, and
+`crates/dive-symbolic/examples/probe.rs` prints the engine's probe stream for
+one request. Each file's header gives its command line.
 
 Use `dive check --strategy symbolic` when a finite TLA+ model has many
 combinations of the same few fields. It can search the complete reachable set,
@@ -31,12 +37,12 @@ Whole-values and direct-induction checks use one thread.
 
 ## Check the AsyncRaft log invariant
 
-The source-checkout command below checks whether a leader contains every entry
-of its own term at the same index where any server has it. It reads the
-unchanged Scimitar AsyncRaft module and 29 strengthening formulas from the
-released proof graph. Install `z3-solver==5.4.1.0` in a Python environment and
-check out the Scimitar revision pinned in the evidence below. Build the
-Dive exporter with `cargo build --release -p dive-api --example symbolic_input`.
+`scripts/perf/scale/raft_induction/check.py` is a by-hand script outside CI.
+It checks whether a leader contains every entry of its own term at the same
+index where any server has it. It reads the unchanged Scimitar AsyncRaft
+module and 29 strengthening formulas from the released proof graph through the
+`symbolic_input` exporter. Check out the Scimitar revision pinned in the
+evidence below and install the solver named in the script's imports.
 
 ```sh
 python3 scripts/perf/scale/raft_induction/check.py scimitar/benchmarks \
@@ -208,6 +214,12 @@ The completed search reports eight distinct states, 21 generated states
 including the initial state, and depth four. For comparison, run
 `target/release/dive check Receipts.tla --config Receipts.cfg --workers 1 --store exact --compat=tlc --output json`.
 
+The test seam `target/release/examples/symbolic_worker MODULE CONFIG ...`
+runs the same engine from a flat command line: the strategy is a flag
+(`--occupancy`, `--compiled`, `--finite-induction`, `--symbolic-path`,
+`--property-proof NAME`) and `--time-limit` takes seconds and `--max-memory`
+MiB. It prints the same rows and exit status. The regression suite drives it.
+
 ## Check finite records and sets as whole values
 
 Some specifications declare a message as a record and update the entire message at once. For an eligible fresh safety check, the symbolic strategy assigns a small integer code to each possible value of each variable. A decision diagram can then share the same message and policy choices across many combinations of states. The report identifies this encoding with `"encoding": "whole-values"`.
@@ -222,7 +234,7 @@ This check starts with 49,152 states and reaches 21,255,936 distinct states in 2
 
 The selected type invariant must appear in the configuration and as a required conjunct of the initializer. This encoding accepts finite whole records, sets, strings and integers. Each initial path must bind every variable before reading it, and initial choices must give a provably unique witness per state. A variable omitted from the type predicate needs a mandatory literal initial assignment and a finite inferred alphabet. Every reachable enabled assignment must be defined and stay within its alphabet. Ambiguous initial counts, incomplete actions and unsupported expressions give a named refusal. Whole-value admission covers INIT/NEXT safety checks without CFG constants, symmetry, constraints or operator overrides. In a sequence of `--recheck MODULE CFG` arguments, a completed search keeps the reachable set in memory. If only the configured invariant list changes, dive checks every selected invariant against that set and reports `reused: true` when they all hold. The initial, distinct and generated counts and breadth-first depth then apply to the edited check. A failing predicate triggers fresh breadth-first search and independent trace validation. A change to the bound model, finite layout or deadlock setting also triggers a fresh check. [Full configuration and independent controls](../developer/large-models.md#check-the-full-emergencycall-initial-predicate).
 
-On EmergencyCall with three extra local numbers, the final worker checked both invariants from scratch in 1,038.55 s and reached **1,400,862,255,552 distinct states**. Checking the type invariant alone in the same process took 118 ms. Restoring both invariants took 43 ms. All three revisions reported the same initial, generated and reachable counts and depth. On the original full configuration, adding the violated `F1` invariant produced an independently validated seven-state counterexample. [Commands, timings, memory and replay controls](../../conformance/reports/perf/2026-11-21-whole-value-edit-sessions.json).
+On EmergencyCall with three extra local numbers, the checker checked both invariants from scratch in 1,038.55 s and reached **1,400,862,255,552 distinct states**. Checking the type invariant alone in the same process took 118 ms. Restoring both invariants took 43 ms. All three revisions reported the same initial, generated and reachable counts and depth. On the original full configuration, adding the violated `F1` invariant produced an independently validated seven-state counterexample. [Commands, timings, memory and replay controls](../../conformance/reports/perf/2026-11-21-whole-value-edit-sessions.json).
 
 
 ### Reuse a whole-value predicate in another process
@@ -233,8 +245,8 @@ On the current source and configuration, a separate installation can submit it w
 every initial state, defined successor expressions, closure under every original
 action, safety and any requested deadlock check. A successful verification returns
 `inductive-safety` without search counts. When both processes have the same local
-`DIVE_SYMBOLIC_PROOF_KEY`, an authenticated predicate can reuse the transition
-obligations for the matching bound relation and checks all current invariants.
+[proof key](../user/symbolic.md#proof-key), an authenticated predicate can reuse the
+transition obligations for the matching bound relation and checks all current invariants.
 
 Sail's `runtime symbolic-check` session can use the same artifact across processes.
 If the predicate cannot prove the current check, Sail searches with the time left
@@ -245,32 +257,27 @@ authentication. [Matched runs and failure controls](../../conformance/reports/pe
 
 ## Transfer a complete finite induction certificate
 
-On Linux, use `dive check MODULE --config CFG --strategy finite-induction --output json
---write-predicate FILE` on an admitted finite safety configuration. The
-checker explores original Init and Next with exact values in the Dive profile.
-The certificate
-holds the finite predicate as value dictionaries and a set of encoded rows.
-The checker conservatively refuses representation-sensitive operators in
-the loaded modules, including some imports that expose those operators.
-The verifier checks safety on each generated successor, including states
-outside a configured state constraint. Only in-domain rows are expanded.
+The [user guide](../user/symbolic.md#finite-induction-certificates) gives the
+commands and report fields. The checker explores original Init and Next with
+exact values in the Dive profile. The certificate holds the finite predicate
+as value dictionaries and a set of encoded rows. The checker conservatively
+refuses representation-sensitive operators in the loaded modules, including
+some imports that expose those operators. The verifier checks safety on each
+generated successor, including states outside a configured state constraint.
+Only in-domain rows are expanded.
 
-A separate process can load the certificate with `--verify-predicate FILE`.
-Without a local signing key, it independently checks the original initial
-states, every bound action, closure and the configured invariants. When
-`DIVE_SYMBOLIC_PROOF_KEY` points to the same qualifying local key in both
-processes, Dive can reuse Init and action closure on the same bound model.
-It checks every current invariant over the admitted rows and the recorded
-boundary successors. Changing an imported action, the carrier or the
-constraint changes the binding. A successful verification returns
-`inductive-safety` with checked and reused obligations.
+Without a proof key, a verifying process independently checks the original
+initial states, every bound action, closure and the configured invariants.
+With the same key in both processes, Dive can reuse Init and action closure on
+the same bound model. It checks every current invariant over the admitted rows
+and the recorded boundary successors. Changing an imported action, the carrier
+or the constraint changes the binding.
 
-To transfer a candidate from an independent finite proof, pass
-`--verify-predicate INPUT --write-predicate OUTPUT` in the same invocation.
-Dive rechecks the supplied rows, regenerates the boundary evidence, and
-records the current proved formulas before it writes the new certificate.
-The TwoPhase and AsyncRaft proof drivers can save their certified candidates
-with `--certificate-out DIR`.
+With `--verify-predicate INPUT --write-predicate OUTPUT`, Dive rechecks the
+supplied rows, regenerates the boundary evidence, and records the current
+proved formulas before it writes the new certificate. The TwoPhase and
+AsyncRaft proof drivers in `scripts/perf/scale` can save their certified
+candidates with `--certificate-out DIR`.
 
 An installed Sail client can use the same strategy with
 `sail runtime symbolic-check --strategy finite-induction`. It searches the
@@ -325,20 +332,14 @@ traces. [Inputs, timings and holding controls](../../conformance/reports/perf/20
 
 ## Checking interchangeable status tables
 
-Use `dive check --strategy occupancy` when a finite population shares one table of local string statuses. This optional Linux strategy reads the bound TLA+ and configuration and performs exact, labeled breadth-first search. Run the three-manager control from the published Examples `specifications/transaction_commit` directory.
-
 ```sh
 dive check TCommit.tla --config TCommit.cfg --strategy occupancy \
   --type-invariant TCTypeOK --time-limit 30s --max-memory 512m --output json
 ```
 
-The released three-manager configuration returns 34 concrete distinct states, 94 generated occurrences, depth 7 and 13 reachable population vectors. A vector records the number of participants in each local status. The checker explores one vector per orbit, weights it by the number of labeled assignments, and counts every enabled original action witness, including duplicate and self-loop witnesses. It stores an exact integer key for each vector and the participant move that discovered it. On a violation it reconstructs a shortest path with concrete identifiers and runs `dive validate-trace` before the CLI exits 12 (worker status 1). Use `--trace FILE` to save that validated word.
+Run this three-manager control from the published Examples `specifications/transaction_commit` directory. The [user guide](../user/symbolic.md#population-counts) covers admission, counts and options. The checker explores one population vector per orbit, weights it by the number of labeled assignments, and counts every enabled original action witness, including duplicate and self-loop witnesses. It stores an exact integer key for each vector and the participant move that discovered it. On a violation it reconstructs a shortest path with concrete identifiers and runs `dive validate-trace` before the CLI exits 12 (worker status 1).
 
-Admission currently requires one total table whose declared type is `[Ids -> {"s₁", …, "sₖ"}]`, a finite configured set of distinct untyped model-value participants and at most eight string statuses. Each initial alternative assigns a uniform status to the whole table. Each action branch stutters or updates a single existentially bound participant to a literal status. Guards can read that participant's status and quantify over statuses present in the complete participant domain. Invariants can quantify over one or two participants, including coincident indices. Input that distinguishes a named participant, correlates a second table, constrains admitted states, selects CFG symmetry or uses another unsupported feature returns a named refusal. The ordinary Core and symbolic strategies remain available for richer sources.
-
-`--max-orbits N` bounds the number of reachable vectors retained, including initial vectors. The default is 1,000,000. Set a larger limit explicitly for larger exact searches. Time, memory and orbit-budget stops carry no completed counts. Success rows include integer `distinct` and `generated`, lossless decimal strings `distinct_decimal` and `generated_decimal`, `depth`, `occupancies` and the configured invariant names. A counted search starts at Init and admits up to 8,192 participants. This bounds the size of its exact integer reports.
-
-For a source checkout, use the same supervisor with `python3 scripts/symbolic/check.py MODEL.tla MODEL.cfg --occupancy`, supplying `--dive`, `--exporter` and `--type-invariant` as needed. [Source admission, measurement data and reproduction](../developer/large-models.md#checking-anonymous-processes-by-population).
+Each initial alternative assigns a uniform status to the whole table. Each action branch stutters or updates a single existentially bound participant to a literal status. Guards can read that participant's status and quantify over statuses present in the complete participant domain. Invariants can quantify over one or two participants, including coincident indices. Input that distinguishes a named participant, correlates a second table, constrains admitted states, selects CFG symmetry or uses another unsupported feature returns a named refusal. Time, memory and orbit-budget stops carry no completed counts. [Source admission, measurement data and reproduction](../developer/large-models.md#checking-anonymous-processes-by-population).
 
 ### Transfer a population safety predicate across edits
 
@@ -355,7 +356,7 @@ A successful receiver reports `proof="inductive-safety"` without counts or depth
 
 ## Symbolic layout for nested tables
 
-A table such as `snapshotStore[t][k]` can describe the same transaction and key as `written[t]` and `missed[t]`. When multiple labeled tables share both complete finite index domains, the worker puts related fields next to one another. Ordinary searches keep the common inner key first. With a singleton inner domain, the bits for one outer index can sit beside all its fields. During direct induction, a larger outer domain places each transaction's cross-key obligations together. Searches and saved-predicate verification choose the same encoding. The worker rechecks all proof obligations when reading an older predicate. Configured symmetry and refined set layouts keep their own allocation rules.
+A table such as `snapshotStore[t][k]` can describe the same transaction and key as `written[t]` and `missed[t]`. When multiple labeled tables share both complete finite index domains, the checker puts related fields next to one another. Ordinary searches keep the common inner key first. With a singleton inner domain, the bits for one outer index can sit beside all its fields. During direct induction, a larger outer domain places each transaction's cross-key obligations together. Searches and saved-predicate verification choose the same encoding. The checker rechecks all proof obligations when reading an older predicate. Configured symmetry and refined set layouts keep their own allocation rules.
 
 | Labeled KVS experiment | Previous layout | Shared indices | Observable result |
 |---|---:|---:|---|
@@ -366,13 +367,13 @@ A table such as `snapshotStore[t][k]` can describe the same transaction and key 
 | 6 keys, 3 transactions, complete search | 10,696.03 s | 4,712.57 s | 3,239,447,207,251,422,105 distinct, depth 51 |
 | 4 keys, 7 transactions, direct induction | Stopped at 50 s | 6.36–6.96 s | Inductive safety proof |
 
-Each paired complete search also agreed on generated counts. The labeled five-key search agreed with the independent history calculation on both counts. On four keys the final reachable diagram dropped from 4,171 to 3,226 nodes. On six keys it fell from 7,099 to 5,756 nodes, and peak RSS fell from 1,294,016 to 1,148,068 KiB. Both six-key layouts reported 130,350,884,965,021,924,615 generated occurrences. For the stronger model invariant `FullHasFresh`, increasing the domain to **4 keys and 24 transactions** took 109.69 s to prove. **2 keys and 56 transactions** took 10.27 s and **1 key and 102 transactions** took 7.11 s. In that comparison, additional slots reached the previous 512-bit direct-proof limit at 2 keys/57 slots and 1 key/103 slots. These are induction results on the source program. The independent KVS history formula gives about 5.0024 × 10¹⁰⁶ labeled reachable states at 102 slots. The proof checks initial inclusion and next-step closure without traversing these states. In the 102-slot model the weaker invariants alone failed the next-step obligation. The [measurements, domain setup and reproduction commands](../../conformance/reports/perf/2026-11-21-symbolic-table-orders.json) include both bit orders and the negative controls.
+Each paired complete search also agreed on generated counts. The labeled five-key search agreed with the independent history calculation on both counts. On four keys the final reachable diagram dropped from 4,171 to 3,226 nodes. On six keys it fell from 7,099 to 5,756 nodes, and peak RSS fell from 1,294,016 to 1,148,068 KiB. Both six-key layouts reported 130,350,884,965,021,924,615 generated occurrences. For the stronger model invariant `FullHasFresh`, increasing the domain to **4 keys and 24 transactions** took 109.69 s to prove. **2 keys and 56 transactions** took 10.27 s and **1 key and 102 transactions** took 7.11 s. In that comparison, additional slots reached the 512-bit direct-proof limit of the measured build at 2 keys/57 slots and 1 key/103 slots. These are induction results on the source program. The independent KVS history formula gives about 5.0024 × 10¹⁰⁶ labeled reachable states at 102 slots. The proof checks initial inclusion and next-step closure without traversing these states. In the 102-slot model the weaker invariants alone failed the next-step obligation. The [measurements, domain setup and reproduction commands](../../conformance/reports/perf/2026-11-21-symbolic-table-orders.json) include both bit orders and the negative controls.
 
 ### Direct induction on wider finite models
 
 Use `--prove-inductive` to check whether the configured invariants hold initially and are preserved by every permitted transition. Ordinary finite layouts and index-only symmetry admit up to **2,048 state bits** for this operation. Complete exploration, verification of a saved predicate, domain refinement and symmetry that permutes stored values retain their 512-bit bounds. A failed next-step obligation can involve an unreachable state. Use search to produce a reachable counterexample.
 
-The bound alone does not explain the improvement on Lamport's transaction commit model. Its consistency property forbids an aborted manager and a committed manager in the same state. A Cartesian expansion examines one million index pairs at 1,000 managers. The worker can check this condition by finding whether each of the two kinds of manager exists. This takes two scans of the same finite domain and includes the case where the indices coincide. This rule applies to two independently indexed unprimed finite tables compared to string or integer literals. Dependent tests, tuple binders and partial tables use the general quantifier evaluator.
+The bound alone does not explain the improvement on Lamport's transaction commit model. Its consistency property forbids an aborted manager and a committed manager in the same state. A Cartesian expansion examines one million index pairs at 1,000 managers. The checker can check this condition by finding whether each of the two kinds of manager exists. This takes two scans of the same finite domain and includes the case where the indices coincide. This rule applies to two independently indexed unprimed finite tables compared to string or integer literals. Dependent tests, tuple binders and partial tables use the general quantifier evaluator.
 
 With the 1,000 resource managers listed in `RM`, the original `TCTypeOK` and `TCConsistent` proved in **99.01 s** with **584.4 MiB** peak RSS. The public module needed no source edit or additional invariant. For KVS with two values the stronger `FullHasFresh` configuration also proved at **200 keys and two symmetric transactions in 56.22 s**, and at **one key and 256 labeled transactions in 75.05 s**. The independent KVS history formula gives approximately 6.859 × 10⁴¹⁵ reachable transaction-symmetry classes for the 200-key model and 1.185 × 10²⁶⁷ labeled states for the 256-transaction model. Each direct proof reports only the safety obligations for its configured finite domain. The [data and reproduction commands](../../conformance/reports/perf/2026-11-21-wide-source-induction.json) include the 2,048-bit boundary, negative controls, and runs isolating the two changes.
 
@@ -416,9 +417,9 @@ has a concrete trace that Dive independently validates. With `--trace`, the firs
 the row contains the trace.
 
 ```sh
-"$PY" scripts/symbolic/check.py Receipts.tla Receipts.cfg --prove-inductive
-"$PY" scripts/symbolic/check.py Receipts.tla Receipts.cfg --write-predicate reached.json
-"$PY" scripts/symbolic/check.py Receipts.tla Receipts.cfg --verify-predicate reached.json
+dive check Receipts.tla --strategy symbolic --prove-inductive
+dive check Receipts.tla --strategy symbolic --write-predicate reached.json
+dive check Receipts.tla --strategy symbolic --verify-predicate reached.json
 ```
 
 `--prove-inductive` tries the conjunction of the configured invariants.
@@ -433,8 +434,11 @@ The [KVS source-edit example](../developer/large-models.md#recheck-a-kvs-invaria
 
 ## Admission and reports
 
-The configured layout invariant, named `TypeInvariant` by default, supplies
-one finite bound per state variable. Select another with `--type-invariant`.
+The [user guide](../user/symbolic.md#the-finite-layout) summarizes the
+fragment; the [reports](../user/symbolic.md#reports),
+[exit codes](../user/symbolic.md#exit-codes), [budgets](../user/symbolic.md#budgets)
+and [limits](../user/symbolic.md#limits) are there too. The details below
+explain how admission establishes exact counts.
 
 Source binding skips pure closed definitions that no configuration role,
 assumption or observable startup computation can reach. A library can define
@@ -493,12 +497,16 @@ values and quantifiers in invariants are supported.
 The checker verifies that assignments fit the proposed layout. A bound never silently removes an
 initial state or successor.
 
-Use `INIT` and `NEXT`, or a safety `SPECIFICATION` of the form
-`Init /\ [][Next]_vars` covering every variable. The checker supports finite permutation groups over up to six distinct model values, including separate proposer and acceptor groups. Values can occur in function indices, subsets, scalar fields and records. It first searches labeled states and then counts reachable symmetry classes and the generated witnesses per representative. Every enabled Init witness contributes before symmetry reduction.
-
-For record fields and compound groups, the checker verifies closure of the concrete finite domains, including functions with no varying output bits. It also verifies that each generator preserves Init, the constraint, the invariants and the full multiset of guarded updates. If it cannot establish equivariance for the encoded update it reports an explicit refusal. Temporal properties, fairness,
-action constraints, VIEW, stateful operations, substitutions and expressions
-outside the implemented fragment give an explicit refusal.
+Symmetry groups can be separate, such as proposer and acceptor groups. Values
+can occur in function indices, subsets, scalar fields and records. The checker
+first searches labeled states and then counts reachable symmetry classes and
+the generated witnesses per representative. Every enabled Init witness
+contributes before symmetry reduction. For record fields and compound groups,
+the checker verifies closure of the concrete finite domains, including
+functions with no varying output bits. It also verifies that each generator
+preserves Init, the constraint, the invariants and the full multiset of guarded
+updates. If it cannot establish equivariance for the encoded update it reports
+an explicit refusal.
 
 A CFG `CONSTRAINT` limits which states enter the search queue. Every Init witness and every successor generated from an admitted state contributes to the generated count. The checker tests invariants even on emissions that fail the constraint. An excluded emission can end a validated counterexample. Distinct counts include only admitted states, and deadlock checking and successor generation use only admitted sources. A finite-set bound such as `Cardinality(network) <= MaxNetwork` uses those same rules.
 
@@ -559,7 +567,7 @@ dive check PaxosLeaseChecked.tla --strategy symbolic --config PaxosLeaseBase.cfg
   --time-limit 30m --max-memory 6g --output json
 ```
 
-The checker emits a JSON row for each revision it checks. A refusal, error or exhausted budget ends the session. `refinement_rounds` counts binding and search attempts for the revision, `learned_members` counts coordinates in the final refined set layout, and `initial_hint_members` counts surviving coordinates supplied by the preceding revision. Stale coordinates drop out. If a warm layout fails or exceeds its bounds, the worker can restart cold within the original time budget. The 512-bit limit applies to every refined layout. Predicate transfer uses the ordinary symbolic strategy. When symmetry is configured, retained set members include every image of each learned member under the group. For modest explicit graphs, ordinary Core can be faster even when the refined symbolic search completes.
+The checker emits a JSON row for each revision it checks. A refusal, error or exhausted budget ends the session. `refinement_rounds` counts binding and search attempts for the revision, `learned_members` counts coordinates in the final refined set layout, and `initial_hint_members` counts surviving coordinates supplied by the preceding revision. Stale coordinates drop out. If a warm layout fails or exceeds its bounds, the checker can restart cold within the original time budget. The 512-bit limit applies to every refined layout. Predicate transfer uses the ordinary symbolic strategy. When symmetry is configured, retained set members include every image of each learned member under the group. For modest explicit graphs, ordinary Core can be faster even when the refined symbolic search completes.
 
 ### Finite initial choices
 
@@ -581,10 +589,9 @@ An empty initial set refuses.
 
 ## Prove one configured state invariant
 
-Use `--property-proof NAME` with the symbolic strategy when the question is
-whether a particular invariant holds. For example, the original Recomp-Verify
-lock server configures `Mutex` and its module defines a finite layout called
-`TypeOK`.
+The [user guide](../user/symbolic.md#prove-one-invariant) gives the commands,
+using the original Recomp-Verify lock server, which configures `Mutex` and
+defines a finite layout called `TypeOK`.
 
 ```sh
 dive check lockserv.tla --strategy symbolic --property-proof Mutex --type-invariant TypeOK
@@ -624,26 +631,19 @@ A read in a guard, retained assignment, constraint or property can require
 that variable and cause a refusal. The checker reconstructs integer values
 when it produces a witness.
 
-If you omit `--type-invariant` and the source has no default `TypeInvariant`
-operator, a named proof can infer a layout. The checker starts from the original
-Init values, then grows the scalar and set domains and fixed-domain function
-ranges by checking enabled assignments. It certifies that every original
-guarded action stays within the layout before using it for a proof. The search
-tries up to eight layouts and grows at most 256 alternatives per field.
-It reports `"layout": "inferred"` when it uses a certified layout. Pass
-`--type-invariant NAME` to require a particular source operator.
+Layout inference starts from the original Init values, then grows the scalar
+and set domains and fixed-domain function ranges by checking enabled
+assignments. It certifies that every original guarded action stays within the
+layout before using it for a proof. The search tries up to eight layouts and
+grows at most 256 alternatives per field.
 
-The `dive-property-proof-v1` report names the property. `inductive-safety`
-means the checker established initial inclusion, preservation by every guarded
-action and implication of the requested invariant. A fresh proof first tries the
-requested invariant itself. It checks preservation by substituting the action's
-simultaneous updates into the predicate under the original guard. If that
-candidate fails, the checker searches for a closed predicate or a concrete
-counterexample. Other configured invariants,
-deadlock and temporal properties require separate checks. Graph counts and
-diameter require a reachability run. A violation includes an independently
-validated concrete trace. A transferred predicate that fails induction yields
-`inconclusive` and names the failed obligation.
+A fresh proof first tries the requested invariant itself. It checks
+preservation by substituting the action's simultaneous updates into the
+predicate under the original guard. If that candidate fails, the checker
+searches for a closed predicate or a concrete counterexample. Graph counts
+and diameter require a reachability run. A violation includes an
+independently validated concrete trace. A transferred predicate that fails
+induction yields `inconclusive` and names the failed obligation.
 
 `support_variables` and `support_bits` describe the closed dependencies of the
 property and constraints in the bound transition relation. A closure sweep
@@ -655,36 +655,22 @@ obligation again by default. [Measured comparisons and edit controls](../develop
 
 ### Reuse certified action obligations in another process
 
-For a series of expensive named-property checks on a trusted Linux machine,
-initialize a private 32-byte key once, outside the source tree and the directory
-where peers exchange predicates. Use a new path for the first command.
+Create the [proof key](../user/symbolic.md#proof-key) and run the write and
+verify commands with `DIVE_SYMBOLIC_PROOF_KEY` set. Dive signs the identities
+of transition obligations that passed induction. A receiver always rebinds the
+original program, checks its assumptions, lowers every action, checks Init and
+proves that the candidate implies the requested property. It can skip an image
+only for the same candidate, finite encoding, admission, property, checker
+implementation, Boolean guard and simultaneous bit updates. Edits to imported
+operators take effect through these bound Boolean functions. An equivalent
+edit can preserve an obligation. The proof report counts skipped images in
+`reused_obligations`. A receiving process can verify an unsigned predicate
+normally.
 
-```sh
-(umask 077 && set -C && head -c 32 /dev/urandom > "$HOME/.dive-proof-key")
-export DIVE_SYMBOLIC_PROOF_KEY="$HOME/.dive-proof-key"
-```
-
-Run the write and verify commands above with this environment. Dive signs the
-identities of transition obligations that passed induction. A receiver always
-rebinds the original program, checks its assumptions, lowers every action,
-checks Init and proves that the candidate implies the requested property. It can
-skip an image only for the same candidate, finite encoding, admission,
-property, checker implementation, Boolean guard and simultaneous bit updates.
-Edits to imported operators take effect through these bound Boolean functions.
-An equivalent edit can preserve an obligation. The proof report counts skipped
-images in `reused_obligations`. A receiving process can verify an unsigned
-predicate normally.
-
-Anyone with the key can attest an obligation. Give it only to trusted checker
-processes with an immutable installation. The checker opens a mode-0600 or mode-0400
-regular file and ignores an unavailable key, a wrong key or an invalid tag.
 Removing the environment variable disables the optimization. Rotating the key
 causes old signatures to miss. On small models or cheap transition images,
 hashing the implementation and Boolean functions can take longer than proving
-the images again.
-
-obligation again. [Measured comparisons and edit controls](../developer/large-models.md#prove-a-property-on-the-original-recomp-verify-models).
-
+the images again. [Measured comparisons and edit controls](../developer/large-models.md#prove-a-property-on-the-original-recomp-verify-models).
 
 When many actions use one global state predicate, named checking evaluates a
 parameterless Boolean definition once for the current revision when its
@@ -694,21 +680,18 @@ values already refer to the corresponding current state.
 
 ### Repair a candidate on the currently bound source
 
-A named proof can verify an existing predicate and write the proof candidate
-for the current revision in the same invocation. Use different paths.
-
 ```sh
 dive check edited/lockserv.tla --config lockserv.cfg --strategy symbolic \
   --property-proof Mutex --type-invariant TypeOK \
   --verify-predicate previous.json --write-predicate current.json
 ```
 
-If the previous predicate passes, `closure_sweeps` is zero. If it is malformed
-or fails induction, the checker searches for a new candidate on the already
-bound model, with the time remaining in the original budget. Only a successful
-inductive proof writes the destination. A reachable violation still goes
-through independent replay. A successfully written authenticated candidate
-records the obligations for the current revision.
+Use different paths. If the previous predicate passes, `closure_sweeps` is
+zero. If it is malformed or fails induction, the checker searches for a new
+candidate on the already bound model, with the time remaining in the original
+budget. Only a successful inductive proof writes the destination. A reachable
+violation still goes through independent replay. A successfully written
+authenticated candidate records the obligations for the current revision.
 
 For action-level diagnostics, keep both predicate files and the trusted report
 from the combined call. Init and the named invariant are checked on each
@@ -722,25 +705,28 @@ from expanding a quantified guard.
 
 ## Check a named inductive predicate
 
-From a source checkout, pass the finite layout, candidate operator and one
-configured safety property to the checker. It reads the bound TLA+ expressions
-and expands the original `Next`. It proves initial inclusion, implication of
-the property and preservation of every candidate conjunct on each constrained
-step. It also checks the property on every generated destination that crosses
-the constraint. An unwitnessed induction failure is reported as inconclusive.
-The layout must represent every source variable and every possible destination
-of an admitted source.
+Named induction is a Rust API, `dive_api::symbolic::source_obligations`
+([user guide](../user/symbolic.md#named-induction-and-source-obligations)).
+The `named_induction` example is its command-line test seam. Pass the finite
+layout, candidate operator and one configured safety property. The checker
+reads the bound TLA+ expressions and expands the original `Next`. It proves
+initial inclusion, implication of the property and preservation of every
+candidate conjunct on each constrained step. It also checks the property on
+every generated destination that crosses the constraint. An unwitnessed
+induction failure is reported as inconclusive. The layout must represent every
+source variable and every possible destination of an admitted source.
 
 ```sh
-python3 scripts/symbolic/check_named_induction.py ProofTrial.tla ProofTrial.cfg \
+target/release/examples/named_induction ProofTrial.tla ProofTrial.cfg \
   --exporter target/release/examples/symbolic_input --layout Layout \
   --candidate IndAuto --property Safety --save proof.json
 ```
 
-Replace `--save` with `--verify` in a fresh process to bind the current program
-and repeat all obligations. The compact certificate identifies the source
-and lists every action with its enabled occurrences and constraint crossings.
-The command uses the symbolic checker's Python dependencies.
+`--exporter` is required and not used; the engine exports the module itself.
+Replace `--save` with `--verify` in a fresh process to bind the current
+program and repeat all obligations. The compact certificate identifies the
+source and lists every action with its enabled occurrences and constraint
+crossings.
 
 On I3DP's three-server MongoLoglessDynamicRaft, the seven supplied strengthening
 conjuncts covered **12,240,225 candidate valuations**. The checker proved all
@@ -753,52 +739,43 @@ one voting guard allowed two primaries in term 1 after two steps.
 
 ### Retain authenticated source obligations across edits
 
-A trusted local source worker can retain results for the exact obligations it
-previously discharged. Set `DIVE_SYMBOLIC_PROOF_KEY` to the path of a private
-32-byte file owned by the running user, with mode `0600` or `0400`. Keep that
-key local to the processes allowed to establish proofs.
+With a [proof key](../user/symbolic.md#proof-key) and `--obligation-cache`,
+the checker retains results for the exact obligations it previously
+discharged.
 
 ```sh
-umask 077
-python3 -c 'import secrets, sys; sys.stdout.buffer.write(secrets.token_bytes(32))' > proof.key
+(umask 077 && set -C && head -c 32 /dev/urandom > proof.key)
 export DIVE_SYMBOLIC_PROOF_KEY="$PWD/proof.key"
-python3 scripts/symbolic/source_obligations.py --backend bdd \
+target/release/examples/named_induction ProofTrial.tla ProofTrial.cfg \
   --exporter target/release/examples/symbolic_input --layout Layout \
-  --candidate IndAuto --property Safety ProofTrial.tla ProofTrial.cfg \
-  --obligation-cache obligations.json
+  --candidate IndAuto --property Safety --obligation-cache obligations.json
 ```
 
 Run the same command in a new process after editing the original protocol
 module imported by `ProofTrial.tla`. For example, disable the original
 `Reconfig` branch of `Next` with a false conjunct and keep its other
-branches and the CFG as published. Use the same receipt path, then restore
+branches and the CFG as published. Use the same cache path, then restore
 the module and repeat to check undo. Omit the cache argument for a cold
 check. The [reproduction procedure](../../conformance/reports/perf/2026-11-22-mongo-reconfiguration-induction.json)
 supplies the original Mongo trial and pins its source.
 
-The BDD worker independently exports the current module closure and layout,
-then checks Init, the safety implication and the constraint boundary. Each
-retained conclusion binds the complete admitted premise and constrained
-transition test along with the finite representation. An assumption or
-strengthening change can invalidate an entire family of obligations. A
-changed action can leave the obligations of other actions reusable.
+The checker exports the current module closure and layout, then checks Init,
+the safety implication and the constraint boundary. Each retained conclusion
+binds the complete admitted premise and constrained transition test along
+with the finite representation. An assumption or strengthening change can
+invalidate an entire family of obligations. A changed action can leave the
+obligations of other actions reusable. A missing or invalid local cache is a
+cold run.
 
-For finite AsyncRaft, use the published log-invariant model and configuration
-from the first section of this guide, with `--backend z3` and the same exporter
-and optional cache argument. Its source worker recognizes the pinned protocol,
-a comment-only revision and the documented edit disabling
-`ClientRequestAction`. It rebinds the source and proves ground Init on each
-request. An action group can be reused when its complete finite obligation
-inputs and the proof graph agree. Other revisions require explicit source
-admission. The wrapper reports the named proof, retained work, or an
-inconclusive result. A missing or invalid local receipt is a cold run.
+The AsyncRaft source-obligation route has no Rust entry point; its
+measurements below come from the recorded run.
 
 #### Reproduce an action edit and undo
 
-Fetch the pinned I3DP checkout named in the [Mongo proof record](../../conformance/reports/perf/2026-11-22-mongo-reconfiguration-induction.json).
-Use Python 3.12 or newer with `dd==0.6.0`, and build the `symbolic_input`
-example. Point `I3DP` to its MongoLoglessDynamicRaft benchmark directory
-and use a new directory for `WORK`.
+Fetch the pinned I3DP checkout named in the [Mongo proof record](../../conformance/reports/perf/2026-11-22-mongo-reconfiguration-induction.json)
+and build the `symbolic_input` and `named_induction` examples. Point `I3DP`
+to its MongoLoglessDynamicRaft benchmark directory and use a new directory
+for `WORK`.
 
 ```sh
 PYTHONPATH=scripts/perf/scale python3 - "$I3DP" "$WORK" <<'PY'
@@ -815,22 +792,12 @@ write_input(source, settings, work, 3)
 PY
 ```
 
-Use `"$WORK/ProofTrial.tla"` and `"$WORK/ProofTrial.cfg"` in the BDD
+Use `"$WORK/ProofTrial.tla"` and `"$WORK/ProofTrial.cfg"` in the cached
 command above. After its first run, edit the generated directory's
 `MongoLoglessDynamicRaft.tla`. Change the beginning of the action line
 from `ReconfigAction == \E` to `ReconfigAction == FALSE /\ \E`. Run again
 with the same cache, then restore the action and rerun. The strengthened
 premises for the other three actions remain identical under this edit.
-
-For AsyncRaft, copy the pinned published `AsyncRaft.tla`, `AsyncRaft.cfg`
-and proof graph into a scratch directory. Use the outer worker's `z3` backend
-with `z3-solver==4.15.4.0`. Create the effective CFG from the published
-one with `MaxTerm = 2`, `MaxLogLen = 2` and `MaxMsgCount = 3`, and keep the
-three original server values. Use the original `Init`, `Next` and
-`StateConstraint`, select invariant `H_PrimaryHasEntriesItCreated` and
-set `CHECK_DEADLOCK FALSE`. Run the source worker with the same cache on
-both revisions. In the edited revision, change only the first `TRUE`
-in `ClientRequestAction` to `FALSE`.
 
 On one native c7i.2xlarge host, the first cached AsyncRaft action edit
 retained ten action groups and took 2.21 s. Rechecking the same edited
@@ -878,30 +845,29 @@ with a reason. The strategy uses the normal symbolic time and memory limits.
 
 ## Run the differential tests
 
-The differential suite checks the installed Rust CLI, runs direct Python
-oracle tests and compares both engines
-([#1409](https://github.com/jeffreykentjr/dive/issues/1409)). It reports each
-test's result, wall time and peak resident memory.
+The regression suite drives the Rust checker through `dive check` and the
+`symbolic_worker` and `named_induction` examples, and compares its rows with
+Core, the TLC goldens and closed-form counts. The tests are plain Python 3.11
+with the standard library only. The runner reports each test's result, wall
+time and peak resident memory.
 
 ```sh
 export CARGO_TARGET_DIR=target
 cargo build --release --locked -p dive-cli --bin dive
 cargo build --release --locked -p dive-api --example symbolic_input --example symbolic_worker \
-    --example orbit_graph --example orbit_proof
-cargo build --release --locked -p dive-symbolic --example probe
-scripts/symbolic/run-differential.sh --impl both
-scripts/symbolic/run-differential.sh --impl both --tier all
+    --example named_induction --example orbit_graph --example orbit_proof
+scripts/symbolic/run-differential.sh --impl native
+scripts/symbolic/run-differential.sh --impl native --tier all
 scripts/symbolic/run-differential.sh --impl native test_auto test_compiled
 ```
 
-The oracle uses Python 3.11 with `dd` and CUDD. The runner creates that
-environment from `requirements.txt` when needed. The installed tests use
-`target/release/dive` or the executable named by `--install`.
-`--impl native` runs the CLI and direct worker regressions under a clean
-Python 3.11 environment without `dd`. Output goes to
+The default tier is `fast`; `slow` is the remainder and `all` runs both.
+Pass `--list` to see the selected tests. The runner checks the interpreter is
+Python 3.11 in a fresh environment. Output goes to
 `target/symbolic-differential/<test>.log`. Fetch the pinned Examples corpus
 using `dive-conformance corpus fetch --corpus examples`. The runner fetches
-the Recomp-Verify inputs and checks their SHA-256 on every run.
+the Recomp-Verify inputs with `scripts/symbolic/fetch-recomp-inputs.py` and
+checks their SHA-256 on every run.
 
 | Test | Tier | Entry | Inputs beyond the checkout |
 |---|---|---|---|
@@ -921,82 +887,70 @@ the Recomp-Verify inputs and checks their SHA-256 on every run.
 | `test_inferred_layout` | fast | cli | Recomp `toy_mutex/2` |
 | `test_learning_switch` | fast | cli | Recomp `learning_switch_trans/3` |
 | `test_learning_switch_i4` | slow | cli | Recomp `learning_switch_i4/4-3` |
-| `test_named_induction` | fast | python | |
+| `test_named_induction` | fast | worker | |
 | `test_property_relations` | fast | cli | Recomp `client_server_ae/2-4-2`, `lockserver/2-2` |
-| `test_verified_obligations` | fast | python | |
-| `test_document_profile` | fast | python | |
-| `test_exact_integers` | fast | python | |
 | `test_whole_value_predicate` | fast | cli | |
 | `test_installed` | fast | cli | `jq` |
-| `probe_selftest` | fast | python | the probe corpus: Examples and Recomp sources |
-| `probe_ladder` | fast | port | the probe corpus, the `probe` example of `dive-symbolic` |
-| `checker_rows` | fast | port | the probe corpus |
 | `check_source_large` | slow | worker | Examples `KeyValueStore` (`--large --growth`) |
 
 `test_fragment.py`, `check_occupancy_predicate.py` and the named-fragment
 controls of `check_property_proof.py` have no entry point of their own;
 `check_source` and `check_occupancy` run them. `test_whole_value_predicate`
 also accepts `--sail PATH` for the Sail session check, which the runner does
-not pass.
+not pass. `kvs_history.py` holds the closed-form KVS counts the tests compare
+with.
 
-The worker's rows and witnesses are a function of its input and do not depend
-on Python's string hash seed: a set built by `\cup`, `\cap`, `\` or `IF`
-lists the left operand's members first, then the new members of the right
-operand. `test_hash_order` runs the checker under three `PYTHONHASHSEED`
-values and requires identical rows and the witness that order implies.
+The checker's rows and witnesses are a function of its input: a set built by
+`\cup`, `\cap`, `\` or `IF` lists the left operand's members first, then the
+new members of the right operand. `test_hash_order` runs the checker under
+three hash seeds and requires identical rows and the witness that order
+implies.
 
-`scripts/symbolic/differential/` holds the per-stage probe harness for the
-Rust port: `probe.py` prints one JSON event per pipeline checkpoint of a
-check, and `compare.py` reports the first event at which two such streams
-differ. Its `README.md` is the protocol, and `compare.py selftest` checks the
-Python engine against itself under two hash seeds and finds three planted
-mutations. `probe_ladder` runs the Rust engine's probe
-(`crates/dive-symbolic/examples/probe.rs`) against the Python one on every
-corpus entry. Each entry must agree on exactly as many events as the gate
-files say and then show where the port stops; an entry that falls behind its
-gate, or gets ahead of it without a gate file saying so, fails, and so does a
-gate that is lower than on the base commit (`--base`, by default where the
-branch left `origin/main`). With `--allow-ahead`, which CI passes on a push to
-`main`, an entry ahead of its gate is reported without failing. `checker_rows` compares the rows both checkers
-print for the invocations of `rows/*.toml`, with
-`target/release/examples/symbolic_worker` as the Rust checker when it is
-built. The example takes `check.py`'s arguments. The installed CLI reaches
-the Rust engine through `dive check --strategy ...`.
+CI's `Conformance gate` runs the fast tier. The nightly `symbolic` job runs
+all tiers ([CI](ci.md)).
 
-CI's `Conformance gate` runs the fast tier with `--impl both`. The nightly
-`symbolic` job runs both tiers alongside the native regression run
-([CI](ci.md)).
+**Frozen probe digests.** `crates/dive-symbolic/tests/probes.rs` checks the
+Rust probe stream against recorded digests over the corpus in
+`crates/dive-symbolic/tests/fixtures/probe-corpus/`. The test reads probe
+request documents that `scripts/symbolic/probe_documents.py` writes; it runs
+only the `symbolic_input` exporter:
+
+```sh
+python3 scripts/symbolic/probe_documents.py documents --out DIR
+DIVE_PROBE_DOCUMENTS=DIR cargo test -p dive-symbolic --test probes
+```
+
+When a stream still matches but an exported document changed, the test asks
+for `probe_documents.py refresh`, which rewrites only the documents digests.
+`probe_documents.py check` names records whose entry left the corpus.
 
 ### Point the tests at another checker
 
-- **cli** tests use `dive check --strategy ...`. `--install DIR` selects
-  `DIR/dive`.
-- **worker** tests use the checker arguments accepted by `check.py`.
-  `--checker 'CMD ARGS'` or `DIVE_SYMBOLIC_CHECKER` selects another
-  implementation. `--impl native` uses the Rust `symbolic_worker` example
-  or the command set by `--rust-checker`.
-- **port** tests compare the Rust and Python engines. `--probe PATH` and
-  `--rust-checker 'CMD ARGS'` select the Rust side.
-- **python** tests exercise the Python oracle, including named induction,
-  verified obligations and the probe comparator self-test.
-
-`--impl python` runs the direct oracle tests, `--impl rust` runs the
-comparisons, and `--impl both` adds the installed CLI tests to both sets.
-Pass `--list` to see the selected tests.
+- **cli** tests use `dive check --strategy ...` from `target/release/dive`, or
+  `--dive PATH`, or `DIR/dive` with `--install DIR`.
+- **worker** tests spawn the command in `DIVE_SYMBOLIC_CHECKER`, which
+  `scripts/symbolic/checker_command.py` reads. The runner sets it to
+  `target/release/examples/symbolic_worker`, or to the command given with
+  `--rust-checker 'CMD ARGS'`. Another checker must accept the same arguments
+  and print the same JSON rows and exit status.
 
 ## Replay a reachability fixed point on another decision-diagram package
 
-`scripts/symbolic/export_replay.py MODULE CONFIG -o fixture.json` binds a model
-as the symbolic strategy does, runs the engine's check and writes a
+The `export_replay` example of `dive-api` binds a model as the symbolic
+strategy does and prints the bound problem as a capture:
+`export_replay MODULE CONFIG [--type-invariant NAME] [--order-by-path]
+[--single-partition] [--skip-engine-check]`. The `dive-bdd` replay example's
+`--record OUTPUT` mode runs the search on the capture and writes a
 `dive-symbolic-replay-v1` fixture. The fixture holds the bound diagrams, the
 layer schedule and the engine's results, so a harness with no TLA+ knowledge
-can redo the search. `scripts/symbolic/replay_reference.py fixture.json` is
-that harness on CUDD. It imports nothing from the engine, checks every
+can redo the search. `scripts/perf/scale/replay-fixtures.py RUNG NEW-DIRECTORY`
+does both for the KeyValueStore, transaction-commit, EmergencyCall and EWD998
+ladders. A `.gz` output suffix compresses the fixture.
+`scripts/symbolic/fixtures/` holds a small symmetric, constrained example.
+
+`scripts/perf/scale/replay_reference.py fixture.json` is the by-hand CUDD
+baseline, outside CI. It imports nothing from the engine, checks every
 expected number and reports wall time and peak RSS.
-`scripts/perf/scale/replay-fixtures.py RUNG NEW-DIRECTORY` does both for the
-KeyValueStore, transaction-commit, EmergencyCall and EWD998 ladders. A `.gz`
-output suffix compresses the fixture. `scripts/symbolic/fixtures/` holds a
-small symmetric, constrained example.
 
 ### Fixture format
 
@@ -1013,7 +967,7 @@ One JSON object. Counts that can exceed 64 bits are decimal strings.
 | `count.permutations` | One list of references per symmetry-group element; one empty list without symmetry. |
 | `initial_generated` | Initial occurrences added to the generated count. |
 | `expected` | `verdict`, `distinct`, `generated`, `depth`, `reachable_bdd_nodes` and one `iterations` entry per layer. A violation instead names the failed `check` and its `depth`. |
-| `model`, `engine`, `schedule` | Source names, the CUDD settings and timings of the exporting run, and labels for the schedule below. |
+| `model`, `engine`, `schedule` | Source names, the engine settings and timings of the exporting run, and labels for the schedule below. |
 
 ### Schedule
 
@@ -1044,12 +998,11 @@ generated = initial_generated + generated / |permutations|
 ```
 
 `count` is the number of assignments to the current-state bits. `nodes` is
-CUDD's `Cudd_DagSize`: the nodes of a diagram with complement edges, counting
-the terminal. Each `iterations` entry records `frontier_nodes`,
-`reached_nodes`, the chosen `source` (`frontier` or `reached`) and
-`source_nodes` before the layer's images. A package with another node
-representation takes `source` from the fixture
-(`replay_reference.py --follow`) to perform the same operations.
+the node count of a diagram with complement edges, counting the terminal.
+Each `iterations` entry records `frontier_nodes`, `reached_nodes`, the chosen
+`source` (`frontier` or `reached`) and `source_nodes` before the layer's
+images. A package with another node representation takes `source` from the
+fixture (`--follow`) to perform the same operations.
 
 With `schedule.retain_layers` the engine keeps every frontier referenced
 until the search ends, for counterexample reconstruction, and a faithful
@@ -1057,13 +1010,12 @@ replay does the same. The live nodes cost time as well as memory:
 EmergencyCall with one extra local number replays in 309 s when each
 frontier is released (`--drop-layers`) and in 439 s when they are kept.
 
-The engine's `rename` is `Cudd_bddVectorCompose` (`Cudd_bddCompose` for one
-bit). Every pair maps a next-state bit onto its own current-state bit after
-that bit has been quantified, so any substitution giving the same function is
-faithful. The engine recomputes the deadlock predicate and the symmetry
-equations on each use; the fixture stores them as finished diagrams. Symmetry
-reduction needs no operation beyond conjunction and counting: Burnside's
-lemma counts the states fixed by each group element.
+`rename` is a vector composition. Every pair maps a next-state bit onto its
+own current-state bit after that bit has been quantified, so any substitution
+giving the same function is faithful. The engine recomputes the deadlock
+predicate and the symmetry equations on each use; the fixture stores them as
+finished diagrams. Symmetry reduction needs no operation beyond conjunction
+and counting: Burnside's lemma counts the states fixed by each group element.
 
 The fixture covers a fresh exhaustive check. Binding, equivariance
 verification, set-domain refinement, layer reuse under `--recheck`,
@@ -1083,10 +1035,10 @@ cargo run --release -p dive-bdd --example replay -- \
     scripts/symbolic/fixtures/replay-tiny.json --follow
 ```
 
-The engine stores CUDD's canonical diagram, so every expected number is
-checked, per-layer node counts included. The manager plans its memory from the
-fixture's `engine.memory_estimate`, the figure the exporting engine gave CUDD.
-Options that change the operations but no result:
+The engine stores a canonical diagram, so every expected number is checked,
+per-layer node counts included. The manager plans its memory from the
+fixture's `engine.memory_estimate`. Options that change the operations but no
+result:
 
 | Option | Effect |
 |---|---|

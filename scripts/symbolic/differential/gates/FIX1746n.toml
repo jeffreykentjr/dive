@@ -1,5 +1,0 @@
-# Membership in [S -> Nat] and [S -> Int]: both engines agree on the whole
-# stream.
-[[gate]]
-entries = ["nat-function-space-*"]
-through = "end"

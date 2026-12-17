@@ -1,7 +1,7 @@
 //! Inferred layouts of property proofs (slice R3).
 //!
 //! The differential ladder compares the trials of an inferred layout with
-//! the Python engine event by event (`scripts/symbolic/differential/corpus/R3.toml`
+//! the Python engine event by event (`fixtures/probe-corpus/R3.toml`
 //! and the toy-mutex entries of `H1.toml`), and `rows/R3.toml` compares the
 //! checker rows of `test_inferred_layout.py`. These tests pin the layouts
 //! the trials grow to, the number of trials, and the text of every refusal

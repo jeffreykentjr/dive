@@ -1,5 +1,0 @@
-# State-dependent reads outside a function's domain: both engines agree on
-# the whole stream, refusals included.
-[[gate]]
-entries = ["outside-index-*"]
-through = "end"

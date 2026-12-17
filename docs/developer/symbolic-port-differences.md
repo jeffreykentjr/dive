@@ -1,64 +1,63 @@
 # Symbolic engine port differences
 
-These differences compare the Rust engine with the Python finite symbolic
-preview. See the rules for declaring a difference in a probe or report row.
-[Differential rules](../../scripts/symbolic/differential/README.md#declared-differences)
+These are the differences between the Rust engine and the Python finite
+symbolic preview that the port declared, slice by slice, before the Python
+engine was removed. The list is frozen. The declarations that Rust tests read
+are in `crates/dive-symbolic/tests/fixtures/declared/`.
 
-Regenerate this document with `python3 scripts/symbolic/differential/declared.py`.
-
-## [E3](../../scripts/symbolic/differential/normalize/E3.toml)
+## E3
 
 - `pair-exclusion-shape` (probe). Python behavior — refusal, verdict unsupported: engine.py pair_exclusion reads self.types[name] and self.types[name].domain.keys(); a state variable the layout types lack raises KeyError and a function-space domain without keys raises AttributeError, before the quantifier is evaluated. Rust behavior — the shortcut does not apply (pair_exclusion returns None) and the general quantifier decides, so the value is the one the quantifier denotes, or the general evaluation's own refusal.
 
-## [E5a](../../scripts/symbolic/differential/normalize/E5a.toml)
+## E5a
 
 - `accidental-read-refusals`. where induction.read or decode fails by accident of Python's runtime, the Rust refusal is named. A file that is not UTF-8, UTF-16 or UTF-32 text, or not JSON, is "unreadable predicate file: ..." with the syntax error and its character position, where Python quotes UnicodeDecodeError or JSONDecodeError. A document that is not an object, lacks "format", "nodes" or "root", has a "nodes" with no length, or a node that does not unpack into three entries is "malformed predicate file: ...", where Python quotes a TypeError, KeyError or ValueError. Both engines refuse the same files, in the same order of checks.
 - `deep-read`. arrays and objects nest up to 1000 levels (the document object is the first) and deeper files are refused as "unreadable predicate file: nesting deeper than 1000 levels". Python stops at its recursion limit, a few levels short of 1000 under check.py, with a RecursionError; files nested between the two read in Rust only.
 - `deep-encode`. induction.encode recurses once or twice per diagram level (twice through a complement edge), so under check.py's recursion limit of 1000 a predicate with a path of 500 to 1000 decision nodes or more is refused with a RecursionError when written. The Rust writer has no such limit and writes every predicate up to the node limit.
 - `lone-surrogates`. a string with a lone surrogate (an escaped one, or one encoded in UTF-8, UTF-16 or UTF-32, which Python's surrogatepass reads) reads with U+FFFD in its place. No format name, member name or bit the reader checks contains one, so the function read is the same. A receipt is judged by its context, actions and MAC, which a lone surrogate makes invalid in both engines.
 
-## [FIX1560b](../../scripts/symbolic/differential/normalize/FIX1560b.toml)
+## FIX1560b
 
 - `boolean-select-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
-## [FIX1560i](../../scripts/symbolic/differential/normalize/FIX1560i.toml)
+## FIX1560i
 
 - `intguard-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
-## [FIX1560p](../../scripts/symbolic/differential/normalize/FIX1560p.toml)
+## FIX1560p
 
 - `prefix-guards-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
-## [FIX1560r](../../scripts/symbolic/differential/normalize/FIX1560r.toml)
+## FIX1560r
 
 - `read-index-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
-## [FIX1560u](../../scripts/symbolic/differential/normalize/FIX1560u.toml)
+## FIX1560u
 
 - `unchanged-nested-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
-## [FIX1560x](../../scripts/symbolic/differential/normalize/FIX1560x.toml)
+## FIX1560x
 
 - `except-index-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
-## [FIX1705](../../scripts/symbolic/differential/normalize/FIX1705.toml)
+## FIX1705
 
 - `seq-conversion-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
-## [FIX1806](../../scripts/symbolic/differential/normalize/FIX1806.toml)
+## FIX1806
 
 - `seq-domain-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
-## [FIX1833](../../scripts/symbolic/differential/normalize/FIX1833.toml)
+## FIX1833
 
 - `lazy-let-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
-## [FIX1851](../../scripts/symbolic/differential/normalize/FIX1851.toml)
+## FIX1851
 
 - `set-map-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 - `set-map-function-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: v1 receipt with the exporter stdout and binary digests. Rust: v2 receipt with the canonical document digest and no exporter digest.
 
-## [I1](../../scripts/symbolic/differential/normalize/I1.toml)
+## I1
 
 - `finite-resolved-paths` (report row). Finite-induction rows print the resolved module and configuration paths, and each engine runs a row in its own copy of the entry's files.
 - `finite-binding` (report row). A certificate's binding digest covers the bound question, which holds the module's resolved path, and each engine runs a row in its own copy of the entry's files. Run in one folder, the two engines' bindings are equal.
@@ -71,17 +70,17 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 - `deep-table`. Python hands the table to the finite question through a file the exporter reads with serde_json, which refuses nesting past 128 levels, so a certificate whose values nest deeper is inconclusive in Python. Rust hands the table over in memory (nesting up to files.rs's 1000 levels) and checks it.
 - `write-errors`. a certificate or trace that cannot be published is refused with Rust's io::Error text, where Python quotes its OSError with the temporary file's random name.
 
-## [K2](../../scripts/symbolic/differential/normalize/K2.toml)
+## K2
 
 - `long-numeral` (probe). Python behavior — refusal at assume, verdict unsupported: int() raises ValueError for a decimal literal over 4300 digits (sys.int_max_str_digits; auto.py and occupancy.py raise it to 8000). Rust behavior — the literal's exact value, so a zero-padded small number evaluates; values outside the profile's range are still refused.
 - `deep-nesting` (probe). Python behavior — refusal, verdict unsupported: RecursionError past the interpreter's recursion limit (1000 frames in check.py, 2000 under probe.py), at a depth that depends on the tag mix: under check.py, about 494 `~` inline in one expression and 329 `~` as a chain of definitions. Rust behavior — evaluates up to 2048 nesting levels (limits::EVAL_DEPTH_LIMIT) on a 64 MiB stack (limits::on_engine_stack), then refuses with `expression nesting exceeds the depth limit`. Measured over every tag mix, Python spends at least twice as many frames per TLA+ level as Rust spends depth units, so Rust reaches at least twice as deep as probe.py (2000 frames) and four times as deep as check.py (1000 frames). Off the engine stack it also refuses, with limits::CALLER_STACK_REFUSAL, after 1 MiB of the caller's stack, so no caller overflows.
 
-## [K4](../../scripts/symbolic/differential/normalize/K4.toml)
+## K4
 
 - `long-conjunction` (probe). Python behavior — refusal at init or witness, verdict unsupported: RecursionError (`maximum recursion depth exceeded`) once a bulleted Init or Next conjunction has a few thousand items, since the walk nests one generator per conjunct. Rust behavior — walks the conjunction while the stack holds: on limits::on_engine_stack 10000 conjuncts bind, and past its 56 MiB budget the walk refuses with limits::ENGINE_STACK_REFUSAL; off the engine stack it refuses with limits::CALLER_STACK_REFUSAL after 1 MiB. Operator calls, LET and \E in the walk each count one level against limits::EVAL_DEPTH_LIMIT.
 - `large-product-init` (probe). Python behavior — refusal at init, verdict unsupported: `Init exceeds 100000 expanded witnesses` for every Init with more than 100000 witnesses, since build_initial enumerates them all. Rust behavior — an Init that is a conjunction of one `v \in S` or `v = e` per variable over scalars of the layout, with more than encode::INIT_LIMIT states, is built as the predicate over the layout (encode::initial_predicate), with the product of the set sizes as its generated count; every other shape, and every product within the cap, is enumerated as in Python.
 
-## [K7](../../scripts/symbolic/differential/normalize/K7.toml)
+## K7
 
 - `frontend-message` (report row). The Rust checker exports in process and words an exporter refusal as `Dive frontend: <message>`; Python quotes the exporter example's stderr, which is Rust's Debug print of its `Err(String)` (`Error: "..."`).
 - `linux-only`. check.py refuses every command off Linux ("the symbolic checker currently supports Linux"); the Rust engine has no such rule.
@@ -96,7 +95,7 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 - `usage-messages`. `dive check --strategy ...` on the Rust engine words a combination of strategy selectors and --property-proof as "--property-proof cannot be combined with another strategy" (Python's launcher passes both to argparse). The worker example keeps argparse's messages, prefixed `symbolic_worker: error:` instead of the usage line.
 - `auto-core-format`. on the Rust engine, `dive check --strategy auto` prints Core's own JSON report (with counterexample.validation) when it falls back to Core; the Python worker re-dumps it with Python's separators.
 
-## [K7b](../../scripts/symbolic/differential/normalize/K7b.toml)
+## K7b
 
 - `predicate-read-order`. the --verify-predicate file is read after the revision is exported and before it is bound, where Python reads it after binding. A missing or unreadable predicate on a model the bind refuses is refused for the file here and for the model in Python. The message is Python's `[Errno N] <text>: '<path>'` (see non-latin1-predicate-path).
 - `publish-error-text`. a trace or predicate file that cannot be published is refused with Rust's io::Error text; Python's OSError text names its temporary file.
@@ -104,7 +103,7 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 - `validation-deadline`. a deadline that passes during export, binding or trace validation is reported as `stopped` / `time limit` once that step returns, as Python's supervisor reports it; export and validation do not poll the deadline, so they run to the end first.
 - `non-latin1-predicate-path`. a --verify-predicate path with a character above U+00FF that cannot be read is refused with Rust's io::Error text (`No such file or directory (os error 2)`), without the path, where Python quotes it.
 
-## [N1](../../scripts/symbolic/differential/normalize/N1.toml)
+## N1
 
 - `picked-valuation`. the state after "; symbolic source valuation " is the one the BDD package picks; both probes cut the reason there.
 - `frontend-message`. the engine exports in process and words an exporter refusal as "Dive frontend: <message>"; Python quotes the exporter example's stderr (`Error: "..."`) or "source export refused".
@@ -114,7 +113,7 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 - `engine-errors`. every failure of the Rust proof (a stop, an internal error) is an inconclusive line with exit 2; Python exits 1 with a traceback on an exception other than Unsupported, OSError, ValueError and MemoryError.
 - `source-obligations-inputs`. source_obligations reports an unreadable module or configuration, and a missing layout, candidate or property, as an inconclusive row; source_obligations.py exits with a traceback or an argparse usage error. A proof that the worker could not finish is the proof's own reason, not "source induction worker did not return a proof or an inconclusive result". The z3 backend is not ported (owner, 2026-12-09).
 
-## [O2](../../scripts/symbolic/differential/normalize/O2.toml)
+## O2
 
 - `occupancy-frontend-message` (report row). The Rust checker exports in process and words an exporter refusal as `bound exporter: <message>`; Python quotes the exporter example's stderr, which is Rust's Debug print of its `Err(String)` (`bound exporter: Error: "..."`).
 - `occupancy-deadline`. a deadline or interrupt during export, admission or trace validation is reported as the bare `stopped` row once that step returns, as Python's supervisor prints it; export, admission and validation do not poll the deadline.
@@ -122,7 +121,7 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 - `occupancy-resolve-error`. an output or source path that cannot be resolved (a symbolic link loop) is an `error` row with Rust's io::Error text, where Python quotes its RuntimeError or OSError.
 - `occupancy-memory`. `--max-memory` is refused by name until slice X1 (`not ported to the Rust engine: memory budget`); Python's worker limits its address space and reports "occupancy worker memory budget".
 
-## [P3](../../scripts/symbolic/differential/normalize/P3.toml)
+## P3
 
 - `no-toolchain`. the packed program is searched in process, so no rustc is looked up or started (#1411). compiled.py's refusal "compiled checking requires installed rustc 1.99.0", its errors "Rust compiler startup did not complete", "could not compile packed checker: ..." and "unexpected compiled checker status N", and the stop "Rust compiler startup exceeded its resource envelope" have no Rust counterpart.
 - `compile-seconds`. `compile_seconds` is 0, since nothing is compiled; it is a timing field and rowdiff drops it (volatile.toml).
@@ -132,7 +131,7 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 - `publish-error-text`. a trace file that cannot be published is an `error` row reading "OSError: " and Rust's io::Error text; Python names the OSError subclass and its temporary file.
 - `canceled-publication`. Rust commits a staged trace only after accepting the completed result. A stop preserves the destination even if the worker finished preparing the trace (#1557).
 
-## [T1](../../scripts/symbolic/differential/normalize/T1.toml)
+## T1
 
 - `path-receipt-v2` (report row). The Rust checker binds a path receipt as dive-symbolic-path-receipt-v2 (the canonical document digest, no exporter digest); Python writes v1.
 - `path-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
@@ -140,11 +139,11 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 - `receipt-read`. the receipt is read as json.loads reads bytes (UTF-8, UTF-16 or UTF-32, a UTF-8 BOM, NaN), with exact integers; Python opens it as UTF-8 text, so a UTF-16, UTF-32 or BOM-prefixed file is refused there. A file that is not JSON is "unreadable path receipt: ..." with the reader's position, where Python quotes JSONDecodeError. A file over 16 MiB is refused as "path receipt exceeds the file limit"; Python has no limit.
 - `receipt-equality`. `bound_by` and `same_receipt` compare as Python's == does (true == 1 == 1.0, members in any order).
 
-## [T2](../../scripts/symbolic/differential/normalize/T2.toml)
+## T2
 
 - `path-inferred-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
-## [X1](../../scripts/symbolic/differential/normalize/X1.toml)
+## X1
 
 - `memory-stop-reason` (report row). Both checkers stop with exit 4. Python's reason names whichever allocation failed first under its address-space limit (here the exporter, which cannot start below about 384 MiB); Rust's is `memory exhausted`, when the decision diagrams outgrow their share of the budget or the process outgrows the budget.
 - `memory-budget-meaning`. --max-memory bounds what the check adds. The decision diagrams get half of it as a node budget, and the check stops with `memory exhausted` once the process's resident size has grown by more than the whole budget. Python caps the worker's address space (RLIMIT_AS), which its interpreter, CUDD and the exporter's 64 MiB thread stack count against, so below about 384 MiB Python stops every model before binding ("Dive frontend could not allocate a binder thread", "Dive frontend terminated by signal 11") where Rust checks it. Raised for the owner in docs/open-questions.md ("Symbolic `--max-memory` on tiny models").

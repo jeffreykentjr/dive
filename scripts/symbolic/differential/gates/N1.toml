@@ -1,9 +1,0 @@
-# Slice N1: named induction. An induction entry binds the induction model
-# (input through effects, no partitions) and ends in the certificate
-# (`result`) or the refusal of the first undischarged obligation, then
-# `end`.
-
-[[gate]]
-entries = ["bounds-all", "bounds-subset", "named-*"]
-kinds = ["induction"]
-through = "end"

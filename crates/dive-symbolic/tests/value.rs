@@ -1,6 +1,6 @@
 //! The value model's helpers against the Python engine on CUDD.
 //!
-//! `fixtures/value-ops.json` (written by `fixtures/make_value_ops.py`) holds
+//! `fixtures/value-ops.json` (a frozen record; its generator was removed with the Python engine) holds
 //! what `SourceModel`'s `same`, `subset`, `contains`, `select`, `key`,
 //! `static_set`, `boolean`, `bound_value`, `boolean_atom`, `literal` and
 //! `integer` return or refuse over a table of values of every kind. The test

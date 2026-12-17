@@ -12,8 +12,8 @@
 # The node powers off, and so terminates, after DIVE_GATE_HOURS (default 24) hours.
 # Extend with `scripts/aws/remote-run.py <id> --raw shutdown -h +<minutes>`. Terminate it when done.
 # --review (what scripts/aws/review-node.sh runs) launches a review node instead: no
-# slots, warming or cargo-deny; it adds Python 3.11 with the dd/CUDD venv of
-# scripts/symbolic/requirements.txt (~/symbolic-python, via uv), the Examples corpus
+# slots, warming or cargo-deny; it adds a plain Python 3.11 venv for the
+# symbolic regression suite (~/symbolic-python, via uv), the Examples corpus
 # and the Recomp-Verify inputs, and terminates after DIVE_REVIEW_HOURS (default 8).
 # Drive it with scripts/aws/remote-run.sh. Core dumps are off on both kinds of node.
 # DRY_RUN=1 prints the generated user data instead of launching.
@@ -87,8 +87,7 @@ if [ -n "$REVIEW" ]; then
   curl -LsSf https://astral.sh/uv/install.sh | sh -s -- --no-modify-path >/dev/null
   ~/.local/bin/uv python install -q 3.11
   ~/.local/bin/uv venv -q --python 3.11 ~/symbolic-python
-  ~/.local/bin/uv pip install -q --python ~/symbolic-python/bin/python --only-binary dd -r scripts/symbolic/requirements.txt
-  ~/symbolic-python/bin/python -c 'import sys; from dd import cudd; assert sys.version_info[:2] == (3, 11)'
+  ~/symbolic-python/bin/python -c 'import sys; assert sys.version_info[:2] == (3, 11)'
   mkdir -p ~/logs ~/locks
   date -u +%FT%TZ > ~/SETUP_DONE
   exit 0

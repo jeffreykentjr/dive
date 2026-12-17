@@ -24,13 +24,14 @@ xtask protect-main`:
   `DIVE_GATE_PROFILE=dive` over `conformance/gates/core-smoke.txt`: Core must
   agree with the TLC goldens or match a registered expected divergence),
   the bare-use smoke (`scripts/bare-use-smoke.py`), whose every report must
-  name `engine: core`, and the fast tier of the symbolic differential suite
-  (`scripts/symbolic/run-differential.sh --tier fast --impl both`; see
-  [Run the differential tests](symbolic-preview.md#run-the-differential-tests)).
-  The installed CLI tests use `target/release/dive`. The Python oracle and
-  comparison tests use the `dd` wheel with CUDD. The runner also uses the
-  `symbolic_input` and Rust `probe` examples and the cached Recomp-Verify
-  inputs. A test that takes more than a couple of minutes on a
+  name `engine: core`, the fast tier of the symbolic regression suite
+  (`scripts/symbolic/run-differential.sh --tier fast --impl native`; see
+  [Run the differential tests](symbolic-preview.md#run-the-differential-tests)),
+  and the frozen probe digests (`scripts/symbolic/probe_documents.py`, then
+  `cargo test -p dive-symbolic --test probes`). The suite runs on plain
+  Python 3.11 against `target/release/dive` and the `symbolic_input`,
+  `symbolic_worker` and `named_induction` examples, with the cached
+  Recomp-Verify inputs. A test that takes more than a couple of minutes on a
   hosted runner belongs in the slow tier, not here.
 
 The push run on `main` checks the merged result (branch protection is not
@@ -50,17 +51,14 @@ a wall-time budget on a typical hosted runner: the Workspace gate 12 minutes and
 the Conformance gate 8 minutes. Some hosted runners are about 1.8 times slower on
 the same tests; judge the budget on the typical runs, not those. A PR that takes either past its budget moves tests
 to the slow tier in the same PR (the nextest `ci` profile filter, or the
-differential suite's `slow` tier). Do not add a hosted job instead. The slow
+regression suite's `slow` tier). Do not add a hosted job instead. The slow
 tier runs locally or on an AWS gate node (`scripts/aws/remote-gate.sh`) at
 milestones. Push a PR's fixes in one batch: every push to a ready PR is a full
 run. The scheduled `conformance.yml` run is weekly. The Conformance gate builds with the release profile's
 optimization but without fat LTO, one codegen unit or line tables, so it
 spends its time on checks rather than links; release artifacts keep the full
-profile. `check_source` (the Python worker against Core on
-KeyValueStore, about 70 s) runs in the slow tier: the port's `checker_rows`
-holds the Rust checker to the same rows on every run. In the differential suite,
-`probe_selftest` checks only the corpus entries a change adds or edits unless
-its other inputs changed (`scripts/symbolic/differential/README.md`).
+profile. `check_source` (the Rust checker against Core on
+KeyValueStore) runs in the slow tier.
 
 The Workspace job has a bounded 35-minute ceiling. Hosted runs have completed
 all selected tests yet reached the previous 25-minute ceiling before the
@@ -77,7 +75,7 @@ Every job runs on GitHub-hosted `ubuntu-latest` runners
 ## Review node
 
 Heavy review work runs on an AWS review node, never on a workstation: review
-lenses, probe ladders, Python-oracle differentials, release builds and anything
+lenses, regression and corpus campaigns, release builds and anything
 memory-hungry or meant to crash. `scripts/aws/review-node.sh` launches one
 (c7i.16xlarge, terminates itself after `DIVE_REVIEW_HOURS`, default 8), and
 `scripts/aws/remote-run.py <node> <ref> <name> -- <command>` runs a command in a
@@ -348,27 +346,23 @@ already passed a nightly skips the baseline job; after a failed nightly the
 next one always runs.
 
 The `symbolic` job runs on the same nightly and small-tier dispatch
-conditions. It prepares the Python oracle with
-`scripts/symbolic/package-worker.py` and caches its CPython and CUDD build.
-`scripts/symbolic/run-differential.sh --tier all --impl both` runs the direct
-Python checks, the row and probe comparisons, and the installed Rust CLI
-from `target/release`; its slow tier includes the declared-orbit and
-certified-orbit controls, which use the `orbit_graph` and `orbit_proof`
-examples. The job also checks the frozen Rust probe digests at four image
-threads (`DIVE_PROBE_WIDTHS=4`); the pull-request gate checks them at one.
-The same job runs the 19 CLI and worker regression drivers
-against Rust using a fresh Python 3.11 virtual environment. That run checks
-that `dd` is absent and uses `dive check` for the CLI drivers and the
-`symbolic_worker` example for the direct worker drivers. To repeat it with
-the release binaries and pinned corpora already built and fetched:
+conditions. It runs every tier of the symbolic regression suite: `dive check`
+from `target/release` for the CLI drivers and the `symbolic_worker` and
+`named_induction` examples for the direct worker drivers, on a fresh Python
+3.11 virtual environment with only the standard library. Its slow tier
+includes the declared-orbit and certified-orbit controls, which use the
+`orbit_graph` and `orbit_proof` examples. The job also checks the frozen Rust
+probe digests at four image threads (`DIVE_PROBE_WIDTHS=4`); the pull-request
+gate checks them at one. It then runs the ignored KVS growth control of
+`crates/dive-api/tests/symbolic_kvs.rs`. To repeat the suite with the release
+binaries and pinned corpora already built and fetched:
 
 ```sh
 scripts/symbolic/run-differential.sh --tier all --impl native \
   --python "$(command -v python3.11)"
 ```
 
-Add `--list` to see the selected native drivers. `--impl rust` still runs the
-comparison between the Rust port and the Python oracle.
+Add `--list` to see the selected drivers.
 
 ## Corpus baselines
 
