@@ -226,6 +226,9 @@ A function may be applied to an index that depends on the state, such as
 function's domain is a partial operator: it is refused with `index outside
 finite function domain` only where TLC would apply the function there, so
 `IF x < 2 THEN f[x] = 0 ELSE TRUE` over `f \in [0..1 -> 0..1]` is read.
+If a `CHOOSE` used as an `EXCEPT` index has no witness, the check refuses
+when it reaches a state that evaluates the update there. An update that is
+never evaluated in such a state can still be checked.
 An operator may be passed to an operator parameter, as in `Twice(P(_), v) ==
 P(P(v))` called with `Inc` or `LAMBDA n : n + 1`, and passed on to another
 operator. Each application calls the definition passed. A `LET` operator or
