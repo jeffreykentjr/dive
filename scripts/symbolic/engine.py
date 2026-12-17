@@ -46,6 +46,61 @@ STALE = "prime-stale"
 STALE_PRIME = "prime of an operator argument or LET value bound outside it"
 
 
+# The env key of the frame a LET operator's or LAMBDA's frame is enclosed by:
+# the frame it was created in, whose names (up > 0) its body reads.
+PARENT = "parent-frame"
+
+# The env keys of the number of the update that bound "@", and of the mark on
+# the frame of a LET operator or LAMBDA applied under another update than the
+# one it was written in: TLC reads @ in such a body as the caller's, where
+# TLA+ reads the enclosing update's, so @ read through it refuses AT_HIDDEN.
+AT_UPDATE = "at-update"
+AT_HIDDEN_KEY = "at-hidden"
+AT_HIDDEN = "@ in a LET operator or LAMBDA applied under another EXCEPT update"
+
+
+def frame_up(env, up):
+    """The frame `up` frames out of env, or None past the outermost one."""
+    for _ in range(up):
+        env = env.get(PARENT)
+        if env is None:
+            return None
+    return env
+
+
+def frame_depth(env):
+    """How many frames enclose env: the IR depth of its definition."""
+    depth = 0
+    while PARENT in env:
+        env = env[PARENT]
+        depth += 1
+    return depth
+
+
+def at_frame(env):
+    """The frame whose @ an @ in env stands for: env inside an update, or for a
+    LET operator or LAMBDA written inside one, the frame of that update.
+    Refuses AT_HIDDEN through the frame of one applied under another update."""
+    while env is not None:
+        if "@" in env:
+            return env
+        require(not env.get(AT_HIDDEN_KEY), AT_HIDDEN)
+        env = env.get(PARENT)
+    return None
+
+
+def at_update(env):
+    """The number of the update whose @ an @ in env stands for in both TLA+ and
+    TLC: None outside every update and past a frame where the two differ."""
+    while env is not None:
+        if "@" in env:
+            return env[AT_UPDATE]
+        if env.get(AT_HIDDEN_KEY):
+            return None
+        env = env.get(PARENT)
+    return None
+
+
 def mark_stale(env, slot, stale):
     """Record in `env` whether `slot` holds a current-state value `e'` must not read."""
     marks = env.get(STALE, frozenset())
@@ -254,6 +309,7 @@ class SourceModel(FiniteRelation):
         self.reading_init = True
         self.priming = False
         self.stale_reads = 0
+        self.updates = 0
         for index, (name, expr) in enumerate(doc["assumptions"], 1):
             # Only ground operators implemented by this interpreter can discharge
             # an assumption. A false or unevaluable premise never yields Holds.
@@ -944,7 +1000,8 @@ class SourceModel(FiniteRelation):
                 and all(k in (("boolean", False), ("boolean", True)) or self.padding(k) for k in a)):
             b = self.boolean_atom(b)
         if isinstance(a, Sequence) or isinstance(b, Sequence):
-            a, b = self.as_sequence(a), self.as_sequence(b)
+            # A function on 1..n is the tuple of its values.
+            a, b = self.as_sequence(self.tuple_of(a)), self.as_sequence(self.tuple_of(b))
             require(a is not None and b is not None, "mixed-type equality")
             return self.same_sequence(a, b)
         # A record with scalar fields is a scalar alternative; one whose
@@ -956,6 +1013,10 @@ class SourceModel(FiniteRelation):
             records = self.record_functions(a)
             if records is not None:
                 return self.over_records(records, lambda record: self.same(record, b))
+            # A function on 1..n is the tuple of its values.
+            tuples = self.function_tuple(b)
+            if tuples is not None:
+                return self.same(a, tuples)
         require(type(a) is type(b), "mixed-type equality")
         if isinstance(a, (Atom, Members)):
             self.comparable(a, b)
@@ -1074,28 +1135,46 @@ class SourceModel(FiniteRelation):
     def node(self, i):
         return unpack(self.ir["exprs"][i]["expr"])
 
-    @staticmethod
-    def callee(op, env):
-        """The definition an operator names, and whether it was reached through
-        an operator parameter of the current frame, which holds it under
-        ("operator", slot): an operator argument is passed by name."""
+    def callee(self, op, env):
+        """The operator an operator names, as (definition, enclosing frame), and
+        whether it was reached through an operator parameter of this frame or an
+        enclosing one, which holds it under ("operator", slot)."""
         if "Def" in op:
-            return op["Def"], False
+            return self.closure(op["Def"], env), False
         if "Param" in op:
-            require(op["Param"]["up"] == 0, "captured local")
+            frame = frame_up(env, op["Param"]["up"])
+            require(frame is not None, "captured local")
             key = ("operator", op["Param"]["slot"])
-            require(key in env, "unbound operator parameter")
-            return env[key], True
+            require(key in frame, "unbound operator parameter")
+            return frame[key], True
         raise Unsupported("unsupported operator argument or dynamic callee")
 
+    def closure(self, idx, env):
+        """The definition idx named from env with the frame its own frame is
+        enclosed by: none for a top-level definition; for a LET operator, the
+        frame of its LET as it stood where the operator was defined; for a
+        LAMBDA, the frame of its use. Found by the IR's frame depths, so it is
+        the lexical frame, never the caller's."""
+        d = self.ir["defs"][idx]
+        scope = d["scope"]
+        if not (isinstance(scope, dict) and ("Local" in scope or "Inline" in scope)):
+            return idx, None
+        up = frame_depth(env) - (d["depth"] - 1) if d["depth"] >= 1 else -1
+        outer = frame_up(env, up) if up >= 0 else None
+        if "Local" in scope:
+            require(outer is not None and ("closure", idx) in outer, "LET operator outside its LET: " + d["name"])
+            return idx, outer[("closure", idx)]
+        require(outer is not None, "captured local")
+        return idx, dict(outer)
+
     def call(self, tag, data, env, assigned):
-        idx, through = (data, False) if tag == "Def" else self.callee(data["callee"], env)
+        (idx, parent), through = (self.closure(data, env), False) if tag == "Def" else self.callee(data["callee"], env)
         require(idx not in self.overrides, "operator or layout body replaced by a value")
         d = self.ir["defs"][idx]
         require(
-            # A LET operator with parameters runs in its own frame like a top-level
-            # one; a name it captures from the enclosing frame is a captured local.
-            # A LAMBDA is called only through the operator parameter it was passed to.
+            # A LET operator or LAMBDA runs in its own frame, enclosed by the frame
+            # it was created in. A LAMBDA is called only through the operator
+            # parameter it was passed to.
             (d["scope"] == "TopLevel" or (isinstance(d["scope"], dict) and "Local" in d["scope"])
              or (through and isinstance(d["scope"], dict) and "Inline" in d["scope"]))
             and d["source"] is None and not d["recursive"] and not d["std"],
@@ -1103,7 +1182,12 @@ class SourceModel(FiniteRelation):
         )
         args = [] if tag == "Def" else data["args"]
         require(len(args) == len(d["params"]), "operator arity")
-        frame = {}
+        frame = {} if parent is None else {PARENT: parent}
+        # A body written inside an update and applied under another reads the
+        # caller's @ in TLC.
+        enclosing = None if parent is None else at_update(parent)
+        if enclosing is not None and at_update(env) != enclosing:
+            frame[AT_HIDDEN_KEY] = True
         for i, a in enumerate(args):
             if "Expr" in a:
                 before = self.stale_reads
@@ -1111,8 +1195,8 @@ class SourceModel(FiniteRelation):
                 if self.stale(a["Expr"]["expr"], before):
                     mark_stale(frame, i, True)
             else:
-                # A user definition, a LAMBDA or a parameter passed on is bound by
-                # name; any other operator argument is refused.
+                # A user definition, a LAMBDA or a parameter passed on is bound
+                # with the frame it encloses; any other operator argument is refused.
                 op = a["Op"]["op"]
                 require("Def" in op or "Param" in op, "operator argument")
                 frame[("operator", i)] = self.callee(op, env)[0]
@@ -1295,7 +1379,9 @@ class SourceModel(FiniteRelation):
             definition = self.ir["defs"][idx]
             scope = definition["scope"]
             if isinstance(scope, dict) and "Local" in scope and definition["params"] and not definition["recursive"]:
-                # A LET operator with parameters is evaluated where it is applied, by call.
+                # A LET operator with parameters is evaluated where it is applied,
+                # by call, in a frame enclosed by this one as it stands here.
+                local[("closure", idx)] = dict(local)
                 continue
             require(isinstance(scope, dict) and "LetValue" in scope
                     and not definition["params"] and not definition["recursive"],
@@ -1556,6 +1642,73 @@ class SourceModel(FiniteRelation):
     SEQUENCE_OPERATORS = ("SequencesLen", "SequencesHead", "SequencesTail", "SequencesAppend",
                           "SequencesConcat", "SequencesSubSeq")
 
+    @staticmethod
+    def indices(keys):
+        """The length n of a domain whose keys are exactly the integers 1..n
+        (0 for the empty domain), or None."""
+        seen = []
+        for key in keys:
+            if not (isinstance(key, tuple) and key[0] == "int"):
+                return None
+            seen.append(key[1])
+        seen.sort()
+        return len(seen) if seen == list(range(1, len(seen) + 1)) else None
+
+    def function_tuple(self, function):
+        """A function on 1..n as the scalar of its tuples, which is the same TLA+
+        value: a tuple is a function on 1..n, and the function with an empty
+        domain is <<>>. None, leaving the function as it is, when the domain is
+        not 1..n, a value is not a scalar, or a symmetry is configured."""
+        if self.doc.get("symmetry"):
+            return None
+        length = self.indices(function.keys())
+        if length is None:
+            return None
+        values = []
+        for position in range(1, length + 1):
+            value = function[("int", position)]
+            value = self.boolean_atom(value) if isinstance(value, cudd.Function) else self.whole_sequence(value)
+            if not isinstance(value, Atom):
+                return None
+            values.append(value)
+        require(math.prod(len(v) for v in values) <= 16384, "tuple domain exceeds 16384 alternatives")
+        result = Atom()
+        for choices in itertools.product(*(v.items() for v in values)):
+            guard = self.conjunction(bit for _, bit in choices)
+            if guard != self.b.false:
+                result[("tuple", tuple(k for k, _ in choices))] = guard
+        return result
+
+    def tuple_of(self, value):
+        """value with a function on 1..n read as its tuples; any other value as it is."""
+        if not isinstance(value, Function):
+            return value
+        tuples = self.function_tuple(value)
+        return value if tuples is None else tuples
+
+    def function_tuples(self, space):
+        """[1..n -> S] as the set of tuples of members of S, which are the same
+        TLA+ values: None unless the domain is exactly 1..n under every state,
+        the codomain is a finite set and no symmetry is configured."""
+        if self.doc.get("symmetry"):
+            return None
+        domain, codomain = space.domain, space.codomain
+        if not (isinstance(domain, Members) and isinstance(codomain, Members)):
+            return None
+        if not all(when == self.b.true for when in domain.values()):
+            return None
+        length = self.indices(domain.keys())
+        if length is None:
+            return None
+        require(len(codomain) ** length <= 16384, "tuple domain exceeds 16384 alternatives")
+        result = Members(enumeration=Enumeration.UNPROVED if codomain.enumeration == Enumeration.UNPROVED
+                         else Enumeration.UNIQUE)
+        for choices in itertools.product(*([codomain.items()] * length)):
+            guard = self.conjunction(bit for _, bit in choices)
+            if guard != self.b.false:
+                result[("tuple", tuple(k for k, _ in choices))] = guard
+        return result
+
     def sequence_operands(self, value, name):
         # The live alternatives of a sequence: a tuple of element keys.
         require(isinstance(value, Atom), "sequence operand for " + name)
@@ -1609,7 +1762,9 @@ class SourceModel(FiniteRelation):
         return fits & self.same(s, prefix)
 
     def sequence(self, op, name, args):
-        # Len, Head, Tail, Append, \o and SubSeq on every live alternative.
+        # Len, Head, Tail, Append, \o and SubSeq on every live alternative; a
+        # function on 1..n is the tuple of its values.
+        args = [self.tuple_of(arg) for arg in args]
         if any(isinstance(arg, Sequence) for arg in args):
             return self.on_positions(op, name, args)
         out = Atom()
@@ -2025,9 +2180,13 @@ class SourceModel(FiniteRelation):
             if tag == "SetFilter":
                 require(x["bound"]["domain"] is not None, "unbounded set filter")
                 domain = self.member_domain(x["bound"]["domain"], env, assigned)
-                # SUBSET S is filtered as its subsets, as a binder walks them.
+                # SUBSET S is filtered as its subsets, as a binder walks them,
+                # and a set of functions on 1..n as the set of their tuples.
                 if isinstance(domain, PowerSet):
                     domain = self.subset_choices(domain.domain)
+                elif isinstance(domain, FunctionSpace):
+                    tuples = self.function_tuples(domain)
+                    domain = domain if tuples is None else tuples
                 require(isinstance(domain, Members), "filter over a non-atomic set")
                 domains = [domain]
                 enumeration = domain.enumeration
@@ -2041,10 +2200,11 @@ class SourceModel(FiniteRelation):
                     result[key] = active & self.boolean(
                         self.narrowed(active, lambda scope=scope: self.eval(x["pred"], scope, assigned)))
                 else:
-                    # A structural sequence is its tuple alternatives, so equal
-                    # sequences from different bindings are one member.
-                    elem = self.element(self.whole_sequence(
-                        self.narrowed(active, lambda scope=scope: self.eval(x["expr"], scope, assigned))))
+                    # A structural sequence is its tuple alternatives, and a function
+                    # on 1..n its tuples, so equal ones from different bindings are
+                    # one member.
+                    elem = self.element(self.whole_sequence(self.tuple_of(
+                        self.narrowed(active, lambda scope=scope: self.eval(x["expr"], scope, assigned)))))
                     require(isinstance(elem, Atom), "set map of compound values")
                     for k, g in elem.items():
                         result[k] = result.get(k, self.b.false) | (active & g)
@@ -2088,12 +2248,14 @@ class SourceModel(FiniteRelation):
                 return assigned[name]
             return self.state[name]
         if tag == "Local":
-            require(x["up"] == 0, "captured local")
-            self.read_stale(x["slot"] in env.get(STALE, ()))
-            if x["slot"] not in env and ("lazy", x["slot"]) in env:
-                # A lazy LET value, read under this use's context.
-                return self.force(env[("lazy", x["slot"])], assigned)
-            return env[x["slot"]]
+            frame = frame_up(env, x["up"])
+            require(frame is not None, "captured local")
+            self.read_stale(x["slot"] in frame.get(STALE, ()))
+            if x["slot"] not in frame and ("lazy", x["slot"]) in frame:
+                # A lazy LET value, read under this use's context in its frame.
+                return self.force(frame[("lazy", x["slot"])], assigned)
+            require(x["slot"] in frame, "unbound local")
+            return frame[x["slot"]]
         if tag == "Const":
             return self.constants[x]
         if tag == "Def" and x in self.overrides:
@@ -2266,10 +2428,12 @@ class SourceModel(FiniteRelation):
             self.comparable(out)
             return out
         if tag == "ExceptAt":
-            # A LET operator applied in an update runs in its own frame, without @.
-            require("@" in env, "@ outside the frame of its EXCEPT update")
-            self.read_stale("@" in env.get(STALE, ()))
-            return env["@"]
+            # An operator the update calls runs in its own frame, without @, unless
+            # it was written inside the update.
+            frame = at_frame(env)
+            require(frame is not None, "@ outside the frame of its EXCEPT update")
+            self.read_stale("@" in frame.get(STALE, ()))
+            return frame["@"]
         if tag == "Except":
             base = sub(x["base"])
             # [f EXCEPT !p = a, !q = b] is [[f EXCEPT !p = a] EXCEPT !q = b]: each
@@ -2298,7 +2462,8 @@ class SourceModel(FiniteRelation):
 
                 def replace(value, depth, path, update=update):
                     if depth == len(path):
-                        scope = {**env, "@": value}
+                        self.updates += 1
+                        scope = {**env, "@": value, AT_UPDATE: self.updates}
                         mark_stale(scope, "@", not self.priming)
                         return self.eval(update["value"], scope, assigned)
                     k = path[depth]
@@ -2472,10 +2637,11 @@ class SourceModel(FiniteRelation):
             body, args = self.in_action(guard, lambda: self.call(tag, x, env, assigned))
             # An operator body stands where its use does, as TLC walks it.
             yield from self.branches(body, args, init, guard, assigned, action_conjunct=action_conjunct)
-        elif tag == "Local" and x["up"] == 0 and x["slot"] not in env and ("lazy", x["slot"]) in env:
+        elif (tag == "Local" and frame_up(env, x["up"]) is not None and x["slot"] not in frame_up(env, x["up"])
+              and ("lazy", x["slot"]) in frame_up(env, x["up"])):
             # A lazy LET value stands where its use does, as an operator body
             # does: TLC walks its definition there.
-            lazy = env[("lazy", x["slot"])]
+            lazy = frame_up(env, x["up"])[("lazy", x["slot"])]
             yield from self.branches(lazy.body, lazy.scope, init, guard, assigned, action_conjunct=action_conjunct)
         elif tag == "Junction":
             items = x["items"]

@@ -48,6 +48,7 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 ## [FIX1851](../../scripts/symbolic/differential/normalize/FIX1851.toml)
 
 - `set-map-receipt-v2` (probe). Python behavior — query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust behavior — query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
+- `set-map-function-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: v1 receipt with the exporter stdout and binary digests. Rust: v2 receipt with the canonical document digest and no exporter digest.
 
 ## [I1](../../scripts/symbolic/differential/normalize/I1.toml)
 

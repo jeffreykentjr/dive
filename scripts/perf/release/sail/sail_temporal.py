@@ -13,6 +13,7 @@ import json
 import os
 import random
 import re
+import select
 import shutil
 import signal
 import statistics
@@ -224,7 +225,7 @@ def dive_cli(fx, d):
 
 def bench(d):
     p = subprocess.run([BENCH, os.path.join(d, "request.json"), WORKER, worker_sha(), str(WALL)],
-                       capture_output=True)
+                       capture_output=True, timeout=900)
     try:
         return json.loads(p.stdout)
     except ValueError:
@@ -252,26 +253,54 @@ def s1():
 
 
 class Mcp:
-    def __init__(self, env, cwd):
+    def __init__(self, env, cwd, timeout=400):
         self.p = subprocess.Popen([SAIL, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, env=env, cwd=cwd)
+        self.timeout = timeout
+        self.pending = bytearray()
+        os.set_blocking(self.p.stdin.fileno(), False)
+        os.set_blocking(self.p.stdout.fileno(), False)
         self.n = 0
-        self.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                 "clientInfo": {"name": "perf", "version": "0"}})
-        self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        try:
+            reply = self.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                            "clientInfo": {"name": "perf", "version": "0"}})
+            if "result" not in reply:
+                raise ValueError(f"MCP initialize failed: {reply!r}")
+            self.send({"jsonrpc": "2.0", "method": "notifications/initialized"},
+                      time.monotonic() + self.timeout)
+        except BaseException:
+            self.close()
+            raise
 
-    def send(self, msg):
-        self.p.stdin.write((json.dumps(msg) + "\n").encode())
-        self.p.stdin.flush()
+    def send(self, msg, deadline=None):
+        if deadline is None:
+            deadline = time.monotonic() + self.timeout
+        payload = memoryview((json.dumps(msg) + "\n").encode())
+        while payload:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([], [self.p.stdin], [], remaining)[1]:
+                raise TimeoutError(f"MCP {msg['method']} request write timed out")
+            payload = payload[os.write(self.p.stdin.fileno(), payload):]
 
     def call(self, method, params):
         self.n += 1
-        self.send({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params})
+        deadline = time.monotonic() + self.timeout
+        self.send({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params}, deadline)
         while True:
-            line = self.p.stdout.readline()
-            if not line:
-                return None
-            msg = json.loads(line)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"MCP {method} response timed out")
+            end = self.pending.find(b"\n")
+            if end == -1:
+                if not select.select([self.p.stdout], [], [], remaining)[0]:
+                    raise TimeoutError(f"MCP {method} response timed out")
+                chunk = os.read(self.p.stdout.fileno(), 65536)
+                if not chunk:
+                    raise EOFError(f"MCP closed stdout before replying to {method}")
+                self.pending.extend(chunk)
+                continue
+            msg = json.loads(self.pending[:end])
+            del self.pending[:end + 1]
             if msg.get("id") == self.n:
                 return msg
 
@@ -285,6 +314,9 @@ class Mcp:
             self.p.wait(10)
         except subprocess.TimeoutExpired:
             self.p.kill()
+            self.p.wait()
+        finally:
+            self.p.stdout.close()
 
 
 def mcp_outcome(msg):

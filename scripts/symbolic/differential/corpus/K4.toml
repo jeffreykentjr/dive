@@ -904,8 +904,8 @@ INVARIANT TypeInvariant
 INVARIANT Low
 '''
 
-# @ inside a LET operator applied in an EXCEPT update: the operator's body
-# runs in its own frame, so both engines refuse it by name.
+# @ inside a LET operator applied in an EXCEPT update: the operator is a
+# closure over the update it is written in, so both engines read @ there.
 [[entry]]
 id = "let-operator-at"
 kind = "source"

@@ -101,7 +101,9 @@ fn join(
     )
 }
 
-/// `Len`, `Head`, `Tail`, `Append`, `\o` and `SubSeq` on evaluated operands.
+/// `Len`, `Head`, `Tail`, `Append`, `\o` and `SubSeq` on evaluated
+/// operands, a function on `1..n` read as its tuples
+/// ([`records::tuple_of`](super::records::tuple_of)).
 ///
 /// # Errors
 ///
@@ -109,6 +111,12 @@ fn join(
 /// empty sequence, of `SubSeq` outside a live sequence, and of more than
 /// [`SEQUENCE_LIMIT`] alternatives; a stop.
 pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
+    // A function on `1..n` is the tuple of its values.
+    let mut read = Vec::with_capacity(args.len());
+    for arg in args {
+        read.push(super::records::tuple_of(cx, arg.clone())?);
+    }
+    let args = read.as_slice();
     if args.iter().any(|arg| matches!(arg, Value::Sequence(_))) {
         return on_positions(cx, op, name, args);
     }

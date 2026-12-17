@@ -156,6 +156,9 @@ fn main() {
         other => (serde_json::Value::String(format!("{other:?}")), serde_json::Value::Null,
                   serde_json::Value::Null, serde_json::Value::Null),
     };
+    let trace_validated = matches!(&result, client::RunResult::Completed(response)
+        if !response.validations.is_empty()
+            && response.validations.iter().all(|validation| validation["result"] == "valid"));
     let _ = std::fs::remove_dir_all(&tmp);
     println!(
         "{}",
@@ -170,9 +173,13 @@ fn main() {
             "dive_call_result": dive_call,
             "worker_body_ms": worker_body_ms,
             "worker_body_outcome": serde_json::to_value(body.outcome).unwrap(),
+            "worker_body_distinct": body.native_report.pointer("/statistics/distinct"),
+            "worker_body_trace_validated": !body.validations.is_empty()
+                && body.validations.iter().all(|validation| validation["result"] == "valid"),
             "decode_validate_ms": decode_validate_ms,
             "embedded_ms": embedded_ms,
             "outcome": outcome,
+            "trace_validated": trace_validated,
             "completion": completion,
             "distinct_states": distinct,
             "depth": depth,

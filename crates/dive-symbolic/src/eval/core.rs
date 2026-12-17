@@ -45,7 +45,8 @@ use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
 use crate::model::{
-    Assigned, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
+    Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
+    Scope,
 };
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -161,6 +162,11 @@ pub fn prime(
 /// bound outside it to a value of the current state.
 pub const STALE_PRIME: &str = "prime of an operator argument or LET value bound outside it";
 
+/// The refusal of `@` in a `LET` operator or `LAMBDA` written inside one
+/// `EXCEPT` update and applied under another, where TLC reads the caller's
+/// `@` ([`crate::model::Scope::at_hidden`]).
+pub const AT_HIDDEN: &str = "@ in a LET operator or LAMBDA applied under another EXCEPT update";
+
 /// Whether a slot bound to `expr` here holds a current-state value that
 /// `e'` must not read: `expr` is read outside `e'`, and it is above
 /// constant level or its reading, which began when
@@ -187,15 +193,18 @@ fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
     Ok(())
 }
 
-/// A bound variable, operator argument or `LET` value (`Local`). A lazy
-/// `LET` value ([`crate::model::Lazy`]) is read here, under this use's
-/// context and assignments.
+/// A bound variable, operator argument or `LET` value (`Local`), of the
+/// current frame or, for a `LET` operator or `LAMBDA`, of the frame it was
+/// created in ([`Env::frame`]). A lazy `LET` value
+/// ([`crate::model::Lazy`]) is read here, under this use's context and
+/// assignments, in the frame that defines it.
 ///
 /// # Errors
 ///
-/// A refusal of a slot of an enclosing frame and of a slot the environment
-/// does not bind, inside `e'` of a slot bound outside it to a value of the
-/// current state ([`STALE_PRIME`]), and a lazy value's refusals.
+/// A refusal of a frame the environment does not enclose (`captured
+/// local`) and of a slot the frame does not bind, inside `e'` of a slot
+/// bound outside it to a value of the current state ([`STALE_PRIME`]), and
+/// a lazy value's refusals.
 #[inline(never)]
 pub fn local(
     cx: &mut Cx<'_>,
@@ -203,12 +212,14 @@ pub fn local(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    require(local.up == 0, "captured local")?;
-    read_stale(cx, env.is_stale(local.slot))?;
-    if let Some(value) = env.locals.get(&local.slot) {
+    let frame = env
+        .frame(local.up)
+        .ok_or_else(|| Error::refusal("captured local"))?;
+    read_stale(cx, frame.is_stale(local.slot))?;
+    if let Some(value) = frame.locals.get(&local.slot) {
         return Ok(value.clone());
     }
-    let Some(lazy) = env.lazy(local.slot) else {
+    let Some(lazy) = frame.lazy(local.slot) else {
         return Err(Error::refusal("unbound local"));
     };
     force(cx, &lazy, assigned)
@@ -313,32 +324,69 @@ pub fn apply(
     eval::eval(cx, body, &frame, assigned)
 }
 
-/// The definition an operator names: a user definition, or the definition
-/// an operator parameter of the current frame is bound to. The flag tells
-/// the second.
+/// The operator an operator names, with the frame it encloses: a user
+/// definition ([`closure`]), or the operator an operator parameter of this
+/// frame or an enclosing one is bound to. The flag tells the second.
 ///
 /// # Errors
 ///
-/// A refusal of a parameter of an enclosing frame (`captured local`), of an
-/// unbound parameter, and of a standard, built-in, constant or substituted
-/// operator.
-fn callee(callee: &OpRef, env: &Env) -> Result<(DefId, bool), Error> {
+/// A refusal of an enclosing frame the environment does not hold
+/// (`captured local`), of an unbound parameter, of a standard, built-in,
+/// constant or substituted operator, and the refusals of [`closure`].
+fn callee(cx: &Cx<'_>, callee: &OpRef, env: &Env) -> Result<(Closure, bool), Error> {
     match callee {
-        OpRef::Def(def) => Ok((*def, false)),
+        OpRef::Def(def) => Ok((closure(cx, *def, env)?, false)),
         OpRef::Param(local) => {
-            require(local.up == 0, "captured local")?;
-            let def = env
-                .operators
-                .as_ref()
-                .and_then(|operators| operators.get(&local.slot))
-                .copied()
+            let bound = env
+                .frame(local.up)
+                .ok_or_else(|| Error::refusal("captured local"))?
+                .operator(local.slot)
+                .cloned()
                 .ok_or_else(|| Error::refusal("unbound operator parameter"))?;
-            Ok((def, true))
+            Ok((bound, true))
         }
         _ => Err(Error::refusal(
             "unsupported operator argument or dynamic callee",
         )),
     }
+}
+
+/// The definition `def` as an operator named from `env`, with the frame
+/// its own frame is enclosed by: none for a top-level definition; for a
+/// `LET` operator, the frame of its `LET` as it stood where the operator
+/// was defined ([`Env::bind_closure`]); for a `LAMBDA`, the frame of its
+/// use. The frame is found by the IR's frame depths, so it is the lexical
+/// one, never the caller's.
+///
+/// # Errors
+///
+/// A refusal of a `LET` operator named outside the frames of its `LET`.
+fn closure(cx: &Cx<'_>, def: DefId, env: &Env) -> Result<Closure, Error> {
+    let Some(definition) = cx.ir.defs().get(def.index()) else {
+        return Err(Error::Bug(format!(
+            "definition {} is outside the specification",
+            def.0
+        )));
+    };
+    let outer = || {
+        definition
+            .depth
+            .checked_sub(1)
+            .and_then(|depth| env.depth().checked_sub(depth))
+            .and_then(|up| env.frame(up))
+    };
+    let parent = match definition.scope {
+        DefScope::Local { .. } => Some(outer().and_then(|frame| frame.closure(def)).ok_or_else(
+            || Error::refusal(format!("LET operator outside its LET: {}", definition.name)),
+        )?),
+        DefScope::Inline { .. } => Some(Rc::new(
+            outer()
+                .ok_or_else(|| Error::refusal("captured local"))?
+                .clone(),
+        )),
+        _ => None,
+    };
+    Ok(Closure { def, parent })
 }
 
 /// The body and frame of an application (`Apply`): [`call`] on the
@@ -355,8 +403,8 @@ pub fn apply_call(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<(ExprId, Env), Error> {
-    let (def, through) = callee(op, env)?;
-    call_frame(cx, def, args, env, assigned, through)
+    let (bound, through) = callee(cx, op, env)?;
+    call_frame(cx, bound, args, env, assigned, through)
 }
 
 /// The body of a user operator and the environment of its arguments:
@@ -379,23 +427,25 @@ pub fn call(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<(ExprId, Env), Error> {
-    call_frame(cx, def, args, env, assigned, false)
+    let bound = closure(cx, def, env)?;
+    call_frame(cx, bound, args, env, assigned, false)
 }
 
-/// [`call`], also admitting a `LAMBDA` when `through` says the definition
-/// was reached through an operator parameter. A `LAMBDA` runs in its own
-/// frame; a name it captures from the frame of its use is refused as a
-/// `captured local`. Kept out of line, as `call` was, so that the action
-/// walker's frame stays small on long conjunctions.
+/// [`call`] of `bound`, also admitting a `LAMBDA` when `through` says the
+/// definition was reached through an operator parameter. A `LET` operator
+/// or `LAMBDA` runs in its own frame, enclosed by the frame it was created
+/// in, whose names its body reads. Kept out of line, as `call` was, so
+/// that the action walker's frame stays small on long conjunctions.
 #[inline(never)]
 fn call_frame(
     cx: &mut Cx<'_>,
-    def: DefId,
+    bound: Closure,
     args: &[Arg],
     env: &Env,
     assigned: &Assigned,
     through: bool,
 ) -> Result<(ExprId, Env), Error> {
+    let Closure { def, parent } = bound;
     require(
         !cx.model.overrides.contains_key(&def),
         "operator or layout body replaced by a value",
@@ -407,9 +457,6 @@ fn call_frame(
             def.0
         )));
     };
-    // A `LET` operator with parameters runs in its own frame like a
-    // top-level one; a name it captures from the enclosing frame is
-    // refused as a `captured local`.
     require(
         (matches!(
             definition.scope,
@@ -437,19 +484,39 @@ fn call_frame(
                 frame.locals.insert(Slot(slot), value);
             }
             // A user definition, a `LAMBDA` or a parameter passed on is
-            // bound by name; any other operator argument is refused.
+            // bound with the frame it encloses; any other operator argument
+            // is refused.
             Arg::Op {
                 op: op @ (OpRef::Def(_) | OpRef::Param(_)),
                 ..
             } => {
-                let (bound, _) = callee(op, env)?;
+                let (bound, _) = callee(cx, op, env)?;
                 operators.insert(Slot(slot), bound);
             }
             Arg::Op { .. } => return Err(Error::refusal("operator argument")),
         }
     }
-    if !operators.is_empty() {
-        frame.operators = Some(Rc::new(operators));
+    // A body written inside an update and applied under another reads the
+    // caller's `@` in TLC.
+    let at_hidden = parent
+        .as_ref()
+        .and_then(|parent| parent.at_update())
+        .is_some_and(|enclosing| env.at_update() != Some(enclosing));
+    if parent.is_some() || !operators.is_empty() {
+        frame.scope = Some(Rc::new(Scope {
+            at_hidden,
+            operators,
+            parent,
+            closures: OrderedMap::new(),
+        }));
+    }
+    // Each frame is enclosed by its lexical parent, so that `up` counts
+    // frames as the IR does.
+    if frame.depth() != definition.depth {
+        return Err(Error::Bug(format!(
+            "the frame of {} is not at its depth",
+            definition.name
+        )));
     }
     Ok((definition.body, frame))
 }
@@ -795,19 +862,32 @@ pub fn set_enum(
     Ok(Members::new(out, Enumeration::Reducible).into())
 }
 
-/// `@` inside an `EXCEPT` update (`ExceptAt`).
+/// `@` inside an `EXCEPT` update (`ExceptAt`): the `@` of the frame that
+/// binds one, this one inside an update or, for a `LET` operator or
+/// `LAMBDA` written inside one, the frame of that update. A frame entered
+/// by a call of any other operator binds no `@`, and its parents are
+/// lexical, so an update around a call never reaches the callee's body.
 ///
 /// # Errors
 ///
-/// A refusal outside an update, and inside an operator the update applies,
-/// such as a `LET` operator with parameters: its body runs in its own frame;
-/// and inside `e'` of an `@` bound outside it ([`STALE_PRIME`]).
+/// A refusal outside an update and inside an operator the update calls
+/// that was not written inside it, through the frame of an operator
+/// applied under another update ([`AT_HIDDEN`]), and inside `e'` of an `@`
+/// bound outside it ([`STALE_PRIME`]).
 pub fn except_at(cx: &mut Cx<'_>, env: &Env) -> Result<Value, Error> {
-    let at = env
+    let mut frame = env;
+    while frame.at.is_none() {
+        require(!frame.at_hidden(), AT_HIDDEN)?;
+        frame = frame
+            .parent()
+            .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))?;
+    }
+    let at = frame
         .at
-        .clone()
-        .ok_or_else(|| Error::refusal("@ outside the frame of its EXCEPT update"))?;
-    read_stale(cx, env.at_stale())?;
+        .as_ref()
+        .map(|at| at.value.clone())
+        .ok_or_else(|| Error::Bug("@ vanished".to_owned()))?;
+    read_stale(cx, frame.at_stale())?;
     Ok(at)
 }
 
@@ -823,7 +903,8 @@ fn replace(
 ) -> Result<Value, Error> {
     let Some((key, rest)) = path.split_first() else {
         let mut scope = env.clone();
-        scope.set_at(value, !cx.model.priming);
+        cx.model.updates += 1;
+        scope.set_at(value, cx.model.updates, !cx.model.priming);
         return eval::eval(cx, update, &scope, assigned);
     };
     if let Value::Sequence(sequence) = &value {

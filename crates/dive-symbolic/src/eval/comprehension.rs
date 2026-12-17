@@ -13,7 +13,7 @@ use dive_ir::{Bound, DefId, DefScope, ExprId};
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder};
 use crate::error::Error;
-use crate::eval::{self, core};
+use crate::eval::{self, core, records};
 use crate::model::{Assigned, Cx, Env, Lazy};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -35,8 +35,8 @@ use super::structural;
 ///
 /// # Errors
 ///
-/// A refusal of a definition with parameters or declared `RECURSIVE`, and
-/// the definitions' refusals that meet no partial operator.
+/// A refusal of a definition declared `RECURSIVE`, and the definitions'
+/// refusals that meet no partial operator.
 pub fn let_scope(
     cx: &mut Cx<'_>,
     defs: &[DefId],
@@ -59,8 +59,10 @@ pub fn let_scope(
                 slot
             }
             // A `LET` operator with parameters is evaluated where it is
-            // applied, by `call`.
+            // applied, by `call`, in a frame enclosed by this one as it
+            // stands here.
             DefScope::Local { .. } if !definition.params.is_empty() && !definition.recursive => {
+                local.bind_closure(*def);
                 continue;
             }
             _ => return Err(Error::refusal("non-value or recursive LET")),
@@ -126,7 +128,8 @@ fn single(keys: &[Key]) -> Result<&Key, Error> {
 
 /// `{x \in S : p}` (`SetFilter`). Each member of `S` keeps its position and
 /// belongs when it belongs to `S` and `p` holds of it; the result's
-/// enumeration is the domain's.
+/// enumeration is the domain's. A set of functions on `1..n` is read as
+/// the set of their tuples ([`records::function_tuples`]).
 ///
 /// # Errors
 ///
@@ -142,9 +145,14 @@ pub fn set_filter(
     let Some(domain) = bound.domain else {
         return Err(Error::refusal("unbounded set filter"));
     };
-    // `SUBSET S` is filtered as its subsets, as a binder walks them.
+    // `SUBSET S` is filtered as its subsets, as a binder walks them, and a
+    // set of functions on 1..n as the set of their tuples.
     let domain = match dialect::member_domain(cx, domain, env, assigned)? {
         Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
+        Value::FunctionSpace(space) => match records::function_tuples(cx, &space)? {
+            Some(tuples) => tuples.into(),
+            None => Value::FunctionSpace(space),
+        },
         other => other,
     };
     let Value::Members(members) = &domain else {
@@ -181,8 +189,9 @@ pub fn set_filter(
 /// `{e : x \in S}` (`SetMap`). The image collects each alternative of `e`
 /// in the order first produced, under the disjunction of the bindings that
 /// produce it; an element that is a set is the scalar of its
-/// [`ops::set_key`], and a structural sequence is its tuple alternatives
-/// ([`structural::whole`]). A mapped set is an explicit enumeration, so it
+/// [`ops::set_key`], a structural sequence its tuple alternatives
+/// ([`structural::whole`]) and a function on `1..n` its tuples
+/// ([`records::tuple_of`]). A mapped set is an explicit enumeration, so it
 /// is [`Enumeration::Reducible`].
 ///
 /// # Errors
@@ -213,8 +222,10 @@ pub fn set_map(
                 return Ok(());
             }
             let value = eval::eval(cx, element, scope, assigned)?;
-            // A structural sequence is its tuple alternatives, so equal
-            // sequences from different bindings are one member.
+            // A structural sequence is its tuple alternatives, and a function
+            // on `1..n` its tuples, so equal ones from different bindings
+            // are one member.
+            let value = records::tuple_of(cx, value)?;
             let value = structural::whole(cx, &value)?;
             let Value::Atom(atom) = ops::element(cx, value)? else {
                 return Err(Error::refusal("set map of compound values"));

@@ -21,7 +21,7 @@ use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::value::{Atom, Enumeration, Function, Members, RecordSpace, Value};
+use crate::value::{Atom, Enumeration, Function, FunctionSpace, Members, RecordSpace, Value};
 
 /// The most alternatives a record or record set may have.
 pub const RECORD_LIMIT: u128 = 16_384;
@@ -309,6 +309,111 @@ pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, E
         result.insert(chosen.clone(), joined);
     }
     Ok(Atom(result).into())
+}
+
+/// The length `n` of a domain whose keys are exactly the integers `1..n`
+/// (`0` for the empty domain), or `None`.
+fn indices<'k>(keys: impl Iterator<Item = &'k Key>) -> Option<usize> {
+    let mut seen = Vec::new();
+    for key in keys {
+        let Key::Int(index) = key else {
+            return None;
+        };
+        seen.push(usize::try_from(*index).ok()?);
+    }
+    seen.sort_unstable();
+    seen.iter()
+        .enumerate()
+        .all(|(position, &index)| index == position + 1)
+        .then_some(seen.len())
+}
+
+/// A function on `1..n` as the scalar of its tuples, which is the same
+/// TLA+ value: a tuple is a function on `1..n`, and the function with an
+/// empty domain is `<<>>`. One alternative per combination of the values'
+/// alternatives, as [`tuple()`] builds it. `None`, leaving the function as it
+/// is, when the domain is not `1..n`, a value is not a scalar, or a
+/// symmetry is configured.
+///
+/// # Errors
+///
+/// A refusal of more than [`RECORD_LIMIT`] alternatives; a stop.
+pub fn function_tuple(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Atom>, Error> {
+    if cx.model.doc.symmetry.is_some() {
+        return Ok(None);
+    }
+    let Some(length) = indices(function.0.keys()) else {
+        return Ok(None);
+    };
+    let mut values = Vec::with_capacity(length);
+    for position in 1..=length {
+        let index = Key::Int(
+            i64::try_from(position)
+                .map_err(|_| Error::Bug("a tuple longer than the integer range".to_owned()))?,
+        );
+        let Some(value) = function.0.get(&index) else {
+            return Err(Error::Bug("a function on 1..n lost an index".to_owned()));
+        };
+        let value = match value {
+            Value::Bool(truth) => ops::boolean_atom(cx, truth)?,
+            other => super::structural::whole(cx, other)?,
+        };
+        let Value::Atom(atom) = value else {
+            return Ok(None);
+        };
+        values.push(atom);
+    }
+    let factors: Vec<_> = values.iter().map(|atom| &atom.0).collect();
+    Ok(Some(Atom(product(cx, &factors, TUPLE_SIZE, Key::Tuple)?)))
+}
+
+/// `value` with a function on `1..n` read as its tuples
+/// ([`function_tuple`]); any other value as it is.
+///
+/// # Errors
+///
+/// Those of [`function_tuple`].
+pub fn tuple_of(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    let Value::Function(function) = &value else {
+        return Ok(value);
+    };
+    Ok(match function_tuple(cx, function)? {
+        Some(tuples) => tuples.into(),
+        None => value,
+    })
+}
+
+/// `[1..n -> S]` as the set of tuples of members of `S`, which are the
+/// same TLA+ values: `None` unless the domain is exactly `1..n` under every
+/// state, the codomain is a finite set and no symmetry is configured. A
+/// member of `S` under a condition is a component under that condition.
+/// The enumeration is unique unless the codomain's is unproved.
+///
+/// # Errors
+///
+/// A refusal of more than [`RECORD_LIMIT`] tuples; a stop.
+pub fn function_tuples(cx: &mut Cx<'_>, space: &FunctionSpace) -> Result<Option<Members>, Error> {
+    if cx.model.doc.symmetry.is_some() {
+        return Ok(None);
+    }
+    let (Value::Members(domain), Value::Members(codomain)) = (&space.domain, &space.codomain)
+    else {
+        return Ok(None);
+    };
+    if !domain.items.values().all(|when| cx.manager.is_true(when)) {
+        return Ok(None);
+    }
+    let Some(length) = indices(domain.items.keys()) else {
+        return Ok(None);
+    };
+    let factors = vec![&codomain.items; length];
+    let items = product(cx, &factors, TUPLE_SIZE, Key::Tuple)?;
+    let enumeration = if codomain.enumeration == Enumeration::Unproved {
+        Enumeration::Unproved
+    } else {
+        Enumeration::Unique
+    };
+    Ok(Some(Members::new(items, enumeration)))
 }
 
 /// The size refusals of records and tuples.
