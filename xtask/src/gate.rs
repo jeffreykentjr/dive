@@ -25,79 +25,13 @@ const GATE_USAGE: &str = "usage: cargo xtask gate --fast | --full [--skip-corpus
 
 Respects CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS for shared machines.";
 
-/// Harness arguments shared by the full gate's small-tier corpus steps: the
-/// ratchet corpora (the same list as `conformance.yml`'s baseline job), on Core.
+/// Corpus IDs used by the full gate and the nightly small-tier ratchet.
+const CORE_SMALL_CORPORA: &str = include_str!("../../conformance/gates/core-small-corpora.txt");
+
+/// Harness flags shared by the full gate's small-tier corpus steps.
 const CORPUS_ARGS: &[&str] = &[
     "--impl",
     "dive:core",
-    "--corpus",
-    "examples",
-    "--corpus",
-    "probes",
-    "--corpus",
-    "validation-smoke",
-    "--corpus",
-    "configured-temporal-operators",
-    "--corpus",
-    "temporal-demand-primary-probes",
-    "--corpus",
-    "construction-set-history",
-    "--corpus",
-    "comparison-receiver-primary",
-    "--corpus",
-    "nested-powerset-primary",
-    "--corpus",
-    "constraint-error-endings",
-    "--corpus",
-    "selectseq-concat-type-capability",
-    "--corpus",
-    "empty-subset-base-primary",
-    "--corpus",
-    "compound-domain-streaming",
-    "--corpus",
-    "liveness-quotient-primary",
-    "--corpus",
-    "core-instance-scopes",
-    "--corpus",
-    "compound-domain-emptiness",
-    "--corpus",
-    "startup-stored-read-primary",
-    "--corpus",
-    "reference-instance-naturals",
-    "--corpus",
-    "liveness-atom-action-error-order",
-    "--corpus",
-    "naturals-division",
-    "--corpus",
-    "fcnset-lazy-range",
-    "--corpus",
-    "let-operator-roles",
-    "--corpus",
-    "liveness-atom-error-timing",
-    "--corpus",
-    "interval-ends",
-    "--corpus",
-    "let-random-reuse",
-    "--corpus",
-    "temporal-init-error-order",
-    "--corpus",
-    "function-state-invariant-errors",
-    "--corpus",
-    "invariant-replay-errors",
-    "--corpus",
-    "temporal-finite-prefix",
-    "--corpus",
-    "depth-at-stop",
-    "--corpus",
-    "view-liveness-certificate",
-    "--corpus",
-    "enabled-free-primes",
-    "--corpus",
-    "init-operator-arguments",
-    "--corpus",
-    "init-error-order",
-    "--corpus",
-    "string-domain-order",
     "--tier",
     "small",
     "--workers",
@@ -485,6 +419,9 @@ fn conformance_steps(g: &mut Gate, skip_corpus: bool) {
             .args(CORPUS_ARGS)
             .args(["--impl-profile", p.profile])
             .args(p.extra);
+        for id in CORE_SMALL_CORPORA.lines() {
+            corpus.args(["--corpus", id]);
+        }
         for part in p.baseline {
             corpus.arg("--baseline").arg(g.root.join(part));
         }
