@@ -35,6 +35,16 @@ impl Folder {
         cfg: &str,
         bound: u32,
     ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        self.check_profile(module, cfg, bound, false)
+    }
+
+    fn check_profile(
+        &self,
+        module: &str,
+        cfg: &str,
+        bound: u32,
+        compat_tlc: bool,
+    ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
         std::fs::write(self.file("Model.tla"), module)?;
         std::fs::write(self.file("Model.cfg"), cfg)?;
         let _ = std::fs::remove_file(self.file("word.json"));
@@ -44,6 +54,7 @@ impl Folder {
             Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
         );
         request.trace = Some(self.file("word.json"));
+        request.compat_tlc = compat_tlc;
         let mut rows = Vec::new();
         let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
         let Outcome::Done(status) = outcome else {
@@ -282,12 +293,12 @@ Next == /\ x' = (x + 1) % 3
 fn at_in_a_closure_is_the_update_it_was_written_in() -> Checked {
     let folder = Folder::new("at")?;
     folder.agrees_with_core(AT, &cfg("Same Inner"), 5)?;
-    let (status, row) = folder.check(AT, &cfg("Other"), 5)?;
+    folder.agrees_with_core(AT, &cfg("Other"), 5)?;
+    assert_eq!(folder.core()?["verdict"], "success");
+    let (status, row) = folder.check_profile(AT, &cfg("Other"), 5, true)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     let reason = text(&row, "reason");
     assert!(reason.contains(AT_HIDDEN), "{row:?}");
-    // Core reads `G`'s `@` as `g[2]`, the caller's.
-    assert_eq!(folder.core()?["verdict"], "invariant-violation");
     Ok(())
 }
 

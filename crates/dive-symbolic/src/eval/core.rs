@@ -498,10 +498,11 @@ fn call_frame(
     }
     // A body written inside an update and applied under another reads the
     // caller's `@` in TLC.
-    let at_hidden = parent
-        .as_ref()
-        .and_then(|parent| parent.at_update())
-        .is_some_and(|enclosing| env.at_update() != Some(enclosing));
+    let at_hidden = cx.model.doc.profile == crate::input::Profile::Tlc
+        && parent
+            .as_ref()
+            .and_then(|parent| parent.at_update())
+            .is_some_and(|enclosing| env.at_update() != Some(enclosing));
     if parent.is_some() || !operators.is_empty() {
         frame.scope = Some(Rc::new(Scope {
             at_hidden,
@@ -900,7 +901,7 @@ pub fn set_enum(
 ///
 /// A refusal outside an update and inside an operator the update calls
 /// that was not written inside it, through the frame of an operator
-/// applied under another update ([`AT_HIDDEN`]), and inside `e'` of an `@`
+/// applied under another update in the TLC profile ([`AT_HIDDEN`]), and inside `e'` of an `@`
 /// bound outside it ([`STALE_PRIME`]).
 pub fn except_at(cx: &mut Cx<'_>, env: &Env) -> Result<Value, Error> {
     let mut frame = env;

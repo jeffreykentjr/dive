@@ -13,6 +13,7 @@ Where dive cannot reproduce TLC, the case is listed with a reproducer under
 | Integers | Unbounded | 32-bit range with overflow errors |
 | CHOOSE/value exploration | Canonical order | TLC's encounter-dependent ordering |
 | Structural comparisons | TLA+ comparisons, including ones TLC refuses | TLC's comparison/error behavior |
+| `@` in a local operator within EXCEPT | Reads the update enclosing the definition | Core and trace replay read the active update at the call site. Symbolic checking refuses across updates. |
 | Safety workers | Automatic parallel width | One by default; an explicit width is reported |
 | Fingerprints | Native combination | TLC polynomial scheme, selectable with `--fp` |
 | Symmetry with temporal properties | Unreduced checking over the whole run ([symmetry with liveness](../tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space)) | The same unreduced checking, a [compat gap](../tlc-differences.md#compat-gaps); an explicit `--symmetry-liveness=tlc` asks for TLC's reduced liveness checking, which refuses by name |

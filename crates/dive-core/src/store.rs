@@ -628,8 +628,18 @@ pub struct Semantics {
     /// (D-060, the default profile): the answer is TRUE. Off, the read of
     /// the unassigned variable fails, as TLC's does.
     pub free_primes: bool,
-    /// Read `@` at a local operator's call site, as in the TLC profile.
-    pub tlc_except_at: bool,
+    /// Which EXCEPT update supplies a local operator's `@`.
+    pub except_at: ExceptAtBinding,
+}
+
+/// The binding of `@` in a local operator.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExceptAtBinding {
+    /// The enclosing update where the operator is written.
+    #[default]
+    Lexical,
+    /// The active update where the operator is applied, as TLC reads it.
+    Caller,
 }
 
 impl Semantics {
@@ -643,7 +653,7 @@ impl Semantics {
             tlc_comparisons: true,
             tlc_exploration: true,
             free_primes: false,
-            tlc_except_at: true,
+            except_at: ExceptAtBinding::Caller,
         }
     }
 }

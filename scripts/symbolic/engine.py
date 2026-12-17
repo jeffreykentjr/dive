@@ -53,7 +53,7 @@ PARENT = "parent-frame"
 # The env keys of the number of the update that bound "@", and of the mark on
 # the frame of a LET operator or LAMBDA applied under another update than the
 # one it was written in: TLC reads @ in such a body as the caller's, where
-# TLA+ reads the enclosing update's, so @ read through it refuses AT_HIDDEN.
+# TLA+ reads the enclosing update's, so the TLC profile refuses AT_HIDDEN.
 AT_UPDATE = "at-update"
 AT_HIDDEN_KEY = "at-hidden"
 AT_HIDDEN = "@ in a LET operator or LAMBDA applied under another EXCEPT update"
@@ -1190,7 +1190,7 @@ class SourceModel(FiniteRelation):
         # A body written inside an update and applied under another reads the
         # caller's @ in TLC.
         enclosing = None if parent is None else at_update(parent)
-        if enclosing is not None and at_update(env) != enclosing:
+        if self.doc["profile"] == "tlc" and enclosing is not None and at_update(env) != enclosing:
             frame[AT_HIDDEN_KEY] = True
         for i, a in enumerate(args):
             if "Expr" in a:

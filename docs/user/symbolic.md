@@ -232,10 +232,9 @@ P(P(v))` called with `Inc` or `LAMBDA n : n + 1`, and passed on to another
 operator. Each application calls the definition passed. A `LET` operator or
 `LAMBDA` reads the names of the expression it is written in, its bound
 variables, `LET` values and `@`, as they stand there, wherever it is
-applied. TLC reads `@` in such a body as the caller's, so one applied inside
-another `EXCEPT` update than the one it was written in is refused where it
-reads `@` (`@ in a LET operator or LAMBDA applied under another EXCEPT
-update`). A built-in or standard operator passed as an argument is refused
+applied. Under `--compat=tlc`, a closure that reads `@` from another
+update is refused as `@ in a LET operator or LAMBDA applied under another
+EXCEPT update`. A built-in or standard operator passed as an argument is refused
 as `operator argument`.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},

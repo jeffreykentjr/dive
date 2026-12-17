@@ -3507,9 +3507,10 @@ impl Compiler<'_> {
                 for u in updates {
                     let path = self.ps(&u.path, env, mode)?;
                     let at = self.alloc();
-                    let lexical = u
-                        .at_slot
-                        .filter(|_| !self.m.heap.store().semantics().tlc_except_at);
+                    let lexical = u.at_slot.filter(|_| {
+                        self.m.heap.store().semantics().except_at
+                            == crate::store::ExceptAtBinding::Lexical
+                    });
                     let saved = lexical
                         .map(|slot| {
                             let binding =
@@ -3543,7 +3544,10 @@ impl Compiler<'_> {
                     updates: out.into(),
                 })
             }
-            Expr::ExceptAt if !self.m.heap.store().semantics().tlc_except_at => {
+            Expr::ExceptAt
+                if self.m.heap.store().semantics().except_at
+                    == crate::store::ExceptAtBinding::Lexical =>
+            {
                 let reference = self
                     .ir
                     .lexical_at(e)

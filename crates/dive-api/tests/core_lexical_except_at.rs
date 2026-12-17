@@ -59,6 +59,8 @@ fn local_operators_read_their_own_except_update() -> Result<(), Box<dyn std::err
             } else {
                 assert_eq!(row["verdict"], "success", "{kind}: {row}");
                 assert_eq!(row["statistics"]["distinct"], 3, "{kind}: {row}");
+                assert_eq!(row["statistics"]["generated"], 4, "{kind}: {row}");
+                assert_eq!(row["statistics"]["depth"], 3, "{kind}: {row}");
                 assert!(
                     matches!(validation, Validation::Invalid(_)),
                     "{kind}: {validation:?}"
