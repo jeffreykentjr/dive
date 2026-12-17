@@ -155,7 +155,9 @@ reached state. A value read under more than 1,024 distinct contexts, as in
 a chain of `LET` values that each read the one before under its own `IF`,
 is refused as `a LET value read under too many contexts`. A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
-TLC explores each when it computes successors. A tuple
+TLC explores each when it computes successors. A constant definition without
+arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
+evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as
 `<<1>> = [i \in {1} |-> 1]`, is refused by name. A record field may be a
 Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
@@ -210,7 +212,9 @@ A guard over the current state may combine tests,
 Boolean variables and applications of a state variable's function such as
 `active[i]` with `~`,
 `/\`, `=>`, `<=>` and bounded `\A`, also inside a disjunction of any number
-of arms; an implication
+of arms. An arm may be an integer comparison (`<`, `=<`, `>`, `>=`) from
+`Naturals` or `Integers`, as in `\/ S \subseteq C \/ Cardinality(S) =< 2`;
+an implication
 whose conclusion is a disjunction or `\E` is refused by name.
 A `\A` or `\E` guard over a finite set, such as
 `\A q \in Proc \ {p} : beats(p, q)`, is walked as TLC walks it while a

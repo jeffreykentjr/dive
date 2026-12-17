@@ -471,7 +471,12 @@ An inline state-level disjunction directly inside an action conjunction can
 act as a guard. While successor variables remain unassigned, each true arm
 contributes a separate witness. For example, with `Init == x = 0`,
 `Next == (x = 0 \/ x = 0) /\ x' = x` generates three states including
-Init, all with the same value. The checker refuses overlapping guards in
+Init, all with the same value. The same holds for a constant-level
+disjunction, such as an operator body over its parameters like
+`IsSafe(S) == \/ S \subseteq C \/ Cardinality(S) =< 1`. A constant
+definition without arguments, such as `C == TRUE \/ TRUE`, is read as one
+value, because TLC evaluates it once before the search; a `LET` definition is
+walked. The checker refuses overlapping guards in
 contexts where it cannot establish the count, including a disjunction reached
 through a lazy Boolean parameter or after the final assignment.
 

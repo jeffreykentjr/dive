@@ -21,6 +21,10 @@ Regenerate this document with `python3 scripts/symbolic/differential/declared.py
 
 - `boolean-select-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
 
+## [FIX1560i](../../scripts/symbolic/differential/normalize/FIX1560i.toml)
+
+- `intguard-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.
+
 ## [FIX1560p](../../scripts/symbolic/differential/normalize/FIX1560p.toml)
 
 - `prefix-guards-receipt-v2` (masked `format`, `input_sha256`, `exporter_sha256` of `result.row.query`). Python: query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary. Rust: query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest.

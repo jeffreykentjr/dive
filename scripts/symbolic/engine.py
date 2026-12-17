@@ -2633,6 +2633,11 @@ class SourceModel(FiniteRelation):
             # values: one test, one witness. The evaluator refuses an
             # operator it does not implement, by name.
             yield guard & self.boolean(self.formula(guard, i, env, assigned)), assigned
+        elif tag == "Def" and self.ir["exprs"][i]["level"] == "Constant":
+            # TLC evaluates a constant-level module definition without
+            # arguments once, before the search, and reads its value wherever
+            # it stands: one witness. A LET definition is walked.
+            yield guard & self.boolean(self.formula(guard, i, env, assigned)), assigned
         elif tag in ("Def", "Apply") and not (tag == "Def" and x in self.overrides):
             body, args = self.in_action(guard, lambda: self.call(tag, x, env, assigned))
             # An operator body stands where its use does, as TLC walks it.
@@ -2650,7 +2655,7 @@ class SourceModel(FiniteRelation):
                 # its arms until all variables are bound. A completed assignment
                 # can instead evaluate a pending state predicate as one Boolean.
                 can_count_arms = (action_conjunct and len(assigned) < len(self.names)
-                                  and self.ir["exprs"][i]["level"] == "State")
+                                  and self.ir["exprs"][i]["level"] in ("State", "Constant"))
                 alternatives = []
                 overlapping = False
                 combined = self.b.false
@@ -2806,7 +2811,8 @@ class SourceModel(FiniteRelation):
         if tag == "Builtin":
             return v["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")
         if tag == "Apply":
-            return v["callee"].get("Std") in ("NaturalsLeq", "NaturalsGeq", "NaturalsLt", "NaturalsGt")
+            return v["callee"].get("Std") in ("NaturalsLeq", "NaturalsGeq", "NaturalsLt", "NaturalsGt",
+                                              "IntegersLeq", "IntegersGeq", "IntegersLt", "IntegersGt")
         if tag == "Junction":
             return v["kind"] == "And" and all(self.plain_guard(e) for e in v["items"])
         return False
