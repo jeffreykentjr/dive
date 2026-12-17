@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """s7record.py <raw-dir> <meta.json> <out.json> <tables.md>: compact S7 record and Markdown tables."""
-import glob
+from collections import Counter
 import json
 import os
+from pathlib import Path
+import runpy
 import statistics as st
 import sys
 
@@ -26,9 +28,16 @@ def rows(part, label):
 
 
 LABELS = meta["labels"]
+grade = runpy.run_path(Path(__file__).with_name("s7-qualify.py"))["grade"]
+fresh_labels = [label for label in LABELS if not label.endswith("-replay")]
+if not fresh_labels or set(LABELS) - {name for lab in fresh_labels for name in (lab, f"{lab}-replay")}:
+    raise ValueError("S7 replay labels must follow a fresh run's label")
+qualification = {lab: grade(Path(RAW), lab, f"{lab}-replay" if f"{lab}-replay" in LABELS else None)
+                 for lab in fresh_labels}
 PATHS = ["tlc", "dive", "embedded", "execute", "serve", "mcp"]
 rec = {k: meta[k] for k in meta if k not in ("labels",)}
 rec["labels"] = LABELS
+rec["qualification"] = qualification
 rec["latency"] = {}
 rec["loop"] = {}
 rec["through"] = {}
@@ -69,6 +78,7 @@ for lab in LABELS:
             o[p] = {"total_ms": spread([r[p]["total_ms"] for r in lp]),
                     "per_job_median_ms": med([r[p]["median_ms"] for r in lp]),
                     "per_job_p90_ms": med([r[p]["p90_ms"] for r in lp]),
+                    "per_job_max_ms": max(r[p]["max_ms"] for r in lp),
                     "disagreements": sum(r[p]["disagreements"] for r in lp)}
             disagree += o[p]["disagreements"]
             for k in ["mcp_init_ms", "daemon_start_ms", "daemon_hwm_kb"]:
@@ -81,11 +91,14 @@ for lab in LABELS:
         for k in th[0]:
             if isinstance(th[0][k], dict):
                 if k == "serve-c8":
-                    # Beyond two active executions the service refuses with
-                    # SAIL6201 busy (no queue): not a throughput figure.
-                    o[k] = {"not_completed": sum(r[k]["disagreements"] for r in th), "jobs": 5 * th[0]["n"],
-                            "note": "jobs beyond the two active executions were refused with SAIL6201 busy "
-                                    "(spot-checked); every completed job agreed"}
+                    busy = Counter()
+                    for row in th:
+                        busy.update(row[k]["busy_diagnostics"])
+                    o[k] = {field: sum(row[k][field] for row in th)
+                            for field in ("jobs", "agreed", "busy", "disagreements")}
+                    o[k]["busy_diagnostics"] = dict(busy)
+                    o[k]["daemon_hwm_kb"] = med([r[k]["daemon_hwm_kb"] for r in th])
+                    disagree += o[k]["disagreements"]
                     continue
                 o[k] = {"jobs_per_s": spread([r[k]["jobs_per_s"] for r in th]),
                         "total_ms": med([r[k]["total_ms"] for r in th]),
@@ -100,7 +113,8 @@ for lab in LABELS:
                             "first_ms": spread([r["first"]["wall_ms"] for r in fj]),
                             "second_ms": spread([r["second"]["wall_ms"] for r in fj]),
                             "all_completed": all(r["first"]["execution"] == "completed" and
-                                                 r["second"]["execution"] == "completed" for r in fj)}
+                                                 r["second"]["execution"] == "completed" for r in fj),
+                            "all_agreed": all(r["first"]["agrees"] and r["second"]["agrees"] for r in fj)}
     ra = rows("ratio", lab)
     if ra:
         o = {}
