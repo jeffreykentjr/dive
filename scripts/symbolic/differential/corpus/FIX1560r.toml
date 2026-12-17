@@ -1,0 +1,283 @@
+# Reads with a state-dependent index on symbolic paths (#1560, the Examples
+# CigaretteSmokers/APCigaretteSmokers's tuple read at a chosen index).
+# dive-api/tests/symbolic_read_index.rs checks the same models against Core.
+
+[[entry]]
+id = "read-index-tuple-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES t, i, n
+Init == t \in {<<0, 5, 7>>, <<1, 5, 9>>} /\ i \in {1, 2} /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED t
+        /\ i' = IF t[i] < 5 THEN i + 1 ELSE i
+Bad == ~(n = 1 /\ t[i] = 5 /\ t[1] = 1)
+Fine == t[i] \in {0, 1, 5}
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "read-index-tuple-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES t, i, n
+Init == t \in {<<0, 5, 7>>, <<1, 5, 9>>} /\ i \in {1, 2} /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED t
+        /\ i' = IF t[i] < 5 THEN i + 1 ELSE i
+Bad == ~(n = 1 /\ t[i] = 5 /\ t[1] = 1)
+Fine == t[i] \in {0, 1, 5}
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "read-index-sequence-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES s, i, n
+Init == s = <<>> /\ i \in {1, 2} /\ n = 0
+Next == /\ n < 3 /\ n' = n + 1 /\ s' = Append(s, n * i) /\ UNCHANGED i
+Bad == ~(Len(s) >= i /\ s[i] = 2)
+Fine == Len(s) >= i => s[i] = (i - 1) * i
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "read-index-sequence-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [3]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES s, i, n
+Init == s = <<>> /\ i \in {1, 2} /\ n = 0
+Next == /\ n < 3 /\ n' = n + 1 /\ s' = Append(s, n * i) /\ UNCHANGED i
+Bad == ~(Len(s) >= i /\ s[i] = 2)
+Fine == Len(s) >= i => s[i] = (i - 1) * i
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "read-index-nested-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES home, k, n
+F == [a \in {1, 2} |-> [b \in {1, 2} |-> a * 10 + b]]
+G == [a \in {1, 2} |-> <<a, a + 1>>]
+Init == home \in {1, 2} /\ k \in {1, 2} /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED home /\ k' = 3 - k
+Bad == ~(n = 1 /\ F[home][k] = 21 /\ G[home][k] = 2)
+Fine == F[home][k] = home * 10 + k /\ G[home][k] = home + k - 1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "read-index-nested-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES home, k, n
+F == [a \in {1, 2} |-> [b \in {1, 2} |-> a * 10 + b]]
+G == [a \in {1, 2} |-> <<a, a + 1>>]
+Init == home \in {1, 2} /\ k \in {1, 2} /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED home /\ k' = 3 - k
+Bad == ~(n = 1 /\ F[home][k] = 21 /\ G[home][k] = 2)
+Fine == F[home][k] = home * 10 + k /\ G[home][k] = home + k - 1
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "read-index-unreached-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES home, t, n
+Init == home \in {1, 2, 3} /\ home # 3 /\ t = <<4, 5>> /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED <<home, t>>
+Bad == ~(n = 2 /\ t[home] = 5)
+Fine == t[home] \in {4, 5}
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "read-index-unreached-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES home, t, n
+Init == home \in {1, 2, 3} /\ home # 3 /\ t = <<4, 5>> /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED <<home, t>>
+Bad == ~(n = 2 /\ t[home] = 5)
+Fine == t[home] \in {4, 5}
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "read-index-guarded-bad"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [5]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES home, s, n
+Init == home \in {1, 2, 3} /\ s = <<4, 5>> /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED <<home, s>>
+Bad == ~(n = 2 /\ home <= 2 /\ s[home] = 5)
+Fine == home <= 2 => s[home] \in {4, 5}
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Bad
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "read-index-guarded-fine"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES home, s, n
+Init == home \in {1, 2, 3} /\ s = <<4, 5>> /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED <<home, s>>
+Bad == ~(n = 2 /\ home <= 2 /\ s[home] = 5)
+Fine == home <= 2 => s[home] \in {4, 5}
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "read-index-outside"
+kind = "path"
+revisions = [["Model.tla", "Model.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."Model.tla"]
+text = '''
+---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLES home, t, n
+Init == home \in {1, 2, 3} /\ t = <<4, 5>> /\ n = 0
+Next == /\ n < 2 /\ n' = n + 1 /\ UNCHANGED <<home, t>>
+Fine == t[home] > 0
+====
+'''
+[entry.files."Model.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Fine
+CHECK_DEADLOCK FALSE
+'''
