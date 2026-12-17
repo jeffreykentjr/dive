@@ -2929,15 +2929,11 @@ class SourceModel(FiniteRelation):
         tag, x = self.node(i)
         if tag in ("Bool", "Const", "Not", "Equiv") or (tag == "Var" and not x["primed"]):
             return True
-        if tag == "FcnApply":
-            # TLC evaluates a state variable's function as one value, but
-            # walks the body of a function constructor as an action.
-            ftag, f = self.node(x["fcn"])
-            return ftag == "Var" and not f["primed"]
-        if tag == "RecordSelect":
-            # A field of such a value, as in Dir.Pending or Proc[p].Dirty.
-            rtag, r = self.node(x["record"])
-            return (rtag == "Var" and not r["primed"]) or (rtag == "FcnApply" and self.one_path(x["record"], depth + 1))
+        if tag in ("FcnApply", "RecordSelect"):
+            # A chain of fields and indices reads one stored value.
+            receiver = x["fcn"] if tag == "FcnApply" else x["record"]
+            receiver_tag, _ = self.node(receiver)
+            return receiver_tag in ("Var", "FcnApply", "RecordSelect") and self.one_path(receiver, depth + 1)
         if tag == "Builtin":
             return x["op"] in ("Eq", "Neq", "In", "NotIn", "Subseteq")
         if tag == "Junction":
