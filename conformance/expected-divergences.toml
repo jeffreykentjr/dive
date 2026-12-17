@@ -1305,8 +1305,9 @@ profile = "dive"
 exit_code_pair = { expected = 76, actual = 0 }
 generated_count_pair = { expected = 2, actual = 3 }
 expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
-justification = "D-062: TRUE \\in {1, TRUE} is TRUE because the element itself is in the set, whatever the other comparison is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops at the second state with TLC_INVARIANT_EVALUATION_FAILED on comparing TRUE with 1. No trace or TLC-profile difference is authorized."
+error_class_pair = { expected = "TLC_INVARIANT_EVALUATION_FAILED", actual = "TLC_SUCCESS" }
+fields = ["verdict", "counts.distinct_states", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-062: TRUE \\in {1, TRUE} is TRUE because the element itself is in the set. The invariant holds on all 3 states (3 distinct, depth 3). TLC stops at the second state with TLC_INVARIANT_EVALUATION_FAILED on comparing TRUE with 1 and reports a two-state error prefix. The successful default check has no error prefix. Independent validation of any reported trace is required."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
@@ -1316,6 +1317,7 @@ profile = "dive"
 exit_code_pair = { expected = 76, actual = 0 }
 generated_count_pair = { expected = 2, actual = 3 }
 expected_verdict = "success"
-fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
-justification = "D-062: <<TRUE>> \\in {<<1>>, <<TRUE>>} is TRUE because the element itself is in the set, whatever the other comparison is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops at the second state with TLC_INVARIANT_EVALUATION_FAILED on comparing TRUE with 1. No trace or TLC-profile difference is authorized."
+error_class_pair = { expected = "TLC_INVARIANT_EVALUATION_FAILED", actual = "TLC_SUCCESS" }
+fields = ["verdict", "counts.distinct_states", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-062: <<TRUE>> \\in {<<1>>, <<TRUE>>} is TRUE because the element itself is in the set. The invariant holds on all 3 states (3 distinct, depth 3). TLC stops at the second state with TLC_INVARIANT_EVALUATION_FAILED on comparing TRUE with 1 and reports a two-state error prefix. The successful default check has no error prefix. Independent validation of any reported trace is required."
 link = "docs/divergences.md#registry"
