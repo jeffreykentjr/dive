@@ -1563,6 +1563,14 @@ the harness records no golden for TLC's exit 75.
 See
 [the user explanation](tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free).
 
+## D-063: Lexical EXCEPT binding
+
+The `except-lexical-at` corpus pins TLC's initial violation and one-state
+counterexample on `AtLet.cfg`. The default check completes with three
+distinct states, four generated states and depth three, and the independent
+validator rejects the TLC counterexample under the default profile. See
+[lexical EXCEPT binding](tlc-differences.md#d-063-lexical-except-binding).
+
 ## D-062: Values TLA+ leaves unspecified
 
 ADR 0172 is the procedure. A result that holds in every model of TLA+ (with
