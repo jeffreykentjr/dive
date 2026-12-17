@@ -205,6 +205,24 @@ fn the_least_witness_in_cores_order_is_chosen() -> Checked {
     Folder::new("order-violation", ORDER, &format!("{CFG}INVARIANT Two\n"))?.agrees_with_core(6)
 }
 
+#[test]
+fn an_empty_except_index_is_checked_where_the_update_is_reached() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, f
+TypeOK == x \in 0..1 /\ f \in [{1} -> 0..1]
+Init == x = 0 /\ f = [i \in {1} |-> 0]
+Pick == CHOOSE i \in {1} : i = 2
+Next == \/ /\ x = 1 /\ f' = [f EXCEPT ![Pick] = 1] /\ UNCHANGED x
+        \/ UNCHANGED <<x, f>>
+====
+";
+    Folder::new("except-index-unreachable", module, CFG)?.agrees_with_core(5)?;
+    let reached = module.replace("Init == x = 0", "Init == x = 1");
+    Folder::new("except-index-reached", &reached, CFG)?
+        .refuses("CHOOSE with no element satisfying its predicate", false)
+}
+
 /// The shape of `APCat`, over strings, each choice under the `IF` arm that gives it
 /// a witness.
 const CAT: &str = r#"---- MODULE Model ----

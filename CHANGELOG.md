@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks can evaluate an `EXCEPT` whose index uses a `CHOOSE` with no witness on an unreachable action. They still refuse by name when the search reaches a state that evaluates the choice without a witness.
 - The symbolic strategies read guards that look up a Boolean in a stored record or function, such as `coordinator.request[i]`. A disjunction counts each enabled arm before successor assignments are complete. Functions constructed in the guard can still refuse by name when their bodies can branch.
 - Core makes tuple membership faster, including edge lookups in Sailfish. It reuses a proof of the compared tuple shapes when the stored set supports one. The three-valued kernel handles comparisons whose outcome depends on an unspecified equality.
 - `dive validate-trace` rejects a trace that claims to reach a state whose set identity TLA+ leaves unspecified, including a set nested inside a record. These traces could validate when the property did not read that value. See [independent trace validation](docs/user/traces.md#what-validation-checks).

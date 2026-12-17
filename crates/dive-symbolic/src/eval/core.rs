@@ -1067,6 +1067,15 @@ pub fn except(
         let mut steps = Vec::with_capacity(update.path.len());
         for &step in &update.path {
             let index = eval::eval(cx, step, env, assigned)?;
+            if matches!(&index, Value::Atom(atom) if atom.0.is_empty()) {
+                // A partial read such as CHOOSE can produce no value in any
+                // state. Record that the update cannot be evaluated wherever
+                // it is demanded. The base is only a placeholder for states
+                // that the evaluator or the search rules out.
+                let legal = crate::branches::legal_codes(cx)?;
+                ops::partial(cx, &legal, "EXCEPT index has no value")?;
+                return Ok(value);
+            }
             let alternatives =
                 ops::live_alternatives(cx, &index, "EXCEPT index on a spare layout code")?;
             steps.push(match alternatives {
