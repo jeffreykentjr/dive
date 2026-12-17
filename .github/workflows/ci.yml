@@ -118,6 +118,8 @@ jobs:
         run: python3 -I scripts/test-check-release-docs.py
       - name: Review-node remote-run tests
         run: python3 -I scripts/aws/test-remote-run.py
+      - name: Remote gate tests
+        run: python3 -I scripts/aws/test-remote-gate.py
       - name: Symbolic input fetch tests
         run: |
           python3 -I scripts/symbolic/test-fetch-recomp-inputs.py

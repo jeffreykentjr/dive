@@ -3,5 +3,4 @@
 # is no git history. Delete lines when scripts are ported; never add.
 scripts/aws/bench-node.sh
 scripts/aws/gate-node.sh
-scripts/aws/remote-gate.sh
 scripts/aws/review-node.sh

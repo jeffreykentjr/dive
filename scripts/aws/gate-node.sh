@@ -6,7 +6,7 @@
 # worktree (~/wt/slot-K, replaced for each run) and a persistent target directory
 # (~/targets/slot-K) that setup warms by building origin/main, so a gate rebuilds only
 # what its revision changed. Each slot gets CARGO_BUILD_JOBS and NEXTEST_TEST_THREADS
-# of 20. Drive it with scripts/aws/remote-gate.sh. Prints the instance id; export it as
+# of 20. Drive it with scripts/aws/remote-gate.py. Prints the instance id; export it as
 # DIVE_GATE_NODE. Gates are accepted about 10 minutes after launch; slot warming
 # finishes later, and a gate queued before then waits for its slot.
 # The node powers off, and so terminates, after DIVE_GATE_HOURS (default 24) hours.

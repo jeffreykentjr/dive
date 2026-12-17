@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Pin the remote gate's command construction and result handling without AWS."""
 
+import contextlib
+import io
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-RUNNER = Path(__file__).resolve().with_name("remote-gate.sh")
+RUNNER = Path(__file__).resolve().with_name("remote-gate.py")
 REVISION = "a" * 40
 INSTANCE = "i-0123456789abcdef0"
 
@@ -67,8 +71,18 @@ class RemoteGate(unittest.TestCase):
             env = dict(os.environ, AWS_PROFILE="offline", DIVE_GATE_NODE=INSTANCE,
                        PATH=f"{root}{os.pathsep}{os.environ['PATH']}",
                        GATE_FAKE_STATE=directory, GATE_FAKE_STATUS=status)
-            result = subprocess.run([RUNNER, *args], env=env, text=True, capture_output=True,
-                                    check=False, timeout=30)
+            main = runpy.run_path(str(RUNNER))["main"]
+            with (
+                patch.dict(os.environ, env, clear=True), patch("time.sleep"),
+                patch.object(sys, "argv", [str(RUNNER)]),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+                contextlib.redirect_stderr(io.StringIO()) as errors,
+            ):
+                try:
+                    status = main(args)
+                except SystemExit as error:
+                    status = error.code
+            result = subprocess.CompletedProcess(args, status, output.getvalue(), errors.getvalue())
             history = root / "commands"
             return result, history.read_text() if history.is_file() else ""
 

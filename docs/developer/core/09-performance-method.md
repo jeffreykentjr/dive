@@ -39,13 +39,13 @@ counter cannot see lock contention, atomics or cache misses: #495, the largest
 
 **Linux gate node.** `scripts/aws/gate-node.sh` starts a c7i.16xlarge that
 runs `cargo xtask gate --fast|--full` for pushed revisions;
-`scripts/aws/remote-gate.sh <branch-or-sha> <fast|full>` drives it and prints
+`scripts/aws/remote-gate.py <branch-or-sha> <fast|full>` drives it and prints
 the gate report. Use it when local gates are slow. It is not a benchmark host.
 - Three gates run at once, one per slot. Each slot has its own lock, worktree
   and persistent target directory, warmed at setup by building `origin/main`,
   and 20 build jobs and test threads. A gate queued while every slot is busy
   waits.
-- `remote-gate.sh <branch-or-sha> focused <crate>...` runs only clippy and
+- `remote-gate.py <branch-or-sha> focused <crate>...` runs only clippy and
   nextest for the named crates.
 - Results are cached on the node per revision, mode and crate list.
 - The node terminates itself after `DIVE_GATE_HOURS` (default 24) hours.
