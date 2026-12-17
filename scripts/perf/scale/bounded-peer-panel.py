@@ -122,12 +122,12 @@ def replay_word(dive, module, cfg, directory, trace, seconds):
 
 def dive_outcome(report, code, row, replay, ending):
     verdict = report.get("verdict")
-    if code in (124, 137) or (code == 4 and verdict == "stopped"):
+    if code in (124, 137) or (code == 5 and verdict == "stopped"):
         return "inconclusive", report.get("reason") or f"resource cutoff (exit {code})"
-    if code == 2 and verdict == "unsupported":
+    if code == 3 and verdict == "unsupported":
         return "unsupported", report.get("reason")
     success = code == 0 and verdict in ("bounded-safe", "executions-too-short")
-    violation = code == 1 and verdict == "invariant-violation"
+    violation = code == 12 and verdict == "invariant-violation"
     if not (success or violation):
         return "unclassified", report.get("reason") or f"unexpected verdict {verdict!r} (exit {code})"
     query = report.get("query") or {}
@@ -165,7 +165,7 @@ def run_dive(dive, row, directory, temp, seconds, peers):
         raise ValueError(f"staged source differs from the peer record: {row['cfg']}")
     trace = temp / "word.json"
     command = [dive, "check", module, "--config", cfg, "--strategy", "symbolic-path",
-               "--path-bound", str(BOUND), "--trace", trace, "--output", "json",
+               "--path-bound", str(BOUND), "--trace", trace, "--output", "json", "--exit-codes", "tlc",
                "--time-limit", f"{seconds}s", "--max-memory", "8g"]
     environment = {**os.environ, "LC_ALL": "C"}
     output, diagnostics, timing = measure(command, directory, temp, seconds, environment, separate_stderr=True)
