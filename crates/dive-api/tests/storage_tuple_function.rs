@@ -114,7 +114,7 @@ fn independent(name: &str, compat: bool) -> SpecModel {
     .expect("independent model")
 }
 fn assert_comparison(reference: &Value) {
-    // D-009 compares these distinct domains structurally.
+    // D-062 settles this comparison from the different domain sizes.
     assert_eq!(reference["verdict"], "success");
     assert_eq!(reference["statistics"]["generated"], 3);
     assert_eq!(reference["statistics"]["distinct"], 2);
@@ -130,25 +130,46 @@ fn verify(name: &str, compat: bool, stores: &[Store], widths: &[usize], schedule
     let directory = directory();
     let mut serial = 0;
     let model = (name == "Witness").then(|| independent(name, compat));
+    let different_domain_size = match name {
+        "CompareFunction" => Some("CompareFunctionDifferentDomainSize"),
+        "CompareTuple" => Some("CompareTupleDifferentDomainSize"),
+        _ => None,
+    };
     for &store in stores {
         for &workers in widths {
             for &chaos in schedules {
-                let base = CheckRequest {
+                let mut base = CheckRequest {
                     store,
                     workers: Some(workers),
                     chaos,
                     ..request(name, compat)
                 };
                 let run = dive_api::check_file(&base).expect("memory");
-                let reference = run.to_json();
+                let mut reference = run.to_json();
                 // Only the retired reference engine ran these cases (#791).
                 if chaos.is_some() {
                     refused::assert_refused(&reference, run.exit_code(), refused::CHAOS);
                     continue;
                 }
-                if compat && matches!(name, "CompareFunction" | "CompareTuple") {
-                    refused::assert_refused(&reference, run.exit_code(), refused::MIXED_SHAPES);
-                    continue;
+                if let Some(defined) = different_domain_size {
+                    if compat {
+                        refused::assert_refused(&reference, run.exit_code(), refused::MIXED_SHAPES);
+                        continue;
+                    }
+                    // The original branch depends on equality between an integer
+                    // key and a string key. Keep that refusal as a separate
+                    // assertion before exercising storage on a defined result.
+                    refused::assert_refused(
+                        &reference,
+                        run.exit_code(),
+                        "state identity depends on an unspecified value: unspecified-value:",
+                    );
+                    let defined = request(defined, compat);
+                    base.file = defined.file;
+                    base.config = defined.config;
+                    reference = dive_api::check_file(&base)
+                        .expect("defined comparison")
+                        .to_json();
                 }
                 if name == "Apply" {
                     assert_eq!(reference["verdict"], "evaluation-error");
@@ -165,7 +186,7 @@ fn verify(name: &str, compat: bool, stores: &[Store], widths: &[usize], schedule
                     assert_eq!(reference["tlc"]["reported"], 1000);
                     // This ported diagnostic remains an uncertified error site.
                     assert_eq!(reference["tlc"]["verified"], false);
-                } else if matches!(name, "CompareFunction" | "CompareTuple") {
+                } else if different_domain_size.is_some() {
                     assert_comparison(&reference);
                 } else {
                     assert_eq!(reference["verdict"], "invariant-violation");
@@ -287,7 +308,7 @@ controls!(apply_tlc, "Apply", true);
 controls!(apply_dive, "Apply", false);
 controls!(witness_tlc, "Witness", true);
 controls!(witness_dive, "Witness", false);
-// Pinned TLC compares both representations through integer-domain functions.
+// Exercise both profiles and both representations of the integer-domain function.
 controls!(compare_function_tlc, "CompareFunction", true);
 controls!(compare_function_dive, "CompareFunction", false);
 controls!(compare_tuple_tlc, "CompareTuple", true);
