@@ -1,7 +1,8 @@
 # Set maps of sequences (#1851). Each answered path agrees through the last
 # layer of its answering trial; the result differs only by the receipt format
-# (normalize/FIX1851.toml). The whole-model routes and the refusals agree on
-# the whole stream.
+# (normalize/FIX1851.toml). The function-element path compares the shared
+# result fields through the end. The whole-model routes and the refusals
+# agree on the whole stream.
 
 [[gate]]
 entries = ["set-map-sequence-path"]

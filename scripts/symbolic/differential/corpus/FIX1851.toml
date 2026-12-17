@@ -295,7 +295,8 @@ NEXT Next
 INVARIANT Sized
 '''
 
-# A function-valued element is still refused.
+# A function-valued element on 1..n is its tuple, so the map is a set of
+# sequences and the path answers.
 [[entry]]
 id = "set-map-function-element"
 kind = "path"

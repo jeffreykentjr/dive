@@ -173,9 +173,9 @@ Named == LET s == {1, 2} IN {v \in s : v /= 2} = {1}
     })
 }
 
-/// A `LET` operator with parameters is applied in its own frame; one that
-/// reads a name or the `@` of the enclosing frame, and a recursive one, are
-/// refused.
+/// A `LET` operator with parameters is applied in its own frame, enclosed
+/// by the frame of its `LET`, whose names and `@` it reads; a recursive one
+/// is refused.
 #[test]
 fn a_let_operator_is_applied_and_a_recursive_let_is_refused() -> Outcome<()> {
     let defs = r"
@@ -193,12 +193,9 @@ First == LET a == {[p \in {1} |-> 1]}
     with_defs(defs, |cx| {
         assert!(truth(cx, "Operator")?, "Operator");
         assert!(truth(cx, "Max")?, "Max");
-        assert_eq!(refusal(value(cx, "Captured"))?, "captured local");
-        // A LET operator's body runs in its own frame, so it has no `@`.
-        assert_eq!(
-            refusal(value(cx, "AtInLet"))?,
-            "@ outside the frame of its EXCEPT update"
-        );
+        assert!(truth(cx, "Captured")?, "Captured");
+        // A LET operator written in an update reads that update's `@`.
+        assert!(truth(cx, "AtInLet")?, "AtInLet");
         assert_eq!(
             refusal(value(cx, "Recursive"))?,
             "non-value or recursive LET"
@@ -341,12 +338,30 @@ fn a_map_over_state_joins_the_conditions() -> Outcome<()> {
     })
 }
 
+/// A function on `1..n` is the tuple of its values: a set map yields
+/// tuples, a filter over `[1..n -> S]` ranges over them, and the empty
+/// function is `<<>>`.
+#[test]
+fn functions_on_one_to_n_are_read_as_tuples() -> Outcome<()> {
+    let defs = r"
+TupleMapped == {[p \in {1} |-> v] : v \in {1}} = {<<1>>}
+TupleFilter == {f \in [{1, 2} -> {1, 2}] : f[1] # f[2]} = {<<1, 2>>, <<2, 1>>}
+EmptyTuple == [i \in {} |-> 1] = <<>>
+";
+    with_defs(defs, |cx| {
+        for name in ["TupleMapped", "TupleFilter", "EmptyTuple"] {
+            assert!(truth(cx, name)?, "{name}");
+        }
+        Ok(())
+    })
+}
+
 #[test]
 fn every_comprehension_refusal_has_its_python_text() -> Outcome<()> {
     let defs = r"
-NonAtomic == {f \in [{1} -> {2}] : TRUE}
+NonAtomic == {f \in [{2} -> {2}] : TRUE}
 TupleFilter == {<<a, b>> \in {1, 2} : TRUE}
-Compound == {[p \in {1} |-> v] : v \in {1}}
+Compound == {[p \in {2} |-> v] : v \in {1}}
 Boolean == {v = 1 : v \in {1}}
 TwoBinders == {v : v \in {1}, w \in {2}}
 TupleMap == {a : <<a, b>> \in {1}}

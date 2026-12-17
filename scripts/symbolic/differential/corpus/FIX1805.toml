@@ -126,8 +126,7 @@ INVARIANT Low
 CHECK_DEADLOCK FALSE
 '''
 
-# A LAMBDA that reads a bound variable of the frame of its use is refused
-# as a captured local.
+# A LAMBDA that reads a bound variable of the frame of its use reads it there.
 [[entry]]
 id = "oparg-captured"
 kind = "source"

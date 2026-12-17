@@ -2,8 +2,8 @@
 //! `q' \in {Append(q, v) : v \in 1..2}`: every answer is Core's. Each
 //! element is its tuple alternatives, so equal sequences from two bindings
 //! are one member and sequences of different lengths are different members;
-//! one element has at most 16384 alternatives. A function or Boolean
-//! element is still refused by name.
+//! one element has at most 16384 alternatives. A function on `1..n` is
+//! its tuple; a Boolean element is still refused by name.
 
 use std::path::PathBuf;
 
@@ -305,20 +305,18 @@ fn one_element_has_at_most_16384_alternatives() -> Checked {
     over.path_refuses(2, "sequence operator exceeds 16384 alternatives")
 }
 
+/// A function on `1..n` as an element is its tuple, so the map is a set of
+/// sequences and agrees with Core; a Boolean element is still refused.
 #[test]
-fn a_function_or_boolean_element_is_still_refused() -> Checked {
+fn a_function_element_agrees_and_a_boolean_element_is_refused() -> Checked {
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Kept\nINVARIANT Mapped\nCHECK_DEADLOCK FALSE\n";
-    for (name, mapped) in [
-        (
-            "function",
-            r"Mapped == {[i \in {1} |-> Len(q) + v] : v \in 1..2} # {}",
-        ),
-        ("boolean", r"Mapped == {Len(q) = v : v \in 1..2} # {}"),
-    ] {
-        let module = QUEUE
+    let module = |mapped: &str| {
+        QUEUE
             .replace(r"q' \in {Append(q, v) : v \in 1..2}", r"q' = Append(q, 1)")
-            .replace("Kept ==", &format!("{mapped}\nKept =="));
-        Folder::new(name, &module, cfg)?.path_refuses(3, "set map of compound values")?;
-    }
-    Ok(())
+            .replace("Kept ==", &format!("{mapped}\nKept =="))
+    };
+    let function = module(r"Mapped == {[i \in {1} |-> Len(q) + v] : v \in 1..2} # {}");
+    Folder::new("function", &function, cfg)?.path_agrees(3)?;
+    let boolean = module(r"Mapped == {Len(q) = v : v \in 1..2} # {}");
+    Folder::new("boolean", &boolean, cfg)?.path_refuses(3, "set map of compound values")
 }

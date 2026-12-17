@@ -1,0 +1,290 @@
+# Closures and functions on 1..n in the symbolic engines (the Einstein
+# panel row, #1564): a LET operator or LAMBDA reads the frame it was
+# written in, and a function on 1..n is the tuple of its values.
+
+# Closures over p passed into operators with their own p, two calls deep and wrapped in another LET operator; Lexical holds.
+[[entry]]
+id = "closure-lexical"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..2
+Apply(F(_), p) == F(0)
+ApplyLet(F(_)) == LET p == 9 IN F(0)
+Deep(F(_), p) == Apply(F, p + 1)
+Init == x = 0
+Next == x' = (x + 1) % 3
+Lexical == \A p \in {1, 2} :
+             LET G(n) == p + n + x IN
+               /\ Apply(G, 5) = p + x
+               /\ ApplyLet(G) = p + x
+               /\ Deep(G, 6) = p + x
+               /\ LET H(n) == G(n) + 1 IN Apply(H, 5) = p + x + 1
+Dynamic == \A p \in {1, 2} : LET G(n) == p + n + x IN Apply(G, 5) # p + 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Lexical
+CHECK_DEADLOCK FALSE
+'''
+
+# The same closures; Dynamic fails at x = 2.
+[[entry]]
+id = "closure-dynamic"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..2
+Apply(F(_), p) == F(0)
+ApplyLet(F(_)) == LET p == 9 IN F(0)
+Deep(F(_), p) == Apply(F, p + 1)
+Init == x = 0
+Next == x' = (x + 1) % 3
+Lexical == \A p \in {1, 2} :
+             LET G(n) == p + n + x IN
+               /\ Apply(G, 5) = p + x
+               /\ ApplyLet(G) = p + x
+               /\ Deep(G, 6) = p + x
+               /\ LET H(n) == G(n) + 1 IN Apply(H, 5) = p + x + 1
+Dynamic == \A p \in {1, 2} : LET G(n) == p + n + x IN Apply(G, 5) # p + 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Dynamic
+CHECK_DEADLOCK FALSE
+'''
+
+# A lazy LET value read through a closure, in the frame that defines it; Lazy holds.
+[[entry]]
+id = "closure-lazy"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..2
+Apply(F(_)) == F(0)
+Init == x = 0
+Next == x' = (x + 1) % 3
+Lazy == LET d == 6 \div (x - 1)
+            G(n) == d + n
+        IN x = 1 \/ Apply(G) = 6 \div (x - 1)
+Wrong == LET d == 6 \div (x - 1)
+             G(n) == d + n
+         IN x = 1 \/ Apply(G) # 6
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Lazy
+CHECK_DEADLOCK FALSE
+'''
+
+# The same; Wrong fails at x = 2.
+[[entry]]
+id = "closure-lazy-wrong"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..2
+Apply(F(_)) == F(0)
+Init == x = 0
+Next == x' = (x + 1) % 3
+Lazy == LET d == 6 \div (x - 1)
+            G(n) == d + n
+        IN x = 1 \/ Apply(G) = 6 \div (x - 1)
+Wrong == LET d == 6 \div (x - 1)
+             G(n) == d + n
+         IN x = 1 \/ Apply(G) # 6
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Wrong
+CHECK_DEADLOCK FALSE
+'''
+
+# @ in a closure is the old value of the update it was written in; an update inside the closure has its own @.
+[[entry]]
+id = "closure-at"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x = 0
+Next == x' = (x + 1) % 3
+f == [i \in 1..2 |-> x + 10 * i]
+g == [i \in 1..2 |-> x + i]
+Same == [f EXCEPT ![1] = LET G(n) == @ + n IN G(1)][1] = f[1] + 1
+Inner == [f EXCEPT ![1] = LET G(n) == [g EXCEPT ![2] = @ + n] IN G(@)[2]][1]
+           = g[2] + f[1]
+Other == [f EXCEPT ![1] = LET G(n) == @ + n IN [g EXCEPT ![2] = G(@)][2]][1]
+           = f[1] + g[2]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Same
+INVARIANT Inner
+CHECK_DEADLOCK FALSE
+'''
+
+# A closure applied under another update refuses where it reads @: TLC reads
+# the caller's @ there.
+[[entry]]
+id = "closure-at-other"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x = 0
+Next == x' = (x + 1) % 3
+f == [i \in 1..2 |-> x + 10 * i]
+g == [i \in 1..2 |-> x + i]
+Same == [f EXCEPT ![1] = LET G(n) == @ + n IN G(1)][1] = f[1] + 1
+Inner == [f EXCEPT ![1] = LET G(n) == [g EXCEPT ![2] = @ + n] IN G(@)[2]][1]
+           = g[2] + f[1]
+Other == [f EXCEPT ![1] = LET G(n) == @ + n IN [g EXCEPT ![2] = G(@)][2]][1]
+           = f[1] + g[2]
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Other
+CHECK_DEADLOCK FALSE
+'''
+
+# Functions on 1..n are their tuples: <<>>, SubSeq, a set map and a filter over [1..n -> S].
+[[entry]]
+id = "tuple-functions"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x = 0
+Next == x' = (x + 1) % 3
+MkSeq(N, F(_)) == [i \in 1..N |-> F(i)]
+AsSeq(fn, n) == LET elem(i) == fn[i] IN SubSeq(MkSeq(n, elem), 1, n)
+Perm(S) == {AsSeq(p, 2) : p \in {p \in [1..2 -> S] : p[2] \in S \ {p[1]}}}
+Empty == [i \in 1..0 |-> x] = <<>>
+Three == [i \in 1..3 |-> x + i] = <<x + 1, x + 2, x + 3>>
+Mapped == Cardinality({[i \in 1..2 |-> v] : v \in {x, x + 1}}) = 2
+Perms == Perm({x, x + 1}) = {<<x, x + 1>>, <<x + 1, x>>}
+Short == Cardinality(Perm({x, x + 1, 5})) # 6
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Empty
+INVARIANT Three
+INVARIANT Mapped
+INVARIANT Perms
+CHECK_DEADLOCK FALSE
+'''
+
+# The same; Short fails in the initial state.
+[[entry]]
+id = "tuple-functions-short"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals, Sequences, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x = 0
+Next == x' = (x + 1) % 3
+MkSeq(N, F(_)) == [i \in 1..N |-> F(i)]
+AsSeq(fn, n) == LET elem(i) == fn[i] IN SubSeq(MkSeq(n, elem), 1, n)
+Perm(S) == {AsSeq(p, 2) : p \in {p \in [1..2 -> S] : p[2] \in S \ {p[1]}}}
+Empty == [i \in 1..0 |-> x] = <<>>
+Three == [i \in 1..3 |-> x + i] = <<x + 1, x + 2, x + 3>>
+Mapped == Cardinality({[i \in 1..2 |-> v] : v \in {x, x + 1}}) = 2
+Perms == Perm({x, x + 1}) = {<<x, x + 1>>, <<x + 1, x>>}
+Short == Cardinality(Perm({x, x + 1, 5})) # 6
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Short
+CHECK_DEADLOCK FALSE
+'''
+
+# A layout drawn from a filter keeps the candidates its predicate accepts;
+# Small fails at x = 4.
+[[entry]]
+id = "layout-filter"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in {n \in 0..4 : n % 2 = 0}
+Init == x = 0
+Next == x' = (x + 2) % 6
+Small == x < 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+INVARIANT Small
+CHECK_DEADLOCK FALSE
+'''

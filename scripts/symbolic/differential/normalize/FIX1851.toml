@@ -8,3 +8,12 @@ stage = "result"
 field = "row.query.format"
 python = "query is dive-symbolic-path-receipt-v1: the digest of the exporter's stdout and of its binary"
 rust = "query is dive-symbolic-path-receipt-v2: the canonical digest of the document, no exporter digest"
+
+[[mask]]
+id = "set-map-function-receipt-v2"
+entries = ["set-map-function-element"]
+stage = "result"
+field = "row.query"
+keys = ["format", "input_sha256", "exporter_sha256"]
+python = "v1 receipt with the exporter stdout and binary digests"
+rust = "v2 receipt with the canonical document digest and no exporter digest"
