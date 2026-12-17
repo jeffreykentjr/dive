@@ -179,6 +179,39 @@ fn inline_integer_domain(view: &View<'_>) -> bool {
             .is_some()
 }
 
+/// Compares aligned tuple fields in the kernel's demand order. A failed
+/// proof falls through before passing any open field or typed-model error.
+fn tuple_eq(heap: &Heap, left: &View<'_>, right: &View<'_>, remaining: &mut usize) -> Option<bool> {
+    let tuple = |value: &View<'_>| value.kind == Kind::IntFcn && value.lo == 1 && !value.is_lazy();
+    if !tuple(left) || !tuple(right) {
+        return None;
+    }
+    if left.data.len() != right.data.len() {
+        return Some(false);
+    }
+    *remaining = remaining.checked_sub(left.data.len())?;
+    for (&a, &b) in left.data.iter().zip(right.data) {
+        if a == b {
+            continue;
+        }
+        match (a.tag(), b.tag()) {
+            (Tag::Bool, Tag::Bool) | (Tag::Int, Tag::Int) | (Tag::Str, Tag::Str) => {
+                return Some(false);
+            }
+            (Tag::Model, _) | (_, Tag::Model) => {
+                return (mv_comparable(heap, a, b) == Some(true)).then_some(false);
+            }
+            _ if a.is_compound() && b.is_compound() => {
+                if !tuple_eq(heap, &heap.view(a), &heap.view(b), remaining)? {
+                    return Some(false);
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(true)
+}
+
 /// The refusal for an identity the kernel cannot settle.
 pub(crate) fn undecided(what: &str) -> Error {
     Error::unsupported(format!(
@@ -468,7 +501,21 @@ impl<'h> Kernel<'h> {
     /// function), each compared through the kernel.
     pub(crate) fn member(&mut self, x: Handle, elems: &[Handle]) -> Result<Form, Error> {
         let mut parts = Vec::new();
+        let heap = self.heap;
+        let tuple = x
+            .is_compound()
+            .then(|| heap.view(x))
+            .filter(|view| view.kind == Kind::IntFcn && view.lo == 1 && !view.is_lazy());
         for &e in elems {
+            if e.is_compound()
+                && tuple.as_ref().is_some_and(|query| {
+                    let mut remaining = 64;
+                    tuple_eq(heap, query, &heap.view(e), &mut remaining) == Some(false)
+                })
+            {
+                self.step()?;
+                continue;
+            }
             if self.quick_unequal(x, e) {
                 continue;
             }
