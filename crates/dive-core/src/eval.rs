@@ -1870,7 +1870,9 @@ impl Machine {
             Some(Node::FcnSet(d, r)) => {
                 let (d, r) = (*d, *r);
                 let dom = self.eval_component(code, d)?;
-                let Some(vals) = self.fcn_set_values(x, dom)? else {
+                let Some(vals) =
+                    self.fcn_set_values(x, dom, &mut |m: &mut Self| m.eval_component(code, r))?
+                else {
                     return Ok(false);
                 };
                 for e in vals {
@@ -2336,26 +2338,235 @@ impl Machine {
         compare::member3(&self.heap, x, &v).map(Some)
     }
 
-    /// TLC's error for a membership test of a value that is not a function
-    /// in a set of functions, records, tuples or sequences.
-    fn non_fcn_member(&self, x: Handle, what: &str) -> Result<bool, Error> {
+    /// A membership test of a value that is not a function in `set`, a set
+    /// of functions, records, tuples or sequences: TLC's error under
+    /// `--compat=tlc`, otherwise [`Self::open_kind_member`].
+    fn non_fcn_member(&mut self, x: Handle, set: Handle, what: &str) -> Result<bool, Error> {
         if x.is_compound() && self.heap.view(x).kind.is_fcn() {
             return Ok(false);
         }
         if x.as_model_id().is_some() {
             return self.mv_member(x);
         }
+        if !self.heap.store().semantics().tlc_comparisons {
+            return self.open_kind_member(x, set, what, crate::eq3::Apart::Function);
+        }
         Err(eval_err(&format!(
             "Attempted to check if a value that is not a function is in {what}"
         )))
     }
 
+    /// `x \in set` in the default profile (ADR 0172), where `x` is of
+    /// another kind than every element of `set` (a value that is not a
+    /// function in a set of functions, or not a set in `SUBSET S`). FALSE
+    /// when `set` is empty. Otherwise TLA+ does not say: `x` may be one of
+    /// the elements or none of them, so the answer is `unspecified-value`.
+    /// A string, or a set that holds a function or a string through a
+    /// chain of set memberships (which foundation may separate from an
+    /// element), is left to the readings ([`Self::reading_kind_member`]).
+    fn open_kind_member(
+        &mut self,
+        x: Handle,
+        set: Handle,
+        what: &str,
+        kind: crate::eq3::Apart,
+    ) -> Result<bool, Error> {
+        if self.member_set_empty(set, 0)? {
+            return Ok(false);
+        }
+        if crate::eq3::reading_active() {
+            return self.reading_kind_member(x, set, what, kind);
+        }
+        let shown = crate::eq3::show(&self.heap, x);
+        let class = compare::class(&self.heap, x);
+        if class == compare::Class::Str
+            || (class == compare::Class::Set && self.holds_fcn_or_str(x, 0))
+        {
+            return Err(crate::eq3::undecided(&format!(
+                "membership of {shown} in {what}"
+            )));
+        }
+        let noun = match kind {
+            crate::eq3::Apart::Function => "function",
+            crate::eq3::Apart::Set => "set",
+        };
+        Err(crate::eq3::unspecified(
+            crate::TlcClass::GENERAL,
+            &format!(
+                "membership of {shown} in {what} is TRUE if {shown}, which is not a {noun}, equals one of its elements and FALSE otherwise; TLA+ does not say which"
+            ),
+        ))
+    }
+
+    /// [`Self::open_kind_member`] under an assumed reading, which decides
+    /// whether `x` is each element of the nonempty `set`. Past a list of
+    /// elements that is not complete (`Seq(S)`, or more than 64 elements),
+    /// a run that freely decides `x` is not an element assumes `x` is of no
+    /// such kind at all, as `x \in Nat` assumes `x` is no integer: a
+    /// partial run, which can witness an unspecified value but not an
+    /// agreement. The validator decides the same.
+    fn reading_kind_member(
+        &mut self,
+        x: Handle,
+        set: Handle,
+        what: &str,
+        kind: crate::eq3::Apart,
+    ) -> Result<bool, Error> {
+        const LISTED: usize = 64;
+        let shown = crate::eq3::show(&self.heap, x);
+        let undecided = || crate::eq3::undecided(&format!("membership of {shown} in {what}"));
+        let (candidates, complete) = match self.heap.kind(set) {
+            // `Seq({})` is `{<<>>}`.
+            Some(Kind::SeqSet) => {
+                let base = self.heap.view(set).data[0];
+                let only_empty = self.member_set_empty(base, 0)?;
+                (vec![self.heap.tuple(&[])], only_empty)
+            }
+            Some(Kind::Subset) if !self.heap.is_finite(set) => (vec![Handle::EMPTY], false),
+            _ if !self.heap.is_finite(set) => return Err(undecided()),
+            _ => {
+                let mut cursor = self.work_cursor(set)?;
+                let mut listed = Vec::new();
+                let mut complete = true;
+                while let Some(e) = self.work_next(&mut cursor)? {
+                    if listed.len() == LISTED {
+                        complete = false;
+                        break;
+                    }
+                    listed.push(e);
+                }
+                (listed, complete)
+            }
+        };
+        let none = match kind {
+            crate::eq3::Apart::Function => format!("{shown} is no function"),
+            crate::eq3::Apart::Set => format!("{shown} is no set"),
+        };
+        if !complete {
+            if crate::eq3::assumed(&none) {
+                return Ok(false);
+            }
+            if crate::eq3::identified_inside(&self.heap, x) {
+                return Err(undecided());
+            }
+        }
+        for k in candidates {
+            let mut kernel = crate::eq3::Kernel::new(&self.heap);
+            let form = kernel.eq(x, k)?;
+            match form.constant() {
+                Some(false) => continue,
+                Some(true) => return Ok(true),
+                None => {}
+            }
+            let atom = || {
+                format!(
+                    "{} = {}",
+                    crate::eq3::show(&self.heap, x),
+                    crate::eq3::show(&self.heap, k)
+                )
+            };
+            let before = crate::eq3::decision_count();
+            if compare::settle(&mut kernel, &form, &atom, crate::TlcClass::GENERAL)? {
+                return Ok(true);
+            }
+            if !complete && crate::eq3::free_since(before) {
+                crate::eq3::assume_apart(x, kind, none);
+                return Ok(false);
+            }
+        }
+        if complete {
+            Ok(false)
+        } else {
+            Err(undecided())
+        }
+    }
+
+    /// Whether the set `h` is empty, for [`Self::open_kind_member`]: from
+    /// the operands of a function, record, product, sequence or powerset
+    /// set, otherwise by looking for a first element.
+    fn member_set_empty(&mut self, h: Handle, depth: u8) -> Result<bool, Error> {
+        if !h.is_compound() {
+            return Ok(compare::class(&self.heap, h) == compare::Class::Set);
+        }
+        if depth >= 64 {
+            return Err(crate::eq3::undecided(
+                "the emptiness of a deeply nested set",
+            ));
+        }
+        let view = self.heap.view(h);
+        let (kind, lo, data) = (view.kind, view.lo, view.data.to_vec());
+        match kind {
+            Kind::Set | Kind::SetEnum => Ok(data.is_empty()),
+            Kind::Interval if data.first().and_then(|v| v.as_int()).is_some() => {
+                Ok(data.first().and_then(|v| v.as_int()) < Some(lo))
+            }
+            Kind::Nat | Kind::Int | Kind::Subset | Kind::SeqSet => Ok(false),
+            Kind::FcnSet => Ok(!self.member_set_empty(data[0], depth + 1)?
+                && self.member_set_empty(data[1], depth + 1)?),
+            Kind::Product | Kind::RecSet => {
+                let start = if kind == Kind::RecSet {
+                    data.len() / 2
+                } else {
+                    0
+                };
+                for &factor in &data[start..] {
+                    if self.member_set_empty(factor, depth + 1)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            _ => {
+                let mut cursor = self.work_cursor(h)?;
+                Ok(self.work_next(&mut cursor)?.is_none())
+            }
+        }
+    }
+
+    /// Whether the set `h` holds a function or a string through a chain of
+    /// set memberships; TRUE for a set whose elements it does not list.
+    fn holds_fcn_or_str(&self, h: Handle, depth: u8) -> bool {
+        match compare::class(&self.heap, h) {
+            compare::Class::Fcn | compare::Class::Str => true,
+            compare::Class::Set if h.is_compound() => {
+                let view = self.heap.view(h);
+                match view.kind {
+                    Kind::Set | Kind::SetEnum if depth < 64 => view
+                        .data
+                        .iter()
+                        .any(|&e| self.holds_fcn_or_str(e, depth + 1)),
+                    Kind::Interval | Kind::BigRange | Kind::Nat | Kind::Int => false,
+                    _ => true,
+                }
+            }
+            _ => false,
+        }
+    }
+
     /// The values of `x` when it is a function over exactly `dom`, which
     /// `SetOfFcnsValue.member` then tests against the range one by one;
     /// `None` when `x` is in no set of functions over `dom`.
-    fn fcn_set_values(&mut self, x: Handle, dom: Handle) -> Result<Option<Vec<Handle>>, Error> {
+    ///
+    /// `rng` gives the range on demand, for the default profile's answer
+    /// when `x` is no function ([`Self::non_fcn_member`]); under a reading
+    /// that makes `x` a member, there are no values left to test.
+    fn fcn_set_values(
+        &mut self,
+        x: Handle,
+        dom: Handle,
+        rng: &mut dyn FnMut(&mut Self) -> Result<Handle, Error>,
+    ) -> Result<Option<Vec<Handle>>, Error> {
         if !x.is_compound() || !self.heap.view(x).kind.is_fcn() {
-            return self.non_fcn_member(x, "a set of functions").map(|_| None);
+            let set = if self.heap.store().semantics().tlc_comparisons {
+                Handle::EMPTY
+            } else {
+                let rng = rng(self)?;
+                self.heap.symbolic(Kind::FcnSet, 0, &[dom, rng])
+            };
+            // A member with nothing left to test has no values to test.
+            return self
+                .non_fcn_member(x, set, "a set of functions")
+                .map(|member| member.then(Vec::new));
         }
         let d = self.domain(x)?;
         let d = self.work_norm(d)?;
@@ -2549,6 +2760,14 @@ impl Machine {
                 let base = v.data[0];
                 let query_kind = self.heap.kind(x);
                 if !matches!(query_kind, Some(Kind::Set | Kind::SetEnum | Kind::Interval)) {
+                    if !self.heap.store().semantics().tlc_comparisons
+                        && compare::class(&self.heap, x) != compare::Class::Set
+                    {
+                        if x.as_model_id().is_some() {
+                            return self.mv_member(x);
+                        }
+                        return self.open_kind_member(x, set, "a powerset", crate::eq3::Apart::Set);
+                    }
                     return Err(eval_err(
                         "Attempted to check if a non-enumerable value is an element of SUBSET",
                     ));
@@ -2567,7 +2786,7 @@ impl Machine {
             Kind::SeqSet => {
                 let base = v.data[0];
                 if !x.is_compound() || !self.heap.view(x).kind.is_fcn() {
-                    return self.non_fcn_member(x, "a set of sequences");
+                    return self.non_fcn_member(x, set, "a set of sequences");
                 }
                 let xv = self.heap.view(x);
                 if (xv.kind != Kind::IntFcn || xv.lo != 1)
@@ -2620,7 +2839,7 @@ impl Machine {
                         return self.open_fcn_member(x, &names, &|_| rng, "a set of functions");
                     }
                 }
-                let Some(vals) = self.fcn_set_values(x, dom)? else {
+                let Some(vals) = self.fcn_set_values(x, dom, &mut |_: &mut Self| Ok(rng))? else {
                     return Ok(false);
                 };
                 for e in vals {
@@ -2634,7 +2853,7 @@ impl Machine {
                 let n = v.data.len() / 2;
                 let (names, sets) = (v.data[..n].to_vec(), v.data[n..].to_vec());
                 if !x.is_compound() || !self.heap.view(x).kind.is_fcn() {
-                    return self.non_fcn_member(x, "a set of records");
+                    return self.non_fcn_member(x, set, "a set of records");
                 }
                 let xv = self.heap.view(x);
                 if (xv.kind != Kind::Fcn || xv.keys().iter().any(|k| k.as_str_id().is_none()))
@@ -2672,7 +2891,7 @@ impl Machine {
             Kind::Product => {
                 let sets = v.data.to_vec();
                 if !x.is_compound() || !self.heap.view(x).kind.is_fcn() {
-                    return self.non_fcn_member(x, "a set of tuples");
+                    return self.non_fcn_member(x, set, "a set of tuples");
                 }
                 let xv = self.heap.view(x);
                 if xv.kind == Kind::Fcn
@@ -4861,9 +5080,14 @@ mod tests {
             let empty_sequence = m.heap.tuple(&[]);
             assert_eq!(m.member(empty_sequence, sequences), Ok(true));
             let scalar_sequence = m.heap.tuple(&[zero]);
-            let error = m.member(scalar_sequence, sequences).unwrap_err();
-            assert_eq!(error.kind(), crate::ErrorKind::Eval);
-            assert!(error.message().contains("not a function"));
+            if tlc {
+                let error = m.member(scalar_sequence, sequences).unwrap_err();
+                assert_eq!(error.kind(), crate::ErrorKind::Eval);
+                assert!(error.message().contains("not a function"));
+            } else {
+                // A product with an empty factor is empty (ADR 0172).
+                assert_eq!(m.member(scalar_sequence, sequences), Ok(false));
+            }
             assert_eq!(m.heap.view(sequences).data, &[product]);
 
             let mut values = vec![zero];

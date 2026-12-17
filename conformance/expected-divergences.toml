@@ -1163,3 +1163,161 @@ exit_code_pair = { expected = 76, actual = 12 }
 fields = ["verdict", "error_class", "violated_property"]
 justification = "D-060: B leaves g' free, so ENABLED <<B>>_g is TRUE at (x = 1, h = 2) although g never changes, and [](~ENABLED <<B>>_g) is violated there. TLC stops at the same state with its WF/SF message: B does not specify the primed value of g. No trace validation is excused."
 link = "docs/divergences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free"
+
+# D-062: a value that is not a function in a set of tuples with an empty
+# factor is in no such set whatever the value is; TLC fails on the non-tuple.
+
+[[divergence]]
+id = "d062-empty-product-append-member"
+pattern = "specifications/AppendMember/AppendMember.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-empty-product-base-valid-intervals"
+pattern = "specifications/BaseValidIntervals/BaseValidIntervals.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-empty-product-except-member"
+pattern = "specifications/ExceptMember/ExceptMember.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-empty-product-function-member"
+pattern = "specifications/FunctionMember/FunctionMember.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-empty-product-make-fcn-member"
+pattern = "specifications/MakeFcnMember/MakeFcnMember.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-empty-product-record-member-after"
+pattern = "specifications/RecordMemberAfter/RecordMemberAfter.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-empty-product-record-member-before"
+pattern = "specifications/RecordMemberBefore/RecordMemberBefore.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-empty-product-tuple-member-after"
+pattern = "specifications/TupleMemberAfter/TupleMemberAfter.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-empty-product-tuple-member-before"
+pattern = "specifications/TupleMemberBefore/TupleMemberBefore.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-empty-product-receiver-after-projection"
+pattern = "specifications/ReceiverAfterProjection/ReceiverAfterProjection.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-empty-product-receiver-after-finiteness"
+pattern = "specifications/ReceiverAfterFiniteness/ReceiverAfterFiniteness.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+generated_count_pair = { expected = 1, actual = 3 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
+justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-unspecified-sizedproductreceiver"
+pattern = "specifications/SizedProductReceiver/SizedProductReceiver.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-062: TLA+ does not say whether 0 is one of the pairs of (0..1) \\X (0..1). dive stops with unspecified-value at TLC's evaluation-error verdict, exit and counts, with Core's general class TLC_NESTED_EXPRESSION (2103); TLC stops with TLC_FINGERPRINT_EXCEPTION because 0 is not a tuple. No strict-profile or trace-validation difference is authorized."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-literal-member-raw-scalar-prefix-error"
+pattern = "specifications/RawScalarPrefixError/RawScalarPrefixError.cfg"
+profile = "dive"
+exit_code_pair = { expected = 76, actual = 0 }
+generated_count_pair = { expected = 2, actual = 3 }
+expected_verdict = "success"
+error_class_pair = { expected = "TLC_INVARIANT_EVALUATION_FAILED", actual = "TLC_SUCCESS" }
+fields = ["verdict", "counts.distinct_states", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-062: TRUE \\in {1, TRUE} is TRUE because the element itself is in the set. The invariant holds on all 3 states (3 distinct, depth 3). TLC stops at the second state with TLC_INVARIANT_EVALUATION_FAILED on comparing TRUE with 1 and reports a two-state error prefix. The successful default check has no error prefix. Independent validation of any reported trace is required."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d062-literal-member-raw-tuple-prefix-error"
+pattern = "specifications/RawTuplePrefixError/RawTuplePrefixError.cfg"
+profile = "dive"
+exit_code_pair = { expected = 76, actual = 0 }
+generated_count_pair = { expected = 2, actual = 3 }
+expected_verdict = "success"
+error_class_pair = { expected = "TLC_INVARIANT_EVALUATION_FAILED", actual = "TLC_SUCCESS" }
+fields = ["verdict", "counts.distinct_states", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-062: <<TRUE>> \\in {<<1>>, <<TRUE>>} is TRUE because the element itself is in the set. The invariant holds on all 3 states (3 distinct, depth 3). TLC stops at the second state with TLC_INVARIANT_EVALUATION_FAILED on comparing TRUE with 1 and reports a two-state error prefix. The successful default check has no error prefix. Independent validation of any reported trace is required."
+link = "docs/divergences.md#registry"

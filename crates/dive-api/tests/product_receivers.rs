@@ -47,6 +47,18 @@ fn empty_products_keep_their_non_tuple_membership_demand() {
                 fp: Some(0),
                 ..CheckRequest::default()
             };
+            if !compat_tlc {
+                // Every product here has an empty factor, so `x` is in none
+                // of them whatever it is (ADR 0172), where TLC fails on the
+                // non-tuple.
+                for switches in ["", "-fold", "-memo", "-hashcons", "-symbolic-member"] {
+                    let core = check_file_core_opts(&req, switches).expect("Core run");
+                    let doc = core.to_json();
+                    assert_eq!(doc["verdict"], "success", "{name}/{switches}: {doc}");
+                    assert_eq!(doc["statistics"]["distinct"], 3, "{name}/{switches}");
+                }
+                continue;
+            }
             let reference = check_file(&req).expect("Reference run");
             let doc = reference.to_json();
             assert_eq!(doc["verdict"], "evaluation-error");

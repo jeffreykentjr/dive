@@ -180,6 +180,13 @@ pub fn record(rendering: &str) -> String {
     format!("fnv1a64:{hash:016x}:{}", rendering.len())
 }
 
+/// Consumes this pass of `site` without checking it: the pass's record
+/// holds a result the default profile no longer gives, which the caller
+/// asserts directly.
+pub fn skip(site: &str) {
+    let _ = next_key(site);
+}
+
 /// Asserts that `actual` renders as the agreed record for this pass of
 /// `site` in `records` (the test file's agreed JSON).
 ///

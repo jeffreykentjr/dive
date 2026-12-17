@@ -66,6 +66,11 @@ reproduce TLC:
   reports `TLC_FINGERPRINT_EXCEPTION` (2147); dive reports its general class,
   `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state and exit
   ([D-061](#d-061-general-class-at-an-initial-invariant-error)).
+- `Cardinality` of a set that holds values of different shapes, such as
+  `{<<1, TRUE>>, <<1, 3>>}`, refuses by name, where TLC's checked comparison
+  may fail or answer by its asymmetric rules; TLC stops with an evaluation
+  error. The controls are `LiteralNormalizationError` and
+  `TupleLaterFieldError` in `literal-set-history-primary`.
 - In simulation, `TLCGet("diameter")` numbers the traces of the whole run,
   where TLC numbers each worker's; `TLCSet("exit", TRUE)` is reported as a
   stop, where TLC reports success; and `TLCGet("duration")` is read only in
@@ -1965,6 +1970,31 @@ strong-Kleene: `TRUE \in {1, 2} \cup {TRUE}`, `"none" \in Nat \cup {"none"}`,
 `TRUE`, and `\A x \in {TRUE} \cup {1} : x \in {TRUE, 1}` holds.
 `Cardinality({TRUE} \cup {1})` and `{TRUE, 1, 2} \subseteq {TRUE, 1}` stop
 with `unspecified-value`.
+
+A value of another kind than every element of a set of functions, records,
+tuples or sequences, or than every element of `SUBSET S`, is in it only if it
+equals one of them, which TLA+ does not say. Such a membership is `FALSE` when
+the set is empty and stops with `unspecified-value` otherwise:
+
+| Expression | dive |
+|---|---|
+| `1 \in {1, 2} \X {3}`, `1 \in [a : {1}]`, `TRUE \in [{1} -> {2}]` | `unspecified-value` |
+| `1 \in Seq({1})`, `1 \in SUBSET {1}`, `<<1>> \in SUBSET {1}` | `unspecified-value` |
+| `1 \in [{} -> {}]`, `1 \in SUBSET {}` | `unspecified-value`: `[{} -> {}]` is `{<<>>}` and `SUBSET {}` is `{{}}` |
+| `1 \in {1} \X {}`, `1 \in [a : {}]`, `1 \in [{1} -> {}]` | `FALSE`: the set is empty |
+
+TLC stops with an error on all of these. A string in such a set, or a set
+that holds a function or a string, is decided under each way of deciding the
+equalities, as above; so is a membership in an expression that connectives
+alone do not decide.
+
+The library operators that compare elements decide as connectives do:
+`Contains(s, x)` is `TRUE` when some element of `s` equals `x`, whatever
+the others; `IsPrefix(s, t)` is `FALSE` when a pair of elements surely
+differs; `IsInjective(f)` is `FALSE` when two values are surely equal.
+When an open comparison decides one of them, as in
+`Contains(<<TRUE>>, 1)`, dive stops with
+`unsupported: undecided-unspecified-dependence`.
 
 `--compat=tlc` keeps TLC's comparisons and errors.
 

@@ -45,13 +45,27 @@ fn module(i: usize, expr: &str, context: &str) -> String {
     if expr.replace("UG!", "").contains("G!") {
         instances.push_str("G == INSTANCE Graphs\n");
     }
+    if expr.contains("SE!") {
+        instances.push_str("SE == INSTANCE SequencesExt\n");
+    }
+    if expr.contains("Fn!") {
+        instances.push_str("Fn == INSTANCE Functions\n");
+    }
     format!(
         "---- MODULE Case{i} ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nVARIABLE v\n{instances}{assume}Init == {init}\nNext == {next}\nInv == {inv}\n====\n"
     )
 }
 
-/// The case's outcome class, and the run's message.
-fn outcome(dir: &std::path::Path, i: usize, expr: &str, context: &str) -> (String, String) {
+/// The case's outcome class, and the run's message, in the default profile
+/// or under `--compat=tlc`, where TLC's evaluation error is the class
+/// `evaluation-error`.
+fn outcome(
+    dir: &std::path::Path,
+    i: usize,
+    expr: &str,
+    context: &str,
+    compat_tlc: bool,
+) -> (String, String) {
     let file = dir.join(format!("Case{i}.tla"));
     std::fs::write(&file, module(i, expr, context)).expect("spec");
     std::fs::write(
@@ -66,6 +80,7 @@ fn outcome(dir: &std::path::Path, i: usize, expr: &str, context: &str) -> (Strin
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../dive-eval/tests/fixtures/community-modules"),
         ],
+        compat_tlc,
         workers: Some(1),
         seed: Some(0),
         fp: Some(0),
@@ -89,6 +104,7 @@ fn outcome(dir: &std::path::Path, i: usize, expr: &str, context: &str) -> (Strin
             "unspecified-value".to_owned()
         }
         ("unsupported", _) => "unsupported".to_owned(),
+        ("evaluation-error", _) if compat_tlc => "evaluation-error".to_owned(),
         (other, _) => format!("{other} ({distinct} states)"),
     };
     (class, message)
@@ -116,11 +132,23 @@ fn core_follows_the_case_table() {
             .or_else(|| case["expect"].as_str())
             .expect("expect");
         let context = case["context"].as_str().unwrap_or("inv");
-        let (got, message) = outcome(&dir, i, expr, context);
+        let (got, message) = outcome(&dir, i, expr, context, false);
         if got != want {
             failures.push(format!(
                 "{expr} [{context}]: want {want}, got {got}: {message}"
             ));
+        }
+        // The outcome under `--compat=tlc`, where the row records it.
+        if let Some(want) = case["core_compat"]
+            .as_str()
+            .or_else(|| case["compat"].as_str())
+        {
+            let (got, message) = outcome(&dir, i, expr, context, true);
+            if got != want {
+                failures.push(format!(
+                    "{expr} [{context}, --compat=tlc]: want {want}, got {got}: {message}"
+                ));
+            }
         }
     }
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
