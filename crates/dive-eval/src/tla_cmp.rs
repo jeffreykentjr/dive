@@ -350,7 +350,7 @@ pub(crate) fn require_stored_identity(
         return Ok(());
     }
     for v in values.iter().flatten() {
-        require_identity(v, ctx, 0)?;
+        require_identity(v, ctx, 0, IdentitySource::Evaluation)?;
     }
     Ok(())
 }
@@ -358,10 +358,32 @@ pub(crate) fn require_stored_identity(
 /// Requires the identity of `v`, as storing it does: an unbuilt literal
 /// anywhere inside it fails with the identity's error.
 pub(crate) fn require_value_identity(v: &Value, ctx: dive_value::Ctx) -> Result<()> {
-    require_identity(v, ctx, 0)
+    require_identity(v, ctx, 0, IdentitySource::Evaluation)
 }
 
-fn require_identity(v: &Value, ctx: dive_value::Ctx, depth: u32) -> Result<()> {
+/// Decoded states have canonical value order but carry no proof of set identity.
+pub(crate) fn require_decoded_state_identity(
+    values: &[Option<Value>],
+    ctx: dive_value::Ctx,
+) -> Result<()> {
+    for value in values.iter().flatten() {
+        require_identity(value, ctx, 0, IdentitySource::Decoded)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum IdentitySource {
+    Evaluation,
+    Decoded,
+}
+
+fn require_identity(
+    v: &Value,
+    ctx: dive_value::Ctx,
+    depth: u32,
+    source: IdentitySource,
+) -> Result<()> {
     if depth > 256 {
         return Err(crate::EvalError::unsupported(
             "unbuilt-literal-depth: the identity of a value nested more than 256 levels deep",
@@ -375,21 +397,24 @@ fn require_identity(v: &Value, ctx: dive_value::Ctx, depth: u32) -> Result<()> {
             }
             if let Some(elems) = s.stored_elements().or_else(|| s.raw_elements()) {
                 for e in elems {
-                    require_identity(e, ctx, depth + 1)?;
+                    require_identity(e, ctx, depth + 1, source)?;
+                }
+                if matches!(source, IdentitySource::Decoded) {
+                    crate::eq3::check_identity(elems, ctx)?;
                 }
                 return Ok(());
             }
             if s.as_deferred().is_none() {
                 for (_, c) in s.components() {
-                    require_identity(&c, ctx, depth + 1)?;
+                    require_identity(&c, ctx, depth + 1, source)?;
                 }
             }
             Ok(())
         }
         Value::Fcn(f) => {
             for (k, x) in f.iter() {
-                require_identity(&k, ctx, depth + 1)?;
-                require_identity(x, ctx, depth + 1)?;
+                require_identity(&k, ctx, depth + 1, source)?;
+                require_identity(x, ctx, depth + 1, source)?;
             }
             Ok(())
         }

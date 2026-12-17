@@ -28,6 +28,9 @@ registers and caches. It then checks:
 
 - that the first state is one Init produces, and every later state
   follows from the previous one by the original next-state relation;
+- under TLA+ comparisons, that each stored state's values have a determined
+  identity. For example, a state holding `[a |-> {1, TRUE}]` is invalid with
+  `unspecified-value`, even if the property only reads another variable;
 - every configured safety obligation along the way, and the claimed ending;
 - for a lasso, the closing edge, the complete property claims and fairness.
 

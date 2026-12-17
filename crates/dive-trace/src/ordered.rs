@@ -134,15 +134,17 @@ impl Driver<'_> {
             if let Some(error) = stop {
                 return Err(error);
             }
-            if let Some(event) = decision {
-                return Ok((event, emitted));
-            }
+            // Generation checks stored identity after notifying the sink.
+            // A sink decision does not certify the candidate if that check fails.
             if let Err(error) = outcome {
                 return execution_error(
                     if self.initial { Site::Init } else { Site::Next },
                     error.error,
                 )
                 .map(|event| (event, emitted));
+            }
+            if let Some(event) = decision {
+                return Ok((event, emitted));
             }
         }
         Ok((Event::End, emitted))
@@ -215,11 +217,11 @@ impl Driver<'_> {
             if let Some(error) = failure {
                 return Err(error);
             }
-            if let Some(event) = decision {
-                return Ok(Err(event));
-            }
             if let Err(error) = outcome {
                 return execution_error(site, error.error).map(Err);
+            }
+            if let Some(event) = decision {
+                return Ok(Err(event));
             }
         }
         Ok(source
@@ -285,11 +287,11 @@ impl Driver<'_> {
             if let Some(error) = stop {
                 return Err(error);
             }
-            if let Some(event) = decision {
-                return Ok(event);
-            }
             if let Err(error) = outcome {
                 return execution_error(Site::Init, error.error);
+            }
+            if let Some(event) = decision {
+                return Ok(event);
             }
         }
         Ok(if emitted {
@@ -354,11 +356,11 @@ impl Driver<'_> {
             if let Some(error) = stop {
                 return Err(error);
             }
-            if let Some(event) = decision {
-                return Ok(event);
-            }
             if let Err(error) = outcome {
                 return execution_error(Site::Next, error.error);
+            }
+            if let Some(event) = decision {
+                return Ok(event);
             }
         }
         if !emitted && self.model.settings.check_deadlock {
@@ -431,13 +433,13 @@ impl Driver<'_> {
             if let Some(error) = stop {
                 return Err(error);
             }
+            if let Err(error) = outcome {
+                return execution_error(Site::Next, error.error);
+            }
             if capped {
                 return Ok(Event::Refused(
                     "ordered diagnostic exceeds 256 cumulative emissions".into(),
                 ));
-            }
-            if let Err(error) = outcome {
-                return execution_error(Site::Next, error.error);
             }
             for (ordinal, state) in candidates.iter().enumerate() {
                 let candidate = Successor {

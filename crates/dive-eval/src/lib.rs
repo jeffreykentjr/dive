@@ -637,7 +637,7 @@ impl Evaluator {
     }
 
     /// Requires the identity of every value a state stores, as successor
-    /// generation does before a state is emitted: a set literal whose
+    /// generation does after emitting a state: a set literal whose
     /// identity TLA+ leaves open (ADR 0172 rule 1) anywhere inside a value
     /// fails with its `unspecified-value` error.
     ///
@@ -645,6 +645,30 @@ impl Evaluator {
     /// That error, or a named refusal where the kernel cannot decide.
     pub fn require_state_identity(&self, state: &[Option<Value>]) -> Result<(), EvalError> {
         crate::tla_cmp::require_stored_identity(state, self.core.ctx)
+    }
+
+    /// Requires a decoded state's explicit sets to have a determined identity
+    /// under TLA+ comparisons, including sets nested inside records or sequences.
+    /// Decoding establishes a representation but does not run the TLA+ set
+    /// constructor. TLC comparisons use the source replay's existing checks.
+    ///
+    /// ```
+    /// use dive_eval::{EvalError, Evaluator};
+    /// use dive_value::Value;
+    ///
+    /// fn check_row(evaluator: &Evaluator, row: &[Option<Value>]) -> Result<(), EvalError> {
+    ///     evaluator.require_decoded_state_identity(row)
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    /// Returns an `unspecified-value` error for a set with ambiguous identity,
+    /// or a named refusal where the kernel cannot decide.
+    pub fn require_decoded_state_identity(&self, state: &[Option<Value>]) -> Result<(), EvalError> {
+        if self.core.opts.comparisons == Comparisons::Tla {
+            crate::tla_cmp::require_decoded_state_identity(state, self.core.ctx)?;
+        }
+        Ok(())
     }
 
     /// First actual external-input refusal, including one caught during startup
