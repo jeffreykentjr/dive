@@ -776,6 +776,15 @@ impl Core {
                 self.select_field(r, &name, e, st.control)
             }
             Expr::Except { base, updates } => self.eval_except(env, st, *base, updates, e),
+            Expr::ExceptAt if !self.opts.tlc_except_at => {
+                let reference = ir.lexical_at(e).ok_or_else(|| {
+                    EvalError::unsupported("unavailable lexical EXCEPT @ binding")
+                })?;
+                match self.slot(env, reference)? {
+                    Sv::Val(value) => Ok(Ev::V(value.clone())),
+                    _ => Err(EvalError::unsupported("unavailable lexical EXCEPT @ value")),
+                }
+            }
             Expr::ExceptAt => {
                 if let Some(v) = &env.dynamic.at {
                     Ok(Ev::V(v.clone()))
@@ -3072,10 +3081,18 @@ impl Core {
                 }
                 Some(at) => {
                     let at = self.embed(at)?;
-                    let saved = env.dynamic.at.replace(at);
-                    let rhs = self.eval(env, st, u.value);
-                    env.dynamic.at = saved;
-                    let rhs = rhs?;
+                    let rhs = if self.opts.tlc_except_at {
+                        let saved = env.dynamic.at.replace(at);
+                        let rhs = self.eval(env, st, u.value);
+                        env.dynamic.at = saved;
+                        rhs?
+                    } else if let Some(slot) = u.at_slot {
+                        let mut inner = env.clone();
+                        inner.bind(slot.index(), Sv::Val(at));
+                        self.eval(&mut inner, st, u.value)?
+                    } else {
+                        self.eval(env, st, u.value)?
+                    };
                     result = self.take_except_ev(result, &path, rhs)?;
                 }
             }

@@ -1445,9 +1445,20 @@ impl Session {
                             _ => return Err(partial(e)),
                         }
                     }
-                    value = self.except(env, st, &value, &path, u.value)?;
+                    value = self.except(env, st, &value, &path, u)?;
                 }
                 Ok(value)
+            }
+            Expr::ExceptAt if !self.core.opts.tlc_except_at => {
+                let slot = ir
+                    .lexical_at(e)
+                    .and_then(|reference| env.slot(reference))
+                    .cloned()
+                    .ok_or(Fail::Unsupported {
+                        expr: e,
+                        what: "unavailable lexical EXCEPT @ binding",
+                    })?;
+                self.force(env, st, &slot, e)
             }
             Expr::ExceptAt => env.dynamic.at.clone().ok_or(Fail::Unsupported {
                 expr: e,
@@ -2507,20 +2518,23 @@ impl Session {
     }
 
     /// `[value EXCEPT !path = new]`, with `@` the value at `path`.
-    fn except(&self, env: &mut AEnv, st: &ASt, value: &Abs, path: &[Value], new: ExprId) -> R<Abs> {
+    fn except(
+        &self,
+        env: &mut AEnv,
+        st: &ASt,
+        value: &Abs,
+        path: &[Value],
+        update: &dive_ir::ExceptUpdate,
+    ) -> R<Abs> {
         let Some((first, rest)) = path.split_first() else {
-            let mut inner = env.clone();
-            inner.dynamic.at = Some(value.clone());
-            return self.eval_in(&mut inner, st, new);
+            return self.except_rhs(env, st, value.clone(), update);
         };
         let Some(mut p) = value.entries() else {
             // A hidden function: the update of its value at `path`.
             let at = path.iter().fold(value.clone(), |f, k| {
                 Term::op(TermOp::Apply, vec![f, Abs::Known(k.clone())])
             });
-            let mut inner = env.clone();
-            inner.dynamic.at = Some(at);
-            let v = self.eval_in(&mut inner, st, new)?;
+            let v = self.except_rhs(env, st, at, update)?;
             return Ok(Term::op(
                 TermOp::Except,
                 vec![value.clone(), Abs::Known(Value::tuple(path.to_vec())), v],
@@ -2529,7 +2543,7 @@ impl Session {
         let mut found = false;
         for (k, v) in &mut p.entries {
             if k == first {
-                *v = self.except(env, st, v, rest, new)?;
+                *v = self.except(env, st, v, rest, update)?;
                 found = true;
             }
         }
@@ -2538,6 +2552,16 @@ impl Session {
             return Ok(value.clone());
         }
         Ok(close(p.shape, p.entries, self.core.ctx)?)
+    }
+
+    fn except_rhs(&self, env: &AEnv, st: &ASt, at: Abs, update: &dive_ir::ExceptUpdate) -> R<Abs> {
+        let mut inner = env.clone();
+        if self.core.opts.tlc_except_at {
+            inner.dynamic.at = Some(at);
+        } else if let Some(slot) = update.at_slot {
+            inner.bind(slot.index(), abs_slot(at));
+        }
+        self.eval_in(&mut inner, st, update.value)
     }
 
     // ---------------------------------------------------------------------

@@ -270,14 +270,17 @@ fn every_expression_keeps_child_order_and_stops_on_first_error() {
                 ExceptUpdate {
                     path: Box::from([ExprId(11), ExprId(2)]),
                     value: ExprId(5),
+                    at_slot: None,
                 },
                 ExceptUpdate {
                     path: Box::from([]),
                     value: ExprId(3),
+                    at_slot: None,
                 },
                 ExceptUpdate {
                     path: Box::from([ExprId(7)]),
                     value: ExprId(11),
+                    at_slot: None,
                 },
             ]),
         },

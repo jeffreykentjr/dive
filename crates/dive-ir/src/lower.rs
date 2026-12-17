@@ -35,7 +35,7 @@ use dive_sema::Analysis;
 use dive_sema::model::{
     DeclKind, DefKind as SemaDefKind, Key, Model, NodeId, NodeKind, OpApplData, Subst,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Why lowering failed. Lowering an accepted analysis only fails on an
 /// internal inconsistency, which is a bug.
@@ -144,6 +144,8 @@ struct Lowerer<'a> {
     exprs: Vec<Node>,
     sema_nodes: Vec<u32>,
     prime_origins: Vec<(ExprId, Origin)>,
+    at_components: HashSet<NodeId>,
+    lexical_at: BTreeMap<ExprId, LocalRef>,
     refusals: Vec<Refusal>,
     // Scope while lowering one top-level definition.
     frames: Vec<Frame>,
@@ -188,6 +190,15 @@ impl<'a> Lowerer<'a> {
             exprs: Vec::new(),
             sema_nodes: Vec::new(),
             prime_origins: Vec::new(),
+            at_components: m
+                .nodes()
+                .iter()
+                .filter_map(|node| match node.kind {
+                    NodeKind::At { component, .. } => Some(component),
+                    _ => None,
+                })
+                .collect(),
+            lexical_at: BTreeMap::new(),
             refusals: Vec::new(),
             frames: Vec::new(),
             bindings: Vec::new(),
@@ -873,7 +884,14 @@ impl<'a> Lowerer<'a> {
                 node,
             ),
             NodeKind::Str(s) => self.push(Expr::Str(s.as_str().into()), node),
-            NodeKind::At { .. } => self.push(Expr::ExceptAt, node),
+            NodeKind::At { component, .. } => {
+                let binding = self.lookup_binding(*component);
+                let expr = self.push(Expr::ExceptAt, node);
+                if let Some(Binding::Slot { depth, slot }) = binding {
+                    self.lexical_at.insert(expr, self.local_ref(depth, slot));
+                }
+                expr
+            }
             NodeKind::Label(d) => {
                 let name = self.m.name(d.name).to_owned();
                 let body = match d.body {
@@ -1582,10 +1600,26 @@ impl<'a> Lowerer<'a> {
                             path.push(self.expr(*c));
                         }
                     }
+                    let mark = self.bindings.len();
+                    let at_slot = if self.at_components.contains(o) {
+                        let slot = self.alloc_slot("@".into(), SlotKind::Bound);
+                        self.bindings.push((
+                            *o,
+                            Binding::Slot {
+                                depth: self.depth(),
+                                slot,
+                            },
+                        ));
+                        Some(slot)
+                    } else {
+                        None
+                    };
                     let value = self.opt_expr(p.operands.get(1), *o);
+                    self.bindings.truncate(mark);
                     updates.push(ExceptUpdate {
                         path: path.into(),
                         value,
+                        at_slot,
                     });
                 }
                 Expr::Except {
@@ -1749,6 +1783,7 @@ impl<'a> Lowerer<'a> {
             lexical_names: crate::intern::lexical_names(self.analysis),
             sema_nodes: self.sema_nodes,
             prime_origins: self.prime_origins,
+            lexical_at: self.lexical_at,
             bound_consts: std::collections::BTreeMap::new(),
             bound_defs: std::collections::BTreeMap::new(),
         };

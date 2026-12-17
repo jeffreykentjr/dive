@@ -216,6 +216,9 @@ impl Specializer<'_> {
         if let Some(&origin) = self.prime_origins.get(&like) {
             self.out.prime_origins.push((id, origin));
         }
+        if let Some(reference) = self.original.lexical_at(like) {
+            self.out.lexical_at.insert(id, reference);
+        }
         id
     }
 

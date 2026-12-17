@@ -628,6 +628,8 @@ pub struct Semantics {
     /// (D-060, the default profile): the answer is TRUE. Off, the read of
     /// the unassigned variable fails, as TLC's does.
     pub free_primes: bool,
+    /// Read `@` at a local operator's call site, as in the TLC profile.
+    pub tlc_except_at: bool,
 }
 
 impl Semantics {
@@ -641,6 +643,7 @@ impl Semantics {
             tlc_comparisons: true,
             tlc_exploration: true,
             free_primes: false,
+            tlc_except_at: true,
         }
     }
 }

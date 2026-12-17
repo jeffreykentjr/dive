@@ -126,6 +126,8 @@ pub struct Options {
     pub action_composition: ActionComposition,
     /// `ENABLED <<A>>_v` with free primed variables.
     pub free_primes: FreePrimes,
+    /// Read `@` at a local operator's call site, as in the TLC profile.
+    pub tlc_except_at: bool,
 }
 
 /// The stack size evaluation needs at [`DEFAULT_MAX_DEPTH`], with room to
@@ -150,6 +152,7 @@ impl Options {
             warnings: true,
             action_composition: ActionComposition::Off,
             free_primes: FreePrimes::Refuse,
+            tlc_except_at: true,
         }
     }
 
@@ -170,6 +173,7 @@ impl Options {
             warnings: true,
             action_composition: ActionComposition::Tla,
             free_primes: FreePrimes::Decide,
+            tlc_except_at: false,
         }
     }
 
