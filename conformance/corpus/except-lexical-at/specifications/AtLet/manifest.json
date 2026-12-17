@@ -1,0 +1,19 @@
+{
+  "sources": ["https://github.com/jeffreykentjr/dive/issues/1934"],
+  "authors": ["dive"],
+  "tags": ["probe", "except"],
+  "modules": [
+    {
+      "path": "specifications/AtLet/AtLet.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/AtLet/AtLet.cfg",
+          "runtime": "unknown",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

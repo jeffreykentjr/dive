@@ -703,3 +703,10 @@ id = "simulation-stops"
 path = "conformance/corpus/simulation-stops"
 license = "MIT"
 layout = "examples-manifest"
+
+# An EXCEPT update calls a LET operator written under another update (#1934).
+[[corpus]]
+id = "except-lexical-at"
+path = "conformance/corpus/except-lexical-at"
+license = "MIT"
+layout = "examples-manifest"
