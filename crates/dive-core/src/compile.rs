@@ -3507,9 +3507,25 @@ impl Compiler<'_> {
                 for u in updates {
                     let path = self.ps(&u.path, env, mode)?;
                     let at = self.alloc();
+                    let lexical = u.at_slot.filter(|_| {
+                        self.m.heap.store().semantics().except_at
+                            == crate::store::ExceptAtBinding::Lexical
+                    });
+                    let saved = lexical
+                        .map(|slot| {
+                            let binding =
+                                self.envs[env].slots.get_mut(slot.index()).ok_or_else(|| {
+                                    Error::internal("EXCEPT binding outside its frame")
+                                })?;
+                            Ok::<_, Error>((slot.index(), std::mem::replace(binding, Sb::Flat(at))))
+                        })
+                        .transpose()?;
                     self.at_stack.push(at);
                     let v = self.p(u.value, env, mode);
                     self.at_stack.pop();
+                    if let Some((slot, previous)) = saved {
+                        self.envs[env].slots[slot] = previous;
+                    }
                     out.push(Update {
                         path: path.into(),
                         at,
@@ -3527,6 +3543,16 @@ impl Compiler<'_> {
                     base: b,
                     updates: out.into(),
                 })
+            }
+            Expr::ExceptAt
+                if self.m.heap.store().semantics().except_at
+                    == crate::store::ExceptAtBinding::Lexical =>
+            {
+                let reference = self
+                    .ir
+                    .lexical_at(e)
+                    .ok_or_else(|| Error::unsupported("unavailable lexical EXCEPT @ binding"))?;
+                self.local(reference, env, mode)
             }
             Expr::ExceptAt => match self.at_stack.last() {
                 Some(&at) => self.push(Node::Slot(at)),

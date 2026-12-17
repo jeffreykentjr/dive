@@ -164,8 +164,7 @@ INVARIANT Inner
 CHECK_DEADLOCK FALSE
 '''
 
-# A closure applied under another update refuses where it reads @: TLC reads
-# the caller's @ there.
+# A closure applied under another update reads the @ it closes over.
 [[entry]]
 id = "closure-at-other"
 kind = "source"

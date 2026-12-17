@@ -64,7 +64,7 @@ enum Task {
     IntegerDifference(usize),
     ScalarChoice(Scope, ExprId, ExprId, Mode),
     ClosedBinder(Scope, ExprId, ExprId, Mode, bool),
-    AtBody(Scope, ExprId, Mode),
+    AtBody(Scope, ExprId, Option<dive_ir::Slot>, Mode),
     EndAt,
     EndExcept,
 }
@@ -83,7 +83,7 @@ struct Walk<'a> {
     closed_functions: bool,
     guarded_updates: bool,
     integer_slots: Vec<(Arc<Frame>, usize)>,
-    lexical_at: Option<Scope>,
+    lexical_at: Option<(Scope, Option<dive_ir::Slot>)>,
     except_active: bool,
 }
 
@@ -765,11 +765,11 @@ impl Walk<'_> {
                         Task::Result(info),
                     ])?;
                 }
-                Task::AtBody(scope, body, mode) => {
+                Task::AtBody(scope, body, at_slot, mode) => {
                     if self.lexical_at.is_some() || scope.env.dynamic.at.is_some() {
                         return Ok(false);
                     }
-                    self.lexical_at = Some(scope.clone());
+                    self.lexical_at = Some((scope.clone(), at_slot));
                     self.schedule([
                         Task::Expression(scope, body, mode, true),
                         Task::EndAt,
@@ -1267,7 +1267,7 @@ impl Walk<'_> {
                 ])?;
             }
             E::ExceptAt if self.guarded_updates => {
-                if !self.at_matches(scope)? {
+                if !self.at_matches(scope, expr)? {
                     return Ok(false);
                 }
                 // A compiler/runtime scalar-old-leaf guard supplies the actual value.
@@ -1308,7 +1308,7 @@ impl Walk<'_> {
                 self.schedule([
                     Task::Expression(scope.clone(), *base, mode, true),
                     Task::Expression(scope.clone(), *key, mode, true),
-                    Task::AtBody(scope.clone(), update.value, mode),
+                    Task::AtBody(scope.clone(), update.value, update.at_slot, mode),
                     Task::EndExcept,
                 ])?;
             }
@@ -1326,8 +1326,8 @@ impl Walk<'_> {
     // Only the current lexical replacement scope and its entered child frames
     // can interpret @. A genuine dynamic binding, a sibling frame or a captured
     // different substitution context cannot borrow this synthetic authority.
-    fn at_matches(&self, scope: &Scope) -> crate::Result<bool> {
-        let Some(owner) = &self.lexical_at else {
+    fn at_matches(&self, scope: &Scope, expr: ExprId) -> crate::Result<bool> {
+        let Some((owner, slot)) = &self.lexical_at else {
             return Ok(false);
         };
         if scope.env.dynamic.at.is_some()
@@ -1339,6 +1339,19 @@ impl Walk<'_> {
             }
         {
             return Ok(false);
+        }
+        if !self.evaluator.options().tlc_except_at {
+            return Ok(self
+                .evaluator
+                .ir()
+                .lexical_at(expr)
+                .is_some_and(|reference| {
+                    Some(reference.slot) == *slot
+                        && scope
+                            .env
+                            .frame_up(reference.up)
+                            .is_some_and(|frame| Arc::ptr_eq(frame, &owner.env.frame))
+                }));
         }
         let mut frame = Some(&scope.env.frame);
         while let Some(current) = frame {

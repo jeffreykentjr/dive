@@ -1881,6 +1881,21 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-063: Lexical EXCEPT binding
+
+An `@` inside a local operator refers to the EXCEPT update where the
+operator is written. In `AtLet` from the `except-lexical-at` corpus,
+`G(n) == @ + n` is written inside the update of `f[1]` and called from
+the update of `g[2]`. At `x = 0` its argument is 2 and its body reads
+`f[1] = 10`. The sum is 12 and `Other` holds.
+
+The pinned TLC uses `g[2] = 2` in the body as well, giving 4 and
+violating `Other` on the initial state. The pinned golden records exit
+12 and the one-state counterexample. Under the default profile, Core
+and the symbolic engines use the lexical binding. Under `--compat=tlc`,
+Core and trace replay use the update at the call site. The symbolic
+engines refuse this case by name.
+
 ## D-062: Values TLA+ leaves unspecified
 
 | | |

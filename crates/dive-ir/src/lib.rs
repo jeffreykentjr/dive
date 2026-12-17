@@ -121,6 +121,9 @@ pub struct Ir {
     pub(crate) sema_nodes: Vec<u32>,
     /// The operand origin of a primed variable, before prime folding.
     pub(crate) prime_origins: Vec<(ExprId, Origin)>,
+    /// The frame slot of each lexically resolved EXCEPT `@`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) lexical_at: std::collections::BTreeMap<ExprId, LocalRef>,
     /// The definitions a configuration substitutes for constants
     /// ([`Ir::bind_effects`]).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -706,6 +709,12 @@ impl Ir {
     #[must_use]
     pub fn sema_node(&self, id: ExprId) -> Option<usize> {
         self.sema_nodes.get(id.index()).map(|&n| n as usize)
+    }
+
+    /// The lexical frame reference of an EXCEPT `@`.
+    #[must_use]
+    pub fn lexical_at(&self, id: ExprId) -> Option<LocalRef> {
+        self.lexical_at.get(&id).copied()
     }
 
     /// Every use of a refused feature, in definition order.

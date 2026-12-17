@@ -267,6 +267,9 @@ pub struct ExceptUpdate {
     pub path: Box<[ExprId]>,
     /// The new value; `@` inside it is [`Expr::ExceptAt`].
     pub value: ExprId,
+    /// The lexical binding of `@` in this clause, when it is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_slot: Option<crate::Slot>,
 }
 
 /// One substitution `c <- e` of an instance.

@@ -495,6 +495,11 @@ pub(crate) fn semantics(eval: &dive_eval::Options) -> dive_core::Semantics {
         tlc_comparisons: eval.comparisons == dive_eval::Comparisons::Tlc,
         tlc_exploration: eval.exploration == dive_eval::ExplorationOrder::Tlc,
         free_primes: eval.free_primes == dive_eval::FreePrimes::Decide,
+        except_at: if eval.tlc_except_at {
+            dive_core::store::ExceptAtBinding::Caller
+        } else {
+            dive_core::store::ExceptAtBinding::Lexical
+        },
     }
 }
 
