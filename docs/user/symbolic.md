@@ -517,9 +517,9 @@ says `CHECK_DEADLOCK FALSE`, deadlock. Each answer is an entry of
 `invariant-violation` or `deadlock` with a validated trace and its
 `path_depth`. Only `Next` steps count toward length.
 
-Without `--type-invariant` and without a `TypeInvariant` operator, the layout
-is read from the values `Init` assigns and grown, one trial at a time, by the
-values a reachable step leaves it for. A variable or function cell that holds
+When the path checker infers a layout, it starts with the values `Init`
+assigns and grows the layout, one trial at a time, by the values a reachable
+step leaves it for. A variable or function cell that holds
 sequences is laid out as a length and one field per position, so a sequence
 of length L over E elements takes about L times the bits of one element
 instead of one alternative per whole sequence. Each trial can add one to the
@@ -539,6 +539,11 @@ state it checks meets the operator's failing states: a state of an exact
 layer, the last one included, or of the induction chain, which starts from
 every legal state that satisfies the invariants, as the
 [search](#partial-operators-in-reached-states) does.
+When this happens only during induction over an automatically selected
+layout such as `TypeOK`, the checker retries all the invariants over a
+layout inferred from `Init`. A failure on a reached layer still gives its
+named refusal, as does an induction failure with `--type-invariant` or a
+configured `TypeInvariant`.
 
 `--write-path-receipt FILE` records the query and its answer.
 `--verify-path-receipt FILE` repeats the query on the current files and fails
