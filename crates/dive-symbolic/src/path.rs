@@ -516,11 +516,13 @@ fn python_equal(left: &Json, right: &Json) -> bool {
 /// The admitted states of `layer` and their successors under every action:
 /// `bounded_path`'s `image`. Each image is reported to the probe as the
 /// event of `stage`.
-fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, Error> {
+fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> {
     let constraint = cx.model.constraint.clone();
     let admitted = cx.manager.and(layer, &constraint)?;
     if matches!(stage, Stage::Induction) {
-        cx.model.check_action_partials(cx.manager, &admitted)?;
+        cx.model
+            .check_action_partials(cx.manager, &admitted)
+            .map_err(TrialError::induction_partial)?;
     }
     let invalid = cx.manager.and(&admitted, &cx.model.invalid_sources)?;
     require(cx.manager.is_false(&invalid), OUTSIDE_LAYOUT)?;
@@ -539,11 +541,49 @@ enum Stage {
     Induction,
 }
 
+enum TrialError {
+    InductionPartial(Error),
+    Other(Error),
+}
+
+impl TrialError {
+    fn induction_partial(error: Error) -> Self {
+        match error {
+            Error::Refusal(_) => Self::InductionPartial(error),
+            _ => Self::Other(error),
+        }
+    }
+
+    fn error(&self) -> &Error {
+        match self {
+            Self::InductionPartial(error) | Self::Other(error) => error,
+        }
+    }
+}
+
+impl From<Error> for TrialError {
+    fn from(error: Error) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<TrialError> for Error {
+    fn from(error: TrialError) -> Self {
+        match error {
+            TrialError::InductionPartial(error) | TrialError::Other(error) => error,
+        }
+    }
+}
+
 /// The k-induction step of `length`: from every legal state that satisfies
 /// the invariants, `length` constrained steps through safe states, then
 /// one unsafe state, or none. The base case is the layers up to `length`.
 /// With deadlock checked, a safe state is also not `deadlocked`.
-fn induction_step(cx: &mut Cx<'_>, length: u32, deadlocked: Option<&Bdd>) -> Result<Json, Error> {
+fn induction_step(
+    cx: &mut Cx<'_>,
+    length: u32,
+    deadlocked: Option<&Bdd>,
+) -> Result<Json, TrialError> {
     cx.probe.stage("induction");
     let mut predicates: Vec<Bdd> = cx
         .model
@@ -580,12 +620,16 @@ fn induction_step(cx: &mut Cx<'_>, length: u32, deadlocked: Option<&Bdd>) -> Res
     let legal = cx.manager.conjunction(&terms)?;
     // The invariants are read in every legal state, reached or not, and
     // in every state the chain reaches.
-    cx.model.check_invariant_partials(cx.manager, &legal)?;
+    cx.model
+        .check_invariant_partials(cx.manager, &legal)
+        .map_err(TrialError::induction_partial)?;
     let mut frontier = cx.manager.and(&legal, &safe)?;
     for depth in 1..=length {
         cx.limits.check()?;
         frontier = image(cx, &frontier, Stage::Induction)?;
-        cx.model.check_invariant_partials(cx.manager, &frontier)?;
+        cx.model
+            .check_invariant_partials(cx.manager, &frontier)
+            .map_err(TrialError::induction_partial)?;
         if depth < length {
             frontier = cx.manager.and(&frontier, &safe)?;
         }
@@ -642,7 +686,7 @@ fn layers(
     cx: &mut Cx<'_>,
     query: &Query<'_>,
     clock: &mut dyn FnMut() -> f64,
-) -> Result<(Row, Option<Trace>, Vec<f64>), Error> {
+) -> Result<(Row, Option<Trace>, Vec<f64>), TrialError> {
     cx.probe.stage("layer");
     let initial = cx.model.initial.clone();
     probe::path::layer(cx, &initial)?;
@@ -756,8 +800,9 @@ fn layers(
 /// any fixed origin; the engine reads no clock of its own.
 ///
 /// The layout is `query.type_invariant` when one is given. Otherwise it is
-/// the first configured invariant that binds as a layout, or, when none
-/// does or a source leaves the chosen one, a layout inferred from `Init`.
+/// the first configured invariant that binds as a layout. If none binds, a
+/// source leaves the chosen layout, or a partial operator fails only during
+/// the induction step, the check uses a layout inferred from `Init`.
 /// The answer's `layout` says which.
 ///
 /// The probe sees each bind, each exact-depth layer (`layer[d]`, the initial
@@ -786,9 +831,8 @@ pub fn check(
     }
     // A configured invariant that declares one finite bound for every state
     // variable is the layout, in configuration order; one that does not
-    // bind is passed over. A source outside the chosen layout hands the
-    // check to an inferred layout. Every layout after the first is bound in
-    // a manager of its own.
+    // bind is passed over. Every layout after the first is bound in a
+    // manager of its own.
     let mut binds = 0;
     for invariant in &input.invariants {
         fresh(manager, &mut binds, limits, probe)?;
@@ -808,9 +852,12 @@ pub fn check(
             Err(error) => return Err(error),
         };
         match answer(manager, &mut bound, query, limits, probe, clock, started) {
-            Err(Error::Refusal(reason)) if reason == OUTSIDE_LAYOUT => break,
+            Err(TrialError::Other(Error::Refusal(reason))) if reason == OUTSIDE_LAYOUT => break,
+            // The base layers completed. The inferred layout must check
+            // them again and establish its own induction step.
+            Err(TrialError::InductionPartial(_)) => break,
             done => {
-                return done.map(|answer| {
+                return done.map_err(Error::from).map(|answer| {
                     answer.laid_out(format!("{INVARIANT_LAYOUT}{}", invariant.name))
                 });
             }
@@ -873,8 +920,8 @@ fn inferred(
         });
         let mut bound = bind_path(manager, input, None, dialect, limits, probe)?;
         match answer(manager, &mut bound, query, limits, probe, clock, started) {
-            Err(Error::Refusal(reason)) if reason == OUTSIDE_LAYOUT => {}
-            done => return done,
+            Err(TrialError::Other(Error::Refusal(reason))) if reason == OUTSIDE_LAYOUT => {}
+            done => return done.map_err(Error::from),
         }
         escaped = bound
             .dialect
@@ -949,7 +996,7 @@ fn answer(
     probe: &mut dyn Probe,
     clock: &mut dyn FnMut() -> f64,
     started: f64,
-) -> Result<Answer, Error> {
+) -> Result<Answer, TrialError> {
     let trial = bound.dialect.as_any().is::<InferredPathDialect>();
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(
@@ -969,8 +1016,10 @@ fn answer(
         Err(error) => {
             // A source outside an inferred trial's layout opens the next
             // trial ([`inferred`]), which announces it.
-            if !(trial && matches!(&error, Error::Refusal(reason) if reason == OUTSIDE_LAYOUT)) {
-                cx.probe.failed(&error);
+            if !(trial
+                && matches!(error.error(), Error::Refusal(reason) if reason == OUTSIDE_LAYOUT))
+            {
+                cx.probe.failed(error.error());
             }
             return Err(error);
         }

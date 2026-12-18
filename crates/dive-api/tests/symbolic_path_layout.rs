@@ -35,12 +35,15 @@ impl Folder {
     ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
         std::fs::write(self.file("Model.tla"), module)?;
         std::fs::write(self.file("Model.cfg"), cfg)?;
-        let _ = std::fs::remove_file(self.file("word.json"));
-        let mut request = CheckRequest::new(
+        self.run(CheckRequest::new(
             self.file("Model.tla"),
             self.file("Model.cfg"),
             Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
-        );
+        ))
+    }
+
+    fn run(&self, mut request: CheckRequest) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        let _ = std::fs::remove_file(self.file("word.json"));
         request.trace = Some(self.file("word.json"));
         let mut rows = Vec::new();
         let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
@@ -108,6 +111,77 @@ Next == x' = (x + 1) % N
 Safe == x # 3
 ====
 ";
+
+#[test]
+fn an_invariant_partial_in_induction_can_use_an_inferred_layout() -> Checked {
+    check_induction_partial(
+        "induction-invariant-partial",
+        "division by zero",
+        r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 3
+Safe == 6 \div (3 - x) >= 0
+====
+",
+    )
+}
+
+#[test]
+fn an_action_partial_in_induction_can_use_an_inferred_layout() -> Checked {
+    check_induction_partial(
+        "induction-action-partial",
+        "modulus must be a positive integer",
+        r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1 + (0 % (3 - x))) % 3
+Safe == x >= 0
+====
+",
+    )
+}
+
+fn check_induction_partial(name: &str, reason: &str, module: &str) -> Checked {
+    let folder = Folder::new(name)?;
+    std::fs::write(folder.file("Model.tla"), module)?;
+    std::fs::write(
+        folder.file("Model.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n",
+    )?;
+    assert_eq!(core(&folder)?["verdict"], "success");
+    let request = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::symbolic_path(vec![3], Some(1), PathReceipt::default()),
+    );
+    let mut explicit = request.clone();
+    explicit.type_invariant = Some("TypeOK".to_owned());
+    let (status, row) = folder.run(explicit)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), reason);
+
+    let (status, row) = folder.run(request.clone())?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "inductive-safety");
+    assert_eq!(text(&row, "layout"), "inferred");
+    assert_eq!(row.get("model_proved"), Some(&Json::Bool(true)));
+    assert_eq!(
+        row.get("active_properties"),
+        Some(&Json::Array(vec![Json::from("TypeOK"), Json::from("Safe")]))
+    );
+
+    let reached = module.replace("% 3", "% 4");
+    std::fs::write(folder.file("Model.tla"), reached)?;
+    let (status, row) = folder.run(request)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), reason);
+    Ok(())
+}
 
 #[test]
 fn a_layout_grown_from_init_values_answers_the_bound() -> Checked {
