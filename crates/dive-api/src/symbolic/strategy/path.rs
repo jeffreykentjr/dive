@@ -389,7 +389,7 @@ Admitted == x # 3
         let receipt = folder.file("path-receipt.json");
         let (status, row) =
             folder.run(Some(2), PathReceipt::new(Some(receipt.clone()), None), None);
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(text(&row, "verdict"), "induction-inconclusive");
         let induction = row.get("induction").expect("an induction step");
         assert_eq!(induction.get("base").and_then(Json::as_str), Some("unsat"));
@@ -399,7 +399,7 @@ Admitted == x # 3
         assert!(written.contains(formats::PATH_RECEIPT) && written.ends_with("}\n"));
 
         let (status, row) = folder.run(Some(2), verify(&receipt), None);
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(row.get("receipt_rechecked"), Some(&Json::Bool(true)));
 
         let forged = folder.file("forged-receipt.json");
@@ -512,7 +512,7 @@ TypeOK == x \in 0..4
 ";
         folder.write(source, DEFAULT_CFG);
         let (status, row) = folder.query(vec![3], Some(1));
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(text(&row, "verdict"), "induction-inconclusive");
         assert_eq!(row.get("model_proved"), Some(&Json::Bool(false)));
         let step = row.get("induction").expect("an induction step");

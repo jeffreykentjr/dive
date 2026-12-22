@@ -319,7 +319,10 @@ mod tests {
 
     #[test]
     fn no_budget_never_stops() -> Result<(), Error> {
-        let watch = limits(&Budget::default())?;
+        let watch = limits(&Budget {
+            max_memory: Some(u64::MAX),
+            ..Budget::default()
+        })?;
         assert!(!watch.limits().canceled() && !watch.timed_out());
         assert_eq!(stop(&watch), None);
         assert_eq!(watch.limits().node_budget, None);
@@ -518,24 +521,32 @@ mod tests {
     }
 
     #[test]
-    fn only_auto_without_a_budget_gets_the_default() -> Result<(), Error> {
-        let Some(half) = super::auto_memory() else {
+    fn every_strategy_without_a_budget_gets_the_default() -> Result<(), Error> {
+        let Some(half) = dive_runtime::budget::default_memory() else {
             return Ok(());
         };
-        assert_eq!(
-            budget_seen(Strategy::auto(1), None),
-            [format!(r#"{{"max_memory": {half}}}"#)]
-        );
+        let half = (half >> 20).max(1) << 20;
         let unlimited = format!(r#"{{"max_memory": {}}}"#, u64::MAX);
-        assert_eq!(
-            budget_seen(Strategy::auto(1), Some(u64::MAX)),
-            std::slice::from_ref(&unlimited)
-        );
-        assert_eq!(budget_seen(Strategy::Symbolic, Some(u64::MAX)), [unlimited]);
-        assert_eq!(
-            budget_seen(Strategy::Symbolic, None),
-            [r#"{"max_memory": "none"}"#]
-        );
+        for strategy in [
+            Strategy::auto(1),
+            Strategy::Symbolic,
+            Strategy::occupancy(None),
+            Strategy::compiled(1),
+            Strategy::FiniteInduction,
+        ] {
+            assert_eq!(
+                budget_seen(strategy.clone(), None),
+                [format!(r#"{{"max_memory": {half}}}"#)],
+                "{strategy:?}"
+            );
+            assert_eq!(
+                budget_seen(strategy, Some(u64::MAX)),
+                std::slice::from_ref(&unlimited)
+            );
+        }
+        // A route that only asks for the engine limits has the default too.
+        let watch = limits(&Budget::default())?;
+        assert!(watch.limits().node_budget.is_some());
         // `Some(u64::MAX)` is no budget at all.
         let watch = limits(&Budget {
             max_memory: Some(u64::MAX),
