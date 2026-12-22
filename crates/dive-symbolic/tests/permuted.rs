@@ -308,10 +308,18 @@ fn rename_value_moves_model_values_only() -> Result<(), dive_symbolic::Error> {
     let tuple = Key::Tuple(vec![p.clone(), Key::Int(1)]);
     assert_eq!(
         rename_value(&Key::Record(vec![("t".to_owned(), tuple)]), &mapping)?,
-        Key::Record(vec![("t".to_owned(), Key::Tuple(vec![q, Key::Int(1)]))])
+        Key::Record(vec![(
+            "t".to_owned(),
+            Key::Tuple(vec![q.clone(), Key::Int(1)])
+        )])
+    );
+    // A set's members are renamed and sorted again.
+    assert_eq!(
+        rename_value(&Key::Subset(vec![p.clone(), Key::Int(1)]), &mapping)?,
+        Key::Subset(vec![q.clone(), Key::Int(1)])
     );
     // Strings, integers, Booleans and padding stay fixed, as in the Python
-    // engine; a subset key is refused.
+    // engine.
     for fixed in [
         Key::Str("p".to_owned()),
         Key::Int(1),
@@ -320,7 +328,6 @@ fn rename_value_moves_model_values_only() -> Result<(), dive_symbolic::Error> {
     ] {
         assert_eq!(rename_value(&fixed, &mapping)?, fixed);
     }
-    assert!(rename_value(&Key::Subset(vec![p]), &mapping).is_err());
     Ok(())
 }
 

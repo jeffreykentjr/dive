@@ -349,11 +349,16 @@ fn scalar_field(
     };
     let bits = leaf.bits.clone();
     let alphabet = leaf.choices.clone().unwrap_or_default();
-    // A Boolean expression assigned to a field over `FALSE` and `TRUE`.
+    // A Boolean expression assigned to a field over `FALSE` and `TRUE`, or
+    // a set assigned to a field over sets.
     let scalar;
     let value = match value {
         Value::Bool(function) => {
             scalar = ops::boolean_atom(cx, function)?;
+            &scalar
+        }
+        Value::Members(_) if alphabet.iter().any(|key| matches!(key, Key::Subset(_))) => {
+            scalar = ops::element(cx, value.clone())?;
             &scalar
         }
         other => other,
