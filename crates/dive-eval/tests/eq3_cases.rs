@@ -24,6 +24,9 @@ fn instances(expr: &str) -> String {
     if expr.contains("Fn!") {
         out.push_str("Fn == INSTANCE Functions\n");
     }
+    if expr.contains("J!") {
+        out.push_str("J == INSTANCE Json\n");
+    }
     out
 }
 

@@ -2014,9 +2014,7 @@
    "id": "k-contains-open",
    "expr": "SE!Contains(<<TRUE>>, 1)",
    "expect": "unspecified-value",
-   "level": 5,
-   "now": "unsupported",
-   "due": "library operators outside the standard modules settled under readings"
+   "level": 5
   },
   {
    "id": "k-contains-none",
@@ -2028,9 +2026,7 @@
    "id": "k-contains-two-open",
    "expr": "SE!Contains(<<TRUE, \"a\">>, 1)",
    "expect": "unspecified-value",
-   "level": 5,
-   "now": "unsupported",
-   "due": "library operators outside the standard modules settled under readings"
+   "level": 5
   },
   {
    "id": "k-isprefix-differ",
@@ -2043,18 +2039,14 @@
    "id": "k-isprefix-open",
    "expr": "SE!IsPrefix(<<TRUE, 1>>, <<1, 1>>)",
    "expect": "unspecified-value",
-   "level": 5,
-   "now": "unsupported",
-   "due": "library operators outside the standard modules settled under readings"
+   "level": 5
   },
   {
    "id": "k-isprefix-joint",
    "expr": "SE!IsPrefix(<<1, 2>>, <<TRUE, TRUE>>)",
    "expect": "FALSE",
    "level": 3,
-   "why": "TRUE cannot equal both 1 and 2",
-   "now": "unsupported",
-   "due": "library operators outside the standard modules settled under readings"
+   "why": "TRUE cannot equal both 1 and 2"
   },
   {
    "id": "k-isinjective-equal",
@@ -2067,9 +2059,7 @@
    "id": "k-isinjective-open",
    "expr": "Fn!IsInjective(<<TRUE, 1>>)",
    "expect": "unspecified-value",
-   "level": 5,
-   "now": "unsupported",
-   "due": "library operators outside the standard modules settled under readings"
+   "level": 5
   },
   {
    "id": "k-isinjective-distinct",
@@ -2094,6 +2084,56 @@
    "core_compat": "unsupported",
    "validator_compat": "evaluation-error",
    "why": "the literal-set-history-primary control of this name; --compat=tlc refuses by name where TLC errors"
+  },
+  {
+   "id": "e-tostring",
+   "expr": "ToString(\"\") = ToString(<<>>)",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "\"\" and <<>> are one value"
+  },
+  {
+   "id": "e-tostring-field",
+   "expr": "ToString([a |-> \"\"]) = ToString([a |-> <<>>])",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "\"\" and <<>> are one value"
+  },
+  {
+   "id": "e-tostring-key",
+   "expr": "ToString([x \\in {\"\"} |-> 1]) = ToString([x \\in {<<>>} |-> 1])",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "\"\" and <<>> are one value"
+  },
+  {
+   "id": "e-tostring-set",
+   "expr": "ToString({\"\", \"a\"}) = ToString({<<>>, \"a\"})",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "\"\" and <<>> are one value"
+  },
+  {
+   "id": "e-tostring-subset",
+   "expr": "ToString(SUBSET {\"\"}) = ToString(SUBSET {<<>>})",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "\"\" and <<>> are one value"
+  },
+  {
+   "id": "e-tojson",
+   "expr": "J!ToJson(<<\"\">>) = J!ToJson(<<<<>>>>)",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "\"\" and <<>> are one value"
+  },
+  {
+   "id": "k-atat-open-key",
+   "expr": "PrintT((1 :> 2) @@ (TRUE :> 3))",
+   "expect": "unspecified-value",
+   "core_now": "unsupported",
+   "due": "an open result passing through an enclosing connective, over a domain mixing kinds",
+   "level": 5
   }
  ]
 }

@@ -27,6 +27,109 @@ use crate::value::{FcnRepr, SetRepr, Value};
 
 pub use crate::pprint::{WIDTH, ppr, ppr_width};
 
+/// `v` with every empty string written as the empty sequence, at any depth.
+///
+/// TLA+ makes `""` and `<<>>` one value, so under TLA+ comparisons an
+/// operator that returns a value's text (`ToString`, `ToJson`) reads it
+/// through this form. A value holding no empty string is returned as it is.
+///
+/// # Errors
+/// A set or function that cannot be rebuilt.
+///
+/// # Examples
+/// ```
+/// use dive_value::{Ctx, Interner, Value, print};
+///
+/// let names = Interner::new();
+/// let ctx = Ctx::default();
+/// let v = Value::tuple(vec![Value::string(&names, "")]);
+/// let written = print::empty_string_as_sequence(&v, ctx)?;
+/// assert_eq!(print::to_tlc_string(&written, ctx)?, "<<<<>>>>");
+/// # Ok::<(), dive_value::ValueError>(())
+/// ```
+pub fn empty_string_as_sequence(v: &Value, ctx: Ctx) -> Result<Value> {
+    Ok(rewrite_empty_strings(v, ctx)?.unwrap_or_else(|| v.clone()))
+}
+
+/// [`empty_string_as_sequence`], `None` for a value it does not change.
+fn rewrite_empty_strings(v: &Value, ctx: Ctx) -> Result<Option<Value>> {
+    let _guard = crate::depth::Guard::enter()?;
+    Ok(match v {
+        Value::Str(a) if a.as_str().is_empty() => Some(Value::tuple(Vec::new())),
+        Value::Fcn(f) => {
+            let mut changed = false;
+            let mut pairs = Vec::with_capacity(f.len());
+            for (k, x) in f.iter() {
+                let key = rewrite_empty_strings(&k, ctx)?;
+                let value = rewrite_empty_strings(x, ctx)?;
+                changed |= key.is_some() || value.is_some();
+                pairs.push((key.unwrap_or(k), value.unwrap_or_else(|| x.clone())));
+            }
+            if !changed {
+                return Ok(None);
+            }
+            if f.as_tuple().is_some() {
+                return Ok(Some(Value::tuple(
+                    pairs.into_iter().map(|(_, x)| x).collect(),
+                )));
+            }
+            let fields: Option<Vec<_>> = pairs
+                .iter()
+                .map(|(k, x)| match k {
+                    Value::Str(a) => Some((a.clone(), x.clone())),
+                    _ => None,
+                })
+                .collect();
+            Some(match fields {
+                Some(fields) if f.is_record_literal() => Value::record(fields, ctx)?,
+                _ => Value::fcn(pairs, ctx)?,
+            })
+        }
+        Value::Set(s) => {
+            let each = |items: &[Value]| -> Result<Option<Vec<Value>>> {
+                let written = items
+                    .iter()
+                    .map(|x| rewrite_empty_strings(x, ctx))
+                    .collect::<Result<Vec<_>>>()?;
+                Ok(written.iter().any(Option::is_some).then(|| {
+                    written
+                        .into_iter()
+                        .zip(items)
+                        .map(|(new, old)| new.unwrap_or_else(|| old.clone()))
+                        .collect()
+                }))
+            };
+            match s.repr() {
+                SetRepr::Enum | SetRepr::Raw(_) => match each(&s.quiet_elements(ctx)?)? {
+                    Some(elements) => Some(Value::set_canonical(elements, ctx)?),
+                    None => None,
+                },
+                SetRepr::Subset(b) => rewrite_empty_strings(b, ctx)?.map(|b| Value::subset(b, ctx)),
+                SetRepr::Seq(r) => rewrite_empty_strings(r, ctx)?.map(|r| Value::seq_set(r, ctx)),
+                SetRepr::FcnSet(d, r) => each(&[d.clone(), r.clone()])?
+                    .map(|p| Value::fcn_set(p[0].clone(), p[1].clone(), ctx)),
+                SetRepr::Product(fs) => each(fs)?.map(|fs| Value::product(fs, ctx)),
+                SetRepr::RcdSet(fs) => {
+                    let sets: Vec<Value> = fs.iter().map(|(_, x)| x.clone()).collect();
+                    match each(&sets)? {
+                        Some(sets) => Some(Value::record_set(
+                            fs.iter().map(|(a, _)| a.clone()).zip(sets).collect(),
+                            ctx,
+                        )?),
+                        None => None,
+                    }
+                }
+                SetRepr::Interval(..)
+                | SetRepr::Nat
+                | SetRepr::Int
+                | SetRepr::Strings
+                | SetRepr::Deferred(_) => None,
+            }
+        }
+        Value::Bool(_) | Value::Int(_) | Value::BigInt(_) | Value::Str(_) | Value::Model(_) => None,
+    })
+}
+
 /// `Value.toStringUnchecked()`: the single-line form, with errors raised while
 /// deciding how to print a lazy set propagated (as in `Print` and `ToString`).
 ///

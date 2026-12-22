@@ -51,6 +51,9 @@ fn module(i: usize, expr: &str, context: &str) -> String {
     if expr.contains("Fn!") {
         instances.push_str("Fn == INSTANCE Functions\n");
     }
+    if expr.contains("J!") {
+        instances.push_str("J == INSTANCE Json\n");
+    }
     format!(
         "---- MODULE Case{i} ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nVARIABLE v\n{instances}{assume}Init == {init}\nNext == {next}\nInv == {inv}\n====\n"
     )

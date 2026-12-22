@@ -194,6 +194,11 @@ fn check_diagnostic(
                 )
             });
         }
+        if crate::ordered_prefix::may_decide_fingerprint(driver.model, &secondary) {
+            return Ok(Validation::Unsupported(
+                "diagnostic exception may be a fingerprint failure, which decides 2147".into(),
+            ));
+        }
         let actual_deciding = match secondary.exception_kind() {
             Some(dive_eval::ExceptionKind::EvalException) => secondary.ec().code(),
             Some(dive_eval::ExceptionKind::ToolRuntime) => 2103,
