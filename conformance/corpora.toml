@@ -710,3 +710,10 @@ id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
 license = "MIT"
 layout = "examples-manifest"
+
+# Valid specifications the symbolic strategies once refused.
+[[corpus]]
+id = "symbolic-refusals"
+path = "conformance/corpus/symbolic-refusals"
+license = "MIT"
+layout = "examples-manifest"
