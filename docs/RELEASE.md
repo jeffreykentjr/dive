@@ -56,10 +56,11 @@ never the fix for a valid specification.
 | Records holding sets or functions inside sets, sizes that depend on the state, growing domains | Supported |
 | `Op <- Other`, general `INSTANCE`, scoped constants, recursion | Supported |
 | The `Apalache` module (`Gen`, folds) and `Variants` | Supported |
-| `PROPERTY`, `ALIAS` or `VIEW` in a configuration | The safety check runs, checks what was asked and names anything left unchecked |
+| `ALIAS` or `VIEW` in a configuration | Neither blocks a check; the report names anything left unchecked |
+| `PROPERTY` in a configuration | Checked. Only a run that asks for safety alone may leave it out, and its report names each unchecked property. No run reports success after silently skipping one |
 
-Only what the other TLA+ symbolic checkers also lack stays out, such as reals
-and unbounded `CHOOSE`, each with a clear refusal.
+Two features are out of scope, reals and unbounded `CHOOSE`, which the other
+TLA+ symbolic checkers also lack. Each gets a clear refusal.
 
 ## Oracles
 
@@ -77,7 +78,7 @@ and unbounded `CHOOSE`, each with a clear refusal.
 | Target | What it needs |
 |---|---|
 | EmergencyCall, PaxosLease, Recomp-Verify | The released specifications and configurations |
-| The 46-configuration Apalache/Manyan panel | Also with seeded bugs and longer bounds |
+| The 46-configuration Apalache/Manyan panel | Also with seeded bugs and the longer bounds the upstream modules document |
 | EWD998 ring | Runs from `dive check` with temporal support, in place of the hand translation |
 | The MongoDB-style proof | A command that runs it |
 | Flint | Recursion and step properties |
@@ -85,9 +86,10 @@ and unbounded `CHOOSE`, each with a clear refusal.
 | SlateDB | Growing domains |
 | ZooKeeper | Recursion, growing domains and the dialect rows |
 
-A win is the same verdict and counts, faster than published, with a control on
-the same host. A target that cannot be won needs a measurement showing why,
-accepted by the owner.
+Each target must be a win: the same verdict and counts, faster than published,
+with a control on the same host. A target that is not a win needs a measurement
+showing why, accepted by the owner. A committed record of a slower run does not
+pass by itself.
 
 A like-for-like comparison uses the same source, configuration and properties,
 the same meaning of bound and count, release builds, equal thread counts, whole
@@ -99,8 +101,8 @@ process time and peak memory, and at least three alternating runs.
 2. Zero disagreements with TLC and Apalache, and no known wrong answer or exit
    code.
 3. No refusal of anything the scope supports.
-4. Every documented and published target has a committed like-for-like record,
-   or a measured reason the owner accepted.
+4. Every documented result has a committed like-for-like record (Y2), and
+   every published target is a win or carries a measurement the owner accepted.
 5. No recorded result is slower than the Python engine's or slower with more
    threads.
 6. All strategies work on every platform, install route and through Sail.
@@ -110,6 +112,14 @@ process time and peak memory, and at least three alternating runs.
 "Passed" means a run on the exact commit with each exit code. Release mechanics
 (candidate freeze, evidence campaign, tag, publication) start only when the
 whole list holds.
+
+## CI stays fast
+
+- No new workflows, jobs, required checks or schedules.
+- Oracle lanes, random differential testing, Apalache, Z3, ARM and race checks
+  run outside CI on build hosts, on demand, and commit compact results.
+- New CI tests are small. Large models stay out, and fixtures stay small.
+- No solver or oracle enters the build.
 
 ## Breaking changes
 
@@ -132,10 +142,10 @@ hold to tag `v0.3.0`.
 | **R5 Stable surface** | Per-command `--help` works. `--version` names the commit. Unimplemented commands such as `lsp` are hidden. The symbolic strategies and their flags appear in installed `--help`; experimental tuning flags say so in their help. The JSON report, the symbolic report, receipt and certificate formats and the CLI help are pinned by golden tests. | Golden tests in the workspace gate |
 | **R6 Shipped** | A release workflow builds Linux x86_64, Linux aarch64 and macOS arm64 archives with checksums. No archive contains a Python worker. Every published crate is on crates.io at `0.3.0`, and `cargo install dive-cli --locked` works in a clean Cargo home. `CHANGELOG.md` has a curated `0.3.0` section with measured performance numbers. One release-candidate qualification (`cargo xtask gate --full`) passes on the tagged source. | Release workflow dry run on the candidate, then the run on the tag |
 | **R7 Sail with dive** | Sail pinned to the dive release candidate. Through Sail's native temporal backend, checks on small specs and a session of many small checks are much faster than the standard TLC approach (a fresh JVM per check), with the same verdicts and distinct-state counts as the goldens and independently replayed counterexamples. A slower or disagreeing case blocks the release. | S7 of the [release performance qualification](developer/release-performance-plan.md), on one quiet host, 5 alternating repetitions, pinned TLC with its standard invocation |
-| **Y1 Oracles agree** | Every symbolic strategy agrees with pinned TLC and, where Apalache is the oracle, with pinned Apalache: verdicts, counts, depth, property names and exit codes, with independently replayed counterexamples. Zero disagreements. A refusal of anything in scope fails the gate. | The oracle lanes on the candidate: the corpus lane against TLC goldens, the Apalache lane and random differential testing, with compact records |
-| **Y2 Scale reproduced** | Each scale result in [large-models.md](developer/large-models.md), including each one the Python engine produced, is reproduced with the same counts and independently replayed verdicts. No result is slower than the Python record or slower with more threads, unless the owner accepted a measured reason. | Like-for-like runs on one quiet host, compact records under `conformance/reports/perf/` |
+| **Y1 Oracles agree** | The committed case lists of the oracle lanes cover every strategy and every scope row. Every listed case gets a verdict that agrees with pinned TLC and, where Apalache is the oracle, with pinned Apalache: verdicts, counts, depth, property names and exit codes, with independently replayed counterexamples. A disagreement, refusal, timeout, cutoff, crash, solver `unknown` or cannot-answer on an in-scope case fails, and so does an empty or partial lane. | The corpus lane against TLC goldens, the Apalache lane and random differential testing from committed seeds, on the candidate, with compact records |
+| **Y2 Scale reproduced** | Every completed result that dive's documentation claims in [large-models.md](developer/large-models.md), from any engine or script, is reproduced with the same counts and independently replayed verdicts. Stopped runs, non-finishes and open checks are listed as such and claimed as nothing more. No result is slower than its Python record or slower with more threads, unless the owner accepted a measured reason. | Like-for-like runs on one quiet host, compact records under `conformance/reports/perf/`. The [Y2 manifest](../scripts/perf/release/y2-manifest.json) lists the Python engine's headline results and is extended to every claimed result before the gate runs |
 | **Y3 Every route** | Every strategy works from `cargo install dive-cli --locked`, the Linux x86_64 and aarch64 archives and the macOS arm64 archive, and through Sail with no `--dive` flag. No route needs Python, CUDD or a companion download; `--strategy compiled` needs no Rust toolchain at run time (#1411). | One smoke per strategy on each route with an empty `PATH`, and Sail's `symbolic-check` and `source-obligations` on the candidate (jeffreykentjr/sail#805) |
-| **Y4 Peer panel** | Every configuration of the 46-configuration Apalache/Manyan panel (#1299), and its seeded-bug variants, returns a verdict that agrees with the oracle. A refusal, error or resource cutoff does not pass. | The panel on one quiet host, same limits as the peers, compact record under `conformance/reports/perf/` |
+| **Y4 Peer panel** | Every configuration of the 46-configuration Apalache/Manyan panel (#1299) at length 5, its seeded-bug variants and the longer bounds the upstream modules document (such as `APGermanControl` at length 20 and `APADieHardest` at length 13) returns a verdict that agrees with pinned Apalache at the same bound; deadlock is graded against pinned TLC, and Manyan is a second opinion. A refusal, error, timeout or resource cutoff does not pass. | The panel on one quiet host, same limits as the peers, compact record under `conformance/reports/perf/` |
 
 The [release performance qualification](developer/release-performance-plan.md)
 runs on the release-candidate source before the tag. Its R2 and S7 runs are
@@ -153,8 +163,6 @@ Not required for 0.3.0:
 - TLC coverage and logical costs;
 - LSP;
 - the deep tier.
-
-No solver or oracle enters the build.
 
 ## Release
 
