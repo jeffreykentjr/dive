@@ -40,23 +40,17 @@ advisory fix (RUSTSEC-2026-0649 and RUSTSEC-2026-0650).
 ## Next: symbolic proofs (v0.3)
 
 The symbolic strategies (`--strategy symbolic | auto | occupancy |
-finite-induction | symbolic-path | compiled`) are in the source tree but are
-not part of the 0.2.0 installed product. 0.3.0 ships them working on every
-install route: `cargo install dive-cli`, the Linux x86_64 and aarch64
-archives, a new macOS arm64 archive, and Sail with no `--dive` flag. They run
-in an in-process Rust engine, a port of the Python/CUDD worker in
-`scripts/symbolic/`. The engine is pure Rust, with no CUDD FFI.
+finite-induction | symbolic-path | compiled`) are in the source tree and are
+not part of the 0.2 installed product. 0.3.0 ships them on every install route:
+`cargo install dive-cli`, the Linux x86_64 and aarch64 archives, a macOS arm64
+archive, and Sail with no `--dive` flag. They run in an in-process pure-Rust
+engine.
 
-The work is a bake-off of Rust decision-diagram back ends, the port with the
-worker's differential suite as its oracle, versioned report, receipt and
-certificate formats, the `inductive-safety` divergence registration, macOS
-arm64 archives and the three performance regressions the 0.2.0 qualification
-recorded. The release needs the explicit-state gates of 0.2.0 plus four
-symbolic ones: agreement with the Python oracle before the worker is deleted,
-the headline scale results reproduced on the Rust engine, every strategy on
-every install route, and a measured column on the 46-configuration
-Apalache/Manyan panel. A paired Sail point release on Sail 0.4.0 follows.
-Gates and path are in [RELEASE.md](RELEASE.md).
+The release covers temporal properties with fairness, action invariants,
+unbounded integers through SMT-LIB obligations, open constants and a wider
+TLA+ dialect, checked against pinned TLC and pinned Apalache, with published
+model targets reproduced or beaten. A paired Sail point release on Sail 0.4.0
+follows. Scope, gates and the exit list are in [RELEASE.md](RELEASE.md).
 [Epic #1417](https://github.com/jeffreykentjr/dive/issues/1417) · milestone
 `v0.3: symbolic proofs`
 
