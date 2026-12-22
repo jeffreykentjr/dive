@@ -273,30 +273,36 @@ pub fn cartesian(
     Ok(Members::new(items, enumeration).into())
 }
 
-/// `t[i]` on a scalar (`FcnApply`): the `i`th component of each tuple
-/// alternative, under the disjunction of the conditions of the tuples that
+/// `t[i]` or `r["f"]` on a scalar (`FcnApply`): the `i`th component of each
+/// tuple alternative, or the field of each record alternative, under the disjunction of the conditions of the tuples that
 /// give it. Padding alternatives are skipped.
 ///
 /// # Errors
 ///
-/// A refusal of an alternative that is not a tuple (`function
-/// application`), and of an index that is not a position of every tuple.
+/// A refusal of an alternative that is neither a tuple nor a record
+/// (`function application`), and of an index outside an alternative's domain.
 pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, Error> {
     let mut result: OrderedMap<Key, Bdd> = OrderedMap::new();
     for (key, guard) in tuples.0.iter() {
         if key.is_padding() {
             continue;
         }
-        let Key::Tuple(components) = key else {
-            ops::partial(cx, guard, "function application")?;
-            continue;
-        };
-        let chosen = match index {
-            Key::Int(position) => usize::try_from(*position)
+        let chosen = match (key, index) {
+            (Key::Tuple(components), Key::Int(position)) => usize::try_from(*position)
                 .ok()
                 .and_then(|position| position.checked_sub(1))
                 .and_then(|position| components.get(position)),
-            _ => None,
+            // A record is the function on its field names.
+            (Key::Record(fields), Key::Str(name)) => fields
+                .iter()
+                .rev()
+                .find(|(field, _)| field == name)
+                .map(|(_, member)| member),
+            (Key::Tuple(_) | Key::Record(_), _) => None,
+            _ => {
+                ops::partial(cx, guard, "function application")?;
+                continue;
+            }
         };
         let Some(chosen) = chosen else {
             ops::partial(cx, guard, "index outside finite function domain")?;

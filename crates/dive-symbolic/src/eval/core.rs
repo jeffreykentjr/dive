@@ -44,6 +44,7 @@ use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
+use crate::eval::comprehension::{Checkpoint, read_or_defer};
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Scope,
@@ -410,7 +411,8 @@ pub fn apply_call(
 /// The body of a user operator and the environment of its arguments:
 /// the Python engine's `call`. The arguments are evaluated left to right in
 /// the caller's environment; the frame binds slot `i` to argument `i` and
-/// nothing else. An operator argument is bound by name in the frame's
+/// nothing else. An argument whose reading meets a partial operator is bound
+/// [`Lazy`], as a `LET` value is, and read where the body uses it. An operator argument is bound by name in the frame's
 /// operators.
 ///
 /// # Errors
@@ -479,9 +481,15 @@ fn call_frame(
         match arg {
             Arg::Expr { expr, .. } => {
                 let before = cx.model.stale_reads;
-                let value = eval::eval(cx, *expr, env, assigned)?;
+                let value = read_or_defer(cx, *expr, env, assigned)?;
                 frame.mark_stale(Slot(slot), stale(cx, *expr, before));
-                frame.locals.insert(Slot(slot), value);
+                match value {
+                    Some(value) => {
+                        frame.locals.insert(Slot(slot), value);
+                    }
+                    // TLC reads an argument where the body uses it.
+                    None => frame.bind_lazy(Slot(slot), Lazy::new(*expr, env.clone())),
+                }
             }
             // A user definition, a `LAMBDA` or a parameter passed on is
             // bound with the frame it encloses; any other operator argument
@@ -685,7 +693,8 @@ pub fn fcn_cons(
 }
 
 /// `\A` or `\E` over finite domains (`Quant`). The body is evaluated under
-/// every binding, also one whose guard is false.
+/// every binding, also one whose guard is false; its partial operators count
+/// only where TLC reads it.
 ///
 /// # Errors
 ///
@@ -711,14 +720,49 @@ pub fn quant(
         multiple: true,
         known_domains: None,
     };
+    // TLC stops at the first binding that decides the quantifier, so a
+    // partial operator in a later one is not read there. Only when a reading
+    // meets a partial operator is the walk repeated, each body then read
+    // where the earlier bindings have not decided. Partial-free walks keep
+    // their contexts, and so the readings of lazy values.
+    let checkpoint = Checkpoint::new(cx);
+    let walked = quant_walk(cx, forall, &binder, body, env, assigned, false);
+    let result = if checkpoint.rewind_if_partial(cx, &walked) {
+        quant_walk(cx, forall, &binder, body, env, assigned, true)?
+    } else {
+        walked?
+    };
+    Ok(Value::Bool(result))
+}
+
+/// The conjunction (`forall`) or disjunction of the body over the bindings.
+/// With `stopping`, each body is read only where no earlier binding has
+/// decided the result.
+fn quant_walk(
+    cx: &mut Cx<'_>,
+    forall: bool,
+    binder: &Binder<'_>,
+    body: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+    stopping: bool,
+) -> Result<Bdd, Error> {
     let mut result = cx.manager.constant(forall);
     dialect::bindings(
         cx,
-        &binder,
+        binder,
         env,
         assigned,
         &mut |cx, _keys, guard, scope| {
-            let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
+            let read = if !stopping {
+                guard.clone()
+            } else if forall {
+                cx.manager.and(&guard, &result)?
+            } else {
+                let undecided = cx.manager.not(&result)?;
+                cx.manager.and(&guard, &undecided)?
+            };
+            let value = ops::narrowed(cx, &read, |cx| eval::eval(cx, body, scope, assigned))?;
             let value = dialect::boolean(cx, &value)?;
             let term = if forall {
                 let outside = cx.manager.not(&guard)?;
@@ -734,7 +778,7 @@ pub fn quant(
             Ok(())
         },
     )?;
-    Ok(Value::Bool(result))
+    Ok(result)
 }
 
 /// `f[x]` (`FcnApply`). The function is evaluated and checked before the
@@ -937,19 +981,30 @@ fn replace(
         return eval::eval(cx, update, &scope, assigned);
     };
     if let Value::Sequence(sequence) = &value {
-        let position = super::structural::position(cx, sequence, key)?;
+        // `s` itself where the index is past its length, without reading
+        // `e` there.
+        let Some((position, inside)) = super::structural::reaching(cx, sequence, key)? else {
+            return Ok(value);
+        };
         let Some(member) = sequence.slots.get(position) else {
             return Ok(value);
         };
-        let replaced = replace(cx, member.clone(), rest, update, env, assigned)?;
+        let replaced = ops::narrowed(cx, &inside, |cx| {
+            replace(cx, member.clone(), rest, update, env, assigned)
+        })?;
+        let mut replaced = Value::Atom(super::structural::scalar(cx, &replaced)?);
+        // A position past the length keeps its one encoding.
+        if !cx.manager.is_true(&inside) {
+            replaced = ops::select(cx, &inside, &replaced, member)?;
+        }
         let mut copy = (**sequence).clone();
-        copy.slots[position] = Value::Atom(super::structural::scalar(cx, &replaced)?);
+        copy.slots[position] = replaced;
         return Ok(copy.into());
     }
     let function = match value {
         Value::Function(function) => function,
         Value::Atom(records) => {
-            return replace_field(cx, &records, key, rest, update, env, assigned);
+            return replace_component(cx, &records, key, rest, update, env, assigned);
         }
         _ => return Err(Error::refusal("EXCEPT through a nonfunction")),
     };
@@ -965,49 +1020,60 @@ fn replace(
     Ok(copy.into())
 }
 
-/// `r` with the field `key` of each record alternative replaced through
-/// `rest`: `@` is the field's value, read as `r.f` reads it, and each
-/// alternative of the new value joins each record alternative under both
-/// conditions. Padding alternatives are skipped, as in `r.f`.
-fn replace_field(
+/// Records and tuples held as whole values, with the component `key` of each
+/// alternative replaced through `rest`: `@` is the component's value, read as
+/// `r.f` or `t[i]` reads it, and each alternative of the new value joins each
+/// alternative under both conditions. An alternative whose domain lacks
+/// `key` is unchanged, and `e` is not read for it. Padding alternatives are
+/// skipped, as in `r.f`.
+fn replace_component(
     cx: &mut Cx<'_>,
-    records: &Atom,
+    wholes: &Atom,
     key: &Key,
     rest: &[Key],
     update: ExprId,
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let mut fields: OrderedMap<Key, Bdd> = OrderedMap::new();
+    let mut old: OrderedMap<Key, Bdd> = OrderedMap::new();
     let mut live = Vec::new();
-    for (record, guard) in records.0.iter() {
-        if record.is_padding() {
+    let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
+    for (whole, guard) in wholes.0.iter() {
+        if whole.is_padding() {
             continue;
         }
-        let Key::Record(entries) = record else {
-            return Err(Error::refusal("EXCEPT through a nonfunction"));
-        };
-        let chosen = match key {
+        let chosen = match (whole, key) {
             // Python's `dict(record[1])[field]`: the last entry wins.
-            Key::Str(name) => entries.iter().rev().find(|(field, _)| field == name),
-            _ => None,
+            (Key::Record(entries), Key::Str(name)) => entries
+                .iter()
+                .rposition(|(field, _)| field == name)
+                .map(|at| (at, &entries[at].1)),
+            (Key::Tuple(components), Key::Int(position)) => usize::try_from(*position)
+                .ok()
+                .and_then(|position| position.checked_sub(1))
+                .and_then(|at| components.get(at).map(|member| (at, member))),
+            (Key::Record(_) | Key::Tuple(_), _) => None,
+            _ => return Err(Error::refusal("EXCEPT through a nonfunction")),
         };
-        let Some((name, member)) = chosen else {
-            return Err(Error::refusal(
-                "EXCEPT index outside finite function domain",
-            ));
+        let Some((at, member)) = chosen else {
+            join(cx, &mut out, whole.clone(), guard)?;
+            continue;
         };
-        let joined = match fields.get(member) {
-            Some(before) => cx.manager.or(before, guard)?,
-            None => guard.clone(),
-        };
-        fields.insert(member.clone(), joined);
-        live.push((entries, name.clone(), guard));
+        join(cx, &mut old, member.clone(), guard)?;
+        live.push((whole, at, guard));
     }
-    let mut replaced = replace(cx, Atom(fields).into(), rest, update, env, assigned)?;
+    if live.is_empty() {
+        return Ok(Atom(out).into());
+    }
+    let guards: Vec<Bdd> = live.iter().map(|(_, _, guard)| (*guard).clone()).collect();
+    let reached = cx.manager.any(&guards)?;
+    let mut replaced = ops::narrowed(cx, &reached, |cx| {
+        replace(cx, Atom(old).into(), rest, update, env, assigned)
+    })?;
     if let Value::Bool(function) = &replaced {
         replaced = ops::boolean_atom(cx, function)?;
     }
+    let replaced = super::structural::whole(cx, &replaced)?;
     let Value::Atom(values) = replaced else {
         return Err(Error::refusal(
             "record fields must have finite scalar values",
@@ -1018,30 +1084,37 @@ fn replace_field(
         total <= super::records::RECORD_LIMIT,
         "record domain exceeds 16384 alternatives",
     )?;
-    let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
-    for (entries, name, guard) in live {
+    for (whole, at, guard) in live {
         for (value, condition) in values.0.iter() {
             let both = cx.manager.and(guard, condition)?;
             if cx.manager.is_false(&both) {
                 continue;
             }
-            let record = Key::Record(
-                entries
-                    .iter()
-                    .map(|(field, member)| {
-                        let member = if *field == name { value } else { member };
-                        (field.clone(), member.clone())
-                    })
-                    .collect(),
-            );
-            let joined = match out.get(&record) {
-                Some(before) => cx.manager.or(before, &both)?,
-                None => both,
-            };
-            out.insert(record, joined);
+            let mut next = whole.clone();
+            match &mut next {
+                Key::Record(entries) => entries[at].1 = value.clone(),
+                Key::Tuple(components) => components[at] = value.clone(),
+                _ => return Err(Error::Bug("a component of a scalar".to_owned())),
+            }
+            join(cx, &mut out, next, &both)?;
         }
     }
     Ok(Atom(out).into())
+}
+
+/// Adds `guard` to the condition of `key` in `out`.
+fn join(
+    cx: &mut Cx<'_>,
+    out: &mut OrderedMap<Key, Bdd>,
+    key: Key,
+    guard: &Bdd,
+) -> Result<(), Error> {
+    let joined = match out.get(&key) {
+        Some(before) => cx.manager.or(before, guard)?,
+        None => guard.clone(),
+    };
+    out.insert(key, joined);
+    Ok(())
 }
 
 /// `[f EXCEPT ![a] = e, ![b] = d]` (`Except`). The base is evaluated
