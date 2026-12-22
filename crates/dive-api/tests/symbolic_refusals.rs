@@ -113,3 +113,53 @@ fn bounded_paths_match_tlc() -> Checked {
     }
     Ok(())
 }
+
+/// `"" = <<>>` (ADR 0172). TLC stops with an error on this comparison, so
+/// there is no golden: Core, which answers it by the same ruling, is the
+/// comparison.
+#[test]
+fn a_string_equals_the_tuple_of_its_characters() -> Checked {
+    let folder = std::env::temp_dir().join(format!("dive-empty-string-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    let file = folder.join("Model.tla");
+    let config = folder.join("Model.cfg");
+    std::fs::write(
+        &file,
+        r#"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, s
+TypeOK == x \in 0..1 /\ s \in {"", "a"}
+Init == x = 0 /\ s = ""
+Next == x' = 1 - x /\ UNCHANGED s
+Inv == /\ x \in 0..1
+       /\ s = <<>>
+       /\ <<>> = s
+       /\ s # <<x, x>>
+====
+"#,
+    )?;
+    std::fs::write(
+        &config,
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n",
+    )?;
+    let core = dive_api::check_file(&dive_api::CheckRequest {
+        file: file.clone(),
+        config: Some(config.clone()),
+        workers: Some(1),
+        ..dive_api::CheckRequest::default()
+    })?
+    .to_json();
+    assert_eq!(core["verdict"], "success", "{core}");
+    let mut request = CheckRequest::new(file, config, Strategy::Symbolic);
+    request.proof_key = ProofKey::None;
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    std::fs::remove_dir_all(&folder)?;
+    assert!(
+        matches!(outcome, Outcome::Done(Status::Success)),
+        "{rows:?}"
+    );
+    let row = rows.pop().ok_or("no row")?;
+    assert_eq!(number(&row, "distinct"), Some(2), "{row:?}");
+    Ok(())
+}
