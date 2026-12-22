@@ -424,7 +424,12 @@ impl<'a> Job<'a> {
             question.check(&table)
         };
         self.checkpoint()?;
-        let result = result.map_err(|error| refusal(&error))?;
+        let result = match result {
+            Err(ExportError::Limit { message }) => {
+                return Err(Error::Stopped(StopReason::Budget(message)));
+            }
+            other => other.map_err(|error| refusal(&error))?,
+        };
         let result = value(&result)?;
         let bound = result.get("binding").unwrap_or(&NULL);
         if !same(artifact.get("variables"), bound.get("variables")) {
@@ -526,14 +531,20 @@ impl<'a> Job<'a> {
             .insert("depth", depth)
             .insert("trace", trace.clone())
             .insert("trace_validated", true);
-        self.send(row)?;
+        // One verdict row: a trace that cannot be written is named on the
+        // violation's row and does not replace it.
         if let Some(path) = &self.request.trace {
             let mut bytes = pyjson::pack(&trace)?;
             bytes.push(b'\n');
-            self.checkpoint()?;
-            self.control.gate.publish(path, &bytes)?;
+            match self.control.gate.publish(path, &bytes) {
+                Ok(()) => {}
+                Err(Error::Refusal(reason)) => {
+                    row.insert("trace_error", reason);
+                }
+                Err(other) => return Err(other),
+            }
         }
-        Ok(Status::Violation)
+        self.report(row, Status::Violation)
     }
 }
 
@@ -723,8 +734,8 @@ mod tests {
     use serde_json::Value;
 
     use super::{
-        ACTIONS, BOUNDARY, FILE_LIMIT, FORMAT, Gate, LAYOUT, NOT_ESTABLISHED, PROFILE, TABLE,
-        certificate_bytes, files, json, refusal, same,
+        ACTIONS, BOUNDARY, BOUNDARY_RULE, FILE_LIMIT, FORMAT, Gate, LAYOUT, NOT_ESTABLISHED,
+        PROFILE, TABLE, certificate_bytes, files, formats, json, refusal, same,
     };
     use crate::symbolic::{
         CheckRequest, ExportError, Json, Outcome, ProofKey, Status, Strategy, check,
@@ -1036,6 +1047,52 @@ mod tests {
         file.set_len(u64::try_from(files::MAX_BYTES)? + 1)?;
         let (_, row) = one(&verified(&folder, "large.json"))?;
         assert_eq!(row["failed_obligation"], files::TOO_LARGE);
+        Ok(())
+    }
+
+    #[test]
+    fn an_unwritable_trace_keeps_the_violation() -> Checked {
+        let folder = Folder::new(
+            "unwritable",
+            BOUNDED,
+            "INIT Init\nNEXT Next\nCONSTRAINT InDomain\nCHECK_DEADLOCK FALSE\nINVARIANT Small\n",
+        )?;
+        let mut request = folder.request();
+        request.trace = Some(folder.path("missing").join("trace.json"));
+        let (status, row) = one(&request)?;
+        assert_eq!(status, Status::Violation, "{row}");
+        assert_eq!(row["verdict"], "invariant-violation");
+        assert!(row["trace_error"].is_string(), "{row}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_resource_cap_stops_a_verification() -> Checked {
+        let module = "---- MODULE Bounded ----\nEXTENDS Naturals\nVARIABLE x\n\
+            Init == x = 0\nNext == x' \\in 1..100001\nInDomain == x < 1\nOk == x >= 0\n====\n";
+        let folder = Folder::new(
+            "cap",
+            module,
+            "INIT Init\nNEXT Next\nCONSTRAINT InDomain\nCHECK_DEADLOCK FALSE\nINVARIANT Ok\n",
+        )?;
+        folder.write(
+            "candidate.json",
+            &serde_json::json!({
+                "format": formats::FINITE_INDUCTION_CERTIFICATE,
+                "boundary": BOUNDARY_RULE,
+                "variables": ["x"],
+                "actions": [],
+                "predicate": {"columns": [[0]], "inside": [[0]], "boundary": []},
+            })
+            .to_string(),
+        )?;
+        let mut request = verified(&folder, "candidate.json");
+        request.write_predicate = Some(folder.path("out.json"));
+        let (status, row) = one(&request)?;
+        assert_eq!(status, Status::Stopped, "{row}");
+        assert_eq!(row["verdict"], "stopped");
+        assert!(contains(&row, "reason", "row limit"), "{row}");
+        assert!(!folder.path("out.json").exists());
         Ok(())
     }
 

@@ -302,3 +302,26 @@ fn an_invariant_over_an_open_domain_comparison_is_unchecked() -> Checked {
     );
     Ok(())
 }
+
+/// An invariant that `Next` reads first, failing on a state the constraint
+/// excludes: TLC reports the evaluation error there, so the retained guard
+/// must not count it as implied.
+#[test]
+fn a_guard_that_fails_on_an_excluded_state_is_unchecked() -> Checked {
+    for (name, invariant) in [("excluded", "D"), ("excluded-nested", "E")] {
+        let dir = folder(name)?;
+        let extra = "tab == [i \\in {0, 1} |-> 0]\nD == tab[x] # 1\nE == D /\\ x >= 0\n\
+                     Con == x < 2";
+        let module = module(r"x < 2 /\ D /\ x' = x + 1", extra);
+        let cfg = format!(
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n\
+             INVARIANT {invariant}\nCONSTRAINT Con\nCHECK_DEADLOCK FALSE\n"
+        );
+        write(&dir.0, &module, &cfg)?;
+        let (status, row) = proof(&dir.0, "Safe")?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(names(&row, "implied_invariants"), ["TypeInvariant"], "{row:?}");
+        assert_eq!(names(&row, "unchecked_invariants"), [invariant]);
+    }
+    Ok(())
+}

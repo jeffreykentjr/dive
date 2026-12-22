@@ -475,10 +475,12 @@ processes. Up to 8,192 processes are counted; counts also appear as exact
 decimal strings (`distinct_decimal`, `generated_decimal`). `--max-orbits N`
 bounds the population vectors kept (default 1,000,000).
 
-`--write-predicate` saves which sets of present statuses are reachable;
-`--verify-predicate` proves an edited model safe with it, even when process
-names, their number or the order of statuses change. `--prove-inductive`
-proves the support directly.
+`--write-predicate` saves a set of status combinations that over-approximates
+the reachable ones, and only when that set is inductive; otherwise the row
+names the failing obligation in `predicate_not_written` and no file is
+written. `--verify-predicate` proves an edited model safe with the file, even
+when process names, their number or the order of statuses change.
+`--prove-inductive` proves the support directly.
 
 ## Finite-induction certificates
 
@@ -497,7 +499,8 @@ current model.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and
-`freshly_checked`. A certificate is UTF-8 JSON, optionally with a leading
+`freshly_checked`. A violation whose `--trace` file cannot be written keeps
+its verdict, and the row names the error in `trace_error`. A certificate is UTF-8 JSON, optionally with a leading
 byte order mark; `-0` reads as the integer 0. UTF-16 and UTF-32 text, `NaN`,
 `Infinity` and lone surrogates are refused. Finite induction uses the default profile and refuses the
 TLC profile, `--compat=tlc` or `DIVE_COMPAT=tlc`. It also refuses modules whose operators depend on how
