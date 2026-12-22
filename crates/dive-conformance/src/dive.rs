@@ -66,6 +66,8 @@ use std::time::Duration;
 
 mod ordinary_final;
 mod simulation;
+mod symbolic;
+pub use symbolic::{SymbolicImplementation, SymbolicStrategy};
 pub use simulation::{StudyParams, StudyRun};
 mod temporal_bounds;
 
@@ -299,6 +301,59 @@ impl DiveImplementation {
             .iter()
             .find(|option| option.name == "store")
             .and_then(|option| option.value.as_deref())
+    }
+
+    /// Maps one finished Core `dive check` into the answer to `req`.
+    fn core_answer(
+        &self,
+        req: &ModelRequest<'_>,
+        command: Vec<String>,
+        outcome: &ProcessOutcome,
+    ) -> ImplResult<OracleResult> {
+        // Owned initial, invariant and VIEW diagnostic identities require
+        // fresh source authority before classification. Auxiliary initial
+        // evidence still cannot create a formal counterexample or waive an
+        // absent oracle trace.
+        let needs_source = serde_json::from_str::<Value>(&outcome.stdout).is_ok_and(|value| {
+            initial_invariant::requested(&value) || successor_invariant::requested(&value)
+        });
+        let source = if needs_source && matches!(&self.profile, Profile::Dive | Profile::Tlc) {
+            let paths = self
+                .module_path
+                .iter()
+                .map(|entry| entry.path.clone())
+                .collect::<Vec<_>>();
+            match crate::trace_check::load_model(
+                req.corpus_root,
+                req.model,
+                &paths,
+                self.profile == Profile::Tlc,
+            ) {
+                Ok(model) => Some(model),
+                Err(error) => {
+                    return ImplResult::Unsupported(format!(
+                        "error diagnostic source binding: {error}"
+                    ));
+                }
+            }
+        } else {
+            None
+        };
+        match check_result_with_source(
+                outcome,
+                self.profile == Profile::Tlc,
+                req.budgets.then_some(req.timeout),
+                self.symmetry_policy(),
+                source.as_ref(),
+                dive_api::ExitConvention::Tlc,
+            ) {
+                CheckMapping::Refused(why) => ImplResult::Unsupported(why),
+                CheckMapping::Result(result) => ImplResult::Completed {
+                    result: *result,
+                    command,
+                    elapsed: outcome.elapsed,
+                },
+            }
     }
 
     /// Raw black-box model run. Final/short observation is assessed separately
@@ -1539,52 +1594,7 @@ impl Implementation for DiveImplementation {
             )));
         }
         let (command, outcome) = self.run_model(req, false)?;
-        // Owned initial, invariant and VIEW diagnostic identities require
-        // fresh source authority before classification. Auxiliary initial
-        // evidence still cannot create a formal counterexample or waive an
-        // absent oracle trace.
-        let needs_source = serde_json::from_str::<Value>(&outcome.stdout).is_ok_and(|value| {
-            initial_invariant::requested(&value) || successor_invariant::requested(&value)
-        });
-        let source = if needs_source && matches!(&self.profile, Profile::Dive | Profile::Tlc) {
-            let paths = self
-                .module_path
-                .iter()
-                .map(|entry| entry.path.clone())
-                .collect::<Vec<_>>();
-            match crate::trace_check::load_model(
-                req.corpus_root,
-                req.model,
-                &paths,
-                self.profile == Profile::Tlc,
-            ) {
-                Ok(model) => Some(model),
-                Err(error) => {
-                    return Ok(ImplResult::Unsupported(format!(
-                        "error diagnostic source binding: {error}"
-                    )));
-                }
-            }
-        } else {
-            None
-        };
-        Ok(
-            match check_result_with_source(
-                &outcome,
-                self.profile == Profile::Tlc,
-                req.budgets.then_some(req.timeout),
-                self.symmetry_policy(),
-                source.as_ref(),
-                dive_api::ExitConvention::Tlc,
-            ) {
-                CheckMapping::Refused(why) => ImplResult::Unsupported(why),
-                CheckMapping::Result(result) => ImplResult::Completed {
-                    result: *result,
-                    command,
-                    elapsed: outcome.elapsed,
-                },
-            },
-        )
+        Ok(self.core_answer(req, command, &outcome))
     }
 
     fn parse_module(

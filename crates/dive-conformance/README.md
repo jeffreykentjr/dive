@@ -634,3 +634,25 @@ without TLC's composition intermediates. These entries report
 without a dive profile do not use the registry. Goldens, native result values
 and comparison policies remain unchanged. See
 [the documented composition counts](../../docs/tlc-differences.md#d-022-action-composition-works-by-default-with-its-tla-meaning).
+
+## Symbolic strategies
+
+`run --impl dive:symbolic`, `dive:symbolic-path`, `dive:compiled` and
+`dive:auto` grade `dive check --strategy <name>` against the same TLC goldens.
+The strategy gets the module and its configuration, as a user would give them.
+A refusal is `unsupported`, never agreement. Where the strategy answers a
+different question, the comparison is masked (`src/dive/symbolic.rs`): a
+counterexample carries no state counts or search depth; `symbolic-path` takes
+its bound from the golden and is compared on the verdict and counterexample;
+and a refutation covered by D-030 is `expected-divergence`.
+
+The whole measurement runs on a build host on demand, not in CI:
+
+```sh
+python3 scripts/symbolic-lane.py run --out DIR
+```
+
+It covers every corpus with model goldens and writes `DIR/record.json`: per
+strategy, the totals, every disagreement and the refusal reasons ranked by
+models affected. The committed record is
+`conformance/studies/symbolic-lane.json`.

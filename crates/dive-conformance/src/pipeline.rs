@@ -1180,7 +1180,7 @@ fn run_model(
             xmx: &opts.limits.xmx,
             budgets: opts.limits.budget_cap.is_some(),
         };
-        let rec = match imp.check_model(&req) {
+        let rec = match imp.check_model_against(&req, &golden.result) {
             Err(e) => record_from(
                 workers,
                 Outcome::OracleError,
@@ -1305,6 +1305,7 @@ fn run_model(
                         });
                     }
                 }
+                imp.mask(&result, &mut diffs);
                 let outcome = match result.verdict {
                     Verdict::Timeout => Outcome::Timeout,
                     Verdict::OracleError | Verdict::Unclassified | Verdict::ResourceLimit
@@ -1383,7 +1384,13 @@ fn run_model(
                     ));
                     continue;
                 }
-                let outcome = if let Some(d) = excused {
+                let own = (excused.is_none() && outcome == Outcome::Disagree)
+                    .then(|| imp.excuse(&validation_golden.result, &result, &diffs))
+                    .flatten();
+                let outcome = if let Some(note) = own {
+                    detail = Some(note);
+                    Outcome::ExpectedDivergence
+                } else if let Some(d) = excused {
                     detail = Some(format!("expected divergence `{}` ({})", d.id, d.link));
                     Outcome::ExpectedDivergence
                 } else if let Some(u) = upstream {

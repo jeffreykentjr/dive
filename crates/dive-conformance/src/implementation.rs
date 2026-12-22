@@ -173,6 +173,34 @@ pub trait Implementation: Sync {
         &[]
     }
 
+    /// [`Self::check_model`] for a model whose golden is `golden`, for an
+    /// implementation whose question depends on it (a path bound).
+    ///
+    /// # Errors
+    /// As [`Self::check_model`].
+    fn check_model_against(
+        &self,
+        req: &ModelRequest<'_>,
+        _golden: &OracleResult,
+    ) -> Result<ImplResult<OracleResult>> {
+        self.check_model(req)
+    }
+
+    /// Drops the differences on fields where this implementation answers a
+    /// different question from the oracle. The default keeps all of them.
+    fn mask(&self, _result: &OracleResult, _diffs: &mut Vec<crate::compare::FieldDiff>) {}
+
+    /// Why a remaining disagreement is a registered divergence of this
+    /// implementation, beyond `expected-divergences.toml`.
+    fn excuse(
+        &self,
+        _golden: &OracleResult,
+        _result: &OracleResult,
+        _diffs: &[crate::compare::FieldDiff],
+    ) -> Option<String> {
+        None
+    }
+
     /// Whether this implementation may omit the name of a violated property
     /// that the golden names. Only an oracle lacking the capability (v1.7.4
     /// does not name violated temporal properties) may; for anything else an
