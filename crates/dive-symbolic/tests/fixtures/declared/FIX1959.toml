@@ -1,0 +1,10 @@
+# Slice FIX1959: valid specifications the Python engine refused and the Rust
+# engine answers. `crates/dive-symbolic/tests/value.rs` grades the probe
+# below; `dive-api/tests/symbolic_refusals.rs` checks the others against TLC
+# goldens.
+
+[[probe]]
+id = "unequal-length-tuples"
+stage = "assume"
+python = "refusal: incomparable finite values, for a two-element tuple and a function on 1..1 whose values are of different kinds"
+rust = "FALSE: functions with domains of different sizes are unequal"
