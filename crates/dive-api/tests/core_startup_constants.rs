@@ -1,7 +1,6 @@
 //! The core evaluates the pure constant definitions its roles use only as
 //! values when it compiles its plan, instead of the binder (issue #846).
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_startup_constants.json");
 
 use dive_api::{CheckRequest, ExitConvention, check_file};

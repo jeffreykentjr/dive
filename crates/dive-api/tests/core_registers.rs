@@ -10,8 +10,7 @@
 //! TLC's counts and printed lines. The `Tm*` fixtures in `tests/fixtures/checker` give
 //! the agreed result or a named refusal.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_registers.json");
 
 use std::path::{Path, PathBuf};

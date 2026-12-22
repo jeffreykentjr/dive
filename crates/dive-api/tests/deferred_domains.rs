@@ -3,10 +3,8 @@
 //! TLC lassos. They ran on the retired reference final route until #791;
 //! exact seen storage with temporal properties is a named Core refusal.
 #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
-#[path = "support/core_final.rs"]
-mod core_final;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::core_final;
+use crate::refused;
 use core_final::Outcome;
 use dive_model::{BindOptions, Pred};
 use dive_runtime::CheckOptions;

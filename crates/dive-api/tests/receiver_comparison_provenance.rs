@@ -1,7 +1,6 @@
 //! Actual receiver construction/replay lifetime, against official pinned primaries.
 #![allow(clippy::expect_used, reason = "pinned regression assertions")]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 use dive_api::{CheckRequest, ExitConvention, check_file};
 use serde_json::Value;
 use std::path::PathBuf;

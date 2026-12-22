@@ -1,9 +1,7 @@
 //! Separate predecessor budgets preserve ordered safety results and witnesses.
 #![allow(clippy::expect_used, reason = "regression assertions")]
-#[path = "support/memory_observations.rs"]
-mod memory_observations;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::memory_observations;
+use crate::refused;
 
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, Store};

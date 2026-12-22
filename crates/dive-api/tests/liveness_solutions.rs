@@ -2,8 +2,7 @@
 //! kept and each violation's word is independently validated. These ran on
 //! the retired reference final analysis until #791.
 #![allow(clippy::expect_used, clippy::panic, reason = "fixture assertions")]
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 use core_final::Outcome;
 use dive_runtime::CheckOptions;
 

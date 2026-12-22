@@ -1,8 +1,7 @@
 //! Missing next-state actions have a different TLC ending from an action
 //! that is defined but disabled, and from an empty initial frontier.
 #![allow(clippy::expect_used, reason = "test fixture failures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_no_next.json");
 
 use std::path::PathBuf;
