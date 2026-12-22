@@ -288,7 +288,7 @@ impl Table {
         let declared = name == "same"
             && UNEQUAL_LENGTHS.contains(&case)
             && expected == "!incomparable finite values"
-            && found == r#"{"bdd": "F"}"#;
+            && found == r#"={"bdd": "F"}"#;
         if expected != found && !declared {
             self.failures
                 .push(format!("{name}({case}): Python {expected}, Rust {found}"));
