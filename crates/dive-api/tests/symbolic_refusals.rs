@@ -33,7 +33,7 @@ fn repository() -> PathBuf {
 
 fn golden(name: &str) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     let path = repository().join(format!(
-        "conformance/golden/tlc-2026.10.06.014338/symbolic-refusals/specifications/{name}/{name}.json"
+        "conformance/golden/tlc-2026.10.06.014338/symbolic-refusals/specifications/{name}/{name}.cfg.json"
     ));
     let document: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
     Ok(document["result"].clone())

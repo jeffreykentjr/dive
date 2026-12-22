@@ -36,6 +36,7 @@ pub struct Checkpoint {
 
 impl Checkpoint {
     /// The state before a reading.
+    #[must_use]
     pub fn new(cx: &Cx<'_>) -> Self {
         Self {
             met: cx.model.partials_met,
@@ -133,14 +134,11 @@ pub fn let_scope(
         // Eager or lazy, a value bound here outside `e'` to a current-state
         // reading is refused inside `e'` (`core::stale`).
         local.mark_stale(slot, core::stale(cx, definition.body, before));
-        match value {
-            Some(value) => {
-                local.locals.insert(slot, value);
-            }
-            None => {
-                let lazy = Lazy::new(definition.body, local.clone());
-                local.bind_lazy(slot, lazy);
-            }
+        if let Some(value) = value {
+            local.locals.insert(slot, value);
+        } else {
+            let lazy = Lazy::new(definition.body, local.clone());
+            local.bind_lazy(slot, lazy);
         }
     }
     Ok(local)
