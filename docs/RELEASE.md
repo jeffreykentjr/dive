@@ -104,7 +104,7 @@ process time and peak memory, and at least three alternating runs.
 4. Every documented symbolic result has a committed like-for-like record (Y2),
    and every published target is a win or carries a measurement the owner
    accepted.
-5. No recorded result is slower than the Python engine's or slower with more
+5. No symbolic result is slower than the Python engine's or slower with more
    threads.
 6. All strategies work on every platform, install route and through Sail.
 7. Required CI is no slower than before this work, measured at each merge.
