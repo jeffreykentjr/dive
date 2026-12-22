@@ -26,10 +26,7 @@ use super::structural;
 /// progress, and the dialect's caches of values read with them.
 pub struct Checkpoint {
     met: u64,
-    recorded: (
-        OrderedMap<String, Bdd>,
-        OrderedMap<String, Bdd>,
-    ),
+    recorded: (OrderedMap<String, Bdd>, OrderedMap<String, Bdd>),
     logs: Vec<PartialLog>,
     cached: usize,
 }

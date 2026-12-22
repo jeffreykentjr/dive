@@ -748,36 +748,30 @@ fn quant_walk(
     stopping: bool,
 ) -> Result<Bdd, Error> {
     let mut result = cx.manager.constant(forall);
-    dialect::bindings(
-        cx,
-        binder,
-        env,
-        assigned,
-        &mut |cx, _keys, guard, scope| {
-            let read = if !stopping {
-                guard.clone()
-            } else if forall {
-                cx.manager.and(&guard, &result)?
-            } else {
-                let undecided = cx.manager.not(&result)?;
-                cx.manager.and(&guard, &undecided)?
-            };
-            let value = ops::narrowed(cx, &read, |cx| eval::eval(cx, body, scope, assigned))?;
-            let value = dialect::boolean(cx, &value)?;
-            let term = if forall {
-                let outside = cx.manager.not(&guard)?;
-                cx.manager.or(&outside, &value)?
-            } else {
-                cx.manager.and(&guard, &value)?
-            };
-            result = if forall {
-                cx.manager.and(&result, &term)?
-            } else {
-                cx.manager.or(&result, &term)?
-            };
-            Ok(())
-        },
-    )?;
+    dialect::bindings(cx, binder, env, assigned, &mut |cx, _keys, guard, scope| {
+        let read = if !stopping {
+            guard.clone()
+        } else if forall {
+            cx.manager.and(&guard, &result)?
+        } else {
+            let undecided = cx.manager.not(&result)?;
+            cx.manager.and(&guard, &undecided)?
+        };
+        let value = ops::narrowed(cx, &read, |cx| eval::eval(cx, body, scope, assigned))?;
+        let value = dialect::boolean(cx, &value)?;
+        let term = if forall {
+            let outside = cx.manager.not(&guard)?;
+            cx.manager.or(&outside, &value)?
+        } else {
+            cx.manager.and(&guard, &value)?
+        };
+        result = if forall {
+            cx.manager.and(&result, &term)?
+        } else {
+            cx.manager.or(&result, &term)?
+        };
+        Ok(())
+    })?;
     Ok(result)
 }
 
