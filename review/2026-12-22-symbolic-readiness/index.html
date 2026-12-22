@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dive 0.3 symbolic scope</title>
+<style>
+:root { color-scheme: light dark; --rule: #ccc; --link: #0b5cad; }
+@media (prefers-color-scheme: dark) { :root { --rule: #444; --link: #7ab7ff; } }
+body { font: 15px/1.45 system-ui, sans-serif; margin: 2rem auto; max-width: 68rem; padding: 0 1rem; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.15rem; margin-top: 2rem; }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+th, td { border-bottom: 1px solid var(--rule); padding: .45rem .75rem .45rem 0; text-align: left;
+  vertical-align: top; overflow-wrap: anywhere; }
+col.row { width: 27%; } col.today { width: 29%; } col.target { width: 34%; } col.issue { width: 10%; }
+a { color: var(--link); }
+code { font-size: .92em; }
+</style>
+</head>
+<body>
+<h1>dive 0.3 symbolic scope</h1>
+<p>State at commit <code>b7b501361</code>, from reading the code; none of it has been run.</p>
+<h2>Capabilities</h2>
+<table>
+<colgroup><col class="row"><col class="today"><col class="target"><col class="issue"></colgroup>
+<thead><tr><th>Capability</th><th>Today</th><th>0.3</th><th>Issue</th></tr></thead>
+<tbody>
+<tr><td>Bounded checking with replayable trace</td><td>Works. Steps do not name their action; output is JSON only.</td><td>Name each step's action; readable and ITF output</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1968">#1968</a></td></tr>
+<tr><td>Inductive proof</td><td>Works. A failure names only the failed obligation.</td><td>Show the failing state or step; choose candidate and property on the command line</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1969">#1969</a></td></tr>
+<tr><td>Action invariants <code>[][A]_v</code>, trace invariants</td><td>Refused.</td><td>Add</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1972">#1972</a></td></tr>
+<tr><td>Temporal properties with <code>WF</code>, <code>SF</code>, <code>ENABLED</code></td><td>Refused.</td><td>Add, with TLA+ semantics and the same answers as <code>dive check</code>: whole finite state space in <code>symbolic</code>, within the bound in <code>symbolic-path</code></td><td><a href="https://github.com/jeffreykentjr/dive/issues/1973">#1973</a></td></tr>
+<tr><td>Unbounded integers</td><td>Refused.</td><td>dive writes SMT-LIB obligations; Sail solves them with its pinned Z3; <code>dive</code> alone takes a solver you point it at. Induction and bounded steps</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1476">#1476</a></td></tr>
+<tr><td>Constants left open</td><td>Not available.</td><td>One run over a finite family</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1974">#1974</a></td></tr>
+<tr><td>Random symbolic simulation</td><td>Not available.</td><td>Add</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1975">#1975</a></td></tr>
+<tr><td>Exact counts, symmetry, proof reuse</td><td>Works. Compared with TLC on only a few models; proofs have no independent check.</td><td>Keep, proven against TLC</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1987">#1987</a> <a href="https://github.com/jeffreykentjr/dive/issues/1990">#1990</a></td></tr>
+</tbody>
+</table>
+<h2>Dialect</h2>
+<table>
+<colgroup><col class="row"><col class="today"><col class="target"><col class="issue"></colgroup>
+<thead><tr><th>Construct</th><th>Today</th><th>0.3</th><th>Issue</th></tr></thead>
+<tbody>
+<tr><td><code>CASE</code> values, <code>UNION</code>, tuple binders, labels</td><td>Refused (<code>CASE</code> works around actions). Labels not yet confirmed by a run.</td><td>Add</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1976">#1976</a></td></tr>
+<tr><td><code>:&gt;</code>, <code>@@</code>, <code>Assert</code>, <code>Print</code>, <code>PrintT</code></td><td>Refused.</td><td>Add</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1977">#1977</a></td></tr>
+<tr><td><code>^</code>, <code>IsFiniteSet</code>, sums and folds</td><td>Refused.</td><td>Add</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1978">#1978</a></td></tr>
+<tr><td>Records holding sets or functions inside sets; sizes that depend on state; growing domains</td><td>Refused.</td><td>Add, with a new data representation</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1979">#1979</a></td></tr>
+<tr><td><code>Op &lt;- Other</code>, scoped constants</td><td>Refused.</td><td>Add</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1980">#1980</a></td></tr>
+<tr><td>General <code>INSTANCE</code></td><td>Only renaming and constant substitutions.</td><td>Add</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1981">#1981</a></td></tr>
+<tr><td>Recursion</td><td>Refused.</td><td>Add</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1982">#1982</a></td></tr>
+<tr><td><code>Apalache</code> module (<code>Gen</code>, folds), <code>Variants</code></td><td>Refused.</td><td>Add</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1983">#1983</a></td></tr>
+<tr><td><code>PROPERTY</code>, <code>ALIAS</code>, <code>VIEW</code> in a cfg</td><td>Blocks the whole safety check.</td><td>Check what was asked and name anything unchecked</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1984">#1984</a></td></tr>
+<tr><td>Reals, unbounded <code>CHOOSE</code></td><td>Refused. The guide's refusal list is incomplete.</td><td>Stays out, with a clear refusal</td><td><a href="https://github.com/jeffreykentjr/dive/issues/1985">#1985</a></td></tr>
+</tbody>
+</table>
+</body>
+</html>
