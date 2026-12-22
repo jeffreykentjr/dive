@@ -311,6 +311,34 @@ fn compiled_refuses_symmetry_over_set_keys() -> Checked {
     Ok(())
 }
 
+/// `auto` must not take the packed search for these: it counts them with the
+/// symbolic one.
+#[test]
+fn auto_counts_symmetry_over_set_keys() -> Checked {
+    for (model, distinct, generated) in [
+        (corpus!("SetKeyMembers"), 4, 13),
+        (corpus!("SetKeyDomain"), 4, 13),
+        (corpus!("SetKeyLanes"), 104, 937),
+    ] {
+        let (status, row) = row_of(model, Strategy::auto(1))?;
+        assert_eq!(status, Status::Success, "{}: {row:?}", model.0);
+        assert_eq!(text(&row, "strategy"), "symbolic", "{}: {row:?}", model.0);
+        assert_eq!(
+            count(&row, "distinct"),
+            Some(distinct),
+            "{}: {row:?}",
+            model.0
+        );
+        assert_eq!(
+            count(&row, "generated"),
+            Some(generated),
+            "{}: {row:?}",
+            model.0
+        );
+    }
+    Ok(())
+}
+
 /// `\E <<v>> \in {0, 1}` is an evaluation error in TLA+; whole values do not
 /// bind the member itself.
 #[test]
