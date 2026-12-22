@@ -143,7 +143,9 @@ element, is refused by name. `Seq(S)` is refused by name. A partial operator (`H
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
-of `=>`, the disjuncts to its left and the binding. Where its error is
+of `=>`, the disjuncts to its left and the binding. A quantifier stops at the
+binding that decides it, and an operator argument is read where the body uses
+it. Where its error is
 possible there in a state the check reaches, it is refused by name:
 `Head(s) = 1 /\ s # <<>>` is refused when an empty `s` is reached, and
 `s # <<>> /\ Head(s) = 1` is not. A failure only in unreached states does
@@ -177,8 +179,8 @@ such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions, conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
-such as `![home].state` (an index outside the function's domain leaves it
-unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
+such as `![home].state` (an index outside the domain of a function, record,
+tuple or sequence leaves it unchanged), `r["name"]` on a record, reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
 sequence at such an index, and the usual Boolean, set and arithmetic
 operators, including unary minus and `\div`. A Boolean field of a state variable, or of its
 function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
