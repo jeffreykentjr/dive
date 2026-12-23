@@ -7,7 +7,12 @@ use symbolic_golden::Checked;
 const CORPUS: &str = "symbolic-except";
 const BOUNDED: &[&str] = &["ExceptPastEndWhole", "ExceptTuple", "ExceptViolation"];
 /// The models whose layout only the path strategy infers.
-const PATHS: &[&str] = &["ExceptPastEndWhole", "ExceptTuple", "ExceptViolation", "ExceptPastEnd"];
+const PATHS: &[&str] = &[
+    "ExceptPastEndWhole",
+    "ExceptTuple",
+    "ExceptViolation",
+    "ExceptPastEnd",
+];
 
 #[test]
 fn exhaustive_search_matches_tlc() -> Checked {
@@ -26,13 +31,11 @@ fn evaluation_errors_are_never_success() -> Checked {
 
 /// Evaluation errors of TLC's that the harness cannot classify, so they have
 /// no golden: Core is the comparison.
-const UNCLASSIFIED: &[(&str, &str)] = &[
-    (
-        "sequence-string-key",
-        r#"Inv == [Append(<<>>, x) EXCEPT !["a"] = 2] = <<x>>
+const UNCLASSIFIED: &[(&str, &str)] = &[(
+    "sequence-string-key",
+    r#"Inv == [Append(<<>>, x) EXCEPT !["a"] = 2] = <<x>>
 "#,
-    ),
-];
+)];
 
 #[test]
 fn unclassified_evaluation_errors_are_never_success() -> Checked {
@@ -44,7 +47,11 @@ fn unclassified_evaluation_errors_are_never_success() -> Checked {
         let config = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n";
         let (core, status, row) = symbolic_golden::inline(name, &module, config)?;
         assert_ne!(core["verdict"], "success", "{name}: {core}");
-        assert_eq!(status, dive_api::symbolic::Status::Unsupported, "{name}: {row:?}");
+        assert_eq!(
+            status,
+            dive_api::symbolic::Status::Unsupported,
+            "{name}: {row:?}"
+        );
     }
     Ok(())
 }
