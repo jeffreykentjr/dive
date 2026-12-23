@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies read `IsFiniteSet`, as TLC answers it. They refused it as `IR standard operator FiniteSetsIsFiniteSet`. See the [symbolic guide](docs/user/symbolic.md).
 - In the default profile, `ToString` and `ToJson` give one text for `""` and `<<>>`, which TLA+ makes one value: `ToString("")` is `"<<>>"`. An assumption such as `"" = <<>> => ToString("") = ToString(<<>>)` failed. `--compat=tlc` is unchanged. See [D-062](docs/tlc-differences.md#d-062-values-tla-leaves-unspecified).
 - `Contains`, `IsPrefix` and `IsInjective` report `unspecified-value` where the answer depends on an equality TLA+ leaves open, and answer where every way of deciding it agrees; they refused with `undecided-unspecified-dependence`. The trace validator compares `@@` keys as `dive check` does.
 - The symbolic strategies read `r["a"]` as the field of a record instead of refusing it.
