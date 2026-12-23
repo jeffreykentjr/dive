@@ -1,0 +1,645 @@
+# Questions asked of the pinned Apalache (`[[apalache]]` in ../oracles.toml).
+# Goldens: `dive-conformance apalache generate`. Fields are documented on
+# `apalache::Query`. `length` counts transitions.
+#
+# Examples: every `symbolic` manifest model, at Apalache's default length 10
+# or the length the module documents, and the Apalache modules without a model.
+# Not asked: Disruptor/APRingBuffer defines no `Next` (typecheck only).
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/SkolemEmptyRange.tla"
+name = "bounded"
+kind = "bounded"
+length = 3
+invariants = ["Inv"]
+expect = "violation"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/SkolemEmptyFunSet.tla"
+name = "bounded"
+kind = "bounded"
+length = 3
+invariants = ["Inv"]
+expect = "violation"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/Counter.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+invariants = ["Smaller", "Small", "NonNegative"]
+expect = "violation"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/Counter.tla"
+name = "short"
+kind = "bounded"
+length = 2
+invariants = ["Small"]
+expect = "no-error"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/Halts.tla"
+name = "bounded"
+kind = "bounded"
+length = 5
+invariants = ["Inv"]
+expect = "executions-too-short"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/PartialOperator.tla"
+name = "bounded"
+kind = "bounded"
+length = 2
+invariants = ["Inv"]
+expect = "no-error"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/Inductive.tla"
+name = "proved"
+kind = "inductive"
+invariants = ["IndInv"]
+step_init = "IndInit"
+safety = ["Safe"]
+expect = "no-error"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/Inductive.tla"
+name = "not-inductive"
+kind = "inductive"
+invariants = ["TooWeak"]
+step_init = "WeakInit"
+expect = "violation"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/Family.tla"
+name = "bounded"
+kind = "bounded"
+length = 6
+cinit = "ConstInit"
+invariants = ["Inv"]
+expect = "violation"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/Lasso.tla"
+name = "holds"
+kind = "temporal"
+length = 8
+temporal = ["ReachesTwo"]
+expect = "no-error"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/Lasso.tla"
+name = "violated"
+kind = "temporal"
+length = 8
+temporal = ["StaysZero"]
+expect = "violation"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/Generated.tla"
+name = "bounded"
+kind = "bounded"
+length = 1
+invariants = ["Inv"]
+expect = "violation"
+
+[[query]]
+corpus = "examples"
+module = "specifications/CigaretteSmokers/APCigaretteSmokers.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/CigaretteSmokers/APCigaretteSmokers.cfg"
+invariants = ["TypeOK", "AtMostOne"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/CoffeeCan/APCoffeeCan.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/CoffeeCan/APCoffeeCan.cfg"
+invariants = ["TypeInvariant"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/DieHard/APDieHarder.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/DieHard/APDieHarder.cfg"
+invariants = ["TypeOK"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/DiningPhilosophers/APDiningPhilosophers.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/DiningPhilosophers/APDiningPhilosophers.cfg"
+invariants = ["TypeOK", "ExclusiveAccess"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/Disruptor/APDisruptor_MPMC.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/Disruptor/APDisruptor_MPMC.cfg"
+invariants = ["NoDataRaces"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/Disruptor/APDisruptor_SPMC.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/Disruptor/APDisruptor_SPMC.cfg"
+invariants = ["NoDataRaces"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/EinsteinRiddle/Einstein.tla"
+name = "bounded"
+kind = "bounded"
+length = 0
+config = "specifications/EinsteinRiddle/Einstein.cfg"
+invariants = ["FindSolution"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/FiniteMonotonic/APCRDT.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/FiniteMonotonic/APCRDT.cfg"
+invariants = ["TypeOK", "Safety"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/FiniteMonotonic/APReplicatedLog.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/FiniteMonotonic/APReplicatedLog.cfg"
+invariants = ["Safety"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/FlashProtocol/APFlashWithMutex.tla"
+name = "bounded"
+kind = "bounded"
+length = 5
+config = "specifications/FlashProtocol/APFlashWithMutex.cfg"
+invariants = ["TypeOK", "CacheStateProp", "CacheDataProp", "MemDataProp", "Lemma_1", "Lemma_2", "Lemma_3", "Lemma_4", "Lemma_5"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/GermanProtocol/APGermanCMPWithMutex.tla"
+name = "bounded"
+kind = "bounded"
+length = 20
+config = "specifications/GermanProtocol/APGermanCMPWithMutex.cfg"
+invariants = ["TypeOK", "Coherence", "Lemma_1"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/GermanProtocol/APGermanControl.tla"
+name = "bounded"
+kind = "bounded"
+length = 20
+config = "specifications/GermanProtocol/APGermanControl.cfg"
+invariants = ["TypeOK", "Coherence"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/GermanProtocol/APGermanData.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/GermanProtocol/APGermanData.cfg"
+invariants = ["TypeOK", "Coherence", "DataProp", "TransactionConsistency", "DirectoryAccurate", "ExclusiveIsolation", "WritebackCarriesLatest"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/MisraReachability/APParReach.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/MisraReachability/APParReach.cfg"
+invariants = ["Inv"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/MissionariesAndCannibals/APMissionariesAndCannibals.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/MissionariesAndCannibals/APMissionariesAndCannibals.cfg"
+invariants = ["TypeOK", "Solution"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/Moving_Cat_Puzzle/APCat.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/Moving_Cat_Puzzle/APCat.cfg"
+invariants = ["TypeOK"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/ReadersWriters/APReadersWriters.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/ReadersWriters/APReadersWriters.cfg"
+invariants = ["Safety"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpanningTree/APSpanTree.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpanningTree/APSpanTree.cfg"
+invariants = ["TypeOK"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/AsynchronousInterface/APAsynchInterface.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/AsynchronousInterface/APAsynchInterface.cfg"
+invariants = ["TypeInvariant"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/AsynchronousInterface/APChannel.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/AsynchronousInterface/APChannel.cfg"
+invariants = ["TypeInvariant"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/Composing/APChannel.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/Composing/APChannel.cfg"
+invariants = ["TypeInvariant"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/Composing/APHourClock.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/Composing/APHourClock.cfg"
+invariants = ["HCini"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/FIFO/APChannel.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/FIFO/APChannel.cfg"
+invariants = ["TypeInvariant"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/FIFO/APInnerFIFO.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/FIFO/APInnerFIFO.cfg"
+invariants = ["ChannelTypeInvariants"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/FIFO/APInnerFIFOInstanced.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/FIFO/APInnerFIFOInstanced.cfg"
+invariants = ["ChannelTypeInvariants"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/FIFO/APMCInnerFIFO.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/FIFO/APMCInnerFIFO.cfg"
+invariants = ["ChannelTypeInvariants"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/HourClock/APHourClock.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/HourClock/APHourClock.cfg"
+invariants = ["HCini"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/HourClock/APHourClock2.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/HourClock/APHourClock2.cfg"
+invariants = ["HCini"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/Liveness/APHourClock.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/Liveness/APHourClock.cfg"
+invariants = ["HCini"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/Liveness/APLiveHourClock.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/SpecifyingSystems/Liveness/APLiveHourClock.cfg"
+invariants = ["HCini"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/acp/APACP_SB.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/acp/APACP_SB.cfg"
+invariants = ["TypeInv"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/barriers/APBarrier.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/barriers/APBarrier.cfg"
+invariants = ["TypeOK"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/bcastFolklore/APbcastFolklore.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/bcastFolklore/APbcastFolklore.cfg"
+invariants = ["TypeOK"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/bosco/APbosco.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/bosco/APbosco.cfg"
+invariants = ["TypeOK", "Lemma3_0", "Lemma3_1", "Lemma4_0", "Lemma4_1"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/c1cs/APc1cs.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/c1cs/APc1cs.cfg"
+invariants = ["TypeOK", "Validity", "Agreement", "WeakAgreement"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/chang_roberts/APChangRoberts.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/chang_roberts/APChangRoberts.cfg"
+invariants = ["TypeOK", "Correctness"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/ewd426/APTokenRing.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/ewd426/APTokenRing.cfg"
+invariants = ["TypeOK"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/ewd840/APEWD840.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/ewd840/APEWD840.cfg"
+invariants = ["TypeOK", "TerminationDetection"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/ewd840/APSyncTerminationDetection.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/ewd840/APSyncTerminationDetection.cfg"
+invariants = ["TypeOK", "TDCorrect"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/glowingRaccoon/APclean.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/glowingRaccoon/APclean.cfg"
+invariants = ["TypeOK", "primerPositive", "preservationInvariant"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/glowingRaccoon/APstages.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/glowingRaccoon/APstages.cfg"
+invariants = ["TypeOK"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/lamport_mutex/APLamportMutex.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/lamport_mutex/APLamportMutex.cfg"
+invariants = ["Mutex"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/nbacg_guer01/APnbacg_guer01.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/nbacg_guer01/APnbacg_guer01.cfg"
+invariants = ["TypeOK"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/spanning/APspanning.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/spanning/APspanning.cfg"
+invariants = ["TypeOK"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/tcp/APtcp.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/tcp/APtcp.cfg"
+invariants = ["Inv"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/transaction_commit/APTCommit.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+config = "specifications/transaction_commit/APTCommit.cfg"
+invariants = ["TCTypeOK", "TCConsistent"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/cf1s-folklore/APcf1s_folklore.tla"
+name = "bounded"
+kind = "bounded"
+local_config = "configs/APcf1s_folklore.cfg"
+invariants = ["TypeOK"]
+length = 10
+
+[[query]]
+corpus = "examples"
+module = "specifications/Chameneos/APChameneos.tla"
+name = "bounded"
+kind = "bounded"
+local_config = "configs/APChameneos.cfg"
+invariants = ["TypeOK", "SumMet"]
+length = 10
+
+[[query]]
+corpus = "examples"
+module = "specifications/FiniteMonotonic/APDistributedReplicatedLog.tla"
+name = "bounded"
+kind = "bounded"
+local_config = "configs/APDistributedReplicatedLog.cfg"
+invariants = ["TypeOK", "BoundedLag"]
+length = 10
+
+[[query]]
+corpus = "examples"
+module = "specifications/KeyValueStore/APKeyValueStore.tla"
+name = "bounded"
+kind = "bounded"
+local_config = "configs/APKeyValueStore.cfg"
+invariants = ["TypeInvariant", "TxLifecycle"]
+length = 10
+
+[[query]]
+corpus = "examples"
+module = "specifications/Majority/APMajority.tla"
+name = "bounded"
+kind = "bounded"
+local_config = "configs/APMajority.cfg"
+invariants = ["TypeOK", "Correct", "Inv"]
+length = 10
+
+[[query]]
+corpus = "examples"
+module = "specifications/MisraReachability/APReachable.tla"
+name = "bounded"
+kind = "bounded"
+local_config = "configs/APReachable.cfg"
+invariants = ["TypeOK", "Inv1", "Inv2", "Inv3", "PartialCorrectness"]
+length = 10
+
+[[query]]
+corpus = "examples"
+module = "specifications/Prisoners/APPrisoners.tla"
+name = "bounded"
+kind = "bounded"
+local_config = "configs/APPrisoners.cfg"
+invariants = ["TypeOK", "CountInvariant"]
+length = 10
+
+[[query]]
+corpus = "examples"
+module = "specifications/Prisoners_Single_Switch/APPrisoner.tla"
+name = "bounded"
+kind = "bounded"
+local_config = "configs/APPrisoner.cfg"
+invariants = ["TypeOK", "VictoryOK"]
+length = 10
+
+[[query]]
+corpus = "examples"
+module = "specifications/SingleLaneBridge/APSingleLaneBridge.tla"
+name = "bounded"
+kind = "bounded"
+local_config = "configs/APSingleLaneBridge.cfg"
+invariants = ["Invariants"]
+length = 10
+
+[[query]]
+corpus = "examples"
+module = "specifications/DieHard/APADieHardest.tla"
+name = "bounded"
+kind = "bounded"
+length = 5
+cinit = "ConstInit"
+next = "NextInterleaved"
+invariants = ["NotSolved"]
+
+[[query]]
+corpus = "examples"
+module = "specifications/DieHard/APADieHardest.tla"
+name = "documented"
+kind = "bounded"
+length = 13
+cinit = "ConstInit"
+next = "NextInterleaved"
+invariants = ["NotSolved"]
+tier = "deep"
+
+[[query]]
+corpus = "examples"
+module = "specifications/tcp/IndInv_apa.tla"
+name = "inductive"
+kind = "inductive"
+config = "specifications/tcp/IndInv_apa.cfg"
+init = "Init"
+next = "NextBounded"
+invariants = ["IndInv"]
+step_init = "IndInit"
+safety = ["Inv"]
