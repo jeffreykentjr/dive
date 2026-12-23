@@ -781,6 +781,10 @@ pub fn compile_debug(h: &Handoff<'_>, store: Arc<Store>, opts: Opts) -> Result<P
     clippy::too_many_lines,
     reason = "ordered role compilation and optional source map finalization"
 )]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "each attempt takes its own handle on the store"
+)]
 fn compile_inner(
     h: &Handoff<'_>,
     store: Arc<Store>,
@@ -801,7 +805,7 @@ fn compile_inner(
         };
         let result = compile_once(
             &local,
-            Arc::clone(&store),
+            &store,
             opts,
             test,
             mapped,
@@ -811,9 +815,7 @@ fn compile_inner(
         let Some(d) = cycle.take() else {
             return result;
         };
-        marked
-            .get_or_insert_with(|| h.ir.clone())
-            .set_recursive(d);
+        marked.get_or_insert_with(|| h.ir.clone()).set_recursive(d);
     }
 }
 
@@ -823,7 +825,7 @@ fn compile_inner(
 )]
 fn compile_once(
     h: &Handoff<'_>,
-    store: Arc<Store>,
+    store: &Arc<Store>,
     opts: Opts,
     test: Option<BoundTest>,
     mapped: bool,
@@ -861,7 +863,7 @@ fn compile_once(
         debug_bytes: 0,
         info: Vec::new(),
         envs: Vec::new(),
-        m: Machine::new(store, nvars, opts, Memo::default()),
+        m: Machine::new(Arc::clone(store), nvars, opts, Memo::default()),
         consts: HashMap::new(),
         pre: HashMap::new(),
         settled: HashMap::new(),
