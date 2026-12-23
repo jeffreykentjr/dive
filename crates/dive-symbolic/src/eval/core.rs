@@ -315,12 +315,25 @@ pub fn def(cx: &mut Cx<'_>, def: DefId, env: &Env, assigned: &Assigned) -> Resul
 /// The refusals of [`apply_call`] and of the body.
 pub fn apply(
     cx: &mut Cx<'_>,
-    callee: &OpRef,
+    op: &OpRef,
     args: &[Arg],
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (body, frame) = apply_call(cx, callee, args, env, assigned)?;
+    let (bound, through) = callee(cx, op, env)?;
+    // The method of the pinned `Bits.class` replaces the definition's body.
+    let native = cx.ir.defs().get(bound.def.index()).and_then(|def| def.std);
+    if native == Some(StdOp::BitsAnd) {
+        let values = args
+            .iter()
+            .map(|arg| match arg {
+                Arg::Expr { expr, .. } => eval::eval(cx, *expr, env, assigned),
+                Arg::Op { .. } => Err(Error::refusal("operator argument")),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        return super::numeric::numeric(cx, StdOp::BitsAnd, &values);
+    }
+    let (body, frame) = call_frame(cx, bound, args, env, assigned, through)?;
     eval::eval(cx, body, &frame, assigned)
 }
 
