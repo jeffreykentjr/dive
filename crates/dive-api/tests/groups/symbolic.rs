@@ -61,6 +61,8 @@ mod symbolic_guarded_assignment;
 mod symbolic_implies_equiv;
 #[path = "../symbolic_init_functions.rs"]
 mod symbolic_init_functions;
+#[path = "../symbolic_init_only_bounds.rs"]
+mod symbolic_init_only_bounds;
 #[path = "../symbolic_init_predicate.rs"]
 mod symbolic_init_predicate;
 #[path = "../symbolic_input.rs"]

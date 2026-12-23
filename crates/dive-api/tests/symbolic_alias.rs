@@ -108,3 +108,69 @@ fn a_view_does_not_hide_a_state_from_the_check() {
     let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
     assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
 }
+
+/// TLC ends with an error when the `VIEW` fails on a state. The strategies do
+/// not evaluate it, so a view that could fail is refused, and `auto` hands
+/// the model to Core.
+#[test]
+fn a_view_that_could_fail_is_not_answered() {
+    let folder = std::env::temp_dir().join(format!("dive-partial-view-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let views = [
+        "10 \\div x",
+        "10 \\div (3 - x)",
+        "x'",
+        "[]x",
+        "[i \\in {1} |-> i][x]",
+        "CHOOSE i \\in {} : TRUE",
+        "{x, \"a\"}",
+        "x + TRUE",
+        "<<x, Ratio>>",
+    ];
+    let module = |view: &str| {
+        format!(
+            "---- MODULE Partial ----\nEXTENDS Naturals\nVARIABLE x\n\
+             TypeOK == x \\in 0..3\nInit == x = 0\n\
+             Next == x' = IF x < 3 THEN x + 1 ELSE 0\n\
+             Ratio == 10 \\div x\nShown == {view}\n====\n"
+        )
+    };
+    std::fs::write(
+        folder.join("Partial.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\nVIEW Shown\n",
+    )
+    .unwrap();
+    for view in views {
+        std::fs::write(folder.join("Partial.tla"), module(view)).unwrap();
+        for strategy in [Strategy::Symbolic, Strategy::auto(1)] {
+            let request = CheckRequest::new(
+                folder.join("Partial.tla"),
+                folder.join("Partial.cfg"),
+                strategy,
+            );
+            let mut rows: Vec<Row> = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            assert!(
+                matches!(
+                    outcome,
+                    Outcome::UseCore { .. } | Outcome::Done(Status::Unsupported)
+                ),
+                "{view}: {outcome:?} {rows:?}"
+            );
+        }
+    }
+    // A tuple and a record of variables cannot fail.
+    std::fs::write(
+        folder.join("Partial.tla"),
+        module("<<x, [seen |-> x, tag |-> \"t\"]>>"),
+    )
+    .unwrap();
+    let request = CheckRequest::new(
+        folder.join("Partial.tla"),
+        folder.join("Partial.cfg"),
+        Strategy::Symbolic,
+    );
+    let outcome = symbolic::check(&request, &mut |_| {}).unwrap();
+    assert_eq!(outcome, Outcome::Done(Status::Success));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
