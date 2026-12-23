@@ -74,14 +74,14 @@ mod core_initial_depth;
 mod core_instance_scopes;
 #[path = "../core_invariant_replay_trace.rs"]
 mod core_invariant_replay_trace;
+#[path = "../core_isfinite.rs"]
+mod core_isfinite;
 #[path = "../core_json.rs"]
 mod core_json;
 #[path = "../core_kinds.rs"]
 mod core_kinds;
 #[path = "../core_label_guards.rs"]
 mod core_label_guards;
-#[path = "../core_isfinite.rs"]
-mod core_isfinite;
 #[path = "../core_len_empty.rs"]
 mod core_len_empty;
 #[path = "../core_let_recursive.rs"]

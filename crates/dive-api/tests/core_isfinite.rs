@@ -10,7 +10,11 @@ fn is_finite_set_of_a_scalar_is_an_evaluation_error() {
     std::fs::create_dir_all(&dir).expect("temporary spec directory");
     let file = dir.join("Finite.tla");
     let cfg = file.with_extension("cfg");
-    std::fs::write(&cfg, "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT m = m\n").expect("config");
+    std::fs::write(
+        &cfg,
+        "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT m = m\n",
+    )
+    .expect("config");
     for (argument, scalar) in [
         ("x", true),
         ("x = 0", true),
