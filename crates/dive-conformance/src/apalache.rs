@@ -20,7 +20,7 @@ use crate::config::{ApalacheOracle, Config};
 use crate::error::{Error, Result};
 use crate::fetch::{FetchStatus, Fetcher};
 use crate::golden::{golden_root, sanitize, to_pretty, write_golden};
-use crate::hash::verify_file;
+use crate::hash::{sha256_file, verify_file};
 use crate::util::{TempDir, capture, matches_any};
 use serde::{Deserialize, Serialize};
 use std::io::Write as _;
@@ -428,6 +428,10 @@ pub struct Provenance {
     pub jar_sha256: String,
     /// Corpus commit, or the digest of the probe files.
     pub corpus_commit: String,
+    /// SHA-256 of the query's `local_config`; the corpus commit covers a
+    /// corpus cfg.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_sha256: Option<String>,
     /// The recorded reason for regeneration.
     pub reason: Option<String>,
     /// `dive-conformance <version>`.
@@ -593,6 +597,14 @@ pub(crate) fn corpus_root(config: &Config, cache: &Cache, id: &str) -> Result<Co
     }
     let index = crate::pipeline::load_corpus(config, cache, id)?;
     Ok((index.root, index.commit))
+}
+
+/// SHA-256 of the query's `local_config`.
+pub(crate) fn config_digest(config: &Config, q: &Query) -> Result<Option<String>> {
+    q.local_config
+        .as_ref()
+        .map(|c| sha256_file(&config.repo_root.join("conformance/apalache").join(c)))
+        .transpose()
 }
 
 pub(crate) fn workspace(config: &Config, q: &Query, corpus: &CorpusRoot) -> Result<Workspace> {
@@ -763,6 +775,7 @@ fn generate_one(
             upstream_commit: pin.upstream_commit.clone(),
             jar_sha256: pin.jar_sha256.clone(),
             corpus_commit: ws.commit.clone(),
+            config_sha256: config_digest(config, q)?,
             reason: opts.reason.clone(),
             generator: format!("dive-conformance {}", env!("CARGO_PKG_VERSION")),
             generated_at: crate::util::rfc3339(crate::util::unix_now()),

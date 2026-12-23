@@ -12,7 +12,8 @@
 //! its own grade and never counts.
 
 use super::{
-    Answer, Golden, Kind, Obligation, Query, Verdict, Workspace, corpus_root, oracle, workspace,
+    Answer, Golden, Kind, Obligation, Query, SCHEMA, Verdict, Workspace, config_digest,
+    corpus_root, oracle, workspace,
 };
 use crate::cache::Cache;
 use crate::config::Config;
@@ -71,9 +72,10 @@ fn grade_other(verdict: &str) -> Grade {
     match verdict {
         "unsupported" => Grade::DiveUnsupported,
         "stopped" | "inconclusive" => Grade::DiveInconclusive,
-        // Apalache evaluates partial operators to arbitrary values and is
-        // asked not to look for deadlocks.
-        "execution-error" | "deadlock" => Grade::Masked,
+        // Apalache evaluates partial operators to arbitrary values.
+        "execution-error" => Grade::Masked,
+        // Both are told not to look for deadlocks.
+        "deadlock" => Grade::Disagree,
         _ => Grade::DiveError,
     }
 }
@@ -87,9 +89,13 @@ pub fn grade(answer: &Answer, seen: &Observed, exhaustive: bool) -> Grade {
     let violated = answer.verdict == Verdict::Violation;
     let same = |right: bool| if right { Grade::Agree } else { Grade::Disagree };
     match seen.verdict.as_str() {
-        // With deadlock off, the "nothing found" verdicts differ only in
-        // whether executions reach the bound.
-        "bounded-safe" | "executions-too-short" | "success" => same(!violated),
+        // A bounded search also says whether any execution reaches the
+        // bound; an exhaustive one only says it found nothing.
+        "bounded-safe" => same(!exhaustive && answer.verdict == Verdict::NoError),
+        "executions-too-short" => {
+            same(!exhaustive && answer.verdict == Verdict::ExecutionsTooShort)
+        }
+        "success" => same(exhaustive && !violated),
         "invariant-violation" => {
             if violated {
                 let property = seen
@@ -98,7 +104,12 @@ pub fn grade(answer: &Answer, seen: &Observed, exhaustive: bool) -> Grade {
                     .is_some_and(|p| answer.violated.contains(p));
                 same(property && seen.length == answer.violation_length)
             } else {
-                same(exhaustive && seen.length.is_some_and(|n| n > answer.asked.length))
+                // Nothing is longer than the bound if no execution reaches it.
+                same(
+                    exhaustive
+                        && answer.verdict == Verdict::NoError
+                        && seen.length.is_some_and(|n| n > answer.asked.length),
+                )
             }
         }
         other => grade_other(other),
@@ -307,11 +318,9 @@ fn run_dive(
         .replace(&ws.path().display().to_string(), "$TMP");
     Ok(report_of(&done.stdout).map_or_else(
         || Observed {
-            // Exit 2 is a usage refusal, 3 an unsupported one.
-            verdict: match done.exit_code {
-                Some(2 | 3) => "unsupported".to_owned(),
-                code => format!("no report (exit {code:?})"),
-            },
+            // A refusal says so in a report; without one, whatever the exit
+            // code, the run is a finding.
+            verdict: format!("no report (exit {:?})", done.exit_code),
             reason: stderr.lines().next().map(clip),
             ..Observed::default()
         },
@@ -319,8 +328,44 @@ fn run_dive(
     ))
 }
 
-/// Asks one strategy every obligation of a golden; returns the worst grade and
-/// the observation that earned it.
+/// What one strategy did with one golden.
+struct Asked {
+    grade: Grade,
+    /// The observation that earned the grade.
+    seen: Option<Observed>,
+    /// The obligation that decided it; `all` when several agree.
+    obligation: String,
+}
+
+/// Takes the worst of the obligations' grades.
+fn decide(graded: Vec<(String, Grade, Observed)>) -> Asked {
+    let several = graded.len() > 1;
+    let mut worst: Option<(String, Grade, Observed)> = None;
+    for next in graded {
+        if worst.as_ref().is_none_or(|w| next.1 > w.1) {
+            worst = Some(next);
+        }
+    }
+    // A golden with no answers is stale and never reaches this.
+    worst.map_or_else(
+        || Asked {
+            grade: Grade::DiveError,
+            seen: None,
+            obligation: "none".to_owned(),
+        },
+        |(name, grade, seen)| Asked {
+            grade,
+            seen: Some(seen),
+            obligation: if several && grade == Grade::Agree {
+                "all".to_owned()
+            } else {
+                name
+            },
+        },
+    )
+}
+
+/// Asks one strategy every obligation of a golden.
 fn ask(
     dive_bin: &Path,
     ws: &Workspace,
@@ -328,7 +373,7 @@ fn ask(
     q: &Query,
     strategy: &str,
     timeout: Duration,
-) -> Result<(Grade, Option<Observed>)> {
+) -> Result<Asked> {
     let mode = |extra: &[&str]| -> Vec<String> {
         ["--strategy", strategy]
             .iter()
@@ -336,12 +381,7 @@ fn ask(
             .map(|a| (*a).to_owned())
             .collect()
     };
-    let mut worst: (Grade, Option<Observed>) = (Grade::Agree, None);
-    let mut keep = |grade: Grade, seen: Observed| {
-        if worst.1.is_none() || grade > worst.0 {
-            worst = (grade, Some(seen));
-        }
-    };
+    let mut graded = Vec::new();
     if strategy == "symbolic" && q.kind == Kind::Inductive {
         let mut candidate = q.obligations().swap_remove(0);
         candidate.invariants.extend(q.safety.iter().cloned());
@@ -352,7 +392,7 @@ fn ask(
             &mode(&["--prove-inductive"]),
             timeout,
         )?;
-        keep(grade_proof(golden, &seen), seen);
+        graded.push(("prove-inductive".to_owned(), grade_proof(golden, &seen), seen));
     } else {
         for answer in &golden.answers {
             let bound = answer.asked.length.to_string();
@@ -363,15 +403,52 @@ fn ask(
                 mode(&[])
             };
             let seen = run_dive(dive_bin, ws, &answer.asked, &mode, timeout)?;
-            let mut grade = grade(answer, &seen, !path);
-            // dive has no `--cinit`, so it cannot be told the constant family.
-            if answer.asked.cinit.is_some() && grade == Grade::DiveError {
-                grade = Grade::DiveUnsupported;
-            }
-            keep(grade, seen);
+            let grade = grade(answer, &seen, !path);
+            graded.push((answer.asked.name.clone(), grade, seen));
         }
     }
-    Ok(worst)
+    Ok(decide(graded))
+}
+
+/// The parts of a query that change what Apalache is asked.
+fn question(q: &Query) -> Result<Value> {
+    let q = Query {
+        mask: None,
+        expect: None,
+        tier: None,
+        ..q.clone()
+    };
+    serde_json::to_value(q).map_err(|e| Error::Golden(e.to_string()))
+}
+
+/// The inputs a golden must have been generated from.
+struct Current<'a> {
+    oracle: &'a str,
+    jar_sha256: &'a str,
+    corpus_commit: &'a str,
+    config_sha256: Option<String>,
+}
+
+/// Why a golden no longer answers its query, if it does not.
+fn stale(golden: &Golden, q: &Query, now: &Current<'_>) -> Result<Option<&'static str>> {
+    let made = &golden.provenance;
+    Ok(if golden.schema != SCHEMA || golden.kind != "apalache-query" {
+        Some("golden format")
+    } else if golden.oracle != now.oracle {
+        Some("oracle")
+    } else if made.jar_sha256 != now.jar_sha256 {
+        Some("Apalache jar")
+    } else if made.corpus_commit != now.corpus_commit {
+        Some("corpus")
+    } else if made.config_sha256 != now.config_sha256 {
+        Some("config")
+    } else if question(&golden.query)? != question(q)?
+        || !golden.answers.iter().map(|a| &a.asked).eq(&q.obligations())
+    {
+        Some("question")
+    } else {
+        None
+    })
 }
 
 #[derive(Serialize)]
@@ -380,6 +457,9 @@ struct Row {
     strategy: &'static str,
     grade: Grade,
     apalache: Verdict,
+    /// Set when dive was asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    obligation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     dive: Option<Observed>,
 }
@@ -404,8 +484,8 @@ fn totals(rows: &[Row]) -> BTreeMap<&'static str, BTreeMap<Grade, usize>> {
     all
 }
 
-/// `apalache compare`. Returns whether any query disagrees, fails or has no
-/// golden.
+/// `apalache compare`. Returns whether any query disagrees, fails, or has a
+/// missing or stale golden.
 ///
 /// # Errors
 /// Fails on setup, golden or process errors.
@@ -426,6 +506,7 @@ pub fn compare(
     }
     let mut rows = Vec::new();
     let mut findings = false;
+    let mut corpora = BTreeMap::new();
     for q in queries {
         let path = q.golden_path(&config.repo_root, &pin.id);
         if !path.is_file() {
@@ -436,11 +517,26 @@ pub fn compare(
         let text = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, &e))?;
         let golden: Golden = serde_json::from_str(&text)
             .map_err(|e| Error::Golden(format!("{}: {e}", path.display())))?;
-        if golden.query.obligations() != q.obligations() {
-            return Err(Error::Golden(format!(
-                "{} answers a different question than queries.toml asks",
-                path.display()
-            )));
+        if !corpora.contains_key(&q.corpus) {
+            corpora.insert(q.corpus.clone(), corpus_root(config, cache, &q.corpus)?);
+        }
+        let Some(corpus) = corpora.get(&q.corpus) else {
+            continue;
+        };
+        let now = Current {
+            oracle: &pin.id,
+            jar_sha256: &pin.jar_sha256,
+            corpus_commit: &corpus.1,
+            config_sha256: config_digest(config, q)?,
+        };
+        if let Some(what) = stale(&golden, q, &now)? {
+            findings = true;
+            let _ = writeln!(
+                std::io::stdout().lock(),
+                "stale-golden  {}  {what} changed",
+                q.id()
+            );
+            continue;
         }
         let skip = if golden.verdict == Verdict::Refused {
             Some(Grade::OracleRefused)
@@ -448,17 +544,19 @@ pub fn compare(
             q.mask.as_ref().map(|_| Grade::Masked)
         };
         let ws = if skip.is_none() {
-            let corpus = corpus_root(config, cache, &q.corpus)?;
-            let ws = workspace(config, q, &corpus)?;
+            let ws = workspace(config, q, corpus)?;
             add_libraries(&ws.module, &libraries)?;
             Some(ws)
         } else {
             None
         };
         for strategy in STRATEGIES {
-            let (grade, dive) = match (&ws, skip) {
-                (Some(ws), _) => ask(&dive_bin, ws, &golden, q, strategy, timeout)?,
-                (None, skip) => (skip.unwrap_or(Grade::Masked), None),
+            let (grade, dive, obligation) = match (&ws, skip) {
+                (Some(ws), _) => {
+                    let asked = ask(&dive_bin, ws, &golden, q, strategy, timeout)?;
+                    (asked.grade, asked.seen, Some(asked.obligation))
+                }
+                (None, skip) => (skip.unwrap_or(Grade::Masked), None, None),
             };
             findings |= matches!(grade, Grade::Disagree | Grade::DiveError);
             let row = Row {
@@ -466,6 +564,7 @@ pub fn compare(
                 strategy,
                 grade,
                 apalache: golden.verdict,
+                obligation,
                 dive,
             };
             let line = serde_json::to_string(&row).map_err(|e| Error::Golden(e.to_string()))?;
@@ -543,6 +642,92 @@ mod tests {
         let refused = answer("refused", "")?;
         let safe = seen("bounded-safe", "A", 0);
         assert_eq!(grade(&refused, &safe, false), Grade::OracleRefused);
+        Ok(())
+    }
+
+    #[test]
+    fn a_constant_answer_agrees_only_where_it_is_right() -> Test {
+        use Verdict::{ExecutionsTooShort, NoError};
+        // (dive's verdict, exhaustive, the Apalache verdicts it agrees with)
+        let fakes: [(&str, bool, &[Verdict]); 6] = [
+            ("bounded-safe", false, &[NoError]),
+            ("executions-too-short", false, &[ExecutionsTooShort]),
+            ("success", false, &[]),
+            ("bounded-safe", true, &[]),
+            ("executions-too-short", true, &[]),
+            ("success", true, &[NoError, ExecutionsTooShort]),
+        ];
+        let answers = [
+            answer("no-error", "")?,
+            answer("executions-too-short", "")?,
+            answer("violation", r#","violation_length":2,"violated":["B"]"#)?,
+        ];
+        for (verdict, exhaustive, right) in fakes {
+            for a in &answers {
+                let got = grade(a, &seen(verdict, "B", 2), exhaustive);
+                let want = if right.contains(&a.verdict) {
+                    Grade::Agree
+                } else {
+                    Grade::Disagree
+                };
+                assert_eq!(got, want, "{verdict} {exhaustive} {:?}", a.verdict);
+            }
+        }
+        // No execution is longer than a bound none reaches.
+        let found = seen("invariant-violation", "B", 9);
+        assert_eq!(grade(&answers[1], &found, true), Grade::Disagree);
+        let deadlock = seen("deadlock", "B", 0);
+        assert_eq!(grade(&answers[0], &deadlock, false), Grade::Disagree);
+        Ok(())
+    }
+
+    #[test]
+    fn the_worst_obligation_is_named() {
+        let graded = |second| {
+            decide(vec![
+                ("base".to_owned(), Grade::Agree, Observed::default()),
+                ("step".to_owned(), second, Observed::default()),
+            ])
+        };
+        assert_eq!(graded(Grade::Agree).obligation, "all");
+        let bad = graded(Grade::Disagree);
+        assert_eq!((bad.grade, bad.obligation.as_str()), (Grade::Disagree, "step"));
+    }
+
+    #[test]
+    fn a_golden_from_other_inputs_is_stale() -> Test {
+        let golden: Golden = serde_json::from_str(
+            r#"{"schema":1,"kind":"apalache-query","oracle":"o","verdict":"no-error",
+            "query":{"corpus":"examples","module":"M.tla","name":"b","kind":"bounded",
+            "length":5,"invariants":["A"],"temporal":[],"safety":[]},
+            "answers":[{"asked":{"name":"bounded","init":null,"next":null,"cinit":null,
+            "invariants":["A"],"temporal":[],"length":5},"verdict":"no-error"}],
+            "provenance":{"upstream_commit":"u","jar_sha256":"j","corpus_commit":"c",
+            "reason":null,"generator":"g","generated_at":"t","config_sha256":"d"}}"#,
+        )?;
+        let now = |oracle, jar_sha256, corpus_commit, config: &str| Current {
+            oracle,
+            jar_sha256,
+            corpus_commit,
+            config_sha256: Some(config.to_owned()),
+        };
+        let q = golden.query.clone();
+        let why = |q: &Query, now: Current<'_>| stale(&golden, q, &now);
+        assert_eq!(why(&q, now("o", "j", "c", "d"))?, None);
+        assert_eq!(why(&q, now("p", "j", "c", "d"))?, Some("oracle"));
+        assert_eq!(why(&q, now("o", "k", "c", "d"))?, Some("Apalache jar"));
+        assert_eq!(why(&q, now("o", "j", "e", "d"))?, Some("corpus"));
+        assert_eq!(why(&q, now("o", "j", "c", "e"))?, Some("config"));
+        let longer = Query {
+            length: 6,
+            ..q.clone()
+        };
+        assert_eq!(why(&longer, now("o", "j", "c", "d"))?, Some("question"));
+        let masked = Query {
+            mask: Some("why".to_owned()),
+            ..q
+        };
+        assert_eq!(why(&masked, now("o", "j", "c", "d"))?, None);
         Ok(())
     }
 

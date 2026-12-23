@@ -181,8 +181,13 @@ Grading never counts what Apalache does not decide:
 `compare` asks every query of `symbolic-path` (each obligation at its length)
 and of `symbolic` (the whole state space; `--prove-inductive` for induction). A
 refusal, a failure and an undecided run have their own grades and are not
-agreement. `--out` writes the tally; the committed one is
-`conformance/studies/apalache-lane.json`.
+agreement. With no violation, `symbolic-path` agrees only when it also says as
+Apalache does whether executions reach the bound, and `symbolic` only with
+`success`. A run without a report is a `dive-error`. A golden generated from
+another jar, corpus, local cfg or question is stale and is not graded. `compare`
+fails on a disagreement, a `dive-error` and a missing or stale golden. `--out`
+writes the tally, naming the obligation that decided each row; the committed one
+is `conformance/studies/apalache-lane.json`.
 
 ## Corpora
 
