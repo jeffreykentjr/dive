@@ -38,10 +38,14 @@ impl Forward {
             self.actions = if cx.model.single_partition {
                 Some(raw)
             } else {
+                if cx.model.choice_used > 0 {
+                    Some(raw)
+                } else {
                 match cx.manager.native_mut().cluster(&raw, CLUSTER_NODES) {
                     Ok(clustered) => Some(clustered),
                     Err(BddError::NodeBudgetExceeded { .. }) => Some(raw),
                     Err(error) => return Err(error.into()),
+                }
                 }
             };
         }

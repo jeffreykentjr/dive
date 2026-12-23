@@ -25,6 +25,7 @@ pub mod allocate;
 pub mod bdd;
 pub mod bind;
 pub mod branches;
+mod choice;
 pub mod count;
 pub mod dialect;
 pub mod encode;

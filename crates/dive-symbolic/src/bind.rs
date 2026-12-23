@@ -32,7 +32,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::allocate::{self, Plan, TableOrder};
-use crate::bdd::{Bdd, Manager};
+use crate::bdd::{Bdd, Bit, Manager};
 use crate::branches;
 use crate::dialect::{self, Base, Dialect};
 use crate::error::{Coord, Error, require, require_index_permutation};
@@ -229,7 +229,7 @@ fn formulas(
     doc: &SymbolicInput,
     env: &Env,
     unassigned: &Assigned,
-) -> Result<Vec<(Bdd, Bits)>, Error> {
+) -> Result<Vec<(Bdd, Bits, Vec<Bit>)>, Error> {
     // TLC reads the constraints of every state it reaches, before its
     // invariants: their partial operators are recorded with the
     // invariants', ahead of them, and checked against the same states.
@@ -254,7 +254,7 @@ fn formulas(
 
     cx.probe.stage("witness");
     cx.model.deferring = defers.then_some(Deferred::Actions);
-    let mut updates: Vec<(Bdd, Bits)> = Vec::new();
+    let mut updates: Vec<(Bdd, Bits, Vec<Bit>)> = Vec::new();
     let mut expanded = 0_usize;
     let next = branches::Call {
         expr: doc.next,
@@ -279,7 +279,7 @@ fn formulas(
         }
         probe::bind::witness(cx, &guard, assigned, &change)?;
         if guard != cx.manager.constant(false) {
-            updates.push((guard, change));
+            updates.push((guard, change, cx.model.choices.clone()));
         }
         Ok(())
     })?;

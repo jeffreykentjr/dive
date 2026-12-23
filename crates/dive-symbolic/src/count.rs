@@ -86,15 +86,29 @@ pub fn counts(
         .iter()
         .map(|(guard, _)| guard)
         .collect();
-    orbit_counts(
-        cx.manager,
-        &bits,
-        &cx.model.roles,
-        &guards,
-        states,
-        symmetry,
-        initial_generated,
-    )
+    if cx.model.choice_used == 0 {
+        return orbit_counts(
+            cx.manager,
+            &bits,
+            &cx.model.roles,
+            &guards,
+            states,
+            symmetry,
+            initial_generated,
+        );
+    }
+    let distinct = cx.manager.sat_count(states, &bits)?;
+    let mut generated = initial_generated.clone();
+    for (guard, choices) in guards.iter().zip(&cx.model.action_choices) {
+        let enabled = cx.manager.and(states, guard)?;
+        let mut over = bits.clone();
+        over.extend(choices);
+        generated += cx.manager.sat_count(&enabled, &over)?;
+    }
+    Ok(Counts {
+        distinct,
+        generated,
+    })
 }
 
 /// The distinct and generated counts of `states` over `bits`:

@@ -69,10 +69,10 @@ pub fn effect(change: &Bits) -> Effect {
 /// # Errors
 ///
 /// A stop.
-pub fn merge(cx: &mut Cx<'_>, updates: Vec<(Bdd, Bits)>) -> Result<(), Error> {
-    let mut merged: OrderedMap<Effect, Vec<Bdd>> = OrderedMap::new();
-    for (guard, change) in updates {
-        let key = effect(&change);
+pub fn merge(cx: &mut Cx<'_>, updates: Vec<(Bdd, Bits, Vec<Bit>)>) -> Result<(), Error> {
+    let mut merged: OrderedMap<(Effect, Vec<Bit>), Vec<Bdd>> = OrderedMap::new();
+    for (guard, change, choices) in updates {
+        let key = (effect(&change), choices);
         let group = merged.get_or_insert_with(key, Vec::new);
         let mut placed = false;
         for other in group.iter_mut() {
@@ -88,8 +88,10 @@ pub fn merge(cx: &mut Cx<'_>, updates: Vec<(Bdd, Bits)>) -> Result<(), Error> {
         }
     }
     let mut action_effects = Vec::new();
-    for (change, guards) in merged.iter() {
+    let mut action_choices = Vec::new();
+    for ((change, choices), guards) in merged.iter() {
         for guard in guards {
+            action_choices.push(choices.clone());
             action_effects.push((guard.clone(), Rc::clone(change)));
         }
     }
@@ -98,6 +100,7 @@ pub fn merge(cx: &mut Cx<'_>, updates: Vec<(Bdd, Bits)>) -> Result<(), Error> {
         *effects.get_or_insert_with(entry.clone(), || 0) += 1;
     }
     cx.model.action_effects = action_effects;
+    cx.model.action_choices = action_choices;
     cx.model.effects = effects;
     Ok(())
 }
@@ -207,17 +210,22 @@ pub fn effect_parts(cx: &mut Cx<'_>, effect: &Effect) -> Result<Parts, Error> {
 /// A stop.
 pub fn actions(cx: &mut Cx<'_>) -> Result<Vec<(Bdd, Parts)>, Error> {
     build(cx)?;
-    let Some(parts) = &cx.model.effect_parts else {
-        return Err(Error::Bug("partitions were not built".to_owned()));
-    };
-    cx.model
-        .action_effects
-        .iter()
-        .map(|(guard, effect)| {
-            parts
-                .get(effect)
-                .map(|parts| (guard.clone(), Rc::clone(parts)))
-                .ok_or_else(|| Error::Bug("an effect without partitions".to_owned()))
-        })
-        .collect()
+    let entries = cx.model.action_effects.clone();
+    let mut result = Vec::with_capacity(entries.len());
+    for (index, (guard, effect)) in entries.iter().enumerate() {
+        let choices = cx.model.action_choices.get(index).cloned().unwrap_or_default();
+        if choices.is_empty() {
+            let parts = cx.model.effect_parts.as_ref().and_then(|parts| parts.get(effect)).cloned();
+            let parts = parts.ok_or_else(|| Error::Bug("an effect without partitions".to_owned()))?;
+            result.push((guard.clone(), parts));
+            continue;
+        }
+        // One relation that keeps the guard, so the choices bind both.
+        let mut part = cx.manager.assignment(effect)?;
+        part.relation = cx.manager.and(&part.relation, guard)?;
+        part.quantify.extend(choices.iter().map(|bit| bit.current()));
+        let enabled = crate::choice::project(cx, guard)?;
+        result.push((enabled, vec![part].into()));
+    }
+    Ok(result)
 }

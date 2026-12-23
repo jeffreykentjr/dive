@@ -317,6 +317,7 @@ pub fn witness(
             }
             let enabled = cx.manager.and(&admitted, guard)?;
             target = cx.manager.and(&enabled, &pred)?;
+            target = crate::choice::project(cx, &target)?;
             if !cx.manager.is_false(&target) {
                 break;
             }

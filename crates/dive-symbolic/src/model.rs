@@ -486,6 +486,12 @@ pub struct Model {
     pub action_effects: Vec<(Bdd, Effect)>,
     /// The multiset of `action_effects`.
     pub effects: OrderedMap<(Bdd, Effect), u64>,
+    /// Spike: the choice bits of each entry of `action_effects`.
+    pub action_choices: Vec<Vec<Bit>>,
+    /// Spike: choice bits in scope of the witness being walked.
+    pub choices: Vec<Bit>,
+    /// Spike: how many choice bits are allocated above `width`.
+    pub choice_used: u32,
     /// Ablation: one partition per effect.
     pub single_partition: bool,
     /// Under index symmetry, the bits of each permuted atom in a common
@@ -547,6 +553,9 @@ impl Model {
             properties: Vec::new(),
             action_effects: Vec::new(),
             effects: OrderedMap::new(),
+            action_choices: Vec::new(),
+            choices: Vec::new(),
+            choice_used: 0,
             single_partition: false,
             roles: Vec::new(),
             effect_parts: None,

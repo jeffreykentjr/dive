@@ -38,7 +38,7 @@
 
 use dive_ir::{Arg, BuiltinOp, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind, StdOp};
 
-use crate::bdd::Bdd;
+use crate::bdd::{self as dive_bdd_bit, Bdd};
 use crate::bind::WITNESS_LIMIT;
 use crate::dialect::{self, Binder, EmitBranch, EmitChoice};
 use crate::error::{Error, require};
@@ -522,6 +522,9 @@ fn exists(
     body: ExprId,
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
+    if !call.init && crate::choice::enabled(cx) && chosen(cx, call, bounds, body, emit)? {
+        return Ok(());
+    }
     let binder = Binder {
         bounds,
         multiple: true,
@@ -551,6 +554,42 @@ fn exists(
             },
         )
     })
+}
+
+/// Spike: `\E r \in SUBSET S` as one arm over choice bits.
+#[inline(never)]
+fn chosen(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    bounds: &[dive_ir::Bound],
+    body: ExprId,
+    emit: &mut EmitBranch<'_>,
+) -> Result<bool, Error> {
+    let [dive_ir::Bound { vars, tuple: false, domain: Some(domain) }] = bounds else {
+        return Ok(false);
+    };
+    let [slot] = &vars[..] else { return Ok(false) };
+    let Value::PowerSet(power) = member_domain(cx, call, *domain)? else {
+        return Ok(false);
+    };
+    let Some((value, valid, bits)) = crate::choice::subset(cx, &power.domain)? else {
+        return Ok(false);
+    };
+    let mut scope = call.env.clone();
+    scope.locals.insert(*slot, value);
+    let arm = Call {
+        expr: body,
+        env: &scope,
+        init: false,
+        guard: cx.manager.and(&call.guard, &valid)?,
+        assigned: call.assigned,
+        action_conjunct: false,
+    };
+    let base = cx.model.choices.len();
+    cx.model.choices.extend(bits);
+    let result = cx.nested(|cx| action_alternatives(cx, &arm, emit));
+    cx.model.choices.truncate(base);
+    result.map(|()| true)
 }
 
 /// The witnesses of `IF` or `CASE`: each arm's formula, walked where its
@@ -772,6 +811,9 @@ fn every(
     assigned: &Assigned,
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
+    let base = cx.model.choices.len();
+    let merging = crate::choice::enabled(cx);
+    let mut held: Vec<dive_bdd_bit::Bit> = Vec::new();
     let mut partials = vec![active];
     for (when, scope) in arms {
         let mut prior = cx.manager.constant(false);
@@ -787,18 +829,38 @@ fn every(
             action_conjunct: call.action_conjunct,
         };
         let mut factors = Vec::new();
+        let mut used: Vec<Vec<dive_bdd_bit::Bit>> = Vec::new();
         cx.nested(|cx| {
-            dialect::branches(cx, &arm, &mut |_, guard, values| {
+            dialect::branches(cx, &arm, &mut |cx, guard, values| {
                 if values.len() != assigned.len() {
                     return Err(Error::Bug(
                         "a state-level universal body that assigns".to_owned(),
                     ));
                 }
                 factors.push(guard);
+                used.push(cx.model.choices[base..].to_vec());
                 Ok(())
             })
         })?;
         factors.push(cx.manager.not(when)?);
+        used.push(Vec::new());
+        if merging {
+            let mut live = Vec::new();
+            let mut own = Vec::new();
+            for (factor, bits) in factors.into_iter().zip(used) {
+                if !cx.manager.is_false(&factor) {
+                    live.push(factor);
+                    own.push(bits);
+                }
+            }
+            factors = live;
+            held.extend(crate::choice::pad(cx, &mut factors, &own)?);
+            if factors.len() > 1 && partials.len() * factors.len() > 64 {
+                let (merged, bits) = crate::choice::indexed(cx, &factors)?;
+                factors = vec![merged];
+                held.extend(bits);
+            }
+        }
         let mut next = Vec::new();
         for partial in &partials {
             for factor in &factors {
@@ -815,10 +877,16 @@ fn every(
         }
         partials = next;
     }
+    cx.model.choices.extend(held);
+    let mut result = Ok(());
     for partial in partials {
-        emit(cx, partial, assigned)?;
+        result = emit(cx, partial, assigned);
+        if result.is_err() {
+            break;
+        }
     }
-    Ok(())
+    cx.model.choices.truncate(base);
+    result
 }
 
 /// One witness that assigns nothing, guarded by the formula's value.
