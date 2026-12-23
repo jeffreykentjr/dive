@@ -138,7 +138,8 @@ impl<K: Clone + Eq + Hash, V> OrderedMap<K, V> {
                 .map(|(at, (key, _))| (key.clone(), at))
                 .collect();
         } else if position > SCANNED {
-            self.index.insert(self.entries[position].0.clone(), position);
+            self.index
+                .insert(self.entries[position].0.clone(), position);
         }
         position
     }
