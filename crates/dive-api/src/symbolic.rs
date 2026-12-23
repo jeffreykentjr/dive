@@ -609,12 +609,11 @@ fn exported(
     });
     let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
     let redirected = ir.with_redirects(&redirects);
-    let operators: Vec<(ConstId, DefId)> = m
-        .ir
-        .consts()
-        .iter()
-        .filter_map(|&decl| operator_constant(m, decl))
-        .collect();
+    let operators: Vec<(ConstId, DefId)> =
+        m.ir.consts()
+            .iter()
+            .filter_map(|&decl| operator_constant(m, decl))
+            .collect();
     let resolved = redirected
         .as_ref()
         .unwrap_or(ir)
