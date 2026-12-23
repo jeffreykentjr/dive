@@ -376,9 +376,7 @@ impl Session {
         let bits = match bind::step(manager, &request, &self.limits, probe) {
             // A bind that deferred an escape takes the whole-values route
             // where that route took the refused bind before.
-            Ok(bound)
-                if !bound.model.refining && bound.model.has_invalid(manager) =>
-            {
+            Ok(bound) if !bound.model.refining && bound.model.has_invalid(manager) => {
                 match whole_layout(input, type_invariant, eligible)? {
                     Some(layout) => Err(layout),
                     None => Ok(bound),
