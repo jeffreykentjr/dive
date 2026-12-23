@@ -1,6 +1,7 @@
 //! The `dive-conformance` binary. Run with `--help` for usage.
 #![forbid(unsafe_code)]
 
+use dive_conformance::apalache;
 use dive_conformance::baseline::{Baseline, Part};
 use dive_conformance::cache::Cache;
 use dive_conformance::compare::Outcome;
@@ -169,6 +170,15 @@ R2 (r2 classify | small | large | canary | probe | record):
     r2 record --classes FILE --out FILE [--note TEXT]... PART...
                            merge parts into the R2 record; exit 1 if the gate fails
     Select a shard with --filter; --dive-bin as for run.
+
+APALACHE (apalache <step>; --filter selects query ids, --tier small|deep|all):
+    apalache fetch         download and verify the pinned Apalache build and its JRE
+    apalache list          list the queries of conformance/apalache/queries.toml
+    apalache generate      generate goldens; --jobs (default 2), --xmx (default 4g),
+                           --timeout secs per obligation (default 600), --reason to
+                           overwrite
+    apalache compare       run --dive-bin on every query with a golden and grade it;
+                           --out <file> writes the tally, --timeout secs (default 600)
 
 EXIT STATUS:
     0 success; 1 findings (failed goldens, or disagree/oracle-error/timeout outcomes,
@@ -511,6 +521,7 @@ fn dispatch(cmd: &[String], o: &Opts) -> Result<bool> {
         ["trace-controls"] => cmd_trace_controls(&config, &cache, &root, o),
         ["r2", step] => cmd_r2(&config, &cache, &root, step, o),
         ["compare-models"] => cmd_compare_models(&config, &cache, o),
+        ["apalache", step] => cmd_apalache(&config, &cache, step, o),
         ["dev", "capture"] => {
             dev_capture(&config, &cache, o)?;
             Ok(false)
@@ -519,6 +530,41 @@ fn dispatch(cmd: &[String], o: &Opts) -> Result<bool> {
             "unknown command `{}`\n\n{USAGE}",
             cmd.join(" ")
         ))),
+    }
+}
+
+fn cmd_apalache(config: &Config, cache: &Cache, step: &str, o: &Opts) -> Result<bool> {
+    let tier = o.tier.clone().unwrap_or_else(|| "small".to_owned());
+    let queries = apalache::load_queries(config, &tier, &o.filters)?;
+    let timeout = Duration::from_secs(o.timeout.unwrap_or(600));
+    match step {
+        "fetch" => {
+            out(&apalache::fetch(config, cache)?);
+            Ok(false)
+        }
+        "list" => {
+            for q in &queries {
+                out(&format!("{}\n", q.id()));
+            }
+            Ok(false)
+        }
+        "generate" => {
+            let opts = apalache::GenerateOptions {
+                jobs: o.jobs.unwrap_or(2).max(1),
+                xmx: o.xmx.clone().unwrap_or_else(|| "4g".to_owned()),
+                timeout,
+                reason: o.reason.clone(),
+            };
+            apalache::generate(config, cache, &queries, &opts)
+        }
+        "compare" => {
+            let dive_bin = o
+                .dive_bin
+                .as_deref()
+                .ok_or_else(|| Error::Usage("apalache compare requires --dive-bin".to_owned()))?;
+            apalache::grade::compare(config, cache, &queries, dive_bin, timeout, o.out.as_deref())
+        }
+        _ => Err(Error::Usage(format!("unknown apalache step `{step}`"))),
     }
 }
 
