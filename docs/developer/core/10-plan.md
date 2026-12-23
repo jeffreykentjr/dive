@@ -1,7 +1,7 @@
 # Core plan
 
 [ADR 0153](../../decisions/0153-core-is-the-product.md) sets the direction.
-[RELEASE.md](../../RELEASE.md) defines the ordered critical path and gates.
+[RELEASE.md](../../RELEASE.md) defines the release scope, exit list and gates.
 Issue #498 is the gate checklist; #784 receives the measured R1–R3 status.
 The [scoreboard](../../scoreboard.md) is the current measurement source.
 

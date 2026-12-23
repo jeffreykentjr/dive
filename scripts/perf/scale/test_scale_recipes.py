@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Offline tests for kvs-large-cell.py, replay-fixtures.py and replay-race.py.
+"""Offline tests for kvs-large-cell.py, pasture.py, replay-fixtures.py and replay-race.py.
 
 They pin what the shell recipes these replace did: each checker's command
 line, wrappers, time limit and accepted exit codes; each replay rung's
 inputs and configuration edits, its three timed phases and its summary line;
+the comment shading pasture.py drops;
 and the race's engine commands, CPU pinning, best-of-three rule, resumable
 work directory and summary document. Fake runners stand in for the checkers,
 `/usr/bin/time` and the replay binaries. Run:
@@ -24,6 +25,7 @@ import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 
@@ -39,6 +41,7 @@ def load(name: str, file: str):
 cell = load("kvs_large_cell", "kvs-large-cell.py")
 fixtures = load("replay_fixtures", "replay-fixtures.py")
 race = load("replay_race", "replay-race.py")
+pasture = load("pasture", "pasture.py")
 
 
 def quiet():
@@ -343,6 +346,26 @@ class Race(Temp):
             self.assertEqual(race.main([str(self.tmp / "fx"), str(self.tmp / "s.json")]), 2)
         with quiet():
             self.assertEqual(race.main(["one"]), 2)
+
+
+class PastureShading(unittest.TestCase):
+    def kept(self, gray: float) -> list[str]:
+        """Text pasture keeps from one span drawn over a box of the given gray."""
+        chars = [{"c": "x", "origin": (100.0, 200.0), "bbox": (100.0, 190.0, 105.0, 202.0)}]
+        box = SimpleNamespace(x0=90.0, x1=120.0, y0=190.0, y1=205.0)
+        page = SimpleNamespace(
+            get_drawings=lambda: [{"fill": (gray, gray, gray), "rect": box}],
+            get_text=lambda _: {"blocks": [{"type": 0, "lines": [{"spans": [{"font": "CMR10", "chars": chars}]}]}]},
+        )
+        return [text for _, _, _, text in pasture.body_spans(page)]
+
+    def test_comment_shading_is_dropped(self):
+        self.assertEqual(self.kept(0.879), [])
+        self.assertEqual(self.kept(0.85), [])
+
+    def test_other_fills_keep_their_text(self):
+        self.assertEqual(self.kept(0.0), ["x"])
+        self.assertEqual(self.kept(1.0), ["x"])
 
 
 if __name__ == "__main__":

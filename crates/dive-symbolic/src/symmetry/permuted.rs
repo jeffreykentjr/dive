@@ -495,11 +495,12 @@ fn back(cx: &mut Cx<'_>, reverse: &Bits, f: &Bdd) -> Result<Bdd, Error> {
 }
 
 /// Refuses a generator that does not preserve `Init`, the constraint, an
-/// invariant or the multiset of merged action witnesses. The renamed update
-/// is `P o Update o P^-1`.
+/// invariant or, for each effect, the number of witnesses enabled in each
+/// state. The renamed update is `P o Update o P^-1`.
 ///
-/// `Init`, the constraint, the invariants and the witnesses' guards are
-/// compared on the legal states, where no field holds a padding code: no search reaches the
+/// `Init`, the constraint, the invariants, the witnesses' guards and their
+/// effects are compared on the legal states, where no field holds a padding
+/// code: no search reaches the
 /// others, and a reading there, such as `f[x]` for a padding code of `x`,
 /// need not be symmetric. The generator must map the legal states onto
 /// themselves, so the comparison covers every state it can move.
@@ -534,7 +535,7 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
         .map(|(key, multiplicity)| (key.clone(), *multiplicity))
         .collect();
     let variables: Vec<Bit> = cx.model.variables().collect();
-    let mut after: OrderedMap<(Bdd, Effect), u64> = OrderedMap::new();
+    let mut after: OrderedMap<Effect, Vec<Bdd>> = OrderedMap::new();
     for ((guard, update), multiplicity) in effects {
         let change: Bits = update.iter().cloned().collect();
         let changed: HashSet<Var> = change.keys().map(|bit| bit.current()).collect();
@@ -563,19 +564,69 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
         let guard = back(cx, reverse, &guard)?;
         let guard = cx.manager.and(&guard, &legal)?;
         if !cx.manager.is_false(&guard) {
-            *after.get_or_insert_with((guard, partition::effect(&conjugate)), || 0) += multiplicity;
+            let effect = legal_effect(cx, &legal, &conjugate)?;
+            let layers = after.get_or_insert_with(effect, Vec::new);
+            witness_layers(cx, layers, &guard, multiplicity)?;
         }
     }
     // The witnesses are compared on the legal states too: a guard such as
     // `f[x] < 2` reads `f` at a padding code of `x` outside them.
-    let mut before: OrderedMap<(Bdd, Effect), u64> = OrderedMap::new();
+    let mut before: OrderedMap<Effect, Vec<Bdd>> = OrderedMap::new();
     for ((guard, update), multiplicity) in cx.model.effects.clone().iter() {
         let guard = cx.manager.and(guard, &legal)?;
         if !cx.manager.is_false(&guard) {
-            *before.get_or_insert_with((guard, update.clone()), || 0) += *multiplicity;
+            let change: Bits = update.iter().cloned().collect();
+            let effect = legal_effect(cx, &legal, &change)?;
+            let layers = before.get_or_insert_with(effect, Vec::new);
+            witness_layers(cx, layers, &guard, *multiplicity)?;
         }
     }
     require(after == before, "asymmetric action witnesses")
+}
+
+/// The identity of `change` on the legal states: each bit keeps its value
+/// elsewhere, and a bit no legal state changes is left out. An `EXCEPT` at a
+/// state variable's index writes differently at its padding codes once
+/// renamed.
+fn legal_effect(cx: &mut Cx<'_>, legal: &Bdd, change: &Bits) -> Result<Effect, Error> {
+    let mut restricted = Bits::new();
+    for (bit, value) in change {
+        cx.manager.check()?;
+        let current = cx.manager.current(*bit)?;
+        let value = cx.manager.ite(legal, value, &current)?;
+        if value != current {
+            restricted.insert(*bit, value);
+        }
+    }
+    Ok(partition::effect(&restricted))
+}
+
+/// Adds `multiplicity` witnesses enabled on `guard` to one effect's
+/// `layers`, where layer `k` holds the states with more than `k` enabled
+/// witnesses. Unlike the witnesses themselves, which [`partition::merge`]
+/// groups by first fit, the layers do not depend on their order.
+fn witness_layers(
+    cx: &mut Cx<'_>,
+    layers: &mut Vec<Bdd>,
+    guard: &Bdd,
+    multiplicity: u64,
+) -> Result<(), Error> {
+    for _ in 0..multiplicity {
+        cx.manager.check()?;
+        let mut carry = guard.clone();
+        for layer in layers.iter_mut() {
+            let above = cx.manager.and(layer, &carry)?;
+            *layer = cx.manager.or(layer, &carry)?;
+            carry = above;
+            if cx.manager.is_false(&carry) {
+                break;
+            }
+        }
+        if !cx.manager.is_false(&carry) {
+            layers.push(carry);
+        }
+    }
+    Ok(())
 }
 
 /// The fixed-coordinate equations of every group element of a permuted

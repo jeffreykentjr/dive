@@ -441,7 +441,9 @@ dive check MCKVS.tla --config MCKVSSafetyMedium.cfg --strategy compiled \
 searches it breadth first over a membership bitset, with `--workers` from 1 to
 8 (default 1). It accepts layouts up to 32 bits directly, and 33 to 63 bits
 when the model has proved index symmetry with two to six interchangeable
-lanes. It needs complete `Init` and `Next`, supports configured invariants and
+lanes. Under `SYMMETRY` it takes only model values that index functions or sets
+directly; model values in scalar fields, records, or set members used as indexes
+are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next`, supports configured invariants and
 deadlock, and refuses state constraints. No compiler or toolchain is used.
 
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its

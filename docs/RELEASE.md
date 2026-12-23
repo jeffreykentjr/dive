@@ -14,37 +14,120 @@ are in [scoreboard.md](scoreboard.md) and the
 
 ## What 0.3.0 delivers
 
-0.3.0 puts symbolic proofs in every installed dive. The symbolic strategies
+0.3.0 puts symbolic checking in every installed dive. The strategies
 (`--strategy symbolic | auto | occupancy | finite-induction | symbolic-path |
-compiled`) run in an in-process Rust engine, a port of the Python/CUDD worker
-in `scripts/symbolic/`. The engine is pure Rust, with no CUDD FFI, so a
-strategy needs no Python environment and no companion install.
+compiled`) run in process in a pure-Rust engine with no Python environment,
+CUDD or companion install. `symbolic` and `symbolic-path` are symbolic;
+`compiled` and `finite-induction` enumerate states.
+[ADR 0176](decisions/0176-symbolic-release-scope.md) records the scope, and
 [ADR 0161](decisions/0161-optional-finite-symbolic-safety.md) and
 [ADR 0170](decisions/0170-in-process-compiled-finite-safety.md) hold the
-contracts; charter appendix item 17 records the scope change.
+engine contracts.
 
-macOS arm64 archives join the install routes (#1415), next to
-`cargo install dive-cli` and the Linux x86_64 and aarch64 archives.
+Linux x86_64 and aarch64 archives, macOS arm64 archives and
+`cargo install dive-cli` are the install routes. A paired Sail point release on
+Sail 0.4.0 follows dive 0.3.0. It runs `symbolic-check` and
+`source-obligations` on the released dive with no `--dive` flag
+(jeffreykentjr/sail#805).
 
-A paired Sail point release on Sail 0.4.0 follows dive 0.3.0. It runs
-`symbolic-check` and `source-obligations` on the released dive with no
-`--dive` flag (jeffreykentjr/sail#805).
+The explicit-state product is what 0.2.0 shipped: R1 to R7 below keep their
+definitions and thresholds.
 
-The explicit-state product stays what 0.2.0 shipped: R1 to R7 below keep
-their definitions and thresholds.
+## Symbolic scope
 
-## 0.2.1 patch
+Each row works, or refuses by name, and its own test shows which. A refusal is
+never the fix for a valid specification.
 
-A 0.2.1 patch release carries the `serde_json` advisory fix
-(RUSTSEC-2026-0649 and RUSTSEC-2026-0650). It ships from the 0.2 line ahead of
-0.3.0 and is not gated on anything below.
+| Capability | Required in 0.3.0 |
+|---|---|
+| Bounded checking with a replayable trace | Each step names its action; readable and ITF output |
+| Inductive proof | A failed proof shows the failing state or step; the command line chooses the candidate and the property |
+| Action invariants `[][A]_v` and trace invariants | Supported |
+| Temporal properties with `WF`, `SF` and `ENABLED` | TLA+ semantics and the same answers as `dive check`: the whole finite state space in `symbolic`, within the bound in `symbolic-path` |
+| Unbounded integers | dive writes SMT-LIB obligations for induction and bounded steps and stays pure Rust. Sail solves them with its pinned Z3; `dive` alone uses a solver the user points it at (#1476) |
+| Constants left open | One run covers a family of constant values |
+| Random symbolic simulation | Supported |
+| Exact counts, symmetry and proof reuse | Supported and checked against TLC |
+
+| Dialect | Required in 0.3.0 |
+|---|---|
+| `CASE` values, `UNION`, tuple binders, labels | Supported |
+| `:>`, `@@`, `Assert`, `Print`, `PrintT`, `^`, `IsFiniteSet`, sums and folds | Supported |
+| Records holding sets or functions inside sets, sizes that depend on the state, growing domains | Supported |
+| `Op <- Other`, general `INSTANCE`, scoped constants, recursion | Supported |
+| The `Apalache` module (`Gen`, folds) and `Variants` | Supported |
+| `ALIAS` or `VIEW` in a configuration | Neither blocks a check; the report names anything left unchecked |
+| `PROPERTY` in a configuration | Checked. Only a run that asks for safety alone may leave it out, and its report names each unchecked property. No run reports success after silently skipping one |
+
+Two features are out of scope, reals and unbounded `CHOOSE`, which the other
+TLA+ symbolic checkers also lack. Each gets a clear refusal.
+
+## Oracles
+
+- **TLC** (pinned): verdicts, counts, temporal and fairness results, bounded
+  runs through a level limit, and induction by starting from the candidate.
+  Deadlock is graded only against TLC.
+- **Apalache** (pinned, a build with its missed-violation fixes): bounded
+  checking, induction, unbounded integers and open constants.
+- Manyan is a second opinion. dive's explicit engine and the frozen records of
+  the Python engine catch regressions; they do not decide correctness.
+- "Cannot answer" never counts as agreement. No golden is edited by hand.
+
+## Published-model targets
+
+| Target | What it needs |
+|---|---|
+| EmergencyCall, PaxosLease, Recomp-Verify | The released specifications and configurations |
+| The 46-configuration Apalache/Manyan panel | Also with seeded bugs and the longer bounds the upstream modules document |
+| EWD998 ring | Runs from `dive check` with temporal support, in place of the hand translation |
+| The MongoDB-style proof | A command that runs it |
+| Flint | Recursion and step properties |
+| Pasture | Scoped constants |
+| SlateDB | Growing domains |
+| ZooKeeper | Recursion, growing domains and the dialect rows |
+
+Each target must be a win: the same verdict and counts, faster than published,
+with a control on the same host. A target that is not a win needs a measurement
+showing why, accepted by the owner. A committed record of a slower run does not
+pass by itself.
+
+A like-for-like comparison uses the same source, configuration and properties,
+the same meaning of bound and count, release builds, equal thread counts, whole
+process time and peak memory, and at least three alternating runs.
+
+## Exit list: ready for release testing
+
+1. Every scope row works, or refuses by name, proven by its own test.
+2. Zero disagreements with TLC and Apalache, and no known wrong answer or exit
+   code.
+3. No refusal of anything the scope supports.
+4. Every documented symbolic result has a committed like-for-like record (Y2),
+   and every published target is a win or carries a measurement the owner
+   accepted.
+5. No symbolic result is slower than the Python engine's or slower with more
+   threads.
+6. All strategies work on every platform, install route and through Sail.
+7. Required CI is no slower than before this work, measured at each merge.
+8. A fresh adversarial audit finds no blocker.
+
+"Passed" means a run on the exact commit with each exit code. Release mechanics
+(candidate freeze, evidence campaign, tag, publication) start only when the
+whole list holds.
+
+## CI stays fast
+
+- No new workflows, jobs, required checks or schedules.
+- Oracle lanes, random differential testing, Apalache, Z3, ARM and race checks
+  run outside CI on build hosts, on demand, and commit compact results.
+- New CI tests are small. Large models stay out, and fixtures stay small.
+- No solver or oracle enters the build.
 
 ## Breaking changes
 
 0.3.0 is a minor bump under ADR 0157. The symbolic strategies and their flags
 join the installed `--help`, and the symbolic report, receipt and certificate
-formats are versioned and frozen (#1416). The curated `## 0.3.0` section of
-`CHANGELOG.md` lists each breaking change with its migration.
+formats are versioned and frozen at the release. The curated `## 0.3.0` section
+of `CHANGELOG.md` lists each breaking change with its migration.
 
 ## Gates
 
@@ -57,13 +140,13 @@ hold to tag `v0.3.0`.
 | **R2 Speed** | End to end, including TLC's JVM startup, Core is faster than TLC on the geometric mean over the R1 agreeing models. A model slower than TLC gets a `perf` issue. A model more than 2x slower than TLC blocks the release. | One host, one worker, seed and fingerprint 0: pinned TLC (through the harness JRE) and `dive check` on every R1 agreeing model, wall clock including startup. Report the geometric mean of dive/TLC and list every model above 1x and above 2x. Golden TLC times from another host are triage only. The [R2 measurement procedure](developer/performance.md#r2-measurement-procedure) governs a gate run. |
 | **R3 Bare use** | TLAPS and the CommunityModules ship inside dive at the lowest search priority, with provenance recorded. Ten original Examples specifications resolve with **no** `--module-path` or `--library-path` options. Nine must check successfully, including MCPaxos, MCBakery, at least two PlusCal specs and two liveness/fairness specs. EWD998ChanID may succeed or give its specific named VIEW/liveness or recursive-LET refusal (owner-approved bounded fallback); other failures block the gate. | The CI smoke test, and the same smoke on each built release archive with an empty `PATH` |
 | **R4 Compat exists** | `--compat=tlc` runs on Core. Its known gaps are listed in `docs/tlc-differences.md`. It is not measured against an agreement target. | Small-tier run in the TLC profile reports no internal errors |
-| **R5 Stable surface** | Per-command `--help` works. `--version` names the commit. Unimplemented commands such as `lsp` are hidden. The symbolic strategies and their flags appear in installed `--help`; experimental tuning flags say so in their help. The JSON report, the symbolic report, receipt and certificate formats (#1416) and the CLI help are pinned by golden tests. | Golden tests in the workspace gate |
+| **R5 Stable surface** | Per-command `--help` works. `--version` names the commit. Unimplemented commands such as `lsp` are hidden. The symbolic strategies and their flags appear in installed `--help`; experimental tuning flags say so in their help. The JSON report, the symbolic report, receipt and certificate formats and the CLI help are pinned by golden tests. | Golden tests in the workspace gate |
 | **R6 Shipped** | A release workflow builds Linux x86_64, Linux aarch64 and macOS arm64 archives with checksums. No archive contains a Python worker. Every published crate is on crates.io at `0.3.0`, and `cargo install dive-cli --locked` works in a clean Cargo home. `CHANGELOG.md` has a curated `0.3.0` section with measured performance numbers. One release-candidate qualification (`cargo xtask gate --full`) passes on the tagged source. | Release workflow dry run on the candidate, then the run on the tag |
 | **R7 Sail with dive** | Sail pinned to the dive release candidate. Through Sail's native temporal backend, checks on small specs and a session of many small checks are much faster than the standard TLC approach (a fresh JVM per check), with the same verdicts and distinct-state counts as the goldens and independently replayed counterexamples. A slower or disagreeing case blocks the release. | S7 of the [release performance qualification](developer/release-performance-plan.md), on one quiet host, 5 alternating repetitions, pinned TLC with its standard invocation |
-| **Y1 Port agrees** | The Rust engine agrees with the Python oracle on the full symbolic differential suite: verdicts, counts, depth, exit codes, reports and independently replayed witnesses, for every strategy. The Python worker is deleted only after this holds. | The differential suite in CI (#1410), run on the candidate with both engines |
-| **Y2 Scale reproduced** | Each headline scale result in [large-models.md](developer/large-models.md) that the Python worker produced is reproduced on the Rust engine, with the same counts and independently replayed verdicts. Time and peak memory are recorded next to the Python figures; a regression gets a `perf` issue. | One run per result on the quiet reference host, with a compact record under `conformance/reports/perf/` |
+| **Y1 Oracles agree** | The committed case lists of the oracle lanes cover every strategy and every scope row. Every listed case gets a verdict that agrees with pinned TLC and, where Apalache is the oracle, with pinned Apalache: verdicts, counts, depth, property names and exit codes, with independently replayed counterexamples. A disagreement, refusal, timeout, cutoff, crash, solver `unknown` or cannot-answer on an in-scope case fails, and so does an empty or partial lane. | The corpus lane against TLC goldens, the Apalache lane and random differential testing from at least 100,000 committed seeds, on the candidate, with compact records |
+| **Y2 Scale reproduced** | Every symbolic result in dive's documentation, including [large-models.md](developer/large-models.md), runs on the Rust engine with the same counts and independently replayed verdicts, no slower than the Python engine's record and never slower with more threads, unless the owner accepted a measured reason. Every completed result must complete; only a result the documentation already records as stopped, a non-finish or an open check may be listed as such. Explicit Core results are not part of this gate; R1 and R2 cover Core. | Like-for-like runs on one quiet host, compact records under `conformance/reports/perf/`. The [Y2 manifest](../scripts/perf/release/y2-manifest.json) lists the Python engine's headline results and is extended to every documented symbolic result before the gate runs |
 | **Y3 Every route** | Every strategy works from `cargo install dive-cli --locked`, the Linux x86_64 and aarch64 archives and the macOS arm64 archive, and through Sail with no `--dive` flag. No route needs Python, CUDD or a companion download; `--strategy compiled` needs no Rust toolchain at run time (#1411). | One smoke per strategy on each route with an empty `PATH`, and Sail's `symbolic-check` and `source-obligations` on the candidate (jeffreykentjr/sail#805) |
-| **Y4 Peer panel** | dive has a measured column on the 46-configuration Apalache/Manyan panel (#1299): every configuration has a result, and a resource cutoff is reported as inconclusive. | The panel on the quiet reference host, same limits as the peers, compact record under `conformance/reports/perf/` |
+| **Y4 Peer panel** | Every configuration of the 46-configuration Apalache/Manyan panel (#1299) at length 5, at least one seeded-bug variant of each, the longer bounds the upstream modules document (such as `APGermanControl` at length 20), and one extra case outside the panel, `APADieHardest` at length 13, returns a verdict that agrees with pinned Apalache at the same bound; deadlock is graded against pinned TLC, and Manyan is a second opinion. A refusal, error, timeout or resource cutoff does not pass. | One quiet host. Length-5 runs use the same limits as the peers. Longer-bound runs, including the extra case, have their own limit, stated in the record and equal for dive and Apalache. Compact record under `conformance/reports/perf/` |
 
 The [release performance qualification](developer/release-performance-plan.md)
 runs on the release-candidate source before the tag. Its R2 and S7 runs are
@@ -71,7 +154,6 @@ gate runs; its other measurements are directional, and each regression gets a
 `perf` issue.
 
 Not required for 0.3.0:
-- SMT-based or unbounded symbolic checking;
 - macOS as a conformance or performance gate, and macOS archives other than
   arm64;
 - Core-native coverage beyond R1;
@@ -83,45 +165,21 @@ Not required for 0.3.0:
 - LSP;
 - the deep tier.
 
-## Critical path
+## Release
 
-Each item is a checkbox in #1417.
+Once the exit list holds:
 
-1. **Backend bake-off** (#1408). Choose the pure-Rust decision-diagram back
-   end from measurements on the worker's own workloads and record it in an
-   ADR. CUDD FFI is not a candidate.
-2. **Port** (#1409). Move the worker into a Rust crate behind the existing
-   strategies, with the differential suite in CI as the oracle (#1410). The
-   port includes a `--strategy compiled` that needs no toolchain at run time (#1411), an `auto`
-   fallback that keeps the user's store and output (#1412) and the ADR 0161
-   amendment (#1413). The Python worker is deleted when Y1 holds.
-3. **Formats** (#1416). Version and freeze the symbolic report, receipt and
-   certificate formats, pinned by golden tests.
-4. **Divergence registration** (#1414). Register the `inductive-safety`
-   verdict in `docs/divergences.md` and describe it in
-   `docs/tlc-differences.md`.
-5. **macOS archives** (#1415). Build and smoke the macOS arm64 archive in the
-   release workflow.
-6. **Perf regressions** (#1431, #1432, #1433). Close the three regressions the
-   0.2.0 qualification recorded: worker scaling, liveness peak RSS, and the
-   exact-store and stop-latency figures.
-7. **Evidence campaign** on the frozen candidate, posting each result in
-   #1417:
-   - `cargo xtask gate --full`;
-   - R1 on Core in both profiles, refreshing the Core baselines;
-   - R2 under the quiet-node procedure;
-   - R3 on each built archive;
-   - R7/S7, Sail with dive;
-   - Y1 to Y4;
-   - a dry run of `release.yml`.
-8. **Release.** Lockstep version bump to `0.3.0`, the curated `## 0.3.0`
-   CHANGELOG section with measured numbers, then tag and publish dive
-   `v0.3.0` once every gate holds (owner, 2026-12-08). The launch post stays a
-   draft for the owner.
-9. **Sail point release** on Sail 0.4.0, pinned to the published dive
+1. Evidence campaign on the frozen candidate, posting each result in #1417:
+   `cargo xtask gate --full`; R1 on Core in both profiles, refreshing the Core
+   baselines; R2 under the quiet-node procedure; R3 on each built archive;
+   R7/S7, Sail with dive; Y1 to Y4; and a dry run of `release.yml`.
+2. The curated `## 0.3.0` CHANGELOG section with measured numbers, then tag and
+   publish dive `v0.3.0` once every gate holds. The launch post stays a draft
+   for the owner.
+3. The Sail point release on Sail 0.4.0, pinned to the published dive
    (jeffreykentjr/sail#805).
-10. **Docs surfaces**, before the tag and after publication, per the
-    [release playbook](developer/releasing.md#docs-surfaces).
+4. Docs surfaces, before the tag and after publication, per the
+   [release playbook](developer/releasing.md#docs-surfaces).
 
 ## Status
 

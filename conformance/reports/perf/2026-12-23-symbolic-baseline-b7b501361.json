@@ -1,0 +1,2144 @@
+{
+ "schema": "dive-symbolic-baseline-v1",
+ "date": "2026-12-23",
+ "source": "b7b501361457d046c864770419d6ab9edfefba53",
+ "python_source": "8f07a7261524172ffe920fa7ed7654c3e1557006",
+ "manifest": "scripts/perf/release/y2-manifest.json",
+ "hosts": {
+  "ladder": "c7i.4xlarge, SMT off in guest, runs pinned to the first N of 8 CPUs, Linux 7.0.0-1021-aws",
+  "long": "a second c7i.4xlarge set up the same way; ewd998-5 ran on the ladder host after the ladder finished",
+  "metal": "c7i.metal-24xl, SMT and turbo off, 2.4 GHz, same pinning",
+  "panel": "the second c7i.4xlarge, before the long rows"
+ },
+ "method": "release builds; whole-process wall time and largest-process RSS from GNU time; one process at a time; counts checked against the manifest on every run; Python and current builds alternate, three runs per cell unless marked; long rows ran once",
+ "noise_same_build": {
+  "kvs-small@1": {
+   "runs_per_arm": 5,
+   "median_b_over_a": 0.973,
+   "max_over_min": 1.0278
+  },
+  "kvs-2tx-7@1": {
+   "runs_per_arm": 5,
+   "median_b_over_a": 1.0,
+   "max_over_min": 1.0424
+  },
+  "kvs-large@1": {
+   "runs_per_arm": 5,
+   "median_b_over_a": 1.0014,
+   "max_over_min": 1.014
+  },
+  "kvs-large@8": {
+   "runs_per_arm": 5,
+   "median_b_over_a": 1.0,
+   "max_over_min": 1.0303
+  },
+  "kvs-large-v3@1": {
+   "runs_per_arm": 5,
+   "median_b_over_a": 1.0016,
+   "max_over_min": 1.0147
+  },
+  "tcommit-128@1": {
+   "runs_per_arm": 5,
+   "median_b_over_a": 1.002,
+   "max_over_min": 1.0059
+  },
+  "emergency-f3@1": {
+   "runs_per_arm": 5,
+   "median_b_over_a": 1.0,
+   "max_over_min": 1.0345
+  },
+  "ewd998-3@1": {
+   "runs_per_arm": 5,
+   "median_b_over_a": 0.9915,
+   "max_over_min": 1.0174
+  }
+ },
+ "ladder": {
+  "kvs-small": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 1.19,
+    "min_s": 1.19,
+    "max_s": 1.19,
+    "peak_rss_mib": 80
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.37,
+    "min_s": 0.36,
+    "max_s": 0.37,
+    "peak_rss_mib": 81
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.24,
+    "min_s": 0.24,
+    "max_s": 0.25,
+    "peak_rss_mib": 89
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.21,
+    "min_s": 0.2,
+    "max_s": 0.21,
+    "peak_rss_mib": 89
+   },
+   "python_over_dive_1": 3.22
+  },
+  "kvs-medium": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 0.44,
+    "min_s": 0.44,
+    "max_s": 0.44,
+    "peak_rss_mib": 61
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.07,
+    "min_s": 0.07,
+    "max_s": 0.07,
+    "peak_rss_mib": 40
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.06,
+    "min_s": 0.06,
+    "max_s": 0.06,
+    "peak_rss_mib": 39
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.06,
+    "min_s": 0.06,
+    "max_s": 0.06,
+    "peak_rss_mib": 40
+   },
+   "python_over_dive_1": 6.29
+  },
+  "kvs-medium-k4": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 1.14,
+    "min_s": 1.14,
+    "max_s": 1.14,
+    "peak_rss_mib": 81
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.18,
+    "min_s": 0.18,
+    "max_s": 0.19,
+    "peak_rss_mib": 82
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.14,
+    "min_s": 0.14,
+    "max_s": 0.14,
+    "peak_rss_mib": 89
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.13,
+    "min_s": 0.13,
+    "max_s": 0.14,
+    "peak_rss_mib": 90
+   },
+   "python_over_dive_1": 6.33
+  },
+  "kvs-medium-k5": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 3.15,
+    "min_s": 3.1,
+    "max_s": 3.15,
+    "peak_rss_mib": 116
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.48,
+    "min_s": 0.48,
+    "max_s": 0.49,
+    "peak_rss_mib": 144
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.32,
+    "min_s": 0.32,
+    "max_s": 0.32,
+    "peak_rss_mib": 147
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.29,
+    "min_s": 0.29,
+    "max_s": 0.3,
+    "peak_rss_mib": 147
+   },
+   "python_over_dive_1": 6.56
+  },
+  "tcommit-3": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 0.19,
+    "min_s": 0.19,
+    "max_s": 0.19,
+    "peak_rss_mib": 54
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.0,
+    "min_s": 0.0,
+    "max_s": 0.0,
+    "peak_rss_mib": 21
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.0,
+    "min_s": 0.0,
+    "max_s": 0.0,
+    "peak_rss_mib": 21
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.0,
+    "min_s": 0.0,
+    "max_s": 0.0,
+    "peak_rss_mib": 21
+   }
+  },
+  "tcommit-32": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 0.49,
+    "min_s": 0.44,
+    "max_s": 0.49,
+    "peak_rss_mib": 58
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.04,
+    "min_s": 0.04,
+    "max_s": 0.04,
+    "peak_rss_mib": 37
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.04,
+    "min_s": 0.04,
+    "max_s": 0.04,
+    "peak_rss_mib": 37
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.04,
+    "min_s": 0.04,
+    "max_s": 0.04,
+    "peak_rss_mib": 37
+   },
+   "python_over_dive_1": 12.25
+  },
+  "tcommit-64": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 4.7,
+    "min_s": 4.65,
+    "max_s": 4.7,
+    "peak_rss_mib": 111
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.42,
+    "min_s": 0.41,
+    "max_s": 0.42,
+    "peak_rss_mib": 143
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.4,
+    "min_s": 0.39,
+    "max_s": 0.4,
+    "peak_rss_mib": 159
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.41,
+    "min_s": 0.4,
+    "max_s": 0.41,
+    "peak_rss_mib": 159
+   },
+   "python_over_dive_1": 11.19
+  },
+  "emergency-f3": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 0.69,
+    "min_s": 0.69,
+    "max_s": 0.74,
+    "peak_rss_mib": 82
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.29,
+    "min_s": 0.29,
+    "max_s": 0.29,
+    "peak_rss_mib": 100
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.28,
+    "min_s": 0.28,
+    "max_s": 0.29,
+    "peak_rss_mib": 99
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.28,
+    "min_s": 0.28,
+    "max_s": 0.29,
+    "peak_rss_mib": 99
+   },
+   "python_over_dive_1": 2.38
+  },
+  "ewd998-3": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 1.85,
+    "min_s": 1.84,
+    "max_s": 1.86,
+    "peak_rss_mib": 110
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 1.17,
+    "min_s": 1.17,
+    "max_s": 1.17,
+    "peak_rss_mib": 131
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.8,
+    "min_s": 0.78,
+    "max_s": 0.8,
+    "peak_rss_mib": 151
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.73,
+    "min_s": 0.73,
+    "max_s": 0.74,
+    "peak_rss_mib": 155
+   },
+   "python_over_dive_1": 1.58
+  },
+  "kvs-2tx-7": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 17.39,
+    "min_s": 17.34,
+    "max_s": 17.49,
+    "peak_rss_mib": 191
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 1.68,
+    "min_s": 1.67,
+    "max_s": 1.68,
+    "peak_rss_mib": 206
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.82,
+    "min_s": 0.81,
+    "max_s": 0.82,
+    "peak_rss_mib": 209
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.67,
+    "min_s": 0.66,
+    "max_s": 0.67,
+    "peak_rss_mib": 210
+   },
+   "python_over_dive_1": 10.35
+  },
+  "kvs-2tx-7-raw": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 17.24,
+    "min_s": 17.09,
+    "max_s": 17.99,
+    "peak_rss_mib": 191
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 1.66,
+    "min_s": 1.65,
+    "max_s": 1.67,
+    "peak_rss_mib": 206
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.8,
+    "min_s": 0.8,
+    "max_s": 0.81,
+    "peak_rss_mib": 209
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.67,
+    "min_s": 0.65,
+    "max_s": 0.67,
+    "peak_rss_mib": 209
+   },
+   "python_over_dive_1": 10.39
+  },
+  "tcommit-1000-induction": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 72.67,
+    "min_s": 71.47,
+    "max_s": 72.92,
+    "peak_rss_mib": 582
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 14.57,
+    "min_s": 14.57,
+    "max_s": 14.59,
+    "peak_rss_mib": 562
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 14.41,
+    "min_s": 14.28,
+    "max_s": 14.48,
+    "peak_rss_mib": 564
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 14.34,
+    "min_s": 14.28,
+    "max_s": 14.35,
+    "peak_rss_mib": 561
+   },
+   "python_over_dive_1": 4.99
+  },
+  "emergency-full": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 98.55,
+    "min_s": 98.45,
+    "max_s": 101.81,
+    "peak_rss_mib": 878
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 87.14,
+    "min_s": 87.08,
+    "max_s": 87.28,
+    "peak_rss_mib": 577
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 85.89,
+    "min_s": 85.27,
+    "max_s": 85.92,
+    "peak_rss_mib": 577
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 85.2,
+    "min_s": 85.18,
+    "max_s": 85.47,
+    "peak_rss_mib": 577
+   },
+   "python_over_dive_1": 1.13
+  },
+  "mongoraft-induction": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 147.5,
+    "min_s": 147.46,
+    "max_s": 147.7,
+    "peak_rss_mib": 607
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 134.57,
+    "min_s": 134.56,
+    "max_s": 134.64,
+    "peak_rss_mib": 542
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 133.09,
+    "min_s": 132.75,
+    "max_s": 134.59,
+    "peak_rss_mib": 541
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 133.11,
+    "min_s": 132.91,
+    "max_s": 134.26,
+    "peak_rss_mib": 541
+   },
+   "python_over_dive_1": 1.1
+  },
+  "kvs-large": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 28.26,
+    "min_s": 28.22,
+    "max_s": 28.32,
+    "peak_rss_mib": 621
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 7.21,
+    "min_s": 7.19,
+    "max_s": 7.23,
+    "peak_rss_mib": 377
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 3.26,
+    "min_s": 3.26,
+    "max_s": 3.31,
+    "peak_rss_mib": 377
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 2.67,
+    "min_s": 2.66,
+    "max_s": 2.68,
+    "peak_rss_mib": 381
+   },
+   "python_over_dive_1": 3.92
+  },
+  "ewd998-4": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 109.41,
+    "min_s": 109.3,
+    "max_s": 110.01,
+    "peak_rss_mib": 1178
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 51.82,
+    "min_s": 51.78,
+    "max_s": 51.87,
+    "peak_rss_mib": 950
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 31.87,
+    "min_s": 31.55,
+    "max_s": 32.02,
+    "peak_rss_mib": 1036
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 27.41,
+    "min_s": 27.37,
+    "max_s": 27.45,
+    "peak_rss_mib": 1039
+   },
+   "python_over_dive_1": 2.11
+  },
+  "tcommit-128": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 125.62,
+    "min_s": 125.37,
+    "max_s": 130.38,
+    "peak_rss_mib": 366
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 5.13,
+    "min_s": 5.12,
+    "max_s": 5.13,
+    "peak_rss_mib": 597
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 2.14,
+    "min_s": 2.14,
+    "max_s": 2.14,
+    "peak_rss_mib": 483
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 1.72,
+    "min_s": 1.71,
+    "max_s": 1.72,
+    "peak_rss_mib": 489
+   },
+   "python_over_dive_1": 24.49
+  },
+  "kvs-large-v3": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 56.69,
+    "min_s": 56.19,
+    "max_s": 56.69,
+    "peak_rss_mib": 633
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 12.38,
+    "min_s": 12.37,
+    "max_s": 12.45,
+    "peak_rss_mib": 573
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 5.29,
+    "min_s": 5.22,
+    "max_s": 5.3,
+    "peak_rss_mib": 499
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 4.06,
+    "min_s": 3.91,
+    "max_s": 4.14,
+    "peak_rss_mib": 499
+   },
+   "python_over_dive_1": 4.58
+  },
+  "emergency-ordinary-1": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 247.39,
+    "min_s": 246.3,
+    "max_s": 255.02,
+    "peak_rss_mib": 1278
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 179.0,
+    "min_s": 178.98,
+    "max_s": 179.26,
+    "peak_rss_mib": 823
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 176.46,
+    "min_s": 176.37,
+    "max_s": 177.86,
+    "peak_rss_mib": 823
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 175.74,
+    "min_s": 175.0,
+    "max_s": 175.87,
+    "peak_rss_mib": 822
+   },
+   "python_over_dive_1": 1.38
+  },
+  "kvs-3tx-4": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 241.49,
+    "min_s": 241.23,
+    "max_s": 243.24,
+    "peak_rss_mib": 616
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 94.1,
+    "min_s": 94.09,
+    "max_s": 94.16,
+    "peak_rss_mib": 577
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 40.98,
+    "min_s": 40.94,
+    "max_s": 41.02,
+    "peak_rss_mib": 601
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 29.5,
+    "min_s": 29.17,
+    "max_s": 29.89,
+    "peak_rss_mib": 599
+   },
+   "python_over_dive_1": 2.57
+  },
+  "emergency-local-1": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 354.19,
+    "min_s": 352.28,
+    "max_s": 354.98,
+    "peak_rss_mib": 1254
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 212.8,
+    "min_s": 212.68,
+    "max_s": 212.82,
+    "peak_rss_mib": 831
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 209.51,
+    "min_s": 207.98,
+    "max_s": 211.47,
+    "peak_rss_mib": 830
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 207.8,
+    "min_s": 207.71,
+    "max_s": 207.85,
+    "peak_rss_mib": 830
+   },
+   "python_over_dive_1": 1.66
+  },
+  "tcommit-160": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 460.96,
+    "min_s": 460.46,
+    "max_s": 463.93,
+    "peak_rss_mib": 630
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 11.1,
+    "min_s": 11.1,
+    "max_s": 11.2,
+    "peak_rss_mib": 596
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 4.13,
+    "min_s": 4.12,
+    "max_s": 4.15,
+    "peak_rss_mib": 541
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 3.07,
+    "min_s": 3.06,
+    "max_s": 3.09,
+    "peak_rss_mib": 553
+   },
+   "python_over_dive_1": 41.53
+  },
+  "emergency-local-2": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 663.86,
+    "min_s": 660.94,
+    "max_s": 667.07,
+    "peak_rss_mib": 1399
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 384.87,
+    "min_s": 384.83,
+    "max_s": 385.11,
+    "peak_rss_mib": 965
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 382.34,
+    "min_s": 376.12,
+    "max_s": 385.67,
+    "peak_rss_mib": 964
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 376.44,
+    "min_s": 376.06,
+    "max_s": 379.15,
+    "peak_rss_mib": 964
+   },
+   "python_over_dive_1": 1.72
+  }
+ },
+ "long": {
+  "emergency-local-3": {
+   "python_1": {
+    "runs": 1,
+    "median_s": 1450.5,
+    "min_s": 1450.5,
+    "max_s": 1450.5,
+    "peak_rss_mib": 2482
+   },
+   "dive_1": {
+    "runs": 1,
+    "median_s": 813.69,
+    "min_s": 813.69,
+    "max_s": 813.69,
+    "peak_rss_mib": 1440
+   },
+   "dive_4": {
+    "runs": 1,
+    "median_s": 821.14,
+    "min_s": 821.14,
+    "max_s": 821.14,
+    "peak_rss_mib": 1440
+   },
+   "dive_8": {
+    "runs": 1,
+    "median_s": 816.56,
+    "min_s": 816.56,
+    "max_s": 816.56,
+    "peak_rss_mib": 1436
+   },
+   "python_over_dive_1": 1.78
+  },
+  "kvs-3tx-5": {
+   "python_1": {
+    "runs": 1,
+    "median_s": 1498.65,
+    "min_s": 1498.65,
+    "max_s": 1498.65,
+    "peak_rss_mib": 630
+   },
+   "dive_1": {
+    "runs": 1,
+    "median_s": 643.77,
+    "min_s": 643.77,
+    "max_s": 643.77,
+    "peak_rss_mib": 577
+   },
+   "dive_4": {
+    "runs": 1,
+    "median_s": 297.41,
+    "min_s": 297.41,
+    "max_s": 297.41,
+    "peak_rss_mib": 844
+   },
+   "dive_8": {
+    "runs": 1,
+    "median_s": 236.67,
+    "min_s": 236.67,
+    "max_s": 236.67,
+    "peak_rss_mib": 865
+   },
+   "python_over_dive_1": 2.33
+  },
+  "tcommit-256": {
+   "python_1": {
+    "runs": 1,
+    "median_s": 4836.57,
+    "min_s": 4836.57,
+    "max_s": 4836.57,
+    "peak_rss_mib": 581
+   },
+   "dive_1": {
+    "runs": 1,
+    "median_s": 902.39,
+    "min_s": 902.39,
+    "max_s": 902.39,
+    "peak_rss_mib": 610
+   },
+   "dive_4": {
+    "runs": 1,
+    "median_s": 332.76,
+    "min_s": 332.76,
+    "max_s": 332.76,
+    "peak_rss_mib": 593
+   },
+   "dive_8": {
+    "runs": 1,
+    "median_s": 225.72,
+    "min_s": 225.72,
+    "max_s": 225.72,
+    "peak_rss_mib": 703
+   },
+   "python_over_dive_1": 5.36
+  },
+  "kvs-3tx-6": {
+   "python_1": {
+    "runs": 1,
+    "median_s": 4862.92,
+    "min_s": 4862.92,
+    "max_s": 4862.92,
+    "peak_rss_mib": 1123
+   },
+   "dive_1": {
+    "runs": 1,
+    "median_s": 2001.81,
+    "min_s": 2001.81,
+    "max_s": 2001.81,
+    "peak_rss_mib": 815
+   },
+   "dive_4": {
+    "runs": 1,
+    "median_s": 1102.3,
+    "min_s": 1102.3,
+    "max_s": 1102.3,
+    "peak_rss_mib": 1456
+   },
+   "dive_8": {
+    "runs": 1,
+    "median_s": 903.97,
+    "min_s": 903.97,
+    "max_s": 903.97,
+    "peak_rss_mib": 1595
+   },
+   "python_over_dive_1": 2.43
+  },
+  "ewd998-5": {
+   "python_1": {
+    "runs": 1,
+    "median_s": 3475.47,
+    "min_s": 3475.47,
+    "max_s": 3475.47,
+    "peak_rss_mib": 2243
+   },
+   "dive_1": {
+    "runs": 1,
+    "median_s": 2304.42,
+    "min_s": 2304.42,
+    "max_s": 2304.42,
+    "peak_rss_mib": 1197
+   },
+   "dive_4": {
+    "runs": 1,
+    "median_s": 1395.19,
+    "min_s": 1395.19,
+    "max_s": 1395.19,
+    "peak_rss_mib": 1812
+   },
+   "dive_8": {
+    "runs": 1,
+    "median_s": 1213.74,
+    "min_s": 1213.74,
+    "max_s": 1213.74,
+    "peak_rss_mib": 1811
+   },
+   "python_over_dive_1": 1.51
+  }
+ },
+ "metal": {
+  "kvs-large": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 26.69,
+    "min_s": 26.64,
+    "max_s": 26.79,
+    "peak_rss_mib": 620
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 5.87,
+    "min_s": 5.83,
+    "max_s": 5.89,
+    "peak_rss_mib": 379
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 3.01,
+    "min_s": 3.0,
+    "max_s": 3.03,
+    "peak_rss_mib": 380
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 2.51,
+    "min_s": 2.51,
+    "max_s": 2.53,
+    "peak_rss_mib": 380
+   },
+   "python_over_dive_1": 4.55
+  },
+  "kvs-2tx-7": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 17.03,
+    "min_s": 17.03,
+    "max_s": 17.08,
+    "peak_rss_mib": 191
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 1.41,
+    "min_s": 1.4,
+    "max_s": 1.42,
+    "peak_rss_mib": 205
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.81,
+    "min_s": 0.8,
+    "max_s": 0.82,
+    "peak_rss_mib": 225
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.68,
+    "min_s": 0.67,
+    "max_s": 0.68,
+    "peak_rss_mib": 209
+   },
+   "python_over_dive_1": 12.08
+  },
+  "kvs-2tx-7-raw": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 16.93,
+    "min_s": 16.93,
+    "max_s": 16.98,
+    "peak_rss_mib": 191
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 1.41,
+    "min_s": 1.4,
+    "max_s": 1.41,
+    "peak_rss_mib": 205
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.8,
+    "min_s": 0.79,
+    "max_s": 0.8,
+    "peak_rss_mib": 225
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.67,
+    "min_s": 0.67,
+    "max_s": 0.68,
+    "peak_rss_mib": 208
+   },
+   "python_over_dive_1": 12.01
+  },
+  "tcommit-3": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 0.25,
+    "min_s": 0.25,
+    "max_s": 0.25,
+    "peak_rss_mib": 54
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.0,
+    "min_s": 0.0,
+    "max_s": 0.0,
+    "peak_rss_mib": 21
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.0,
+    "min_s": 0.0,
+    "max_s": 0.0,
+    "peak_rss_mib": 20
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.0,
+    "min_s": 0.0,
+    "max_s": 0.0,
+    "peak_rss_mib": 20
+   }
+  },
+  "tcommit-32": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 0.65,
+    "min_s": 0.6,
+    "max_s": 0.65,
+    "peak_rss_mib": 58
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.05,
+    "min_s": 0.05,
+    "max_s": 0.05,
+    "peak_rss_mib": 37
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.05,
+    "min_s": 0.05,
+    "max_s": 0.05,
+    "peak_rss_mib": 37
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.05,
+    "min_s": 0.05,
+    "max_s": 0.05,
+    "peak_rss_mib": 37
+   },
+   "python_over_dive_1": 13.0
+  },
+  "tcommit-64": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 5.66,
+    "min_s": 5.61,
+    "max_s": 5.66,
+    "peak_rss_mib": 110
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 0.44,
+    "min_s": 0.43,
+    "max_s": 0.44,
+    "peak_rss_mib": 143
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 0.42,
+    "min_s": 0.42,
+    "max_s": 0.43,
+    "peak_rss_mib": 158
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 0.43,
+    "min_s": 0.43,
+    "max_s": 0.43,
+    "peak_rss_mib": 158
+   },
+   "python_over_dive_1": 12.86
+  },
+  "tcommit-128": {
+   "python_1": {
+    "runs": 3,
+    "median_s": 116.17,
+    "min_s": 115.92,
+    "max_s": 116.82,
+    "peak_rss_mib": 365
+   },
+   "dive_1": {
+    "runs": 3,
+    "median_s": 4.46,
+    "min_s": 4.45,
+    "max_s": 4.49,
+    "peak_rss_mib": 596
+   },
+   "dive_4": {
+    "runs": 3,
+    "median_s": 2.11,
+    "min_s": 2.1,
+    "max_s": 2.12,
+    "peak_rss_mib": 484
+   },
+   "dive_8": {
+    "runs": 3,
+    "median_s": 1.75,
+    "min_s": 1.74,
+    "max_s": 1.76,
+    "peak_rss_mib": 492
+   },
+   "python_over_dive_1": 26.05
+  }
+ },
+ "earlier_python_record": {
+  "kvs-small": {
+   "wall_s": 4.005876,
+   "host": "shared Ryzen AI MAX+ 395 workstation"
+  },
+  "kvs-medium": {
+   "wall_s": 0.375925,
+   "host": "shared Ryzen AI MAX+ 395 workstation"
+  },
+  "kvs-large": {
+   "wall_s": 133.9,
+   "host": "c7i.metal-24xl"
+  },
+  "kvs-medium-k4": {
+   "wall_s": 3.68118,
+   "host": "shared Ryzen AI MAX+ 395 workstation"
+  },
+  "kvs-medium-k5": {
+   "wall_s": 13.974999,
+   "host": "shared Ryzen AI MAX+ 395 workstation"
+  },
+  "kvs-large-v3": {
+   "wall_s": 248.437112,
+   "host": "shared Ryzen AI MAX+ 395 workstation"
+  },
+  "kvs-2tx-7": {
+   "wall_s": 85.6,
+   "host": "c7i.metal-24xl"
+  },
+  "kvs-2tx-7-raw": {
+   "wall_s": 114.8,
+   "host": "c7i.metal-24xl"
+  },
+  "kvs-3tx-4": {
+   "wall_s": 303.49,
+   "host": "c7i.4xlarge"
+  },
+  "kvs-3tx-5": {
+   "wall_s": 1431.39,
+   "host": "c7i.4xlarge"
+  },
+  "kvs-3tx-6": {
+   "wall_s": 4578.19,
+   "host": "c7i.4xlarge"
+  },
+  "kvs-3tx-7": {
+   "wall_s": 11650.37,
+   "host": "c7i.4xlarge"
+  },
+  "tcommit-3": {
+   "wall_s": 0.25,
+   "host": "c7i.metal-24xl"
+  },
+  "tcommit-32": {
+   "wall_s": 0.75,
+   "host": "c7i.metal-24xl"
+  },
+  "tcommit-64": {
+   "wall_s": 7.11,
+   "host": "c7i.metal-24xl"
+  },
+  "tcommit-128": {
+   "wall_s": 153.22,
+   "host": "c7i.metal-24xl"
+  },
+  "tcommit-160": {
+   "wall_s": 591.76,
+   "host": "c7i.4xlarge"
+  },
+  "tcommit-256": {
+   "wall_s": 4543.95,
+   "host": "c7i.4xlarge"
+  },
+  "tcommit-1000-induction": {
+   "wall_s": 99.01,
+   "host": "c7i.4xlarge"
+  },
+  "emergency-f3": {
+   "wall_s": 0.8,
+   "host": "c7i.4xlarge"
+  },
+  "emergency-full": {
+   "wall_s": 108.18,
+   "host": "c7i.4xlarge"
+  },
+  "emergency-local-1": {
+   "wall_s": 333.94,
+   "host": "c7i.4xlarge"
+  },
+  "emergency-ordinary-1": {
+   "wall_s": 261.94,
+   "host": "c7i.4xlarge"
+  },
+  "emergency-local-2": {
+   "wall_s": 683.73,
+   "host": "c7i.4xlarge"
+  },
+  "emergency-local-3": {
+   "wall_s": 1262.7,
+   "host": "c7i.4xlarge"
+  },
+  "ewd998-3": {
+   "wall_s": 2.74,
+   "host": "r7i.4xlarge"
+  },
+  "ewd998-4": {
+   "wall_s": 143.5,
+   "host": "r7i.4xlarge"
+  },
+  "ewd998-5": {
+   "wall_s": 4611.06,
+   "host": "r7i.4xlarge"
+  },
+  "mongoraft-induction": {
+   "wall_s": 57.555209,
+   "host": "c7i.4xlarge"
+  },
+  "asyncraft-log-induction-s2-m2": {
+   "wall_s": 5.106953,
+   "host": "c7i.4xlarge"
+  },
+  "asyncraft-log-induction-s3-m2": {
+   "wall_s": 23.312166,
+   "host": "c7i.4xlarge"
+  },
+  "asyncraft-log-induction-s3-m3": {
+   "wall_s": 38.169031,
+   "host": "c7i.4xlarge"
+  }
+ },
+ "not_run": {
+  "kvs-3tx-7": "deferred",
+  "asyncraft-log-induction": "no command in the manifest"
+ },
+ "peer_panel": {
+  "pins": {
+   "examples": "ca168055339d5cbcee95b7eefcb97c1ee59f9914",
+   "manyan": "a39816a873a2c2aabc00dbcef50908e996f3d44b",
+   "apalache": "0.63.0",
+   "transition_bound": 5,
+   "java": "openjdk version \"21.0.13.1\" 2026-11-17",
+   "binaries_sha256": {
+    "manyan": "bc103621c666a8c553c747cfc816e7134f4bad5c65bc2b88d99213ed5e547138",
+    "apalache-mc": "f8d4643705369d0642d9345a479e7cc8b7929710dc966e7f9a374bf03e526fe4",
+    "apalache.jar": "f2d43f2e279a657be50b2ecec3a013ba2915266008a2562b38412c3269347dc9"
+   }
+  },
+  "agrees_with_apalache": 46,
+  "agrees_with_manyan": 45,
+  "configurations": 46,
+  "total_wall_s_per_pass": {
+   "manyan": [
+    1.74,
+    1.73,
+    1.72
+   ],
+   "apalache": [
+    276.76,
+    279.96,
+    281.83
+   ],
+   "dive": [
+    23.08,
+    22.91,
+    23.69
+   ]
+  },
+  "cell": "[outcome, median wall s, peak RSS MiB]",
+  "rows": [
+   {
+    "cfg": "CigaretteSmokers/APCigaretteSmokers.cfg",
+    "manyan": [
+     "NoError",
+     0.006,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     2.4,
+     284
+    ],
+    "dive": [
+     "NoError",
+     0.021,
+     27
+    ]
+   },
+   {
+    "cfg": "CoffeeCan/APCoffeeCan.cfg",
+    "manyan": [
+     "NoError",
+     0.014,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     1.982,
+     237
+    ],
+    "dive": [
+     "NoError",
+     0.015,
+     25
+    ]
+   },
+   {
+    "cfg": "DieHard/APDieHarder.cfg",
+    "manyan": [
+     "NoError",
+     0.047,
+     9
+    ],
+    "apalache": [
+     "NoError",
+     4.668,
+     256
+    ],
+    "dive": [
+     "NoError",
+     0.014,
+     25
+    ]
+   },
+   {
+    "cfg": "DiningPhilosophers/APDiningPhilosophersPCal.cfg",
+    "manyan": [
+     "NoError",
+     0.009,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     9.246,
+     449
+    ],
+    "dive": [
+     "NoError",
+     0.03,
+     33
+    ]
+   },
+   {
+    "cfg": "Disruptor/APDisruptor_MPMC.cfg",
+    "manyan": [
+     "NoError",
+     0.01,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     4.792,
+     317
+    ],
+    "dive": [
+     "NoError",
+     0.048,
+     43
+    ]
+   },
+   {
+    "cfg": "Disruptor/APDisruptor_SPMC.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     2.815,
+     270
+    ],
+    "dive": [
+     "NoError",
+     0.044,
+     39
+    ]
+   },
+   {
+    "cfg": "EinsteinRiddle/Einstein.cfg",
+    "manyan": [
+     "Error FindSolution 1",
+     0.016,
+     8
+    ],
+    "apalache": [
+     "Error FindSolution 1",
+     2.68,
+     293
+    ],
+    "dive": [
+     "Error FindSolution 1",
+     0.853,
+     32
+    ]
+   },
+   {
+    "cfg": "FiniteMonotonic/APCRDT.cfg",
+    "manyan": [
+     "NoError",
+     0.019,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     19.2,
+     388
+    ],
+    "dive": [
+     "NoError",
+     0.026,
+     27
+    ]
+   },
+   {
+    "cfg": "FiniteMonotonic/APReplicatedLog.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.209,
+     246
+    ],
+    "dive": [
+     "NoError",
+     0.021,
+     27
+    ]
+   },
+   {
+    "cfg": "FlashProtocol/APFlashWithMutex.cfg",
+    "manyan": [
+     "NoError",
+     0.765,
+     22
+    ],
+    "apalache": [
+     "NoError",
+     68.182,
+     550
+    ],
+    "dive": [
+     "NoError",
+     0.153,
+     89
+    ]
+   },
+   {
+    "cfg": "GermanProtocol/APGermanCMPWithMutex.cfg",
+    "manyan": [
+     "NoError",
+     0.011,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     2.844,
+     281
+    ],
+    "dive": [
+     "NoError",
+     0.025,
+     29
+    ]
+   },
+   {
+    "cfg": "GermanProtocol/APGermanControl.cfg",
+    "manyan": [
+     "NoError",
+     0.011,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.588,
+     273
+    ],
+    "dive": [
+     "NoError",
+     0.021,
+     27
+    ]
+   },
+   {
+    "cfg": "GermanProtocol/APGermanData.cfg",
+    "manyan": [
+     "NoError",
+     0.021,
+     8
+    ],
+    "apalache": [
+     "NoError",
+     3.918,
+     404
+    ],
+    "dive": [
+     "NoError",
+     0.065,
+     75
+    ]
+   },
+   {
+    "cfg": "MisraReachability/APParReach.cfg",
+    "manyan": [
+     "NoError",
+     0.01,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     3.059,
+     318
+    ],
+    "dive": [
+     "NoError",
+     0.053,
+     51
+    ]
+   },
+   {
+    "cfg": "MissionariesAndCannibals/APMissionariesAndCannibals.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.463,
+     280
+    ],
+    "dive": [
+     "NoError",
+     0.022,
+     27
+    ]
+   },
+   {
+    "cfg": "Moving_Cat_Puzzle/APCat.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     1.983,
+     225
+    ],
+    "dive": [
+     "NoError",
+     0.013,
+     23
+    ]
+   },
+   {
+    "cfg": "ReadersWriters/APReadersWriters.cfg",
+    "manyan": [
+     "NoError",
+     0.008,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     2.61,
+     266
+    ],
+    "dive": [
+     "NoError",
+     0.683,
+     67
+    ]
+   },
+   {
+    "cfg": "SpanningTree/APSpanTree.cfg",
+    "manyan": [
+     "ExecutionsTooShort",
+     0.02,
+     8
+    ],
+    "apalache": [
+     "ExecutionsTooShort",
+     2.106,
+     243
+    ],
+    "dive": [
+     "ExecutionsTooShort",
+     0.021,
+     31
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/AsynchronousInterface/APAsynchInterface.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     3
+    ],
+    "apalache": [
+     "NoError",
+     1.702,
+     227
+    ],
+    "dive": [
+     "NoError",
+     0.012,
+     23
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/AsynchronousInterface/APChannel.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     3
+    ],
+    "apalache": [
+     "NoError",
+     1.837,
+     230
+    ],
+    "dive": [
+     "NoError",
+     0.012,
+     23
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/Composing/APChannel.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     3
+    ],
+    "apalache": [
+     "NoError",
+     1.836,
+     228
+    ],
+    "dive": [
+     "NoError",
+     0.012,
+     23
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/Composing/APHourClock.cfg",
+    "manyan": [
+     "NoError",
+     0.005,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     1.578,
+     218
+    ],
+    "dive": [
+     "NoError",
+     0.01,
+     21
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/FIFO/APChannel.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     3
+    ],
+    "apalache": [
+     "NoError",
+     1.858,
+     227
+    ],
+    "dive": [
+     "NoError",
+     0.011,
+     23
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/FIFO/APInnerFIFO.cfg",
+    "manyan": [
+     "NoError",
+     0.006,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.117,
+     243
+    ],
+    "dive": [
+     "NoError",
+     0.027,
+     31
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/FIFO/APInnerFIFOInstanced.cfg",
+    "manyan": [
+     "NoError",
+     0.006,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.102,
+     235
+    ],
+    "dive": [
+     "NoError",
+     0.021,
+     27
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/FIFO/APMCInnerFIFO.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.137,
+     236
+    ],
+    "dive": [
+     "NoError",
+     0.024,
+     29
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/HourClock/APHourClock.cfg",
+    "manyan": [
+     "NoError",
+     0.005,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     1.575,
+     222
+    ],
+    "dive": [
+     "NoError",
+     0.011,
+     21
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/HourClock/APHourClock2.cfg",
+    "manyan": [
+     "NoError",
+     0.013,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     1.575,
+     222
+    ],
+    "dive": [
+     "NoError",
+     0.01,
+     23
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/Liveness/APHourClock.cfg",
+    "manyan": [
+     "NoError",
+     0.005,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     1.572,
+     222
+    ],
+    "dive": [
+     "NoError",
+     0.01,
+     21
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/Liveness/APLiveHourClock.cfg",
+    "manyan": [
+     "NoError",
+     0.005,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     1.628,
+     221
+    ],
+    "dive": [
+     "NoError",
+     0.012,
+     23
+    ]
+   },
+   {
+    "cfg": "acp/APACP_SB.cfg",
+    "manyan": [
+     "NoError",
+     0.012,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     4.218,
+     429
+    ],
+    "dive": [
+     "NoError",
+     0.035,
+     33
+    ]
+   },
+   {
+    "cfg": "barriers/APBarrier.cfg",
+    "manyan": [
+     "NoError",
+     0.005,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     2.282,
+     262
+    ],
+    "dive": [
+     "NoError",
+     0.012,
+     23
+    ]
+   },
+   {
+    "cfg": "bcastFolklore/APbcastFolklore.cfg",
+    "manyan": [
+     "NoError",
+     0.011,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     4.147,
+     422
+    ],
+    "dive": [
+     "NoError",
+     0.092,
+     43
+    ]
+   },
+   {
+    "cfg": "bosco/APbosco.cfg",
+    "manyan": [
+     "NoError",
+     0.068,
+     9
+    ],
+    "apalache": [
+     "NoError",
+     27.89,
+     503
+    ],
+    "dive": [
+     "NoError",
+     1.461,
+     175
+    ]
+   },
+   {
+    "cfg": "c1cs/APc1cs.cfg",
+    "manyan": [
+     "NoError",
+     0.375,
+     27
+    ],
+    "apalache": [
+     "NoError",
+     4.788,
+     437
+    ],
+    "dive": [
+     "NoError",
+     0.213,
+     69
+    ]
+   },
+   {
+    "cfg": "chang_roberts/APChangRoberts.cfg",
+    "manyan": [
+     "NoError",
+     0.008,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     9.629,
+     357
+    ],
+    "dive": [
+     "NoError",
+     0.022,
+     27
+    ]
+   },
+   {
+    "cfg": "ewd426/APTokenRing.cfg",
+    "manyan": [
+     "NoError",
+     0.014,
+     9
+    ],
+    "apalache": [
+     "NoError",
+     4.415,
+     320
+    ],
+    "dive": [
+     "NoError",
+     0.476,
+     41
+    ]
+   },
+   {
+    "cfg": "ewd840/APEWD840.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     3.022,
+     264
+    ],
+    "dive": [
+     "NoError",
+     0.032,
+     35
+    ]
+   },
+   {
+    "cfg": "ewd840/APSyncTerminationDetection.cfg",
+    "manyan": [
+     "NoError",
+     0.01,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     2.917,
+     313
+    ],
+    "dive": [
+     "NoError",
+     0.015,
+     23
+    ]
+   },
+   {
+    "cfg": "glowingRaccoon/APclean.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     1.854,
+     230
+    ],
+    "dive": [
+     "NoError",
+     0.064,
+     43
+    ]
+   },
+   {
+    "cfg": "glowingRaccoon/APstages.cfg",
+    "manyan": [
+     "NoError",
+     0.005,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     1.979,
+     236
+    ],
+    "dive": [
+     "NoError",
+     0.104,
+     45
+    ]
+   },
+   {
+    "cfg": "lamport_mutex/APLamportMutex.cfg",
+    "manyan": [
+     "NoError",
+     0.014,
+     10
+    ],
+    "apalache": [
+     "NoError",
+     16.859,
+     507
+    ],
+    "dive": [
+     "NoError",
+     17.501,
+     571
+    ]
+   },
+   {
+    "cfg": "nbacg_guer01/APnbacg_guer01.cfg",
+    "manyan": [
+     "NoError",
+     0.111,
+     8
+    ],
+    "apalache": [
+     "NoError",
+     8.445,
+     375
+    ],
+    "dive": [
+     "NoError",
+     0.041,
+     33
+    ]
+   },
+   {
+    "cfg": "spanning/APspanning.cfg",
+    "manyan": [
+     "NoError",
+     0.006,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.38,
+     252
+    ],
+    "dive": [
+     "NoError",
+     0.02,
+     27
+    ]
+   },
+   {
+    "cfg": "tcp/APtcp.cfg",
+    "manyan": [
+     "Refused",
+     0.01,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     21.784,
+     463
+    ],
+    "dive": [
+     "NoError",
+     0.707,
+     87
+    ]
+   },
+   {
+    "cfg": "transaction_commit/APTCommit.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     2.352,
+     267
+    ],
+    "dive": [
+     "NoError",
+     0.013,
+     23
+    ]
+   }
+  ]
+ }
+}

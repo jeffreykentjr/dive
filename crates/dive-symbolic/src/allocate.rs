@@ -64,13 +64,26 @@ fn is_permuted(permuted: &HashSet<&str>, key: &Key) -> bool {
     matches!(key, Key::Model(name) if permuted.contains(name.as_str()))
 }
 
+/// Whether `key` holds a permuted model value below its top level, as a
+/// member of a set, a component of a tuple or a field of a record. Swapping
+/// index bits renames only a whole key, so such a layout needs value
+/// permutation.
+fn nests_permuted(permuted: &HashSet<&str>, key: &Key) -> bool {
+    let holds = |item: &Key| is_permuted(permuted, item) || nests_permuted(permuted, item);
+    match key {
+        Key::Subset(items) | Key::Tuple(items) => items.iter().any(holds),
+        Key::Record(fields) => fields.iter().any(|(_, item)| holds(item)),
+        _ => false,
+    }
+}
+
 /// The index keys of a function or set domain, in `repr` order.
 ///
 /// # Errors
 ///
 /// The [`static_set`](crate::dialect::Dialect::static_set) hook's refusal,
 /// and a request for value permutation when the domain holds some of the
-/// permuted model values but not all.
+/// permuted model values but not all, or holds one inside a key.
 fn indices(cx: &mut Cx<'_>, permuted: &HashSet<&str>, domain: &Value) -> Result<Vec<Key>, Error> {
     let mut seen = HashSet::new();
     let keys: Vec<Key> = dialect::static_set(cx, domain)?
@@ -82,6 +95,10 @@ fn indices(cx: &mut Cx<'_>, permuted: &HashSet<&str>, domain: &Value) -> Result<
         .iter()
         .all(|atom| seen.contains(&Key::Model((*atom).to_owned())));
     require_index_permutation(!touches || covers, "asymmetric finite index domain")?;
+    require_index_permutation(
+        !keys.iter().any(|key| nests_permuted(permuted, key)),
+        "permuted atoms inside an index key",
+    )?;
     pyrepr::sorted(keys)
 }
 
@@ -194,7 +211,9 @@ impl Walk<'_> {
     ) -> Result<(), Error> {
         require(!choices.is_empty(), "empty scalar domain")?;
         require_index_permutation(
-            !choices.iter().any(|key| is_permuted(self.permuted, key)),
+            !choices
+                .iter()
+                .any(|key| is_permuted(self.permuted, key) || nests_permuted(self.permuted, key)),
             "permuted atoms in a scalar field",
         )?;
         self.planned_bits += u64::from(width(choices.len()));
