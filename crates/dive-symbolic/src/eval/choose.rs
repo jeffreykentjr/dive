@@ -55,25 +55,6 @@ pub const SPARE: &str = "CHOOSE over a spare layout code";
 /// The refusal of a choice between names under the TLC profile.
 pub const INTERN_ORDER: &str = "CHOOSE over names in TLC's intern order";
 
-/// The kinds of member whose order is ported.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Integer,
-    Boolean,
-    String,
-    Model,
-}
-
-fn kind(key: &Key) -> Option<Kind> {
-    match key {
-        Key::Int(_) | Key::BigInt(_) => Some(Kind::Integer),
-        Key::Bool(_) => Some(Kind::Boolean),
-        Key::Str(_) => Some(Kind::String),
-        Key::Model(_) => Some(Kind::Model),
-        Key::Record(_) | Key::Tuple(_) | Key::Subset(_) | Key::Padding(_) => None,
-    }
-}
-
 fn integer(key: &Key) -> Option<BigInt> {
     match key {
         Key::Int(value) => Some(BigInt::from(*value)),
@@ -82,14 +63,72 @@ fn integer(key: &Key) -> Option<BigInt> {
     }
 }
 
-/// Core's order on two members of one kind.
-fn order(left: &Key, right: &Key) -> Ordering {
+/// What the comparisons of one choice met that leaves their order unused.
+#[derive(Default)]
+struct Met {
+    /// Two kinds of value, which TLA+ does not order.
+    kinds: bool,
+    /// Names whose order under the TLC profile is its intern order.
+    names: bool,
+}
+
+/// Core's place of a value's kind (`dive_value::Value::cmp_with`).
+fn rank(key: &Key) -> u8 {
+    match key {
+        Key::Model(_) => 0,
+        Key::Bool(_) => 1,
+        Key::Int(_) | Key::BigInt(_) => 2,
+        Key::Str(_) => 3,
+        Key::Subset(_) => 4,
+        Key::Tuple(_) | Key::Record(_) => 5,
+        Key::Padding(_) => 6,
+    }
+}
+
+/// Lexicographic [`order`] of two equally long lists.
+fn each<'a>(pairs: impl Iterator<Item = (&'a Key, &'a Key)>, met: &mut Met) -> Ordering {
+    pairs
+        .map(|(left, right)| order(left, right, met))
+        .find(|&ordering| ordering != Ordering::Equal)
+        .unwrap_or(Ordering::Equal)
+}
+
+/// Core's canonical order: sets by size and then by their members in order,
+/// tuples by length and then by components, records by size, then field
+/// names, then values.
+fn order(left: &Key, right: &Key, met: &mut Met) -> Ordering {
     match (left, right) {
         (Key::Bool(a), Key::Bool(b)) => a.cmp(b),
         (Key::Str(a), Key::Str(b)) | (Key::Model(a), Key::Model(b)) => {
+            met.names |= a != b;
             a.as_bytes().cmp(b.as_bytes())
         }
-        _ => integer(left).cmp(&integer(right)),
+        (Key::Int(_) | Key::BigInt(_), Key::Int(_) | Key::BigInt(_)) => {
+            integer(left).cmp(&integer(right))
+        }
+        (Key::Tuple(a), Key::Tuple(b)) => a
+            .len()
+            .cmp(&b.len())
+            .then_with(|| each(a.iter().zip(b), met)),
+        (Key::Record(a), Key::Record(b)) => a.len().cmp(&b.len()).then_with(|| {
+            let names = a.iter().map(|(name, _)| name).cmp(b.iter().map(|(name, _)| name));
+            // TLC orders the fields themselves by its intern order.
+            met.names |= a.len() > 1 || names != Ordering::Equal;
+            names.then_with(|| {
+                each(a.iter().zip(b).map(|((_, a), (_, b))| (a, b)), met)
+            })
+        }),
+        (Key::Subset(a), Key::Subset(b)) => a.len().cmp(&b.len()).then_with(|| {
+            let mut a: Vec<&Key> = a.iter().collect();
+            let mut b: Vec<&Key> = b.iter().collect();
+            a.sort_by(|left, right| order(left, right, met));
+            b.sort_by(|left, right| order(left, right, met));
+            each(a.into_iter().zip(b), met)
+        }),
+        _ => {
+            met.kinds = true;
+            rank(left).cmp(&rank(right))
+        }
     }
 }
 
@@ -146,25 +185,23 @@ pub fn choose(
             Ok(())
         },
     )?;
-    let mut kinds = candidates.iter().map(|(key, _)| kind(key));
-    let first = kinds.next().flatten();
+    let mut met = Met::default();
+    candidates.sort_by(|(left, _), (right, _)| order(left, right, &mut met));
+    require(!met.kinds, KINDS)?;
     require(
-        candidates.is_empty() || (first.is_some() && kinds.all(|other| other == first)),
-        KINDS,
-    )?;
-    require(
-        cx.model.doc.profile != Profile::Tlc
-            || !matches!(first, Some(Kind::String | Kind::Model))
-            || candidates.len() <= 1,
+        cx.model.doc.profile != Profile::Tlc || !met.names,
         INTERN_ORDER,
     )?;
-    candidates.sort_by(|(left, _), (right, _)| order(left, right));
     let mut result: OrderedMap<Key, Bdd> = OrderedMap::new();
     let mut taken = cx.manager.constant(false);
     for (key, satisfied) in candidates {
         let untaken = cx.manager.not(&taken)?;
         let chosen = cx.manager.and(&satisfied, &untaken)?;
         if !cx.manager.is_false(&chosen) {
+            let chosen = match result.get(&key) {
+                Some(before) => cx.manager.or(before, &chosen)?,
+                None => chosen,
+            };
             result.insert(key, chosen);
         }
         taken = cx.manager.or(&taken, &satisfied)?;

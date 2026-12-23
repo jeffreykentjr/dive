@@ -29,6 +29,8 @@ mod symbolic_cfg_tuples;
 mod symbolic_check;
 #[path = "../symbolic_choose.rs"]
 mod symbolic_choose;
+#[path = "../symbolic_choose_compound.rs"]
+mod symbolic_choose_compound;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
 #[path = "../symbolic_dependent_layout.rs"]

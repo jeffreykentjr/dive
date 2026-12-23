@@ -7,6 +7,7 @@ are in git history.
 
 - The symbolic strategies decide membership in a difference from `Nat` or `Int`, as in `ASSUME N \in Nat \ {0}`. They refused it as `IR standard operator NaturalsNat`.
 - In the default profile, `ToString` and `ToJson` give one text for `""` and `<<>>`, which TLA+ makes one value: `ToString("")` is `"<<>>"`. An assumption such as `"" = <<>> => ToString("") = ToString(<<>>)` failed. `--compat=tlc` is unchanged. See [D-062](docs/tlc-differences.md#d-062-values-tla-leaves-unspecified).
+- The symbolic strategies read `CHOOSE` over records, tuples and sets, in Core's order, instead of refusing it as members of more than one scalar kind.
 - `Contains`, `IsPrefix` and `IsInjective` report `unspecified-value` where the answer depends on an equality TLA+ leaves open, and answer where every way of deciding it agrees; they refused with `undecided-unspecified-dependence`. The trace validator compares `@@` keys as `dive check` does.
 - The symbolic strategies read `r["a"]` as the field of a record instead of refusing it.
 - `dive validate-trace` no longer confirms a Next error with deciding code 2103 where TLC may report 2147, the fingerprint failure of a function or tuple.

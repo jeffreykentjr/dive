@@ -378,8 +378,8 @@ fn a_choice_between_names_is_refused_in_the_tlc_profile() -> Checked {
 fn unported_choices_are_refused_by_name() -> Checked {
     for (name, choice, reason) in [
         (
-            "tuples",
-            r"CHOOSE t \in {<<1>>, <<2>>} : TRUE",
+            "tuples-of-two-kinds",
+            r"CHOOSE t \in {<<1>>, <<TRUE>>} : TRUE",
             "CHOOSE over members of more than one scalar kind",
         ),
         // The set itself is refused before the choice reads it.

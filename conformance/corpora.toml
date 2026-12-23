@@ -755,6 +755,13 @@ path = "conformance/corpus/simulation-stops"
 license = "MIT"
 layout = "examples-manifest"
 
+# CHOOSE over records, tuples and sets in the symbolic strategies (#2150).
+[[corpus]]
+id = "symbolic-choose-compound"
+path = "conformance/corpus/symbolic-choose-compound"
+license = "MIT"
+layout = "examples-manifest"
+
 # An EXCEPT update calls a LET operator written under another update (#1934).
 [[corpus]]
 id = "except-lexical-at"
