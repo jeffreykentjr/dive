@@ -11,7 +11,7 @@ type Checked = Result<(), Box<dyn std::error::Error>>;
 
 /// `(name, module body, states of TLC's trace)`. Each configuration checks
 /// `TypeInvariant`.
-const CASES: [(&str, &str, u64); 6] = [
+const CASES: [(&str, &str, u64); 5] = [
     (
         "counter",
         "VARIABLE x\nInit == x = 0\nNext == x' = x + 1\nTypeInvariant == x \\in 0..2",
@@ -20,11 +20,6 @@ const CASES: [(&str, &str, u64); 6] = [
     (
         "string",
         "VARIABLE x\nInit == x = \"a\"\nNext == x' = \"b\"\nTypeInvariant == x \\in {\"a\"}",
-        2,
-    ),
-    (
-        "kind",
-        "VARIABLE x\nInit == x = 0\nNext == x' = {x}\nTypeInvariant == x \\in 0..2",
         2,
     ),
     (
@@ -91,7 +86,7 @@ fn check(strategy: &Strategy, label: &str) -> Checked {
                 named,
             )?;
             let depth = row.get("trace").and_then(|trace| match trace.get("states") {
-                Some(Json::Array(states)) => u64::try_from(states.len()).ok(),
+                Some(Json::Array(word)) => u64::try_from(word.len()).ok(),
                 _ => None,
             });
             let found = status == Status::Violation

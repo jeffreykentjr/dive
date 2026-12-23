@@ -211,6 +211,11 @@ enum Current {
     Whole(whole::Model),
 }
 
+/// Whether the search reached a state whose action leaves the layout.
+fn escaped(error: &Error) -> bool {
+    matches!(error, Error::Refusal(reason) if reason == search::ESCAPED)
+}
+
 /// One check of one or more revisions.
 ///
 /// ```
@@ -314,13 +319,18 @@ impl Session {
             return property::session::step(self, input, options, property, probe);
         }
         if options.refine_domains {
-            return refine::step(self, input, options, probe);
+            return match refine::step(self, input, options, probe) {
+                Err(error) if escaped(&error) => self.inferred(input, options, error),
+                done => done,
+            };
         }
         if options.verify_predicate.is_some() || options.mode == Mode::ProveInductive {
             self.reset();
         }
         match self.attempt(input, options, None, probe) {
-            Err(error) if self.unbound && error.is_unsupported() => {
+            // A reached step that leaves the declared layout may be the
+            // violation of the invariant that declares it (#2024).
+            Err(error) if self.unbound && error.is_unsupported() || escaped(&error) => {
                 self.inferred(input, options, error)
             }
             done => done,

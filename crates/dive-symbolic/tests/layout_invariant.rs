@@ -261,14 +261,18 @@ fn a_source_outside_the_chosen_layout_hands_the_check_to_an_inferred_layout() ->
 }
 
 #[test]
-fn a_named_layout_invariant_is_the_layout_or_the_refusal() -> Outcome<()> {
+fn a_named_layout_invariant_is_the_layout_until_a_step_leaves_it() -> Outcome<()> {
     let mut steps = Steps::default();
-    let refused = check(TIGHT, &["Small"], Some("Small"), 4, &mut steps)?;
-    assert!(
-        matches!(&refused, Err(Error::Refusal(reason)) if reason == OUTSIDE_LAYOUT),
-        "{refused:?}"
+    let answer = check(TIGHT, &["Small"], Some("Small"), 4, &mut steps)?.map_err(text)?;
+    assert_eq!(answer.layout, "inferred");
+    assert_eq!(
+        answer.result.get("path_depth"),
+        Some(&Json::from(3_u64)),
+        "{:?}",
+        answer.result
     );
-    assert!(!steps.0.iter().any(|step| step == "fresh"), "{:?}", steps.0);
+    assert!(answer.trace.is_some());
+    assert!(steps.0.iter().any(|step| step == "fresh"), "{:?}", steps.0);
     let answer =
         check(COUNTER, &["Wide", "TypeOK"], Some("TypeOK"), 4, &mut Silent)?.map_err(text)?;
     assert_eq!(answer.layout, "invariant:TypeOK");
