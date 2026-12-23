@@ -47,7 +47,8 @@
 
 mod admission;
 use admission::safety_only;
-use admission::{check_config, total_view};
+pub(in crate::symbolic) use admission::VIEW_OBLIGATION;
+use admission::{bind_viewing, check_config, view_obligation};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -597,6 +598,7 @@ fn bind(
     config: &str,
     format: InputFormat,
     profile: Profile,
+    searches: bool,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
     let (reading, binding) = profile_options(profile);
@@ -607,9 +609,7 @@ fn bind(
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
     check_config(&cfg, orbits, profile)?;
-    let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
-        .map_err(|e| rejected(format!("{e:?}")))?;
-    total_view(&m)?;
+    let (m, viewed) = bind_viewing(ir, &cfg, &binding, searches)?;
     let symmetry = m
         .prepare_symmetry(
             &cfg,
@@ -653,7 +653,11 @@ fn bind(
         &exported,
         m.next.as_ref().ok_or_else(|| rejected("missing NEXT"))?,
     )?;
-    let invariants = named(&m, &exported, &m.invariants)?;
+    let mut invariants = named(&m, &exported, &m.invariants)?;
+    let mut ir = ir;
+    if viewed {
+        (ir, invariants) = view_obligation(ir, invariants)?;
+    }
     let assumptions = m
         .assumptions
         .iter()
@@ -788,7 +792,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile))
+    on_binding_stack(|| bind(&ir, config, format, profile, false))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -818,11 +822,23 @@ pub fn export_file(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
+    read_and_bind(module, config, format, profile, false)
+}
+
+/// [`export_file`], for a caller that `searches` every reachable state of one
+/// revision and so can evaluate a `VIEW` that could fail.
+pub(in crate::symbolic) fn read_and_bind(
+    module: &Path,
+    config: &Path,
+    format: InputFormat,
+    profile: Profile,
+    searches: bool,
+) -> Result<SymbolicInput, ExportError> {
     let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
         .map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile))
+    on_binding_stack(|| bind(&ir, &text, format, profile, searches))
 }
 
 /// Runs the binding of an export on a stack that fits the deepest

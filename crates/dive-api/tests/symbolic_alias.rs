@@ -109,9 +109,9 @@ fn a_view_does_not_hide_a_state_from_the_check() {
     assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
 }
 
-/// TLC ends with an error when the `VIEW` fails on a state. The strategies do
-/// not evaluate it, so a view that could fail is refused, and `auto` hands
-/// the model to Core.
+/// TLC ends with an error when the `VIEW` fails on a state, so no strategy
+/// reports success for one: a search evaluates it and refuses where it has no
+/// value, and `auto` then hands the model to Core.
 #[test]
 fn a_view_that_could_fail_is_not_answered() {
     let folder = std::env::temp_dir().join(format!("dive-partial-view-{}", std::process::id()));
@@ -142,7 +142,7 @@ fn a_view_that_could_fail_is_not_answered() {
     .unwrap();
     for view in views {
         std::fs::write(folder.join("Partial.tla"), module(view)).unwrap();
-        for strategy in [Strategy::Symbolic, Strategy::auto(1)] {
+        for strategy in [Strategy::Symbolic, Strategy::auto(1), Strategy::compiled(1)] {
             let request = CheckRequest::new(
                 folder.join("Partial.tla"),
                 folder.join("Partial.cfg"),
@@ -159,18 +159,28 @@ fn a_view_that_could_fail_is_not_answered() {
             );
         }
     }
-    // A tuple and a record of variables cannot fail.
-    std::fs::write(
-        folder.join("Partial.tla"),
-        module("<<x, [seen |-> x, tag |-> \"t\"]>>"),
-    )
-    .unwrap();
-    let request = CheckRequest::new(
-        folder.join("Partial.tla"),
-        folder.join("Partial.cfg"),
-        Strategy::Symbolic,
-    );
-    let outcome = symbolic::check(&request, &mut |_| {}).unwrap();
-    assert_eq!(outcome, Outcome::Done(Status::Success));
+    // A view that computes, and has a value in every reachable state, is
+    // checked by the searches and does not show in their rows.
+    for view in [
+        "<<x, [seen |-> x, tag |-> \\"t\\"]>>",
+        "[i \\\\in {1, 2} |-> (x + i) \\\\div 2]",
+        "IF x = 0 THEN 0 ELSE 10 \\\\div x",
+    ] {
+        std::fs::write(folder.join("Partial.tla"), module(view)).unwrap();
+        for strategy in [Strategy::Symbolic, Strategy::auto(1), Strategy::compiled(1)] {
+            let request = CheckRequest::new(
+                folder.join("Partial.tla"),
+                folder.join("Partial.cfg"),
+                strategy,
+            );
+            let mut rows: Vec<Row> = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            assert_eq!(outcome, Outcome::Done(Status::Success), "{view}: {rows:?}");
+            assert!(
+                !format!("{rows:?}").contains("VIEW expression"),
+                "{view}: {rows:?}"
+            );
+        }
+    }
     std::fs::remove_dir_all(&folder).unwrap();
 }

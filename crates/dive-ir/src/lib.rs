@@ -425,6 +425,35 @@ impl Ir {
         &self.defs[id.index()]
     }
 
+    /// A copy of this IR with one more expression, `e = e`, which holds in
+    /// every state where `e` has a value and fails to evaluate where `e`
+    /// does. `None` when this IR does not have `e`.
+    ///
+    /// A consumer that must evaluate an expression it does not use, as TLC
+    /// evaluates a `VIEW`, checks this as one more invariant.
+    #[must_use]
+    pub fn with_self_equality(&self, e: ExprId) -> Option<(Self, ExprId)> {
+        let node = self.exprs.get(e.index())?;
+        let (origin, level, effects) = (node.origin, node.level, node.effects);
+        let mut out = self.clone();
+        let id = ExprId::from_index(out.exprs.len());
+        out.exprs.push(Node {
+            expr: Expr::Builtin {
+                op: BuiltinOp::Eq,
+                args: Box::new([e, e]),
+            },
+            origin,
+            level,
+            effects,
+        });
+        if let Some(&sema) = self.sema_nodes.get(e.index()) {
+            out.sema_nodes.push(sema);
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some((out, id))
+    }
+
     /// Installs an explicitly verified local-class override on a definition.
     ///
     /// Returns false without mutation for a missing id, a non-native operator,
