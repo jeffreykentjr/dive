@@ -33,6 +33,8 @@ mod symbolic_choose;
 mod symbolic_choose_compound;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
+#[path = "../symbolic_constants.rs"]
+mod symbolic_constants;
 #[path = "../symbolic_dependent_layout.rs"]
 mod symbolic_dependent_layout;
 #[path = "../symbolic_domain.rs"]
