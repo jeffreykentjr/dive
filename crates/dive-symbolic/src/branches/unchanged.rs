@@ -1,10 +1,12 @@
 //! `UNCHANGED`.
 
 use super::{Call, name, variable};
-use crate::dialect::EmitBranch;
+use crate::dialect::{self, EmitBranch};
 use crate::error::{Error, require};
 use crate::eval::{self, core};
 use crate::model::Cx;
+use crate::ops;
+use crate::value::Value;
 use dive_ir::{Expr, ExprId};
 
 /// The leaves of `UNCHANGED` operand `expr`, in order: definitions that are
@@ -37,7 +39,8 @@ pub(super) fn unchanged_items(
 }
 
 /// `UNCHANGED v`: one witness that assigns each variable of `v` its current
-/// value, the very value the layout holds, so the encoding skips it.
+/// value, the very value the layout holds, so the encoding skips it. A
+/// variable already assigned on this branch is tested for that value instead.
 pub(super) fn unchanged(
     cx: &mut Cx<'_>,
     call: &Call<'_>,
@@ -48,21 +51,31 @@ pub(super) fn unchanged(
     let mut items = Vec::new();
     unchanged_items(cx, call, operand, &mut items)?;
     let mut result = call.assigned.clone();
+    let mut guard = call.guard.clone();
     for item in items {
         let Some((var, false)) = variable(cx, item)? else {
             return Err(Error::refusal("UNCHANGED of non-variable"));
         };
-        require(
-            !result.contains_key(&var),
-            &format!("duplicate assignment {}", name(cx, var)?),
-        )?;
         let current = cx.model.state.get(&var).cloned().ok_or_else(|| {
             Error::Bug(format!(
                 "state variable {} has no layout value",
                 name(cx, var).unwrap_or("?")
             ))
         })?;
-        result.insert(var, current);
+        let Some(assigned) = result.get(&var).cloned() else {
+            result.insert(var, current);
+            continue;
+        };
+        // A projected integer counter holds its update, which no test reads.
+        require(
+            !matches!(assigned, Value::IntegerUpdate(_)),
+            &format!("duplicate assignment {}", name(cx, var)?),
+        )?;
+        let same = ops::narrowed(cx, &guard, |cx| dialect::same(cx, &assigned, &current))?;
+        guard = cx.manager.and(&guard, &same)?;
     }
-    emit(cx, call.guard.clone(), &result)
+    if cx.manager.is_false(&guard) {
+        return Ok(());
+    }
+    emit(cx, guard, &result)
 }

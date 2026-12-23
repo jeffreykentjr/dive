@@ -6,7 +6,9 @@
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::probe::Silent;
-use dive_symbolic::{Constant, Error, Flow, InputFormat, Options, Row, Session, SymbolicInput};
+use dive_symbolic::{
+    Constant, Error, Flow, InputFormat, Json, Options, Row, Session, SymbolicInput,
+};
 use serde_json::Value;
 
 use super::request::{
@@ -53,10 +55,15 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     // Every row names the profile, as Core's report does in
     // `options.profile`.
     let profile = request.profile().as_str();
+    let not_applied = not_applied(request);
     let outer = rows;
     let rows = &mut |row: &Row| {
         let mut row = row.clone();
         row.insert("profile", profile);
+        if !not_applied.is_empty() {
+            let names = not_applied.iter().map(|name| Json::from(*name));
+            row.insert("not_applied", Json::Array(names.collect()));
+        }
         outer(&row);
     };
     let result = budget::supervise(request, rows, dispatch).map(|finished| match finished {
@@ -67,6 +74,22 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
         rows(&Row::terminal(&error));
         Outcome::Done(error.status())
     }))
+}
+
+/// The configuration statements a check accepts and does not apply, so
+/// every row can name them. `ALIAS` changes how TLC prints a
+/// counterexample and nothing it checks; the rows hold the states
+/// themselves. A file that cannot be read or parsed is reported by the
+/// strategy.
+fn not_applied(request: &CheckRequest) -> Vec<&'static str> {
+    let (reading, _) = super::profile_options(request.profile());
+    let alias = request.revisions.iter().any(|revision| {
+        std::fs::read_to_string(&revision.config)
+            .ok()
+            .and_then(|text| dive_config::parse_with(&text, reading).into_config())
+            .is_some_and(|config| config.alias.is_some())
+    });
+    if alias { vec!["ALIAS"] } else { Vec::new() }
 }
 
 enum Finished {
