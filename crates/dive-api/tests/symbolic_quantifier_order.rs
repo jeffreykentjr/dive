@@ -45,7 +45,11 @@ fn unclassified_evaluation_errors_are_never_success() -> Checked {
         let config = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n";
         let (core, status, row) = symbolic_golden::inline(name, &module, config)?;
         assert_ne!(core["verdict"], "success", "{name}: {core}");
-        assert_eq!(status, dive_api::symbolic::Status::Unsupported, "{name}: {row:?}");
+        assert_eq!(
+            status,
+            dive_api::symbolic::Status::Unsupported,
+            "{name}: {row:?}"
+        );
     }
     Ok(())
 }
