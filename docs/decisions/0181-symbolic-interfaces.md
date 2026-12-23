@@ -1,0 +1,310 @@
+# 0181: Interfaces of the symbolic engine
+
+- **Status:** proposed
+- **Date:** 2026-12-23
+- **Extends:** ADR 0168, 0173. Sits under ADR 0177 (temporal), 0178 (data),
+  0179 (SMT) and 0180 (constants), whose texts are still in design.
+
+## Context
+
+`dive-symbolic` holds several partial implementations of TLA+. Its transition
+relation is built directly as decision diagrams (`Model::action_effects`,
+`Value` over `Bdd`), strategies choose each other by refusal text, and partial
+operators travel in side tables. SMT, temporal checking, learned relations and
+new layouts are to be built at the same time, so the types they share are
+fixed first.
+
+## Decision
+
+The pipeline is: bind, export (`SymbolicInput`), **lower** to a `System`,
+**layout**, then a backend. Lowering is the only TLA+ walk for lowered
+engines. No type named below mentions a BDD, except inside the BDD backend's
+associated types.
+
+Where the code lives:
+
+| Code | Place |
+|---|---|
+| `datum`, `sort`, `term`, `system`, `lower`, `layout`, `space`, `unroll`, `finding` | modules of `dive-symbolic` |
+| BDD backend | `dive-symbolic`, module `bdd_backend` |
+| SMT backend | new crate `dive-smt`, depending on `dive-symbolic` and `dive-ir` only; `dive-api` depends on it |
+| Learned relations | `dive-api` implements the Core expansion trait declared in `dive-symbolic` |
+| Router, engines, report rendering, trace validation, processes and files | `dive-api::symbolic` |
+
+`dive-smt` is pure in the sense of ADR 0168: it returns script bytes and reads
+answer bytes. It adds one crate to publication. This replaces the module
+placement in the SMT design.
+
+### 1. Values, sorts and universes
+
+```rust
+/// A TLA+ value, canonical: a function on 1..n is a Tuple, a function on
+/// strings is a Record, set members and function keys are sorted and unique.
+pub enum Datum {
+    Bool(bool), Int(BigInt), Str(String), Model(String),
+    Tuple(Vec<Datum>), Record(Vec<(String, Datum)>),
+    Set(Vec<Datum>), Function(Vec<(Datum, Datum)>),
+}
+
+pub struct SortId(pub u32);
+pub enum Sort {
+    Bool, Int, Str, Model,
+    Tuple(Vec<SortId>),
+    Record(Vec<(String, SortId)>),
+    Function { key: SortId, value: SortId },   // domain may vary
+    Set(SortId),
+    Seq(SortId),
+    Union(Vec<SortId>),                        // one variable, several kinds
+}
+```
+
+A sort says what shape a value has. A universe says which values are possible,
+and belongs to the layout, not to the sort:
+
+```rust
+/// A position inside the state: a variable and a path into its value.
+pub struct Place { pub var: VarId, pub path: Vec<PathStep> }
+pub enum PathStep { Field(String), At(Datum), Element, Position(usize) }
+
+pub enum Universe {
+    Values(Vec<Datum>),                  // finite, in Datum order
+    Interval { low: BigInt, high: BigInt },
+    Length { max: usize },               // sequences
+    Unbounded,                           // only the SMT backend accepts it
+}
+
+pub struct Layout { pub universes: OrderedMap<Place, Universe>, pub source: LayoutSource }
+pub enum LayoutSource { TypeInvariant(String), Inferred, Grown { rounds: u32 } }
+pub struct Escape { pub place: Place, pub values: Vec<Datum> }
+```
+
+There is one layout service, `layout(&System, &LayoutRequest)` and
+`grow(Layout, &[Escape])`, used by every strategy. A backend that meets a value
+outside a universe returns the `Escape`; only the service decides whether to
+grow, and a layout that does not converge is a refusal naming the `Place`.
+Every value has one encoding under a layout, so counts stay exact.
+
+### 2. Transition form
+
+Terms are a hash-consed arena; every term has a sort. `TermId` equality is
+structural equality.
+
+```rust
+pub enum Frame { Current, Next }
+pub enum Term {
+    Const(Datum),
+    Read { var: VarId, frame: Frame },
+    Bound(BindId),
+    Not(TermId), And(Vec<TermId>), Or(Vec<TermId>), Ite(TermId, TermId, TermId),
+    Eq(TermId, TermId), Arith(ArithOp, Vec<TermId>), Compare(CmpOp, TermId, TermId),
+    Tuple(Vec<TermId>), Record(Vec<(String, TermId)>), Field(TermId, String),
+    Lambda { bind: BindId, domain: TermId, body: TermId },
+    Apply(TermId, TermId), Except(TermId, TermId, TermId), Domain(TermId),
+    Enumerate(Vec<(TermId, TermId)>),            // (guard, element)
+    Interval(TermId, TermId), PowerSet(TermId), FunctionSet(TermId, TermId),
+    Filter { bind: BindId, domain: TermId, keep: TermId },
+    Map { binds: Vec<(BindId, TermId)>, body: TermId },
+    SetOp(SetOp, TermId, TermId), BigUnion(TermId),
+    Member(TermId, TermId), Subset(TermId, TermId), Cardinality(TermId),
+    Seq(SeqOp, Vec<TermId>),
+    Quant { kind: QuantKind, bind: BindId, domain: TermId, body: TermId },
+    Choose { bind: BindId, domain: TermId, body: TermId },
+    Fold { over: TermId, start: TermId, acc: BindId, item: BindId, step: TermId },
+}
+```
+
+Lowering inlines operators, `LET`, `INSTANCE` substitutions and overrides.
+Quantifiers, `CHOOSE` and comprehensions stay as terms: the BDD backend expands
+them over universes (with a shared helper), SMT expands or instantiates them.
+Adding a `Term` variant is a hook-only change to `term.rs` that lands before
+the feature.
+
+```rust
+pub struct System {
+    pub terms: Terms,
+    pub vars: Vec<VarDecl>,              // id, name, sort
+    pub init: Vec<Branch>,
+    pub actions: Vec<Action>,            // in the order dive splits Next
+    pub invariants: Vec<Predicate>,
+    pub constraints: Vec<Predicate>,
+    pub action_constraints: Vec<Predicate>,
+    pub assumptions: Vec<Predicate>,
+    pub check_deadlock: bool,
+    pub symmetry: Option<Symmetry>,
+}
+pub struct Action { pub name: String, pub location: ExprId, pub branches: Vec<Branch> }
+pub struct Branch {
+    pub choices: Vec<Choice>,            // later domains may read earlier binds
+    pub guard: TermId,
+    pub updates: Vec<Update>,            // exactly one per variable, in var order
+    pub faults: Vec<Fault>,
+}
+pub struct Choice { pub bind: BindId, pub domain: TermId }
+pub enum Update { Unchanged, Assign(TermId) }
+pub struct Predicate { pub name: String, pub holds: TermId, pub faults: Vec<Fault> }
+pub struct Fault { pub when: TermId, pub class: FaultClass, pub at: ExprId }
+```
+
+Rules every producer and consumer relies on:
+
+- **Deterministic effects.** All nondeterminism is in `choices`. `guard` and
+  `updates` read `Current` and binds only; lowering substitutes reads of
+  already assigned primed variables. `Init` branches assign every variable and
+  read no state. `Frame::Next` appears only in action predicates (action
+  constraints, `[][A]_v`, fairness atoms).
+- **Counts.** `generated` is the number of triples (source state, branch,
+  choice tuple) whose guard is true; for `Init`, of pairs (branch, choice
+  tuple). Branch splitting follows Core. A backend may eliminate choices
+  existentially only for images, never for counts.
+- **Definedness.** A partial operator never changes a term's meaning through a
+  side flag. Lowering emits a `Fault` whose `when` includes the path condition
+  under which dive evaluates it, left to right. In a state where a fault holds,
+  backends may give the faulting term any value, because the run ends there.
+- **Order at a reached state.** Invariant faults, invariants, action faults,
+  deadlock.
+- **`ENABLED`** needs no term: lowering writes it as a quantified formula over
+  the action's branches (guard holds and the subscript changes), independent of
+  the layout and of constraints.
+
+`lower(&SymbolicInput) -> Result<System, Unsupported>`.
+
+### 3. Findings, outcomes and errors
+
+Engines return a `Finding`; `dive-api` turns it into an `Outcome` after trace
+validation. Only the validator constructs `ValidatedTrace`. This section is
+implemented by architecture step 1, and exit codes stay those of ADR 0173.
+
+```rust
+pub enum Claim { Exhaustive, Bounded { steps: u32 }, Inductive, Sampled { runs: u64, depth: u32 } }
+pub enum Outcome {
+    Holds { claim: Claim, counts: Option<Counts> },
+    Violation { kind: ViolationKind, trace: ValidatedTrace },
+    NotProved { obligation: String, cti: Option<ValidatedTrace>, reason: String },
+    ModelError { class: FaultClass, at: Option<Span>, message: String, trace: Option<ValidatedTrace> },
+    Unsupported(Unsupported),
+    Stopped { reason: StopReason, progress: Progress },
+    Failed { message: String },
+}
+pub enum ViolationKind { Invariant(String), Deadlock, Properties(Vec<String>) }
+pub struct Unsupported { pub feature: Feature, pub detail: String, pub at: Option<Span> }
+```
+
+`ModelError` (an evaluation error, a failed `ASSUME`, a configuration error) is
+not `Unsupported`. Nothing reads `detail` or any message to decide what to do
+next. Exit codes and report rows are rendered from `Outcome` in one module.
+
+### 4. Router and capabilities
+
+```rust
+pub enum Feature {
+    Invariants, Deadlock, ActionProperty, Temporal, StrongFairness, TraceInvariant,
+    Constraint, ActionConstraint, Symmetry, View,
+    Induction, Bounded, Sample, OpenConstants, UnboundedValues,
+    Construct(&'static str),             // a language form lowering or a backend lacks
+}
+pub struct Capabilities { pub features: FeatureSet, pub claims: &'static [ClaimKind] }
+
+pub trait Engine {
+    fn name(&self) -> &'static str;
+    fn capabilities(&self) -> Capabilities;
+    fn admit(&self, problem: &Problem) -> Result<Box<dyn Prepared>, Unsupported>;
+}
+```
+
+`Problem` holds the `SymbolicInput`, the request and the lowering result, so an
+engine that evaluates with Core does not need lowering to succeed. The features
+a problem requires are computed once from the input and the request. The router
+skips an engine that lacks one. For a named strategy that is the refusal; for
+`auto` the next engine in preference order is tried, and after the last one the
+result is the explicit fallback carrying every refusal. An `Unsupported` from a
+run that had already been admitted also falls through in `auto`. The fallback
+is never reported as a symbolic answer. `encoding` in the report names the
+backend used.
+
+### 5. Backend traits
+
+**Fixpoint** (reachability, action properties, fair cycles, bad prefixes,
+bounded layers), implemented by the lowered BDD backend and by learned
+relations:
+
+```rust
+pub trait StateSpace {
+    type Set: Clone + PartialEq;         // states
+    type Edges: Clone;                   // predicate over (current, next)
+    type Atom;                           // lowered predicate, or Core expression and scope
+    fn initial(&mut self) -> Result<Self::Set, Halt>;
+    fn actions(&self) -> &[ActionLabel];
+    fn steps(&mut self, action: usize) -> Result<Self::Edges, Halt>;  // constraints applied
+    fn stutter(&mut self) -> Result<Self::Edges, Halt>;
+    fn post(&mut self, from: &Self::Set, along: &Self::Edges) -> Result<Self::Set, Halt>;
+    fn pre(&mut self, to: &Self::Set, along: &Self::Edges) -> Result<Self::Set, Halt>;
+    fn state_atom(&mut self, atom: &Self::Atom) -> Result<Self::Set, Halt>;
+    fn action_atom(&mut self, atom: &Self::Atom) -> Result<Self::Edges, Halt>;
+    // Boolean operations and emptiness on Set and Edges; sources(Edges) -> Set
+    fn pick(&mut self, set: &Self::Set) -> Result<Vec<Datum>, Halt>;  // one value per variable
+    fn count(&mut self, set: &Self::Set) -> Result<Counts, Halt>;
+}
+pub enum Halt { Grow(Vec<Escape>), Fault(FaultHit), Unsupported(Unsupported), Stopped(StopReason), Bug(String) }
+```
+
+`pre` need only be exact for states already reached. Search, temporal and
+witness code is written against this trait alone.
+
+**Unrolling** (bounded checking, k-induction, induction, trace invariants),
+implemented by BDD frames and by SMT. Queries are batches, so that a solver can
+run in another process:
+
+```rust
+pub struct Query { pub id: String, pub frames: u32, pub clauses: Vec<Clause> }
+pub enum Clause {
+    Init { frame: u32 },
+    Step { from: u32, action: Option<usize> },
+    Holds { predicate: PredicateId, frame: u32 },
+    Fails { predicate: PredicateId, frame: u32 },
+    Faults { frame: u32 },               // some fault holds
+    InLayout { frame: u32 },
+    LeavesLayout { frame: u32 },
+    Deadlocked { frame: u32 },
+}
+pub enum Answer { Sat(Vec<Vec<Datum>>), Unsat, Unknown(String) }   // one state per frame
+pub trait Unrolling {
+    fn discharge(&mut self, system: &System, layout: &Layout, queries: &[Query])
+        -> Result<Vec<Answer>, Halt>;    // same length and order as queries
+}
+```
+
+One driver builds the obligations for every backend. Only `Unsat` proves. A
+`Sat` model is a candidate until replayed.
+
+### 6. Trace and report format
+
+The trace document is `dive-trace`; versions 1 to 10 exist. Lassos, stuttering,
+bad prefixes, action labels and `shift` need nothing new. New numbers, each used
+only by documents that need it:
+
+| Version | Adds |
+|---|---|
+| 11 | `constants: {name: value}`, the assignment of open constants |
+| 12 | ending `{"kind": "induction", "obligation": ..., "name": ...}`: the first state need not satisfy `Init` |
+| 13 | ending `{"kind": "trace-invariant", "name": ...}` |
+
+Every symbolic trace labels each step with the action's name and location. ITF
+is an output rendering of a validated trace, not a second internal form.
+
+The report row stays `dive-symbolic-report-v1` and only gains fields. It is
+rendered from `Outcome` and holds: `format`, `strategy`, `encoding`, `module`,
+`config`, `verdict`, `claim`, `distinct`, `generated`, `depth`, `bound`,
+`property`, `failed_obligation`, `feature`, `reason`, `constants`,
+`trace_validated`, `counterexample`, `seconds`. Fields that do not apply are
+absent.
+
+## Consequences
+
+- Backends can be developed against hand-built `System`s before lowering
+  covers the language.
+- The existing engine keeps working while lowering grows: a strategy moves to
+  `System` when lowering covers what it answers today, then the old walk is
+  deleted. New language forms still go into `eval/` until then.
+- `Datum` order replaces Python `repr` order once the frozen probe records are
+  replaced; until then the current encoder keeps `pyrepr::Key`.
+- A change to any signature here is a change to this ADR.
