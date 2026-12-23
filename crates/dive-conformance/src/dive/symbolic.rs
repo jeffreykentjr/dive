@@ -322,8 +322,7 @@ impl SymbolicImplementation {
 
 /// Drops the counts a row does not report: after a violation, and on paths.
 fn mask(strategy: SymbolicStrategy, result: &OracleResult, diffs: &mut Vec<FieldDiff>) {
-    if result.engine.is_none()
-        && (refutation(result.verdict) || strategy == SymbolicStrategy::Path)
+    if result.engine.is_none() && (refutation(result.verdict) || strategy == SymbolicStrategy::Path)
     {
         diffs.retain(|d| !(d.field.starts_with("counts.") && d.actual.is_null()));
     }
@@ -550,9 +549,8 @@ mod tests {
     }
 
     fn refuted(name: &str, states: usize, exit: i32) -> OracleResult {
-        let mut r = result(&violation(name, states)).unwrap_or_else(|| {
-            bare(Verdict::Unclassified, None, String::new())
-        });
+        let mut r = result(&violation(name, states))
+            .unwrap_or_else(|| bare(Verdict::Unclassified, None, String::new()));
         r.exit_code = Some(exit);
         r
     }
@@ -612,7 +610,6 @@ mod tests {
         mask(SymbolicStrategy::Symbolic, &success, &mut diffs);
         assert_eq!(diffs.len(), 1);
         mask(SymbolicStrategy::Path, &success, &mut diffs);
-        assert!(diffs.is_empty());
+        assert_eq!(diffs, []);
     }
 }
-
