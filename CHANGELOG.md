@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Named induction applies functions, tuples and sequences at indexes that depend on the state, such as `tab[x]`, instead of reporting `symbolic function index or binder element`.
 - In the default profile, `ToString` and `ToJson` give one text for `""` and `<<>>`, which TLA+ makes one value: `ToString("")` is `"<<>>"`. An assumption such as `"" = <<>> => ToString("") = ToString(<<>>)` failed. `--compat=tlc` is unchanged. See [D-062](docs/tlc-differences.md#d-062-values-tla-leaves-unspecified).
 - `Contains`, `IsPrefix` and `IsInjective` report `unspecified-value` where the answer depends on an equality TLA+ leaves open, and answer where every way of deciding it agrees; they refused with `undecided-unspecified-dependence`. The trace validator compares `@@` keys as `dive check` does.
 - The symbolic strategies read `r["a"]` as the field of a record instead of refusing it.
