@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies accept a constant operator replaced by a definition (`Op <- D` for `CONSTANT Op(_)`). They refused it.
 - The symbolic strategies accept a configuration's operator substitutions, `Op <- Other`, and module-scoped ones, `Op <- [Module] Other`, which they refused. Operator constants with parameters, `Op(a) = v`, are still refused by name.
 - The symbolic strategies check a specification with several initial predicates, such as `Init /\ Positive /\ [][Next]_v`, taking their conjunction as TLC does. They refused it. A refusal for a stateful operator now names the operator.
 - When a cfg gives an operator both a global value or substitution and a module-scoped one, such as `Len <- M1` and `Len <- [Sequences] M2`, `dive check` uses the global one, as TLC does; it used the scoped one and reported different states.
