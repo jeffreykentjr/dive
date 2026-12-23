@@ -766,8 +766,8 @@ pub fn environment_profile() -> Result<Profile, String> {
 /// properties (outside [`InputFormat::OrbitProof`]), `VIEW`, `ALIAS`, action
 /// constraints, operator or scoped constant bindings, `C <- D` where `D` is
 /// not a pure constant-level zero-arity definition, roles that read an
-/// instance substitution other than a renaming of each declaration to the
-/// same root variable of its name or one root constant, or a `SYMMETRY`
+/// instance substitution that cannot be written out
+/// ([`dive_ir::Unspecialized`]), or a `SYMMETRY`
 /// that starts with a warning.
 ///
 /// ```
