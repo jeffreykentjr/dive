@@ -654,9 +654,9 @@ fn bind(
         m.next.as_ref().ok_or_else(|| rejected("missing NEXT"))?,
     )?;
     let mut invariants = named(&m, &exported, &m.invariants)?;
-    let mut ir = ir;
+    let mut read = exported.ir.clone();
     if viewed {
-        (ir, invariants) = view_obligation(ir, invariants)?;
+        (read, invariants) = view_obligation(read, invariants)?;
     }
     let assumptions = m
         .assumptions
@@ -698,7 +698,7 @@ fn bind(
         format,
         init,
         invariants,
-        ir: exported.ir,
+        ir: read,
         next,
         overrides,
         profile,
