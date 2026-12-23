@@ -18,6 +18,7 @@ use crate::dialect;
 use crate::error::Error;
 use crate::model::Cx;
 use crate::probe;
+use crate::report::Ending;
 use crate::search;
 use crate::witness::Trace;
 
@@ -97,6 +98,28 @@ pub fn closure(cx: &mut Cx<'_>, relevant: &BTreeSet<Var>) -> Result<Closure, Err
     }
 }
 
+/// A path to a reachable state that satisfies the constraint and enables no
+/// action, or `None` when no reachable state does. The search follows the
+/// unprojected relation, so both answers are exact: a stuck state that only
+/// the proved set holds is not a deadlock.
+///
+/// # Errors
+///
+/// The admission refusal of [`search::first_violation`], the witness's
+/// refusal, or a stop.
+pub fn deadlock(cx: &mut Cx<'_>) -> Result<Option<Trace>, Error> {
+    let actions = search::actions(cx)?;
+    let enabled = cx.manager.any(actions.iter().map(|(guard, _)| guard))?;
+    let disabled = cx.manager.not(&enabled)?;
+    let constraint = cx.model.constraint.clone();
+    let initial = cx.model.initial.clone();
+    let stuck = cx.manager.and(&constraint, &disabled)?;
+    breadth_first(cx, &actions, &constraint, &initial, |cx, frontier| {
+        let target = cx.manager.and(frontier, &stuck)?;
+        Ok((!cx.manager.is_false(&target)).then_some((Ending::Deadlock, target)))
+    })
+}
+
 /// A concrete path to a violation: breadth-first layers of the original
 /// relation from `Init` until one shows a violation.
 fn witness(
@@ -105,17 +128,35 @@ fn witness(
     constraint: &Bdd,
     initial: &Bdd,
 ) -> Result<Trace, Error> {
+    breadth_first(cx, actions, constraint, initial, |_, _| Ok(None))?
+        .ok_or_else(|| Error::refusal(NO_WITNESS))
+}
+
+/// Breadth-first layers of the original relation from `Init` until a layer
+/// violates the property or `wanted` picks states of it, and the path to
+/// one of them.
+fn breadth_first(
+    cx: &mut Cx<'_>,
+    actions: &[(Bdd, crate::model::Parts)],
+    constraint: &Bdd,
+    initial: &Bdd,
+    mut wanted: impl FnMut(&mut Cx<'_>, &Bdd) -> Result<Option<(Ending, Bdd)>, Error>,
+) -> Result<Option<Trace>, Error> {
     let mut layers = Vec::new();
     let mut seen = initial.clone();
     let mut frontier = initial.clone();
     while !cx.manager.is_false(&frontier) {
         cx.limits.check()?;
         layers.push(frontier.clone());
-        if let Some((ending, bad)) = search::first_violation(cx, &frontier)? {
+        let mut found = search::first_violation(cx, &frontier)?;
+        if found.is_none() {
+            found = wanted(cx, &frontier)?;
+        }
+        if let Some((ending, bad)) = found {
             let target = cx.manager.and(&bad, &frontier)?;
             let trace = dialect::witness(cx, &layers, &target, &ending)?;
             probe::search::layers(cx, &layers)?;
-            return Ok(trace);
+            return Ok(Some(trace));
         }
         let admitted = cx.manager.and(&frontier, constraint)?;
         let mut images = Vec::with_capacity(actions.len());
@@ -127,5 +168,5 @@ fn witness(
         frontier = cx.manager.and(&following, &unseen)?;
         seen = cx.manager.or(&seen, &frontier)?;
     }
-    Err(Error::refusal(NO_WITNESS))
+    Ok(None)
 }

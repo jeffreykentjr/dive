@@ -107,8 +107,8 @@ Safe == x # 3
 ";
 
 /// [`WALK`] with deadlock checking off: `x = 2` enables no action, a
-/// deadlock `dive check` reports and a property proof leaves unchecked
-/// (#1873); the closure and predicate-file tests turn it off.
+/// deadlock a property proof reports; the closure and predicate-file tests
+/// turn it off.
 fn walk() -> Outcome<SymbolicInput> {
     let mut doc = document(WALK, &["Safe"])?;
     doc.check_deadlock = false;
@@ -218,9 +218,19 @@ fn counters_are_refused_in_the_tlc_profile_and_proved_in_the_default_one() -> Ou
 
 #[test]
 fn an_inductive_property_is_proved_and_written_then_verified() -> Outcome<()> {
-    let doc = document(COUNTER_TRACE, &["Safe", "WithinLayout"])?;
-    // `x = 2` enables no action, a deadlock `dive check` reports, so the
-    // proof that stands alone turns deadlock checking off (#1873).
+    let mut doc = document(COUNTER_TRACE, &["Safe", "WithinLayout"])?;
+    // `x = 2` is reachable and enables no action, a deadlock the proof
+    // reports.
+    let stuck = step(
+        &mut Session::new(Limits::default()),
+        &doc,
+        &options("WithinLayout"),
+    )?;
+    assert_eq!(stuck.flow, Flow::Stop(Status::Violation));
+    assert_eq!(stuck.row.get("deadlock"), Some(&Json::from("reachable")));
+    assert!(stuck.finding.is_some());
+    // The rest is about the predicate file, so deadlock checking is off.
+    doc.check_deadlock = false;
     let mut alone = document(COUNTER_TRACE, &["WithinLayout"])?;
     alone.check_deadlock = false;
     let mut writing = options("WithinLayout");
@@ -403,7 +413,7 @@ fn a_predicate_that_cannot_be_read_is_refused_or_repaired() -> Outcome<()> {
 
 #[test]
 fn a_later_revision_reuses_the_previous_proof() -> Outcome<()> {
-    let doc = document(WALK, &["Safe"])?;
+    let doc = walk()?;
     let mut session = Session::new(Limits::default());
     let first = step(&mut session, &doc, &options("Safe"))?;
     let obligations = int(&first.row, "transition_obligations")?;
@@ -422,7 +432,8 @@ fn a_later_revision_reuses_the_previous_proof() -> Outcome<()> {
         "        \\/ /\\ y /\\ x' = 3 /\\ UNCHANGED y\n        \\/ /\\ x = 2 /\\ x' = 0 /\\ UNCHANGED y\n",
     );
     assert_ne!(edited, WALK);
-    let edited = document(&edited, &["Safe"])?;
+    let mut edited = document(&edited, &["Safe"])?;
+    edited.check_deadlock = false;
     let third = step(&mut session, &edited, &options("Safe"))?;
     assert_eq!(int(&third.row, "closure_sweeps")?, 0);
     let reused = int(&third.row, "reused_obligations")?;
