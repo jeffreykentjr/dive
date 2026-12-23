@@ -156,7 +156,7 @@ cargo run -p dive-conformance --release -- corpus fetch --corpus examples
 cargo run -p dive-conformance --release -- apalache generate --jobs 4
 cargo build -p dive-cli --release
 cargo run -p dive-conformance --release -- apalache compare \
-    --dive-bin target/release/dive --out /tmp/apalache-compare.json
+    --dive-bin target/release/dive --out conformance/studies/apalache-lane.json
 ```
 
 Grading never counts what Apalache does not decide:
@@ -178,9 +178,11 @@ Grading never counts what Apalache does not decide:
 - Apalache and TLC share apalache#3477: unequal function sets with empty
   domains or codomains compare unequal.
 
-`compare` grades bounded queries with `dive check --strategy symbolic-path`.
-Questions `dive check` cannot yet be asked (induction with a separate step
-predicate, `--cinit`, temporal) grade `no-dive-command`.
+`compare` asks every query of `symbolic-path` (each obligation at its length)
+and of `symbolic` (the whole state space; `--prove-inductive` for induction). A
+refusal, a failure and an undecided run have their own grades and are not
+agreement. `--out` writes the tally; the committed one is
+`conformance/studies/apalache-lane.json`.
 
 ## Corpora
 

@@ -177,7 +177,7 @@ APALACHE (apalache <step>; --filter selects query ids, --tier small|deep|all):
                            --timeout secs per obligation (default 600), --reason to
                            overwrite
     apalache compare       run --dive-bin on every query with a golden and grade it;
-                           --out <file> writes the rows, --timeout secs (default 600)
+                           --out <file> writes the tally, --timeout secs (default 600)
 
 EXIT STATUS:
     0 success; 1 findings (failed goldens, or disagree/oracle-error/timeout outcomes,
