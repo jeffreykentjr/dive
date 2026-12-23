@@ -318,12 +318,25 @@ pub fn def(cx: &mut Cx<'_>, def: DefId, env: &Env, assigned: &Assigned) -> Resul
 /// The refusals of [`apply_call`] and of the body.
 pub fn apply(
     cx: &mut Cx<'_>,
-    callee: &OpRef,
+    op: &OpRef,
     args: &[Arg],
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (body, frame) = apply_call(cx, callee, args, env, assigned)?;
+    let (bound, through) = callee(cx, op, env)?;
+    // The method of the pinned `Bits.class` replaces the definition's body.
+    let native = cx.ir.defs().get(bound.def.index()).and_then(|def| def.std);
+    if native == Some(StdOp::BitsAnd) {
+        let values = args
+            .iter()
+            .map(|arg| match arg {
+                Arg::Expr { expr, .. } => eval::eval(cx, *expr, env, assigned),
+                Arg::Op { .. } => Err(Error::refusal("operator argument")),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        return super::numeric::numeric(cx, StdOp::BitsAnd, &values);
+    }
+    let (body, frame) = call_frame(cx, bound, args, env, assigned, through)?;
     eval::eval(cx, body, &frame, assigned)
 }
 
@@ -1451,7 +1464,7 @@ fn builtin_name(op: BuiltinOp) -> String {
 
 /// Whether `set` is `Nat` (`Some(false)`) or `Int` (`Some(true)`), which
 /// have no finite value but whose membership is decided.
-fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
+pub(super) fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
     // A configuration that gives `Nat` or `Int` a value (`CONSTANT Nat =
     // {0, 1}`) replaces the set; the general path refuses it by name.
     let replaced = cx.model.overrides.keys().any(|def| {
@@ -1526,7 +1539,8 @@ fn integer_membership(
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
-/// `Int` with one bound name (`{n \in Nat : P}`), alone or as such a
+/// `Int` with one bound name (`{n \in Nat : P}`), or a difference whose left
+/// operand is one of these or `Nat` or `Int` (`Nat \ {0}`), alone or as such a
 /// codomain. Bare `Nat` and `Int` are decided by [`integer_membership`].
 fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
     match &eval::node(cx.ir, set)?.expr {
@@ -1539,6 +1553,13 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
                 Some(domain) => integer_set(cx, domain)?.is_some(),
                 None => false,
             }),
+        Expr::Builtin {
+            op: BuiltinOp::SetMinus,
+            args,
+        } => match args.first() {
+            Some(&left) => Ok(integer_set(cx, left)?.is_some() || pointwise_set(cx, left)?),
+            None => Ok(false),
+        },
         _ => Ok(false),
     }
 }
@@ -1618,6 +1639,26 @@ fn pointwise_membership(
                 found = cx.manager.or(&found, &term)?;
             }
             Ok(found)
+        }
+        Expr::Builtin {
+            op: BuiltinOp::SetMinus,
+            args,
+        } if pointwise_set(cx, set)? => {
+            let &[left, right] = &**args else {
+                return Err(Error::Bug("a difference without two operands".to_owned()));
+            };
+            let inside = cx.nested(|cx| pointwise_membership(cx, value, left, env, assigned))?;
+            if cx.manager.is_false(&inside) {
+                return Ok(inside);
+            }
+            // Read the right operand only for a member of the left one. TLC
+            // evaluates the operand set first, so it can fail where this
+            // does not (D-062).
+            let removed = ops::narrowed(cx, &inside, |cx| {
+                cx.nested(|cx| pointwise_membership(cx, value, right, env, assigned))
+            })?;
+            let kept = cx.manager.not(&removed)?;
+            cx.manager.and(&inside, &kept)
         }
         _ => {
             let space = eval::eval(cx, set, env, assigned)?;
