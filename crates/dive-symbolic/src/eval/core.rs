@@ -136,8 +136,9 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
             .get(&var)
             .cloned()
             .ok_or_else(|| Error::refusal(format!("state read outside the layout: {name}")))?;
-        // TLC holds a state's sets normalized, so a set operation on one
-        // that the action enumerates repeats no member.
+        // A set operation that the action enumerates yields each member of a
+        // state's set once. TLC can hold such a set unnormalized and count a
+        // repeated successor, which dive does not (D-028).
         if cx.model.enumerating
             && let Value::Members(members) = &mut value
         {
