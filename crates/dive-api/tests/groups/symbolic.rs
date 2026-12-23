@@ -61,6 +61,8 @@ mod symbolic_guarded_assignment;
 mod symbolic_implies_equiv;
 #[path = "../symbolic_init_functions.rs"]
 mod symbolic_init_functions;
+#[path = "../symbolic_init_only_bounds.rs"]
+mod symbolic_init_only_bounds;
 #[path = "../symbolic_init_predicate.rs"]
 mod symbolic_init_predicate;
 #[path = "../symbolic_input.rs"]
@@ -71,10 +73,14 @@ mod symbolic_instance_roles;
 mod symbolic_instance_specialization;
 #[path = "../symbolic_integer_guards.rs"]
 mod symbolic_integer_guards;
+#[path = "../symbolic_java_override.rs"]
+mod symbolic_java_override;
 #[path = "../symbolic_kvs.rs"]
 mod symbolic_kvs;
 #[path = "../symbolic_layout_invariant.rs"]
 mod symbolic_layout_invariant;
+#[path = "../symbolic_lazy_arguments.rs"]
+mod symbolic_lazy_arguments;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
 #[path = "../symbolic_nat_function_space.rs"]

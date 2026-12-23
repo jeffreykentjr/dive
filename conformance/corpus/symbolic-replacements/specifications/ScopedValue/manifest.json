@@ -1,0 +1,30 @@
+{
+  "sources": [
+    "docs/user/symbolic.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/ScopedValue/ScopedValue.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/ScopedValue/ScopedValue.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    },
+    {
+      "path": "specifications/ScopedValue/Base.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "sources": [
+    "docs/user/symbolic.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/InstanceRootValue/InstanceRootValue.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/InstanceRootValue/InstanceRootValue.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    },
+    {
+      "path": "specifications/InstanceRootValue/Base.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}
