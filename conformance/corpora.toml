@@ -768,6 +768,13 @@ path = "conformance/corpus/except-record-tuple-key"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT at keys of another shape than the domain's (#2168, #2169).
+[[corpus]]
+id = "except-key-shapes"
+path = "conformance/corpus/except-key-shapes"
+license = "MIT"
+layout = "examples-manifest"
+
 # An EXCEPT update calls a LET operator written under another update (#1934).
 [[corpus]]
 id = "except-lexical-at"

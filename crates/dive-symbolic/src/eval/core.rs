@@ -1025,15 +1025,23 @@ fn replace(
     Ok(copy.into())
 }
 
-/// Whether TLA+ determines that `left` and `right`, unequal keys, are
-/// different values (ADR 0172): values of one kind, an untyped model value
-/// against anything, a string against a tuple of another length, records with
-/// other fields and tuples of other lengths. TLC errors comparing a string
-/// with a tuple, so its profile does not take that case as decided (D-068).
-fn distinct(left: &Key, right: &Key, profile: Profile) -> bool {
+/// Whether `key` is certainly not the key `member`, a different one: what
+/// TLA+ determines in the default profile ([`differ`]), and what TLC
+/// compares without an error in its profile ([`tlc_differ`]).
+fn distinct(key: &Key, member: &Key, profile: Profile) -> bool {
+    match profile {
+        Profile::Default => differ(key, member),
+        Profile::Tlc => tlc_differ(key, member),
+    }
+}
+
+/// Whether two unequal scalars are different values; `None` for a pair that
+/// holds a compound value.
+fn scalars_differ(left: &Key, right: &Key) -> Option<bool> {
     // A typed model value, `a_x`, compares only within its type.
     let typed = |name: &str| name.chars().nth(1) == Some('_');
-    match (left, right) {
+    let compound = |key: &Key| matches!(key, Key::Tuple(_) | Key::Record(_) | Key::Subset(_));
+    Some(match (left, right) {
         (Key::Str(_), Key::Str(_))
         | (Key::Int(_) | Key::BigInt(_), Key::Int(_) | Key::BigInt(_))
         | (Key::Bool(_), Key::Bool(_)) => left != right,
@@ -1041,18 +1049,70 @@ fn distinct(left: &Key, right: &Key, profile: Profile) -> bool {
             a != b && (!typed(a) || !typed(b) || a.chars().next() == b.chars().next())
         }
         (Key::Model(name), _) | (_, Key::Model(name)) => !typed(name),
+        _ if compound(left) || compound(right) => return None,
+        _ => false,
+    })
+}
+
+/// Whether TLA+ determines that `left` and `right` are different (ADR 0172):
+/// scalars of one kind, an untyped model value against anything, functions
+/// with domains of different sizes (a string is a tuple of its characters),
+/// records with other fields, tuples and records with a component that
+/// differs, and sets with a member that differs from every member of the
+/// other.
+fn differ(left: &Key, right: &Key) -> bool {
+    if let Some(answer) = scalars_differ(left, right) {
+        return answer;
+    }
+    let missing =
+        |a: &[Key], b: &[Key]| a.iter().any(|a| b.iter().all(|b| differ(a, b)));
+    match (left, right) {
         (Key::Str(text), Key::Tuple(members)) | (Key::Tuple(members), Key::Str(text)) => {
-            profile == Profile::Default && text.chars().count() != members.len()
+            text.chars().count() != members.len()
         }
+        (Key::Tuple(members), Key::Record(entries))
+        | (Key::Record(entries), Key::Tuple(members)) => members.len() != entries.len(),
         (Key::Tuple(a), Key::Tuple(b)) => {
-            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| distinct(a, b, profile))
+            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| differ(a, b))
         }
         (Key::Record(a), Key::Record(b)) => {
             a.len() != b.len()
                 || a.iter().zip(b).any(|((f, _), (g, _))| f != g)
+                || a.iter().zip(b).any(|((_, a), (_, b))| differ(a, b))
+        }
+        (Key::Subset(a), Key::Subset(b)) => missing(a, b) || missing(b, a),
+        _ => false,
+    }
+}
+
+/// Whether TLC compares `left` and `right` as unequal without an error: it
+/// orders tuples by length and then by their first unequal components, and
+/// sets by size. Where its order of record fields or set members decides
+/// which components it meets, every pair it could meet has to compare.
+fn tlc_differ(left: &Key, right: &Key) -> bool {
+    if let Some(answer) = scalars_differ(left, right) {
+        return answer;
+    }
+    let compares = |a: &Key, b: &Key| a == b || tlc_differ(a, b);
+    match (left, right) {
+        (Key::Tuple(a), Key::Tuple(b)) => {
+            a.len() != b.len()
                 || a.iter()
                     .zip(b)
-                    .any(|((_, a), (_, b))| distinct(a, b, profile))
+                    .find(|(a, b)| a != b)
+                    .is_some_and(|(a, b)| tlc_differ(a, b))
+        }
+        (Key::Record(a), Key::Record(b)) => {
+            a.len() != b.len()
+                || (left != right
+                    && a.iter().all(|(field, a)| {
+                        b.iter()
+                            .all(|(other, b)| field != other || compares(a, b))
+                    }))
+        }
+        (Key::Subset(a), Key::Subset(b)) => {
+            a.len() != b.len()
+                || (left != right && a.iter().all(|a| b.iter().all(|b| compares(a, b))))
         }
         _ => false,
     }
