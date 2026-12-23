@@ -2074,6 +2074,14 @@ evaluated, so `x \notin Nat \ {1 \div 0}` with `x = -1` is `TRUE`. TLC
 evaluates the operand first and stops with the division error. The symbolic
 strategies answer this in either profile.
 
+Membership in a set of records with a field set that is read by member, such
+as `[a : Seq(S)]`, tests the fields in alphabetical order and stops at the
+first that fails. TLC tests them in the order it first met their names, so
+with `S == [z : Seq(0..2), a : Seq({0})]`, `[z |-> 5, a |-> <<1>>] \notin S`
+is `TRUE` in the symbolic strategies and an error in TLC, which tests `z`
+first. Likewise a value that is not a record is not in `[a : {1}, b : {}]`,
+which is empty, where TLC stops with an error.
+
 ## D-059: Liveness under a VIEW whose steps into one class differ
 
 | | |

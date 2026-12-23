@@ -78,10 +78,11 @@ pub fn named_by_member(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bo
 }
 
 /// Whether `value` is in the set of records `fields` describes, `field`
-/// deciding membership of one value in one field's set. As TLC does, the
-/// fields are read only while the earlier ones are in their sets. A model
-/// value is no record; a typed model value and any other value that is not
-/// a record fail as TLC fails.
+/// deciding membership of one value in one field's set. The fields are read
+/// in alphabetical order, only while the earlier ones are in their sets; TLC
+/// reads them in the order its names were interned, so the two can differ in
+/// which field fails (D-062). A model value is no record; a typed model
+/// value and any other value that is not a record fail as TLC fails.
 ///
 /// # Errors
 ///
