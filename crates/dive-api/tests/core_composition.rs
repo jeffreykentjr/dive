@@ -1,7 +1,6 @@
 //! Complete enumerable first stages followed by deterministic reductions.
 #![allow(clippy::expect_used, reason = "bounded source regression controls")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_composition.json");
 
 use std::path::PathBuf;

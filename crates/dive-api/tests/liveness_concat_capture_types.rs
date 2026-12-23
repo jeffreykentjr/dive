@@ -7,8 +7,7 @@
     reason = "primary reference assertions"
 )]
 
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 use dive_api::CheckRequest;
 use dive_trace::Validation;

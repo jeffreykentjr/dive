@@ -4,8 +4,7 @@
 //! effects or primed actuals, which the reference planner refused, are
 //! Core's named refusals.
 #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 use dive_api::temporal::Outcome;
 use dive_api::{CheckRequest, Store};

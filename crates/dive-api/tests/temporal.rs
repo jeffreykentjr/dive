@@ -5,10 +5,8 @@
 //! `temporal_budget.rs` and the other temporal tests.
 #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
 
-#[path = "support/core_final.rs"]
-mod core_final;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::core_final;
+use crate::refused;
 
 use core_final::Outcome;
 use dive_liveness::analyze::Limits;

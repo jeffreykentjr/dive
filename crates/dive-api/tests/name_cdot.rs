@@ -1,6 +1,5 @@
 //! Sequential graph capture combines name ordering and TLC composition.
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{ActionComposition, CheckRequest};
 use serde_json::json;

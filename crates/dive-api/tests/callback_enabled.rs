@@ -1,6 +1,5 @@
 //! Native callbacks preserve ENABLED lookup context through INSTANCE scopes.
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 use dive_api::trace::{Ending, SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, ExitConvention, Store};
 use serde_json::Value;

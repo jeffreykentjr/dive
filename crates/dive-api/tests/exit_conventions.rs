@@ -1,6 +1,5 @@
 //! Exit presentation must not mutate evaluator semantics or historical API contracts.
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/exit_conventions.json");
 use dive_api::{CheckRequest, ExitConvention};
 use std::path::{Path, PathBuf};

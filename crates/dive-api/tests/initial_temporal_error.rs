@@ -1,8 +1,7 @@
 //! A temporal property `<>S` whose `S` fails on an initial state: TLC reports
 //! `GENERAL` (exit 255) with the Init counts ahead of every later ending
 //! (#1716, corpus `temporal-init-error-order`).
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 use std::path::{Path, PathBuf};
 

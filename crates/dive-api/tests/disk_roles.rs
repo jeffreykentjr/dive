@@ -1,7 +1,6 @@
 //! Public safety roles retain independently checked concrete witnesses.
 #![allow(clippy::expect_used, reason = "test assertions")]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, SeenOptions, Store};
 use std::path::Path;

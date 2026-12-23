@@ -17,8 +17,8 @@
 //!
 //! ```text
 //! RANDOM_SEEDS=0..100000 RANDOM_JOBS=14 RANDOM_OUT=/tmp/random \
-//!   cargo nextest run --release -p dive-api --test symbolic_random \
-//!   --run-ignored only -E 'test(=campaign)' --no-capture
+//!   cargo nextest run --release -p dive-api --test symbolic \
+//!   --run-ignored only -E 'test(=symbolic_random::campaign)' --no-capture
 //! ```
 //!
 //! `RANDOM_OUT` receives `findings.txt`, `summary.txt` and, under `models/`,

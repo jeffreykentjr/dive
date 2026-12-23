@@ -24,6 +24,8 @@ The scripts that produced the records are in
 
 [Published symbolic targets at c2dee129](2026-12-23-published-targets-c2dee129.json) times dive against the authors' published figure and a control on the same c7i.4xlarge: pinned TLC for the seven EmergencyCall model configurations and five PaxosLease searches, Recomp-Verify's own portfolio for 30 of its configurations (12 with deadlock checking turned off in dive). Only the cases that complete are included.
 
+[The bounded peer panel at 12879e637](2026-12-23-bounded-peer-panel-12879e637.json) reruns the 46 configurations with Manyan, Apalache and dive `symbolic-path` on one c7i.4xlarge, three passes each.
+
 [The 46 bounded peer configurations](2026-11-22-bounded-peers.json), [Core's explicit prefix on the same inputs](2026-11-22-explicit-prefix.json), [Elevator fairness controls](2026-11-22-elevator-fairness.json) and [the published Recomp-Verify and Scimitar artifacts](2026-11-22-published-peer-artifacts.json) have a shared [reproduction guide and interpretation](../../../docs/internal/survey/verification-workloads.md#bounded-checking-fairness-and-proofs).
 
 [Initial-assignment constraints](2026-11-23-bounded-initial-assignments.json) compare bound-zero and bound-five Einstein against pinned Manyan and Apalache, with exhaustive small permutation and changed-clue controls.

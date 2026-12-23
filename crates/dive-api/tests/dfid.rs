@@ -1,7 +1,6 @@
 //! Native DFID completion and independently checked witness controls.
 #![allow(clippy::expect_used, clippy::panic, reason = "test controls")]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 use dive_api::DfidRequest;
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};

@@ -1,0 +1,46 @@
+//! `symbolic-path` options: bounds, k-induction and path receipts.
+
+use std::path::PathBuf;
+
+use dive_api::symbolic::{CheckRequest, Flags, PathReceipt};
+
+use super::{Argument, Family};
+
+#[derive(Default)]
+pub(in super::super) struct Path {
+    write_receipt: Option<PathBuf>,
+    verify_receipt: Option<PathBuf>,
+}
+
+impl Path {
+    /// The receipt paths, which belong to the strategy, not the request.
+    pub fn receipt(&mut self) -> PathReceipt {
+        PathReceipt::new(self.write_receipt.take(), self.verify_receipt.take())
+    }
+}
+
+impl Family for Path {
+    fn take(&mut self, argument: &mut Argument<'_, '_>, flags: &mut Flags) -> Result<bool, String> {
+        let key = argument.key;
+        match key {
+            "--path-bound" => flags
+                .path_bounds
+                .push(super::super::int(key, argument.value()?)?),
+            "--k-induction" => {
+                flags.k_induction = Some(super::super::int(key, argument.value()?)?);
+            }
+            "--write-path-receipt" => {
+                self.write_receipt = Some(PathBuf::from(argument.value()?));
+                flags.write_path_receipt = true;
+            }
+            "--verify-path-receipt" => {
+                self.verify_receipt = Some(PathBuf::from(argument.value()?));
+                flags.verify_path_receipt = true;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn apply(self, _: &Flags, _: &mut CheckRequest) {}
+}
