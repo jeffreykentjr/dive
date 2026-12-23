@@ -82,7 +82,9 @@ fn rewrite_empty_strings(v: &Value, ctx: Ctx) -> Result<Option<Value>> {
                 .collect();
             Some(match fields {
                 Some(fields) if f.is_record_literal() => Value::record(fields, ctx)?,
-                _ => Value::fcn(pairs, ctx)?,
+                // A `""` argument among other strings is now `<<>>` among
+                // strings, a domain TLC's comparisons would reject.
+                _ => Value::fcn_canonical(pairs, ctx)?,
             })
         }
         Value::Set(s) => {

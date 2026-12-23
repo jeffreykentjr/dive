@@ -2134,6 +2134,27 @@
    "core_now": "unsupported",
    "due": "an open result passing through an enclosing connective, over a domain mixing kinds",
    "level": 5
+  },
+  {
+   "id": "e-tostring-mixed-domain",
+   "expr": "ToString([x \\in {\"\", \"a\"} |-> 1]) = ToString([x \\in {<<>>, \"a\"} |-> 1])",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "\"\" and <<>> are one value"
+  },
+  {
+   "id": "e-tostring-mixed-atat",
+   "expr": "ToString((\"\" :> 1) @@ (\"a\" :> 2)) = ToString((<<>> :> 1) @@ (\"a\" :> 2))",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "\"\" and <<>> are one value"
+  },
+  {
+   "id": "e-tojson-mixed-domain",
+   "expr": "J!ToJson([x \\in {\"\", \"a\"} |-> 1]) # \"q\"",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "\"\" and <<>> are one value"
   }
  ]
 }
