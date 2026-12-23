@@ -824,6 +824,7 @@ fn sany_phase(o: &Opts) -> Result<SanyPhase> {
 }
 
 /// `run`: returns whether there were findings.
+#[allow(clippy::too_many_lines, reason = "one arm per implementation kind")]
 fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool> {
     let imp_spec = o
         .imp
