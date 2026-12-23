@@ -308,9 +308,18 @@ mod tests {
     #[test]
     fn a_violation_agrees_only_with_its_length_and_property() -> Test {
         let g = golden("violation", r#","violation_length":2,"violated":["B"]"#)?;
-        assert_eq!(grade(&g, &seen("invariant-violation", "B", 2)), Grade::Agree);
-        assert_eq!(grade(&g, &seen("invariant-violation", "A", 2)), Grade::Disagree);
-        assert_eq!(grade(&g, &seen("invariant-violation", "B", 3)), Grade::Disagree);
+        assert_eq!(
+            grade(&g, &seen("invariant-violation", "B", 2)),
+            Grade::Agree
+        );
+        assert_eq!(
+            grade(&g, &seen("invariant-violation", "A", 2)),
+            Grade::Disagree
+        );
+        assert_eq!(
+            grade(&g, &seen("invariant-violation", "B", 3)),
+            Grade::Disagree
+        );
         assert_eq!(grade(&g, &seen("bounded-safe", "B", 2)), Grade::Disagree);
         Ok(())
     }
@@ -335,9 +344,15 @@ mod tests {
         assert_eq!(grade(&g, &seen("bounded-safe", "A", 0)), Grade::Agree);
         assert_eq!(grade(&g, &seen("execution-error", "A", 0)), Grade::Masked);
         assert_eq!(grade(&g, &seen("deadlock", "A", 0)), Grade::Masked);
-        assert_eq!(grade(&g, &seen("unsupported", "A", 0)), Grade::DiveUnsupported);
+        assert_eq!(
+            grade(&g, &seen("unsupported", "A", 0)),
+            Grade::DiveUnsupported
+        );
         let refused = golden("refused", "")?;
-        assert_eq!(grade(&refused, &seen("bounded-safe", "A", 0)), Grade::OracleRefused);
+        assert_eq!(
+            grade(&refused, &seen("bounded-safe", "A", 0)),
+            Grade::OracleRefused
+        );
         Ok(())
     }
 }
