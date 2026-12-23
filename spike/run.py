@@ -14,7 +14,7 @@ url = "https://raw.githubusercontent.com/tlaplus/Examples/ca168055339d5cbcee95b7
 for name in ["bosco.tla", "APbosco.tla", "APbosco.cfg"]:
     urllib.request.urlretrieve(url + name, models / name)
 
-def run(cmd, env=None, seconds=900):
+def run(cmd, env=None, seconds=200):
     try:
         p = subprocess.run(cmd, cwd=models, capture_output=True, text=True, timeout=seconds,
                            env={**os.environ, **(env or {})})
@@ -33,7 +33,7 @@ def instructions(cmd, env):
 
 def dive_row(args, env):
     code, stdout, stderr = run([dive, *args, "--output", "json", "--exit-codes", "tlc",
-                                "--time-limit", "600s"], env)
+                                "--time-limit", "150s"], env)
     try:
         r = json.loads(stdout)
     except json.JSONDecodeError:
@@ -68,7 +68,7 @@ with (out / "spike.jsonl").open("w") as log:
             args = ["check", f"{name}.tla", "--config", f"{name}.cfg", *extra]
             for mode, env in [("off", {}), ("on", {"DIVE_SPIKE_CHOICE": "1"})]:
                 got = dive_row(args, env)
-                got["instructions"] = instructions([dive, *args, "--time-limit", "600s"], env)
+                got["instructions"] = instructions([dive, *args, "--time-limit", "150s"], env)
                 row[f"{label}/{mode}"] = got
         log.write(json.dumps(row) + "\n")
         log.flush()

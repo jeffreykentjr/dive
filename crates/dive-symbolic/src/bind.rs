@@ -212,7 +212,8 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     cx.model.deferring = None;
     cx.probe.stage("effects");
     if cx.model.symmetry {
-        symmetry::index::check_equivariance(cx, &updates)?;
+        let plain: Vec<_> = updates.iter().map(|(g, c, _)| (g.clone(), c.clone())).collect();
+        symmetry::index::check_equivariance(cx, &plain)?;
     }
     // Disjoint witnesses with the same effect share an image and keep the
     // exact generated multiplicity on every concrete source.
