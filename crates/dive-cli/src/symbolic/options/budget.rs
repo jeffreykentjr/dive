@@ -25,10 +25,11 @@ impl Family for Budget {
                 Some(BudgetSetting::Explicit(bytes)) if bytes >= 1 << 20 => {
                     self.max_memory = Some(bytes >> 20 << 20);
                 }
-                // An explicit `none` keeps auto from taking its default.
+                Some(BudgetSetting::Default) => self.max_memory = None,
+                // An explicit `none` turns the default off.
                 Some(BudgetSetting::Unlimited) => self.max_memory = Some(u64::MAX),
                 _ => {
-                    return Err("symbolic memory budget must be at least 1 MiB, or none".to_owned());
+                    return Err("symbolic memory budget must be auto, none or at least 1 MiB".to_owned());
                 }
             },
             _ => return Ok(false),

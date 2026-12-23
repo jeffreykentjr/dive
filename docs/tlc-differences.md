@@ -2252,7 +2252,7 @@ models whose reachable set no search could enumerate. The result holds for
 the configured constants.
 
 If an obligation fails, the report says `proof: "inconclusive"` and names it,
-with exit 2. The state that breaks the obligation may be unreachable, so this
+with exit 3. The state that breaks the obligation may be unreachable, so this
 is not a violation; run a search with the same strategy, or `dive check`, for
 a concrete counterexample.
 

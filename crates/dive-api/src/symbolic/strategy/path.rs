@@ -20,7 +20,7 @@ use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::path::{self as engine, Query};
 use dive_symbolic::predicate;
 use dive_symbolic::probe::{self, Silent};
-use dive_symbolic::{Error, InputFormat, Row, Status, SymbolicInput, pyjson, pyrepr};
+use dive_symbolic::{Error, InputFormat, Json, Row, Status, SymbolicInput, pyjson, pyrepr};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
@@ -29,6 +29,9 @@ use super::super::{ExportError, export_file, files, validate};
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
 const FRONTEND: &str = "Dive frontend: ";
+
+/// The verdict of a k-induction whose step does not close.
+const INCONCLUSIVE: &str = "induction-inconclusive";
 
 /// Refusal: the module or configuration changed while it was exported.
 pub(in crate::symbolic) const CHANGED: &str = "source or CFG changed during binding";
@@ -155,8 +158,14 @@ fn solve(
         row.insert(key, value.clone());
     }
     watch.limits().check()?;
+    // A step that does not close proves nothing, so the request for a proof
+    // ends as every unproved one does (ADR 0173). `executions-too-short`
+    // has checked every state there is, as in Core's bounded path.
+    let inconclusive = answer.result.get("verdict").and_then(Json::as_str) == Some(INCONCLUSIVE);
     let status = if answer.trace.is_some() {
         Status::Violation
+    } else if inconclusive {
+        Status::Unsupported
     } else {
         Status::Success
     };

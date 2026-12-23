@@ -468,11 +468,7 @@ fn auto_stays_finite_under_the_default_profile_and_budget() -> io::Result<()> {
 /// `--max-memory auto` names the default on every finite strategy.
 #[test]
 fn every_strategy_takes_the_automatic_memory_budget() -> io::Result<()> {
-    let model = Model::new(
-        "memory-auto",
-        FLAG,
-        "INIT Init NEXT Next INVARIANT Bounds",
-    )?;
+    let model = Model::new("memory-auto", FLAG, "INIT Init NEXT Next INVARIANT Bounds")?;
     let run = model.check(&["--strategy", "symbolic", "--max-memory", "auto"])?;
     assert!(run.status.success(), "{run:?}");
     Ok(())
@@ -497,7 +493,11 @@ fn path_induction_exit_codes() -> io::Result<()> {
     ];
     for convention in ["tlc", "native"] {
         let run = model.check(
-            &[&path[..], &["--k-induction", "1", "--exit-codes", convention]].concat(),
+            &[
+                &path[..],
+                &["--k-induction", "1", "--exit-codes", convention],
+            ]
+            .concat(),
         )?;
         let stdout = String::from_utf8_lossy(&run.stdout);
         assert!(stdout.contains("\"induction-inconclusive\""), "{run:?}");
