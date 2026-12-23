@@ -39,9 +39,7 @@ fn run(module: PathBuf, config: PathBuf, strategy: Strategy, compat_tlc: bool) -
 }
 
 fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run {
-    let folder = repository().join(format!(
-        "conformance/corpus/{corpus}/specifications/{name}"
-    ));
+    let folder = repository().join(format!("conformance/corpus/{corpus}/specifications/{name}"));
     let module = folder.join(format!("{name}.tla"));
     let config = folder.join(format!("{name}.cfg"));
     run(module, config, strategy, compat_tlc)
