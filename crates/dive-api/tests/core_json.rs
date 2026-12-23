@@ -1,8 +1,7 @@
 //! `Json!ToJson` on Core, at state time, in both profiles.
 #![allow(clippy::unwrap_used, reason = "test assertions and temporary fixtures")]
 
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 use dive_api::{CheckRequest, check_file};
 use serde_json::Value;

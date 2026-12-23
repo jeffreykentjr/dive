@@ -1,9 +1,7 @@
 //! Explicit API admission, failure evidence and independent disk-search witnesses.
 #![allow(clippy::expect_used, reason = "test assertions")]
-#[path = "support/core_final.rs"]
-mod core_final;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::core_final;
+use crate::refused;
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, SeenOptions, Store, checkpoint};
 use std::path::Path;

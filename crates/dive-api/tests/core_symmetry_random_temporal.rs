@@ -4,8 +4,7 @@
 //! reports the policy and the seed; what Core does not prove still refuses
 //! by name.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_symmetry_random_temporal.json");
 
 use std::path::{Path, PathBuf};

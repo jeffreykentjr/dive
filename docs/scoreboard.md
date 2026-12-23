@@ -143,7 +143,7 @@ methodology and tables are in [release performance results](developer/release-pe
 
 The 38 families group the pinned [TLC and SANY surfaces](../conformance/parity-surfaces.json). An implemented row works for the supported corpus. Each partial row below names an exercised behavior, an observable boundary and a focused control. The v0.1 column identifies the first-value families. Use the [refusal counts](#which-core-refusals-still-block-public-models) to see which boundaries affected the measured configurations.
 
-For a Rust control, run `cargo test -p PACKAGE --test TARGET --locked` from the checkout. The link names the test target and its path identifies the package. The other links open a runnable shell control or a pinned report. Run `python3 scripts/audit-feature-families.py` to check row completeness, evidence links, the measured cohort, modes, pins and histogram. `--probe DIVE` repeats the nine requests using the conformance git cache and prints compact JSON.
+For a Rust control, run `cargo test -p PACKAGE --test TARGET --locked` from the checkout. The link names the test file and its path identifies the package; in `dive-api`, TARGET is the [test program](developer/ci.md#dive-api-test-programs) listing the file, followed by the file name and `::` as a filter. The other links open a runnable shell control or a pinned report. Run `python3 scripts/audit-feature-families.py` to check row completeness, evidence links, the measured cohort, modes, pins and histogram. `--probe DIVE` repeats the nine requests using the conformance git cache and prints compact JSON.
 
 | Family | Status | v0.1 | Workflow | Exercised behavior → boundary | Focused control |
 |---|---|:---:|---|---|---|

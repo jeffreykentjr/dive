@@ -15,8 +15,7 @@
 //! construct, never answered wrongly. Canonical lazy-union enumeration has
 //! an exact registered generated-count difference (D-028).
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_rules.json");
 
 use std::path::{Path, PathBuf};
