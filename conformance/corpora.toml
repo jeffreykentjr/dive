@@ -639,6 +639,13 @@ path = "conformance/corpus/symbolic-record-apply"
 license = "MIT"
 layout = "examples-manifest"
 
+# `SetToSeq` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-set-to-seq"
+path = "conformance/corpus/symbolic-set-to-seq"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"
