@@ -139,7 +139,10 @@ domain holds. A set map whose elements are sequences, such as
 `{Append(q, v) : v \in 1..2}`, holds each sequence once, so `Cardinality`
 and `=` count equal sequences from different bindings as one member; an
 element with more than 16384 alternatives, or a function or Boolean
-element, is refused by name. `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
+element, is refused by name. `Seq(S)` is refused by name. `IsFiniteSet` is
+TRUE for every set the layout holds and for a function, tuple or record, FALSE
+for `Nat`, `Int` and `STRING`, and refused by name for a number, string,
+Boolean or model value, where TLC stops with an error. A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
@@ -655,6 +658,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
+| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
