@@ -451,8 +451,6 @@ pub(crate) fn handoff<'a>(
                 std_redirects.insert(op, target);
             } else if overrides.contains(d) {
                 std_redirects.insert(op, *d);
-            } else {
-                std_redirects.remove(&op);
             }
         }
     }
