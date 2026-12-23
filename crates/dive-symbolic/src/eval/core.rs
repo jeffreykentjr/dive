@@ -937,19 +937,35 @@ fn replace(
         return eval::eval(cx, update, &scope, assigned);
     };
     if let Value::Sequence(sequence) = &value {
-        let position = super::structural::position(cx, sequence, key)?;
+        // A key that is no integer is refused, as `s[key]` is.
+        if !matches!(key, Key::Int(_) | Key::BigInt(_)) {
+            super::structural::position(cx, sequence, key)?;
+            return Ok(value);
+        }
+        // `s` itself where the index is past its length, without reading
+        // `e` there.
+        let Some((position, inside)) = super::structural::reaching(cx, sequence, key)? else {
+            return Ok(value);
+        };
         let Some(member) = sequence.slots.get(position) else {
             return Ok(value);
         };
-        let replaced = replace(cx, member.clone(), rest, update, env, assigned)?;
+        let replaced = ops::narrowed(cx, &inside, |cx| {
+            replace(cx, member.clone(), rest, update, env, assigned)
+        })?;
+        let mut replaced = Value::Atom(super::structural::scalar(cx, &replaced)?);
+        // A position past the length keeps its one encoding.
+        if !cx.manager.is_true(&inside) {
+            replaced = ops::select(cx, &inside, &replaced, member)?;
+        }
         let mut copy = (**sequence).clone();
-        copy.slots[position] = Value::Atom(super::structural::scalar(cx, &replaced)?);
+        copy.slots[position] = replaced;
         return Ok(copy.into());
     }
     let function = match value {
         Value::Function(function) => function,
         Value::Atom(records) => {
-            return replace_field(cx, &records, key, rest, update, env, assigned);
+            return replace_component(cx, &records, key, rest, update, env, assigned);
         }
         _ => return Err(Error::refusal("EXCEPT through a nonfunction")),
     };
@@ -965,49 +981,66 @@ fn replace(
     Ok(copy.into())
 }
 
-/// `r` with the field `key` of each record alternative replaced through
-/// `rest`: `@` is the field's value, read as `r.f` reads it, and each
-/// alternative of the new value joins each record alternative under both
-/// conditions. Padding alternatives are skipped, as in `r.f`.
-fn replace_field(
+/// Records and tuples held as whole values, with the component `key` of each
+/// alternative replaced through `rest`: `@` is the component's value, read as
+/// `r.f` or `t[i]` reads it, and each alternative of the new value joins each
+/// alternative under both conditions. An alternative whose domain lacks a
+/// `key` of its own kind, a field name or a position, is unchanged, and `e`
+/// is not read for it; a key of another kind is refused, as TLC errors. Padding alternatives are
+/// skipped, as in `r.f`.
+fn replace_component(
     cx: &mut Cx<'_>,
-    records: &Atom,
+    wholes: &Atom,
     key: &Key,
     rest: &[Key],
     update: ExprId,
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let mut fields: OrderedMap<Key, Bdd> = OrderedMap::new();
+    let mut old: OrderedMap<Key, Bdd> = OrderedMap::new();
     let mut live = Vec::new();
-    for (record, guard) in records.0.iter() {
-        if record.is_padding() {
+    let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
+    for (whole, guard) in wholes.0.iter() {
+        if whole.is_padding() {
             continue;
         }
-        let Key::Record(entries) = record else {
-            return Err(Error::refusal("EXCEPT through a nonfunction"));
-        };
-        let chosen = match key {
+        let chosen = match (whole, key) {
             // Python's `dict(record[1])[field]`: the last entry wins.
-            Key::Str(name) => entries.iter().rev().find(|(field, _)| field == name),
-            _ => None,
+            (Key::Record(entries), Key::Str(name)) => entries
+                .iter()
+                .rposition(|(field, _)| field == name)
+                .map(|at| (at, &entries[at].1)),
+            (Key::Tuple(components), Key::Int(position)) => usize::try_from(*position)
+                .ok()
+                .and_then(|position| position.checked_sub(1))
+                .and_then(|at| components.get(at).map(|member| (at, member))),
+            (Key::Tuple(_), Key::BigInt(_)) => None,
+            (Key::Record(_) | Key::Tuple(_), _) => {
+                return Err(Error::refusal(
+                    "EXCEPT index outside finite function domain",
+                ));
+            }
+            _ => return Err(Error::refusal("EXCEPT through a nonfunction")),
         };
-        let Some((name, member)) = chosen else {
-            return Err(Error::refusal(
-                "EXCEPT index outside finite function domain",
-            ));
+        let Some((at, member)) = chosen else {
+            join(cx, &mut out, whole.clone(), guard)?;
+            continue;
         };
-        let joined = match fields.get(member) {
-            Some(before) => cx.manager.or(before, guard)?,
-            None => guard.clone(),
-        };
-        fields.insert(member.clone(), joined);
-        live.push((entries, name.clone(), guard));
+        join(cx, &mut old, member.clone(), guard)?;
+        live.push((whole, at, guard));
     }
-    let mut replaced = replace(cx, Atom(fields).into(), rest, update, env, assigned)?;
+    if live.is_empty() {
+        return Ok(Atom(out).into());
+    }
+    let guards: Vec<Bdd> = live.iter().map(|(_, _, guard)| (*guard).clone()).collect();
+    let reached = cx.manager.any(&guards)?;
+    let mut replaced = ops::narrowed(cx, &reached, |cx| {
+        replace(cx, Atom(old).into(), rest, update, env, assigned)
+    })?;
     if let Value::Bool(function) = &replaced {
         replaced = ops::boolean_atom(cx, function)?;
     }
+    let replaced = super::structural::whole(cx, &replaced)?;
     let Value::Atom(values) = replaced else {
         return Err(Error::refusal(
             "record fields must have finite scalar values",
@@ -1018,30 +1051,37 @@ fn replace_field(
         total <= super::records::RECORD_LIMIT,
         "record domain exceeds 16384 alternatives",
     )?;
-    let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
-    for (entries, name, guard) in live {
+    for (whole, at, guard) in live {
         for (value, condition) in values.0.iter() {
             let both = cx.manager.and(guard, condition)?;
             if cx.manager.is_false(&both) {
                 continue;
             }
-            let record = Key::Record(
-                entries
-                    .iter()
-                    .map(|(field, member)| {
-                        let member = if *field == name { value } else { member };
-                        (field.clone(), member.clone())
-                    })
-                    .collect(),
-            );
-            let joined = match out.get(&record) {
-                Some(before) => cx.manager.or(before, &both)?,
-                None => both,
-            };
-            out.insert(record, joined);
+            let mut next = whole.clone();
+            match &mut next {
+                Key::Record(entries) => entries[at].1 = value.clone(),
+                Key::Tuple(components) => components[at] = value.clone(),
+                _ => return Err(Error::Bug("a component of a scalar".to_owned())),
+            }
+            join(cx, &mut out, next, &both)?;
         }
     }
     Ok(Atom(out).into())
+}
+
+/// Adds `guard` to the condition of `key` in `out`.
+fn join(
+    cx: &mut Cx<'_>,
+    out: &mut OrderedMap<Key, Bdd>,
+    key: Key,
+    guard: &Bdd,
+) -> Result<(), Error> {
+    let joined = match out.get(&key) {
+        Some(before) => cx.manager.or(before, guard)?,
+        None => guard.clone(),
+    };
+    out.insert(key, joined);
+    Ok(())
 }
 
 /// `[f EXCEPT ![a] = e, ![b] = d]` (`Except`). The base is evaluated
