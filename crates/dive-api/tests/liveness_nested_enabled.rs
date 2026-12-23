@@ -3,8 +3,7 @@
 //! temporal forwarding. They ran on the retired reference final analysis
 //! until #791. Exact storage with temporal properties is a named Core refusal.
 #![allow(clippy::expect_used, clippy::panic, reason = "tiny primary assertions")]
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 
 use core_final::Outcome;
 use dive_runtime::CheckOptions;

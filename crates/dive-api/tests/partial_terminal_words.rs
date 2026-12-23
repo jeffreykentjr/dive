@@ -1,6 +1,5 @@
 //! A partial terminal binding is never a fabricated complete state.
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/partial_terminal_words.json");
 
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};

@@ -1,9 +1,8 @@
 //! Pinned filtered-WF truth and original textual word, independently validated.
+use crate::refused;
 use dive_api::trace::{Ending, SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, ExitConvention, Store};
 use std::path::PathBuf;
-#[path = "support/refused.rs"]
-mod refused;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const SOURCE: &str = include_str!("fixtures/deferred-filter-scalar/FilterWF.tla");
 struct Files(PathBuf);

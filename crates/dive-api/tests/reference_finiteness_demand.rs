@@ -3,8 +3,7 @@
     clippy::expect_used,
     reason = "pinned primary fixtures and model checks"
 )]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 const MIXED_COMPAT: &str = "a set of values of different shapes under --compat=tlc, where TLC's checked comparison may fail or answer by its asymmetric rules (C1–C5; the exact port is not built)";
 /// Core refuses a Product factor whose shape or size it has not proved; only

@@ -1,6 +1,6 @@
 //! Operator arguments read where the body uses them (#1959).
 
-mod symbolic_golden;
+use crate::symbolic_golden;
 
 use symbolic_golden::Checked;
 

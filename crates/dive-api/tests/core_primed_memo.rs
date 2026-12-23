@@ -5,8 +5,7 @@
 //! evaluated for an empty enumeration; results are the reference
 //! engine's with the site on and off.
 #![allow(clippy::expect_used, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_primed_memo.json");
 
 use std::path::PathBuf;

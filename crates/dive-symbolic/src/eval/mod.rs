@@ -7,7 +7,9 @@
 //! as a value inside [`core::def`].
 //!
 //! This file is complete. Each arm calls a function in the file of the slice
-//! that ports that tag, so slices never edit the dispatch:
+//! that ports that tag, and a tag, builtin or standard operator that dialect
+//! support adds goes to its file in `families`, so neither edits the
+//! dispatch:
 //!
 //! | File | Tags |
 //! |---|---|
@@ -33,6 +35,7 @@ pub mod choose;
 pub mod comprehension;
 pub mod core;
 pub mod domain;
+mod families;
 pub mod numeric;
 pub mod pair_exclusion;
 pub mod records;
@@ -92,7 +95,8 @@ pub fn base(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Re
         Expr::Apply {
             callee: OpRef::Std(op),
             args,
-        } => numeric::apply_std(cx, *op, args, env, assigned),
+        } => families::std_op(cx, *op, args, env, assigned)
+            .unwrap_or_else(|| numeric::apply_std(cx, *op, args, env, assigned)),
         Expr::Str(text) => core::string(cx, text),
         Expr::Bool(flag) => core::boolean(cx, *flag),
         Expr::Var { var, primed } => core::var(cx, *var, *primed, assigned),
@@ -132,8 +136,10 @@ pub fn base(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Re
         Expr::If { cond, then, other } => {
             core::if_then_else(cx, *cond, *then, *other, env, assigned)
         }
-        Expr::Builtin { op, args } => core::builtin(cx, *op, args, env, assigned),
+        Expr::Builtin { op, args } => families::builtin(cx, *op, args, env, assigned)
+            .unwrap_or_else(|| core::builtin(cx, *op, args, env, assigned)),
         Expr::Prime(operand) => core::prime(cx, *operand, env, assigned),
-        other => Err(Error::Refusal(format!("IR expression {}", other.tag()))),
+        other => families::expr(cx, other, env, assigned)
+            .unwrap_or_else(|| Err(Error::Refusal(format!("IR expression {}", other.tag())))),
     }
 }

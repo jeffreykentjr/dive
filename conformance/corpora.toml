@@ -632,10 +632,24 @@ path = "conformance/corpus/fcnset-lazy-range"
 license = "MIT"
 layout = "examples-manifest"
 
+# Record application by string key in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-record-apply"
+path = "conformance/corpus/symbolic-record-apply"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"
 path = "conformance/corpus/cfg-wide-integers"
+license = "MIT"
+layout = "examples-manifest"
+
+# Tuples of different lengths in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-tuple-equality"
+path = "conformance/corpus/symbolic-tuple-equality"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -644,6 +658,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "let-operator-roles"
 path = "conformance/corpus/let-operator-roles"
+license = "MIT"
+layout = "examples-manifest"
+
+# EXCEPT outside a domain and on whole values in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-except"
+path = "conformance/corpus/symbolic-except"
 license = "MIT"
 layout = "examples-manifest"
 

@@ -287,7 +287,7 @@ fn fresh_process_recovery_reclaims_without_replaying_init_as_search() {
             );
             let status =
                 std::process::Command::new(std::env::current_exe().expect("test executable"))
-                    .args(["--exact", "subprocess_recovery_worker"])
+                    .args(["--exact", "core_retention::subprocess_recovery_worker"])
                     .env("DIVE_RETENTION_ARCHIVE", &archive)
                     .env("DIVE_RETENTION_OUTPUT", &output)
                     .env("DIVE_RETENTION_TLC", if tlc { "1" } else { "0" })

@@ -7,8 +7,7 @@
     clippy::panic,
     reason = "pinned primary fixture assertions"
 )]
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 
 use dive_api::CheckRequest;
 use dive_api::temporal::Outcome;
