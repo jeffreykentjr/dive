@@ -9,8 +9,8 @@
 //! fields by name, so two equal values have one representation.
 //!
 //! [`infer_alphabets`] finds each variable's alphabet from the layout
-//! invariant, the `SetEnum` of variables it depends on, and the literal
-//! equalities that bound `Init`.
+//! invariant, the `SetEnum` of variables it depends on, and the constant
+//! equalities and memberships that bound `Init`.
 //!
 //! Ported from `scripts/symbolic/finite_values.py` (`as_set`,
 //! `union_members`, `powerset`, `order`, `infer_alphabets`).
@@ -537,9 +537,10 @@ pub fn infer_alphabets(model: &mut State) -> Result<OrderedMap<usize, Vec<WValue
         union.dedup();
         domains.insert(*index, union);
     }
-    // A mandatory literal equality bounds Init even if the layout omits this
-    // variable. Literal assignments propose extra codes; reachable RHS
-    // closure checks every branch.
+    // A mandatory equality to a constant bounds Init even if the layout omits
+    // this variable, and so does a mandatory membership in a constant set
+    // when there is no such equality. Literal assignments propose extra
+    // codes; reachable RHS closure checks every branch.
     let missing: Vec<usize> = (0..model.names.len())
         .filter(|index| !domains.contains_key(index))
         .collect();
@@ -572,10 +573,18 @@ pub fn infer_alphabets(model: &mut State) -> Result<OrderedMap<usize, Vec<WValue
             let literal = match ir.expr(right) {
                 Expr::Num(digits) => eval::number(digits, model.doc.profile)?,
                 Expr::Str(text) => WValue::from(&**text),
+                _ if initial && !*primed => match constant(model, right)? {
+                    Some(value) => value,
+                    None => continue,
+                },
                 _ => continue,
             };
             literals.push(literal);
             anchored |= !*primed && initial;
+        }
+        if !anchored && let Some(members) = initial_members(model, &initial_terms, index)? {
+            literals.extend(members);
+            anchored = true;
         }
         let name = model.names.get(index).cloned().unwrap_or_default();
         require(anchored, &format!("Init does not bound {name}"))?;
@@ -584,6 +593,49 @@ pub fn infer_alphabets(model: &mut State) -> Result<OrderedMap<usize, Vec<WValue
         domains.insert(index, literals);
     }
     Ok(domains)
+}
+
+/// The value of `expr` when it reads no state variable.
+fn constant(model: &mut State, expr: ExprId) -> Result<Option<WValue>, Error> {
+    match eval::ground(model, expr, &eval::Env::new()) {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.is_unsupported() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The values the variable `index` can start with, from the first mandatory
+/// `v \in S` conjunct of `Init` with a constant `S`.
+fn initial_members(
+    model: &mut State,
+    initial_terms: &BTreeSet<ExprId>,
+    index: usize,
+) -> Result<Option<Vec<WValue>>, Error> {
+    let ir = std::sync::Arc::clone(&model.ir);
+    for &term in initial_terms {
+        model.limits.check()?;
+        let Expr::Builtin {
+            op: BuiltinOp::In,
+            args,
+        } = ir.expr(term)
+        else {
+            continue;
+        };
+        let Ok((left, right)) = eval::two(args) else {
+            continue;
+        };
+        if !matches!(ir.expr(left), Expr::Var { var, primed: false } if var.index() == index) {
+            continue;
+        }
+        let Some(upper) = constant(model, right)? else {
+            continue;
+        };
+        if upper.members().is_none() {
+            continue;
+        }
+        return Ok(Some(as_set(&upper)?.to_vec()));
+    }
+    Ok(None)
 }
 
 fn bug(what: &str) -> Error {

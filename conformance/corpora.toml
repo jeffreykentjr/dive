@@ -90,6 +90,13 @@ path = "conformance/corpus/symbolic-induction"
 license = "MIT"
 layout = "examples-manifest"
 
+# Models where only what binding substitutes violates an invariant.
+[[corpus]]
+id = "symbolic-replacements"
+path = "conformance/corpus/symbolic-replacements"
+license = "MIT"
+layout = "examples-manifest"
+
 # RandomSubset and RandomSetOfSubsets in Init and Next of model checking
 # (issue #1141): the draws of the pinned TLC at -seed 0 -fp 0.
 [[corpus]]
@@ -375,7 +382,6 @@ path = "conformance/corpus/constant-retry-lazy"
 license = "MIT"
 layout = "examples-manifest"
 
-
 # Finite generator errors before completed-row temporal analysis (#737).
 [[corpus]]
 id = "next-error-temporal"
@@ -639,10 +645,10 @@ path = "conformance/corpus/symbolic-record-apply"
 license = "MIT"
 layout = "examples-manifest"
 
-# `^` in the symbolic strategies (#1978).
+# `IsFiniteSet` in the symbolic strategies (#1978).
 [[corpus]]
-id = "symbolic-power"
-path = "conformance/corpus/symbolic-power"
+id = "symbolic-finite-set"
+path = "conformance/corpus/symbolic-finite-set"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -679,6 +685,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "interval-ends"
 path = "conformance/corpus/interval-ends"
+license = "MIT"
+layout = "examples-manifest"
+
+# Partial operator arguments in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-lazy-arguments"
+path = "conformance/corpus/symbolic-lazy-arguments"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -752,5 +765,12 @@ layout = "examples-manifest"
 [[corpus]]
 id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
+license = "MIT"
+layout = "examples-manifest"
+
+# `^` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-power"
+path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"

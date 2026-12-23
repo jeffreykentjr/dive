@@ -36,6 +36,7 @@ use std::collections::BTreeMap;
 
 use dive_ir::{Arg, Expr, ExprId, OpRef, StdOp};
 use num_bigint::{BigInt, Sign};
+use num_traits::ToPrimitive;
 
 use crate::bdd::Bdd;
 use crate::error::{Error, require};
@@ -370,6 +371,9 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
         return cardinality(cx, members);
     }
     let name = python_name(op);
+    if op == StdOp::BitsAnd {
+        return bits_and(cx, args);
+    }
     if op == StdOp::IntegersNeg {
         let [value] = args else {
             return Err(arity(op));
@@ -511,6 +515,54 @@ fn interval_pair(
         "nonconstant or oversized integer interval",
     )?;
     Ok(None)
+}
+
+/// `Bits.And(x, y, n, m)` of the pinned Hanoi class: `x & y` on 32-bit
+/// two's-complement integers. The method takes four integers, so TLC fails
+/// on any other argument, although it reads only the first two.
+fn bits_and(cx: &mut Cx<'_>, args: &[Value]) -> Result<Value, Error> {
+    let [x, y, n, m] = args else {
+        return Err(arity(StdOp::BitsAnd));
+    };
+    let operands = "integer operands for BitsAnd";
+    let mut ints = Vec::with_capacity(4);
+    for value in [x, y, n, m] {
+        let Value::Atom(atom) = value else {
+            return Err(Error::refusal(operands));
+        };
+        let mut alternatives = Vec::with_capacity(atom.0.len());
+        for (key, guard) in atom.0.iter() {
+            if cx.manager.is_false(guard) || key.is_padding() {
+                continue;
+            }
+            let Some(number) = key.as_integer() else {
+                return Err(Error::refusal(operands));
+            };
+            let Some(number) = number.to_i32() else {
+                return Err(Error::refusal(ops::OUTSIDE_TLC));
+            };
+            alternatives.push((number, guard.clone()));
+        }
+        ints.push(alternatives);
+    }
+    let mut result = Atom::default();
+    for (left, lg) in ints.first().into_iter().flatten() {
+        for (right, rg) in ints.get(1).into_iter().flatten() {
+            let guard = cx.manager.and(lg, rg)?;
+            if cx.manager.is_false(&guard) {
+                continue;
+            }
+            let value = BigInt::from(left & right);
+            let key = ops::integer(&value, cx.model.doc.profile)?;
+            let before = match result.0.get(&key) {
+                Some(before) => before.clone(),
+                None => cx.manager.constant(false),
+            };
+            let after = cx.manager.or(&before, &guard)?;
+            result.0.insert(key, after);
+        }
+    }
+    Ok(result.into())
 }
 
 /// `-x` of each alternative of a scalar, spare bit patterns left out.
