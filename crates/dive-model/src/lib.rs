@@ -95,7 +95,7 @@ mod walk;
 use std::sync::Arc;
 
 use dive_config::{ConstantEntry, ModelConfig};
-use dive_ir::{DefId, Ir, Redirected};
+use dive_ir::{DefId, DefScope, Ir, Redirected};
 
 pub use bind::{BindOptions, HANOI_BITS_CLASS_SHA256, local_java_class_digests};
 pub use control::ControlledBindError;
@@ -566,7 +566,12 @@ fn mark_substitution_recursion(ir: Arc<Ir>, cfg: &ModelConfig) -> Arc<Ir> {
                 while let Some(source) = def.source {
                     def = ir.def(source);
                 }
-                if def.name == name.text {
+                if def.name == name.text
+                    && def.scope == DefScope::TopLevel
+                    && module
+                        .as_ref()
+                        .is_none_or(|m| ir.module(def.module).name == m.text)
+                {
                     #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
                     redirects.push((Redirected::Def(DefId(i as u32)), to));
                 }

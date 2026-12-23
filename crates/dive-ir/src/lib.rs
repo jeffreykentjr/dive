@@ -843,32 +843,43 @@ impl Ir {
                 .find(|(f, _)| *f == from)
                 .map(|&(_, to)| to)
         };
-        let resolved = |d: DefId| target(Redirected::Def(d)).unwrap_or(d);
-        let uses: Vec<Vec<DefId>> = (0..self.defs.len())
+        // What each definition names, before any redirect.
+        let names: Vec<(Vec<Redirected>, Vec<DefId>)> = (0..self.defs.len())
             .map(|i| {
-                let mut out = Vec::new();
+                let mut named = Vec::new();
+                let mut local = Vec::new();
                 let mut exprs = vec![self.defs[i].body];
                 while let Some(e) = exprs.pop() {
                     let node = self.node(e);
-                    if let Expr::Def(x) = &node.expr {
-                        out.push(resolved(*x));
-                    }
-                    if let Expr::Let { defs, .. } = &node.expr {
-                        out.extend(defs.iter().copied());
-                    }
-                    if let Expr::Const(c) = &node.expr {
-                        out.extend(target(Redirected::Const(*c)));
+                    match &node.expr {
+                        Expr::Def(x) => named.push(Redirected::Def(*x)),
+                        Expr::Const(c) => named.push(Redirected::Const(*c)),
+                        Expr::Let { defs, .. } => local.extend(defs.iter().copied()),
+                        _ => {}
                     }
                     for r in node.expr.op_refs() {
                         match r {
-                            OpRef::Def(x) => out.push(resolved(*x)),
-                            OpRef::Const(c) => out.extend(target(Redirected::Const(*c))),
+                            OpRef::Def(x) => named.push(Redirected::Def(*x)),
+                            OpRef::Const(c) => named.push(Redirected::Const(*c)),
                             _ => {}
                         }
                     }
                     node.expr.for_each_child(|child| exprs.push(child));
                 }
-                out
+                (named, local)
+            })
+            .collect();
+        let uses: Vec<Vec<DefId>> = names
+            .iter()
+            .map(|(named, local)| {
+                named
+                    .iter()
+                    .filter_map(|&n| match (target(n), n) {
+                        (Some(to), _) | (None, Redirected::Def(to)) => Some(to),
+                        (None, Redirected::Const(_)) => None,
+                    })
+                    .chain(local.iter().copied())
+                    .collect()
             })
             .collect();
         let reach = |from: DefId| {
@@ -887,8 +898,12 @@ impl Ir {
         let mut cycle = Vec::new();
         for &(from, to) in redirects {
             let forward = reach(to);
-            // Something `to` reaches uses the redirected name, so `to`.
-            if !(0..self.defs.len()).any(|d| forward[d] && uses[d].contains(&to)) {
+            // The definitions reached from `to` that name what `to` replaces:
+            // only a cycle through such a use is made by this redirect.
+            let closing: Vec<usize> = (0..self.defs.len())
+                .filter(|&d| forward[d] && names[d].0.contains(&from))
+                .collect();
+            if closing.is_empty() {
                 continue;
             }
             if let Redirected::Def(from) = from {
@@ -896,8 +911,8 @@ impl Ir {
             }
             for (i, _) in forward.iter().enumerate().filter(|(_, r)| **r) {
                 #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
-                let d = DefId(i as u32);
-                if reach(d)[to.index()] {
+                let back = reach(DefId(i as u32));
+                if closing.iter().any(|&d| back[d]) {
                     cycle.push(i);
                 }
             }
