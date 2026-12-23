@@ -29,7 +29,7 @@ use super::budget;
 use super::files;
 use super::keyfile;
 use super::request::{ObligationRequest, Status};
-use super::{ExportError, InputFormat, Profile, SymbolicInput, export_file};
+use super::{ExportError, InputFormat, Profile, SymbolicInput, export_revision};
 
 /// The largest named-induction certificate `--verify` reads.
 const MAX_CERTIFICATE: usize = 1 << 20;
@@ -215,7 +215,7 @@ fn prove(run: &NamedInduction) -> Result<Row, Error> {
     let watch = budget::limits(&request.budget)?;
     let module = &request.revision.module;
     let config = &request.revision.config;
-    let input = export(module, config, request.profile)?;
+    let input = export(&request.revision, request.profile)?;
     let config_sha256 = probe::digest(&read(config)?);
     let input_sha256 = named::input_sha256(&input)?;
     let old = match &run.verify {
@@ -261,7 +261,7 @@ fn prove(run: &NamedInduction) -> Result<Row, Error> {
     // root file hash alone cannot detect a revision to an EXTENDS
     // dependency.
     if request.obligation_cache.is_some() || run.rebind {
-        let same = export(module, config, request.profile)
+        let same = export(&request.revision, request.profile)
             .and_then(|again| named::input_sha256(&again))
             .is_ok_and(|again| again == input_sha256);
         require(
@@ -305,8 +305,8 @@ fn require(condition: bool, reason: &str) -> Result<(), Error> {
 }
 
 /// The document of the module and configuration, or the exporter's refusal.
-fn export(module: &Path, config: &Path, profile: Profile) -> Result<SymbolicInput, Error> {
-    export_file(module, config, InputFormat::Safety, profile)
+fn export(revision: &Revision, profile: Profile) -> Result<SymbolicInput, Error> {
+    export_revision(revision, InputFormat::Safety, profile)
         .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
 

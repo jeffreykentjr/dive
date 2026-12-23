@@ -24,7 +24,7 @@ use dive_symbolic::{
 
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{ExportError, export_file, files, validate};
+use super::super::{ExportError, export_revision, files, validate};
 use super::symbolic::{os_error, python_path};
 
 /// The prefix of an exporter refusal, as `occupancy.py` labels its
@@ -98,10 +98,7 @@ fn first(request: &CheckRequest) -> Result<&Revision, Error> {
 /// status, without the envelope.
 fn check(request: &CheckRequest, watch: &budget::Watch) -> Result<(Row, Status), Error> {
     let revision = first(request)?;
-    let input = export_file(
-        &revision.module,
-        &revision.config,
-        InputFormat::Safety,
+    let input = export_revision(revision, InputFormat::Safety,
         request.profile(),
     )
     .map_err(|error: ExportError| Error::refusal(format!("{EXPORTER}{}", error.message())))?;

@@ -311,7 +311,7 @@ impl<'a> Job<'a> {
 
     /// The bound question of the revision.
     fn load(&self) -> Result<FiniteQuestion, ExportError> {
-        FiniteQuestion::load(&self.revision.module, &self.revision.config)
+        FiniteQuestion::load_revision(self.revision)
             .map(|question| question.with_cancel(self.control.hook()))
     }
 
