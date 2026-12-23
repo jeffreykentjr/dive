@@ -382,3 +382,39 @@ fn an_invariant_short_circuits_a_guard_that_next_read_first() -> Checked {
     }
     Ok(())
 }
+
+/// The failing states of a definition are those its reader looks at, whoever
+/// read it first: a bound around it, and a constraint that short-circuits,
+/// keep them out.
+#[test]
+fn a_reader_meets_a_partial_operator_only_where_it_reads() -> Checked {
+    for (name, definitions, invariant, constraint) in [
+        ("bounded", "D == tab[x] # 1\nF == x < 2 => D", "F", "Con"),
+        ("constraint", r"D == x > 1 \/ tab[x] = 0", "D", "D"),
+        (
+            "constraint-through",
+            "D == x > 1 \\/ tab[x] = 0\nE == D /\\ x >= 0",
+            "E",
+            "D",
+        ),
+    ] {
+        let dir = folder(name)?;
+        let module = format!(
+            "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nTypeInvariant == x \\in 0..3\n\
+             tab == [i \\in {{0, 1}} |-> 0]\nSafe == x # 3\nCon == x < 2\n{definitions}\n\
+             Init == x = 0\nNext == x < 2 /\\ D /\\ x' = x + 1\n====\n"
+        );
+        let cfg = format!(
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n\
+             INVARIANT {invariant}\nCONSTRAINT {constraint}\nCHECK_DEADLOCK FALSE\n"
+        );
+        write(&dir.0, &module, &cfg)?;
+        let (status, row) = proof(&dir.0, "Safe")?;
+        assert_eq!(status, Status::Success, "{name}: {row:?}");
+        assert_eq!(
+            names(&row, "implied_invariants"),
+            ["TypeInvariant", invariant]
+        );
+    }
+    Ok(())
+}
