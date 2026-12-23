@@ -30,7 +30,7 @@ class Summaries(unittest.TestCase):
         )
 
     def test_refusals_are_ranked_and_never_agreement(self) -> None:
-        report = {"models": [
+        report = {"implementation": "dive:symbolic", "models": [
             model("one", "unsupported", "no `x`"),
             model("two", "unsupported", "no `y`"),
             model("three", "unsupported", "other"),
@@ -41,9 +41,19 @@ class Summaries(unittest.TestCase):
         ]}
         entry = lane.summarize(report)
         self.assertEqual(entry["models"], 5)
+        self.assertEqual(entry["ungraded"], {"no golden": 1, "not an exhaustive model": 1})
         self.assertEqual(entry["totals"], {"agree": 1, "disagree": 1, "unsupported": 3})
         self.assertEqual([r["models"] for r in entry["refusals"]], [2, 1])
         self.assertEqual([d["model"] for d in entry["disagreements"]], ["c:five"])
+
+    def test_auto_agreements_are_split_by_engine(self) -> None:
+        core = model("one", "agree", "dive: auto selected Core (x)")
+        core["runs"][0]["engine"] = "core"
+        report = {"implementation": "dive:auto",
+                  "models": [core, model("two", "agree", "strategy compiled")]}
+        self.assertEqual(
+            lane.summarize(report)["agree_answered_by"], {"compiled": 1, "core fallback": 1}
+        )
 
     def test_a_large_record_is_written_compactly(self) -> None:
         value = {"x": list(range(20_000))}

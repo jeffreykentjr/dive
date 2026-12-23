@@ -3,14 +3,14 @@
 
 Run on a build host, never in CI. From the repository root:
 
-    python3 scripts/symbolic-lane.py run --out DIR [--strategy NAME]...
+    python3 scripts/symbolic-lane.py run --out EMPTY_DIR [--strategy NAME]...
 
 builds release `dive` and the harness, fetches the oracle and corpora, runs
 `dive-conformance run --impl dive:<strategy>` over every corpus that has TLC
 model goldens (at one worker), and writes DIR/record.json. To rebuild the
 record from reports already on disk:
 
-    python3 scripts/symbolic-lane.py summarize DIR/*/*.json --record FILE
+    python3 scripts/symbolic-lane.py summarize DIR/*/*.json --record FILE --sha SHA
 
 The record holds, per strategy, the outcome totals, every disagreement, every
 registered divergence, the timeouts and the refusal reasons ranked by models
@@ -61,6 +61,14 @@ def graded(model: dict) -> bool:
     )
 
 
+def answered_by(model: dict) -> str:
+    """Which engine answered an `auto` model."""
+    if any(run.get("engine") == "core" for run in model["runs"]):
+        return "core fallback"
+    found = re.match(r"strategy ([\w-]+)", model.get("detail") or "")
+    return found[1] if found else "finite strategy"
+
+
 def summarize(report: dict) -> dict:
     """The record entry of one harness report."""
     models = [m for m in report["models"] if graded(m)]
@@ -92,7 +100,23 @@ def summarize(report: dict) -> dict:
                 }
             )
     ranked = sorted(refusals.items(), key=lambda item: (-len(item[1]), item[0]))
+    skipped = collections.Counter(
+        "no golden" if m.get("golden_verdict") is None
+        else "out of scope" if m["outcome"] == "out-of-scope"
+        else "not an exhaustive model"
+        for m in report["models"] if not graded(m)
+    )
+    entry: dict = {}
+    if report["implementation"] == "dive:symbolic-path":
+        entry["agreement_is"] = "bounded: paths up to the golden's depth or counterexample length"
+    if report["implementation"] == "dive:auto":
+        entry["agree_answered_by"] = dict(sorted(collections.Counter(
+            answered_by(m) for m in models if m["outcome"] in ("agree", "expected-divergence")
+        ).items()))
+        entry["core_fallbacks_are_graded"] = "from a second run with --seed 0 --fp 0"
     return {
+        **entry,
+        "ungraded": dict(sorted(skipped.items())),
         "models": len(models),
         "totals": dict(sorted(totals.items())),
         "examples_totals": dict(
@@ -114,9 +138,9 @@ def summarize(report: dict) -> dict:
     }
 
 
-def record(reports: Iterable[dict]) -> dict:
-    """The record of several reports, one per strategy."""
-    result: dict = {"strategies": {}}
+def record(reports: Iterable[dict], sha: str) -> dict:
+    """The record of several reports, one per strategy, measured at `sha`."""
+    result: dict = {"head": sha, "strategies": {}}
     for report in reports:
         name = report["implementation"].removeprefix("dive:")
         result["golden_oracle"] = report["golden_oracle"]
@@ -135,13 +159,13 @@ def dump(value: dict) -> str:
     return json.dumps(value, separators=(",", ":")) + "\n"
 
 
-def write_record(paths: Sequence[Path], target: Path) -> None:
+def write_record(paths: Sequence[Path], target: Path, sha: str) -> None:
     """Summarize the reports at `paths` into `target`."""
     reports = [json.loads(p.read_text(encoding="utf-8")) for p in paths]
     reports = [r for r in reports if str(r.get("implementation", "")).startswith("dive:")]
     if not reports:
         raise SystemExit("no strategy report among the inputs")
-    text = dump(record(reports))
+    text = dump(record(reports, sha))
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
     if len(text) > RECORD_LIMIT:
@@ -156,7 +180,13 @@ def golden_corpora(root: Path, oracle: str) -> list[str]:
 
 def run(args: argparse.Namespace) -> int:
     """Build, fetch, run every strategy and write the record."""
+    if args.out.exists() and any(args.out.iterdir()):
+        print(f"--out {args.out} is not empty", file=sys.stderr)
+        return 2
     root = Path.cwd()
+    sha = args.sha or subprocess.run(
+        ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout.strip()
     harness = root / "target" / "release" / "dive-conformance"
     subprocess.run(
         ["cargo", "build", "--release", "--locked", "-p", "dive-cli", "-p", "dive-conformance"],
@@ -185,7 +215,7 @@ def run(args: argparse.Namespace) -> int:
         failed |= status not in (0, 1) or not found
         reports += found[-1:]
     if reports:
-        write_record(reports, args.out / "record.json")
+        write_record(reports, args.out / "record.json", sha)
     return int(failed)
 
 
@@ -201,16 +231,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     running.add_argument("--corpus", action="append", help="default: all with model goldens")
     running.add_argument("--filter", action="append", default=[])
     running.add_argument("--oracle")
+    running.add_argument("--sha", help="commit being measured (default: git HEAD)")
     running.add_argument("--budget-cap", type=int, default=300, help="seconds per model")
     running.add_argument("--jobs", type=int, default=5)
     running.add_argument("--memory", default="8g", help="memory budget per model")
     summarizing = commands.add_parser("summarize", help="write the record from reports")
     summarizing.add_argument("reports", type=Path, nargs="+")
     summarizing.add_argument("--record", type=Path, required=True)
+    summarizing.add_argument("--sha", required=True, help="commit the reports measured")
     args = parser.parse_args(argv)
     if args.command == "run":
         return run(args)
-    write_record(args.reports, args.record)
+    write_record(args.reports, args.record, args.sha)
     return 0
 
 

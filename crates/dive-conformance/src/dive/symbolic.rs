@@ -20,7 +20,8 @@
 //!   `expected-divergence`, never as agreement.
 //!
 //! `auto`'s Core fallback takes no `--seed` or `--fp`, so a fallback is run a
-//! second time with the goldens' `--seed 0 --fp 0` and that run is graded.
+//! second time with the goldens' `--seed 0 --fp 0`. Fallbacks are graded
+//! seeded: the unseeded run is not compared.
 
 use super::{DiveImplementation, DiveProvenance, bare};
 use crate::compare::FieldDiff;
@@ -319,9 +320,82 @@ impl SymbolicImplementation {
     }
 }
 
+/// Drops the counts a row does not report: after a violation, and on paths.
+fn mask(strategy: SymbolicStrategy, result: &OracleResult, diffs: &mut Vec<FieldDiff>) {
+    if result.engine.is_none()
+        && (refutation(result.verdict) || strategy == SymbolicStrategy::Path)
+    {
+        diffs.retain(|d| !(d.field.starts_with("counts.") && d.actual.is_null()));
+    }
+}
+
 /// A violation the strategies report.
 fn refutation(verdict: Verdict) -> bool {
     matches!(verdict, Verdict::SafetyViolation | Verdict::Deadlock)
+}
+
+/// The exit code and error class TLC gives the violation `result` reports.
+fn canonical(result: &OracleResult) -> bool {
+    let initial = result.trace.as_ref().is_some_and(|t| t.length == 1);
+    let (exit, class) = match result.verdict {
+        Verdict::SafetyViolation if initial => (12, "TLC_INVARIANT_VIOLATED_INITIAL"),
+        Verdict::SafetyViolation => (12, "TLC_INVARIANT_VIOLATED_BEHAVIOR"),
+        Verdict::Deadlock => (11, "TLC_DEADLOCK_REACHED"),
+        _ => return false,
+    };
+    result.exit_code == Some(exit) && result.error_class.as_deref() == Some(class)
+}
+
+/// D-062: the invariant holds where TLC fails to evaluate it.
+fn d062(
+    model: &str,
+    golden: &OracleResult,
+    result: &OracleResult,
+    diffs: &[FieldDiff],
+) -> Option<String> {
+    let covered = |field: &str| {
+        matches!(field, "verdict" | "error_class" | "exit_code") || field.starts_with("counts.")
+    };
+    (D062_MODELS.contains(&model)
+        && golden.verdict == Verdict::EvaluationError
+        && result.verdict == Verdict::Success
+        && result.exit_code == Some(0)
+        && diffs.iter().all(|d| covered(&d.field)))
+    .then(|| "expected divergence D-062: the invariant holds".to_owned())
+}
+
+/// D-030: another violation than TLC's, no deeper than TLC's. It is reported
+/// with that violation's own exit code and error class.
+fn d030(golden: &OracleResult, result: &OracleResult, diffs: &[FieldDiff]) -> Option<String> {
+    let length = |r: &OracleResult| r.trace.as_ref().map(|t| t.length);
+    let covered = [
+        "verdict",
+        "error_class",
+        "exit_code",
+        "violated_property",
+        "trace.length",
+        "trace.ending",
+    ];
+    let another = golden.verdict != result.verdict
+        || golden.violated_property != result.violated_property
+        || length(golden) != length(result);
+    (refutation(golden.verdict)
+        && canonical(result)
+        && another
+        && length(result).is_some()
+        && length(result) <= length(golden)
+        && diffs.iter().all(|d| covered.contains(&d.field.as_str())))
+    .then(|| {
+        format!(
+            "expected divergence D-030: {:?} {} at length {:?}, TLC {:?} {} at length {:?}",
+            result.verdict,
+            result.violated_property.as_deref().unwrap_or(""),
+            length(result),
+            golden.verdict,
+            golden.violated_property.as_deref().unwrap_or(""),
+            length(golden),
+        )
+    })
 }
 
 impl Implementation for SymbolicImplementation {
@@ -366,11 +440,7 @@ impl Implementation for SymbolicImplementation {
     }
 
     fn mask(&self, result: &OracleResult, diffs: &mut Vec<FieldDiff>) {
-        if Self::own(result)
-            && (refutation(result.verdict) || self.strategy == SymbolicStrategy::Path)
-        {
-            diffs.retain(|d| !(d.field.starts_with("counts.") && d.actual.is_null()));
-        }
+        mask(self.strategy, result, diffs);
     }
 
     fn excuse(
@@ -380,39 +450,10 @@ impl Implementation for SymbolicImplementation {
         result: &OracleResult,
         diffs: &[FieldDiff],
     ) -> Option<String> {
-        let length = |r: &OracleResult| r.trace.as_ref().map(|t| t.length);
-        let covered = [
-            "verdict",
-            "error_class",
-            "exit_code",
-            "violated_property",
-            "trace.length",
-            "trace.ending",
-        ];
-        if Self::own(result)
-            && golden.verdict == Verdict::EvaluationError
-            && result.verdict == Verdict::Success
-            && D062_MODELS.contains(&model)
-        {
-            return Some("expected divergence D-062: the invariant holds".to_owned());
+        if !Self::own(result) {
+            return None;
         }
-        (Self::own(result)
-            && refutation(golden.verdict)
-            && refutation(result.verdict)
-            && length(result).is_some()
-            && length(result) <= length(golden)
-            && diffs.iter().all(|d| covered.contains(&d.field.as_str())))
-        .then(|| {
-            format!(
-                "expected divergence D-030: {:?} {} at length {:?}, TLC {:?} {} at length {:?}",
-                result.verdict,
-                result.violated_property.as_deref().unwrap_or(""),
-                length(result),
-                golden.verdict,
-                golden.violated_property.as_deref().unwrap_or(""),
-                length(golden),
-            )
-        })
+        d062(model, golden, result, diffs).or_else(|| d030(golden, result, diffs))
     }
 
     fn trace_validated(
@@ -499,4 +540,79 @@ mod tests {
         golden.trace = result(&violation("Safe", 3)).and_then(|r| r.trace);
         assert_eq!(path_bound(&golden), 2);
     }
+
+    fn diff(field: &str, actual: Value) -> FieldDiff {
+        FieldDiff {
+            field: field.to_owned(),
+            expected: json!(1),
+            actual,
+        }
+    }
+
+    fn refuted(name: &str, states: usize, exit: i32) -> OracleResult {
+        let mut r = result(&violation(name, states)).unwrap_or_else(|| {
+            bare(Verdict::Unclassified, None, String::new())
+        });
+        r.exit_code = Some(exit);
+        r
+    }
+
+    #[test]
+    fn d030_needs_another_violation_reported_canonically() {
+        let golden = refuted("Safe", 3, 12);
+        let other = [diff("violated_property", json!("Other"))];
+        assert!(d030(&golden, &refuted("Other", 3, 12), &other).is_some());
+        // A wrong exit code, alone or with another property, is not D-030.
+        let exit = [diff("exit_code", json!(1))];
+        assert!(d030(&golden, &refuted("Safe", 3, 1), &exit).is_none());
+        assert!(d030(&golden, &refuted("Other", 3, 1), &other).is_none());
+        let mut class = refuted("Other", 3, 12);
+        class.error_class = Some("GENERAL".to_owned());
+        assert!(d030(&golden, &class, &other).is_none());
+        // The same violation is no divergence, a deeper one is not covered,
+        // and neither is an unvalidated word or a wrong count.
+        assert!(d030(&golden, &refuted("Safe", 3, 12), &exit).is_none());
+        assert!(d030(&golden, &refuted("Other", 4, 12), &other).is_none());
+        for field in ["trace.validated", "trace.invalid", "counts.depth"] {
+            let diffs = [diff(field, json!(0))];
+            assert!(d030(&golden, &refuted("Other", 3, 12), &diffs).is_none());
+        }
+    }
+
+    #[test]
+    fn d062_needs_exit_zero_and_only_its_fields() {
+        let mut golden = bare(Verdict::EvaluationError, Some(75), String::new());
+        golden.counts.depth = Some(1);
+        let good = bare(Verdict::Success, Some(0), String::new());
+        let diffs = [diff("verdict", json!("success"))];
+        let model = D062_MODELS[0];
+        assert!(d062(model, &golden, &good, &diffs).is_some());
+        assert!(d062("other.cfg", &golden, &good, &diffs).is_none());
+        let bad = bare(Verdict::Success, Some(3), String::new());
+        assert!(d062(model, &golden, &bad, &diffs).is_none());
+        let property = [diff("violated_property", json!("x"))];
+        assert!(d062(model, &golden, &good, &property).is_none());
+    }
+
+    #[test]
+    fn only_unreported_counts_are_masked() {
+        let violation = refuted("Safe", 3, 12);
+        let mut diffs = vec![
+            diff("counts.depth", Value::Null),
+            diff("counts.distinct_states", json!(9)),
+            diff("exit_code", json!(1)),
+        ];
+        mask(SymbolicStrategy::Symbolic, &violation, &mut diffs);
+        let kept: Vec<&str> = diffs.iter().map(|d| d.field.as_str()).collect();
+        assert_eq!(kept, ["counts.distinct_states", "exit_code"]);
+        // A success that lost a count is a difference, except on paths.
+        let success = bare(Verdict::Success, Some(0), String::new());
+        let lost = vec![diff("counts.depth", Value::Null)];
+        let mut diffs = lost.clone();
+        mask(SymbolicStrategy::Symbolic, &success, &mut diffs);
+        assert_eq!(diffs.len(), 1);
+        mask(SymbolicStrategy::Path, &success, &mut diffs);
+        assert!(diffs.is_empty());
+    }
 }
+

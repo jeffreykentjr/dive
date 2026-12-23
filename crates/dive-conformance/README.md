@@ -644,7 +644,9 @@ A refusal is `unsupported`, never agreement. Where the strategy answers a
 different question, the comparison is masked (`src/dive/symbolic.rs`): a
 counterexample carries no state counts or search depth; `symbolic-path` takes
 its bound from the golden and is compared on the verdict and counterexample;
-and a refutation covered by D-030 is `expected-divergence`.
+and a refutation covered by D-030 is `expected-divergence`. A `symbolic-path`
+agreement is bounded. `auto`'s Core fallbacks are graded from a second run with
+`--seed 0 --fp 0`.
 
 The whole measurement runs on a build host on demand, not in CI:
 
