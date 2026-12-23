@@ -51,6 +51,8 @@ mod symbolic_formats;
 mod symbolic_fragment;
 #[path = "../symbolic_guarded_assignment.rs"]
 mod symbolic_guarded_assignment;
+#[path = "../symbolic_golden/mod.rs"]
+mod symbolic_golden;
 #[path = "../symbolic_implies_equiv.rs"]
 mod symbolic_implies_equiv;
 #[path = "../symbolic_init_functions.rs"]
@@ -97,6 +99,8 @@ mod symbolic_reachable_escape;
 mod symbolic_reachable_partial;
 #[path = "../symbolic_read_index.rs"]
 mod symbolic_read_index;
+#[path = "../symbolic_record_apply.rs"]
+mod symbolic_record_apply;
 #[path = "../symbolic_record_functions.rs"]
 mod symbolic_record_functions;
 #[path = "../symbolic_record_init.rs"]
@@ -123,6 +127,8 @@ mod symbolic_subset_binders;
 mod symbolic_substitution;
 #[path = "../symbolic_tuples.rs"]
 mod symbolic_tuples;
+#[path = "../symbolic_tuple_equality.rs"]
+mod symbolic_tuple_equality;
 #[path = "../symbolic_violation_depth.rs"]
 mod symbolic_violation_depth;
 #[path = "../symbolic_whole_layout.rs"]

@@ -1,6 +1,6 @@
 //! `EXCEPT` outside a domain and on tuples held whole (#1959).
 
-mod symbolic_golden;
+use crate::symbolic_golden;
 
 use symbolic_golden::Checked;
 
