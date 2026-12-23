@@ -164,34 +164,56 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
     Ok(found)
 }
 
-/// The members outside their narrowed fields that one of `admitted` emits.
-/// A refined model can know hundreds of such members and usually none is
-/// emitted, so their union is tested first: one walk of `admitted`, not one
-/// for each member.
+/// The members outside their narrowed fields that one of `admitted` emits,
+/// in the order of [`Model::missing`](crate::model::Model::missing). A
+/// refined model can know hundreds of them and a layer emits few or none, so
+/// the search goes down a tree of their unions instead of walking `admitted`
+/// once for each member.
 fn emitted_members(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<Vec<Coord>, Error> {
-    let mut terms: Vec<Bdd> = cx.model.missing.values().cloned().collect();
-    // Pairwise, so that no operand is joined more than a logarithmic number
-    // of times; a repeat in a later layer is found in the computed cache.
-    while terms.len() > 1 {
-        let mut joined = Vec::with_capacity(terms.len().div_ceil(2));
-        for pair in terms.chunks(2) {
-            joined.push(match pair {
-                [left, right] => cx.manager.or(left, right)?,
-                _ => pair[0].clone(),
-            });
+    let unions = &mut cx.model.missing_unions;
+    // The tree is kept for the next layer while its leaves are still the
+    // members' sources.
+    if !unions
+        .first()
+        .map_or(cx.model.missing.is_empty(), |leaves| {
+            leaves.iter().eq(cx.model.missing.values())
+        })
+    {
+        unions.clear();
+        let mut level: Vec<Bdd> = cx.model.missing.values().cloned().collect();
+        while level.len() > 1 {
+            let mut joined = Vec::with_capacity(level.len().div_ceil(2));
+            for pair in level.chunks(2) {
+                joined.push(match pair {
+                    [left, right] => cx.manager.or(left, right)?,
+                    _ => pair[0].clone(),
+                });
+            }
+            unions.push(std::mem::replace(&mut level, joined));
         }
-        terms = joined;
+        if !level.is_empty() {
+            unions.push(level);
+        }
     }
     let mut emitted = Vec::new();
-    if let Some(union) = terms.pop() {
-        let any = cx.manager.and(admitted, &union)?;
-        if !cx.manager.is_false(&any) {
-            for (coord, predicate) in cx.model.missing.iter() {
-                let one = cx.manager.and(admitted, predicate)?;
-                if !cx.manager.is_false(&one) {
-                    emitted.push(coord.clone());
-                }
-            }
+    // Nodes of the tree still to test, as level and index, leftmost last.
+    let mut pending = Vec::new();
+    if let Some(top) = unions.len().checked_sub(1) {
+        pending.push((top, 0));
+    }
+    while let Some((level, index)) = pending.pop() {
+        let Some(union) = unions.get(level).and_then(|nodes| nodes.get(index)) else {
+            continue;
+        };
+        let hit = cx.manager.and(admitted, union)?;
+        if cx.manager.is_false(&hit) {
+            continue;
+        }
+        if let Some(below) = level.checked_sub(1) {
+            pending.push((below, 2 * index + 1));
+            pending.push((below, 2 * index));
+        } else if let Some((coord, _)) = cx.model.missing.get_index(index) {
+            emitted.push(coord.clone());
         }
     }
     Ok(emitted)
