@@ -126,9 +126,8 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
     if !missing.is_empty() {
         return Err(Error::Grow(missing));
     }
-    let invalid = cx.manager.and(&admitted, &cx.model.invalid_sources)?;
     require(
-        cx.manager.is_false(&invalid),
+        !cx.model.leaves_layout(cx.manager, &admitted)?,
         "reachable source emits an assignment outside finite layout",
     )?;
 

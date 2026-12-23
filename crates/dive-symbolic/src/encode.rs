@@ -12,6 +12,11 @@
 //! that emit it are recorded, as `invalid_sources` or, for a member of the
 //! field's full domain, as a missing coordinate.
 //!
+//! A scalar value must also be total: where the guard holds in a state of
+//! the layout, one of its alternatives holds, unless a recorded partial
+//! operator fails there. A value with no alternative would otherwise be
+//! written silently as code 0, the first alternative.
+//!
 //! Ported from `scripts/symbolic/engine.py` (`encode`, `layout_escape`,
 //! `build_initial`, `record_initial`).
 
@@ -20,7 +25,7 @@ use num_bigint::BigUint;
 
 use crate::allocate::sequence_path;
 use crate::bdd::{Bdd, Bit};
-use crate::branches::Call;
+use crate::branches::{Call, legal_codes};
 use crate::dialect;
 use crate::error::{Coord, Error, require};
 use crate::eval;
@@ -162,8 +167,10 @@ fn sequence_field(
         guard,
         "scalar assignment outside finite layout",
     )?;
-    let length: Value = Atom(within.clone()).into();
-    scalar_field(cx, &length, &sequence_path(path, 0)?, guard, out)?;
+    let covered = cx.manager.any(sequence.len.0.values())?;
+    require_total(cx, &covered, path, guard)?;
+    let length = Atom(within.clone());
+    write_scalar(cx, &length, &sequence_path(path, 0)?, guard, out)?;
     for position in 0..capacity {
         // The lengths that reach this position and those that do not.
         let mut reach = Vec::new();
@@ -189,8 +196,11 @@ fn sequence_field(
             .ok_or_else(|| Error::Bug("a sequence position outside the layout".to_owned()))?;
         let mut value = Atom::default();
         let mut escaped = OrderedMap::new();
+        let mut covered = cx.manager.not(&reach)?;
         if let Some(slot) = sequence.slots.get(position) {
             let slot = structural::scalar(cx, slot)?;
+            let any = cx.manager.any(slot.0.values())?;
+            covered = cx.manager.or(&covered, &any)?;
             for (key, condition) in slot.0.iter() {
                 let holds = cx.manager.and(condition, &reach)?;
                 if alphabet.contains(key) {
@@ -215,7 +225,8 @@ fn sequence_field(
             None => short,
         };
         value.0.insert(first.clone(), pinned);
-        scalar_field(cx, &value.into(), &field, guard, out)?;
+        require_total(cx, &covered, &field, guard)?;
+        write_scalar(cx, &value, &field, guard, out)?;
     }
     Ok(())
 }
@@ -347,7 +358,6 @@ fn scalar_field(
     let Some(leaf) = cx.model.layout.get(path) else {
         return Err(Error::Bug("a scalar field outside the layout".to_owned()));
     };
-    let bits = leaf.bits.clone();
     let alphabet = leaf.choices.clone().unwrap_or_default();
     // A Boolean expression assigned to a field over `FALSE` and `TRUE`, or
     // a set assigned to a field over sets.
@@ -366,6 +376,24 @@ fn scalar_field(
     let Value::Atom(atom) = value else {
         return Err(Error::refusal("scalar assignment outside finite layout"));
     };
+    let covered = cx.manager.any(atom.0.values())?;
+    require_total(cx, &covered, path, guard)?;
+    write_scalar(cx, atom, path, guard, out)
+}
+
+/// The bits of `atom` in the scalar field at `path`, once it is known total.
+fn write_scalar(
+    cx: &mut Cx<'_>,
+    atom: &Atom,
+    path: &Path,
+    guard: Option<&Bdd>,
+    out: &mut Bits,
+) -> Result<(), Error> {
+    let Some(leaf) = cx.model.layout.get(path) else {
+        return Err(Error::Bug("a scalar field outside the layout".to_owned()));
+    };
+    let bits = leaf.bits.clone();
+    let alphabet = leaf.choices.clone().unwrap_or_default();
     let outside: OrderedMap<Key, Bdd> = atom
         .0
         .iter()
@@ -395,6 +423,41 @@ fn scalar_field(
     Ok(())
 }
 
+/// Fails with a bug when the value of the field at `path`, whose
+/// alternatives hold in `covered`, has none in a state of the layout where
+/// `guard` holds (in every state for `Init`) and no partial operator of an
+/// action is recorded.
+fn require_total(
+    cx: &mut Cx<'_>,
+    covered: &Bdd,
+    path: &Path,
+    guard: Option<&Bdd>,
+) -> Result<(), Error> {
+    if cx.manager.is_true(covered) {
+        return Ok(());
+    }
+    let mut gap = cx.manager.not(covered)?;
+    if let Some(guard) = guard {
+        gap = cx.manager.and(&gap, guard)?;
+    }
+    if cx.manager.is_false(&gap) {
+        return Ok(());
+    }
+    let legal = legal_codes(cx)?;
+    gap = cx.manager.and(&gap, &legal)?;
+    let partials: Vec<Bdd> = cx.model.action_partials.values().cloned().collect();
+    for bad in &partials {
+        let defined = cx.manager.not(bad)?;
+        gap = cx.manager.and(&gap, &defined)?;
+    }
+    if cx.manager.is_false(&gap) {
+        return Ok(());
+    }
+    Err(Error::Bug(format!(
+        "a guarded value with no alternative for {path:?}"
+    )))
+}
+
 /// The membership bit of the set field at `path`.
 fn first_bit(cx: &Cx<'_>, path: &Path) -> Result<Bit, Error> {
     cx.model
@@ -411,7 +474,7 @@ fn first_bit(cx: &Cx<'_>, path: &Path) -> Result<Bit, Error> {
 /// # Errors
 ///
 /// The refusal `reason` when an alternative outside the layout can hold (in
-/// an action, where its guard holds), or
+/// an action, where its guard holds in a state that is no padding code), or
 /// a stop.
 pub fn layout_escape(
     cx: &mut Cx<'_>,
@@ -437,7 +500,13 @@ pub fn layout_escape(
         // take the step, as in `count < 2 /\ count' = count + 1` at the
         // bound.
         Some(guard) => {
-            let emitted = cx.manager.and(guard, &invalid)?;
+            let mut emitted = cx.manager.and(guard, &invalid)?;
+            // A padding code is no state: a value read from one, such as
+            // `y` in `x \cup {y}`, need not be in any layout.
+            if !cx.manager.is_false(&emitted) {
+                let legal = legal_codes(cx)?;
+                emitted = cx.manager.and(&emitted, &legal)?;
+            }
             require(cx.manager.is_false(&emitted), reason)
         }
         None => require(cx.manager.is_false(&invalid), reason),

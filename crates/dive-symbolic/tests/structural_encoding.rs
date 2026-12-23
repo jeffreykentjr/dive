@@ -417,3 +417,50 @@ fn tail_and_append_write_the_one_encoding() -> Outcome<()> {
     }
     Ok(())
 }
+
+/// A value with no alternative under its guard must fail, not be written as
+/// code 0, the first alternative.
+#[test]
+fn a_guarded_value_without_an_alternative_is_a_bug() -> Outcome<()> {
+    let doc = document()?;
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits).map_err(text)?;
+    let mut model = Model::new(doc.clone(), &manager);
+    let mut probe = Silent;
+    let mut cx = Cx::new(
+        &doc.ir,
+        &mut manager,
+        &mut model,
+        &Base,
+        &limits,
+        &mut probe,
+    );
+    let truth = cx.manager.constant(true);
+    let element: Members = alphabet(2)
+        .into_iter()
+        .map(|key| (key, truth.clone()))
+        .collect();
+    let mut types = Types::new();
+    types.insert(VarId(0), Value::seq_space(1, element.into()));
+    cx.model.types = types.clone();
+    let plan = Plan {
+        order_by_path: true,
+        table_order: None,
+        state_bit_limit: 64,
+    };
+    allocate::allocate(&mut cx, &types, &[], &plan).map_err(text)?;
+    let value: Value = Sequence {
+        len: std::iter::once((Key::Int(1), truth.clone())).collect::<Atom>(),
+        slots: vec![Atom::default().into()],
+    }
+    .into();
+    let mut assigned = Assigned::new();
+    assigned.insert(VarId(0), value);
+    match encode::encode(&mut cx, &assigned, Some(&truth)) {
+        Err(Error::Bug(message)) if message.contains("no alternative") => {}
+        other => return Err(format!("{other:?}")),
+    }
+    let never = cx.manager.constant(false);
+    encode::encode(&mut cx, &assigned, Some(&never)).map_err(text)?;
+    Ok(())
+}
