@@ -443,6 +443,11 @@ pub struct Model {
     pub types: Types,
     /// Sources that emit an assignment outside the layout.
     pub invalid_sources: Bdd,
+    /// More such sources, as the separate terms a symbolic path records:
+    /// their union can be far larger than any layer it is tested against,
+    /// so it is never built ([`Model::leaves_layout`]). They may also hold
+    /// states with a spare bit pattern, which no layer holds.
+    pub escaped_sources: Vec<Bdd>,
     /// Which formula is being read for a dialect that checks partial
     /// operators against the states it reaches
     /// ([`Dialect::defers_partials`]): `None` elsewhere, where a partial
@@ -524,6 +529,7 @@ impl Model {
             initial_missing: Vec::new(),
             types: OrderedMap::new(),
             invalid_sources: manager.constant(false),
+            escaped_sources: Vec::new(),
             deferring: None,
             action_partials: OrderedMap::new(),
             invariant_partials: OrderedMap::new(),
@@ -557,6 +563,28 @@ impl Model {
         states: &Bdd,
     ) -> Result<(), Error> {
         refuse_met(manager, states, &self.invariant_partials)
+    }
+
+    /// Keeps `sources` as one more term of the invalid sources.
+    pub fn record_escaped(&mut self, manager: &Manager, sources: Bdd) {
+        if !manager.is_false(&sources) && !self.escaped_sources.contains(&sources) {
+            self.escaped_sources.push(sources);
+        }
+    }
+
+    /// Whether one of `admitted` emits an assignment outside the layout.
+    ///
+    /// # Errors
+    ///
+    /// A stop.
+    pub fn leaves_layout(&self, manager: &mut Manager, admitted: &Bdd) -> Result<bool, Error> {
+        for sources in std::iter::once(&self.invalid_sources).chain(&self.escaped_sources) {
+            let emitted = manager.and(admitted, sources)?;
+            if !manager.is_false(&emitted) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Refuses the first recorded action partial operator that fails in one

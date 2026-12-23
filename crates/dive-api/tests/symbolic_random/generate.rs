@@ -839,6 +839,7 @@ pub fn model(seed: u64) -> Model {
         4..14 => return shapes::family(seed, random),
         14..20 => return shapes::whole(seed, random),
         20..28 => return shapes::proof(seed, random),
+        28..34 => return shapes::patterns(seed, random),
         _ => {}
     }
     let symmetric = random.chance(20);
