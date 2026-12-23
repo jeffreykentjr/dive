@@ -78,7 +78,11 @@ fn worker_at(
     timeout: Duration,
 ) -> Result<Worker, Box<dyn std::error::Error>> {
     let mut child = Command::new(std::env::current_exe()?)
-        .args(["--exact", "worker_process_entry", "--nocapture"])
+        .args([
+            "--exact",
+            "distributed::worker_process_entry",
+            "--nocapture",
+        ])
         .env("DIVE_TEST_WORKER_SOURCE", &req.file)
         .env("DIVE_TEST_WORKER_KEY", key)
         .env("DIVE_TEST_WORKER_ADDRESS", address.to_string())

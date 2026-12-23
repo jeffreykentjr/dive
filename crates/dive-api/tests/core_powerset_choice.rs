@@ -1,7 +1,6 @@
 //! A prefix proves a CHOOSE witness without claiming an exhausted powerset.
 #![allow(clippy::expect_used, reason = "trace fixture assertions")]
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 
 use dive_runtime::CheckOptions;
 

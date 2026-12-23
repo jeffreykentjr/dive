@@ -625,7 +625,7 @@ visits `0, 2, 3`, so dropping `4` leaves another valid counterexample and is not
 a negative control for that simulation. From a source checkout:
 
 ```sh
-cargo test -p dive-api --test trace_control_modes --locked
+cargo test -p dive-api --test traces --locked trace_control_modes::
 ```
 
 See the `dive_api::trace` API documentation and the

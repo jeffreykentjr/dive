@@ -1,6 +1,5 @@
 //! Canonical set construction, symbolic domains and independently replayable words.
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_receiver_consumers.json");
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, ExitConvention, check_file, check_file_core_opts};

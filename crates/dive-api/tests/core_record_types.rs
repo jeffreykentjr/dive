@@ -1,7 +1,6 @@
 //! Importing unions of record families preserves membership and real enumeration.
 #![allow(clippy::expect_used, reason = "test fixtures")]
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 
 use dive_runtime::CheckOptions;
 

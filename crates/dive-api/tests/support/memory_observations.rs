@@ -1,4 +1,5 @@
 //! Validate finite-budget sampling while excluding two run-specific numbers.
+#![allow(clippy::expect_used, reason = "a malformed report fails the test")]
 
 /// Retains the entire memory contract and all semantic report fields.
 ///

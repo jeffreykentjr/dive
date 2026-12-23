@@ -38,7 +38,7 @@ python3 -I crates/dive-api/tests/fixtures/checker/dfid/capture-secondary.py \
 cargo build -p dive-cli --locked
 python3 -I crates/dive-api/tests/fixtures/checker/dfid/compare.py \
   --dive target/debug/dive --report conformance/reports/dfid-primary-controls.json
-cargo test -p dive-api --test dfid --test core_dfid --locked
+cargo test -p dive-api --test simulation --test core --locked dfid::
 ```
 
 The report accounts every primary control; it does not turn unstable references

@@ -3,8 +3,7 @@
     clippy::expect_used,
     reason = "fixture/setup failures are test failures"
 )]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/simulate_print.json");
 const CORE: &str = include_str!("fixtures/core/simulate_print.json");
 

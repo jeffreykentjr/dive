@@ -10,7 +10,7 @@
 //! digest. The records live in `tests/fixtures/agreed/<test file>.json`,
 //! grouped by test.
 
-#![allow(dead_code, reason = "each test binary uses a subset")]
+#![allow(dead_code, reason = "each test program uses a subset")]
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -23,8 +23,17 @@ thread_local! {
     static PASSES: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::new());
 }
 
+/// The running test's file module and its name within that file. A test
+/// thread is named `<file module>::<test>`; records are keyed by the latter.
+fn running_test() -> (String, String) {
+    let thread = std::thread::current();
+    let name = thread.name().unwrap_or("main");
+    let (file, test) = name.split_once("::").unwrap_or(("main", name));
+    (file.to_owned(), test.to_owned())
+}
+
 fn next_key(site: &str) -> String {
-    let test = std::thread::current().name().unwrap_or("main").to_owned();
+    let (_, test) = running_test();
     PASSES.with(|passes| {
         let mut passes = passes.borrow_mut();
         let site = format!("{test}::{site}");
@@ -236,7 +245,7 @@ pub fn check_eq<A: Debug + PartialEq<B> + ?Sized, B: Debug + ?Sized>(
 /// These records come from Core alone. They pin cases where Core's result is
 /// its own contract rather than the result both engines agreed on, such as a
 /// documented compatibility gap. With `DIVE_CORE_RECORD_DIR` set, the record
-/// is written to `<dir>/<test binary>/<key>` instead of compared.
+/// is written to `<dir>/<test file>/<key>` instead of compared.
 ///
 /// # Panics
 ///
@@ -250,10 +259,7 @@ pub fn check_core<T: Debug + ?Sized>(records: &str, site: &str, actual: &T) {
     let rendering = format!("{actual:?}");
     if let Some(dir) = std::env::var_os("DIVE_CORE_RECORD_DIR") {
         let key = next_key(site);
-        let exe = std::env::current_exe().expect("test binary");
-        let stem = exe.file_stem().expect("binary name").to_string_lossy();
-        let binary = stem.rsplit_once('-').map_or(&*stem, |(name, _)| name);
-        let dir = std::path::Path::new(&dir).join(binary);
+        let dir = std::path::Path::new(&dir).join(running_test().0);
         std::fs::create_dir_all(&dir).expect("record directory");
         std::fs::write(dir.join(key.replace('/', "%")), record(&rendering)).expect("record");
         return;

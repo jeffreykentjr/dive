@@ -1,8 +1,6 @@
 //! Ordinary row errors require demand, actual prefix facts and fresh validation.
-#[path = "support/core_final.rs"]
-mod core_final;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::core_final;
+use crate::refused;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

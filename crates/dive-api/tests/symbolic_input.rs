@@ -9,7 +9,7 @@
 //! the library. After an intended format change, rewrite them with
 //!
 //! ```sh
-//! cargo test -p dive-api --test symbolic_input -- --ignored regenerate
+//! cargo test -p dive-api --test symbolic -- --ignored symbolic_input::regenerate
 //! ```
 
 use dive_api::symbolic::finite::{FiniteCover, FiniteQuestion};
