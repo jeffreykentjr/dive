@@ -747,3 +747,10 @@ id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
 license = "MIT"
 layout = "examples-manifest"
+
+# A global cfg value or substitution over a module-scoped one (#2138).
+[[corpus]]
+id = "substitution-precedence"
+path = "conformance/corpus/substitution-precedence"
+license = "MIT"
+layout = "examples-manifest"
