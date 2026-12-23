@@ -158,7 +158,7 @@ pub(super) fn settle(watch: &budget::Watch, error: Error) -> Error {
 /// A revision's path as the rows print it. `check.py` reads the checked
 /// module and configuration as `Path`s, and the `--recheck` pairs as the
 /// strings given.
-pub(super) fn printed(index: usize, path: &Path) -> String {
+pub(in crate::symbolic) fn printed(index: usize, path: &Path) -> String {
     if index == 0 {
         python_path(path)
     } else {

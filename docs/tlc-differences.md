@@ -2063,6 +2063,12 @@ When an open comparison decides one of them, as in
 
 `--compat=tlc` keeps TLC's comparisons and errors.
 
+Membership in a difference from `Nat` or `Int` is decided without building
+the set. When `x` is outside the left operand, the right one is not
+evaluated, so `x \notin Nat \ {1 \div 0}` with `x = -1` is `TRUE`. TLC
+evaluates the operand first and stops with the division error. The symbolic
+strategies answer this in either profile.
+
 ## D-059: Liveness under a VIEW whose steps into one class differ
 
 | | |

@@ -44,6 +44,7 @@ use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
+use crate::eval::comprehension::read_or_defer;
 use crate::input::Profile;
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
@@ -316,12 +317,25 @@ pub fn def(cx: &mut Cx<'_>, def: DefId, env: &Env, assigned: &Assigned) -> Resul
 /// The refusals of [`apply_call`] and of the body.
 pub fn apply(
     cx: &mut Cx<'_>,
-    callee: &OpRef,
+    op: &OpRef,
     args: &[Arg],
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (body, frame) = apply_call(cx, callee, args, env, assigned)?;
+    let (bound, through) = callee(cx, op, env)?;
+    // The method of the pinned `Bits.class` replaces the definition's body.
+    let native = cx.ir.defs().get(bound.def.index()).and_then(|def| def.std);
+    if native == Some(StdOp::BitsAnd) {
+        let values = args
+            .iter()
+            .map(|arg| match arg {
+                Arg::Expr { expr, .. } => eval::eval(cx, *expr, env, assigned),
+                Arg::Op { .. } => Err(Error::refusal("operator argument")),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        return super::numeric::numeric(cx, StdOp::BitsAnd, &values);
+    }
+    let (body, frame) = call_frame(cx, bound, args, env, assigned, through)?;
     eval::eval(cx, body, &frame, assigned)
 }
 
@@ -411,7 +425,8 @@ pub fn apply_call(
 /// The body of a user operator and the environment of its arguments:
 /// the Python engine's `call`. The arguments are evaluated left to right in
 /// the caller's environment; the frame binds slot `i` to argument `i` and
-/// nothing else. An operator argument is bound by name in the frame's
+/// nothing else. An argument whose reading meets a partial operator is bound
+/// [`Lazy`], as a `LET` value is, and read where the body uses it. An operator argument is bound by name in the frame's
 /// operators.
 ///
 /// # Errors
@@ -480,9 +495,15 @@ fn call_frame(
         match arg {
             Arg::Expr { expr, .. } => {
                 let before = cx.model.stale_reads;
-                let value = eval::eval(cx, *expr, env, assigned)?;
+                let value = read_or_defer(cx, *expr, env, assigned)?;
                 frame.mark_stale(Slot(slot), stale(cx, *expr, before));
-                frame.locals.insert(Slot(slot), value);
+                match value {
+                    Some(value) => {
+                        frame.locals.insert(Slot(slot), value);
+                    }
+                    // TLC reads an argument where the body uses it.
+                    None => frame.bind_lazy(Slot(slot), Lazy::new(*expr, env.clone())),
+                }
             }
             // A user definition, a `LAMBDA` or a parameter passed on is
             // bound with the frame it encloses; any other operator argument
@@ -757,27 +778,40 @@ pub fn fcn_apply(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let function = eval::eval(cx, fcn, env, assigned)?;
+    if !matches!(
+        function,
+        Value::Function(_) | Value::Atom(_) | Value::Sequence(_)
+    ) {
+        return Err(Error::refusal("function application"));
+    }
+    let argument = eval::eval(cx, arg, env, assigned)?;
+    apply_value(cx, function, &argument)
+}
+
+/// [`fcn_apply`] of an evaluated function and argument.
+///
+/// # Errors
+///
+/// Those of [`fcn_apply`].
+pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result<Value, Error> {
     let function = match function {
         Value::Function(function) => function,
         Value::Atom(tuples) => {
-            let argument = eval::eval(cx, arg, env, assigned)?;
-            return by_index(cx, &argument, |cx, key| {
+            return by_index(cx, argument, |cx, key| {
                 super::records::component(cx, &tuples, key)
             });
         }
         Value::Sequence(sequence) => {
-            let argument = eval::eval(cx, arg, env, assigned)?;
-            return by_index(cx, &argument, |cx, key| {
+            return by_index(cx, argument, |cx, key| {
                 super::structural::apply(cx, &sequence, key)
             });
         }
         _ => return Err(Error::refusal("function application")),
     };
-    let argument = eval::eval(cx, arg, env, assigned)?;
-    if let Some(value) = state_index(cx, &function, &argument)? {
+    if let Some(value) = state_index(cx, &function, argument)? {
         return Ok(value);
     }
-    let key = ops::key(cx, &argument)?;
+    let key = ops::key(cx, argument)?;
     if let Some(member) = function.0.get(&key) {
         return Ok(member.clone());
     }
@@ -788,7 +822,7 @@ pub fn fcn_apply(
 }
 
 /// The refusal of a function index live on a spare layout code.
-const SPARE_INDEX: &str = "function index on a spare layout code";
+pub(crate) const SPARE_INDEX: &str = "function index on a spare layout code";
 
 /// `read(k)` under the condition of each live alternative `k` of a
 /// state-dependent index, the last one standing for the rest; `read` of
@@ -1416,7 +1450,7 @@ fn builtin_name(op: BuiltinOp) -> String {
 
 /// Whether `set` is `Nat` (`Some(false)`) or `Int` (`Some(true)`), which
 /// have no finite value but whose membership is decided.
-fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
+pub(super) fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
     // A configuration that gives `Nat` or `Int` a value (`CONSTANT Nat =
     // {0, 1}`) replaces the set; the general path refuses it by name.
     let replaced = cx.model.overrides.keys().any(|def| {
@@ -1491,7 +1525,8 @@ fn integer_membership(
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
-/// `Int` with one bound name (`{n \in Nat : P}`), alone or as such a
+/// `Int` with one bound name (`{n \in Nat : P}`), or a difference whose left
+/// operand is one of these or `Nat` or `Int` (`Nat \ {0}`), alone or as such a
 /// codomain. Bare `Nat` and `Int` are decided by [`integer_membership`].
 fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
     match &eval::node(cx.ir, set)?.expr {
@@ -1504,6 +1539,13 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
                 Some(domain) => integer_set(cx, domain)?.is_some(),
                 None => false,
             }),
+        Expr::Builtin {
+            op: BuiltinOp::SetMinus,
+            args,
+        } => match args.first() {
+            Some(&left) => Ok(integer_set(cx, left)?.is_some() || pointwise_set(cx, left)?),
+            None => Ok(false),
+        },
         _ => Ok(false),
     }
 }
@@ -1583,6 +1625,26 @@ fn pointwise_membership(
                 found = cx.manager.or(&found, &term)?;
             }
             Ok(found)
+        }
+        Expr::Builtin {
+            op: BuiltinOp::SetMinus,
+            args,
+        } if pointwise_set(cx, set)? => {
+            let &[left, right] = &**args else {
+                return Err(Error::Bug("a difference without two operands".to_owned()));
+            };
+            let inside = cx.nested(|cx| pointwise_membership(cx, value, left, env, assigned))?;
+            if cx.manager.is_false(&inside) {
+                return Ok(inside);
+            }
+            // Read the right operand only for a member of the left one. TLC
+            // evaluates the operand set first, so it can fail where this
+            // does not (D-062).
+            let removed = ops::narrowed(cx, &inside, |cx| {
+                cx.nested(|cx| pointwise_membership(cx, value, right, env, assigned))
+            })?;
+            let kept = cx.manager.not(&removed)?;
+            cx.manager.and(&inside, &kept)
         }
         _ => {
             let space = eval::eval(cx, set, env, assigned)?;
