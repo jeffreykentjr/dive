@@ -1,0 +1,1391 @@
+{
+  "oracle": "apalache-3fd4af603",
+  "queries": 69,
+  "totals": {
+    "symbolic": {
+      "agree": 28,
+      "masked": 1,
+      "oracle-refused": 7,
+      "dive-inconclusive": 1,
+      "dive-unsupported": 32
+    },
+    "symbolic-path": {
+      "agree": 50,
+      "masked": 1,
+      "oracle-refused": 7,
+      "dive-unsupported": 11
+    }
+  },
+  "rows": [
+    {
+      "query": "apalache-probes/specs/SkolemEmptyRange@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Inv",
+        "length": 1
+      }
+    },
+    {
+      "query": "apalache-probes/specs/SkolemEmptyRange@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/SkolemEmptyFunSet@bounded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "binder over a non-atomic set"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/SkolemEmptyFunSet@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Counter@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Small",
+        "length": 3
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Counter@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Counter@short",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Counter@short",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Halts@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "executions-too-short",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "executions-too-short"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Halts@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "executions-too-short",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/PartialOperator@bounded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "SequencesHead of the empty sequence"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/PartialOperator@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Inductive@proved",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "all",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Inductive@proved",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "prove-inductive",
+      "dive": {
+        "verdict": "inductive-safety"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Inductive@not-inductive",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "all",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Inductive@not-inductive",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "prove-inductive",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Family@bounded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigValueNotAssignedToConstantParam), message: \"The constant parameter N is not assigned a value by the configuration file.\" }, output: [] }"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Family@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigValueNotAssignedToConstantParam), message: \"The constant parameter N is not assigned a value by the configuration file.\" }, output: [] }"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Lasso@holds",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "temporal",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Lasso@holds",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "temporal",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Lasso@violated",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "temporal",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Lasso@violated",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "temporal",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Generated@bounded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "Dive frontend: Apalache!Gen (only Apalache gives it its meaning; the module's definition is a placeholder)"
+      }
+    },
+    {
+      "query": "apalache-probes/specs/Generated@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "Dive frontend: Apalache!Gen (only Apalache gives it its meaning; the module's definition is a placeholder)"
+      }
+    },
+    {
+      "query": "examples/specifications/CigaretteSmokers/APCigaretteSmokers@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/CigaretteSmokers/APCigaretteSmokers@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/CoffeeCan/APCoffeeCan@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/CoffeeCan/APCoffeeCan@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/DieHard/APDieHarder@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/DieHard/APDieHarder@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/DiningPhilosophers/APDiningPhilosophers@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/DiningPhilosophers/APDiningPhilosophers@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/Disruptor/APDisruptor_MPMC@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/Disruptor/APDisruptor_MPMC@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/Disruptor/APDisruptor_SPMC@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/Disruptor/APDisruptor_SPMC@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/EinsteinRiddle/Einstein@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "FindSolution",
+        "length": 0
+      }
+    },
+    {
+      "query": "examples/specifications/EinsteinRiddle/Einstein@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/FiniteMonotonic/APCRDT@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/FiniteMonotonic/APCRDT@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/FiniteMonotonic/APReplicatedLog@bounded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "cannot certify inferred finite layout: enabled assignment leaves bounds for executed, log"
+      }
+    },
+    {
+      "query": "examples/specifications/FiniteMonotonic/APReplicatedLog@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/FlashProtocol/APFlashWithMutex@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/FlashProtocol/APFlashWithMutex@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanCMPWithMutex@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanCMPWithMutex@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanControl@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanControl@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanData@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanData@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/MisraReachability/APParReach@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/MisraReachability/APParReach@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/MissionariesAndCannibals/APMissionariesAndCannibals@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/MissionariesAndCannibals/APMissionariesAndCannibals@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Solution",
+        "length": 11
+      }
+    },
+    {
+      "query": "examples/specifications/Moving_Cat_Puzzle/APCat@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/Moving_Cat_Puzzle/APCat@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/ReadersWriters/APReadersWriters@bounded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "sequence operator exceeds 16384 alternatives"
+      }
+    },
+    {
+      "query": "examples/specifications/ReadersWriters/APReadersWriters@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpanningTree/APSpanTree@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "executions-too-short",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "executions-too-short"
+      }
+    },
+    {
+      "query": "examples/specifications/SpanningTree/APSpanTree@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "executions-too-short",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/AsynchronousInterface/APAsynchInterface@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/AsynchronousInterface/APAsynchInterface@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/AsynchronousInterface/APChannel@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/AsynchronousInterface/APChannel@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Composing/APChannel@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Composing/APChannel@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Composing/APHourClock@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Composing/APHourClock@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APChannel@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APChannel@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APInnerFIFO@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APInnerFIFO@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APInnerFIFOInstanced@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APInnerFIFOInstanced@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APMCInnerFIFO@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "ChannelTypeInvariants",
+        "length": 8
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APMCInnerFIFO@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/HourClock/APHourClock@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/HourClock/APHourClock@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/HourClock/APHourClock2@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/HourClock/APHourClock2@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Liveness/APHourClock@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Liveness/APHourClock@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Liveness/APLiveHourClock@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Liveness/APLiveHourClock@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/acp/APACP_SB@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/acp/APACP_SB@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/barriers/APBarrier@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/barriers/APBarrier@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/bcastFolklore/APbcastFolklore@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/bcastFolklore/APbcastFolklore@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/bosco/APbosco@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/bosco/APbosco@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/c1cs/APc1cs@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/c1cs/APc1cs@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-inconclusive",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "stopped",
+        "reason": "time limit"
+      }
+    },
+    {
+      "query": "examples/specifications/chang_roberts/APChangRoberts@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "executions-too-short",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "executions-too-short"
+      }
+    },
+    {
+      "query": "examples/specifications/chang_roberts/APChangRoberts@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "executions-too-short",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/ewd426/APTokenRing@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/ewd426/APTokenRing@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/ewd840/APEWD840@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/ewd840/APEWD840@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/ewd840/APSyncTerminationDetection@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/ewd840/APSyncTerminationDetection@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/glowingRaccoon/APclean@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/glowingRaccoon/APclean@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/glowingRaccoon/APstages@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/glowingRaccoon/APstages@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/lamport_mutex/APLamportMutex@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/lamport_mutex/APLamportMutex@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/nbacg_guer01/APnbacg_guer01@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/nbacg_guer01/APnbacg_guer01@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/spanning/APspanning@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/spanning/APspanning@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/tcp/APtcp@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "bounded-safe"
+      }
+    },
+    {
+      "query": "examples/specifications/tcp/APtcp@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/transaction_commit/APTCommit@bounded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "executions-too-short",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "executions-too-short"
+      }
+    },
+    {
+      "query": "examples/specifications/transaction_commit/APTCommit@bounded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "executions-too-short",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "success"
+      }
+    },
+    {
+      "query": "examples/specifications/cf1s-folklore/APcf1s_folklore@bounded",
+      "strategy": "symbolic-path",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/cf1s-folklore/APcf1s_folklore@bounded",
+      "strategy": "symbolic",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/Chameneos/APChameneos@bounded",
+      "strategy": "symbolic-path",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/Chameneos/APChameneos@bounded",
+      "strategy": "symbolic",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/FiniteMonotonic/APDistributedReplicatedLog@bounded",
+      "strategy": "symbolic-path",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/FiniteMonotonic/APDistributedReplicatedLog@bounded",
+      "strategy": "symbolic",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/KeyValueStore/APKeyValueStore@bounded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "unbounded or tuple CHOOSE"
+      }
+    },
+    {
+      "query": "examples/specifications/KeyValueStore/APKeyValueStore@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "unbounded or tuple CHOOSE"
+      }
+    },
+    {
+      "query": "examples/specifications/Majority/APMajority@bounded",
+      "strategy": "symbolic-path",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/Majority/APMajority@bounded",
+      "strategy": "symbolic",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/MisraReachability/APReachable@bounded",
+      "strategy": "symbolic-path",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/MisraReachability/APReachable@bounded",
+      "strategy": "symbolic",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/Prisoners/APPrisoners@bounded",
+      "strategy": "symbolic-path",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/Prisoners/APPrisoners@bounded",
+      "strategy": "symbolic",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/Prisoners_Single_Switch/APPrisoner@bounded",
+      "strategy": "symbolic-path",
+      "grade": "masked",
+      "apalache": "violation"
+    },
+    {
+      "query": "examples/specifications/Prisoners_Single_Switch/APPrisoner@bounded",
+      "strategy": "symbolic",
+      "grade": "masked",
+      "apalache": "violation"
+    },
+    {
+      "query": "examples/specifications/SingleLaneBridge/APSingleLaneBridge@bounded",
+      "strategy": "symbolic-path",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/SingleLaneBridge/APSingleLaneBridge@bounded",
+      "strategy": "symbolic",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/DieHard/APADieHardest@bounded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigValueNotAssignedToConstantParam), message: \"The constant parameter Capacities is not assigned a value by the configuration file.\" }, output: [] }"
+      }
+    },
+    {
+      "query": "examples/specifications/DieHard/APADieHardest@bounded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigValueNotAssignedToConstantParam), message: \"The constant parameter Capacities is not assigned a value by the configuration file.\" }, output: [] }"
+      }
+    },
+    {
+      "query": "examples/specifications/tcp/IndInv_apa@inductive",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "base",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "unsupported action guard: Quant"
+      }
+    },
+    {
+      "query": "examples/specifications/tcp/IndInv_apa@inductive",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "no-error",
+      "obligation": "prove-inductive",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    }
+  ]
+}
