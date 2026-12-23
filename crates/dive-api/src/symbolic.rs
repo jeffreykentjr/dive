@@ -442,7 +442,6 @@ fn check_config(cfg: &dive_config::ModelConfig, orbits: bool) -> Result<(), Expo
     if (!orbits && !cfg.properties.is_empty())
         || !cfg.action_constraints.is_empty()
         || cfg.view.is_some()
-        || cfg.alias.is_some()
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
         || cfg.rl_reward.is_some()
