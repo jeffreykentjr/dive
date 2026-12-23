@@ -109,6 +109,8 @@ mod symbolic_record_functions;
 mod symbolic_record_init;
 #[path = "../symbolic_rejection_diagnostics.rs"]
 mod symbolic_rejection_diagnostics;
+#[path = "../symbolic_repeated_assignment.rs"]
+mod symbolic_repeated_assignment;
 #[path = "../symbolic_sequence_domain.rs"]
 mod symbolic_sequence_domain;
 #[path = "../symbolic_sequences.rs"]
@@ -131,8 +133,6 @@ mod symbolic_substitution;
 mod symbolic_tuple_equality;
 #[path = "../symbolic_tuples.rs"]
 mod symbolic_tuples;
-#[path = "../symbolic_repeated_assignment.rs"]
-mod symbolic_repeated_assignment;
 #[path = "../symbolic_violation_depth.rs"]
 mod symbolic_violation_depth;
 #[path = "../symbolic_whole_layout.rs"]
