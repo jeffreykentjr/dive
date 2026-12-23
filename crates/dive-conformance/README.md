@@ -713,3 +713,17 @@ It covers every corpus with model goldens and writes `DIR/record.json`: per
 strategy, the totals, every disagreement and the refusal reasons ranked by
 models affected. The committed record is
 `conformance/studies/symbolic-lane.json`.
+
+## Scoreboard
+
+`conformance/studies/scoreboard.json` is the 0.3 work queue: construct and
+configuration rows graded on the `scoreboard` corpus, command rows checked
+against the pinned `--help`, and every Examples and holdout specification with
+its scope, each strategy's outcome and every blocker. A row blocker is found by
+reading the source text, so it can miss or over-count a use. Rebuild it from a
+lane run on the same machine:
+
+```sh
+python3 scripts/symbolic-lane.py run --out EMPTY_DIR
+python3 scripts/scoreboard.py EMPTY_DIR --sha "$(git rev-parse HEAD)"
+```
