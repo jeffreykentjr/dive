@@ -137,6 +137,48 @@ The seeded entries explain the v1.7.4-vs-pin report: CommunityModules, `TLCExt`/
 - Every selected model and module gets exactly one outcome; one without a golden is `oracle-error`. The exception is an implementation that refuses every model (`Implementation::models_unsupported`): its models are `unsupported`, and the detail notes a missing golden. The summary asserts that the totals equal the selection.
 - Pass `--observe-missing-goldens` to run selected in-scope models without a golden at each requested worker count. The model row stays `oracle-error`. Its `runs` record the implementation verdict, counts, elapsed time and any refusal or stop reason. They establish no parity or trace certification. Each observation uses the usual per-model timeout and resource options. A corrupt or outdated golden remains a harness error. Manifest exclusions marked `oracle_timeout = true` also get non-oracle observations when the golden is absent. Those models retain their `out-of-scope` grade. Other exclusions stay skipped.
 
+## Apalache oracle
+
+TLC is the oracle for explicit checking. Symbolic questions (bounded search,
+induction, temporal lassos, constant families) are also asked of one pinned
+Apalache build, `[[apalache]]` in `conformance/oracles.toml`: the jar upstream CI
+published for a commit with the missed-violation fixes no release has yet, with
+its own JRE. It is downloaded and verified on demand, and no required CI job
+runs it.
+
+The questions are `conformance/apalache/queries.toml`; goldens are
+`conformance/golden/<apalache-id>/<corpus>/<module>.<name>.json`. Probe modules
+under `conformance/apalache/probes/` carry an expected verdict, so a build that
+misses their violations writes no golden.
+
+```sh
+cargo run -p dive-conformance --release -- corpus fetch --corpus examples
+cargo run -p dive-conformance --release -- apalache generate --jobs 4
+cargo build -p dive-cli --release
+cargo run -p dive-conformance --release -- apalache compare \
+    --dive-bin target/release/dive --out /tmp/apalache-compare.json
+```
+
+Grading never counts what Apalache does not decide:
+
+- Deadlock is not graded: every run passes `--no-deadlock`.
+- `Head(<<>>)`, `CHOOSE` over an empty set and a missing record field are not
+  errors in Apalache, so a dive evaluation error is `masked`.
+- A false `ASSUME` passes vacuously there.
+- Lengths count transitions; TLC's depth counts states.
+- A cfg with `CONSTRAINT` or `ACTION_CONSTRAINT`, which Apalache ignores, is
+  rejected. So is `PROPERTY` outside a temporal query.
+- Temporal queries follow `Next` only: no fairness, and stuttering only where
+  `Next` allows it.
+- A timeout, a crash or an SMT timeout (Apalache then assumes the invariant
+  holds) writes no golden.
+- Apalache and TLC share apalache#3477: unequal function sets with empty
+  domains or codomains compare unequal.
+
+`compare` grades bounded queries with `dive check --strategy symbolic-path`.
+Questions `dive check` cannot yet be asked (induction with a separate step
+predicate, `--cinit`, temporal) grade `no-dive-command`.
+
 ## Corpora
 
 `conformance/corpora.toml` pins each corpus and its `layout`:
