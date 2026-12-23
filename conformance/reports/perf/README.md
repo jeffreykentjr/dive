@@ -26,6 +26,8 @@ The scripts that produced the records are in
 
 [The bounded peer panel at 12879e637](2026-12-23-bounded-peer-panel-12879e637.json) reruns the 46 configurations with Manyan, Apalache and dive `symbolic-path` on one c7i.4xlarge, three passes each.
 
+[Seven-key KVS at one and eight workers](2026-12-23-kvs-3tx-7-workers-12879e637.json) times `kvs-3tx-7` at 12879e637 on one c7i.4xlarge; eight workers take 2.91 times as long as one.
+
 [The 46 bounded peer configurations](2026-11-22-bounded-peers.json), [Core's explicit prefix on the same inputs](2026-11-22-explicit-prefix.json), [Elevator fairness controls](2026-11-22-elevator-fairness.json) and [the published Recomp-Verify and Scimitar artifacts](2026-11-22-published-peer-artifacts.json) have a shared [reproduction guide and interpretation](../../../docs/internal/survey/verification-workloads.md#bounded-checking-fairness-and-proofs).
 
 [Initial-assignment constraints](2026-11-23-bounded-initial-assignments.json) compare bound-zero and bound-five Einstein against pinned Manyan and Apalache, with exhaustive small permutation and changed-clue controls.
