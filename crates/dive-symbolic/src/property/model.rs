@@ -452,6 +452,11 @@ impl Property {
             .get(&expr)
             .map(|closed| (closed.value.clone(), closed.partials.clone()));
         if let Some((value, partials)) = hit {
+            // They were met in action position, where every disjunct is
+            // explored. An expression short-circuits, so it is read again.
+            if !partials.is_empty() && !cx.action_formula {
+                return Ok(None);
+            }
             // The failing states are those of the states this reading
             // looks at, as for an expression evaluated here.
             for (reason, bad) in &partials {

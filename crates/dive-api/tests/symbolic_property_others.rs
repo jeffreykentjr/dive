@@ -348,3 +348,33 @@ fn a_guarded_invariant_is_implied() -> Checked {
     assert_eq!(names(&row, "implied_invariants"), ["TypeInvariant", "F"]);
     Ok(())
 }
+
+/// `Next` reads `D` as an action, exploring both disjuncts; an invariant
+/// reads it as an expression, where the first one short-circuits.
+#[test]
+fn an_invariant_short_circuits_a_guard_that_next_read_first() -> Checked {
+    for (name, definitions, invariant) in [
+        ("notin", r"D == x \notin DOMAIN tab \/ tab[x] = 0", "D"),
+        ("above", r"D == x > 1 \/ tab[x] = 0", "D"),
+        ("through", "D == x > 1 \\/ tab[x] = 0\nE == D /\\ x >= 0", "E"),
+    ] {
+        let dir = folder(name)?;
+        let module = format!(
+            "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nTypeInvariant == x \\in 0..3\n\
+             tab == [i \\in {{0, 1}} |-> 0]\nSafe == x # 3\nCon == x < 2\n{definitions}\n\
+             Init == x = 0\nNext == x < 2 /\\ D /\\ x' = x + 1\n====\n"
+        );
+        let cfg = format!(
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n\
+             INVARIANT {invariant}\nCONSTRAINT Con\nCHECK_DEADLOCK FALSE\n"
+        );
+        write(&dir.0, &module, &cfg)?;
+        let (status, row) = proof(&dir.0, "Safe")?;
+        assert_eq!(status, Status::Success, "{name}: {row:?}");
+        assert_eq!(
+            names(&row, "implied_invariants"),
+            ["TypeInvariant", invariant]
+        );
+    }
+    Ok(())
+}
