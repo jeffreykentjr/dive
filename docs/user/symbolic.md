@@ -647,7 +647,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 
 | Field | Meaning |
 | --- | --- |
-| `verdict` | `success`, `invariant-violation`, `deadlock`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
+| `verdict` | `success`, `invariant-violation`, `deadlock`, `assumption-failure`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
@@ -665,12 +665,20 @@ module and configuration paths where defined by the strategy. A refusal, error o
 configured constants, established without enumerating the reachable states.
 See [how symbolic results differ from TLC](../tlc-differences.md#d-049-inductive-safety-proofs).
 
+### Models without a behavior
+
+A configuration that names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or
+property asks only for the `ASSUME`s. `symbolic`, `symbolic-path` and `auto`
+evaluate them as `dive check` does and report `success` with zero states, or
+`assumption-failure`. What the assumptions print is in the row's `output`.
+
 ### Exit codes
 
 The strategies exit with Core's code for the same outcome, under the same
 `--exit-codes native|tlc` convention (default `tlc`); see
 [exit codes](reports-and-errors.md#exit-codes). A validated invariant
-violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A
+violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A failed
+assumption of a model without a behavior exits 10 (12 native). A
 refusal or an inconclusive proof exits 3, an internal error 4, and a time or
 memory budget that runs out, or an interrupt, 5. An invalid combination of
 options exits 2, and a module SANY rejects exits 150 with Core's report. When

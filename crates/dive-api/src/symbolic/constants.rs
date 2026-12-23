@@ -1,0 +1,107 @@
+//! A model with no behavior: only `ASSUME`s to evaluate.
+//!
+//! A configuration that names no `INIT`, `NEXT`, `SPECIFICATION`,
+//! invariant or property leaves TLC nothing to explore: it evaluates the
+//! assumptions and succeeds with no states. There is no state space to
+//! encode, so the symbolic strategies hand the question to `dive check`'s
+//! evaluator and report its answer as a symbolic row (#2068). Anything
+//! other than success or a failed assumption is left to the strategy that
+//! was asked for.
+
+use std::time::Instant;
+
+use dive_symbolic::{Json, Mode, Row, formats};
+
+use super::request::{CheckRequest, Outcome, Status, Strategy};
+use super::strategy::symbolic::printed;
+use crate::ExitConvention;
+
+/// TLC's `EC.ExitStatus.VIOLATION_ASSUMPTION`.
+const TLC_ASSUMPTION: u8 = 10;
+
+/// The outcome of `request` when its model has no behavior.
+pub(super) fn run(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Option<Outcome> {
+    let started = Instant::now();
+    let asked = matches!(
+        request.strategy,
+        Strategy::Auto { .. } | Strategy::Symbolic | Strategy::SymbolicPath { .. }
+    );
+    let [revision] = request.revisions.as_slice() else {
+        return None;
+    };
+    if !asked
+        || request.mode != Mode::Search
+        || request.trace.is_some()
+        || request.write_predicate.is_some()
+        || request.verify_predicate.is_some()
+        || !behaviorless(request, &revision.config)
+    {
+        return None;
+    }
+    let check = crate::CheckRequest {
+        file: revision.module.clone(),
+        config: Some(revision.config.clone()),
+        compat_tlc: request.compat_tlc,
+        ..crate::CheckRequest::default()
+    };
+    // An unreadable input is reported by the strategy, as for any model.
+    let Ok(report) = crate::check_file(&check) else {
+        return None;
+    };
+    let document = report.to_json();
+    let mut row = Row::new();
+    // TLC ends a false assumption and one that fails to evaluate alike.
+    let failed_assumption = report.exit_code_for(ExitConvention::Tlc) == TLC_ASSUMPTION;
+    let status = match report.verdict() {
+        "success" => {
+            row.insert("verdict", "success")
+                .insert("distinct", 0_u64)
+                .insert("generated", 0_u64)
+                .insert("depth", 0_u64)
+                .insert("invariants", Json::Array(Vec::new()));
+            Status::Success
+        }
+        _ if failed_assumption => {
+            row.insert("verdict", "assumption-failure");
+            if let Some(message) = document["message"].as_str() {
+                row.insert("reason", message);
+            }
+            Status::Violation
+        }
+        _ => return None,
+    };
+    // What the assumptions printed.
+    let output: Vec<Json> = document["output"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|line| line.as_str().map(Json::from))
+        .collect();
+    if !output.is_empty() {
+        row.insert("output", Json::Array(output));
+    }
+    row.envelope(
+        formats::REPORT,
+        &printed(0, &revision.module),
+        &printed(0, &revision.config),
+    )
+    .seconds(started.elapsed().as_secs_f64());
+    rows(&row);
+    Some(Outcome::Done(status))
+}
+
+/// Whether the configuration names nothing to explore. A file that cannot
+/// be read or parsed is left to the strategy.
+fn behaviorless(request: &CheckRequest, config: &std::path::Path) -> bool {
+    let (reading, _) = super::profile_options(request.profile());
+    std::fs::read_to_string(config)
+        .ok()
+        .and_then(|text| dive_config::parse_with(&text, reading).into_config())
+        .is_some_and(|cfg| {
+            cfg.init.is_none()
+                && cfg.next.is_none()
+                && cfg.specification.is_none()
+                && cfg.invariants.is_empty()
+                && cfg.properties.is_empty()
+        })
+}
