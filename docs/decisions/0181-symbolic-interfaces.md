@@ -240,12 +240,14 @@ validation. Only the validator constructs `ValidatedTrace`. This section is
 implemented by architecture step 1, and exit codes stay those of ADR 0173.
 
 ```rust
+#[non_exhaustive]
+pub enum FaultClass { Evaluation, Assumption, Configuration }
 pub enum Claim { Exhaustive, Bounded { steps: u32 }, Inductive, Sampled { runs: u64, depth: u32 } }
 pub enum Outcome {
     Holds { claim: Claim, counts: Option<Counts> },
     Violation { kind: ViolationKind, trace: ValidatedTrace },
     NotProved { obligation: String, cti: Option<ValidatedTrace>, reason: String },
-    ModelError { class: FaultClass, at: Option<Span>, message: String, trace: Option<ValidatedTrace> },
+    ModelError { class: FaultClass, at: Option<Origin>, message: String, trace: Option<ValidatedTrace> },
     Unsupported(Unsupported),
     Stopped { reason: StopReason, progress: Progress },
     Failed { message: String },
