@@ -111,6 +111,11 @@ class Queue(unittest.TestCase):
         self.assertEqual(board.command_status({**have, "flag": "--cinit"}, text), "missing")
         self.assertEqual(board.command_status({**have, "flag": ""}, text), "missing")
 
+    def test_apalache_rows_are_dropped_and_totals_kept(self):
+        tally = {"oracle": "o", "queries": 2, "totals": {"symbolic": {"agree": 2}}, "rows": [1, 2]}
+        self.assertEqual(board.apalache_totals(tally),
+                         {"oracle": "o", "queries": 2, "totals": tally["totals"]})
+
     def test_encoding_is_json(self):
         record = {"schema": 1, "head": "h", "summary": {}, "out_of_scope_reasons": {},
                   "commands": {}, "rows": {}, "queue": {}, "models": [

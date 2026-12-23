@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Build the 0.3 scoreboard from a symbolic corpus lane run.
 
-The scoreboard is the work queue. It has three parts:
+The scoreboard is the work queue. It has four parts:
 
 * `rows`: one per construct or configuration form, graded by running every
   strategy on a tiny model of the `scoreboard` corpus against its TLC golden;
 * `commands`: one per command or flag, checked against the pinned CLI help;
+* `apalache`: the grades of the queries asked of the pinned Apalache;
 * `models`: every real specification (Examples and holdouts), classed in or out
   of scope, with each strategy's outcome and every blocker found for it.
 
@@ -402,6 +403,8 @@ def encode(record: dict) -> str:
               for s, q in record["queue"].items()}
     rows = {name: [ref(v[s]) for s in STRATEGIES] for name, v in record["rows"].items()}
     head = {k: record[k] for k in ("schema", "head", "summary", "out_of_scope_reasons", "commands")}
+    if "apalache" in record:
+        head["apalache"] = record["apalache"]
     head["strategies"] = list(STRATEGIES)
     head["queue_columns"] = {"rows": ["row", "models", "only_failing_row_of"],
                              "refusals": ["text", "models"]}
@@ -411,6 +414,11 @@ def encode(record: dict) -> str:
     parts.append('"models":[\n' + ",\n".join(one(m) for m in models) + "\n]")
     parts.append('"texts":[\n' + ",\n".join(one(t) for t in texts) + "\n]")
     return "{\n" + ",\n".join(parts) + "\n}\n"
+
+
+def apalache_totals(tally: dict) -> dict:
+    """Grades per strategy of an `apalache compare` tally."""
+    return {"oracle": tally["oracle"], "queries": tally["queries"], "totals": tally["totals"]}
 
 
 def checkout_dirs(root: Path, cache: Path) -> dict[str, Path]:
@@ -427,6 +435,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--oracle", default="tlc-2026.10.06.014338")
     parser.add_argument("--cache", type=Path, default=Path(
         os.environ.get("DIVE_CACHE_DIR") or Path.home() / ".cache/dive"))
+    parser.add_argument("--apalache", type=Path,
+                        default=ROOT / "conformance/studies/apalache-lane.json",
+                        help="an `apalache compare` tally")
     parser.add_argument("--out", type=Path, default=ROOT / "conformance/studies/scoreboard.json")
     args = parser.parse_args(argv)
     lane = load_lane()
@@ -443,6 +454,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ROOT / "conformance/golden" / args.oracle,
         (ROOT / "crates/dive-cli/tests/golden/command-help.txt").read_text(encoding="utf-8"),
         args.sha, lane)
+    record["apalache"] = apalache_totals(json.loads(args.apalache.read_text(encoding="utf-8")))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(encode(record), encoding="utf-8")
     print(json.dumps(record["summary"], indent=1))
