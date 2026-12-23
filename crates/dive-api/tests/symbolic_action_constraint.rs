@@ -130,12 +130,16 @@ fn symbolic_path_applies_action_constraints() {
         let row = path(model, states - 2, None);
         assert_eq!(row.get("verdict"), Some(&Json::from("bounded-safe")));
     }
-    // The rejected steps reach no layer, and are no deadlock.
-    for model in ["ActionCounts", "ActionNoDeadlock"] {
+    // Rejected steps reach no layer. `x = 2` only has a rejected step, so no
+    // execution is longer, and it is no deadlock.
+    for (model, verdict) in [
+        ("ActionCounts", "bounded-safe"),
+        ("ActionNoDeadlock", "executions-too-short"),
+    ] {
         let row = path(model, 12, None);
         assert_eq!(
             row.get("verdict"),
-            Some(&Json::from("bounded-safe")),
+            Some(&Json::from(verdict)),
             "{model}: {row:?}"
         );
     }
