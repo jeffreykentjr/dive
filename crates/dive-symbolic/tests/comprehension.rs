@@ -375,7 +375,6 @@ Large == {v : v \in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cup {11}}
             ("TupleFilter", "unbounded or tuple binder"),
             ("Compound", "set map of compound values"),
             ("Boolean", "set map of compound values"),
-            ("TwoBinders", "expected a single bound variable"),
             ("TupleMap", "unbounded or tuple binder"),
             ("MapDomain", "binder over a non-atomic set"),
             ("NotBoolean", "expected a Boolean expression"),
@@ -383,6 +382,7 @@ Large == {v : v \in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cup {11}}
             assert_eq!(refusal(value(cx, name))?, reason, "{name}");
         }
         assert_eq!(members(cx, "Large")?.items.len(), 11);
+        assert_eq!(members(cx, "TwoBinders")?.items.len(), 1);
         Ok(())
     })
 }
