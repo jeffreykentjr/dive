@@ -29,7 +29,11 @@ pub(super) fn run(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Option<
     let [revision] = request.revisions.as_slice() else {
         return None;
     };
+    // A path receipt is read or written only by the path strategy.
+    let receipt = matches!(&request.strategy, Strategy::SymbolicPath { receipt, .. }
+        if receipt.write.is_some() || receipt.verify.is_some());
     if !asked
+        || receipt
         || request.mode != Mode::Search
         || request.trace.is_some()
         || request.write_predicate.is_some()

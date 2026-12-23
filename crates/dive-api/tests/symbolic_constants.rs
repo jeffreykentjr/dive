@@ -11,7 +11,9 @@
 use std::path::{Path, PathBuf};
 
 use dive_api::ExitConvention;
-use dive_api::symbolic::{self, CheckRequest, ExitStatus, Json, Outcome, Row, Strategy};
+use dive_api::symbolic::{
+    self, CheckRequest, ExitStatus, Json, Outcome, PathReceipt, Row, Status, Strategy,
+};
 
 fn repository(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -77,4 +79,30 @@ fn a_model_with_a_behavior_is_not_answered_by_evaluation() {
         panic!("{rows:?}");
     };
     assert_ne!(row.get("distinct"), Some(&Json::from(0_u64)), "{row:?}");
+}
+
+/// A path receipt is evidence about a search; a model with no behavior has
+/// none, so a request to verify or write one is not answered by evaluation.
+#[test]
+fn a_path_receipt_is_not_skipped() {
+    let directory =
+        repository("conformance/corpus/assumption-reporting/specifications/Assumptions");
+    let file = std::env::temp_dir().join(format!(
+        "dive-behaviorless-receipt-{}.json",
+        std::process::id()
+    ));
+    for receipt in [
+        PathReceipt::new(None, Some(file.clone())),
+        PathReceipt::new(Some(file.clone()), None),
+    ] {
+        let request = CheckRequest::new(
+            directory.join("NoBehavior.tla"),
+            directory.join("NoBehavior.cfg"),
+            Strategy::symbolic_path(vec![2], None, receipt),
+        );
+        let mut rows: Vec<Row> = Vec::new();
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+        assert_ne!(outcome, Outcome::Done(Status::Success), "{rows:?}");
+        assert!(!file.exists(), "{rows:?}");
+    }
 }
