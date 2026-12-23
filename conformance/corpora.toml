@@ -646,6 +646,13 @@ path = "conformance/corpus/symbolic-record-apply"
 license = "MIT"
 layout = "examples-manifest"
 
+# `IsFiniteSet` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-finite-set"
+path = "conformance/corpus/symbolic-finite-set"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"
