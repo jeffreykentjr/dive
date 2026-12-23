@@ -1885,7 +1885,7 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
-## D-069: EXCEPT at a model value
+## D-070: EXCEPT at a model value
 
 With `m1` an untyped model value, `[<<0, 1>> EXCEPT ![m1] = 2]` is `<<0, 1>>`
 in TLA+: `m1` differs from every value, so it is not in the domain. TLC stops

@@ -974,7 +974,7 @@ fn replace(
     if let Value::Sequence(sequence) = &value {
         // A key that is no integer is refused, as `s[key]` is.
         if !matches!(key, Key::Int(_) | Key::BigInt(_)) {
-            // An untyped model value is no position (ADR 0172; D-069).
+            // An untyped model value is no position (ADR 0172; D-070).
             if !(cx.model.doc.profile == Profile::Default && untyped_model(key)) {
                 super::structural::position(cx, sequence, key)?;
             }
@@ -1013,7 +1013,7 @@ fn replace(
         // give, without reading `e`. Where TLA+ does not say whether `k` is
         // in the domain, as for a string against integers, TLC errors.
         // TLC reads a function on `1..n` as a tuple, which takes no model
-        // value (D-069).
+        // value (D-070).
         let profile = cx.model.doc.profile;
         let as_tuple = profile == Profile::Tlc
             && matches!(key, Key::Model(_))
@@ -1178,7 +1178,7 @@ fn replace_component(
             {
                 None
             }
-            // An untyped model value is no field name or position (D-069).
+            // An untyped model value is no field name or position (D-070).
             (Key::Record(_) | Key::Tuple(_), _)
                 if cx.model.doc.profile == Profile::Default && untyped_model(key) =>
             {

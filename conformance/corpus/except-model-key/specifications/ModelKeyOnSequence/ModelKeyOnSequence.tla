@@ -1,5 +1,5 @@
 ---- MODULE ModelKeyOnSequence ----
-\* A model value is no position, so the tuple is unchanged (D-069).
+\* A model value is no position, so the tuple is unchanged (D-070).
 EXTENDS Naturals
 CONSTANT m1
 VARIABLE x

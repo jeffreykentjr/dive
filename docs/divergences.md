@@ -14,7 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
-| `EXCEPT` at a model value (D-069) | An untyped model value as key of a tuple, a function on `1..n` or a record stops with an error | Symbolic checking leaves the value unchanged: the key is outside the domain | Symbolic checking reports `unsupported` under `--compat=tlc`. Core errors on a tuple in both profiles and accepts the record in both | changing | default (ADR 0172) | `except-model-key`; `crates/dive-api/tests/symbolic_except_model_key.rs`; D-069 |
+| `EXCEPT` at a model value (D-070) | An untyped model value as key of a tuple, a function on `1..n` or a record stops with an error | Symbolic checking leaves the value unchanged: the key is outside the domain | Symbolic checking reports `unsupported` under `--compat=tlc`. Core errors on a tuple in both profiles and accepts the record in both | changing | default (ADR 0172) | `except-model-key`; `crates/dive-api/tests/symbolic_except_model_key.rs`; D-070 |
 | `EXCEPT` on a record at a tuple (D-068) | `[[a \|-> 1] EXCEPT ![<<1, 2>>] = 2]` stops with an error, as a record takes string arguments only | The record is unchanged: a tuple of another length than each field name is outside the domain | Core and symbolic checking report `unsupported` under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `except-record-tuple-key` `ExceptRecordTupleKey`; `crates/dive-api/tests/symbolic_except_record_tuple_key.rs`; D-068 |
 | Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
 | Apalache's `Gen` and `Guess` (D-064) | Evaluates the placeholder body in `Apalache.tla` (`Gen(n) == {}`, `Guess(S) == CHOOSE x \in S: TRUE`), so a spec that Apalache finds a violation in can report success | Refuses by name (`unsupported`, exit 3) when a checked definition reaches either; a cfg that replaces the name is honored | `--compat=tlc` evaluates the body, as TLC does | changing | default (owner may overrule, see open questions) | `apalache_placeholders_are_refused_by_default_and_kept_under_compat` in `crates/dive-api/tests/core_default.rs` |
@@ -1567,13 +1567,13 @@ the harness records no golden for TLC's exit 75.
 See
 [the user explanation](tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free).
 
-## D-069: EXCEPT at a model value
+## D-070: EXCEPT at a model value
 
 An untyped model value is unequal to every other value (ADR 0172), so as the
 key of a tuple or a record it is outside the domain and `EXCEPT` leaves the
 value unchanged. The `except-model-key` corpus holds the TLC goldens,
 evaluation errors. See
-[the user explanation](tlc-differences.md#d-069-except-at-a-model-value).
+[the user explanation](tlc-differences.md#d-070-except-at-a-model-value).
 
 ## D-068: EXCEPT on a record at a tuple
 

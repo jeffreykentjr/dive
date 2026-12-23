@@ -1,5 +1,5 @@
 ---- MODULE ModelKeyOnRecord ----
-\* A model value is no field name, so the record is unchanged (D-069).
+\* A model value is no field name, so the record is unchanged (D-070).
 EXTENDS Naturals
 CONSTANT m1
 VARIABLE x

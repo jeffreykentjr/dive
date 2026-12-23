@@ -1,4 +1,4 @@
-//! `EXCEPT` at an untyped model value (D-069, #2167): it is outside the
+//! `EXCEPT` at an untyped model value (D-070, #2167): it is outside the
 //! domain, so the default profile leaves the value unchanged. TLC stops with
 //! an error where the function is a tuple or a record.
 
