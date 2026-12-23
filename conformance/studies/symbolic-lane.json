@@ -1,22 +1,22 @@
 {
- "head": "6174590d2da8add8eafa60635d4f32b1908278d7",
+ "head": "3f69ef92de42c0677a75b98dfc9937d8c25adc7c",
  "strategies": {
   "symbolic": {
    "ungraded": {
     "no golden": 62,
     "not an exhaustive model": 16
    },
-   "models": 692,
+   "models": 704,
    "totals": {
-    "agree": 26,
+    "agree": 33,
     "expected-divergence": 1,
-    "unsupported": 665
+    "unsupported": 670
    },
    "examples_totals": {
     "agree": 19,
     "unsupported": 154
    },
-   "agreed_non_success": 3,
+   "agreed_non_success": 4,
    "disagreements": [],
    "expected_divergences": [
     {
@@ -38,7 +38,7 @@
     },
     {
      "reason": "expected a configured finite layout invariant named TypeInvariant",
-     "models": 207,
+     "models": 210,
      "in_examples_corpus": 9,
      "such_as": [
       "examples:specifications/DieHard/MCDieHarder.cfg",
@@ -180,6 +180,15 @@
      "such_as": [
       "examples:specifications/CheckpointCoordination/MCCheckpointCoordination.cfg",
       "examples:specifications/CheckpointCoordination/MCCheckpointCoordinationFailure.cfg"
+     ]
+    },
+    {
+     "reason": "EXCEPT index outside finite function domain",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-except:specifications/ExceptRecordIntKey/ExceptRecordIntKey.cfg",
+      "symbolic-except:specifications/ExceptTupleStringKey/ExceptTupleStringKey.cfg"
      ]
     },
     {
@@ -378,18 +387,40 @@
     "no golden": 62,
     "not an exhaustive model": 16
    },
-   "models": 692,
+   "models": 704,
    "totals": {
-    "agree": 41,
+    "agree": 48,
+    "disagree": 1,
     "expected-divergence": 8,
-    "unsupported": 643
+    "unsupported": 647
    },
    "examples_totals": {
     "agree": 19,
     "unsupported": 154
    },
-   "agreed_non_success": 13,
-   "disagreements": [],
+   "agreed_non_success": 14,
+   "disagreements": [
+    {
+     "model": "bits-override:specifications/BitsState/BitsState.cfg",
+     "outcome": "disagree",
+     "golden": "success",
+     "diffs": {
+      "verdict": [
+       "success",
+       "unclassified"
+      ],
+      "error_class": [
+       "TLC_SUCCESS",
+       null
+      ],
+      "exit_code": [
+       0,
+       3
+      ]
+     },
+     "why": "independent trace validation failed: {\"command\":\"validate-trace\",\"failure\":{\"check\":\"ending\",\"detail\":\"invariant Inv holds at the end of the trace, so the trace does not violate it\",\"state\":0},\"length\":1,\"notes\":[],\"result\":\"invalid\",\"sc..."
+    }
+   ],
    "expected_divergences": [
     {
      "model": "cfg-signed-integer:specifications/CfgSignedInteger/CfgSignedInteger.cfg",
@@ -438,7 +469,7 @@
     },
     {
      "reason": "incomparable finite values",
-     "models": 48,
+     "models": 47,
      "in_examples_corpus": 0,
      "such_as": [
       "comparison-receiver-primary:specifications/InitialLiteral/InitialLiteral.cfg",
@@ -487,6 +518,16 @@
      ]
     },
     {
+     "reason": "symbolic paths with SYMMETRY",
+     "models": 15,
+     "in_examples_corpus": 5,
+     "such_as": [
+      "examples:specifications/FlashProtocol/MCFlashWithMutex.cfg",
+      "examples:specifications/GermanProtocol/MCGermanCMPWithMutex.cfg",
+      "examples:specifications/KeyValueStore/MCKVSSafetyMedium.cfg"
+     ]
+    },
+    {
      "reason": "Cartesian product of a non-set",
      "models": 12,
      "in_examples_corpus": 0,
@@ -494,16 +535,6 @@
       "graph-empty-product:specifications/LazyEmptyProductScalar/LazyEmptyProductScalar.cfg",
       "graph-empty-product:specifications/LazyIntervalEmptyProduct/LazyIntervalEmptyProduct.cfg",
       "graph-empty-product:specifications/LazyTupleIntervalEmptyProduct/LazyTupleIntervalEmptyProduct.cfg"
-     ]
-    },
-    {
-     "reason": "symbolic paths with SYMMETRY",
-     "models": 12,
-     "in_examples_corpus": 5,
-     "such_as": [
-      "examples:specifications/FlashProtocol/MCFlashWithMutex.cfg",
-      "examples:specifications/GermanProtocol/MCGermanCMPWithMutex.cfg",
-      "examples:specifications/KeyValueStore/MCKVSSafetyMedium.cfg"
      ]
     },
     {
@@ -671,6 +702,15 @@
      "such_as": [
       "examples:specifications/CheckpointCoordination/MCCheckpointCoordination.cfg",
       "examples:specifications/CheckpointCoordination/MCCheckpointCoordinationFailure.cfg"
+     ]
+    },
+    {
+     "reason": "EXCEPT index outside finite function domain",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-except:specifications/ExceptRecordIntKey/ExceptRecordIntKey.cfg",
+      "symbolic-except:specifications/ExceptTupleStringKey/ExceptTupleStringKey.cfg"
      ]
     },
     {
@@ -937,6 +977,14 @@
      ]
     },
     {
+     "reason": "choice without assignment in action guard",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-induction:specifications/OneOnInductionStep/OneOnInductionStep.cfg"
+     ]
+    },
+    {
      "reason": "expected a finite powerset alphabet",
      "models": 1,
      "in_examples_corpus": 0,
@@ -958,14 +1006,6 @@
      "in_examples_corpus": 0,
      "such_as": [
       "probes:specifications/M1Syntax/M1Syntax.cfg"
-     ]
-    },
-    {
-     "reason": "independent trace validation failed: {_:_,_:{_:_,_:_,_:N},_:N,_:[],_:_,_:N}",
-     "models": 1,
-     "in_examples_corpus": 0,
-     "such_as": [
-      "bits-override:specifications/BitsState/BitsState.cfg"
      ]
     },
     {
@@ -1039,16 +1079,16 @@
     "no golden": 62,
     "not an exhaustive model": 16
    },
-   "models": 692,
+   "models": 704,
    "totals": {
-    "agree": 17,
-    "unsupported": 675
+    "agree": 22,
+    "unsupported": 682
    },
    "examples_totals": {
     "agree": 14,
     "unsupported": 159
    },
-   "agreed_non_success": 4,
+   "agreed_non_success": 5,
    "disagreements": [],
    "expected_divergences": [],
    "timeouts": [],
@@ -1065,7 +1105,7 @@
     },
     {
      "reason": "expected a configured finite layout invariant named TypeInvariant",
-     "models": 207,
+     "models": 210,
      "in_examples_corpus": 9,
      "such_as": [
       "examples:specifications/DieHard/MCDieHarder.cfg",
@@ -1124,6 +1164,16 @@
      ]
     },
     {
+     "reason": "permuted atoms inside an index key",
+     "models": 5,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-symmetry:specifications/SetKeyDomain/SetKeyDomain.cfg",
+      "symbolic-symmetry:specifications/SetKeyLanes/SetKeyLanes.cfg",
+      "symbolic-symmetry:specifications/SetKeyLanesInvariant/SetKeyLanesInvariant.cfg"
+     ]
+    },
+    {
      "reason": "Dive frontend: unsupported operator substitution",
      "models": 4,
      "in_examples_corpus": 4,
@@ -1131,16 +1181,6 @@
       "examples:specifications/Bakery-Boulangerie/MCBakery.cfg",
       "examples:specifications/Bakery-Boulangerie/MCBoulanger.cfg",
       "examples:specifications/LearnProofs/MCFindHighest.cfg"
-     ]
-    },
-    {
-     "reason": "permuted atoms inside an index key",
-     "models": 4,
-     "in_examples_corpus": 0,
-     "such_as": [
-      "symbolic-symmetry:specifications/SetKeyDomain/SetKeyDomain.cfg",
-      "symbolic-symmetry:specifications/SetKeyLanes/SetKeyLanes.cfg",
-      "symbolic-symmetry:specifications/SetKeyLanesInvariant/SetKeyLanesInvariant.cfg"
      ]
     },
     {
@@ -1181,6 +1221,16 @@
       "examples:specifications/SlushProtocol/SlushLarge.cfg",
       "examples:specifications/SlushProtocol/SlushMedium.cfg",
       "examples:specifications/SlushProtocol/SlushSmall.cfg"
+     ]
+    },
+    {
+     "reason": "permuted atoms in a scalar field",
+     "models": 3,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/GermanProtocol/MCGermanCMPWithMutex.cfg",
+      "symbolic-symmetry:specifications/EmptyEffectWitnesses/EmptyEffectWitnesses.cfg",
+      "symbolic-symmetry:specifications/ExceptAtVariable/ExceptAtVariable.cfg"
      ]
     },
     {
@@ -1230,6 +1280,15 @@
      ]
     },
     {
+     "reason": "EXCEPT index outside finite function domain",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-except:specifications/ExceptRecordIntKey/ExceptRecordIntKey.cfg",
+      "symbolic-except:specifications/ExceptTupleStringKey/ExceptTupleStringKey.cfg"
+     ]
+    },
+    {
      "reason": "expected Init and a stuttering Next action",
      "models": 2,
      "in_examples_corpus": 2,
@@ -1254,15 +1313,6 @@
      "such_as": [
       "temporal-startup-shapes:specifications/LeadsFromAction/LeadsFromAction.cfg",
       "temporal-startup-shapes:specifications/LeadsToAction/LeadsToAction.cfg"
-     ]
-    },
-    {
-     "reason": "permuted atoms in a scalar field",
-     "models": 2,
-     "in_examples_corpus": 1,
-     "such_as": [
-      "examples:specifications/GermanProtocol/MCGermanCMPWithMutex.cfg",
-      "symbolic-symmetry:specifications/EmptyEffectWitnesses/EmptyEffectWitnesses.cfg"
      ]
     },
     {
@@ -1439,46 +1489,60 @@
   "auto": {
    "agree_answered_by": {
     "compiled": 2,
-    "core fallback": 542,
+    "core fallback": 544,
     "finite strategy": 10,
     "occupancy": 1,
-    "symbolic": 23
+    "symbolic": 31
    },
    "core_fallbacks_are_graded": "from a second run with --seed 0 --fp 0",
    "ungraded": {
     "no golden": 62,
     "not an exhaustive model": 16
    },
-   "models": 692,
+   "models": 704,
    "totals": {
-    "agree": 497,
-    "disagree": 1,
-    "expected-divergence": 81,
-    "timeout": 8,
-    "unsupported": 105
+    "agree": 506,
+    "expected-divergence": 82,
+    "timeout": 9,
+    "unsupported": 107
    },
    "examples_totals": {
-    "agree": 155,
+    "agree": 154,
     "expected-divergence": 7,
-    "timeout": 8,
+    "timeout": 9,
     "unsupported": 3
    },
-   "agreed_non_success": 194,
-   "disagreements": [
-    {
-     "model": "interval-streaming:specifications/WideIntervalNext/WideIntervalNext.cfg",
-     "outcome": "disagree",
-     "golden": "safety-violation",
-     "diffs": {
-      "trace.length": [
-       1,
-       2
-      ]
-     },
-     "why": "dive: auto selected Core (no configured invariant admits a complete finite layout)"
-    }
-   ],
+   "agreed_non_success": 195,
+   "disagreements": [],
    "expected_divergences": [
+    {
+     "model": "examples:specifications/FiniteMonotonic/MCCRDT.cfg",
+     "why": "expected divergence `d022-finitemonotonic-mccrdt` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "examples:specifications/FiniteMonotonic/MCReplicatedLog.cfg",
+     "why": "expected divergence `d022-finitemonotonic-mcreplicatedlog` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "examples:specifications/KeyValueStore/MCKVsnap.cfg",
+     "why": "expected divergence `symmetry-liveness-unreduced-mckvsnap` (docs/divergences.md#symmetry-with-liveness)"
+    },
+    {
+     "model": "examples:specifications/NanoBlockchain/MCNanoMedium.cfg",
+     "why": "expected divergence `d058-mcnanomedium-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
+    },
+    {
+     "model": "examples:specifications/SpanningTree/SpanTreeRandom.cfg",
+     "why": "expected divergence `d002-spantreerandom-default-streams` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "examples:specifications/acp/ACP_NB_WRONG_TLC.cfg",
+     "why": "expected divergence `d010-acp-nb-wrong-tlc` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "examples:specifications/byzpaxos/VoteProof.cfg",
+     "why": "expected divergence `d029-voteproof` (docs/divergences.md#d-029-predicate-witness-counts)"
+    },
     {
      "model": "cfg-signed-integer:specifications/CfgSignedInteger/CfgSignedInteger.cfg",
      "why": "expected divergence `d052-signed-cfg-default` (docs/divergences.md#d-052-negative-and-wide-cfg-integers)"
@@ -1544,34 +1608,6 @@
      "why": "expected divergence `d060-freeprimes-weak-dive` (docs/divergences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free)"
     },
     {
-     "model": "examples:specifications/FiniteMonotonic/MCCRDT.cfg",
-     "why": "expected divergence `d022-finitemonotonic-mccrdt` (docs/divergences.md#registry)"
-    },
-    {
-     "model": "examples:specifications/FiniteMonotonic/MCReplicatedLog.cfg",
-     "why": "expected divergence `d022-finitemonotonic-mcreplicatedlog` (docs/divergences.md#registry)"
-    },
-    {
-     "model": "examples:specifications/KeyValueStore/MCKVsnap.cfg",
-     "why": "expected divergence `symmetry-liveness-unreduced-mckvsnap` (docs/divergences.md#symmetry-with-liveness)"
-    },
-    {
-     "model": "examples:specifications/NanoBlockchain/MCNanoMedium.cfg",
-     "why": "expected divergence `d058-mcnanomedium-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
-    },
-    {
-     "model": "examples:specifications/SpanningTree/SpanTreeRandom.cfg",
-     "why": "expected divergence `d002-spantreerandom-default-streams` (docs/divergences.md#registry)"
-    },
-    {
-     "model": "examples:specifications/acp/ACP_NB_WRONG_TLC.cfg",
-     "why": "expected divergence `d010-acp-nb-wrong-tlc` (docs/divergences.md#registry)"
-    },
-    {
-     "model": "examples:specifications/byzpaxos/VoteProof.cfg",
-     "why": "expected divergence `d029-voteproof` (docs/divergences.md#d-029-predicate-witness-counts)"
-    },
-    {
      "model": "except-lexical-at:specifications/AtLet/AtLet.cfg",
      "why": "expected divergence `d063-except-at-lexical` (docs/divergences.md#d-063-lexical-except-binding)"
     },
@@ -1590,6 +1626,10 @@
     {
      "model": "init-error-order:specifications/IeoTupleErr3/IeoTupleErr3.cfg",
      "why": "expected divergence `d061-ieo-tuple-err3` (docs/divergences.md#d-061-general-class-at-an-initial-invariant-error)"
+    },
+    {
+     "model": "interval-streaming:specifications/WideIntervalNext/WideIntervalNext.cfg",
+     "why": "expected divergence `d065-wide-successor-trace` (docs/divergences.md#d-065-the-violating-successor-of-a-wide-next-state-choice)"
     },
     {
      "model": "let-random-reuse:specifications/LetRandomReuse/LetRandomReuse.cfg",
@@ -1810,6 +1850,7 @@
     "examples:specifications/MultiPaxos-SMR/MultiPaxos_MC.cfg",
     "examples:specifications/NanoBlockchain/MCNanoLarge.cfg",
     "examples:specifications/SlushProtocol/SlushLarge.cfg",
+    "examples:specifications/aba-asyn-byz/aba_asyn_byz.cfg",
     "examples:specifications/bcastFolklore/bcastFolklore.cfg",
     "examples:specifications/byzpaxos/PConProof.cfg",
     "examples:specifications/ewd998/EWD998Chan.cfg"
@@ -1946,6 +1987,22 @@
      "in_examples_corpus": 0,
      "such_as": [
       "empty-subset-base-primary:specifications/BaseSizeBeforeConversion/BaseSizeBeforeConversion.cfg"
+     ]
+    },
+    {
+     "reason": "TLC's error class for this result at invariant is not reproduced yet (WP-C4); dive found evaluation-error (N): Attempted to access record by a non-string argume",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-except:specifications/ExceptRecordIntKey/ExceptRecordIntKey.cfg"
+     ]
+    },
+    {
+     "reason": "TLC's error class for this result at invariant is not reproduced yet (WP-C4); dive found evaluation-error (N): Attempted to access tuple at a non integral index",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-except:specifications/ExceptTupleStringKey/ExceptTupleStringKey.cfg"
      ]
     },
     {
@@ -2169,6 +2226,6 @@
  },
  "golden_oracle": "tlc-2026.10.06.014338",
  "dive": "dive 0.3.0 (unknown)",
- "corpora": 84,
+ "corpora": 88,
  "settings": "workers 1, default profile"
 }
