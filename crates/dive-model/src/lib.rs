@@ -94,8 +94,8 @@ mod walk;
 
 use std::sync::Arc;
 
-use dive_config::ModelConfig;
-use dive_ir::Ir;
+use dive_config::{ConstantEntry, ModelConfig};
+use dive_ir::{DefId, Ir, Redirected};
 
 pub use bind::{BindOptions, HANOI_BITS_CLASS_SHA256, local_java_class_digests};
 pub use control::ControlledBindError;
@@ -531,6 +531,54 @@ fn bind_in(
     )
 }
 
+/// `ir`, with the definitions that the configuration's `<-` entries make
+/// recursive marked so: `Op <- B`, where `B` uses `Op`, makes `B` call
+/// itself.
+fn mark_substitution_recursion(ir: Arc<Ir>, cfg: &ModelConfig) -> Arc<Ir> {
+    let mut redirects = Vec::new();
+    // Global entries first: they take precedence over module-scoped ones.
+    for scoped in [false, true] {
+        for entry in &cfg.constants {
+            let ConstantEntry::Substitution {
+                name,
+                module,
+                target,
+            } = entry
+            else {
+                continue;
+            };
+            let Some(to) = ir.root_def(&target.text) else {
+                continue;
+            };
+            if module.is_some() != scoped {
+                continue;
+            }
+            for decl in ir.decls() {
+                if let Some(constant) = decl.constant
+                    && !scoped
+                    && decl.name == name.text
+                {
+                    redirects.push((Redirected::Const(constant), to));
+                }
+            }
+            for (i, mut def) in ir.defs().iter().enumerate() {
+                // An `INSTANCE` copy is replaced with its original.
+                while let Some(source) = def.source {
+                    def = ir.def(source);
+                }
+                if def.name == name.text {
+                    #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+                    redirects.push((Redirected::Def(DefId(i as u32)), to));
+                }
+            }
+        }
+    }
+    match ir.with_redirect_recursion(&redirects) {
+        Some(marked) => Arc::new(marked),
+        None => ir,
+    }
+}
+
 /// [`bind_in`] for Recipe replay; `concrete` skips the randomness refusal
 /// under `VIEW` or `SYMMETRY` ([`Recipe::with_concrete_states`]).
 fn bind_replay_in(
@@ -593,6 +641,7 @@ fn bind_in_deferring(
         })
         .into());
     }
+    let ir = mark_substitution_recursion(ir, cfg);
     let walk = {
         let t = tables::Tables::new(ir.clone()).map_err(|error| {
             Box::new(Failure {
@@ -602,7 +651,6 @@ fn bind_in_deferring(
         })?;
         walk::process_constants(&t, opts.eval.ctx.int_mode)
     };
-    let ir: Arc<Ir> = ir;
     if let Some(error) = walk.error {
         return Err(Box::new(Failure {
             error,

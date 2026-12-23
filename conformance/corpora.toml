@@ -747,3 +747,10 @@ id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
 license = "MIT"
 layout = "examples-manifest"
+
+# A cfg substitution that makes a definition call itself (#2139).
+[[corpus]]
+id = "substitution-recursion"
+path = "conformance/corpus/substitution-recursion"
+license = "MIT"
+layout = "examples-manifest"
