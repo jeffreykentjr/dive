@@ -1010,6 +1010,7 @@ fn answer(
     // The relation's partitions are built once, for every layer and the
     // induction step.
     let relation_actions = search::actions(&mut cx)?.len();
+    crate::spike_smt::export(&mut cx, query.sorted_bounds().last().copied().unwrap_or(0))?;
     let built = clock();
     let (result, trace, depth_seconds) = match layers(&mut cx, query, clock) {
         Ok(solved) => solved,

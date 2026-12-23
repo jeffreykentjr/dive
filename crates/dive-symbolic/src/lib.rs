@@ -59,6 +59,7 @@ pub mod search;
 pub mod select;
 pub mod session;
 pub mod spec;
+mod spike_smt;
 pub mod symmetry;
 pub mod value;
 pub mod whole;
