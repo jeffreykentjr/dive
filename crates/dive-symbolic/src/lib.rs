@@ -64,7 +64,7 @@ pub mod value;
 pub mod whole;
 pub mod witness;
 
-pub use error::{Error, StopReason};
+pub use error::{Error, LayoutExit, StopReason};
 pub use input::{Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry};
 pub use limits::{CancelHook, Config, Limits};
 pub use ordered::OrderedMap;
