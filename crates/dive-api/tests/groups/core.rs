@@ -80,6 +80,8 @@ mod core_json;
 mod core_kinds;
 #[path = "../core_label_guards.rs"]
 mod core_label_guards;
+#[path = "../core_isfinite.rs"]
+mod core_isfinite;
 #[path = "../core_len_empty.rs"]
 mod core_len_empty;
 #[path = "../core_let_recursive.rs"]

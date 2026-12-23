@@ -747,3 +747,10 @@ id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
 license = "MIT"
 layout = "examples-manifest"
+
+# IsFiniteSet of a value that is not a set (#2127), pinned from TLC.
+[[corpus]]
+id = "isfinite-nonset"
+path = "conformance/corpus/isfinite-nonset"
+license = "MIT"
+layout = "examples-manifest"
