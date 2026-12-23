@@ -452,15 +452,10 @@ impl Property {
             .get(&expr)
             .map(|closed| (closed.value.clone(), closed.partials.clone()));
         if let Some((value, partials)) = hit {
-            // A table records the failing states wherever they are; a
-            // reading that refuses at once does so only in the states it
-            // reads.
+            // The failing states are those of the states this reading
+            // looks at, as for an expression evaluated here.
             for (reason, bad) in &partials {
-                if cx.model.deferring.is_some() {
-                    ops::reached(cx, bad, reason)?;
-                } else {
-                    ops::partial(cx, bad, reason)?;
-                }
+                ops::partial(cx, bad, reason)?;
             }
             return Ok(Some(Value::Bool(value)));
         }

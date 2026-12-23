@@ -453,3 +453,34 @@ fn the_example_takes_paths_and_refuses_names_that_are_not_utf8() {
         Some(Refusal::Name("--candidate is not UTF-8".to_owned()))
     );
 }
+
+/// `D` can fail only on values no state takes. TLC reads it where `Next` and
+/// the conjuncts before it lead, so the proof holds.
+#[test]
+fn a_partial_operator_outside_the_candidate_does_not_refuse_the_proof() {
+    let folder = scratch("outside");
+    let config = write(
+        &folder.0,
+        "Outside.cfg",
+        "INIT Init\nNEXT Next\nINVARIANT Safe\nCHECK_DEADLOCK FALSE\n",
+    );
+    for (next, candidate) in [
+        ("D /\\ x < 1 /\\ x' = x + 1", "IndInv"),
+        ("x < 1 /\\ D /\\ x' = x + 1", "IndInv"),
+        ("\\E i \\in {1} : D /\\ x < 1 /\\ x' = x + i", "IndInv"),
+        ("(D /\\ x = 0 /\\ x' = 1) \\/ (x = 1 /\\ x' = 0)", "IndInv"),
+        ("D /\\ x < 1 /\\ x' = x + 1", "WithD"),
+    ] {
+        let module = format!(
+            "---- MODULE Outside ----\nEXTENDS Naturals\nVARIABLE x\n\
+             D == (CHOOSE i \\in {{0, 1}} : i = x) # 5\nInit == x = 0\n\
+             Layout == x \\in 0..3\nSafe == x <= 1\nIndInv == x \\in 0..1\n\
+             WithD == x \\in 0..1 /\\ D\nNext == {next}\n====\n"
+        );
+        let module = write(&folder.0, "Outside.tla", &module);
+        let (status, row) = run(&NamedInduction::new(request(
+            &module, &config, "Layout", candidate, "Safe",
+        )));
+        assert_eq!(status, Status::Success, "{next}, {candidate}: {row:?}");
+    }
+}

@@ -325,3 +325,20 @@ fn a_guard_that_fails_on_an_excluded_state_is_unchecked() -> Checked {
     }
     Ok(())
 }
+
+/// The invariant reads `D` only where it cannot fail, so the states `Next`
+/// records for `D` do not refuse it.
+#[test]
+fn a_guarded_reading_of_a_retained_guard_is_implied() -> Checked {
+    let dir = folder("guarded")?;
+    let extra = "tab == [i \\in {0, 1} |-> 0]\nD == tab[x] # 1\nE == x < 2 => D";
+    let module = module(r"x < 2 /\ D /\ x' = x + 1", extra);
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\nINVARIANT E\n\
+               CHECK_DEADLOCK FALSE\n";
+    write(&dir.0, &module, cfg)?;
+    assert_eq!(core(&dir.0)?["verdict"], "success");
+    let (status, row) = proof(&dir.0, "Safe")?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(names(&row, "implied_invariants"), ["TypeInvariant", "E"]);
+    Ok(())
+}
