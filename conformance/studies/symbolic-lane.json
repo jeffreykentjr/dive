@@ -1,6 +1,11 @@
 {
+ "head": "6174590d2da8add8eafa60635d4f32b1908278d7",
  "strategies": {
   "symbolic": {
+   "ungraded": {
+    "no golden": 62,
+    "not an exhaustive model": 16
+   },
    "models": 692,
    "totals": {
     "agree": 26,
@@ -368,6 +373,11 @@
    ]
   },
   "symbolic-path": {
+   "agreement_is": "bounded: paths up to the golden's depth or counterexample length",
+   "ungraded": {
+    "no golden": 62,
+    "not an exhaustive model": 16
+   },
    "models": 692,
    "totals": {
     "agree": 41,
@@ -1025,6 +1035,10 @@
    ]
   },
   "compiled": {
+   "ungraded": {
+    "no golden": 62,
+    "not an exhaustive model": 16
+   },
    "models": 692,
    "totals": {
     "agree": 17,
@@ -1423,6 +1437,18 @@
    ]
   },
   "auto": {
+   "agree_answered_by": {
+    "compiled": 2,
+    "core fallback": 542,
+    "finite strategy": 10,
+    "occupancy": 1,
+    "symbolic": 23
+   },
+   "core_fallbacks_are_graded": "from a second run with --seed 0 --fp 0",
+   "ungraded": {
+    "no golden": 62,
+    "not an exhaustive model": 16
+   },
    "models": 692,
    "totals": {
     "agree": 497,
