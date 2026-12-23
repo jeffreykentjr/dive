@@ -22,7 +22,8 @@ TOKENS = str.maketrans({
 
 def body_spans(page):
     # The report shades the full extent of each comment, including inline comments.
-    shaded = [s["rect"] for s in page.get_drawings() if s["fill"] and 0.84 < s["fill"][0] < 0.86]
+    # PyMuPDF 1.23.7 reads that gray as 0.879.
+    shaded = [s["rect"] for s in page.get_drawings() if s["fill"] and 0.84 < s["fill"][0] < 0.89]
     for block in page.get_text("rawdict")["blocks"]:
         if block["type"]:
             continue
