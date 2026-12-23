@@ -325,7 +325,11 @@ fn a_guard_that_fails_on_an_excluded_state_is_unchecked() -> Checked {
         write(&dir.0, GUARDS, &guards(invariant, "CONSTRAINT Con\n"))?;
         let (status, row) = proof(&dir.0, "Safe")?;
         assert_eq!(status, Status::Unsupported, "{row:?}");
-        assert_eq!(names(&row, "implied_invariants"), ["TypeInvariant"], "{row:?}");
+        assert_eq!(
+            names(&row, "implied_invariants"),
+            ["TypeInvariant"],
+            "{row:?}"
+        );
         assert_eq!(names(&row, "unchecked_invariants"), [invariant]);
     }
     Ok(())
