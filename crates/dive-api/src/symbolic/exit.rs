@@ -15,12 +15,15 @@ use super::{Json, Row, Status};
 /// TLC's `EC.ExitStatus.VIOLATION_SAFETY`, Core's status for an invariant
 /// violation under the TLC convention.
 const TLC_SAFETY: u8 = 12;
+/// TLC's `EC.ExitStatus.VIOLATION_ASSUMPTION`.
+const TLC_ASSUMPTION: u8 = 10;
 
 /// What the first counterexample of a check ends in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ending {
     Invariant,
     Deadlock,
+    Assumption,
 }
 
 /// Watches the rows of a symbolic check and gives its `dive check` status.
@@ -33,6 +36,7 @@ enum Ending {
 /// | [`Status::Success`] | 0 |
 /// | [`Status::Violation`], an invariant | 12 (TLC convention) or 10 (native) |
 /// | [`Status::Violation`], a deadlock | 11 |
+/// | [`Status::Violation`], a failed assumption | 10 (TLC convention) or 12 (native) |
 /// | [`Status::Unsupported`]: a refusal or an inconclusive proof | 3 |
 /// | [`Status::Error`] | 4 |
 /// | [`Status::Stopped`]: a budget ran out or the check was interrupted | 5 |
@@ -68,6 +72,7 @@ impl ExitStatus {
         self.first = match row.get("verdict") {
             Some(Json::Str(verdict)) if verdict == "invariant-violation" => Some(Ending::Invariant),
             Some(Json::Str(verdict)) if verdict == "deadlock" => Some(Ending::Deadlock),
+            Some(Json::Str(verdict)) if verdict == "assumption-failure" => Some(Ending::Assumption),
             _ => None,
         };
     }
@@ -79,6 +84,8 @@ impl ExitStatus {
             Status::Success => exit::SUCCESS,
             Status::Violation => match (self.first, convention) {
                 (Some(Ending::Deadlock), _) => exit::DEADLOCK,
+                (Some(Ending::Assumption), ExitConvention::Native) => exit::ASSUMPTION,
+                (Some(Ending::Assumption), _) => TLC_ASSUMPTION,
                 (_, ExitConvention::Native) => exit::VIOLATION,
                 _ => TLC_SAFETY,
             },
