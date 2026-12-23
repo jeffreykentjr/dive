@@ -252,8 +252,17 @@ def scope(external: set[str], text: str, cfg: str, evaluated: bool = True) -> st
     return "in"
 
 
+TYPE_DEFINITION = re.compile(r"(?i)type_?(ok|invariant|inv)?$|^type")
+# Rows that matter only when the configuration asks for a property.
+TEMPORAL = {"liveness-violated", "liveness-wf", "liveness-sf", "leads-to", "always-eventually"}
+
+
 def constructs(rows: Iterable[dict], text: str) -> set[str]:
-    return {row["id"] for row in rows if re.search(row["detect"], text)}
+    """Rows whose construct the text uses."""
+    typeless = "\n".join(body for name, body in units(text)
+                         if not (name and TYPE_DEFINITION.search(name)))
+    return {row["id"] for row in rows
+            if re.search(row["detect"], typeless if row.get("outside_types") else text)}
 
 
 def status(model: dict, lane) -> str:
@@ -278,19 +287,25 @@ def command_status(command: dict, help_text: str) -> str:
     return "present" if flag and flag in by_name.get(command["subcommand"], "") else "missing"
 
 
-def queue(models: Sequence[dict], strategy: str) -> list[dict]:
-    """Blockers of the in-scope models a strategy does not answer: how many
-    each one stands in front of, and for how many it is the only one."""
-    blocked, sole = Counter(), Counter()
+def queue(models: Sequence[dict], strategy: str) -> dict[str, list]:
+    """The in-scope models a strategy does not answer, by what stands in front
+    of them: each failing row (with the number for which it is the only failing
+    row) and, separately, each refusal the strategy printed."""
+    blocked, sole, first = Counter(), Counter(), Counter()
     for model in models:
         if model["scope"] != "in" or model[strategy] in PASSED:
             continue
-        found = model["blockers"].get(strategy, [])
+        refusal, *found = model["blockers"].get(strategy, [None])
+        first[refusal] += 1
         blocked.update(found)
         if len(found) == 1:
             sole.update(found)
-    ranked = sorted(blocked, key=lambda b: (-blocked[b], b))
-    return [{"blocker": b, "models": blocked[b], "only_blocker": sole[b]} for b in ranked]
+
+    def ranked(counts):
+        return sorted(counts, key=lambda key: (-counts[key], key))
+
+    return {"rows": [[row, blocked[row], sole[row]] for row in ranked(blocked)],
+            "refusals": [[text, first[text]] for text in ranked(first)]}
 
 
 def blockers(outcome: str, needed: set[str], rows: dict[str, dict], strategy: str) -> list[str]:
@@ -298,7 +313,7 @@ def blockers(outcome: str, needed: set[str], rows: dict[str, dict], strategy: st
     if outcome in PASSED:
         return []
     found = [outcome.removeprefix("refused: ")]
-    found += sorted("row " + r for r in needed if rows[r][strategy] not in PASSED)
+    found += sorted(r for r in needed if rows[r][strategy] not in PASSED)
     return found
 
 
@@ -328,6 +343,8 @@ def build(reports: dict[str, dict], table: dict, checkouts: dict[str, Path], gol
         text = reachable(sources, cfg)
         needed = constructs(table["row"], text) | cfg_features(cfg, text, sources)
         needed &= set(rows)
+        if not cfg_names(cfg, "PROPERTY"):
+            needed -= TEMPORAL
         entry = {"model": f"{corpus}/{name}", "scope": scope(external, text, cfg, evaluated), "blockers": {}}
         for strategy in STRATEGIES:
             entry[strategy] = status(outcomes[strategy][corpus, name], lane)
@@ -373,12 +390,13 @@ def encode(record: dict) -> str:
     models = [{"m": m["model"], "scope": m["scope"], "outcome": [ref(m[s]) for s in STRATEGIES],
                "blockers": [[ref(b) for b in m["blockers"].get(s, [])] for s in STRATEGIES]}
               for m in record["models"]]
-    queues = {s: [[ref(q["blocker"]), q["models"], q["only_blocker"]] for q in entries]
-              for s, entries in record["queue"].items()}
+    queues = {s: {"rows": q["rows"], "refusals": [[ref(t), n] for t, n in q["refusals"]]}
+              for s, q in record["queue"].items()}
     rows = {name: [ref(v[s]) for s in STRATEGIES] for name, v in record["rows"].items()}
     head = {k: record[k] for k in ("schema", "head", "summary", "out_of_scope_reasons", "commands")}
     head["strategies"] = list(STRATEGIES)
-    head["queue_columns"] = ["text", "models_blocked", "only_blocker_of"]
+    head["queue_columns"] = {"rows": ["row", "models", "only_failing_row_of"],
+                             "refusals": ["text", "models"]}
     parts = [f"{one(k)}:{one(v)}" for k, v in head.items()]
     parts.append('"rows":{\n' + ",\n".join(f"{one(k)}:{one(v)}" for k, v in rows.items()) + "\n}")
     parts.append('"queue":{\n' + ",\n".join(f"{one(k)}:{one(v)}" for k, v in queues.items()) + "\n}")

@@ -77,16 +77,20 @@ class Queue(unittest.TestCase):
     def test_counts_every_blocker_and_the_sole_ones(self):
         rows = {"union": {"symbolic": "refused: x"}, "case": {"symbolic": "agree"}}
         first = board.blockers("refused: Nat", {"union", "case"}, rows, "symbolic")
-        self.assertEqual(first, ["Nat", "row union"])
+        self.assertEqual(first, ["Nat", "union"])
         models = [
             {"scope": "in", "symbolic": "refused: Nat", "blockers": {"symbolic": first}},
             {"scope": "in", "symbolic": "refused: Nat", "blockers": {"symbolic": ["Nat"]}},
             {"scope": "reals", "symbolic": "refused: Nat", "blockers": {"symbolic": ["Nat"]}},
         ]
-        self.assertEqual(board.queue(models, "symbolic"), [
-            {"blocker": "Nat", "models": 2, "only_blocker": 1},
-            {"blocker": "row union", "models": 1, "only_blocker": 0},
-        ])
+        self.assertEqual(board.queue(models, "symbolic"),
+                         {"rows": [["union", 1, 1]], "refusals": [["Nat", 2]]})
+
+    def test_a_type_invariant_does_not_count_as_enumeration(self):
+        rows = [row for row in TABLE["row"] if row["id"] == "function-set"]
+        typed = "TypeOK == f \\in [S -> T]\n"
+        self.assertEqual(board.constructs(rows, typed), set())
+        self.assertEqual(board.constructs(rows, typed + "Next == f' \\in [S -> T]\n"), {"function-set"})
 
     def test_core_fallback_never_counts(self):
         lane = board.load_lane()

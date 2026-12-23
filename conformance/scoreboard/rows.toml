@@ -189,6 +189,8 @@ title = "Function set [S -> T]"
 source = "apalache"
 probe = "specifications/FunctionSet/FunctionSet.cfg"
 detect = "\\[[^\\[\\]|]*[^<|\\[\\]]->[^\\[\\]]*\\]"
+# Membership in a type invariant gives the layout; only other uses enumerate.
+outside_types = true
 
 [[row]]
 id = "record-set"
@@ -294,6 +296,13 @@ title = "INSTANCE with substitution"
 source = "release"
 probe = "specifications/Instance/Instance.cfg"
 detect = "\\bINSTANCE\\b"
+
+[[row]]
+id = "instance-expression"
+title = "INSTANCE binding a parameter to an expression"
+source = "release"
+probe = "specifications/InstanceExpression/InstanceExpression.cfg"
+detect = "\\bWITH\\b(?:[^\\n]*,)?\\s*\\w+\\s*<-\\s*(?![A-Za-z_]\\w*\\s*(?:,|\\n|$))"
 
 [[row]]
 id = "instance-enabled"
