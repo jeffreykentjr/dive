@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"I1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"add checked invariants, layout and encoding; exact wide counts; TLC check of inductive-safety","slice":"I1","entries":[
 {"answers":[{"reason":"expected a configured finite layout invariant named TypeInvariant","verdict":"unsupported"}],"exit":3,"id":"finite-bounded"},
 {"answers":[{"reason":"expected a configured finite layout invariant named TypeInvariant","verdict":"unsupported"}],"exit":3,"id":"finite-preview"}
 ]}

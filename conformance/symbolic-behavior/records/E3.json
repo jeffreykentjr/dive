@@ -1,8 +1,8 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"E3","entries":[
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"assume-let","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"assume-filter","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"assume-map","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"assume-let-operator","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"add checked invariants, layout and encoding; exact wide counts; TLC check of inductive-safety","slice":"E3","entries":[
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-let","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-filter","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-map","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-let-operator","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"filter over a non-atomic set","verdict":"unsupported"}],"exit":3,"id":"assume-filter-nonatomic"},
 {"answers":[{"reason":"unbounded or tuple binder","verdict":"unsupported"}],"exit":3,"id":"assume-filter-tuple"},
 {"answers":[{"reason":"expected a Boolean expression","verdict":"unsupported"}],"exit":3,"id":"assume-filter-predicate"},

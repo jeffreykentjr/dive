@@ -1,7 +1,7 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"R1","entries":[
-{"answers":[{"deadlock":"proved","proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"property-fragment","tlc":[{"depth":10,"distinct":896,"generated":10081,"verdict":"success"}]},
-{"answers":[{"deadlock":"unchecked","proof":"inconclusive","property":"Safe","reason":"deadlock not proved: a state of the proved set of Safe enables no action","reused_obligations":0,"unchecked_invariants":[]}],"exit":3,"id":"property-symbolic-init"},
-{"answers":[{"deadlock":"proved","proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"property-init-choices","tlc":[{"depth":4,"distinct":40,"generated":208,"verdict":"success"}]},
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"add checked invariants, layout and encoding; exact wide counts; TLC check of inductive-safety","slice":"R1","entries":[
+{"answers":[{"deadlock":"proved","implied_invariants":[],"proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"property-fragment","tlc":[{"depth":10,"distinct":896,"generated":10081,"verdict":"success"}]},
+{"answers":[{"deadlock":"unchecked","implied_invariants":[],"proof":"inconclusive","property":"Safe","reason":"deadlock not proved: a state of the proved set of Safe enables no action","reused_obligations":0,"unchecked_invariants":[]}],"exit":3,"id":"property-symbolic-init"},
+{"answers":[{"deadlock":"proved","implied_invariants":[],"proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"property-init-choices","tlc":[{"depth":4,"distinct":40,"generated":208,"verdict":"success"}]},
 {"answers":[{"reason":"expected one configured invariant named Missing","verdict":"unsupported"}],"exit":3,"id":"property-refuse-name"},
 {"answers":[{"reason":"expected one source layout operator named Nope","verdict":"unsupported"}],"exit":3,"id":"property-refuse-layout"},
 {"answers":[{"reason":"projected integer is read: n","verdict":"unsupported"}],"exit":3,"id":"property-refuse-counter-read"},

@@ -1,17 +1,17 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"FIX1833","entries":[
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"lazy-let-refined","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"add checked invariants, layout and encoding; exact wide counts; TLC check of inductive-safety","slice":"FIX1833","entries":[
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"lazy-let-refined","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"CHOOSE with no element satisfying its predicate","verdict":"unsupported"}],"exit":3,"id":"lazy-let-inductive"},
 {"answers":[{"reason":"CHOOSE with no element satisfying its predicate","verdict":"unsupported"}],"exit":3,"id":"lazy-let-reached-use-search"},
 {"answers":[{"reason":"CHOOSE with no element satisfying its predicate","verdict":"unsupported"}],"exit":3,"id":"lazy-let-reached-use-path"},
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"lazy-let-unused-search","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":4}],"model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"lazy-let-unused-path","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"lazy-let-chain-search","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":4}],"model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"lazy-let-chain-path","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"lazy-let-invariant-search","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":4}],"model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"lazy-let-invariant-path","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"lazy-let-unused-search","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":4}],"layout":"invariant:TypeInvariant","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"lazy-let-unused-path","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"lazy-let-chain-search","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":4}],"layout":"invariant:TypeInvariant","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"lazy-let-chain-path","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant","Picked"],"reused":false,"verdict":"success"}],"exit":0,"id":"lazy-let-invariant-search","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":4}],"layout":"invariant:TypeInvariant","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"lazy-let-invariant-path","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"CHOOSE with no element satisfying its predicate","verdict":"unsupported"}],"exit":3,"id":"lazy-let-invariant-reached-search"},
 {"answers":[{"reason":"CHOOSE with no element satisfying its predicate","verdict":"unsupported"}],"exit":3,"id":"lazy-let-invariant-reached-path"},
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"lazy-let-long-chain","tlc":[{"verdict":"timeout"}],"unconfirmed":"TLC does not finish within 300 s; the counts are dive's own."},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"lazy-let-long-chain","tlc":[{"verdict":"timeout"}],"unconfirmed":"TLC does not finish within 300 s; the counts are dive's own."},
 {"answers":[{"reason":"CHOOSE with no element satisfying its predicate","verdict":"unsupported"}],"exit":3,"id":"lazy-let-predicate-property"},
 {"answers":[{"reason":"a LET value read under too many contexts","verdict":"unsupported"}],"exit":3,"id":"lazy-let-branching-chain"}
 ]}

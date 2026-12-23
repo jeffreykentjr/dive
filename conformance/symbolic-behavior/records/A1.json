@@ -1,3 +1,3 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"A1","entries":[
-{"answers":[{"depth":2,"distinct":23,"generated":46,"reused":false,"verdict":"success"}],"exit":0,"id":"auto-cells","tlc":[{"depth":2,"distinct":23,"generated":46,"verdict":"success"}]}
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"add checked invariants, layout and encoding; exact wide counts; TLC check of inductive-safety","slice":"A1","entries":[
+{"answers":[{"depth":2,"distinct":23,"generated":46,"invariants":["Layout"],"reused":false,"verdict":"success"}],"exit":0,"id":"auto-cells","tlc":[{"depth":2,"distinct":23,"generated":46,"verdict":"success"}]}
 ]}

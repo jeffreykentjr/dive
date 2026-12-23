@@ -1,5 +1,5 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"FIX1665","entries":[
-{"answers":[{"depth":3,"distinct":4,"generated":9,"reused":false,"verdict":"success"}],"exit":0,"id":"domain-function","tlc":[{"depth":3,"distinct":4,"generated":9,"verdict":"success"}]},
-{"answers":[{"depth":4,"distinct":4,"generated":5,"reused":false,"verdict":"success"}],"exit":0,"id":"domain-record","tlc":[{"depth":4,"distinct":4,"generated":5,"verdict":"success"}]},
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"add checked invariants, layout and encoding; exact wide counts; TLC check of inductive-safety","slice":"FIX1665","entries":[
+{"answers":[{"depth":3,"distinct":4,"generated":9,"invariants":["TypeInvariant","Whole"],"reused":false,"verdict":"success"}],"exit":0,"id":"domain-function","tlc":[{"depth":3,"distinct":4,"generated":9,"verdict":"success"}]},
+{"answers":[{"depth":4,"distinct":4,"generated":5,"invariants":["TypeInvariant","Fields"],"reused":false,"verdict":"success"}],"exit":0,"id":"domain-record","tlc":[{"depth":4,"distinct":4,"generated":5,"verdict":"success"}]},
 {"answers":[{"reason":"DOMAIN of a value that is not a function","verdict":"unsupported"}],"exit":3,"id":"domain-refused"}
 ]}

@@ -1,17 +1,17 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"O2","entries":[
-{"answers":[{"depth":5,"distinct":20,"generated":154,"reused":false,"verdict":"success"}],"exit":0,"id":"crew","tlc":[{"depth":5,"distinct":20,"generated":154,"verdict":"success"}]},
-{"answers":[{"depth":5,"distinct":20,"generated":154,"reused":false,"verdict":"success"}],"exit":0,"id":"crew-deep","tlc":[{"depth":5,"distinct":20,"generated":154,"verdict":"success"}]},
-{"answers":[{"depth":5,"distinct":27,"generated":203,"reused":false,"verdict":"success"}],"exit":0,"id":"crew-two-starts","tlc":[{"depth":5,"distinct":27,"generated":203,"verdict":"success"}]},
-{"answers":[{"depth":5,"distinct":20,"generated":153,"reused":false,"verdict":"success"}],"exit":0,"id":"crew-single-start","tlc":[{"depth":5,"distinct":20,"generated":153,"verdict":"success"}]},
-{"answers":[{"depth":5,"distinct":20,"generated":130,"reused":false,"verdict":"success"}],"exit":0,"id":"crew-wait-once","tlc":[{"depth":5,"distinct":20,"generated":130,"verdict":"success"}]},
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"add checked invariants, layout and encoding; exact wide counts; TLC check of inductive-safety","slice":"O2","entries":[
+{"answers":[{"depth":5,"distinct":20,"generated":154,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew","tlc":[{"depth":5,"distinct":20,"generated":154,"verdict":"success"}]},
+{"answers":[{"depth":5,"distinct":20,"generated":154,"invariants":["Bounds","Safe","Deep"],"layout":"invariant:Bounds","reused":false,"verdict":"success"}],"exit":0,"id":"crew-deep","tlc":[{"depth":5,"distinct":20,"generated":154,"verdict":"success"}]},
+{"answers":[{"depth":5,"distinct":27,"generated":203,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-two-starts","tlc":[{"depth":5,"distinct":27,"generated":203,"verdict":"success"}]},
+{"answers":[{"depth":5,"distinct":20,"generated":153,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-single-start","tlc":[{"depth":5,"distinct":20,"generated":153,"verdict":"success"}]},
+{"answers":[{"depth":5,"distinct":20,"generated":130,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-wait-once","tlc":[{"depth":5,"distinct":20,"generated":130,"verdict":"success"}]},
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"NoBusy"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"crew-nobusy","tlc":[{"depth":3,"distinct":5,"generated":13,"length":3,"property":"NoBusy","verdict":"safety-violation"}]},
 {"answers":[{"depth":4,"ending":{"kind":"invariant","name":"Safe"},"length":4,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"crew-broken","tlc":[{"depth":4,"distinct":11,"generated":40,"length":4,"property":"Safe","verdict":"safety-violation"}]},
 {"answers":[{"depth":1,"ending":{"kind":"deadlock"},"length":1,"reused":false,"verdict":"deadlock"}],"exit":11,"id":"crew-deadlock","tlc":[{"depth":1,"distinct":1,"generated":2,"length":1,"verdict":"deadlock"}]},
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"crew-fixed-owner","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"crew-partial","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-fixed-owner","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-partial","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"reachable source emits an assignment outside finite layout","verdict":"unsupported"}],"exit":3,"id":"crew-out-of-type"},
 {"answers":[{"depth":2,"ending":{"kind":"invariant","name":"ReadChief"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"crew-read-chief","tlc":[{"depth":2,"distinct":2,"generated":3,"length":2,"property":"ReadChief","verdict":"safety-violation"}]},
-{"answers":[{"depth":5,"distinct":7,"generated":57,"reused":false,"verdict":"success"}],"exit":0,"id":"crew-symmetry","tlc":[{"depth":5,"distinct":7,"generated":57,"verdict":"success"}]},
-{"answers":[{"depth":4,"distinct":8,"generated":70,"reused":false,"verdict":"success"}],"exit":0,"id":"crew-constraint","tlc":[{"depth":4,"distinct":8,"generated":70,"verdict":"success"}]},
-{"answers":[{"depth":7,"distinct":34,"generated":94,"reused":false,"verdict":"success"}],"exit":0,"id":"tcommit-supports","tlc":[{"depth":7,"distinct":34,"generated":94,"verdict":"success"}]}
+{"answers":[{"depth":5,"distinct":7,"generated":57,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-symmetry","tlc":[{"depth":5,"distinct":7,"generated":57,"verdict":"success"}]},
+{"answers":[{"depth":4,"distinct":8,"generated":70,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-constraint","tlc":[{"depth":4,"distinct":8,"generated":70,"verdict":"success"}]},
+{"answers":[{"depth":7,"distinct":34,"generated":94,"invariants":["TCTypeOK","TCConsistent"],"reused":false,"verdict":"success"}],"exit":0,"id":"tcommit-supports","tlc":[{"depth":7,"distinct":34,"generated":94,"verdict":"success"}]}
 ]}

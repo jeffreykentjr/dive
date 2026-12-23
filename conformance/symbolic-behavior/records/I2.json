@@ -1,10 +1,10 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"I2","entries":[
-{"answers":[{"depth":1,"distinct":27,"generated":72,"reused":false,"verdict":"success"}],"exit":0,"id":"init-function-ring","tlc":[{"depth":1,"distinct":27,"generated":72,"verdict":"success"}]},
-{"answers":[{"depth":1,"distinct":27,"generated":72,"reused":false,"verdict":"success"}],"exit":0,"id":"init-function-ring-refined","tlc":[{"depth":1,"distinct":27,"generated":72,"verdict":"success"}]},
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"add checked invariants, layout and encoding; exact wide counts; TLC check of inductive-safety","slice":"I2","entries":[
+{"answers":[{"depth":1,"distinct":27,"generated":72,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"init-function-ring","tlc":[{"depth":1,"distinct":27,"generated":72,"verdict":"success"}]},
+{"answers":[{"depth":1,"distinct":27,"generated":72,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"init-function-ring-refined","tlc":[{"depth":1,"distinct":27,"generated":72,"verdict":"success"}]},
 {"answers":[{"depth":3,"ending":{"kind":"deadlock"},"length":3,"reused":false,"verdict":"deadlock"}],"exit":11,"id":"init-function-vote","tlc":[{"depth":3,"distinct":30,"generated":50,"length":3,"verdict":"deadlock"}]},
 {"answers":[{"depth":3,"ending":{"kind":"deadlock"},"length":3,"reused":false,"verdict":"deadlock"}],"exit":11,"id":"init-function-vote-refined","tlc":[{"depth":3,"distinct":30,"generated":50,"length":3,"verdict":"deadlock"}]},
-{"answers":[{"depth":2,"distinct":9,"generated":11,"reused":false,"verdict":"success"}],"exit":0,"id":"init-function-nested","tlc":[{"depth":2,"distinct":9,"generated":11,"verdict":"success"}]},
-{"answers":[{"depth":2,"distinct":9,"generated":11,"reused":false,"verdict":"success"}],"exit":0,"id":"init-function-nested-refined","tlc":[{"depth":2,"distinct":9,"generated":11,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":9,"generated":11,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"init-function-nested","tlc":[{"depth":2,"distinct":9,"generated":11,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":9,"generated":11,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"init-function-nested-refined","tlc":[{"depth":2,"distinct":9,"generated":11,"verdict":"success"}]},
 {"answers":[{"depth":1,"ending":{"kind":"invariant","name":"Same"},"length":1,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"init-function-violation","tlc":[{"length":1,"property":"Same","verdict":"safety-violation"}]},
 {"answers":[{"depth":1,"ending":{"kind":"invariant","name":"Same"},"length":1,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"init-function-violation-refined","tlc":[{"length":1,"property":"Same","verdict":"safety-violation"}]},
 {"answers":[{"reason":"Init choice over a function set with a non-atomic codomain","verdict":"unsupported"}],"exit":3,"id":"init-function-sets"},
