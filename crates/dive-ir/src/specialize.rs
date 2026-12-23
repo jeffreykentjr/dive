@@ -26,7 +26,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::{
-    Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, Node, OpRef, Origin, StdOp, VarId,
+    Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, LocalRef, Node, OpRef, Origin,
+    SlotKind, StdOp, VarId,
 };
 
 /// The most definitions [`Ir::with_instances_specialized`] clones before it

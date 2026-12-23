@@ -415,7 +415,11 @@ fn a_wide_instance_full_of_primes_is_written_out_in_linear_time() -> Checked {
 #[test]
 fn expression_and_operator_bindings_agree_with_tlc() -> Checked {
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for model in ["InstanceGeneral", "InstanceGeneralViolated"] {
+    for model in [
+        "InstanceGeneral",
+        "InstanceGeneralViolated",
+        "InstanceBinders",
+    ] {
         let directory = repository.join(format!(
             "conformance/corpus/symbolic-instance/specifications/{model}"
         ));
@@ -432,7 +436,7 @@ fn expression_and_operator_bindings_agree_with_tlc() -> Checked {
         let mut rows = Vec::new();
         symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
         let row = rows.pop().ok_or("no row")?;
-        if model == "InstanceGeneral" {
+        if model != "InstanceGeneralViolated" {
             assert_eq!(expected["verdict"], "success");
             assert_eq!(text(&row, "verdict"), "success", "{row:?}");
             let states = expected["counts"]["distinct_states"]
