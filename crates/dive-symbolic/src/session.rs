@@ -93,6 +93,9 @@ pub struct Options {
     pub order_by_path: bool,
     /// Ablation: compute each action image in one operation.
     pub single_partition: bool,
+    /// Ablation: start every set-domain refinement pass from `Init` instead
+    /// of from the layers the previous pass had closed.
+    pub restart_refinement: bool,
     /// The bytes of the predicate file to check for induction
     /// (`--verify-predicate`). The caller reads at most one byte more than
     /// the file limit, so an oversized file is refused by name.
@@ -129,6 +132,7 @@ impl std::fmt::Debug for Options {
             refine_domains,
             order_by_path,
             single_partition,
+            restart_refinement,
             verify_predicate,
             write_predicate,
             trace_file,
@@ -149,6 +153,7 @@ impl std::fmt::Debug for Options {
             .field("refine_domains", refine_domains)
             .field("order_by_path", order_by_path)
             .field("single_partition", single_partition)
+            .field("restart_refinement", restart_refinement)
             .field("verify_predicate", verify_predicate)
             .field("write_predicate", write_predicate)
             .field("trace_file", trace_file)
@@ -282,10 +287,17 @@ impl Session {
 
     /// Forgets the manager and everything bound in it.
     pub fn reset(&mut self) {
+        self.unbind();
+        self.refine.resume = None;
+        self.manager = None;
+    }
+
+    /// Forgets the bound models, keeping the manager that a refinement
+    /// pass's closed layers live in.
+    pub(crate) fn unbind(&mut self) {
         self.previous = None;
         self.previous_whole = None;
         self.layout_name = None;
-        self.manager = None;
     }
 
     /// Checks the next revision.
@@ -504,7 +516,11 @@ impl Session {
                     && !options.write_predicate
                     && !options.refine_domains;
                 let (mut row, trace) = if options.refine_domains {
-                    refine::recheck(&mut cx, previous, options.keep_refined_layers)?
+                    cx.resume = self.refine.resume.take();
+                    let checked = refine::recheck(&mut cx, previous, options.keep_refined_layers);
+                    self.refine.resume = cx.resume.take().filter(|_| !options.restart_refinement);
+                    self.refine.resumed += usize::from(cx.resumed);
+                    checked?
                 } else if let Some(previous) = previous {
                     recheck::step(&mut cx, previous)?
                 } else {
