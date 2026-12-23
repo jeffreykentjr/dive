@@ -204,6 +204,9 @@ def probes(args, apalache_outcome):
                 (directory / source.name).write_text(source.read_text())
             cfg = query.get("local_config")
             text = (base / cfg).read_text() if cfg else module.with_suffix(".cfg").read_text()
+            # Apalache is asked with --no-deadlock, so dive is too.
+            if "CHECK_DEADLOCK" not in text:
+                text += "\nCHECK_DEADLOCK FALSE\n"
             name = module.stem + ".cfg"
             (directory / name).write_text(text)
             yield run_model(f"probe {module.stem} {query['name']}", directory, module.name, name, args,

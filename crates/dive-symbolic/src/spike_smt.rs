@@ -4,7 +4,7 @@
 //! The relation, the initial states and the invariants are the BDDs the
 //! engine built; a diagram node becomes one `define-fun` over an `ite`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 
 use dive_bdd::{BddNode, Var};
@@ -127,10 +127,16 @@ pub(crate) fn export(cx: &mut Cx<'_>, length: u32) -> Result<(), Error> {
             let next: Vec<String> = (0..width).map(|_| script.constant()).collect();
             let admitted = script.term(cx, &constraint, &env, &mut memo)?;
             let _ = writeln!(script.text, "(assert {admitted})");
-            let mut branches = Vec::new();
+            // Each action constrains only the bits it rewrites; a bit no
+            // chosen action rewrites keeps its value. At most one action is
+            // chosen (sequential counter), so the frame stays linear.
+            let mut selected = Vec::new();
+            let mut writers: Vec<Vec<String>> = vec![Vec::new(); state.len()];
             for (guard, parts) in &actions {
+                let chosen = script.constant();
                 let mut conjuncts = vec![script.term(cx, guard, &env, &mut memo)?];
                 let mut current = state.clone();
+                let mut written = BTreeSet::new();
                 for part in parts.iter() {
                     let mut scope = environment(&current);
                     let mut primed: HashMap<Var, String> = HashMap::new();
@@ -144,23 +150,51 @@ pub(crate) fn export(cx: &mut Cx<'_>, length: u32) -> Result<(), Error> {
                     for var in &part.quantify {
                         let (bit, _) = Bit::of(*var);
                         current[bit.0 as usize] = script.constant();
+                        written.insert(bit.0 as usize);
                     }
                     for (from, to) in &part.rename {
                         let (bit, _) = Bit::of(*to);
                         current[bit.0 as usize] = primed[from].clone();
+                        written.insert(bit.0 as usize);
                     }
                 }
-                for (after, value) in next.iter().zip(&current) {
-                    conjuncts.push(format!("(= {after} {value})"));
+                for bit in written {
+                    conjuncts.push(format!("(= {} {})", next[bit], current[bit]));
+                    writers[bit].push(chosen.clone());
                 }
-                branches.push(script.define(&format!("(and true {})", conjuncts.join(" "))));
+                let body = format!("(and true {})", conjuncts.join(" "));
+                let _ = writeln!(script.text, "(assert (=> {chosen} {body}))");
+                selected.push(chosen);
             }
-            let _ = writeln!(script.text, "(assert (or false {}))", branches.join(" "));
+            let _ = writeln!(script.text, "(assert (or false {}))", selected.join(" "));
+            let mut taken: Option<String> = None;
+            for chosen in &selected {
+                taken = Some(match taken {
+                    None => chosen.clone(),
+                    Some(before) => {
+                        let _ = writeln!(script.text, "(assert (not (and {before} {chosen})))");
+                        script.define(&format!("(or {before} {chosen})"))
+                    }
+                });
+            }
+            for (bit, by) in writers.iter().enumerate() {
+                let _ = writeln!(
+                    script.text,
+                    "(assert (or (= {} {}) {} false))",
+                    next[bit],
+                    state[bit],
+                    by.join(" ")
+                );
+            }
             state = next;
             env = environment(&state);
             memo = HashMap::new();
         }
         for (name, states) in &bad {
+            // Only states that are expanded can leave the layout.
+            if depth == length && name == "outside layout" {
+                continue;
+            }
             let term = script.term(cx, states, &env, &mut memo)?;
             let _ = writeln!(script.text, "(push 1)\n(assert {term})\n(check-sat)\n(pop 1)");
             checks.push(format!("{depth}\t{name}"));
