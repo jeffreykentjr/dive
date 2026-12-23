@@ -484,3 +484,31 @@ fn a_partial_operator_outside_the_candidate_does_not_refuse_the_proof() {
         assert_eq!(status, Status::Success, "{next}, {candidate}: {row:?}");
     }
 }
+
+/// The inductive step of this candidate is the corpus model
+/// `symbolic-induction/OneOnInductionStep`, which the pinned TLC accepts
+/// from its 14 initial states. `CHOOSE` fails only where no candidate state is.
+#[test]
+fn a_candidate_that_excludes_the_failing_choice_is_proved() {
+    let folder = scratch("one-on");
+    let module = write(
+        &folder.0,
+        "OneOnInductionStep.tla",
+        include_str!(
+            "../../../conformance/corpus/symbolic-induction/specifications/OneOnInductionStep/OneOnInductionStep.tla"
+        ),
+    );
+    let config = write(
+        &folder.0,
+        "M.cfg",
+        "INIT Init\nNEXT Next\nINVARIANT OneOn\nCHECK_DEADLOCK FALSE\n",
+    );
+    let (status, row) = run(&NamedInduction::new(request(
+        &module,
+        &config,
+        "TypeInvariant",
+        "OneOn",
+        "OneOn",
+    )));
+    assert_eq!(status, Status::Success, "{row:?}");
+}
