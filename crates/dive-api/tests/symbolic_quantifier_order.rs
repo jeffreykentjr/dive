@@ -1,6 +1,6 @@
 //! Quantifiers stop at the deciding binding, in TLC's order (#1959).
 
-mod symbolic_golden;
+use crate::symbolic_golden;
 
 use symbolic_golden::Checked;
 

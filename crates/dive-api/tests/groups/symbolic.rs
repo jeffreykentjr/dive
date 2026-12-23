@@ -97,6 +97,8 @@ mod symbolic_primed_membership;
 mod symbolic_property_others;
 #[path = "../symbolic_random/main.rs"]
 mod symbolic_random;
+#[path = "../symbolic_quantifier_order.rs"]
+mod symbolic_quantifier_order;
 #[path = "../symbolic_reachable_escape.rs"]
 mod symbolic_reachable_escape;
 #[path = "../symbolic_reachable_partial.rs"]
