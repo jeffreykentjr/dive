@@ -260,3 +260,45 @@ fn a_scalar_where_a_function_set_expects_a_function_is_refused() -> Checked {
     );
     Ok(())
 }
+
+/// `Nat \ {0}` and the like in `ASSUME`, an invariant and a function set,
+/// as in `EWD840` and `Barriers`.
+#[test]
+fn membership_in_a_difference_from_nat_agrees_with_core() -> Checked {
+    let folder = Folder::new("difference")?;
+    let module = |invariant: &str| {
+        format!(
+            "---- MODULE Model ----
+EXTENDS Integers
+CONSTANT N
+ASSUME N \\in Nat \\ {{0}}
+VARIABLES x, f
+Init == x = 0 /\\ f = [i \\in 1..2 |-> 1]
+Next == x < N /\\ x' = x + 1 /\\ f' = f
+Inv == {invariant}
+====
+"
+        )
+    };
+    let cfg = "CONSTANT N = 3\nINIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    // The depth of the violation, as pinned TLC reports it; Core refuses
+    // some of these differences.
+    for (invariant, violated_at) in [
+        ("x \\in Nat \\ {4}", None),
+        ("x \\in Nat \\ {2}", Some(2)),
+        ("x \\notin Int \\ Nat", None),
+        ("f \\in [1..2 -> Nat \\ {0}]", None),
+        ("x \\in (Nat \\ {1}) \\ {0}", Some(0)),
+    ] {
+        let (status, row) = folder.check(&module(invariant), cfg, 3)?;
+        if let Some(steps) = violated_at {
+            assert_eq!(status, Status::Violation, "{invariant}: {row:?}");
+            assert_eq!(depth(&row), Some(steps), "{invariant}");
+            folder.replay()?;
+        } else {
+            assert_eq!(status, Status::Success, "{invariant}: {row:?}");
+            assert_eq!(text(&row, "verdict"), "bounded-safe", "{invariant}");
+        }
+    }
+    Ok(())
+}
