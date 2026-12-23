@@ -148,10 +148,8 @@ fn check(
     watch: &Watch,
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
     let limits = watch.limits();
-    let input = export_revision(revision, InputFormat::Safety,
-        request.profile(),
-    )
-    .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
+    let input = export_revision(revision, InputFormat::Safety, request.profile())
+        .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
     limits.check()?;
     // Without a named layout the bind reads TypeInvariant, or else the
     // first configured invariant that declares one.

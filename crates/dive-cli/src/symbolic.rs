@@ -163,8 +163,7 @@ fn rejected(
             library_paths: revision.library_paths.clone(),
             after_standard: revision.module_paths.clone(),
         };
-        dive_api::analyze_file(&revision.module, &search)
-            .is_ok_and(|report| !report.accepted())
+        dive_api::analyze_file(&revision.module, &search).is_ok_and(|report| !report.accepted())
     })?;
     let mut core = vec![
         revision.module.to_string_lossy().into_owned(),

@@ -852,8 +852,8 @@ pub fn export_revision(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let (module, config) = (&revision.module, &revision.config);
-    let analysis = dive_sema::analyze_file(module, &search_options(revision))
-        .map_err(|e| io(module, &e))?;
+    let analysis =
+        dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
     on_binding_stack(|| bind(&ir, &text, format, profile))

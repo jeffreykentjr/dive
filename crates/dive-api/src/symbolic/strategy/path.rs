@@ -195,10 +195,8 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
 
 /// The document of `revision`, or the exporter's refusal.
 fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, Error> {
-    export_revision(revision, InputFormat::Safety,
-        request.profile(),
-    )
-    .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
+    export_revision(revision, InputFormat::Safety, request.profile())
+        .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
 
 /// `str(OSError)` for an error on `path`: `[Errno 2] No such file or

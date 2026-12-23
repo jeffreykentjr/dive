@@ -192,10 +192,8 @@ pub(super) fn export(
     request: &CheckRequest,
     revision: &Revision,
 ) -> Result<dive_symbolic::SymbolicInput, Error> {
-    export_revision(revision, InputFormat::Safety,
-        request.profile(),
-    )
-    .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
+    export_revision(revision, InputFormat::Safety, request.profile())
+        .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
 
 /// The first bytes of the predicate file at `path`, one more than the file

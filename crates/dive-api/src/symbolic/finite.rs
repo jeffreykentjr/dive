@@ -48,8 +48,8 @@ use serde_json::Value;
 
 use dive_symbolic::CancelHook;
 
-use super::{Revision, 
-    ExportError, candidate, failed, internal, io, limit, rejected, sorted_ir, unsupported,
+use super::{
+    ExportError, Revision, candidate, failed, internal, io, limit, rejected, sorted_ir, unsupported,
 };
 
 const MAX_STATES: usize = 100_000;

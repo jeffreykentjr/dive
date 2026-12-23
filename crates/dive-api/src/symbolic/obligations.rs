@@ -29,7 +29,7 @@ use super::budget;
 use super::files;
 use super::keyfile;
 use super::request::{ObligationRequest, Status};
-use super::{ExportError, InputFormat, Profile, SymbolicInput, export_revision};
+use super::{ExportError, InputFormat, Profile, SymbolicInput, export_revision, Revision};
 
 /// The largest named-induction certificate `--verify` reads.
 const MAX_CERTIFICATE: usize = 1 << 20;

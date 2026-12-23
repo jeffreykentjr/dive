@@ -98,10 +98,8 @@ fn first(request: &CheckRequest) -> Result<&Revision, Error> {
 /// status, without the envelope.
 fn check(request: &CheckRequest, watch: &budget::Watch) -> Result<(Row, Status), Error> {
     let revision = first(request)?;
-    let input = export_revision(revision, InputFormat::Safety,
-        request.profile(),
-    )
-    .map_err(|error: ExportError| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
+    let input = export_revision(revision, InputFormat::Safety, request.profile())
+        .map_err(|error: ExportError| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
     separate_from_sources(request, &input)?;
     let model = admit(request, &input)?;
     watch.limits().check()?;
