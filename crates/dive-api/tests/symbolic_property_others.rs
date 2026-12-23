@@ -303,21 +303,26 @@ fn an_invariant_over_an_open_domain_comparison_is_unchecked() -> Checked {
     Ok(())
 }
 
-/// An invariant that `Next` reads first, failing on a state the constraint
-/// excludes: TLC reports the evaluation error there, so the retained guard
-/// must not count it as implied.
+/// `D` fails at `x = 2`, which the constraint excludes from `Next`, and
+/// `Next` reads it first. TLC reports the evaluation error there for the
+/// invariant, so the retained guard must not count it as implied.
+const GUARDS: &str = "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\n\
+    TypeInvariant == x \\in 0..3\ntab == [i \\in {0, 1} |-> 0]\nD == tab[x] # 1\n\
+    E == D /\\ x >= 0\nF == x < 2 => D\nSafe == x # 3\nCon == x < 2\nInit == x = 0\n\
+    Next == x < 2 /\\ D /\\ x' = x + 1\n====\n";
+
+fn guards(invariant: &str, constraint: &str) -> String {
+    format!(
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n\
+         INVARIANT {invariant}\n{constraint}CHECK_DEADLOCK FALSE\n"
+    )
+}
+
 #[test]
 fn a_guard_that_fails_on_an_excluded_state_is_unchecked() -> Checked {
     for (name, invariant) in [("excluded", "D"), ("excluded-nested", "E")] {
         let dir = folder(name)?;
-        let extra = "tab == [i \\in {0, 1} |-> 0]\nD == tab[x] # 1\nE == D /\\ x >= 0\n\
-                     Con == x < 2";
-        let module = module(r"x < 2 /\ D /\ x' = x + 1", extra);
-        let cfg = format!(
-            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n\
-             INVARIANT {invariant}\nCONSTRAINT Con\nCHECK_DEADLOCK FALSE\n"
-        );
-        write(&dir.0, &module, &cfg)?;
+        write(&dir.0, GUARDS, &guards(invariant, "CONSTRAINT Con\n"))?;
         let (status, row) = proof(&dir.0, "Safe")?;
         assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(names(&row, "implied_invariants"), ["TypeInvariant"], "{row:?}");
@@ -331,14 +336,10 @@ fn a_guard_that_fails_on_an_excluded_state_is_unchecked() -> Checked {
 #[test]
 fn a_guarded_reading_of_a_retained_guard_is_implied() -> Checked {
     let dir = folder("guarded")?;
-    let extra = "tab == [i \\in {0, 1} |-> 0]\nD == tab[x] # 1\nE == x < 2 => D";
-    let module = module(r"x < 2 /\ D /\ x' = x + 1", extra);
-    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\nINVARIANT E\n\
-               CHECK_DEADLOCK FALSE\n";
-    write(&dir.0, &module, cfg)?;
+    write(&dir.0, GUARDS, &guards("F", ""))?;
     assert_eq!(core(&dir.0)?["verdict"], "success");
     let (status, row) = proof(&dir.0, "Safe")?;
     assert_eq!(status, Status::Success, "{row:?}");
-    assert_eq!(names(&row, "implied_invariants"), ["TypeInvariant", "E"]);
+    assert_eq!(names(&row, "implied_invariants"), ["TypeInvariant", "F"]);
     Ok(())
 }
