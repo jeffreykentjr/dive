@@ -220,10 +220,33 @@ pub fn actions(cx: &mut Cx<'_>) -> Result<Vec<(Bdd, Parts)>, Error> {
             result.push((guard.clone(), parts));
             continue;
         }
-        // One relation that keeps the guard, so the choices bind both.
-        let mut part = cx.manager.assignment(effect)?;
-        part.relation = cx.manager.and(&part.relation, guard)?;
-        part.quantify.extend(choices.iter().map(|bit| bit.current()));
+        // A bit assigned a choice as it is: the choice is that next bit, so
+        // the guard becomes a relation in the interleaved order.
+        let mut names: Vec<(Var, Var)> = Vec::new();
+        let mut rest: Vec<(Bit, Bdd)> = Vec::new();
+        let mut open = choices.clone();
+        for (bit, value) in effect.iter() {
+            let mut taken = None;
+            for (at, choice) in open.iter().enumerate() {
+                if *value == cx.manager.current(*choice)? {
+                    taken = Some(at);
+                    break;
+                }
+            }
+            match taken {
+                Some(at) => names.push((open.remove(at).current(), bit.next())),
+                None => rest.push((*bit, value.clone())),
+            }
+        }
+        for (_, value) in &mut rest {
+            *value = cx.manager.rename(value, &names)?;
+        }
+        let relation = cx.manager.rename(guard, &names)?;
+        let mut part = cx.manager.assignment(&rest)?;
+        part.relation = cx.manager.and(&part.relation, &relation)?;
+        part.quantify = effect.iter().map(|(bit, _)| bit.current()).collect();
+        part.quantify.extend(open.iter().map(|bit| bit.current()));
+        part.rename = effect.iter().map(|(bit, _)| (bit.next(), bit.current())).collect();
         let enabled = crate::choice::project(cx, guard)?;
         result.push((enabled, vec![part].into()));
     }

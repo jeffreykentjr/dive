@@ -38,12 +38,13 @@ def dive_row(args, env):
         r = json.loads(stdout)
     except json.JSONDecodeError:
         return {"exit": code, "raw": (stderr or stdout)[-400:]}
+    r.pop("trace", None)
     s = r.get("statistics") or {}
     stop = r.get("stopped") or {}
     return {"exit": code, "verdict": r.get("verdict"), "distinct": s.get("distinct"),
             "generated": s.get("generated"), "depth": s.get("depth") or r.get("path_depth"),
             "property": r.get("property"), "validated": r.get("trace_validated"),
-            "nodes": r.get("reachable_bdd_nodes"),
+            "keys": {k: v for k, v in r.items() if k in ("symbolic", "result", "statistics", "engine", "report")} or sorted(r),
             "bounds": r.get("completed_bounds"),
             "why": r.get("reason") or r.get("message") or stop.get("resource")
                    or [d.get("message") for d in r.get("diagnostics", []) if d.get("severity") == "error"][:2]}
@@ -52,7 +53,7 @@ only = sys.argv[1:] or ["Recv", "Free", "Dyn", "Two", "Bad", "Dead", "Guard", "N
 with (out / "spike.jsonl").open("w") as log:
     for name in only:
         row = {"model": name}
-        if name != "APbosco":
+        if True:
             code, stdout, _ = run([java, "-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-workers", "1",
                                    "-metadir", tempfile.mkdtemp(), "-config", f"{name}.cfg", f"{name}.tla"])
             gen = re.findall(r"^(\d[\d,]*) states generated.*?(\d[\d,]*) distinct", stdout, re.M)
@@ -60,9 +61,8 @@ with (out / "spike.jsonl").open("w") as log:
             row["tlc"] = {"exit": code, "counts": gen[-1] if gen else None, "depth": depth[:1],
                           "errors": re.findall(r"^Error: (.*)$", stdout, re.M)[:2]}
         strategies = {"symbolic-path": ["--strategy", "symbolic-path", "--path-bound", "5"]}
-        if name != "APbosco":
-            strategies["symbolic"] = ["--strategy", "symbolic"]
-        else:
+        strategies["symbolic"] = ["--strategy", "symbolic"]
+        if name == "APbosco":
             strategies["symbolic-path-1"] = ["--strategy", "symbolic-path", "--path-bound", "1"]
         for label, extra in strategies.items():
             args = ["check", f"{name}.tla", "--config", f"{name}.cfg", *extra]
