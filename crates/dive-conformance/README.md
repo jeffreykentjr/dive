@@ -161,7 +161,8 @@ cargo run -p dive-conformance --release -- apalache compare \
 
 Grading never counts what Apalache does not decide:
 
-- Deadlock is not graded: every run passes `--no-deadlock`.
+- Deadlock is not graded: every run passes `--no-deadlock`, and dive, told not to
+  check it, disagrees if it reports one.
 - `Head(<<>>)`, `CHOOSE` over an empty set and a missing record field are not
   errors in Apalache, so a dive evaluation error is `masked`.
 - A false `ASSUME` passes vacuously there.

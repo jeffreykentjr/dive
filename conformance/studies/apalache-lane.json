@@ -22,6 +22,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "invariant-violation",
         "property": "Inv",
@@ -33,6 +34,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -43,6 +45,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "binder over a non-atomic set"
@@ -53,6 +56,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -63,6 +67,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "invariant-violation",
         "property": "Small",
@@ -74,6 +79,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -84,6 +90,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -93,6 +100,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -103,6 +111,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "executions-too-short",
+      "obligation": "bounded",
       "dive": {
         "verdict": "executions-too-short"
       }
@@ -112,6 +121,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "executions-too-short",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -122,6 +132,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "SequencesHead of the empty sequence"
@@ -132,6 +143,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -142,6 +154,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "all",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -151,6 +164,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "prove-inductive",
       "dive": {
         "verdict": "inductive-safety"
       }
@@ -160,6 +174,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "violation",
+      "obligation": "all",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -169,6 +184,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "prove-inductive",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -179,6 +195,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigValueNotAssignedToConstantParam), message: \"The constant parameter N is not assigned a value by the configuration file.\" }, output: [] }"
@@ -189,6 +206,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigValueNotAssignedToConstantParam), message: \"The constant parameter N is not assigned a value by the configuration file.\" }, output: [] }"
@@ -199,6 +217,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "temporal",
       "dive": {
         "verdict": "unsupported",
         "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only"
@@ -209,6 +228,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "temporal",
       "dive": {
         "verdict": "unsupported",
         "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only"
@@ -219,6 +239,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "temporal",
       "dive": {
         "verdict": "unsupported",
         "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only"
@@ -229,6 +250,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "temporal",
       "dive": {
         "verdict": "unsupported",
         "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only"
@@ -239,6 +261,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "Dive frontend: Apalache!Gen (only Apalache gives it its meaning; the module's definition is a placeholder)"
@@ -249,6 +272,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "Dive frontend: Apalache!Gen (only Apalache gives it its meaning; the module's definition is a placeholder)"
@@ -259,6 +283,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -268,6 +293,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -278,6 +304,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -287,6 +314,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -296,6 +324,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -305,6 +334,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -315,6 +345,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -324,6 +355,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -333,6 +365,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -342,6 +375,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -352,6 +386,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -361,6 +396,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -371,6 +407,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "invariant-violation",
         "property": "FindSolution",
@@ -382,6 +419,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -392,6 +430,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -401,6 +440,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -411,6 +451,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "cannot certify inferred finite layout: enabled assignment leaves bounds for executed, log"
@@ -421,6 +462,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -431,6 +473,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -440,6 +483,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -449,6 +493,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -458,6 +503,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -467,6 +513,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -476,6 +523,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -485,6 +533,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -494,6 +543,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -503,6 +553,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -512,6 +563,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -522,6 +574,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -531,6 +584,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "invariant-violation",
         "property": "Solution",
@@ -542,6 +596,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -551,6 +606,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -560,6 +616,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "sequence operator exceeds 16384 alternatives"
@@ -570,6 +627,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -580,6 +638,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "executions-too-short",
+      "obligation": "bounded",
       "dive": {
         "verdict": "executions-too-short"
       }
@@ -589,6 +648,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "executions-too-short",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -599,6 +659,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -608,6 +669,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -617,6 +679,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -626,6 +689,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -635,6 +699,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -644,6 +709,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -653,6 +719,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -662,6 +729,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -671,6 +739,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -680,6 +749,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -689,6 +759,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -698,6 +769,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -708,6 +780,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -717,6 +790,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -727,6 +801,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "invariant-violation",
         "property": "ChannelTypeInvariants",
@@ -738,6 +813,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "violation",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -748,6 +824,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -757,6 +834,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -766,6 +844,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -775,6 +854,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -784,6 +864,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -793,6 +874,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -802,6 +884,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -811,6 +894,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -820,6 +904,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -829,6 +914,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -838,6 +924,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -847,6 +934,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -856,6 +944,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -865,6 +954,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -874,6 +964,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -883,6 +974,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -892,6 +984,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -901,6 +994,7 @@
       "strategy": "symbolic",
       "grade": "dive-inconclusive",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "stopped",
         "reason": "time limit"
@@ -911,6 +1005,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "executions-too-short",
+      "obligation": "bounded",
       "dive": {
         "verdict": "executions-too-short"
       }
@@ -920,6 +1015,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "executions-too-short",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -929,6 +1025,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -938,6 +1035,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -947,6 +1045,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -956,6 +1055,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -965,6 +1065,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -974,6 +1075,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -983,6 +1085,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -992,6 +1095,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -1002,6 +1106,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -1011,6 +1116,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -1021,6 +1127,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -1030,6 +1137,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -1040,6 +1148,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -1049,6 +1158,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -1058,6 +1168,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -1067,6 +1178,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -1077,6 +1189,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "bounded-safe"
       }
@@ -1086,6 +1199,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
@@ -1096,6 +1210,7 @@
       "strategy": "symbolic-path",
       "grade": "agree",
       "apalache": "executions-too-short",
+      "obligation": "bounded",
       "dive": {
         "verdict": "executions-too-short"
       }
@@ -1105,6 +1220,7 @@
       "strategy": "symbolic",
       "grade": "agree",
       "apalache": "executions-too-short",
+      "obligation": "bounded",
       "dive": {
         "verdict": "success"
       }
@@ -1150,6 +1266,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "unbounded or tuple CHOOSE"
@@ -1160,6 +1277,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "unbounded or tuple CHOOSE"
@@ -1230,6 +1348,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigValueNotAssignedToConstantParam), message: \"The constant parameter Capacities is not assigned a value by the configuration file.\" }, output: [] }"
@@ -1240,6 +1359,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "bounded",
       "dive": {
         "verdict": "unsupported",
         "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigValueNotAssignedToConstantParam), message: \"The constant parameter Capacities is not assigned a value by the configuration file.\" }, output: [] }"
@@ -1250,6 +1370,7 @@
       "strategy": "symbolic-path",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "base",
       "dive": {
         "verdict": "unsupported",
         "reason": "unsupported action guard: Quant"
@@ -1260,6 +1381,7 @@
       "strategy": "symbolic",
       "grade": "dive-unsupported",
       "apalache": "no-error",
+      "obligation": "prove-inductive",
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"

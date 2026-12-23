@@ -41,8 +41,9 @@
     "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
     "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
     "corpus_commit": "sha256:ed0e8fa86e4ebd31af1faab578d7f14a4ebbcde1deccacaf131c016781ff2cf6",
-    "reason": null,
+    "config_sha256": "acd060bc3fca0d57708b60eb230233596c95f56a3823bcc7ae6066ece76c50f4",
+    "reason": "record the local cfg digest",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T08:21:25Z"
+    "generated_at": "2026-12-23T17:41:51Z"
   }
 }

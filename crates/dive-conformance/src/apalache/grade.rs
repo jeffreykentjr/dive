@@ -636,7 +636,6 @@ mod tests {
         let of = |v| grade(&a, &seen(v, "A", 0), false);
         assert_eq!(of("bounded-safe"), Grade::Agree);
         assert_eq!(of("execution-error"), Grade::Masked);
-        assert_eq!(of("deadlock"), Grade::Masked);
         assert_eq!(of("unsupported"), Grade::DiveUnsupported);
         assert_eq!(of("no report (exit Some(101))"), Grade::DiveError);
         let refused = answer("refused", "")?;
