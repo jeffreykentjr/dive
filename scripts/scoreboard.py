@@ -14,10 +14,13 @@ construct the specification reaches. Admission stops at its first refusal, so
 the second kind is what remains after that one is fixed. It is found by reading
 the source text and may miss or over-count a use.
 
-Run `scripts/symbolic-lane.py run --out DIR` first, on the same machine so the
-corpus checkouts are present, then:
+A specification with no golden, or one TLC cannot finish, stays in scope and is
+marked `ungraded`; it counts as neither answered nor blocked.
 
-    python3 scripts/scoreboard.py DIR --sha SHA
+It reads the reports of a symbolic lane run (any split by corpus) and the pinned
+corpus checkouts:
+
+    python3 scripts/scoreboard.py DIR/*/*.json --sha SHA
 """
 
 from __future__ import annotations
@@ -287,13 +290,18 @@ def command_status(command: dict, help_text: str) -> str:
     return "present" if flag and flag in by_name.get(command["subcommand"], "") else "missing"
 
 
+def ungraded(model: dict, lane) -> bool:
+    """Whether the oracle gives nothing to grade this model against."""
+    return not lane.graded(model)
+
+
 def queue(models: Sequence[dict], strategy: str) -> dict[str, list]:
     """The in-scope models a strategy does not answer, by what stands in front
     of them: each failing row (with the number for which it is the only failing
     row) and, separately, each refusal the strategy printed."""
     blocked, sole, first = Counter(), Counter(), Counter()
     for model in models:
-        if model["scope"] != "in" or model[strategy] in PASSED:
+        if model["scope"] != "in" or model[strategy] in (*PASSED, "ungraded"):
             continue
         refusal, *found = model["blockers"].get(strategy, [None])
         first[refusal] += 1
@@ -309,10 +317,11 @@ def queue(models: Sequence[dict], strategy: str) -> dict[str, list]:
 
 
 def blockers(outcome: str, needed: set[str], rows: dict[str, dict], strategy: str) -> list[str]:
-    """Every blocker of one unanswered model."""
+    """Every blocker of one unanswered model: what the strategy printed, if it
+    was graded, then the failing rows."""
     if outcome in PASSED:
         return []
-    found = [outcome.removeprefix("refused: ")]
+    found = [] if outcome == "ungraded" else [outcome.removeprefix("refused: ")]
     found += sorted(r for r in needed if rows[r][strategy] not in PASSED)
     return found
 
@@ -329,14 +338,11 @@ def build(reports: dict[str, dict], table: dict, checkouts: dict[str, Path], gol
     models = []
     real = sorted(k for k in outcomes["auto"] if k[0] == "examples" or k[0].startswith("holdout-"))
     for corpus, name in real:
-        golden = goldens / corpus / f"{name}.json"
-        if not golden.is_file() or not lane.graded(outcomes["auto"][corpus, name]):
-            continue
+        graded = not ungraded(outcomes["auto"][corpus, name], lane)
+        verdict = outcomes["auto"][corpus, name].get("golden_verdict") or ""
+        evaluated = verdict in ("success", "deadlock") or verdict.endswith("-violation")
         checkout = checkouts[corpus]
-        record = json.loads(golden.read_text(encoding="utf-8"))
-        module = record["model"]["module"]
-        verdict = record["result"]["verdict"]
-        evaluated = verdict == "success" or verdict == "deadlock" or verdict.endswith("-violation")
+        module = outcomes["auto"][corpus, name]["module"]
         cfg_path = checkout / name
         cfg = cfg_path.read_text(encoding="utf-8", errors="replace") if cfg_path.is_file() else ""
         sources, external = closure(checkout / module, checkout)
@@ -347,7 +353,8 @@ def build(reports: dict[str, dict], table: dict, checkouts: dict[str, Path], gol
             needed -= TEMPORAL
         entry = {"model": f"{corpus}/{name}", "scope": scope(external, text, cfg, evaluated), "blockers": {}}
         for strategy in STRATEGIES:
-            entry[strategy] = status(outcomes[strategy][corpus, name], lane)
+            model = outcomes[strategy][corpus, name]
+            entry[strategy] = status(model, lane) if graded else "ungraded"
             found = blockers(entry[strategy], needed, rows, strategy)
             if found:
                 entry["blockers"][strategy] = found
@@ -359,6 +366,7 @@ def build(reports: dict[str, dict], table: dict, checkouts: dict[str, Path], gol
         "summary": {
             "real_models": len(models),
             "in_scope": len(in_scope),
+            "in_scope_ungraded": sum(m["auto"] == "ungraded" for m in in_scope),
             "out_of_scope": dict(Counter(m["scope"] for m in models if m["scope"] != "in")),
             "answered": {s: sum(m[s] in PASSED for m in in_scope) for s in STRATEGIES},
             "rows": len(rows),
@@ -414,27 +422,27 @@ def checkout_dirs(root: Path, cache: Path) -> dict[str, Path]:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("lane", type=Path, help="the --out directory of a symbolic lane run")
+    parser.add_argument("reports", type=Path, nargs="+", help="the lane run's report files")
     parser.add_argument("--sha", required=True, help="commit the lane measured")
     parser.add_argument("--oracle", default="tlc-2026.10.06.014338")
     parser.add_argument("--cache", type=Path, default=Path(
         os.environ.get("DIVE_CACHE_DIR") or Path.home() / ".cache/dive"))
     parser.add_argument("--out", type=Path, default=ROOT / "conformance/studies/scoreboard.json")
     args = parser.parse_args(argv)
-    reports = {}
-    for strategy in STRATEGIES:
-        found = sorted((args.lane / strategy).glob("*.json"))
-        if not found:
-            print(f"no {strategy} report under {args.lane}", file=sys.stderr)
-            return 2
-        reports[strategy] = json.loads(found[-1].read_text(encoding="utf-8"))
+    lane = load_lane()
+    parts = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
+    reports = {r["implementation"].removeprefix("dive:"): r for r in lane.merge(
+        r for r in parts if str(r.get("implementation", "")).startswith("dive:"))}
+    if missing := [name for name in STRATEGIES if name not in reports]:
+        print(f"no report for {', '.join(missing)}", file=sys.stderr)
+        return 2
     record = build(
         reports,
         tomllib.loads((ROOT / "conformance/scoreboard/rows.toml").read_text(encoding="utf-8")),
         checkout_dirs(ROOT, args.cache),
         ROOT / "conformance/golden" / args.oracle,
         (ROOT / "crates/dive-cli/tests/golden/command-help.txt").read_text(encoding="utf-8"),
-        args.sha, load_lane())
+        args.sha, lane)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(encode(record), encoding="utf-8")
     print(json.dumps(record["summary"], indent=1))

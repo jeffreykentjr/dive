@@ -92,6 +92,13 @@ class Queue(unittest.TestCase):
         self.assertEqual(board.constructs(rows, typed), set())
         self.assertEqual(board.constructs(rows, typed + "Next == f' \\in [S -> T]\n"), {"function-set"})
 
+    def test_an_ungraded_model_is_neither_answered_nor_queued(self):
+        rows = {"union": {"symbolic": "refused: x"}}
+        found = board.blockers("ungraded", {"union"}, rows, "symbolic")
+        self.assertEqual(found, ["union"])
+        models = [{"scope": "in", "symbolic": "ungraded", "blockers": {"symbolic": found}}]
+        self.assertEqual(board.queue(models, "symbolic"), {"rows": [], "refusals": []})
+
     def test_core_fallback_never_counts(self):
         lane = board.load_lane()
         model = {"outcome": "agree", "runs": [{"engine": "core"}], "detail": ""}

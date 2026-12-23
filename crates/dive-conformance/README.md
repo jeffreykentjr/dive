@@ -725,5 +725,5 @@ lane run on the same machine:
 
 ```sh
 python3 scripts/symbolic-lane.py run --out EMPTY_DIR
-python3 scripts/scoreboard.py EMPTY_DIR --sha "$(git rev-parse HEAD)"
+python3 scripts/scoreboard.py EMPTY_DIR/*/*.json --sha "$(git rev-parse HEAD)"
 ```
