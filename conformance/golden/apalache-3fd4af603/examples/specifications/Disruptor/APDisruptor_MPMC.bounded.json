@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "kind": "apalache-query",
+  "oracle": "apalache-3fd4af603",
+  "query": {
+    "corpus": "examples",
+    "module": "specifications/Disruptor/APDisruptor_MPMC.tla",
+    "name": "bounded",
+    "kind": "bounded",
+    "length": 10,
+    "config": "specifications/Disruptor/APDisruptor_MPMC.cfg",
+    "invariants": [
+      "NoDataRaces"
+    ],
+    "temporal": [],
+    "safety": []
+  },
+  "verdict": "no-error",
+  "answers": [
+    {
+      "asked": {
+        "name": "bounded",
+        "init": null,
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "NoDataRaces"
+        ],
+        "temporal": [],
+        "length": 10
+      },
+      "verdict": "no-error"
+    }
+  ],
+  "provenance": {
+    "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
+    "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
+    "corpus_commit": "6a7b26a31c1a6aeec789b455e9bbfa3b3ad2728f",
+    "reason": null,
+    "generator": "dive-conformance 0.3.0",
+    "generated_at": "2026-12-23T02:31:33Z"
+  }
+}

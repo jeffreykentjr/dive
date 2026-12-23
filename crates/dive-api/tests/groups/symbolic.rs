@@ -33,6 +33,8 @@ mod symbolic_check;
 mod symbolic_choose;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
+#[path = "../symbolic_constants.rs"]
+mod symbolic_constants;
 #[path = "../symbolic_dependent_layout.rs"]
 mod symbolic_dependent_layout;
 #[path = "../symbolic_domain.rs"]
@@ -47,6 +49,8 @@ mod symbolic_except_clauses;
 mod symbolic_except_domain;
 #[path = "../symbolic_except_index.rs"]
 mod symbolic_except_index;
+#[path = "../symbolic_finite_set.rs"]
+mod symbolic_finite_set;
 #[path = "../symbolic_flash_actions.rs"]
 mod symbolic_flash_actions;
 #[path = "../symbolic_formats.rs"]
@@ -79,6 +83,8 @@ mod symbolic_java_override;
 mod symbolic_kvs;
 #[path = "../symbolic_layout_invariant.rs"]
 mod symbolic_layout_invariant;
+#[path = "../symbolic_lazy_arguments.rs"]
+mod symbolic_lazy_arguments;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
 #[path = "../symbolic_nat_function_space.rs"]

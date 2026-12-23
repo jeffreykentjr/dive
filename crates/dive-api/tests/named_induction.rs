@@ -513,6 +513,48 @@ fn a_candidate_that_excludes_the_failing_choice_is_proved() {
     assert_eq!(status, Status::Success, "{row:?}");
 }
 
+/// An index that depends on the state selects among a function's values, a
+/// tuple's components and a sequence's elements. TLC accepts each step, and
+/// finds the failing one where an index leaves the domain.
+#[test]
+fn a_state_dependent_index_is_applied() {
+    let folder = scratch("state-index");
+    let config = write(
+        &folder.0,
+        "Index.cfg",
+        "INIT Init\nNEXT Next\nINVARIANT Safe\nCHECK_DEADLOCK FALSE\n",
+    );
+    let check = |definitions: &str| {
+        let module = write(
+            &folder.0,
+            "Index.tla",
+            &format!(
+                "---- MODULE Index ----\nEXTENDS Naturals, Sequences\nVARIABLE x\n{definitions}\n\
+                 Init == x = 0\nLayout == x \\in 0..3\nSafe == x <= 2\n\
+                 IndInv == x \\in 0..2 /\\ D\nNext == x < 2 /\\ D /\\ x' = x + 1\n====\n"
+            ),
+        );
+        run(&NamedInduction::new(request(
+            &module, &config, "Layout", "IndInv", "Safe",
+        )))
+    };
+    for definitions in [
+        "t == [i \\in 0..3 |-> 0]\nD == t[x] = 0",
+        "t == <<0, 0, 0>>\nD == t[x + 1] = 0",
+        "t == Append(<<0, 0>>, 0)\nD == t[x + 1] = 0",
+    ] {
+        let (status, row) = check(definitions);
+        assert_eq!(status, Status::Success, "{definitions}: {row:?}");
+    }
+    for definitions in [
+        "t == [i \\in 0..1 |-> 0]\nD == t[x] = 0",
+        "t == <<0, 0>>\nD == t[x + 1] = 0",
+    ] {
+        let (status, row) = check(definitions);
+        assert_eq!(status, Status::Unsupported, "{definitions}: {row:?}");
+    }
+}
+
 /// `Next` reads `D` below its bound, where both disjuncts are safe to
 /// explore; the candidate reads it above, where the first one short-circuits.
 #[test]
