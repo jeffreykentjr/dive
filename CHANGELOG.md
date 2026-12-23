@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Under `SYMMETRY`, the symbolic strategies report orbit counts when model values occur inside set members or set-valued function indexes, such as `x \subseteq {{s} : s \in S}`. `symbolic` and `compiled` reported the unreduced `distinct` and `generated` counts with a success verdict; `compiled` now refuses these models by name. A symmetric `Next` whose witnesses group differently under a renaming is no longer refused as `asymmetric action witnesses`. A variable over a set of sets can be assigned a member of it, and a whole-values quantifier with a tuple pattern is refused instead of binding the member itself.
 - `--strategy symbolic-path --k-induction` retries with an inferred layout when a partial operator fails only during induction over an automatically selected layout such as `TypeOK`. It still reports the named refusal for a failure on a reached layer or with an explicitly selected layout. See [bounded paths](docs/user/symbolic.md#bounded-paths-and-k-induction).
 - Symbolic checks can evaluate an `EXCEPT` whose index uses a `CHOOSE` with no witness on an unreachable action. They still refuse by name when the search reaches a state that evaluates the choice without a witness.
 - The symbolic strategies read guards that look up a Boolean in a stored record or function, such as `coordinator.request[i]`. A disjunction counts each enabled arm before successor assignments are complete. Functions constructed in the guard can still refuse by name when their bodies can branch.

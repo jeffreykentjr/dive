@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use crate::error::{Error, require};
 use crate::input::Symmetry;
 use crate::ordered::OrderedMap;
-use crate::pyrepr::Key;
+use crate::pyrepr::{self, Key};
 
 /// A verified permutation group on model values.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,10 +144,10 @@ pub fn finite_group(declaration: &Symmetry) -> Result<Group, Error> {
 
 /// `key` with its model values renamed by `mapping`.
 ///
-/// A model value is renamed; a record's field values and a tuple's
-/// components are renamed, and record field names, which are TLA+
-/// strings, are kept. Strings, integers, Booleans and padding stay fixed,
-/// as in the Python engine.
+/// A model value is renamed; a record's field values, a tuple's components
+/// and a set's members are renamed, and record field names, which are TLA+
+/// strings, are kept. A set's members are sorted again. Strings, integers,
+/// Booleans and padding stay fixed.
 ///
 /// ```
 /// use dive_symbolic::ordered::OrderedMap;
@@ -166,9 +166,7 @@ pub fn finite_group(declaration: &Symmetry) -> Result<Group, Error> {
 ///
 /// # Errors
 ///
-/// A refusal of a subset key, whose renamed members would need the
-/// canonical order again; only the property proofs, which drop the
-/// symmetry, build them.
+/// [`pyrepr::sorted`]'s, for a set's members.
 pub fn rename_value(key: &Key, mapping: &OrderedMap<String, String>) -> Result<Key, Error> {
     Ok(match key {
         Key::Model(name) => Key::Model(mapping.get(name).unwrap_or(name).clone()),
@@ -185,6 +183,11 @@ pub fn rename_value(key: &Key, mapping: &OrderedMap<String, String>) -> Result<K
                 .collect::<Result<_, Error>>()?,
         ),
         Key::Str(_) | Key::Int(_) | Key::BigInt(_) | Key::Bool(_) | Key::Padding(_) => key.clone(),
-        Key::Subset(_) => return Err(Error::refusal("symmetry on set-valued scalars")),
+        Key::Subset(items) => Key::Subset(pyrepr::sorted(
+            items
+                .iter()
+                .map(|item| rename_value(item, mapping))
+                .collect::<Result<Vec<_>, _>>()?,
+        )?),
     })
 }

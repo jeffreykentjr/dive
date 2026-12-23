@@ -182,7 +182,8 @@ pub fn combine(
 /// # Errors
 ///
 /// The refusals `expected a single existential domain`, `expected a single
-/// local variable` and `quantifier over a non-set`, or [`total_value`]'s.
+/// local variable`, `unbounded or tuple binder` and `quantifier over a
+/// non-set`, or [`total_value`]'s.
 pub fn bindings_for(
     model: &mut State,
     bounds: &[Bound],
@@ -194,6 +195,10 @@ pub fn bindings_for(
     let &[slot] = &*bound.vars else {
         return Err(Error::refusal("expected a single local variable"));
     };
+    // A tuple pattern binds the components of each member, not the member.
+    if bound.tuple {
+        return Err(Error::refusal("unbounded or tuple binder"));
+    }
     let domain = bound
         .domain
         .ok_or_else(|| Error::refusal("quantifier without a domain"))?;

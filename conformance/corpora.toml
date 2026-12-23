@@ -74,6 +74,14 @@ path = "conformance/corpus/bits-override"
 license = "MIT"
 layout = "examples-manifest"
 
+# Symmetry over model values inside set keys, and the neighboring symbolic
+# symmetry and whole-value cases, graded against the pinned TLC.
+[[corpus]]
+id = "symbolic-symmetry"
+path = "conformance/corpus/symbolic-symmetry"
+license = "MIT"
+layout = "examples-manifest"
+
 # RandomSubset and RandomSetOfSubsets in Init and Next of model checking
 # (issue #1141): the draws of the pinned TLC at -seed 0 -fp 0.
 [[corpus]]

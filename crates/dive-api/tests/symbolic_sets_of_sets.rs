@@ -214,3 +214,147 @@ fn a_member_set_that_depends_on_the_state_is_refused_by_name() -> Checked {
     );
     Ok(())
 }
+
+/// A module of the `symbolic-symmetry` corpus and its configuration.
+macro_rules! corpus {
+    ($name:literal) => {
+        (
+            $name,
+            include_str!(concat!(
+                "../../../conformance/corpus/symbolic-symmetry/specifications/",
+                $name,
+                "/",
+                $name,
+                ".tla"
+            )),
+            include_str!(concat!(
+                "../../../conformance/corpus/symbolic-symmetry/specifications/",
+                $name,
+                "/",
+                $name,
+                ".cfg"
+            )),
+        )
+    };
+}
+
+/// The row of `strategy` on a corpus module.
+fn row_of(
+    (name, module, cfg): (&str, &str, &str),
+    strategy: Strategy,
+) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    let folder = Folder::new(&format!("{name}-{strategy:?}").replace([' ', '{', '}', ':'], ""))?;
+    let (tla, config) = (
+        folder.file(&format!("{name}.tla")),
+        folder.file(&format!("{name}.cfg")),
+    );
+    std::fs::write(&tla, module)?;
+    std::fs::write(&config, cfg)?;
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&CheckRequest::new(tla, config, strategy), &mut |row| {
+        rows.push(row.clone());
+    })?;
+    let Outcome::Done(status) = outcome else {
+        return Err(format!("no row: {outcome:?}").into());
+    };
+    Ok((status, rows.pop().ok_or("no row")?))
+}
+
+fn count(row: &Row, key: &str) -> Option<i64> {
+    row.get(key)
+        .and_then(Json::as_int)
+        .and_then(|value| i64::try_from(value).ok())
+}
+
+/// The counts are the pinned TLC's, as in the corpus goldens.
+#[test]
+fn symmetry_over_set_keys_counts_orbits() -> Checked {
+    for (model, distinct, generated) in [
+        (corpus!("SetKeyMembers"), 4, 13),
+        (corpus!("SetKeyDomain"), 4, 13),
+        (corpus!("SetKeyLanes"), 104, 937),
+        (corpus!("SetKeyLanesInvariant"), 16, 97),
+        (corpus!("EmptyEffectWitnesses"), 6, 34),
+        (corpus!("SetValuedScalar"), 2, 6),
+    ] {
+        let (status, row) = row_of(model, Strategy::Symbolic)?;
+        assert_eq!(status, Status::Success, "{}: {row:?}", model.0);
+        assert_eq!(
+            count(&row, "distinct"),
+            Some(distinct),
+            "{}: {row:?}",
+            model.0
+        );
+        assert_eq!(
+            count(&row, "generated"),
+            Some(generated),
+            "{}: {row:?}",
+            model.0
+        );
+    }
+    Ok(())
+}
+
+/// Index bits cannot rename a model value inside a set member, so the packed
+/// search, which reduces by swapping them, refuses.
+#[test]
+fn compiled_refuses_symmetry_over_set_keys() -> Checked {
+    for model in [
+        corpus!("SetKeyMembers"),
+        corpus!("SetKeyDomain"),
+        corpus!("SetKeyLanes"),
+    ] {
+        let (status, row) = row_of(model, Strategy::compiled(1))?;
+        assert_eq!(status, Status::Unsupported, "{}: {row:?}", model.0);
+        assert_eq!(text(&row, "reason"), "permuted atoms inside an index key");
+    }
+    Ok(())
+}
+
+/// `auto` must not take the packed search for these: it counts them with the
+/// symbolic one.
+#[test]
+fn auto_counts_symmetry_over_set_keys() -> Checked {
+    for (model, distinct, generated) in [
+        (corpus!("SetKeyMembers"), 4, 13),
+        (corpus!("SetKeyDomain"), 4, 13),
+        (corpus!("SetKeyLanes"), 104, 937),
+    ] {
+        let (status, row) = row_of(model, Strategy::auto(1))?;
+        assert_eq!(status, Status::Success, "{}: {row:?}", model.0);
+        assert_eq!(text(&row, "strategy"), "symbolic", "{}: {row:?}", model.0);
+        assert_eq!(
+            count(&row, "distinct"),
+            Some(distinct),
+            "{}: {row:?}",
+            model.0
+        );
+        assert_eq!(
+            count(&row, "generated"),
+            Some(generated),
+            "{}: {row:?}",
+            model.0
+        );
+    }
+    Ok(())
+}
+
+/// `\E <<v>> \in {0, 1}` is an evaluation error in TLA+; whole values do not
+/// bind the member itself.
+#[test]
+fn whole_values_refuse_a_tuple_pattern() -> Checked {
+    // TLC stops with an error the harness cannot record as a golden (exit 75,
+    // context messages only), so the model is here and not in the corpus.
+    let module = r"---- MODULE TuplePattern ----
+VARIABLE x
+TypeOK == x \in [a : {0, 1}]
+Init == TypeOK /\ x.a = 0
+Next == \E <<v>> \in {0, 1} : x' = [a |-> v]
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\n";
+    let (status, row) = row_of(("TuplePattern", module, cfg), Strategy::Symbolic)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "unbounded or tuple binder");
+    Ok(())
+}
