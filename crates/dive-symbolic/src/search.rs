@@ -169,16 +169,19 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
 /// the search goes down a tree of their unions instead of walking `admitted`
 /// once for each member.
 fn emitted_members(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<Vec<Coord>, Error> {
-    let unions = &mut cx.model.missing_unions;
     // The tree is kept for the next layer while its leaves are still the
     // members' sources.
-    if !unions
+    if !cx
+        .model
+        .missing_unions
         .first()
         .map_or(cx.model.missing.is_empty(), |leaves| {
             leaves.iter().eq(cx.model.missing.values())
         })
     {
-        unions.clear();
+        // A failed `or` must leave no partial tree behind: its leaves would
+        // still match, and only the subtree under its first node be read.
+        let mut tree = Vec::new();
         let mut level: Vec<Bdd> = cx.model.missing.values().cloned().collect();
         while level.len() > 1 {
             let mut joined = Vec::with_capacity(level.len().div_ceil(2));
@@ -188,12 +191,14 @@ fn emitted_members(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<Vec<Coord>, Error>
                     _ => pair[0].clone(),
                 });
             }
-            unions.push(std::mem::replace(&mut level, joined));
+            tree.push(std::mem::replace(&mut level, joined));
         }
         if !level.is_empty() {
-            unions.push(level);
+            tree.push(level);
         }
+        cx.model.missing_unions = tree;
     }
+    let unions = &cx.model.missing_unions;
     let mut emitted = Vec::new();
     // Nodes of the tree still to test, as level and index, leftmost last.
     let mut pending = Vec::new();

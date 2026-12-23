@@ -93,16 +93,6 @@ pub const TUPLE_BINDINGS: usize = 100_000;
 /// The most `Init` witnesses the symbolic `Init` expands.
 pub const INIT_LIMIT: usize = encode::INIT_LIMIT;
 
-/// A retained closed state predicate.
-#[derive(Debug)]
-struct Closed {
-    /// The states in which it holds.
-    value: Bdd,
-    /// The partial operator states its evaluation recorded, by refusal:
-    /// every later reading records or refuses them again.
-    partials: Vec<(String, Bdd)>,
-}
-
 /// The property dialect: `PropertyModel`'s overrides and state.
 ///
 /// The dialect keeps the model's mutable state (counters and their recipes,
@@ -111,8 +101,10 @@ struct Closed {
 pub struct Property {
     /// The definitions a closed state predicate is the body of.
     closed_state_predicates: BTreeSet<ExprId>,
-    /// The closed state predicates evaluated so far.
-    closed_guard_values: RefCell<OrderedMap<ExprId, Closed>>,
+    /// The closed state predicates read so far: the states in which each
+    /// holds, or `None` for one that meets a partial operator, which every
+    /// reader evaluates for itself.
+    closed_guard_values: RefCell<OrderedMap<ExprId, Option<Bdd>>>,
     /// The projected counters and their recipes.
     counters: RefCell<Counters>,
     /// The points decoded by the witness in progress.
@@ -445,51 +437,41 @@ impl Property {
         env: &Env,
         assigned: &Assigned,
     ) -> Result<Option<Value>, Error> {
-        let hit = self
-            .closed_guard_values
-            .borrow()
-            .get(&expr)
-            .map(|closed| (closed.value.clone(), closed.partials.clone()));
-        if let Some((value, partials)) = hit {
-            // They were met in action position, where every disjunct is
-            // explored. An expression short-circuits, so it is read again.
-            if !partials.is_empty() && !cx.action_formula {
-                return Ok(None);
-            }
-            // The failing states are those of the states this reading
-            // looks at, as for an expression evaluated here.
-            for (reason, bad) in &partials {
-                ops::partial(cx, bad, reason)?;
-            }
-            return Ok(Some(Value::Bool(value)));
+        if let Some(retained) = self.closed_guard_values.borrow().get(&expr) {
+            return Ok(retained.clone().map(Value::Bool));
         }
-        // Without a table to record in, a value computed under no context
-        // would refuse for states this reading never looks at.
+        // Without a table to record in, a partial operator would refuse
+        // under no context, for states this reading never looks at.
         if cx.model.deferring.is_none() {
             return Ok(None);
         }
-        // The retained value is read under every context and in action
-        // position too, so it is computed under none, exploring every
-        // disjunct: a partial operator is recorded wherever it can fail.
+        // A retained value serves every reader, so it is computed under no
+        // context. Which states a partial operator fails in depends on the
+        // reader's context and position, so a reading that meets one is
+        // dropped with what it recorded.
+        let met = cx.model.partials_met;
+        let recorded = (
+            cx.model.invariant_partials.clone(),
+            cx.model.action_partials.clone(),
+        );
+        let logs = cx.model.partial_logs.clone();
         let saved = cx.context.take();
         let action = std::mem::replace(&mut cx.action_formula, true);
-        cx.model.partial_logs.push(OrderedMap::new());
         let value = eval::base(cx, expr, env, assigned);
-        let log = cx.model.partial_logs.pop().unwrap_or_default();
         cx.context = saved;
         cx.action_formula = action;
+        if cx.model.partials_met != met && matches!(value, Ok(_) | Err(Error::Refusal(_))) {
+            cx.model.partials_met = met;
+            (cx.model.invariant_partials, cx.model.action_partials) = recorded;
+            cx.model.partial_logs = logs;
+            self.closed_guard_values.borrow_mut().insert(expr, None);
+            return Ok(None);
+        }
         let value = value?;
         if let Value::Bool(function) = &value {
-            self.closed_guard_values.borrow_mut().insert(
-                expr,
-                Closed {
-                    value: function.clone(),
-                    partials: log
-                        .iter()
-                        .map(|((_, reason), bad)| (reason.clone(), bad.clone()))
-                        .collect(),
-                },
-            );
+            self.closed_guard_values
+                .borrow_mut()
+                .insert(expr, Some(function.clone()));
         }
         Ok(Some(value))
     }
