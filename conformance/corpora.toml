@@ -747,3 +747,10 @@ id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
 license = "MIT"
 layout = "examples-manifest"
+
+# Configurations with ALIAS, which the symbolic strategies accept (#1984).
+[[corpus]]
+id = "symbolic-alias"
+path = "conformance/corpus/symbolic-alias"
+license = "MIT"
+layout = "examples-manifest"
