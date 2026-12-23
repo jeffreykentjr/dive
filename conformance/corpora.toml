@@ -639,6 +639,13 @@ path = "conformance/corpus/symbolic-record-apply"
 license = "MIT"
 layout = "examples-manifest"
 
+# `^` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-power"
+path = "conformance/corpus/symbolic-power"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"

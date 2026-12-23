@@ -182,7 +182,8 @@ fields with any number of clauses, also an index that depends on the state,
 such as `![home].state` (an integer index or field name outside the domain
 of a function, record, tuple or sequence leaves it unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
 sequence at such an index, and the usual Boolean, set and arithmetic
-operators, including unary minus and `\div`. A Boolean field of a state variable, or of its
+operators, including unary minus, `\div` and `^`, where a negative exponent and
+`0^0` are partial. A Boolean field of a state variable, or of its
 function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
 An `IF` may choose between a Boolean expression and a Boolean read from
 the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
