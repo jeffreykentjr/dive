@@ -1885,6 +1885,18 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-065: The violating successor of a wide next-state choice
+
+```tla
+Init == x \in {-1}
+Next == x' \in 0..1000000000
+Inv == x = -1
+```
+
+Both tools report that `Inv` is violated. TLC's counterexample stops at
+`x = -1`, which satisfies `Inv`. dive's continues to `x = 0`, the state that
+violates it. This holds under `--compat=tlc` too.
+
 ## D-064: Apalache's Gen and Guess
 
 With `Apalache.tla` beside the spec, TLC reads the module's definitions:
