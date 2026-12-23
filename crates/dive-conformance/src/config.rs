@@ -110,7 +110,37 @@ pub struct OraclesFile {
     /// Module libraries.
     #[serde(default)]
     pub module_library: Vec<ModuleLibrary>,
-    /// The Java runtime.
+    /// The Java runtime of TLC and SANY.
+    pub jre: JreConfig,
+    /// Apalache builds (ADR 0002, revision "Apalache").
+    #[serde(default)]
+    pub apalache: Vec<ApalacheOracle>,
+}
+
+/// One pinned Apalache build (`[[apalache]]`). The jar is taken from a layer
+/// of the upstream container image; the layer is content-addressed.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApalacheOracle {
+    /// Stable oracle id. Goldens live under this id.
+    pub id: String,
+    /// Human description.
+    pub description: String,
+    /// Upstream commit the image was built from.
+    pub upstream_commit: String,
+    /// Download URL of the layer blob.
+    pub url: String,
+    /// URL returning the anonymous registry token the blob download needs.
+    pub token_url: String,
+    /// Pinned SHA-256 of the layer blob.
+    pub sha256: String,
+    /// Path of the jar inside the layer archive.
+    pub jar_path: String,
+    /// Pinned SHA-256 of the jar.
+    pub jar_sha256: String,
+    /// Ids of `[[module_library]]` entries put on `TLA-Library`.
+    pub module_libraries: Vec<String>,
+    /// The Java runtime of this build.
     pub jre: JreConfig,
 }
 
@@ -241,13 +271,16 @@ impl OraclesFile {
     pub fn parse(text: &str) -> Result<Self> {
         let mut file: Self =
             toml::from_str(text).map_err(|e| Error::Config(format!("oracles.toml: {e}")))?;
-        for (key, artifact) in &mut file.jre.platforms {
-            if !artifact.id.is_empty() {
-                return Err(Error::Config(format!(
-                    "jre platform `{key}` must not set `id`"
-                )));
+        let apalache_jres = file.apalache.iter_mut().map(|a| &mut a.jre);
+        for jre in std::iter::once(&mut file.jre).chain(apalache_jres) {
+            for (key, artifact) in &mut jre.platforms {
+                if !artifact.id.is_empty() {
+                    return Err(Error::Config(format!(
+                        "jre platform `{key}` must not set `id`"
+                    )));
+                }
+                artifact.id = format!("jre-{key}");
             }
-            artifact.id = format!("jre-{key}");
         }
         file.validate()?;
         Ok(file)
@@ -305,6 +338,36 @@ impl OraclesFile {
                 return Err(Error::Config(format!(
                     "module_library `{}`: bad subdir",
                     l.id
+                )));
+            }
+        }
+        self.validate_apalache()
+    }
+
+    fn validate_apalache(&self) -> Result<()> {
+        check_unique("apalache", self.apalache.iter().map(|a| a.id.as_str()))?;
+        for a in &self.apalache {
+            let what = format!("apalache `{}`", a.id);
+            check_digest(&what, &a.sha256)?;
+            check_digest(&what, &a.jar_sha256)?;
+            for (k, jre) in &a.jre.platforms {
+                check_digest(&format!("{what} jre platform `{k}`"), &jre.sha256)?;
+            }
+            if !is_commit(&a.upstream_commit) {
+                return Err(Error::Config(format!(
+                    "{what}: upstream_commit must be a full SHA"
+                )));
+            }
+            if a.jar_path.split('/').any(|c| c == ".." || c.is_empty()) {
+                return Err(Error::Config(format!("{what}: bad jar_path")));
+            }
+            if let Some(l) = a
+                .module_libraries
+                .iter()
+                .find(|l| !self.module_library.iter().any(|m| &m.id == *l))
+            {
+                return Err(Error::Config(format!(
+                    "{what} names unknown module_library `{l}`"
                 )));
             }
         }
