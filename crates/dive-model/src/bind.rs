@@ -506,6 +506,14 @@ impl<'a> Binder<'a> {
         for (name, d) in &root_defs {
             if overrides.contains_key(name.as_str()) || table.contains_key(name.as_str()) {
                 self.t.body_obj.remove(d);
+                // A Java-implemented operator is reached through its `StdOp`,
+                // whichever copy of it names it (each `LOCAL INSTANCE` of
+                // `Naturals` makes one of `Nat`), so none keeps the entry.
+                if let Some(op) = ir.def(*d).std {
+                    self.t
+                        .body_obj
+                        .retain(|&other, _| ir.def(other).std != Some(op));
+                }
             }
         }
         Ok(())

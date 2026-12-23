@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- With a global value such as `Nat = {0, 1}` and a module-scoped entry for the same Java-implemented operator, `dive check --compat=tlc` uses the global value, as TLC does; its state count varied between runs.
 - The symbolic strategies check a specification with several initial predicates, such as `Init /\ Positive /\ [][Next]_v`, taking their conjunction as TLC does. They refused it. A refusal for a stateful operator now names the operator.
 - When a cfg gives an operator both a global value or substitution and a module-scoped one, such as `Len <- M1` and `Len <- [Sequences] M2`, `dive check` uses the global one, as TLC does; it used the scoped one and reported different states.
 - The symbolic strategies check a model whose configuration sets `ALIAS`, which they refused. An alias changes how TLC prints a counterexample and nothing it checks, so the rows hold the states themselves and name `ALIAS` in `not_applied`.

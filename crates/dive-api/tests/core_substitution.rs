@@ -14,6 +14,8 @@ fn a_global_entry_wins_over_a_module_scoped_one() {
         ("StandardOperator", 8),
         ("StandardSet", 2),
         ("ValueOverScoped", 3),
+        ("ScopedSetSubstitution", 2),
+        ("ScopedSetValue", 2),
     ] {
         let file = corpus.join(name).join(format!("{name}.tla"));
         for compat_tlc in [false, true] {
