@@ -73,6 +73,7 @@ fn document(source: &str, invariants: &[&str], check_deadlock: bool) -> Symbolic
         overrides: BTreeMap::new(),
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
+        atom_names: Vec::new(),
         step_properties: None,
         symmetry: None,
         ir,

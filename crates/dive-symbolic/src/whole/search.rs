@@ -790,12 +790,14 @@ fn same_relation(kept: &SymbolicInput, input: &SymbolicInput) -> bool {
         overrides,
         profile,
         specification,
+        atom_names,
         step_properties,
         symmetry,
     } = input;
     *assumptions == kept.assumptions
         && *check_deadlock == kept.check_deadlock
         && *constants == kept.constants
+        && *atom_names == kept.atom_names
         && *constraints == kept.constraints
         && *explicit_deadlock == kept.explicit_deadlock
         && *format == kept.format

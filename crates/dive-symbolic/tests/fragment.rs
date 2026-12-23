@@ -349,6 +349,7 @@ fn replay_tiny() -> Result<SymbolicInput, String> {
         overrides: BTreeMap::new(),
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
+        atom_names: Vec::new(),
         step_properties: None,
         symmetry: Some(Symmetry {
             atoms: procs.iter().map(|&name| name.to_owned()).collect(),

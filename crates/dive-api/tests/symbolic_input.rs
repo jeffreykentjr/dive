@@ -211,7 +211,7 @@ fn serde_json_objects_are_sorted() {
 
 /// The default profile binds every fixture as the TLC profile does, the
 /// orbit-proof documents with their `SYMMETRY` and step properties
-/// included; only the document's `profile` differs.
+/// included; only the document's `profile` and `atom_names` differ.
 #[test]
 fn both_profiles_bind_the_fixtures_alike() -> Result {
     for (name, dir, module, config, format) in cases() {
@@ -221,6 +221,8 @@ fn both_profiles_bind_the_fixtures_alike() -> Result {
             (tlc.profile, default.profile),
             (Profile::Tlc, Profile::Default)
         );
+        assert_eq!(default.atom_names, Vec::<String>::new(), "{name}");
+        default.atom_names.clone_from(&tlc.atom_names);
         default.profile = Profile::Tlc;
         assert_eq!(default, tlc, "{name}");
     }
@@ -417,5 +419,27 @@ Next == \/ x' = 1
             .contains("next-state action expansion limit"),
         "{reason}"
     );
+    Ok(())
+}
+
+/// TLC's order of names is the order it first meets them, the configuration's
+/// values before the module's literals, not the order of their bytes.
+#[test]
+fn the_tlc_profile_exports_the_order_of_names() -> Result {
+    let analysis = dive_api::dive_sema::analyze_source(
+        "Order.tla",
+        "---- MODULE Order ----\n\
+         CONSTANT M\n\
+         VARIABLE x\n\
+         Init == x = \"beta\"\n\
+         Next == x' = \"alpha\"\n\
+         ====\n",
+        &dive_api::dive_sema::Options::default(),
+    );
+    let config = "INIT Init\nNEXT Next\nCONSTANT M = {zed, mid}\n";
+    let tlc = export(&analysis, config, InputFormat::Safety, Profile::Tlc)?;
+    assert_eq!(tlc.atom_names, ["zed", "mid", "beta", "alpha"]);
+    let default = export(&analysis, config, InputFormat::Safety, Profile::Default)?;
+    assert_eq!(default.atom_names, Vec::<String>::new());
     Ok(())
 }

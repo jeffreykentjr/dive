@@ -74,6 +74,7 @@ fn document(source: &str, names: &[&str]) -> Outcome<SymbolicInput> {
         overrides: BTreeMap::new(),
         profile: Profile::Default,
         specification: None,
+        atom_names: Vec::new(),
         step_properties: None,
         symmetry: None,
         ir,
