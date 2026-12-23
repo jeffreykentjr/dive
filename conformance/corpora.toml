@@ -382,7 +382,6 @@ path = "conformance/corpus/constant-retry-lazy"
 license = "MIT"
 layout = "examples-manifest"
 
-
 # Finite generator errors before completed-row temporal analysis (#737).
 [[corpus]]
 id = "next-error-temporal"
@@ -773,5 +772,12 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-alias"
 path = "conformance/corpus/symbolic-alias"
+license = "MIT"
+layout = "examples-manifest"
+
+# A global cfg value or substitution over a module-scoped one (#2138).
+[[corpus]]
+id = "substitution-precedence"
+path = "conformance/corpus/substitution-precedence"
 license = "MIT"
 layout = "examples-manifest"
