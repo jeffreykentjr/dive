@@ -654,6 +654,13 @@ path = "conformance/corpus/interval-ends"
 license = "MIT"
 layout = "examples-manifest"
 
+# Partial operator arguments in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-lazy-arguments"
+path = "conformance/corpus/symbolic-lazy-arguments"
+license = "MIT"
+layout = "examples-manifest"
+
 # Invariant evaluation errors over function-, sequence- and record-valued
 # states, and a set-valued state that stays refused, pinned from TLC (#1769).
 [[corpus]]

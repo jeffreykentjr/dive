@@ -153,7 +153,7 @@ so each use's guard counts: in `LET r == CHOOSE x \in S : P(x) IN \/ A
 \/ (B /\ s' = r)`, a missing witness refuses only where `B` holds in a
 reached state. A value read under more than 1,024 distinct contexts, as in
 a chain of `LET` values that each read the one before under its own `IF`,
-is refused as `a LET value read under too many contexts`. A disjunction in an action, including
+is refused as `a LET value read under too many contexts`. An operator argument that can fail is read where the body uses it. A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
 TLC explores each when it computes successors. A constant definition without
 arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
