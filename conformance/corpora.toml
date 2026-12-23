@@ -646,6 +646,13 @@ path = "conformance/corpus/symbolic-record-apply"
 license = "MIT"
 layout = "examples-manifest"
 
+# `IsFiniteSet` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-finite-set"
+path = "conformance/corpus/symbolic-finite-set"
+license = "MIT"
+layout = "examples-manifest"
+
 # Folds and `Quantify` in the symbolic strategies (#1978).
 [[corpus]]
 id = "symbolic-folds"
@@ -766,5 +773,12 @@ layout = "examples-manifest"
 [[corpus]]
 id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
+license = "MIT"
+layout = "examples-manifest"
+
+# Configurations with ALIAS, which the symbolic strategies accept (#1984).
+[[corpus]]
+id = "symbolic-alias"
+path = "conformance/corpus/symbolic-alias"
 license = "MIT"
 layout = "examples-manifest"
