@@ -41,6 +41,8 @@ mod symbolic_exact_integers;
 mod symbolic_except;
 #[path = "../symbolic_except_clauses.rs"]
 mod symbolic_except_clauses;
+#[path = "../symbolic_except_domain.rs"]
+mod symbolic_except_domain;
 #[path = "../symbolic_except_index.rs"]
 mod symbolic_except_index;
 #[path = "../symbolic_flash_actions.rs"]
@@ -49,6 +51,8 @@ mod symbolic_flash_actions;
 mod symbolic_formats;
 #[path = "../symbolic_fragment.rs"]
 mod symbolic_fragment;
+#[path = "../symbolic_golden/mod.rs"]
+mod symbolic_golden;
 #[path = "../symbolic_guarded_assignment.rs"]
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
@@ -97,6 +101,8 @@ mod symbolic_reachable_escape;
 mod symbolic_reachable_partial;
 #[path = "../symbolic_read_index.rs"]
 mod symbolic_read_index;
+#[path = "../symbolic_record_apply.rs"]
+mod symbolic_record_apply;
 #[path = "../symbolic_record_functions.rs"]
 mod symbolic_record_functions;
 #[path = "../symbolic_record_init.rs"]
@@ -121,6 +127,8 @@ mod symbolic_std_guards;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
+#[path = "../symbolic_tuple_equality.rs"]
+mod symbolic_tuple_equality;
 #[path = "../symbolic_tuples.rs"]
 mod symbolic_tuples;
 #[path = "../symbolic_violation_depth.rs"]
