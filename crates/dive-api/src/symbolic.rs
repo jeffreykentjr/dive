@@ -575,22 +575,27 @@ fn exported(
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
 ) -> Exported {
     // `Op <- Other` defines `Op` as `Other` for every reader.
+    let others: Vec<(DefId, DefId)> = (0..ir.defs().len())
+        .filter_map(|i| u32::try_from(i).ok().map(DefId))
+        .map(|id| (id, m.evaluator.redirected(id)))
+        .filter(|(from, to)| from != to)
+        .collect();
     // A use of a standard operator means the definition the root module
     // sees, so what the configuration says of that one comes first: it takes
-    // the applications, and a module-scoped entry on a copy does not.
+    // the applications, and a module-scoped entry on a copy does not. A
+    // value takes them only from such a competing entry.
     let root_standard = ir.module(ir.root()).context.iter().filter_map(|(name, s)| {
         let dive_ir::Symbol::Def(d) = *s else {
             return None;
         };
+        let std = ir.def(d).std;
         let to = m.evaluator.redirected(d);
-        let configured = to != d || m.evaluator.value_override(d).is_some();
-        (!name.contains('!') && ir.def(d).std.is_some() && configured).then_some((d, to))
+        let configured = to != d
+            || (m.evaluator.value_override(d).is_some()
+                && others.iter().any(|(from, _)| ir.def(*from).std == std));
+        (!name.contains('!') && std.is_some() && configured).then_some((d, to))
     });
-    let others = (0..ir.defs().len())
-        .filter_map(|i| u32::try_from(i).ok().map(DefId))
-        .map(|id| (id, m.evaluator.redirected(id)))
-        .filter(|(from, to)| from != to);
-    let redirects: Vec<(DefId, DefId)> = root_standard.chain(others).collect();
+    let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
     let redirected = ir.with_redirects(&redirects);
     let redirected = redirected.as_ref().unwrap_or(ir);
     let replaced = redirected.with_boolean_bodies(&configured_booleans(m));
