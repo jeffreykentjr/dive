@@ -51,10 +51,10 @@ mod symbolic_flash_actions;
 mod symbolic_formats;
 #[path = "../symbolic_fragment.rs"]
 mod symbolic_fragment;
-#[path = "../symbolic_guarded_assignment.rs"]
-mod symbolic_guarded_assignment;
 #[path = "../symbolic_golden/mod.rs"]
 mod symbolic_golden;
+#[path = "../symbolic_guarded_assignment.rs"]
+mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
 mod symbolic_implies_equiv;
 #[path = "../symbolic_init_functions.rs"]
@@ -127,10 +127,10 @@ mod symbolic_std_guards;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
-#[path = "../symbolic_tuples.rs"]
-mod symbolic_tuples;
 #[path = "../symbolic_tuple_equality.rs"]
 mod symbolic_tuple_equality;
+#[path = "../symbolic_tuples.rs"]
+mod symbolic_tuples;
 #[path = "../symbolic_violation_depth.rs"]
 mod symbolic_violation_depth;
 #[path = "../symbolic_whole_layout.rs"]
