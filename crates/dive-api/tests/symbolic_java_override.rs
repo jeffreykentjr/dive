@@ -1,10 +1,13 @@
-//! The symbolic strategies call the pinned `Bits.class` override that TLC
-//! loads, never the placeholder body of `Bits!And` (#2074). The models and
-//! their TLC goldens are in the `bits-override` corpus.
+//! The symbolic strategies read what binding substitutes, or refuse: the
+//! pinned `Bits.class` override (#2074), and configured values and `<-`
+//! substitutions. The models and their TLC goldens are in the `bits-override`
+//! and `symbolic-replacements` corpora.
 
 use std::path::PathBuf;
 
-use dive_api::symbolic::{self, CheckRequest, Json, Outcome, PathReceipt, Row, Status, Strategy};
+use dive_api::symbolic::{
+    self, CheckRequest, Json, Mode, Outcome, PathReceipt, ProofKey, Row, Status, Strategy,
+};
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
 
@@ -69,6 +72,94 @@ fn successors_come_from_the_override() -> Checked {
     for name in ["BitsState", "BitsTyped"] {
         let (status, row) = row_of(name, path())?;
         assert_eq!(status, Status::Success, "{name}: {row:?}");
+    }
+    Ok(())
+}
+
+/// A model of the `symbolic-replacements` corpus: only what binding
+/// substitutes violates its invariant `Ok`. The goldens are TLC's.
+fn replaced(name: &str, strategy: Strategy, proof: bool) -> CheckRequest {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-replacements/specifications")
+        .join(name);
+    let mut request = CheckRequest::new(
+        folder.join(format!("{name}.tla")),
+        folder.join(format!("{name}.cfg")),
+        strategy,
+    );
+    request.proof_key = ProofKey::None;
+    if proof {
+        request.type_invariant = Some("TypeInvariant".to_owned());
+        request.mode = Mode::PropertyProof {
+            property: "Ok".to_owned(),
+        };
+    }
+    request
+}
+
+/// Whatever a symbolic strategy cannot honor it refuses; none reports success.
+#[test]
+fn no_strategy_passes_a_model_that_only_a_replacement_violates() {
+    for name in [
+        "BooleanOverride",
+        "ConfiguredValue",
+        "ConstantOverride",
+        "InstanceRootValue",
+        "InstanceValue",
+        "OperatorOverride",
+        "ScopedOverride",
+        "ScopedValue",
+        "ShadowedOverride",
+        "ZeroArityOverride",
+    ] {
+        let mut requests = vec![
+            replaced(name, Strategy::Symbolic, false),
+            replaced(name, Strategy::Symbolic, true),
+            replaced(name, path(), false),
+            replaced(name, Strategy::compiled(1), false),
+            replaced(name, Strategy::auto(1), false),
+            replaced(name, Strategy::occupancy(None), false),
+            replaced(name, Strategy::FiniteInduction, false),
+        ];
+        for request in &mut requests {
+            let mut rows = Vec::new();
+            // An error is a refusal too.
+            if let Ok(Outcome::Done(status)) =
+                symbolic::check(request, &mut |row| rows.push(row.clone()))
+            {
+                assert_ne!(
+                    status,
+                    Status::Success,
+                    "{name} {:?} {:?}: {rows:?}",
+                    request.strategy,
+                    request.mode
+                );
+            }
+        }
+    }
+}
+
+/// The replacements the export carries are found by every strategy that
+/// reads this shape of model.
+#[test]
+fn configured_replacements_are_violations() -> Checked {
+    for name in ["ConfiguredValue", "ConstantOverride", "InstanceRootValue"] {
+        for (strategy, proof) in [
+            (Strategy::Symbolic, false),
+            (Strategy::Symbolic, true),
+            (path(), false),
+            (Strategy::compiled(1), false),
+            (Strategy::auto(1), false),
+        ] {
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&replaced(name, strategy.clone(), proof), &mut |row| {
+                rows.push(row.clone());
+            })?;
+            assert!(
+                matches!(outcome, Outcome::Done(Status::Violation)),
+                "{name} {strategy:?}: {outcome:?} {rows:?}"
+            );
+        }
     }
     Ok(())
 }
