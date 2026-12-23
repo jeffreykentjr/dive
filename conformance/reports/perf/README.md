@@ -22,6 +22,8 @@ The scripts that produced the records are in
 
 [Symbolic baseline at b7b501361](2026-12-23-symbolic-baseline-b7b501361.json) runs the Y2 ladder with the current engine at one, four and eight threads and the Python/CUDD build at 8f07a7261 at one thread, on the same c7i.4xlarge, with a c7i.metal-24xl control for the rows first recorded on metal and a same-build noise check. It also reruns the 46 bounded peer configurations with Manyan, Apalache and dive on one host. `kvs-3tx-7` and the AsyncRaft rows were not run.
 
+[Published symbolic targets at c2dee129](2026-12-23-published-targets-c2dee129.json) times dive against the authors' published figure and a control on the same c7i.4xlarge: pinned TLC for the seven EmergencyCall model configurations and five PaxosLease searches, Recomp-Verify's own portfolio for 30 of its configurations (12 with deadlock checking turned off in dive). Only the cases that complete are included.
+
 [The 46 bounded peer configurations](2026-11-22-bounded-peers.json), [Core's explicit prefix on the same inputs](2026-11-22-explicit-prefix.json), [Elevator fairness controls](2026-11-22-elevator-fairness.json) and [the published Recomp-Verify and Scimitar artifacts](2026-11-22-published-peer-artifacts.json) have a shared [reproduction guide and interpretation](../../../docs/internal/survey/verification-workloads.md#bounded-checking-fairness-and-proofs).
 
 [Initial-assignment constraints](2026-11-23-bounded-initial-assignments.json) compare bound-zero and bound-five Einstein against pinned Manyan and Apalache, with exhaustive small permutation and changed-clue controls.
