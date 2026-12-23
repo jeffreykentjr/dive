@@ -515,6 +515,34 @@ impl Session {
                     // revision's hints. `refine::step` takes it off the row.
                     row.insert("domain_members", refine::domain_members(&mut cx)?);
                 }
+                let mut trace = trace;
+                if trace.is_none() && !input.temporal.is_empty() {
+                    for property in &input.temporal {
+                        let found = crate::temporal::check(&mut cx, property)?;
+                        row.insert(
+                            &format!("temporal:{}", property.name),
+                            if found.is_some() { "violated" } else { "holds" },
+                        );
+                        if let Some(lasso) = found {
+                            row.insert("verdict", "temporal-violation");
+                            trace = Some(crate::witness::Trace {
+                                variables: cx.model.names.clone(),
+                                states: lasso.states,
+                                ending: if lasso.stuttering {
+                                    crate::report::Ending::Stuttering {
+                                        property: lasso.property,
+                                    }
+                                } else {
+                                    crate::report::Ending::Lasso {
+                                        back_to: lasso.back_to,
+                                        property: lasso.property,
+                                    }
+                                },
+                            });
+                            break;
+                        }
+                    }
+                }
                 let closed = cx
                     .model
                     .complete

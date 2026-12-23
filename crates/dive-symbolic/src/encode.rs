@@ -35,7 +35,8 @@ use crate::model::{Assigned, Bits, Cx, Env, Path};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::value::{Atom, Enumeration, Members, Sequence, Value};
+use std::rc::Rc;
+use crate::value::{Atom, Enumeration, Function, Members, Sequence, Value};
 
 /// The most `Init` witnesses [`build_initial`] expands.
 pub const INIT_LIMIT: usize = 100_000;
@@ -92,13 +93,21 @@ fn visit(
     }
     match schema {
         Value::Function(fields) => {
+            let split = split_records(cx, fields, value)?;
+            let value = split.as_ref().unwrap_or(value);
             let Value::Function(values) = value else {
-                return Err(Error::refusal("function domain mismatch"));
+                return Err(Error::refusal(format!(
+                    "function domain mismatch at {path:?}: not a function: {value:?}"
+                )));
             };
             require(
                 fields.0.len() == values.0.len()
                     && fields.0.keys().all(|key| values.0.contains_key(key)),
-                "function domain mismatch",
+                &format!(
+                    "function domain mismatch at {path:?}: layout {:?} value {:?}",
+                    fields.0.keys().collect::<Vec<_>>(),
+                    values.0.keys().collect::<Vec<_>>()
+                ),
             )?;
             for (key, field) in fields.0.iter() {
                 let Some(item) = values.0.get(key) else {
@@ -124,6 +133,56 @@ fn visit(
         }
         _ => scalar_field(cx, value, path, guard, out),
     }
+}
+
+/// A scalar choice among records, as the function on the fields that a
+/// record layout expects. `None` when `value` is not one.
+fn split_records(
+    cx: &mut Cx<'_>,
+    fields: &Function,
+    value: &Value,
+) -> Result<Option<Value>, Error> {
+    let Value::Atom(atom) = value else {
+        return Ok(None);
+    };
+    let mut out = OrderedMap::new();
+    for (name, schema) in fields.0.iter() {
+        let Key::Str(name_text) = name else {
+            return Ok(None);
+        };
+        let mut scalars: OrderedMap<Key, Bdd> = OrderedMap::new();
+        let mut members: OrderedMap<Key, Bdd> = OrderedMap::new();
+        for (key, condition) in atom.0.iter() {
+            let Key::Record(record) = key else {
+                return Ok(None);
+            };
+            let Some((_, item)) = record.iter().find(|(f, _)| f == name_text) else {
+                return Ok(None);
+            };
+            let (map, items): (_, Vec<&Key>) = match (schema, item) {
+                (Value::Members(_), Key::Subset(keys)) => (&mut members, keys.iter().collect()),
+                _ => (&mut scalars, vec![item]),
+            };
+            for item in items {
+                let old = map
+                    .get(item)
+                    .cloned()
+                    .unwrap_or_else(|| cx.manager.constant(false));
+                let joined = cx.manager.or(&old, condition)?;
+                map.insert(item.clone(), joined);
+            }
+        }
+        let item = if matches!(schema, Value::Members(_)) {
+            Value::Members(Rc::new(Members::new(
+                members.iter().map(|(k, c)| (k.clone(), c.clone())),
+                Enumeration::Unproved,
+            )))
+        } else {
+            Value::Atom(Rc::new(Atom(scalars)))
+        };
+        out.insert(name.clone(), item);
+    }
+    Ok(Some(Value::Function(Rc::new(Function(out)))))
 }
 
 /// The bits of the structural sequence field at `path`: its length, and

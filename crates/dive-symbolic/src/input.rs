@@ -180,6 +180,7 @@ pub struct Symmetry {
 ///     specification: None,
 ///     step_properties: None,
 ///     symmetry: None,
+///     temporal: Vec::new(),
 ///     ir,
 /// };
 /// let json = serde_json::to_string(&input)?;
@@ -225,6 +226,9 @@ pub struct SymbolicInput {
     pub step_properties: Option<Vec<NamedExpr>>,
     /// The configured `SYMMETRY`, when there is one.
     pub symmetry: Option<Symmetry>,
+    /// Temporal properties as planned by the caller (spike).
+    #[serde(skip)]
+    pub temporal: Vec<crate::temporal::Property>,
 }
 
 /// The `serde` form of a shared [`Ir`]: object keys in sorted order, the

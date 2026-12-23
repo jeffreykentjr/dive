@@ -87,6 +87,7 @@ fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
         | Expr::Not(_)
         | Expr::Equiv(..)
         | Expr::Const(_)
+        | Expr::Enabled(_)
         | Expr::Var { primed: false, .. } => true,
         // TLC walks the conclusion of `A => B` as an action where A holds,
         // so B could count several witnesses; a single test counts one.
@@ -115,7 +116,13 @@ fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
     };
     require(
         admitted,
-        &format!("unsupported action guard: {}", node.expr.tag()),
+        &format!(
+            "unsupported action guard: {} {:?} level {:?} {:?}",
+            node.expr.tag(),
+            node.origin,
+            node.level,
+            node.expr
+        ),
     )
 }
 
@@ -138,7 +145,8 @@ fn one_path(ir: &dive_ir::Ir, node: &dive_ir::Node, depth: usize) -> Result<bool
         | Expr::Const(_)
         | Expr::Not(_)
         | Expr::Equiv(..)
-        | Expr::Var { primed: false, .. } => true,
+        | Expr::Var { primed: false, .. }
+        | Expr::Local(_) => true,
         // A stored value can be read through any chain of fields and indices.
         // A constructed function can branch when TLC walks its body as an action.
         Expr::FcnApply { fcn: receiver, .. }
@@ -148,7 +156,11 @@ fn one_path(ir: &dive_ir::Ir, node: &dive_ir::Node, depth: usize) -> Result<bool
             let receiver = eval::node(ir, *receiver)?;
             matches!(
                 receiver.expr,
-                Expr::Var { .. } | Expr::FcnApply { .. } | Expr::RecordSelect { .. }
+                // Spike: a LET value holding a stored value is one path.
+                Expr::Var { .. }
+                    | Expr::FcnApply { .. }
+                    | Expr::RecordSelect { .. }
+                    | Expr::Local(_)
             ) && one_path(ir, receiver, depth + 1)?
         }
         Expr::Builtin { op, .. } => guard_builtin(*op),
@@ -949,7 +961,13 @@ fn boolean_alternatives(
         };
         require(
             admitted,
-            &format!("unsupported action guard: {}", node.expr.tag()),
+            &format!(
+            "unsupported action guard: {} {:?} level {:?} {:?}",
+            node.expr.tag(),
+            node.origin,
+            node.level,
+            node.expr
+        ),
         )?;
         let value = evaluated(cx, call, item)?;
         let alternative = dialect::boolean(cx, &value)?;

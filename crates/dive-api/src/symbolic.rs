@@ -101,6 +101,7 @@ mod obligations;
 mod request;
 mod select;
 mod strategy;
+mod temporal;
 mod usage;
 mod validate;
 
@@ -438,9 +439,8 @@ fn named(
         .collect()
 }
 
-fn check_config(cfg: &dive_config::ModelConfig, orbits: bool) -> Result<(), ExportError> {
-    if (!orbits && !cfg.properties.is_empty())
-        || !cfg.action_constraints.is_empty()
+fn check_config(cfg: &dive_config::ModelConfig, _orbits: bool) -> Result<(), ExportError> {
+    if !cfg.action_constraints.is_empty()
         || cfg.view.is_some()
         || cfg.alias.is_some()
         || !cfg.postconditions.is_empty()
@@ -623,7 +623,6 @@ fn safety_only(ir: &Ir, m: &dive_model::Model, orbits: bool) -> Result<(), Expor
         .all(|t| fairness(ir, t.pred.expr, 0, &mut seen))
         || (!orbits && !m.implied_actions.is_empty())
         || !m.implied_inits.is_empty()
-        || !m.implied_temporals.is_empty()
     {
         return Err(unsupported("temporal or implied obligations"));
     }
@@ -691,6 +690,7 @@ fn bind(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
+    dive_symbolic::temporal::spike_note("note: export bind start");
     let orbits = format == InputFormat::OrbitProof;
     let (reading, binding) = profile_options(profile);
     let parsed = dive_config::parse_with(config, reading);
@@ -712,11 +712,24 @@ fn bind(
     if symmetry.as_ref().is_some_and(|p| !p.warnings.is_empty()) {
         return Err(unsupported("symmetry startup warning"));
     }
+    if std::env::var_os("DIVE_SPIKE_CLASS").is_some() {
+        dive_symbolic::temporal::spike_note(&format!(
+            "CLASS invariants={} inits={} actions={} temporals={} fairness={}",
+            m.invariants.len(),
+            m.implied_inits.len(),
+            m.implied_actions.len(),
+            m.implied_temporals.len(),
+            m.temporals.len()
+        ));
+    }
     let symmetry_flag = m.symmetry.as_ref().map(|name| format!("SYMMETRY {name}"));
     if let Some(reason) = m
         .unsupported
         .iter()
-        .find(|reason| Some(&reason.feature) != symmetry_flag.as_ref())
+        .find(|reason| {
+            Some(&reason.feature) != symmetry_flag.as_ref()
+                && reason.kind != dive_model::UnsupportedKind::TemporalProperty
+        })
     {
         return Err(unsupported(reason.feature.clone()));
     }
@@ -726,6 +739,7 @@ fn bind(
             m.output
         )));
     }
+    dive_symbolic::temporal::spike_note("note: model bound");
     safety_only(ir, &m, orbits)?;
     if m.init.len() != 1 || m.stateful_checking().is_some() {
         return Err(unsupported(
@@ -774,7 +788,10 @@ fn bind(
     } else {
         None
     };
+    dive_symbolic::temporal::spike_note("note: temporal plan start");
+    let temporal = temporal::plan(&exported.ir, &cfg, &binding, orbits)?;
     Ok(SymbolicInput {
+        temporal,
         assumptions,
         check_deadlock: m.settings.check_deadlock,
         constants,

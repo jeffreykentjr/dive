@@ -134,6 +134,7 @@ pub fn base(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Re
         }
         Expr::Builtin { op, args } => core::builtin(cx, *op, args, env, assigned),
         Expr::Prime(operand) => core::prime(cx, *operand, env, assigned),
+        Expr::Enabled(action) => Ok(Value::Bool(crate::enabled::enabled(cx, *action, env, None)?)),
         other => Err(Error::Refusal(format!("IR expression {}", other.tag()))),
     }
 }

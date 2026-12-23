@@ -40,6 +40,7 @@ pub fn verify(cx: &mut Cx<'_>, states: &Bdd) -> Result<Option<String>, Error> {
         return Ok(Some(match ending {
             Ending::Invariant { name } => name,
             Ending::Deadlock => "deadlock".to_owned(),
+            Ending::Lasso { .. } | Ending::Stuttering { .. } => "temporal".to_owned(),
         }));
     }
     let constraint = cx.model.constraint.clone();
