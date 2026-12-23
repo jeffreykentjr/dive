@@ -421,6 +421,30 @@ pub fn apply_call(
     call_frame(cx, bound, args, env, assigned, through)
 }
 
+/// The value of the user operator `op` applied to `values`, already
+/// evaluated, as a fold applies its operator argument.
+///
+/// # Errors
+///
+/// The refusals of [`apply_call`] and of the body.
+pub(super) fn apply_values(
+    cx: &mut Cx<'_>,
+    op: &OpRef,
+    values: Vec<Value>,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let (bound, through) = callee(cx, op, env)?;
+    let count = values.len();
+    let (body, frame) = open_frame(cx, bound, count, env, through, |_, frame, _| {
+        for (slot, value) in (0_u32..).zip(values) {
+            frame.locals.insert(Slot(slot), value);
+        }
+        Ok(())
+    })?;
+    eval::eval(cx, body, &frame, assigned)
+}
+
 /// The body of a user operator and the environment of its arguments:
 /// the Python engine's `call`. The arguments are evaluated left to right in
 /// the caller's environment; the frame binds slot `i` to argument `i` and
@@ -460,6 +484,57 @@ fn call_frame(
     assigned: &Assigned,
     through: bool,
 ) -> Result<(ExprId, Env), Error> {
+    open_frame(
+        cx,
+        bound,
+        args.len(),
+        env,
+        through,
+        |cx, frame, operators| {
+            for (index, arg) in args.iter().enumerate() {
+                let slot = u32::try_from(index).map_err(|_| {
+                    Error::Bug("an operator with more than 2^32 arguments".to_owned())
+                })?;
+                match arg {
+                    Arg::Expr { expr, .. } => {
+                        let before = cx.model.stale_reads;
+                        let value = read_or_defer(cx, *expr, env, assigned)?;
+                        frame.mark_stale(Slot(slot), stale(cx, *expr, before));
+                        match value {
+                            Some(value) => {
+                                frame.locals.insert(Slot(slot), value);
+                            }
+                            // TLC reads an argument where the body uses it.
+                            None => frame.bind_lazy(Slot(slot), Lazy::new(*expr, env.clone())),
+                        }
+                    }
+                    // A user definition, a `LAMBDA` or a parameter passed on is
+                    // bound with the frame it encloses; any other operator argument
+                    // is refused.
+                    Arg::Op {
+                        op: op @ (OpRef::Def(_) | OpRef::Param(_)),
+                        ..
+                    } => {
+                        let (bound, _) = callee(cx, op, env)?;
+                        operators.insert(Slot(slot), bound);
+                    }
+                    Arg::Op { .. } => return Err(Error::refusal("operator argument")),
+                }
+            }
+            Ok(())
+        },
+    )
+}
+
+/// The frame of a call of `bound` with `count` arguments, which `fill` binds.
+fn open_frame(
+    cx: &mut Cx<'_>,
+    bound: Closure,
+    count: usize,
+    env: &Env,
+    through: bool,
+    fill: impl FnOnce(&mut Cx<'_>, &mut Env, &mut OrderedMap<Slot, Closure>) -> Result<(), Error>,
+) -> Result<(ExprId, Env), Error> {
     let Closure { def, parent } = bound;
     require(
         !cx.model.overrides.contains_key(&def),
@@ -485,38 +560,10 @@ fn call_frame(
             definition.name
         ),
     )?;
-    require(args.len() == definition.params.len(), "operator arity")?;
+    require(count == definition.params.len(), "operator arity")?;
     let mut frame = Env::default();
     let mut operators = OrderedMap::new();
-    for (index, arg) in args.iter().enumerate() {
-        let slot = u32::try_from(index)
-            .map_err(|_| Error::Bug("an operator with more than 2^32 arguments".to_owned()))?;
-        match arg {
-            Arg::Expr { expr, .. } => {
-                let before = cx.model.stale_reads;
-                let value = read_or_defer(cx, *expr, env, assigned)?;
-                frame.mark_stale(Slot(slot), stale(cx, *expr, before));
-                match value {
-                    Some(value) => {
-                        frame.locals.insert(Slot(slot), value);
-                    }
-                    // TLC reads an argument where the body uses it.
-                    None => frame.bind_lazy(Slot(slot), Lazy::new(*expr, env.clone())),
-                }
-            }
-            // A user definition, a `LAMBDA` or a parameter passed on is
-            // bound with the frame it encloses; any other operator argument
-            // is refused.
-            Arg::Op {
-                op: op @ (OpRef::Def(_) | OpRef::Param(_)),
-                ..
-            } => {
-                let (bound, _) = callee(cx, op, env)?;
-                operators.insert(Slot(slot), bound);
-            }
-            Arg::Op { .. } => return Err(Error::refusal("operator argument")),
-        }
-    }
+    fill(cx, &mut frame, &mut operators)?;
     // A body written inside an update and applied under another reads the
     // caller's `@` in TLC.
     let at_hidden = cx.model.doc.profile == crate::input::Profile::Tlc
