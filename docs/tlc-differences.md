@@ -1885,6 +1885,21 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-068: EXCEPT on a record at a tuple
+
+`[[a |-> 1] EXCEPT ![<<1, 2>>] = 2]` is `[a |-> 1]` in TLA+: the record's
+domain is `{"a"}`, a string is the tuple of its characters, and `<<1, 2>>` has
+another length than `"a"`. TLC stops with "Attempted to access record by a
+non-string argument".
+
+| Mode | Behavior |
+|---|---|
+| **Default** | The record is unchanged, in Core and in symbolic checking. |
+| `--compat=tlc` | Core and symbolic checking report `unsupported`. |
+
+A key that TLA+ does not decide, such as `1`, `TRUE` or `<<"a">>`, is an error
+or a refusal in both modes.
+
 ## D-065: The violating successor of a wide next-state choice
 
 ```tla

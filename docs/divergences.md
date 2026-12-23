@@ -14,6 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| `EXCEPT` on a record at a tuple (D-068) | `[[a \|-> 1] EXCEPT ![<<1, 2>>] = 2]` stops with an error, as a record takes string arguments only | The record is unchanged: a tuple of another length than each field name is outside the domain | Core and symbolic checking report `unsupported` under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `except-record-tuple-key` `ExceptRecordTupleKey`; `crates/dive-api/tests/symbolic_except_record_tuple_key.rs`; D-068 |
 | Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
 | Apalache's `Gen` and `Guess` (D-064) | Evaluates the placeholder body in `Apalache.tla` (`Gen(n) == {}`, `Guess(S) == CHOOSE x \in S: TRUE`), so a spec that Apalache finds a violation in can report success | Refuses by name (`unsupported`, exit 3) when a checked definition reaches either; a cfg that replaces the name is honored | `--compat=tlc` evaluates the body, as TLC does | changing | default (owner may overrule, see open questions) | `apalache_placeholders_are_refused_by_default_and_kept_under_compat` in `crates/dive-api/tests/core_default.rs` |
 | Lexical binding of `@` in EXCEPT (D-063) | A local operator applied from another EXCEPT update reads the caller's `@` | The operator reads the `@` of its enclosing update | Core and trace replay use the update at the call site under `--compat=tlc`. Symbolic checking refuses that case by name. | changing | default | `except-lexical-at` `AtLet/AtLet.cfg`; `closure-at-other`; D-063 |
@@ -1564,6 +1565,15 @@ shapes are checked in `crates/dive-api/tests/core_free_primes.rs`, because
 the harness records no golden for TLC's exit 75.
 See
 [the user explanation](tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free).
+
+## D-068: EXCEPT on a record at a tuple
+
+A record is a function on strings and a string is the tuple of its
+characters (ADR 0172), so a tuple of another length than each field name is
+outside the record's domain and `EXCEPT` leaves the record unchanged.
+`ExceptRecordTupleKey` in `except-record-tuple-key` holds the TLC golden,
+an evaluation error. See
+[the user explanation](tlc-differences.md#d-068-except-on-a-record-at-a-tuple).
 
 ## D-065: The violating successor of a wide next-state choice
 
