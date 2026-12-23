@@ -108,6 +108,11 @@ def through_sail(sail, queries, work, resource_limit):
         for (name, text), result in zip(batch, results, strict=True):
             checks = result.get("checks") or []
             answers[text] = checks[-1]["answer"] if checks else str(result.get("outcome"))
+            if not checks and "failure" not in stats:
+                stats["failure"] = {"error": result.get("error"), "stdout": bytes(result.get("stdout", []))[:600]
+                                    .decode(errors="replace"), "stderr": bytes(result.get("stderr", []))[:600]
+                                    .decode(errors="replace")}
+                (work / "failed.smt2").write_text(text)
             stats["solver"] = (result.get("solver") or {}).get("version", stats["solver"])
     stats["sail_s"] = round(stats["sail_s"], 3)
     return answers, stats
