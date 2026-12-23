@@ -120,6 +120,60 @@ def through_sail(sail, queries, work, resource_limit):
     return answers, stats
 
 
+def commands(text):
+    """The top-level commands of a transcript."""
+    found, depth, start = [], 0, 0
+    for match in re.finditer(r"\|[^|]*\||;[^\n]*|[()]", text):
+        token = match.group()
+        if token == "(":
+            if depth == 0:
+                start = match.start()
+            depth += 1
+        elif token == ")":
+            depth -= 1
+            if depth == 0:
+                found.append(text[start:match.end()])
+    return found
+
+
+def grouped(sail, queries, work, resource_limit, size):
+    """Solve through one transcript per `size` queries: shared declarations
+    and assertions once, the rest of each query under push/pop."""
+    stats = {"size": size, "requests": 0, "sail_s": 0.0, "max_script_bytes": 0, "total_script_bytes": 0,
+             "answers": {}, "differences": 0}
+    for first in range(0, len(queries), size):
+        group = [commands(text) for text, _, _ in queries[first:first + size]]
+        shared = set(group[0]).intersection(*map(set, group[1:])) - {"(check-sat)"}
+        lines = [c for c in group[0] if c in shared]
+        for own in group:
+            lines += ["(push 1)", *(c for c in own if c not in shared and c != "(check-sat)"),
+                      "(check-sat)", "(pop 1)"]
+        script = "\n".join(lines) + "\n"
+        stats["max_script_bytes"] = max(stats["max_script_bytes"], len(script))
+        stats["total_script_bytes"] += len(script)
+        request = work / "grouped.json"
+        request.write_text(json.dumps({"version": 1, "input": {"kind": "smt", "queries": [{
+            "obligation_id": f"g{first:05}", "requirement_ids": [TARGET], "backend": "z3", "script": script,
+            "limits": {"resource_limit": resource_limit, "wall_time_ms": 300_000,
+                       "input_bytes": 16 * 1024 * 1024, "output_bytes": 1024 * 1024}}]}}))
+        start = time.monotonic()
+        done = subprocess.run([sail, "runtime", "execute", "--file", request, "--cache", work / "grouped-cache"],
+                              capture_output=True, text=True, errors="replace", check=False)
+        stats["sail_s"] += time.monotonic() - start
+        stats["requests"] += 1
+        try:
+            checks = json.loads(done.stdout)["output"]["results"][0]["checks"]
+        except (ValueError, KeyError, IndexError):
+            checks = []
+            stats.setdefault("failure", (done.stdout + done.stderr)[:600])
+        got = [c["answer"] for c in checks] + ["missing"] * (len(group) - len(checks))
+        for (_, native, _), answer in zip(queries[first:first + size], got, strict=True):
+            stats["answers"][answer] = stats["answers"].get(answer, 0) + 1
+            stats["differences"] += answer != native
+    stats["sail_s"] = round(stats["sail_s"], 3)
+    return stats
+
+
 def follower_mutant(source, root):
     """The panel's follower-append mutant in a copy of the sources."""
     place = root / "mutant"
@@ -196,6 +250,7 @@ def main():
         row["differences"] = len(differ)
         row["difference_sample"] = differ[:10]
         row["refused"] = [re.sub(r"/tmp/\S+", "<tmp>", r) for r in row["refused"]][:3]
+        row["grouped"] = [grouped(args.sail, queries, work, args.resource_limit, n) for n in (16, 64)]
         print(json.dumps(row), flush=True)
         report.append(row)
         args.output.write_text(json.dumps({"z3py": z3.get_full_version(), "rows": report}, indent=1) + "\n")
