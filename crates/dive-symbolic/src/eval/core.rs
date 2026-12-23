@@ -41,10 +41,10 @@ use dive_ir::{
 };
 
 use crate::bdd::Bdd;
-use crate::input::Profile;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
+use crate::input::Profile;
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Scope,
@@ -975,7 +975,11 @@ fn replace(
         // f[x]]`: `f` itself for `k` outside its domain, as Core and TLC
         // give, without reading `e`. Where TLA+ does not say whether `k` is
         // in the domain, as for a string against integers, TLC errors.
-        if !function.0.keys().all(|member| distinct(key, member, cx.model.doc.profile)) {
+        if !function
+            .0
+            .keys()
+            .all(|member| distinct(key, member, cx.model.doc.profile))
+        {
             let truth = cx.manager.constant(true);
             ops::partial(cx, &truth, "EXCEPT index outside finite function domain")?;
         }
@@ -1012,7 +1016,9 @@ fn distinct(left: &Key, right: &Key, profile: Profile) -> bool {
         (Key::Record(a), Key::Record(b)) => {
             a.len() != b.len()
                 || a.iter().zip(b).any(|((f, _), (g, _))| f != g)
-                || a.iter().zip(b).any(|((_, a), (_, b))| distinct(a, b, profile))
+                || a.iter()
+                    .zip(b)
+                    .any(|((_, a), (_, b))| distinct(a, b, profile))
         }
         _ => false,
     }
