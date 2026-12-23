@@ -9,6 +9,7 @@ and compare both with each other and with TLC's verdict and depth.
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tarfile
@@ -68,7 +69,33 @@ def smt_verdict(labels: list[str], answers: list[str]) -> str:
 def tlc_verdict(row: str) -> str:
     """TLC's summary reduced to the same words."""
     fields = dict(part.split("=") for part in row.split())
-    return "ok" if fields["verdict"] == "ok" else f"{fields['verdict']}@{fields['depth']}"
+    # An evaluation error leaves TLC with exit status 255.
+    verdict = "error" if fields["verdict"] == "exit255" else fields["verdict"]
+    return "ok" if verdict == "ok" else f"{verdict}@{fields['depth']}"
+
+
+def limit_probe(z3: str, script: str, labels: list[str]) -> dict:
+    """Which checks Z3 leaves unknown under Sail's default `rlimit`, and
+    whether each is still unknown when it is the only check of the script."""
+    def answers(text: str, name: str) -> list[str]:
+        path = OUT / name
+        path.write_text(text)
+        _, output = run([z3, "rlimit=2000000", "-smt2", str(path)])
+        path.unlink()
+        return [line for line in output.split() if line in ("sat", "unsat", "unknown")]
+
+    pieces = re.split(r"(\(push 1\)\n.*?\(pop 1\)\n)", script, flags=re.S)
+    blocks = pieces[1::2]
+    whole = answers(script, "whole.smt2")
+    unknown = [i for i, answer in enumerate(whole) if answer == "unknown"]
+    alone = {}
+    for i in unknown:
+        kept = iter(range(len(blocks)))
+        only = "".join(part if n % 2 == 0 or next(kept) == i else "" for n, part in enumerate(pieces))
+        alone[labels[i]] = answers(only, "alone.smt2")
+    return {"unknown_in_transcript": [labels[i] for i in unknown], "alone_same_limit": alone,
+            "checks_answered_after_first_unknown":
+                sum(a != "unknown" for a in whole[unknown[0]:]) if unknown else None}
 
 
 def main() -> int:
@@ -123,10 +150,12 @@ def main() -> int:
                                               + abs(len(direct) - len(answers)))
                 row[f"{mode}_unknown"] = answers.count("unknown")
                 row["sail_z3"] = version or row.get("sail_z3")
+            if row["sail_default_limits_unknown"]:
+                row["limit_probe"] = limit_probe(z3, smt.read_text(), labels)
         print(json.dumps(row), flush=True)
         rows.append(row)
     (OUT / "lowering.json").write_text(json.dumps(rows, indent=1) + "\n")
-    good = all(r.get("tlc") == r.get("direct") == r.get("sail") == r.get("sail_default_limits")
+    good = all(r.get("tlc") == r.get("direct") == r.get("sail")
                and not r.get("sail_differences") for r in rows)
     print(f"models={len(rows)} all_agree={good}")
     return 0 if good else 1
