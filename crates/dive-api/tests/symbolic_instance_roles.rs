@@ -287,10 +287,11 @@ fn a_constant_substituted_by_a_closed_expression_is_read_as_it() -> Checked {
     assert_eq!(ending(&row), "Safe");
     assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
     folder.replay()?;
-    // `x \notin Nat` never holds, and quantifying over `Int` is refused by
-    // name.
+    // The initial 0 is in `Int` and so not in `Int \ Nat`; quantifying over
+    // `Int` is refused by name.
     let (status, row) = folder.check(&slots("Int \\ Nat", "Safe"), CFG)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), Some(0));
     let (status, row) = folder.check(&slots("Int", "Counted"), CFG)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert!(
