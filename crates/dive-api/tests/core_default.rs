@@ -219,3 +219,20 @@ fn apalache_placeholders_are_refused_by_default_and_kept_under_compat() {
     }
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
 }
+
+/// D-065: the counterexample includes the violating successor however wide
+/// the next-state choice is; TLC prints the initial state alone.
+#[test]
+fn a_wide_successor_violation_prints_both_states() {
+    let spec = repo().join(
+        "conformance/corpus/interval-streaming/specifications/WideIntervalNext/WideIntervalNext.tla",
+    );
+    for compat_tlc in [false, true] {
+        let mut req = request(&spec);
+        req.compat_tlc = compat_tlc;
+        let report = run(&req);
+        assert_eq!(report["exit"], 12, "{report}");
+        let human = report["human"].as_str().unwrap_or_default();
+        assert!(human.contains("x = -1") && human.contains("x = 0"), "{human}");
+    }
+}

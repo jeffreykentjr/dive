@@ -1332,3 +1332,22 @@ error_class_pair = { expected = "TLC_INVARIANT_VIOLATED_INITIAL", actual = "TLC_
 fields = ["verdict", "violated_property", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length", "trace.ending"]
 justification = "D-063: G reads the old value of f[1] in the EXCEPT clause enclosing its definition. Other holds for all 3 states, with 4 generated states and depth 3. TLC reads the old value of g[2] at the call and reports a one-state violation before it reports counts. Independent validation of any reported trace is required."
 link = "docs/divergences.md#d-063-lexical-except-binding"
+
+# D-065: TLC drops the violating successor from the printed counterexample.
+[[divergence]]
+id = "d065-wide-successor-trace"
+pattern = "specifications/WideIntervalNext/WideIntervalNext.cfg"
+profile = "dive"
+expected_verdict = "safety-violation"
+fields = ["trace.length"]
+justification = "D-065: the invariant holds in the initial state, so the counterexample needs the violating successor. TLC recovers it by generating all 1000000001 successors again and prints State 1 alone; with 0..3 in place of 0..1000000000 the same TLC prints both states."
+link = "docs/tlc-differences.md#d-065-the-violating-successor-of-a-wide-next-state-choice"
+
+[[divergence]]
+id = "d065-wide-successor-trace-tlc"
+pattern = "specifications/WideIntervalNext/WideIntervalNext.cfg"
+profile = "tlc"
+expected_verdict = "safety-violation"
+fields = ["trace.length"]
+justification = "D-065, a compat gap (ADR 0153): the invariant holds in the initial state, so the counterexample needs the violating successor. TLC recovers it by generating all 1000000001 successors again and prints State 1 alone; with 0..3 in place of 0..1000000000 the same TLC prints both states."
+link = "docs/tlc-differences.md#d-065-the-violating-successor-of-a-wide-next-state-choice"
