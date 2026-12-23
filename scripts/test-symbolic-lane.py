@@ -55,6 +55,18 @@ class Summaries(unittest.TestCase):
             lane.summarize(report)["agree_answered_by"], {"compiled": 1, "core fallback": 1}
         )
 
+    def test_reports_of_one_strategy_are_merged(self) -> None:
+        def part(corpus: str) -> dict:
+            one = model("m", "agree", "strategy compiled")
+            return {"implementation": "dive:symbolic", "golden_oracle": "o", "corpora": [corpus],
+                    "models": [{**one, "corpus": corpus}]}
+
+        entry = lane.record([part("a"), part("b")], "sha")
+        self.assertEqual(entry["strategies"]["symbolic"]["models"], 2)
+        self.assertEqual(entry["corpora"], 2)
+        with self.assertRaises(SystemExit):
+            lane.record([part("a"), part("a")], "sha")
+
     def test_a_large_record_is_written_compactly(self) -> None:
         value = {"x": list(range(20_000))}
         self.assertEqual(json.loads(lane.dump(value)), value)

@@ -138,10 +138,29 @@ def summarize(report: dict) -> dict:
     }
 
 
+def merge(reports: Iterable[dict]) -> list[dict]:
+    """One report per strategy from reports that each cover some corpora."""
+    merged: dict[str, dict] = {}
+    for report in reports:
+        name = report["implementation"]
+        if name not in merged:
+            merged[name] = {**report, "models": [], "corpora": []}
+        whole = merged[name]
+        if whole["golden_oracle"] != report["golden_oracle"]:
+            raise SystemExit(f"{name}: reports use different golden oracles")
+        whole["models"] = whole["models"] + report["models"]
+        whole["corpora"] = whole["corpora"] + report["corpora"]
+    for whole in merged.values():
+        keys = [(m["corpus"], m["model"]) for m in whole["models"]]
+        if len(keys) != len(set(keys)):
+            raise SystemExit(f"{whole['implementation']}: a model is in two reports")
+    return list(merged.values())
+
+
 def record(reports: Iterable[dict], sha: str) -> dict:
     """The record of several reports, one per strategy, measured at `sha`."""
     result: dict = {"head": sha, "strategies": {}}
-    for report in reports:
+    for report in merge(reports):
         name = report["implementation"].removeprefix("dive:")
         result["golden_oracle"] = report["golden_oracle"]
         result["dive"] = (report.get("implementation_dive") or {}).get("version")
