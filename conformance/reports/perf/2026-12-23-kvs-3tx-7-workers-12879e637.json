@@ -1,0 +1,30 @@
+{
+ "schema": "dive-symbolic-scaling-v1",
+ "date": "2026-12-23",
+ "source": "12879e63715d42516d409e17d83a534c8f395671",
+ "row": "kvs-3tx-7",
+ "manifest": "scripts/perf/release/y2-manifest.json",
+ "host": "one c7i.4xlarge, SMT off (8 CPUs), Linux, pinned to the first N CPUs, one process at a time",
+ "method": "release build; whole-process wall time and peak RSS from GNU time; one run per worker count",
+ "counts": {
+  "verdict": "success",
+  "distinct": "503442490368989477835",
+  "generated": "23247573192708514979356",
+  "depth": 58
+ },
+ "runs": [
+  {
+   "workers": 1,
+   "wall_s": 4374.36,
+   "peak_rss_kib": 1398628,
+   "status": "ok"
+  },
+  {
+   "workers": 8,
+   "wall_s": 12739.91,
+   "peak_rss_kib": 2547204,
+   "status": "ok"
+  }
+ ],
+ "wall_8_over_1": 2.91
+}
