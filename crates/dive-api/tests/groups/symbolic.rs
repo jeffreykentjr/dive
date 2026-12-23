@@ -73,6 +73,8 @@ mod symbolic_instance_roles;
 mod symbolic_instance_specialization;
 #[path = "../symbolic_integer_guards.rs"]
 mod symbolic_integer_guards;
+#[path = "../symbolic_java_override.rs"]
+mod symbolic_java_override;
 #[path = "../symbolic_kvs.rs"]
 mod symbolic_kvs;
 #[path = "../symbolic_layout_invariant.rs"]

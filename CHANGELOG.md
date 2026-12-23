@@ -11,6 +11,7 @@ are in git history.
 - `Contains`, `IsPrefix` and `IsInjective` report `unspecified-value` where the answer depends on an equality TLA+ leaves open, and answer where every way of deciding it agrees; they refused with `undecided-unspecified-dependence`. The trace validator compares `@@` keys as `dive check` does.
 - The symbolic strategies read `r["a"]` as the field of a record instead of refusing it.
 - `dive validate-trace` no longer confirms a Next error with deciding code 2103 where TLC may report 2147, the fingerprint failure of a function or tuple.
+- The symbolic strategies call the pinned Hanoi `Bits.class` override, as `dive check` and TLC do. They evaluated the placeholder TLA+ body of `Bits!And`, so `symbolic`, `compiled`, `auto` and `symbolic-path` could report success on a model that violates an invariant, or a counterexample that failed validation.
 - `dive check` refuses a model that uses Apalache's `Gen` or `Guess` by name. It evaluated the placeholder definitions in `Apalache.tla`, such as `Gen(n) == {}`, and could report success for a spec with a violation. `--compat=tlc` keeps TLC's result. See [D-064](docs/tlc-differences.md#d-064-apalaches-gen-and-guess).
 - The symbolic strategies answer comparisons of tuples of different lengths, which are unequal whatever they hold, and in the default profile `"" = <<>>`, which is TRUE.
 - `--strategy symbolic --refine-domains` is faster on models that learn many set members, such as PaxosLease: each layer tests the unions of the members not yet learned instead of each member. Results are unchanged.

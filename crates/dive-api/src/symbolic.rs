@@ -643,7 +643,10 @@ fn bind(
     // Refused, if at all, where it always was; the engines read each value
     // override in place of its definition.
     let overrides = value_overrides(&m);
-    let exported = exported(ir, &m, &cfg, orbits, overrides.as_ref().ok());
+    // The engines read the bound IR, which carries the Java overrides TLC
+    // loads (the pinned Hanoi `Bits.class`) in place of the module's TLA+
+    // bodies.
+    let exported = exported(&m.ir, &m, &cfg, orbits, overrides.as_ref().ok());
     let init = role(&m, &exported, &m.init[0].pred)?;
     let next = role(
         &m,
