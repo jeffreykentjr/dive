@@ -335,12 +335,13 @@ fn a_guard_that_fails_on_an_excluded_state_is_unchecked() -> Checked {
     Ok(())
 }
 
-/// The invariant reads `D` only where it cannot fail, so the states `Next`
-/// records for `D` do not refuse it.
+/// The invariant reads `D` only where it cannot fail, and `Next` does not
+/// read it.
 #[test]
-fn a_guarded_reading_of_a_retained_guard_is_implied() -> Checked {
+fn a_guarded_invariant_is_implied() -> Checked {
     let dir = folder("guarded")?;
-    write(&dir.0, GUARDS, &guards("F", ""))?;
+    let unread = GUARDS.replace("x < 2 /\\ D /\\ x' = x + 1", "x < 2 /\\ x' = x + 1");
+    write(&dir.0, &unread, &guards("F", ""))?;
     assert_eq!(core(&dir.0)?["verdict"], "success");
     let (status, row) = proof(&dir.0, "Safe")?;
     assert_eq!(status, Status::Success, "{row:?}");
