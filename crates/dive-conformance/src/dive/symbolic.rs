@@ -1,0 +1,692 @@
+//! `dive check --strategy <name>` as an implementation under test
+//! (`run --impl dive:symbolic`, `dive:symbolic-path`, `dive:compiled`,
+//! `dive:auto`), graded against the same TLC goldens as Core.
+//!
+//! The strategy runs as a user would run it: the module, its configuration
+//! and no other model option. A refusal is `unsupported` with its reason and
+//! never agreement. A counterexample the trace validator rejects is not a
+//! refusal but a disagreement.
+//!
+//! **Outcomes pair exactly.** Against a success of TLC's, `symbolic-path`
+//! agrees only with `bounded-safe` and every other strategy only with
+//! `success`.
+//!
+//! **Where the question differs** the comparison is masked:
+//! - a counterexample row reports no state counts or search depth (a strategy
+//!   checks whole layers); verdict, property, exit, length and ending are
+//!   compared;
+//! - `symbolic-path` asks about paths of a bounded number of steps, not the
+//!   reachable state count. The bound comes from the golden: one less than
+//!   its counterexample length, or than its depth, which covers every state
+//!   TLC reached. Only verdict, property, exit and counterexample are
+//!   compared;
+//! - D-030: a refutation may name another violation than TLC's when it is at
+//!   a depth no greater than TLC's and its word validates. It is reported as
+//!   `expected-divergence`, never as agreement.
+//!
+//! `auto`'s Core fallback takes no `--seed` or `--fp`, so a fallback is run a
+//! second time with the goldens' `--seed 0 --fp 0`. Fallbacks are graded
+//! seeded: the unseeded run is not compared.
+
+use super::{DiveImplementation, DiveProvenance, bare};
+use crate::compare::FieldDiff;
+use crate::divergence::Profile;
+use crate::error::Result;
+use crate::implementation::{ImplResult, Implementation, ModelRequest};
+use crate::process::ProcessOutcome;
+use crate::sany::SanyResult;
+use crate::tlc::result::{Counts, OracleResult, Trace, TraceEnding, Verdict};
+use crate::trace_check::TraceCheck;
+use serde_json::Value;
+use std::ffi::OsString;
+use std::path::Path;
+use std::time::Duration;
+
+/// A `--strategy` the harness grades.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SymbolicStrategy {
+    /// `symbolic`.
+    Symbolic,
+    /// `symbolic-path`.
+    Path,
+    /// `compiled`.
+    Compiled,
+    /// `auto`, including its Core fallback.
+    Auto,
+}
+
+impl SymbolicStrategy {
+    /// The strategy named `name`, if it is one the harness grades.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Symbolic, Self::Path, Self::Compiled, Self::Auto]
+            .into_iter()
+            .find(|strategy| strategy.name() == name)
+    }
+
+    /// The name `--strategy` takes.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Symbolic => "symbolic",
+            Self::Path => "symbolic-path",
+            Self::Compiled => "compiled",
+            Self::Auto => "auto",
+        }
+    }
+}
+
+/// One `dive` strategy under test.
+#[derive(Debug, Clone)]
+pub struct SymbolicImplementation {
+    /// The binary, profile and library paths.
+    pub dive: DiveImplementation,
+    /// The strategy it runs.
+    pub strategy: SymbolicStrategy,
+}
+
+/// The least path bound for a golden that stops without a counterexample:
+/// TLC reports no depth, or a small one, for a state it failed to expand.
+const ERROR_BOUND: u64 = 10;
+
+/// The path bound that asks `symbolic-path` the golden's question.
+fn path_bound(golden: &OracleResult) -> u64 {
+    if let Some(trace) = &golden.trace {
+        return trace.length.saturating_sub(1);
+    }
+    let depth = golden.counts.depth.unwrap_or(0);
+    if golden.verdict == Verdict::Success {
+        depth.saturating_sub(1)
+    } else {
+        depth.max(ERROR_BOUND)
+    }
+}
+
+/// The two corpus models where D-062 makes a success of TLC's evaluation
+/// error. Their registry entries pin state counts, which paths do not have.
+const D062_MODELS: [&str; 2] = [
+    "specifications/ExceptMember/ExceptMember.cfg",
+    "specifications/FunctionMember/FunctionMember.cfg",
+];
+
+fn refused(reason: impl Into<String>) -> ImplResult<OracleResult> {
+    ImplResult::Unsupported(reason.into())
+}
+
+/// The last row of a strategy's JSON lines.
+fn last_row(stdout: &str) -> Option<Value> {
+    stdout
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok())
+        .find(|row| row["verdict"].is_string())
+}
+
+/// The reason a strategy gives when the validator rejects its counterexample.
+const INVALID_TRACE: &str = "independent trace validation failed: ";
+
+/// Whether a row ending `verdict` answers the question `strategy` was asked.
+/// `golden` is TLC's verdict, when there is one.
+fn paired(strategy: SymbolicStrategy, verdict: &str, golden: Option<Verdict>) -> bool {
+    let path = strategy == SymbolicStrategy::Path;
+    match verdict {
+        "success" => !path,
+        "bounded-safe" => path,
+        // No execution is that long. TLC's success reached the bound.
+        "executions-too-short" => path && golden != Some(Verdict::Success),
+        _ => true,
+    }
+}
+
+/// Maps a strategy's row into the oracle vocabulary. The error class is the
+/// one TLC gives the same ending; the rows carry none of their own.
+fn row_result(
+    strategy: SymbolicStrategy,
+    golden: Option<Verdict>,
+    row: &Value,
+    exit_code: Option<i32>,
+) -> ImplResult<OracleResult> {
+    let reason = || {
+        row["reason"]
+            .as_str()
+            .unwrap_or("no reason given")
+            .to_owned()
+    };
+    let mut result = bare(Verdict::Unclassified, exit_code, String::new());
+    result.note = row["strategy"].as_str().map(|s| format!("strategy {s}"));
+    let verdict = row["verdict"].as_str().unwrap_or_default();
+    match verdict {
+        _ if !paired(strategy, verdict, golden) => {
+            result.note = Some(format!(
+                "verdict `{verdict}` does not answer a {} question",
+                strategy.name()
+            ));
+        }
+        "success" | "bounded-safe" | "executions-too-short" => {
+            result.verdict = Verdict::Success;
+            result.error_class = Some("TLC_SUCCESS".to_owned());
+            result.counts = Counts {
+                distinct_states: row["distinct"].as_u64(),
+                states_generated: row["generated"].as_u64(),
+                states_left_on_queue: None,
+                depth: row["depth"].as_u64(),
+            };
+        }
+        "invariant-violation" | "deadlock" => {
+            let word = &row["trace"];
+            let length = word["states"].as_array().map(|s| s.len() as u64);
+            result.trace = length.map(|length| Trace {
+                length,
+                ending: TraceEnding::Finite,
+                json: Some(word.clone()),
+                steps: None,
+                omitted: None,
+                json_unavailable: None,
+            });
+            if verdict == "deadlock" {
+                result.verdict = Verdict::Deadlock;
+                result.error_class = Some("TLC_DEADLOCK_REACHED".to_owned());
+            } else {
+                result.verdict = Verdict::SafetyViolation;
+                result.violated_property = row["ending"]["name"].as_str().map(str::to_owned);
+                result.error_class = Some(
+                    if length == Some(1) {
+                        "TLC_INVARIANT_VIOLATED_INITIAL"
+                    } else {
+                        "TLC_INVARIANT_VIOLATED_BEHAVIOR"
+                    }
+                    .to_owned(),
+                );
+            }
+        }
+        "unsupported" if reason().contains(INVALID_TRACE) => result.note = Some(reason()),
+        "unsupported" => return refused(reason()),
+        "stopped" => {
+            result.verdict = Verdict::Timeout;
+            result.note = Some(format!("stopped: {}", reason()));
+        }
+        other => result.note = Some(format!("verdict `{other}`: {}", reason())),
+    }
+    ImplResult::Completed {
+        result,
+        command: Vec::new(),
+        elapsed: Duration::ZERO,
+    }
+}
+
+impl SymbolicImplementation {
+    fn answer(
+        &self,
+        req: &ModelRequest<'_>,
+        bound: Option<u64>,
+        golden: Option<Verdict>,
+    ) -> Result<ImplResult<OracleResult>> {
+        let (time_limit, max_memory) = if req.budgets {
+            (
+                format!("{}ms", req.timeout.as_millis().max(1)),
+                req.xmx.to_owned(),
+            )
+        } else {
+            ("none".to_owned(), "none".to_owned())
+        };
+        let mut args: Vec<OsString> = vec![
+            "--strategy".into(),
+            self.strategy.name().into(),
+            "--config".into(),
+            req.corpus_root.join(&req.model.id).into_os_string(),
+            "--time-limit".into(),
+            time_limit.into(),
+            "--max-memory".into(),
+            max_memory.into(),
+        ];
+        if let Some(bound) = bound {
+            args.extend(["--path-bound".into(), bound.to_string().into()]);
+        } else {
+            args.extend(["--workers".into(), req.workers.to_string().into()]);
+        }
+        let (command, outcome) = self.invoke(req, &args)?;
+        self.map(req, &args, &command, &outcome, golden)
+    }
+
+    fn invoke(
+        &self,
+        req: &ModelRequest<'_>,
+        args: &[OsString],
+    ) -> Result<(Vec<String>, ProcessOutcome)> {
+        let borrowed: Vec<&std::ffi::OsStr> = args.iter().map(OsString::as_os_str).collect();
+        let timeout = if req.budgets {
+            req.timeout.saturating_add(crate::pipeline::KILL_GRACE)
+        } else {
+            req.timeout
+        };
+        self.dive.run(
+            "check",
+            &borrowed,
+            req.corpus_root,
+            &req.model.module,
+            timeout,
+        )
+    }
+
+    fn map(
+        &self,
+        req: &ModelRequest<'_>,
+        args: &[OsString],
+        command: &[String],
+        outcome: &ProcessOutcome,
+        golden: Option<Verdict>,
+    ) -> Result<ImplResult<OracleResult>> {
+        let done = |result| ImplResult::Completed {
+            result,
+            command: command.to_vec(),
+            elapsed: outcome.elapsed,
+        };
+        if outcome.timed_out {
+            return Ok(done(bare(
+                Verdict::Timeout,
+                None,
+                "hit the harness timeout".to_owned(),
+            )));
+        }
+        // A Core report: `auto`'s fallback, or a module the front end rejects.
+        if let Ok(report) = serde_json::from_str::<Value>(outcome.stdout.trim())
+            && report["command"] == "check"
+        {
+            let fallback = outcome
+                .stderr
+                .lines()
+                .find(|line| line.starts_with("dive: auto selected Core"))
+                .map(str::to_owned);
+            let unresolved = super::errors(&report)
+                .into_iter()
+                .find(|(code, _)| code.starts_with("DIVE-E00"));
+            if let Some((code, message)) = unresolved {
+                return Ok(refused(format!("frontend: {code}: {message}")));
+            }
+            if fallback.is_none() {
+                let first = super::errors(&report).into_iter().next();
+                return Ok(refused(first.map_or_else(
+                    || "frontend rejected the model".to_owned(),
+                    |(code, message)| format!("frontend: {code}: {message}"),
+                )));
+            }
+            let mut seeded = args.to_vec();
+            seeded.extend(["--seed", "0", "--fp", "0"].map(OsString::from));
+            let (command, outcome) = self.invoke(req, &seeded)?;
+            if outcome.timed_out {
+                return Ok(done(bare(
+                    Verdict::Timeout,
+                    None,
+                    "hit the harness timeout".to_owned(),
+                )));
+            }
+            let mut answer = self.dive.core_answer(req, command, &outcome);
+            match &mut answer {
+                ImplResult::Completed { result, .. } => result.note = fallback,
+                ImplResult::Unsupported(why) => {
+                    *why = format!("{}: {why}", fallback.unwrap_or_default());
+                }
+            }
+            return Ok(answer);
+        }
+        Ok(match last_row(&outcome.stdout) {
+            Some(row) => match row_result(self.strategy, golden, &row, outcome.exit_code) {
+                ImplResult::Completed { result, .. } => done(result),
+                refusal @ ImplResult::Unsupported(_) => refusal,
+            },
+            None if outcome.exit_code == Some(2) => {
+                refused(format!("usage: {}", outcome.stderr.trim()))
+            }
+            None => done(bare(
+                Verdict::Unclassified,
+                outcome.exit_code,
+                format!(
+                    "no result row (exit {:?}); stderr: {}",
+                    outcome.exit_code,
+                    outcome.stderr.trim().chars().take(400).collect::<String>()
+                ),
+            )),
+        })
+    }
+
+    /// Whether `result` is this strategy's own, not `auto`'s Core fallback.
+    fn own(result: &OracleResult) -> bool {
+        result.engine.is_none()
+    }
+}
+
+/// Drops the counts a row does not report: after a violation, and on paths.
+fn mask(strategy: SymbolicStrategy, result: &OracleResult, diffs: &mut Vec<FieldDiff>) {
+    if result.engine.is_none() && (refutation(result.verdict) || strategy == SymbolicStrategy::Path)
+    {
+        diffs.retain(|d| !(d.field.starts_with("counts.") && d.actual.is_null()));
+    }
+}
+
+/// A violation the strategies report.
+fn refutation(verdict: Verdict) -> bool {
+    matches!(verdict, Verdict::SafetyViolation | Verdict::Deadlock)
+}
+
+/// The exit code and error class TLC gives the violation `result` reports.
+fn canonical(result: &OracleResult) -> bool {
+    let initial = result.trace.as_ref().is_some_and(|t| t.length == 1);
+    let (exit, class) = match result.verdict {
+        Verdict::SafetyViolation if initial => (12, "TLC_INVARIANT_VIOLATED_INITIAL"),
+        Verdict::SafetyViolation => (12, "TLC_INVARIANT_VIOLATED_BEHAVIOR"),
+        Verdict::Deadlock => (11, "TLC_DEADLOCK_REACHED"),
+        _ => return false,
+    };
+    result.exit_code == Some(exit) && result.error_class.as_deref() == Some(class)
+}
+
+/// D-062: the invariant holds where TLC fails to evaluate it. A count may be
+/// missing, as on paths, but not different.
+fn d062(
+    model: &str,
+    golden: &OracleResult,
+    result: &OracleResult,
+    diffs: &[FieldDiff],
+) -> Option<String> {
+    let covered = |diff: &FieldDiff| {
+        matches!(diff.field.as_str(), "verdict" | "error_class" | "exit_code")
+            || diff.field.starts_with("counts.") && diff.actual.is_null()
+    };
+    (D062_MODELS.contains(&model)
+        && golden.verdict == Verdict::EvaluationError
+        && result.verdict == Verdict::Success
+        && result.exit_code == Some(0)
+        && diffs.iter().all(covered))
+    .then(|| "expected divergence D-062: the invariant holds".to_owned())
+}
+
+/// D-030: another violation than TLC's, no deeper than TLC's. It is reported
+/// with that violation's own exit code and error class.
+fn d030(golden: &OracleResult, result: &OracleResult, diffs: &[FieldDiff]) -> Option<String> {
+    let length = |r: &OracleResult| r.trace.as_ref().map(|t| t.length);
+    let covered = [
+        "verdict",
+        "error_class",
+        "exit_code",
+        "violated_property",
+        "trace.length",
+        "trace.ending",
+    ];
+    let another =
+        golden.verdict != result.verdict || golden.violated_property != result.violated_property;
+    (refutation(golden.verdict)
+        && canonical(result)
+        && another
+        && length(result).is_some()
+        && length(result) <= length(golden)
+        && diffs.iter().all(|d| covered.contains(&d.field.as_str())))
+    .then(|| {
+        format!(
+            "expected divergence D-030: {:?} {} at length {:?}, TLC {:?} {} at length {:?}",
+            result.verdict,
+            result.violated_property.as_deref().unwrap_or(""),
+            length(result),
+            golden.verdict,
+            golden.violated_property.as_deref().unwrap_or(""),
+            length(golden),
+        )
+    })
+}
+
+impl Implementation for SymbolicImplementation {
+    fn name(&self) -> String {
+        format!("dive:{}", self.strategy.name())
+    }
+
+    fn is_oracle(&self) -> bool {
+        false
+    }
+
+    fn profile(&self) -> Option<Profile> {
+        self.dive.profile()
+    }
+
+    fn dive_provenance(&self) -> Option<DiveProvenance> {
+        self.dive.dive_provenance()
+    }
+
+    fn check_model(&self, req: &ModelRequest<'_>) -> Result<ImplResult<OracleResult>> {
+        if self.strategy == SymbolicStrategy::Path {
+            return Ok(refused("not graded: no golden to take a path bound from"));
+        }
+        if req.model.mode != crate::corpus::ModelMode::Exhaustive {
+            return Ok(refused("not graded: not an exhaustive model"));
+        }
+        self.answer(req, None, None)
+    }
+
+    fn check_model_against(
+        &self,
+        req: &ModelRequest<'_>,
+        golden: &OracleResult,
+    ) -> Result<ImplResult<OracleResult>> {
+        if self.strategy != SymbolicStrategy::Path {
+            return self.check_model(req);
+        }
+        if req.model.mode != crate::corpus::ModelMode::Exhaustive {
+            return Ok(refused("not graded: not an exhaustive model"));
+        }
+        self.answer(req, Some(path_bound(golden)), Some(golden.verdict))
+    }
+
+    fn mask(&self, result: &OracleResult, diffs: &mut Vec<FieldDiff>) {
+        mask(self.strategy, result, diffs);
+    }
+
+    fn excuse(
+        &self,
+        model: &str,
+        golden: &OracleResult,
+        result: &OracleResult,
+        diffs: &[FieldDiff],
+    ) -> Option<String> {
+        if !Self::own(result) {
+            return None;
+        }
+        d062(model, golden, result, diffs).or_else(|| d030(golden, result, diffs))
+    }
+
+    fn trace_validated(
+        &self,
+        req: &ModelRequest<'_>,
+        result: &OracleResult,
+        golden: &OracleResult,
+    ) -> TraceCheck {
+        self.dive.trace_validated(req, result, golden)
+    }
+
+    fn parse_module(
+        &self,
+        corpus_root: &Path,
+        module: &str,
+        timeout: Duration,
+    ) -> Result<ImplResult<SanyResult>> {
+        self.dive.parse_module(corpus_root, module, timeout)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn result(row: &Value) -> Option<OracleResult> {
+        asked(SymbolicStrategy::Symbolic, None, row)
+    }
+
+    fn asked(
+        strategy: SymbolicStrategy,
+        golden: Option<Verdict>,
+        row: &Value,
+    ) -> Option<OracleResult> {
+        match row_result(strategy, golden, row, Some(0)) {
+            ImplResult::Completed { result, .. } => Some(result),
+            ImplResult::Unsupported(_) => None,
+        }
+    }
+
+    fn violation(name: &str, states: usize) -> Value {
+        json!({"verdict": "invariant-violation", "ending": {"kind": "invariant", "name": name},
+               "trace": {"states": vec![0; states]}})
+    }
+
+    #[test]
+    fn a_refusal_is_never_a_result() {
+        assert!(result(&json!({"verdict": "unsupported", "reason": "no layout"})).is_none());
+    }
+
+    #[test]
+    fn rows_map_into_the_oracle_vocabulary() {
+        let ok = result(&json!({"verdict": "success", "distinct": 3, "generated": 5, "depth": 2}));
+        assert_eq!(
+            ok.map(|r| (r.verdict, r.counts.distinct_states, r.counts.depth)),
+            Some((Verdict::Success, Some(3), Some(2)))
+        );
+        let bad = result(&violation("Safe", 2));
+        assert_eq!(
+            bad.and_then(|r| r.error_class),
+            Some("TLC_INVARIANT_VIOLATED_BEHAVIOR".to_owned())
+        );
+        let error = result(&json!({"verdict": "error", "reason": "x"}));
+        assert_eq!(error.map(|r| r.verdict), Some(Verdict::Unclassified));
+    }
+
+    #[test]
+    fn a_rejected_counterexample_is_a_disagreement_not_a_refusal() {
+        let reason = format!("{INVALID_TRACE}{{\"ok\": false}}");
+        let row = json!({"verdict": "unsupported", "reason": reason});
+        assert_eq!(result(&row).map(|r| r.verdict), Some(Verdict::Unclassified));
+    }
+
+    /// Rows a wrong engine would print: each must fail to agree with a success.
+    #[test]
+    fn a_success_pairs_only_with_the_strategys_own_word() {
+        use SymbolicStrategy::{Auto, Compiled, Path, Symbolic};
+        let verdict = |strategy, word: &str| {
+            asked(strategy, Some(Verdict::Success), &json!({"verdict": word})).map(|r| r.verdict)
+        };
+        for strategy in [Symbolic, Compiled, Auto] {
+            assert_eq!(verdict(strategy, "success"), Some(Verdict::Success));
+            for wrong in ["bounded-safe", "executions-too-short"] {
+                assert_eq!(verdict(strategy, wrong), Some(Verdict::Unclassified));
+            }
+        }
+        assert_eq!(verdict(Path, "bounded-safe"), Some(Verdict::Success));
+        for wrong in ["success", "executions-too-short"] {
+            assert_eq!(verdict(Path, wrong), Some(Verdict::Unclassified));
+        }
+    }
+
+    #[test]
+    fn the_last_row_decides() {
+        let row = last_row("{\"verdict\": \"success\"}\n{\"verdict\": \"stopped\"}\nnoise\n");
+        assert_eq!(row.map(|r| r["verdict"].clone()), Some(json!("stopped")));
+    }
+
+    #[test]
+    fn strategies_parse_by_their_command_line_names() {
+        for name in ["symbolic", "symbolic-path", "compiled", "auto"] {
+            assert_eq!(
+                SymbolicStrategy::parse(name).map(SymbolicStrategy::name),
+                Some(name)
+            );
+        }
+        assert_eq!(SymbolicStrategy::parse("core"), None);
+    }
+
+    #[test]
+    fn the_path_bound_reaches_the_goldens_last_state() {
+        let mut golden = bare(Verdict::Success, Some(0), String::new());
+        golden.counts.depth = Some(7);
+        assert_eq!(path_bound(&golden), 6);
+        golden.verdict = Verdict::EvaluationError;
+        assert_eq!(path_bound(&golden), ERROR_BOUND);
+        golden.trace = result(&violation("Safe", 3)).and_then(|r| r.trace);
+        assert_eq!(path_bound(&golden), 2);
+    }
+
+    fn diff(field: &str, actual: Value) -> FieldDiff {
+        FieldDiff {
+            field: field.to_owned(),
+            expected: json!(1),
+            actual,
+        }
+    }
+
+    fn refuted(name: &str, states: usize, exit: i32) -> OracleResult {
+        let mut r = result(&violation(name, states))
+            .unwrap_or_else(|| bare(Verdict::Unclassified, None, String::new()));
+        r.exit_code = Some(exit);
+        r
+    }
+
+    #[test]
+    fn d030_needs_another_violation_reported_canonically() {
+        let golden = refuted("Safe", 3, 12);
+        let other = [diff("violated_property", json!("Other"))];
+        assert!(d030(&golden, &refuted("Other", 3, 12), &other).is_some());
+        // A wrong exit code, alone or with another property, is not D-030.
+        let exit = [diff("exit_code", json!(1))];
+        assert!(d030(&golden, &refuted("Safe", 3, 1), &exit).is_none());
+        assert!(d030(&golden, &refuted("Other", 3, 1), &other).is_none());
+        let mut class = refuted("Other", 3, 12);
+        class.error_class = Some("GENERAL".to_owned());
+        assert!(d030(&golden, &class, &other).is_none());
+        // The same violation is no divergence, even by a shorter word; a
+        // deeper one is not covered, and neither is an unvalidated word or a
+        // wrong count.
+        assert!(d030(&golden, &refuted("Safe", 3, 12), &exit).is_none());
+        let shorter = [diff("trace.length", json!(2))];
+        assert!(d030(&golden, &refuted("Safe", 2, 12), &shorter).is_none());
+        assert!(d030(&golden, &refuted("Other", 4, 12), &other).is_none());
+        for field in ["trace.validated", "trace.invalid", "counts.depth"] {
+            let diffs = [diff(field, json!(0))];
+            assert!(d030(&golden, &refuted("Other", 3, 12), &diffs).is_none());
+        }
+    }
+
+    #[test]
+    fn d062_needs_exit_zero_and_only_its_fields() {
+        let mut golden = bare(Verdict::EvaluationError, Some(75), String::new());
+        golden.counts.depth = Some(1);
+        let good = bare(Verdict::Success, Some(0), String::new());
+        let diffs = [diff("verdict", json!("success"))];
+        let model = D062_MODELS[0];
+        assert!(d062(model, &golden, &good, &diffs).is_some());
+        assert!(d062("other.cfg", &golden, &good, &diffs).is_none());
+        let bad = bare(Verdict::Success, Some(3), String::new());
+        assert!(d062(model, &golden, &bad, &diffs).is_none());
+        let missing = [diff("counts.depth", Value::Null)];
+        assert!(d062(model, &golden, &good, &missing).is_some());
+        let wrong = [diff("counts.depth", json!(9))];
+        assert!(d062(model, &golden, &good, &wrong).is_none());
+        let property = [diff("violated_property", json!("x"))];
+        assert!(d062(model, &golden, &good, &property).is_none());
+    }
+
+    #[test]
+    fn only_unreported_counts_are_masked() {
+        let violation = refuted("Safe", 3, 12);
+        let mut diffs = vec![
+            diff("counts.depth", Value::Null),
+            diff("counts.distinct_states", json!(9)),
+            diff("exit_code", json!(1)),
+        ];
+        mask(SymbolicStrategy::Symbolic, &violation, &mut diffs);
+        let kept: Vec<&str> = diffs.iter().map(|d| d.field.as_str()).collect();
+        assert_eq!(kept, ["counts.distinct_states", "exit_code"]);
+        // A success that lost a count is a difference, except on paths.
+        let success = bare(Verdict::Success, Some(0), String::new());
+        let lost = vec![diff("counts.depth", Value::Null)];
+        let mut diffs = lost.clone();
+        mask(SymbolicStrategy::Symbolic, &success, &mut diffs);
+        assert_eq!(diffs.len(), 1);
+        mask(SymbolicStrategy::Path, &success, &mut diffs);
+        assert_eq!(diffs, []);
+    }
+}
