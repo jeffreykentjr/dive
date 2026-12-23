@@ -435,7 +435,9 @@ fn expression_and_operator_bindings_agree_with_tlc() -> Checked {
         if model == "InstanceGeneral" {
             assert_eq!(expected["verdict"], "success");
             assert_eq!(text(&row, "verdict"), "success", "{row:?}");
-            let states = expected["counts"]["distinct_states"].as_i64().ok_or("count")?;
+            let states = expected["counts"]["distinct_states"]
+                .as_i64()
+                .ok_or("count")?;
             assert_eq!(row.get("distinct"), Some(&Json::from(states)), "{row:?}");
         } else {
             assert_eq!(expected["verdict"], "safety-violation");

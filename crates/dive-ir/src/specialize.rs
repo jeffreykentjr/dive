@@ -26,8 +26,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::{
-    Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, Node, OpRef, Origin, StdOp,
-    VarId,
+    Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, Node, OpRef, Origin, StdOp, VarId,
 };
 
 /// The most definitions [`Ir::with_instances_specialized`] clones before it
@@ -400,7 +399,10 @@ impl Specializer<'_> {
         while let Some(e) = stack.pop() {
             let node = &self.out.exprs[e.index()].expr;
             if matches!(node, Expr::Local(_))
-                || node.op_refs().into_iter().any(|r| matches!(r, OpRef::Param(_)))
+                || node
+                    .op_refs()
+                    .into_iter()
+                    .any(|r| matches!(r, OpRef::Param(_)))
             {
                 return true;
             }
