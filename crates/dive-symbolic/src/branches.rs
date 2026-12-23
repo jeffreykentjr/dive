@@ -556,6 +556,36 @@ fn exists(
     })
 }
 
+/// Spike: whether `expr` holds `x' = r` or `x' = [x EXCEPT ... = r]` for the
+/// bound `slot`: only then do the choice bits sit beside the state bits.
+fn assigned_directly(cx: &Cx<'_>, expr: ExprId, slot: dive_ir::Slot) -> Result<bool, Error> {
+    let bound = |id: ExprId| -> Result<bool, Error> {
+        Ok(matches!(&eval::node(cx.ir, id)?.expr,
+            Expr::Local(local) if local.up == 0 && local.slot == slot))
+    };
+    let mut pending = vec![expr];
+    while let Some(id) = pending.pop() {
+        let node = eval::node(cx.ir, id)?;
+        if let Expr::Builtin { op: BuiltinOp::Eq, args } = &node.expr
+            && let [left, right] = &args[..]
+            && matches!(&eval::node(cx.ir, *left)?.expr, Expr::Var { primed: true, .. })
+        {
+            if bound(*right)? {
+                return Ok(true);
+            }
+            if let Expr::Except { updates, .. } = &eval::node(cx.ir, *right)?.expr {
+                for update in updates {
+                    if bound(update.value)? {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        node.expr.for_each_child(|child| pending.push(child));
+    }
+    Ok(false)
+}
+
 /// Spike: `\E r \in SUBSET S` as one arm over choice bits.
 #[inline(never)]
 fn chosen(
@@ -569,6 +599,9 @@ fn chosen(
         return Ok(false);
     };
     let [slot] = &vars[..] else { return Ok(false) };
+    if !assigned_directly(cx, body, *slot)? {
+        return Ok(false);
+    }
     let Value::PowerSet(power) = member_domain(cx, call, *domain)? else {
         return Ok(false);
     };

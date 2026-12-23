@@ -53,7 +53,7 @@ only = sys.argv[1:] or ["Recv", "Free", "Dyn", "Two", "Bad", "Dead", "Guard", "N
 with (out / "spike.jsonl").open("w") as log:
     for name in only:
         row = {"model": name}
-        if True:
+        if name != "APbosco" or os.environ.get("BOSCO_TLC"):
             code, stdout, _ = run([java, "-XX:+UseParallelGC", "-Xmx40g", "-cp", jar, "tlc2.TLC", "-workers", "16",
                                    "-metadir", tempfile.mkdtemp(), "-config", f"{name}.cfg", f"{name}.tla"],
                                   seconds=2400)
