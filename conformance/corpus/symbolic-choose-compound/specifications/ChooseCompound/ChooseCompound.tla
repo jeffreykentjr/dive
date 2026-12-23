@@ -13,4 +13,5 @@ Inv == /\ (CHOOSE r \in [a : {x}] : TRUE) = [a |-> x]
        /\ (CHOOSE r \in [a : 0..1] : r.a >= x) = [a |-> x]
        /\ (CHOOSE s \in SUBSET (0..2) : Cardinality(s) = 2) = {0, 1}
        /\ (CHOOSE s \in {{0, 2}, {1}} : TRUE) = {1}
+       /\ (CHOOSE s \in SUBSET (0..2) : x \in s) = {x}
 ====

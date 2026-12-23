@@ -41,7 +41,7 @@ use crate::input::Profile;
 use crate::model::{Assigned, Cx, Env};
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::value::{Atom, Value};
+use crate::value::{Atom, Enumeration, Members, Value};
 
 /// The refusal of a state in which no member satisfies the predicate.
 pub const NO_WITNESS: &str = "CHOOSE with no element satisfying its predicate";
@@ -217,5 +217,27 @@ pub fn choose(
     // Under the evaluation context too, as every partial operator: a
     // choice in a `LET` definition that can fail is read at each use.
     crate::ops::partial(cx, &none, NO_WITNESS)?;
+    if !result.is_empty() && result.keys().all(|key| matches!(key, Key::Subset(_))) {
+        return chosen_set(cx, &result);
+    }
     Ok(Atom(result).into())
+}
+
+/// The set that is the chosen one of `choices`, sets under disjoint
+/// conditions: each member is present where a choice holding it is taken.
+fn chosen_set(cx: &mut Cx<'_>, choices: &OrderedMap<Key, Bdd>) -> Result<Value, Error> {
+    let mut members: OrderedMap<Key, Bdd> = OrderedMap::new();
+    for (key, taken) in choices.iter() {
+        let Key::Subset(elements) = key else {
+            return Err(Error::Bug("a set choice over a non-set".to_owned()));
+        };
+        for element in elements {
+            let present = match members.get(element) {
+                Some(before) => cx.manager.or(before, taken)?,
+                None => taken.clone(),
+            };
+            members.insert(element.clone(), present);
+        }
+    }
+    Ok(Members::new(members, Enumeration::Unique).into())
 }
