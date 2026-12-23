@@ -77,7 +77,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:dc81be32d99f303e71be871943982edc53f624e51ad1a09ed122fb93ab728d56",
+    "corpus_commit": "sha256:e39c59bcaa68ab448e2571ae8b2d6633eb3e9345d83c8426cd76ff35ca423e3d",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -110,7 +110,7 @@
     "timeout_seconds": 300,
     "reason": "new corpus for EXCEPT at a model value (#2167)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T23:34:32Z",
-    "elapsed_ms": 393
+    "generated_at": "2026-12-23T23:50:00Z",
+    "elapsed_ms": 368
   }
 }
