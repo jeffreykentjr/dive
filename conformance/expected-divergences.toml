@@ -1341,7 +1341,7 @@ profile = "dive"
 expected_verdict = "safety-violation"
 fields = ["trace.length"]
 justification = "D-065: the invariant holds in the initial state, so the counterexample needs the violating successor. TLC recovers it by generating all 1000000001 successors again and prints State 1 alone; with 0..3 in place of 0..1000000000 the same TLC prints both states."
-link = "docs/tlc-differences.md#d-065-the-violating-successor-of-a-wide-next-state-choice"
+link = "docs/divergences.md#d-065-the-violating-successor-of-a-wide-next-state-choice"
 
 [[divergence]]
 id = "d065-wide-successor-trace-tlc"
