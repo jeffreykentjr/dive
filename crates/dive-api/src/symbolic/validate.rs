@@ -59,8 +59,8 @@ pub fn validate_trace(revision: &Revision, trace: &Json, replay: Replay) -> Resu
 }
 
 /// [`validate_trace`] against `invariant` alone, for the counterexample of
-/// a proof of that one property: other configured checks may fail earlier on
-/// the same behavior.
+/// a proof of that one invariant: other configured invariants may fail earlier
+/// on the same behavior.
 pub(super) fn validate_property_trace(
     revision: &Revision,
     trace: &Json,
@@ -79,7 +79,8 @@ pub(super) fn replay_value(
     replay_checks(revision, trace, replay, None)
 }
 
-/// Replays against every configured check, or against the invariant `only`.
+/// Replays against every configured check, or with `only` as the sole
+/// invariant.
 fn replay_checks(
     revision: &Revision,
     trace: &Value,

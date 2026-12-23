@@ -175,9 +175,9 @@ impl SpecModel {
         Self::load_hosted(spec, cfg, opts, None)
     }
 
-    /// [`SpecModel::load`] with `invariant` as the only invariant and no
-    /// properties, so a counterexample to it is not rejected for another
-    /// configured check that fails earlier. Constraints still apply.
+    /// [`SpecModel::load`] with `invariant` as the only invariant, so a
+    /// counterexample to it is not rejected for another invariant that fails
+    /// earlier. Constraints still apply.
     pub(crate) fn load_only(
         spec: &Path,
         cfg: &Path,
@@ -276,7 +276,6 @@ impl SpecModel {
         };
         if let Some(only) = only {
             cfg.invariants.retain(|name| name.text == only);
-            cfg.properties.clear();
         }
         let ir = dive_ir::lower(analysis).map_err(|e| ApiError::Unsupported {
             feature: e.to_string(),
