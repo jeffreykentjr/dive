@@ -51,14 +51,14 @@ mod symbolic_flash_actions;
 mod symbolic_formats;
 #[path = "../symbolic_fragment.rs"]
 mod symbolic_fragment;
+#[path = "../symbolic_front_end.rs"]
+mod symbolic_front_end;
 #[path = "../symbolic_golden/mod.rs"]
 mod symbolic_golden;
 #[path = "../symbolic_guarded_assignment.rs"]
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
 mod symbolic_implies_equiv;
-#[path = "../symbolic_init_conjunction.rs"]
-mod symbolic_init_conjunction;
 #[path = "../symbolic_init_functions.rs"]
 mod symbolic_init_functions;
 #[path = "../symbolic_init_predicate.rs"]

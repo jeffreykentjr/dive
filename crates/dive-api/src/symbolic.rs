@@ -452,17 +452,12 @@ fn check_config(cfg: &dive_config::ModelConfig, orbits: bool) -> Result<(), Expo
             "symbolic checking admits safety invariants and deadlock only",
         ));
     }
+    // A module-scoped entry binds as TLC binds it; the model records what
+    // it redirects or assigns.
     if cfg.constants.iter().any(|entry| {
-        !matches!(entry,
-        dive_config::ConstantEntry::Assignment { args, module: None, .. } if args.is_empty())
-            && !matches!(
-                entry,
-                dive_config::ConstantEntry::Substitution { module: None, .. }
-            )
+        matches!(entry, dive_config::ConstantEntry::Assignment { args, .. } if !args.is_empty())
     }) {
-        return Err(unsupported(
-            "unsupported scoped or operator constant binding",
-        ));
+        return Err(unsupported("unsupported operator constant binding"));
     }
     Ok(())
 }
@@ -599,9 +594,6 @@ fn value_overrides(
     let mut overrides = BTreeMap::new();
     for (i, _) in m.ir.defs().iter().enumerate() {
         let id = DefId(u32::try_from(i).map_err(|e| internal(e.to_string()))?);
-        if m.evaluator.redirected(id) != id {
-            return Err(unsupported("unsupported operator substitution"));
-        }
         if let Some(v) = m.evaluator.value_override(id) {
             overrides.insert(
                 id,
@@ -652,7 +644,14 @@ fn exported(
     orbits: bool,
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
 ) -> Exported {
-    let resolved = ir.with_renamings_resolved();
+    // `Op <- Other` defines `Op` as `Other` for every reader.
+    let redirects: Vec<(DefId, DefId)> = (0..ir.defs().len())
+        .filter_map(|i| u32::try_from(i).ok().map(DefId))
+        .map(|id| (id, m.evaluator.redirected(id)))
+        .filter(|(from, to)| from != to)
+        .collect();
+    let redirected = ir.with_redirects(&redirects);
+    let resolved = redirected.as_ref().unwrap_or(ir).with_renamings_resolved();
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));

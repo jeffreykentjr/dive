@@ -717,8 +717,9 @@ feature:
   profile, so a `CHOOSE` takes that profile's value order. A
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
-  Module-scoped bindings (`C <- [M] D`), constant operators and
-  `Op <- Other` for a definition are refused;
+  Operator substitutions (`Op <- Other`) and module-scoped bindings
+  (`Op <- [M] Other`) are read as `dive check` reads them. Operator
+  constants with parameters (`Op(a) = v`) are refused;
 - an `INSTANCE` substitution other than a renaming or, for a constant, one
   closed constant-level expression such as `WITH Values <- Int`
   (`unsupported captured role`), and any enumeration of `Int` or `Nat`;

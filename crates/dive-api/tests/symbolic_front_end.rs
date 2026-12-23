@@ -1,5 +1,5 @@
-//! A specification with several initial predicates (#2068), against the
-//! pinned TLC's goldens.
+//! Specification forms the symbolic front end admits (#2068, #1980), against
+//! the pinned TLC's goldens.
 
 #![allow(
     clippy::unwrap_used,
@@ -19,9 +19,11 @@ fn repository(path: &str) -> PathBuf {
 }
 
 #[test]
-fn several_initial_predicates_are_conjoined_as_tlc_does() {
-    // Reading only the first predicate would reach six states, not four.
-    for model in ["InitConjunction"] {
+fn admitted_forms_agree_with_tlc() {
+    // Ignoring what each model states changes its count: only the first
+    // initial predicate reaches six states, and the replaced definitions
+    // leave the type invariant.
+    for model in ["InitConjunction", "OverrideOperator", "OverrideScoped"] {
         let directory = repository(&format!(
             "conformance/corpus/symbolic-front-end/specifications/{model}"
         ));
