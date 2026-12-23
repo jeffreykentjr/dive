@@ -87,6 +87,8 @@ mod symbolic_lazy_arguments;
 mod symbolic_let_operators;
 #[path = "../symbolic_nat_function_space.rs"]
 mod symbolic_nat_function_space;
+#[path = "../symbolic_next_sets.rs"]
+mod symbolic_next_sets;
 #[path = "../symbolic_occupancy.rs"]
 mod symbolic_occupancy;
 #[path = "../symbolic_operator_arguments.rs"]

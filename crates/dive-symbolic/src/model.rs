@@ -420,6 +420,9 @@ pub struct Model {
     /// Whether `Init` or the layout is being read: state reads must come
     /// from the branch's assignments.
     pub reading_init: bool,
+    /// Whether the set of `x' \in S` is being read, whose members the action
+    /// enumerates one by one, as `Init` does.
+    pub enumerating: bool,
     /// Whether `e'` is being read: every state read is of the successor, as
     /// far as the conjuncts to its left have assigned it.
     pub priming: bool,
@@ -533,6 +536,7 @@ impl Model {
             names,
             state: OrderedMap::new(),
             reading_init: true,
+            enumerating: false,
             priming: false,
             stale_reads: 0,
             updates: 0,
