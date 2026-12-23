@@ -543,3 +543,54 @@ fn a_later_tail_error_cannot_hide_an_earlier_composed_successor() -> TestResult 
     }
     Ok(())
 }
+
+#[test]
+fn a_fingerprint_failure_does_not_validate_as_the_general_class() -> TestResult {
+    let failing = "[i \\in 1..2 |-> CHOOSE v \\in {} : TRUE] \\notin {} /\\ x'=2";
+    let first = format!("Init == x=0\nNext == {failing}");
+    // With a temporal property, the error at a later row is replayed by the
+    // temporal-bystander fallback (D-053), which proves no 2147 word.
+    let later = format!("Init == x=0\nNext == IF x=0 THEN x'=1 ELSE {failing}\nLater == <>(x=9)");
+    for (body, config, row) in [(first, "", 0_i64), (later, "PROPERTY Later", 1)] {
+        let input = Input::new(&body, config)?;
+        for options in [Options::dive(), Options::tlc()] {
+            let model = dive_model::bind(
+                input.ir.clone(),
+                &input.config,
+                &BindOptions {
+                    eval: options,
+                    ..BindOptions::tlc()
+                },
+            )?;
+            let state = Arc::from([Some(Value::Int(row))]);
+            let error = model
+                .evaluator
+                .successors(&model.actions, &state, &mut |_| {
+                    dive_eval::next::Flow::Continue
+                })
+                .err()
+                .ok_or("real Next error")?
+                .error;
+            let endpoint = NextStateEndpoint::from_ordered_error(&model.ir, &error, 1000, 2103)
+                .ok_or("original source")?;
+            let behavior = (0..=row).map(|x| json!({"x": x})).collect();
+            let mut wire = TraceDoc::behavior(behavior)?
+                .with_ending(Ending::NextStateError {
+                    ec: error.ec().name().into(),
+                    endpoint,
+                })
+                .to_json();
+            let session = input.session(options);
+            for (deciding, valid) in [(2103, false), (2147, row == 0)] {
+                wire["ending"]["endpoint"]["deciding"] = json!(deciding);
+                let validation = session.try_read(&TraceDoc::from_json(&wire)?)?.0.validation;
+                assert_eq!(
+                    validation == Validation::Valid,
+                    valid,
+                    "row {row}, deciding {deciding}: {validation:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

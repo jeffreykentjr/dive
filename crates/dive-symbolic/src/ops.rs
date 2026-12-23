@@ -597,7 +597,8 @@ pub fn boolean_atom(cx: &mut Cx<'_>, value: &Bdd) -> Result<Value, Error> {
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Step {
     Name(String),
-    Position(usize),
+    /// The tuple's length and the position in it.
+    Position(usize, usize),
 }
 
 /// The typed kinds of a key.
@@ -679,8 +680,10 @@ impl Comparison {
                 }
             }
             Key::Tuple(members) => {
+                // Tuples of different lengths are unequal whatever they
+                // hold, so only tuples of one length share positions.
                 for (position, member) in members.iter().enumerate() {
-                    path.push(Step::Position(position));
+                    path.push(Step::Position(members.len(), position));
                     let visited = self.visit(member, path);
                     path.pop();
                     visited?;
@@ -837,6 +840,11 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
     require(left.same_kind(right), "mixed-type equality")?;
     match (left, right) {
         (Value::Atom(a), Value::Atom(b)) => {
+            if cx.model.doc.profile == Profile::Default
+                && let Some(equal) = string_tuple(cx, a, b)?
+            {
+                return Ok(equal);
+            }
             comparable([a.0.keys(), b.0.keys()])?;
             pointwise(cx, &a.0, &b.0)
         }
@@ -865,6 +873,50 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
             cx.manager.equiv(&a, &b)
         }
     }
+}
+
+/// `=` between strings and tuples, where TLA+ determines it (ADR 0172): a
+/// string is the tuple of its characters, so `"" = <<>>`, and a string and a
+/// tuple of different lengths are unequal. `None` unless every live
+/// alternative of one side is a string and of the other a tuple, or when
+/// some pair of one nonzero length can hold together.
+fn string_tuple(cx: &mut Cx<'_>, left: &Atom, right: &Atom) -> Result<Option<Bdd>, Error> {
+    let live = |cx: &Cx<'_>, atom: &Atom| {
+        atom.0
+            .iter()
+            .filter(|(key, when)| !key.is_padding() && !cx.manager.is_false(when))
+            .map(|(key, when)| (key.clone(), when.clone()))
+            .collect::<Vec<_>>()
+    };
+    let (mut strings, mut tuples) = (live(cx, left), live(cx, right));
+    if matches!(strings.first(), Some((Key::Tuple(_), _))) {
+        std::mem::swap(&mut strings, &mut tuples);
+    }
+    if strings.is_empty()
+        || tuples.is_empty()
+        || !strings.iter().all(|(key, _)| matches!(key, Key::Str(_)))
+        || !tuples.iter().all(|(key, _)| matches!(key, Key::Tuple(_)))
+    {
+        return Ok(None);
+    }
+    let mut equal = cx.manager.constant(false);
+    for (string, when) in &strings {
+        for (tuple, holds) in &tuples {
+            let (Key::Str(text), Key::Tuple(members)) = (string, tuple) else {
+                return Ok(None);
+            };
+            if text.chars().count() != members.len() {
+                continue;
+            }
+            let both = cx.manager.and(when, holds)?;
+            if members.is_empty() {
+                equal = cx.manager.or(&equal, &both)?;
+            } else if !cx.manager.is_false(&both) {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(equal))
 }
 
 /// The live alternatives of `atom` as ground functions on their field names,

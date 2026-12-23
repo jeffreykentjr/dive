@@ -1,7 +1,6 @@
 //! The public checker exposes the VIEW/RNG no-work refusal in both profiles.
 #![allow(clippy::expect_used, reason = "test assertions")]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 use dive_api::{CheckRequest, Store};
 use std::sync::atomic::{AtomicU64, Ordering};

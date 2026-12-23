@@ -276,6 +276,8 @@ fn symmetry_over_set_keys_counts_orbits() -> Checked {
         (corpus!("SetKeyLanesInvariant"), 16, 97),
         (corpus!("EmptyEffectWitnesses"), 6, 34),
         (corpus!("SetValuedScalar"), 2, 6),
+        (corpus!("SetUnionMember"), 2, 5),
+        (corpus!("ExceptAtVariable"), 18, 99),
     ] {
         let (status, row) = row_of(model, Strategy::Symbolic)?;
         assert_eq!(status, Status::Success, "{}: {row:?}", model.0);

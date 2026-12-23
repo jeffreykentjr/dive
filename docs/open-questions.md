@@ -317,3 +317,11 @@ its edges), and `DemandedRawProductSize` succeeds (`Cardinality({v, TRUE} \X
 `conformance/semantics/eq3-cases.json` pin them in both engines.
 `LazyProductHistory` still stops: its `Cardinality({x, TRUE}) = 2` depends on
 whether `TRUE = x`.
+
+## Refusing Apalache's Gen and Guess by default (D-064)
+
+**Adopted as the default; the owner may overrule.** TLC evaluates the
+placeholder bodies of these two operators, which can report success where
+Apalache finds a violation. The default profile now refuses them by name and
+`--compat=tlc` keeps TLC's result. The alternative is to evaluate the bodies
+as TLC does in both profiles.

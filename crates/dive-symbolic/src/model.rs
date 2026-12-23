@@ -437,12 +437,22 @@ pub struct Model {
     pub whole_domains: OrderedMap<Path, Value>,
     /// Where an action emits a member outside a narrowed field, by member.
     pub missing: OrderedMap<Coord, Bdd>,
+    /// Unions of the sources of `missing`, pairwise from its values up to
+    /// one, built by the search.
+    pub(crate) missing_unions: Vec<Vec<Bdd>>,
     /// Members `Init` needs outside a narrowed field.
     pub initial_missing: Vec<Coord>,
     /// The finite bound of each state variable.
     pub types: Types,
-    /// Sources that emit an assignment outside the layout.
-    pub invalid_sources: Bdd,
+    /// Sources that emit an assignment outside the layout, added by
+    /// [`Model::add_invalid`]. Private, with `escaped_sources`, so that
+    /// every reader sees both.
+    invalid_sources: Bdd,
+    /// More such sources, as the separate terms a symbolic path records:
+    /// their union can be far larger than any layer it is tested against,
+    /// so it is never built ([`Model::leaves_layout`]). They may also hold
+    /// states with a spare bit pattern, which no layer holds.
+    escaped_sources: Vec<Bdd>,
     /// Which formula is being read for a dialect that checks partial
     /// operators against the states it reaches
     /// ([`Dialect::defers_partials`]): `None` elsewhere, where a partial
@@ -521,9 +531,11 @@ impl Model {
             whole_domains: OrderedMap::new(),
             records: Vec::new(),
             missing: OrderedMap::new(),
+            missing_unions: Vec::new(),
             initial_missing: Vec::new(),
             types: OrderedMap::new(),
             invalid_sources: manager.constant(false),
+            escaped_sources: Vec::new(),
             deferring: None,
             action_partials: OrderedMap::new(),
             invariant_partials: OrderedMap::new(),
@@ -557,6 +569,66 @@ impl Model {
         states: &Bdd,
     ) -> Result<(), Error> {
         refuse_met(manager, states, &self.invariant_partials)
+    }
+
+    /// Joins `sources` into the invalid sources.
+    ///
+    /// # Errors
+    ///
+    /// A stop.
+    pub fn add_invalid(&mut self, manager: &mut Manager, sources: &Bdd) -> Result<(), Error> {
+        self.invalid_sources = manager.or(&self.invalid_sources, sources)?;
+        Ok(())
+    }
+
+    /// Whether any invalid source is recorded.
+    #[must_use]
+    pub fn has_invalid(&self, manager: &Manager) -> bool {
+        !manager.is_false(&self.invalid_sources) || !self.escaped_sources.is_empty()
+    }
+
+    /// The invalid sources as one set, the separate terms included. A search
+    /// that only tests states against them uses [`Model::leaves_layout`],
+    /// which never builds it.
+    ///
+    /// # Errors
+    ///
+    /// A stop.
+    pub fn invalid_union(&self, manager: &mut Manager) -> Result<Bdd, Error> {
+        let mut union = self.invalid_sources.clone();
+        for sources in &self.escaped_sources {
+            union = manager.or(&union, sources)?;
+        }
+        Ok(union)
+    }
+
+    /// Whether `other` records the same invalid sources.
+    #[must_use]
+    pub fn same_invalid(&self, other: &Self) -> bool {
+        self.invalid_sources == other.invalid_sources
+            && self.escaped_sources == other.escaped_sources
+    }
+
+    /// Keeps `sources` as one more term of the invalid sources.
+    pub fn record_escaped(&mut self, manager: &Manager, sources: Bdd) {
+        if !manager.is_false(&sources) && !self.escaped_sources.contains(&sources) {
+            self.escaped_sources.push(sources);
+        }
+    }
+
+    /// Whether one of `admitted` emits an assignment outside the layout.
+    ///
+    /// # Errors
+    ///
+    /// A stop.
+    pub fn leaves_layout(&self, manager: &mut Manager, admitted: &Bdd) -> Result<bool, Error> {
+        for sources in std::iter::once(&self.invalid_sources).chain(&self.escaped_sources) {
+            let emitted = manager.and(admitted, sources)?;
+            if !manager.is_false(&emitted) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Refuses the first recorded action partial operator that fails in one

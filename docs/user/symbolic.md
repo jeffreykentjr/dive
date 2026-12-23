@@ -159,12 +159,14 @@ TLC explores each when it computes successors. A constant definition without
 arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
 evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as
-`<<1>> = [i \in {1} |-> 1]`, is refused by name. A record field may be a
+`<<1>> = [i \in {1} |-> 1]`, is refused by name. Tuples of different lengths are
+unequal whatever they hold, and in the default profile `"" = <<>>` is TRUE. A record field may be a
 Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
 functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals
 `[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
-inside a set, or as a function argument, is refused by name. Init may choose from
+inside a set, or as a function argument, is refused by name. `r["name"]` reads a
+record's field. Init may choose from
 finite sets, from sets of functions, and from sets of records whose fields are
 sets of functions, such as `c \in [alive : {TRUE}, req : [P -> {FALSE}]]`: every
 record, the product of what each field offers, use bounded `\E` and have several branches; each enabled branch
@@ -177,8 +179,8 @@ such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions, conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
-such as `![home].state` (an index outside the function's domain leaves it
-unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
+such as `![home].state` (an integer index or field name outside the domain
+of a function, record, tuple or sequence leaves it unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
 sequence at such an index, and the usual Boolean, set and arithmetic
 operators, including unary minus and `\div`. A Boolean field of a state variable, or of its
 function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
@@ -475,10 +477,12 @@ processes. Up to 8,192 processes are counted; counts also appear as exact
 decimal strings (`distinct_decimal`, `generated_decimal`). `--max-orbits N`
 bounds the population vectors kept (default 1,000,000).
 
-`--write-predicate` saves which sets of present statuses are reachable;
-`--verify-predicate` proves an edited model safe with it, even when process
-names, their number or the order of statuses change. `--prove-inductive`
-proves the support directly.
+`--write-predicate` saves a set of status combinations that over-approximates
+the reachable ones, and only when that set is inductive; otherwise the row
+names the failing obligation in `predicate_not_written` and no file is
+written. `--verify-predicate` proves an edited model safe with the file, even
+when process names, their number or the order of statuses change.
+`--prove-inductive` proves the support directly.
 
 ## Finite-induction certificates
 
@@ -497,7 +501,8 @@ current model.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and
-`freshly_checked`. A certificate is UTF-8 JSON, optionally with a leading
+`freshly_checked`. A violation whose `--trace` file cannot be written keeps
+its verdict, and the row names the error in `trace_error`. A certificate is UTF-8 JSON, optionally with a leading
 byte order mark; `-0` reads as the integer 0. UTF-16 and UTF-32 text, `NaN`,
 `Infinity` and lone surrogates are refused. Finite induction uses the default profile and refuses the
 TLC profile, `--compat=tlc` or `DIVE_COMPAT=tlc`. It also refuses modules whose operators depend on how

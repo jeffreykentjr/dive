@@ -5,8 +5,7 @@
 //! validator, checks their words using the reference evaluator
 //! (`08-correctness.md` §7); known unconfirmed endings are counted separately.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_traces.json");
 
 use std::path::{Path, PathBuf};

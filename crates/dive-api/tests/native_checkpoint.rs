@@ -1,9 +1,7 @@
 //! Native actual recovery preserves safety output and independently checked witnesses.
 #![allow(clippy::expect_used, reason = "captured safety regression controls")]
-#[path = "support/memory_observations.rs"]
-mod memory_observations;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::memory_observations;
+use crate::refused;
 
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, Store, checkpoint};

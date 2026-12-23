@@ -1672,6 +1672,10 @@ A set holding two forms of one value keeps one of them: a string is a
 sequence, so `""` and `<<>>` are one value and `Cardinality({"", <<>>}) = 1`
 is TRUE. `e = e` is TRUE for any expression `e` without effects, even when
 its value is one TLA+ leaves unspecified, such as `ToString({TRUE, 1})`.
+Because `""` and `<<>>` are one value, `ToString` and `ToJson` give one text
+for both: `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, also inside
+other values, where TLC gives the text of the string. `--compat=tlc` keeps
+TLC's text.
 
 Canonical enumeration can also reduce generated counts. `NxInLazyCup`
 (`r' \in [a : {1}] \cup [a : {1, 2}]`) generates 10 states in TLC and 7 in
@@ -1880,6 +1884,37 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 **Reproduce.** `enabled-free-primes` `FreePrimes/Weak.cfg` and `EnPred/PD.cfg`.
 
 ---
+
+## D-065: The violating successor of a wide next-state choice
+
+```tla
+Init == x \in {-1}
+Next == x' \in 0..1000000000
+Inv == x = -1
+```
+
+Both tools report that `Inv` is violated. TLC's counterexample stops at
+`x = -1`, which satisfies `Inv`. dive's continues to `x = 0`, the state that
+violates it. This holds under `--compat=tlc` too.
+
+## D-064: Apalache's Gen and Guess
+
+With `Apalache.tla` beside the spec, TLC reads the module's definitions:
+`Gen(n) == {}` and `Guess(S) == CHOOSE x \in S: TRUE`. Apalache gives the two
+operators other meanings, a bounded arbitrary value and an arbitrary element.
+
+```tla
+EXTENDS Integers, Apalache
+VARIABLE s
+Init == s = Gen(2)
+Next == UNCHANGED s
+Inv == s = {}
+```
+
+TLC reports no error here, and Apalache reports a violation of `Inv`. dive
+refuses the model by name (`Apalache!Gen`, exit 3). A cfg that replaces the
+operator, such as `CONSTANT Gen <- MyGen`, is checked with the replacement.
+`--compat=tlc` gives TLC's result.
 
 ## D-063: Lexical EXCEPT binding
 

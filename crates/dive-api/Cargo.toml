@@ -14,6 +14,9 @@ keywords.workspace = true
 categories.workspace = true
 # Tests, examples and benchmarks read workspace fixtures; they are not shipped.
 include = ["/src/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE"]
+# Each test program is a list of `tests/*.rs` modules; linking one program per
+# file dominated the build of the test suite.
+autotests = false
 
 [dependencies]
 dive-pluscal = { workspace = true }
@@ -46,6 +49,42 @@ rustix = { version = "1.1.6", features = ["fs", "process"] }
 
 [build-dependencies]
 sha2 = { workspace = true }
+
+[[test]]
+name = "campaigns"
+path = "tests/groups/campaigns.rs"
+
+[[test]]
+name = "core"
+path = "tests/groups/core.rs"
+
+[[test]]
+name = "pluscal"
+path = "tests/groups/pluscal.rs"
+
+[[test]]
+name = "semantics"
+path = "tests/groups/semantics.rs"
+
+[[test]]
+name = "simulation"
+path = "tests/groups/simulation.rs"
+
+[[test]]
+name = "storage"
+path = "tests/groups/storage.rs"
+
+[[test]]
+name = "symbolic"
+path = "tests/groups/symbolic.rs"
+
+[[test]]
+name = "temporal"
+path = "tests/groups/temporal.rs"
+
+[[test]]
+name = "traces"
+path = "tests/groups/traces.rs"
 
 [lints]
 workspace = true

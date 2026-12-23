@@ -343,3 +343,40 @@ fn a_witness_over_16_mib_stops_before_validation() -> Checked {
     );
     Ok(())
 }
+
+/// The support closure over-approximates: here it reaches a support without
+/// `"a"` that no run does, so it is no certificate and no file is written.
+#[test]
+fn a_support_closure_that_is_not_inductive_is_not_written() -> Checked {
+    let folder = scratch("closure")?;
+    let module = folder.0.join("M.tla");
+    let cfg = folder.0.join("M.cfg");
+    std::fs::write(
+        &module,
+        r#"---- MODULE M ----
+CONSTANT Ids
+VARIABLE t
+TypeInvariant == t \in [Ids -> {"a","b","c"}]
+Init == t = [i \in Ids |-> "a"]
+Next == \E i \in Ids :
+  \/ /\ t[i] = "a"
+     /\ \A j \in Ids : t[j] = "a"
+     /\ t' = [t EXCEPT ![i] = "b"]
+  \/ /\ t[i] = "a"
+     /\ \A j \in Ids : t[j] # "c"
+     /\ t' = [t EXCEPT ![i] = "c"]
+HasA == \E j \in Ids : t[j] = "a"
+====
+"#,
+    )?;
+    std::fs::write(&cfg, config("x, y, z", "TypeInvariant HasA"))?;
+    let mut request = CheckRequest::new(module, cfg, Strategy::occupancy(None));
+    let support = folder.0.join("support.json");
+    request.write_predicate = Some(support.clone());
+    let (status, row, _) = run(&request)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(row.get("predicate_not_written"), Some(&Json::from("HasA")));
+    assert_eq!(row.get("predicate_format"), None);
+    assert!(!support.exists());
+    Ok(())
+}

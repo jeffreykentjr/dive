@@ -14,6 +14,8 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
+| Apalache's `Gen` and `Guess` (D-064) | Evaluates the placeholder body in `Apalache.tla` (`Gen(n) == {}`, `Guess(S) == CHOOSE x \in S: TRUE`), so a spec that Apalache finds a violation in can report success | Refuses by name (`unsupported`, exit 3) when a checked definition reaches either; a cfg that replaces the name is honored | `--compat=tlc` evaluates the body, as TLC does | changing | default (owner may overrule, see open questions) | `apalache_placeholders_are_refused_by_default_and_kept_under_compat` in `crates/dive-api/tests/core_default.rs` |
 | Lexical binding of `@` in EXCEPT (D-063) | A local operator applied from another EXCEPT update reads the caller's `@` | The operator reads the `@` of its enclosing update | Core and trace replay use the update at the call site under `--compat=tlc`. Symbolic checking refuses that case by name. | changing | default | `except-lexical-at` `AtLet/AtLet.cfg`; `closure-at-other`; D-063 |
 | General class at an initial invariant error (D-061) | When an invariant fails to evaluate on an initial state inside a tuple, record or function value, TLC's diagnostic second pass raises `TLC_FINGERPRINT_EXCEPTION` (2147) and reports that class; which class TLC reports depends on the value object's source and on the receiver that raised the error | Core reports the error with its general class, `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state (2102) and exit 75; the report keeps `tlc.verified` false, because 2103 is not TLC's class here | `--compat=tlc` reports the same class; a documented gap | changing | default on Core; scored only where `conformance/expected-divergences.toml` pins the exact class pair | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | ENABLED of a subscripted action that leaves a primed variable free (D-060) | `ENABLED <<A>>_v`, in `WF_v(A)`, `SF_v(A)` or a literal `ENABLED`, stops with an error when `A` does not give a primed value to a variable `v` reads | Decides it wherever `ENABLED` is evaluated when `v` is that variable or a tuple with it as a component, through definitions, operator arguments and `LET`; any other `v` that reads it is refused by name | `--compat=tlc` reports TLC's WF/SF error for a literal `ENABLED` in a safety check and refuses fairness by name | changing | default (standing correct-by-default ruling) | `enabled-free-primes` `FreePrimes/Weak.cfg`, `EnInv/*.cfg`, `EnPred/PD.cfg`; `crates/dive-api/tests/core_free_primes.rs`; D-060 |
@@ -1563,6 +1565,25 @@ the harness records no golden for TLC's exit 75.
 See
 [the user explanation](tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free).
 
+## D-065: The violating successor of a wide next-state choice
+
+`WideIntervalNext` of the `interval-streaming` corpus starts at `x = -1` and
+steps to any of `0..1000000000`. The golden has two generated states and a
+one-state trace. TLC prints a successor of an initial state by generating all
+of its successors again (`Tool.getState`), and here only `State 1` comes out.
+The pinned TLC prints both states when the interval is `0..3`. dive prints
+both at any width, in both profiles. See
+[the user explanation](tlc-differences.md#d-065-the-violating-successor-of-a-wide-next-state-choice).
+
+## D-064: Apalache's Gen and Guess
+
+`Apalache.tla` defines these two operators only as placeholders: Apalache
+gives `Gen(n)` every data structure up to width `n`, and `Guess(S)` any
+element of `S`. Their bodies are `{}` and a `CHOOSE`, so evaluating them can
+report success for a spec with a violation. The default profile refuses a
+model whose checked definitions reach either one. `--compat=tlc` keeps TLC's
+result. See [the user explanation](tlc-differences.md#d-064-apalaches-gen-and-guess).
+
 ## D-063: Lexical EXCEPT binding
 
 The `except-lexical-at` corpus pins TLC's initial violation and one-state
@@ -1629,6 +1650,10 @@ is `unsupported: undecided-unspecified-dependence`.
 - *Two forms of one value.* A set holding values the kernel proves equal
   but dive writes apart (`""` and `<<>>`) keeps the least of them, so
   `Cardinality({"", <<>>}) = 1` is TRUE; dive previously answered FALSE.
+  `ToString` and `ToJson` read both as the empty sequence, at any depth:
+  `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, where TLC gives
+  `"\"\""` twice. `Print`, `PrintT`, traces and files written keep the value
+  as written.
 - *Functions over an open domain.* `=` refuses when an operand is a set of
   functions over an unbuilt domain such as `{TRUE, 1}`, and `\in` refuses
   for a function over that domain in such a set: the trace validator cannot
@@ -1648,9 +1673,9 @@ is `unsupported: undecided-unspecified-dependence`.
   decide the same.
 - *Library comparisons.* `Contains`, `IsPrefix` and `IsInjective` are
   strong-Kleene: a determined comparison that decides the result wins over
-  an open one. An open comparison that decides it stays
-  `undecided-unspecified-dependence`, since the readings do not settle
-  these SequencesExt and Functions operators yet. `RemoveFirst` and
+  an open one. An open comparison that decides it is settled under the
+  readings; these three answer from equalities alone, so a reading runs
+  them on their arguments as written. `RemoveFirst` and
   `LongestCommonPrefix` stop at the first open comparison, as their results
   depend on it. The bag operators and `@@` look a key up among a function's
   keys, which are surely distinct, so a surely equal key leaves every other

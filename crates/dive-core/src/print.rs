@@ -482,7 +482,15 @@ fn symbolic_value(
 /// Unsupported when the store has no printer or the value's printed form
 /// is unknown to the core; TLC's printing errors are unsupported too.
 pub fn tlc_string(heap: &mut Heap, h: Handle) -> Result<String, Error> {
-    print_with(heap, h, dive_value::print::to_tlc_string)
+    // TLA+ makes `""` and `<<>>` one value, so they have one text.
+    if heap.store().semantics().tlc_comparisons {
+        print_with(heap, h, dive_value::print::to_tlc_string)
+    } else {
+        print_with(heap, h, |v, ctx| {
+            let v = dive_value::print::empty_string_as_sequence(v, ctx)?;
+            dive_value::print::to_tlc_string(&v, ctx)
+        })
+    }
 }
 
 /// The text `Print` and `PrintT` print for a value: TLC's pretty-printed

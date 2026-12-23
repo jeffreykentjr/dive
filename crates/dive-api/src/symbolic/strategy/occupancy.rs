@@ -160,10 +160,17 @@ pub(super) fn search_bound(
     let (mut row, trace) = search::search(model, max_orbits, watch.limits())?;
     let Some(trace) = trace else {
         if let Some(path) = &request.write_predicate {
-            let bytes = predicate::store(model, &predicate::closure(model)?)?;
-            files::write_atomic(path, &bytes)
-                .map_err(|error| Error::Bug(os_error(&error, path)))?;
-            row.insert("predicate_format", formats::OCCUPANCY_SUPPORT);
+            // The support closure over-approximates the reached supports,
+            // so it is written only when it is an inductive certificate.
+            let masks = predicate::closure(model)?;
+            if let Some(failed) = predicate::verify(model, &masks)? {
+                row.insert("predicate_not_written", failed);
+            } else {
+                let bytes = predicate::store(model, &masks)?;
+                files::write_atomic(path, &bytes)
+                    .map_err(|error| Error::Bug(os_error(&error, path)))?;
+                row.insert("predicate_format", formats::OCCUPANCY_SUPPORT);
+            }
         }
         return Ok((row, Status::Success));
     };

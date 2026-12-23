@@ -1,7 +1,6 @@
 //! Exact membership and predecessor spill through the actual native safety route.
 #![allow(clippy::expect_used, reason = "storage regression assertions")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_storage.json");
 
 use std::path::PathBuf;

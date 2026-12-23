@@ -3,10 +3,8 @@
 //! count and in both profiles (`docs/developer/core/11-liveness.md` §8), and
 //! what the core does not run is a named refusal.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::agreed;
+use crate::refused;
 const AGREED: &str = include_str!("fixtures/agreed/core_liveness.json");
 
 use std::path::PathBuf;

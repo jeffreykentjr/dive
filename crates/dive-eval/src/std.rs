@@ -763,8 +763,14 @@ impl Core {
                 Ok(Value::TRUE)
             }
             StdOp::TlcToString => {
-                let a = v(0)?;
-                let text = print::to_tlc_string(a, self.ctx)?;
+                let text = match self.opts.comparisons {
+                    crate::options::Comparisons::Tlc => print::to_tlc_string(v(0)?, self.ctx)?,
+                    // `""` and `<<>>` are one value, so they have one text.
+                    crate::options::Comparisons::Tla => print::to_tlc_string(
+                        &print::empty_string_as_sequence(v(0)?, self.ctx)?,
+                        self.ctx,
+                    )?,
+                };
                 Ok(Value::string(&self.names, &text))
             }
             StdOp::TlcAssert => {
@@ -1157,7 +1163,7 @@ impl Core {
         for (d, x) in b.iter() {
             let mut found = false;
             for (d1, _) in &pairs[..n1] {
-                if tlc::equals(&d, d1, self.ctx)? {
+                if self.equals(&d, d1)? {
                     found = true;
                     break;
                 }

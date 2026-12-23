@@ -1,7 +1,6 @@
 //! Configured definitions retain their owned binding through imported declarations.
 #![allow(clippy::expect_used, reason = "pinned regression fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_config_instance.json");
 
 use std::path::PathBuf;

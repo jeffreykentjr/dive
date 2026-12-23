@@ -4,8 +4,7 @@
 //! warnings. Core no longer runs the retired Reference checker to confirm it
 //! (issue #791).
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_binding_failures.json");
 
 use std::path::Path;

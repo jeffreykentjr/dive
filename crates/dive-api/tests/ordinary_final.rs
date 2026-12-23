@@ -1,6 +1,5 @@
 //! Ordinary compat requests reuse final checking without changing safety startup.
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 use std::path::PathBuf;
 
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};

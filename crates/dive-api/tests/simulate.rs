@@ -3,8 +3,7 @@
     clippy::unwrap_used,
     reason = "fixture/setup corruption must fail these differential tests"
 )]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/simulate.json");
 const CORE: &str = include_str!("fixtures/core/simulate.json");
 use dive_api::SimulateRequest;

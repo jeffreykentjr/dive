@@ -94,6 +94,16 @@ pub const TUPLE_BINDINGS: usize = 100_000;
 /// The most `Init` witnesses the symbolic `Init` expands.
 pub const INIT_LIMIT: usize = encode::INIT_LIMIT;
 
+/// A retained closed state predicate.
+#[derive(Debug)]
+struct Closed {
+    /// The states in which it holds.
+    value: Bdd,
+    /// The partial operator states its evaluation recorded, by refusal:
+    /// every later reading records or refuses them again.
+    partials: Vec<(String, Bdd)>,
+}
+
 /// The property dialect: `PropertyModel`'s overrides and state.
 ///
 /// The dialect keeps the model's mutable state (counters and their recipes,
@@ -103,7 +113,7 @@ pub struct Property {
     /// The definitions a closed state predicate is the body of.
     closed_state_predicates: BTreeSet<ExprId>,
     /// The closed state predicates evaluated so far.
-    closed_guard_values: RefCell<OrderedMap<ExprId, Bdd>>,
+    closed_guard_values: RefCell<OrderedMap<ExprId, Closed>>,
     /// The projected counters and their recipes.
     counters: RefCell<Counters>,
     /// The points decoded by the witness in progress.
@@ -426,6 +436,66 @@ fn extended(assigned: &Assigned, var: dive_ir::VarId, value: Value) -> Assigned 
     result
 }
 
+impl Property {
+    /// Reads a closed state predicate through the retained values. `None`
+    /// leaves the reading to ordinary evaluation.
+    fn closed_guard(
+        &self,
+        cx: &mut Cx<'_>,
+        expr: ExprId,
+        env: &Env,
+        assigned: &Assigned,
+    ) -> Result<Option<Value>, Error> {
+        let hit = self
+            .closed_guard_values
+            .borrow()
+            .get(&expr)
+            .map(|closed| (closed.value.clone(), closed.partials.clone()));
+        if let Some((value, partials)) = hit {
+            // They were met in action position, where every disjunct is
+            // explored. An expression short-circuits, so it is read again.
+            if !partials.is_empty() && !cx.action_formula {
+                return Ok(None);
+            }
+            // The failing states are those of the states this reading
+            // looks at, as for an expression evaluated here.
+            for (reason, bad) in &partials {
+                ops::partial(cx, bad, reason)?;
+            }
+            return Ok(Some(Value::Bool(value)));
+        }
+        // Without a table to record in, a value computed under no context
+        // would refuse for states this reading never looks at.
+        if cx.model.deferring.is_none() {
+            return Ok(None);
+        }
+        // The retained value is read under every context and in action
+        // position too, so it is computed under none, exploring every
+        // disjunct: a partial operator is recorded wherever it can fail.
+        let saved = cx.context.take();
+        let action = std::mem::replace(&mut cx.action_formula, true);
+        cx.model.partial_logs.push(OrderedMap::new());
+        let value = eval::base(cx, expr, env, assigned);
+        let log = cx.model.partial_logs.pop().unwrap_or_default();
+        cx.context = saved;
+        cx.action_formula = action;
+        let value = value?;
+        if let Value::Bool(function) = &value {
+            self.closed_guard_values.borrow_mut().insert(
+                expr,
+                Closed {
+                    value: function.clone(),
+                    partials: log
+                        .iter()
+                        .map(|((_, reason), bad)| (reason.clone(), bad.clone()))
+                        .collect(),
+                },
+            );
+        }
+        Ok(Some(value))
+    }
+}
+
 impl Dialect for Property {
     fn cache_mark(&self) -> usize {
         self.closed_guard_values.borrow().len()
@@ -503,7 +573,17 @@ impl Dialect for Property {
         if !self.infer_layout {
             return Ok(false);
         }
-        infer::escape(cx, &self.layout_domain, &self.escapes, path, outside, guard)?;
+        for sources in infer::escape(
+            cx,
+            &self.layout_domain,
+            &self.escapes,
+            path,
+            outside,
+            guard,
+            true,
+        )? {
+            cx.model.add_invalid(cx.manager, &sources)?;
+        }
         Ok(true)
     }
 
@@ -585,24 +665,7 @@ impl Dialect for Property {
             && assigned.is_empty()
             && self.closed_state_predicates.contains(&expr)
         {
-            if let Some(value) = self.closed_guard_values.borrow().get(&expr) {
-                return Ok(Some(Value::Bool(value.clone())));
-            }
-            // The retained value is read under every context and in action
-            // position too, so it is computed under none, exploring every
-            // disjunct: a partial operator is recorded wherever it can fail.
-            let saved = cx.context.take();
-            let action = std::mem::replace(&mut cx.action_formula, true);
-            let value = eval::base(cx, expr, env, assigned);
-            cx.context = saved;
-            cx.action_formula = action;
-            let value = value?;
-            if let Value::Bool(function) = &value {
-                self.closed_guard_values
-                    .borrow_mut()
-                    .insert(expr, function.clone());
-            }
-            return Ok(Some(value));
+            return self.closed_guard(cx, expr, env, assigned);
         }
         Ok(None)
     }

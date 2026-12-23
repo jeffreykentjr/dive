@@ -1,9 +1,7 @@
 //! D-005 uses full concrete identities and independently checked literal words.
 #![allow(clippy::expect_used, clippy::panic, reason = "finite primary controls")]
-#[path = "support/core_final.rs"]
-mod core_final;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::core_final;
+use crate::refused;
 
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{BudgetSetting, CheckRequest, ExitConvention, SymmetryLiveness};

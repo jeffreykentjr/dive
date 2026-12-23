@@ -166,11 +166,13 @@ fn tuples_under_symmetry_agree_with_core() -> Checked {
     Ok(())
 }
 
-/// A tuple whose action the witness check cannot show symmetric is refused
-/// by name, not counted.
+/// A tuple of a model value and a number, stepped by both. The model value
+/// takes three of its field's four codes, and the fourth must not decide
+/// whether the action is symmetric. The counts are the pinned TLC's, as in
+/// the `symbolic-symmetry` corpus.
 #[test]
-fn an_unproved_symmetric_tuple_action_is_refused() -> Checked {
-    let dir = folder("asymmetric")?;
+fn a_symmetric_tuple_action_is_counted() -> Checked {
+    let dir = folder("second-component")?;
     std::fs::write(
         dir.0.join("Pairs.tla"),
         "---- MODULE Pairs ----\nEXTENDS Naturals, TLC\nCONSTANT P\nVARIABLE q\n\
@@ -183,10 +185,8 @@ fn an_unproved_symmetric_tuple_action_is_refused() -> Checked {
          SYMMETRY Perms\nCHECK_DEADLOCK FALSE\n",
     )?;
     let (status, row) = symbolic(&dir.0, Strategy::Symbolic)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        field(&row, "reason")?,
-        &Json::from("asymmetric action witnesses")
-    );
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(field(&row, "distinct")?, &Json::from(2_i64));
+    assert_eq!(field(&row, "generated")?, &Json::from(12_i64));
     Ok(())
 }

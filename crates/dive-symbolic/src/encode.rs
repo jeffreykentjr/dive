@@ -474,7 +474,7 @@ fn first_bit(cx: &Cx<'_>, path: &Path) -> Result<Bit, Error> {
 /// # Errors
 ///
 /// The refusal `reason` when an alternative outside the layout can hold (in
-/// an action, where its guard holds), or
+/// an action, where its guard holds in a state that is no padding code), or
 /// a stop.
 pub fn layout_escape(
     cx: &mut Cx<'_>,
@@ -492,7 +492,7 @@ pub fn layout_escape(
         // Recorded, the sources are refused only once one is reached.
         Some(guard) if cx.model.refining || cx.model.defer_escapes => {
             let emitted = cx.manager.and(guard, &invalid)?;
-            cx.model.invalid_sources = cx.manager.or(&cx.model.invalid_sources, &emitted)?;
+            cx.model.add_invalid(cx.manager, &emitted)?;
             Ok(())
         }
         // In an action, an alternative outside the layout matters only
@@ -500,7 +500,13 @@ pub fn layout_escape(
         // take the step, as in `count < 2 /\ count' = count + 1` at the
         // bound.
         Some(guard) => {
-            let emitted = cx.manager.and(guard, &invalid)?;
+            let mut emitted = cx.manager.and(guard, &invalid)?;
+            // A padding code is no state: a value read from one, such as
+            // `y` in `x \cup {y}`, need not be in any layout.
+            if !cx.manager.is_false(&emitted) {
+                let legal = legal_codes(cx)?;
+                emitted = cx.manager.and(&emitted, &legal)?;
+            }
             require(cx.manager.is_false(&emitted), reason)
         }
         None => require(cx.manager.is_false(&invalid), reason),

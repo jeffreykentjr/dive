@@ -260,7 +260,7 @@ impl Dialect for Induction {
         if !outside.is_empty() {
             let invalid = cx.manager.any(outside.values())?;
             let emitted = cx.manager.and(guard, &invalid)?;
-            cx.model.invalid_sources = cx.manager.or(&cx.model.invalid_sources, &emitted)?;
+            cx.model.add_invalid(cx.manager, &emitted)?;
         }
         Ok(true)
     }
@@ -740,12 +740,6 @@ fn certify(
         } => items.to_vec(),
         _ => vec![expr],
     };
-    let mut clauses = Vec::with_capacity(parts.len());
-    for part in parts {
-        let value = eval::eval(cx, part, &env, &unassigned)?;
-        clauses.push(dialect::boolean(cx, &value)?);
-    }
-    let predicate = cx.manager.conjunction(&clauses)?;
     let mut outside = Vec::new();
     let fields: Vec<(Vec<Bit>, Vec<Key>)> = cx
         .model
@@ -768,6 +762,19 @@ fn certify(
         }
     }
     let domain = cx.manager.conjunction(&outside)?;
+    // TLC reads a conjunct only where the ones before it hold, so a partial
+    // operator that fails elsewhere is not an error.
+    let mut clauses = Vec::with_capacity(parts.len());
+    let mut read = domain.clone();
+    for part in parts {
+        let clause = ops::narrowed(cx, &read, |cx| {
+            let value = eval::eval(cx, part, &env, &unassigned)?;
+            dialect::boolean(cx, &value)
+        })?;
+        read = cx.manager.and(&read, &clause)?;
+        clauses.push(clause);
+    }
+    let predicate = cx.manager.conjunction(&clauses)?;
     let candidate_domain = cx.manager.and(&predicate, &domain)?;
     let constraint = cx.model.constraint.clone();
     let admitted = cx.manager.and(&candidate_domain, &constraint)?;
@@ -791,7 +798,7 @@ fn certify(
     discharge(cx, &bad, "initiation")?;
     let bad = cx.manager.and(&admitted, &unsafe_target)?;
     discharge(cx, &bad, "safety implication")?;
-    let invalid = cx.model.invalid_sources.clone();
+    let invalid = cx.model.invalid_union(cx.manager)?;
     let bad = cx.manager.and(&admitted, &invalid)?;
     discharge(cx, &bad, "complete finite destination layout")?;
 
@@ -847,58 +854,61 @@ fn certify(
             assigned: &unassigned,
             action_conjunct: false,
         };
-        dialect::branches(cx, &call, &mut |cx, guard, writes| {
-            let source = cx.manager.and(&admitted, &guard)?;
-            if cx.manager.is_false(&source) {
-                return Ok(());
-            }
-            let bits = dialect::encode(cx, writes, Some(&guard))?;
-            let mut updated = Vec::new();
-            for (bit, value) in bits.iter() {
-                if *value != cx.manager.current(*bit)? {
-                    updated.push((*bit, value.clone()));
+        // Only admitted states take actions.
+        ops::narrowed(cx, &admitted, |cx| {
+            dialect::branches(cx, &call, &mut |cx, guard, writes| {
+                let source = cx.manager.and(&admitted, &guard)?;
+                if cx.manager.is_false(&source) {
+                    return Ok(());
                 }
-            }
-            let destination_in = cx.manager.compose(&constraint, &updated)?;
-            let kept = cx.manager.and(&source, &destination_in)?;
-            let (source_key, keep_key) = if cache.active() {
-                let source_key = Json::Array(vec![admitted_key.clone(), keys.hex(cx, &guard)?]);
-                let keep_key = Json::Array(vec![
-                    source_key.clone(),
-                    keys.term(cx, &constraint, &updated)?,
-                ]);
-                (source_key, keep_key)
-            } else {
-                (Json::Null, Json::Null)
-            };
-            preserve(
-                cx,
-                &mut cache,
-                &mut keys,
-                &source,
-                &source_key,
-                &updated,
-                &target,
-                &format!("{action} destination safety"),
-            )?;
-            for (index, term) in clauses.iter().enumerate() {
+                let bits = dialect::encode(cx, writes, Some(&guard))?;
+                let mut updated = Vec::new();
+                for (bit, value) in bits.iter() {
+                    if *value != cx.manager.current(*bit)? {
+                        updated.push((*bit, value.clone()));
+                    }
+                }
+                let destination_in = cx.manager.compose(&constraint, &updated)?;
+                let kept = cx.manager.and(&source, &destination_in)?;
+                let (source_key, keep_key) = if cache.active() {
+                    let source_key = Json::Array(vec![admitted_key.clone(), keys.hex(cx, &guard)?]);
+                    let keep_key = Json::Array(vec![
+                        source_key.clone(),
+                        keys.term(cx, &constraint, &updated)?,
+                    ]);
+                    (source_key, keep_key)
+                } else {
+                    (Json::Null, Json::Null)
+                };
                 preserve(
                     cx,
                     &mut cache,
                     &mut keys,
-                    &kept,
-                    &keep_key,
+                    &source,
+                    &source_key,
                     &updated,
-                    term,
-                    &format!("{action} preservation clause {}", index + 1),
+                    &target,
+                    &format!("{action} destination safety"),
                 )?;
-            }
-            row.alternatives += 1;
-            row.occurrences += count::state_count(cx, &source)?;
-            let leaving = cx.manager.not(&destination_in)?;
-            let left = cx.manager.and(&source, &leaving)?;
-            row.outside_constraint += count::state_count(cx, &left)?;
-            Ok(())
+                for (index, term) in clauses.iter().enumerate() {
+                    preserve(
+                        cx,
+                        &mut cache,
+                        &mut keys,
+                        &kept,
+                        &keep_key,
+                        &updated,
+                        term,
+                        &format!("{action} preservation clause {}", index + 1),
+                    )?;
+                }
+                row.alternatives += 1;
+                row.occurrences += count::state_count(cx, &source)?;
+                let leaving = cx.manager.not(&destination_in)?;
+                let left = cx.manager.and(&source, &leaving)?;
+                row.outside_constraint += count::state_count(cx, &left)?;
+                Ok(())
+            })
         })?;
         actions.push(Json::object([
             ("action", Json::from(action)),

@@ -331,15 +331,23 @@ impl StdOp {
     /// represented rather than which value it is: its order among values,
     /// its printed form, or its kind. Every operator outside the standard
     /// modules (`Naturals`, `Integers`, `Sequences`, `FiniteSets`, `Bags`,
-    /// `Strings`) counts, except `:>`, which only builds a function. Both
-    /// evaluators refuse such a call on a value that an assumed reading of
-    /// open equalities identifies with another (ADR 0172).
+    /// `Strings`) counts, except `:>`, which only builds a function, and
+    /// `Contains`, `IsPrefix` and `IsInjective`, whose answer depends only on
+    /// equalities, which the reading decides. Both evaluators refuse such a
+    /// call on a value that an assumed reading of open equalities identifies
+    /// with another (ADR 0172).
     #[must_use]
     pub fn reads_representation(self) -> bool {
         !matches!(
             self.module(),
             "Naturals" | "Integers" | "Sequences" | "FiniteSets" | "Bags" | "Strings"
-        ) && self != Self::TlcMakeFcn
+        ) && !matches!(
+            self,
+            Self::TlcMakeFcn
+                | Self::SequencesExtContains
+                | Self::SequencesExtIsPrefix
+                | Self::FunctionsIsInjective
+        )
     }
 
     /// Whether the native implementation can intern string values or record

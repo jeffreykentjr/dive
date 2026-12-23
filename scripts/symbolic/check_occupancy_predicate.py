@@ -75,7 +75,14 @@ def check_certificates(folder, tcommit, cfg, original_cfg, run, compare):
     cfg.write_text("CONSTANT Id={p,q,r}\nINIT Start NEXT Step INVARIANTS Bounds Safe\nCHECK_DEADLOCK FALSE\n")
     row = compare(arm, cfg, "Bounds")
     assert (row["distinct"], row["generated"], row["depth"]) == (7, 7, 3)
-    run(arm, cfg, "--type-invariant", "Bounds", "--write-predicate", proof)
+    # The support closure is not inductive here, so the search does not write
+    # it; verification still rejects the same closure supplied as a file.
+    proof.unlink()
+    row = run(arm, cfg, "--type-invariant", "Bounds", "--write-predicate", proof)
+    assert row["predicate_not_written"] == "Safe" and "predicate_format" not in row
+    assert not proof.exists()
+    proof.write_text(json.dumps({"format": "dive-occupancy-support-v1",
+                                 "statuses": ["a", "b", "c"], "masks": [1, 3, 5, 7]}))
     for flags in (("--verify-predicate", proof), ("--prove-inductive",)):
         row = run(arm, cfg, "--type-invariant", "Bounds", *flags, code=2)
         assert row["proof"] == "inconclusive" and row["failed_obligation"] == "Safe"

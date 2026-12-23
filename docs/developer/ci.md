@@ -86,7 +86,7 @@ once. Its `--help` covers `--fetch`, `--wait` and `--clean`.
 
 `.config/nextest.toml` gives the `ci` profile a `default-filter` that leaves out
 the slow tests: the checkpoint, spill, view-normalization, storage, PlusCal
-checksum and disk-role evidence binaries, the periodic-snapshot worker matrix,
+checksum and disk-role evidence tests, the periodic-snapshot worker matrix,
 individual multi-worker or whole-model sweeps, and the evidence source guards
 that run `scripts/check-*.py` (those pin hashes of repository files, including
 this workflow). The selection was taken from per-test durations of main and PR
@@ -102,6 +102,15 @@ does not otherwise fit on the runner disk (the linker dies with SIGBUS).
 Run the excluded tests alone with
 `cargo nextest run --workspace --profile ci --ignore-default-filter`, or the
 whole suite with the default profile.
+
+## `dive-api` test programs
+
+`dive-api` sets `autotests = false`: each `tests/groups/<group>.rs` is one test
+program that lists `tests/*.rs` files as modules, so the suite links a few
+programs instead of one per file. Add a new test file to one of those lists
+(`every_test_file_is_in_a_program` fails until you do). A test is named
+`<file>::<test>`; run one file with
+`cargo test -p dive-api --test <group> <file>::`.
 
 ## Local gates
 
@@ -199,7 +208,7 @@ a release build):
 
 ```sh
 DIVE_METAMORPHIC=all DIVE_METAMORPHIC_REPORT="$TMPDIR/metamorphic.json" \
-  cargo test -p dive-api --release --test metamorphic -- every_fixture --nocapture
+  cargo test -p dive-api --release --test campaigns -- metamorphic::every_fixture --nocapture
 ```
 
 The report lists each disagreement with the rewritten files. Two known
@@ -227,7 +236,7 @@ build):
 
 ```sh
 DIVE_CX_VALIDATION=all DIVE_CX_VALIDATION_REPORT="$TMPDIR/cx-validation.json" \
-  cargo test -p dive-api --release --test counterexample_validation -- every_fixture --nocapture
+  cargo test -p dive-api --release --test campaigns -- counterexample_validation::every_fixture --nocapture
 ```
 
 Three known refutations of correct counterexamples, each matching TLC's own
@@ -262,7 +271,7 @@ check every fixture in both profiles:
 
 ```sh
 DIVE_OUTPUT_AGREEMENT=all DIVE_OUTPUT_AGREEMENT_REPORT="$TMPDIR/output-agreement.json" \
-  cargo test -p dive-api --release --test output_agreement -- every_fixture --nocapture
+  cargo test -p dive-api --release --test campaigns -- output_agreement::every_fixture --nocapture
 ```
 
 Temporal evaluation-error reports print the same independently validated finite
@@ -301,7 +310,7 @@ The `ci` profile runs a fixed seed list. To check every fixture:
 
 ```sh
 DIVE_DIRECTIONAL=all DIVE_DIRECTIONAL_REPORT="$TMPDIR/directional.json" \
-  cargo test -p dive-api --release --test metamorphic_directional -- every_fixture --nocapture
+  cargo test -p dive-api --release --test campaigns -- metamorphic_directional::every_fixture --nocapture
 ```
 
 ## Fault injection
@@ -330,7 +339,7 @@ check every fixture:
 
 ```sh
 DIVE_FAULTS=all DIVE_FAULTS_REPORT="$TMPDIR/faults.json" \
-  cargo test -p dive-api --release --test fault_injection -- every_fixture --nocapture
+  cargo test -p dive-api --release --test campaigns -- fault_injection::every_fixture --nocapture
 ```
 
 One known finding is reported separately: a state budget that cuts
