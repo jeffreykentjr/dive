@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::request::{
     Budget, CheckOptions, CheckRequest, Mode, Outcome, Status, Strategy, UsageError,
 };
-use super::{Flags, budget, files, strategy, usage};
+use super::{Flags, budget, constants, files, strategy, usage};
 
 /// Runs a symbolic check.
 ///
@@ -100,6 +100,9 @@ enum Finished {
 /// The strategy of `request`, run on the thread [`budget::supervise`]
 /// starts.
 fn dispatch(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Finished, Error> {
+    if let Some(outcome) = constants::run(request, rows) {
+        return Ok(Finished::Ordinary(outcome));
+    }
     match (&request.strategy, &request.mode) {
         (Strategy::Auto { .. }, _) => strategy::auto::run(request, rows),
         (Strategy::Symbolic, Mode::PropertyProof { .. }) => strategy::property::run(request, rows),
