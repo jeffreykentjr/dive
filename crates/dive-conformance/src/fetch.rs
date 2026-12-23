@@ -257,6 +257,60 @@ impl Fetcher {
         Ok((dest, FetchStatus::Downloaded))
     }
 
+    /// Ensures a container-registry blob is cached and verified. `token_url`
+    /// returns the anonymous pull token the registry requires.
+    ///
+    /// # Errors
+    /// Fails on download failure or digest mismatch.
+    pub fn fetch_registry_blob(
+        &self,
+        what: &str,
+        url: &str,
+        token_url: &str,
+        sha256: &str,
+    ) -> Result<(PathBuf, FetchStatus)> {
+        let dest = self.cache.artifact_path(sha256, url);
+        let _lock = self.cache.lock(&format!("sha256-{sha256}"))?;
+        if dest.is_file() {
+            verify_file(&dest, sha256, what)?;
+            return Ok((dest, FetchStatus::Cached));
+        }
+        let dir = dest
+            .parent()
+            .ok_or_else(|| Error::Io(format!("{} has no parent", dest.display())))?;
+        std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, &e))?;
+        let token_file = dest.with_extension("token.json");
+        Self::download_plain(token_url, &token_file)?
+            .map_err(|e| Error::Command(format!("registry token request failed: {e}")))?;
+        let text = std::fs::read_to_string(&token_file).map_err(|e| Error::io(&token_file, &e))?;
+        let _ = std::fs::remove_file(&token_file);
+        let token = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| v.get("token")?.as_str().map(str::to_owned))
+            .ok_or_else(|| Error::Command("registry token response has no token".to_owned()))?;
+        let partial = dest.with_extension("partial");
+        let _ = std::fs::remove_file(&partial);
+        // curl drops the header when the registry redirects to another host.
+        let config = format!(
+            "url = {}\noutput = {}\nheader = {}\n",
+            curl_quote(url),
+            curl_quote(&partial.display().to_string()),
+            curl_quote(&format!("Authorization: Bearer {token}"))
+        );
+        curl(&config)?.map_err(|e| Error::Command(format!("download of {url} failed: {e}")))?;
+        let actual = sha256_file(&partial)?;
+        if actual != sha256 {
+            std::fs::remove_file(&partial).map_err(|e| Error::io(&partial, &e))?;
+            return Err(Error::HashMismatch {
+                what: format!("{what} downloaded from {url}"),
+                expected: sha256.to_owned(),
+                actual,
+            });
+        }
+        std::fs::rename(&partial, &dest).map_err(|e| Error::io(&dest, &e))?;
+        Ok((dest, FetchStatus::Downloaded))
+    }
+
     /// Ensures the JRE archive is verified and unpacked, and returns the path
     /// of its `java` executable.
     ///

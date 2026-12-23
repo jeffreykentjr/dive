@@ -139,7 +139,10 @@ domain holds. A set map whose elements are sequences, such as
 `{Append(q, v) : v \in 1..2}`, holds each sequence once, so `Cardinality`
 and `=` count equal sequences from different bindings as one member; an
 element with more than 16384 alternatives, or a function or Boolean
-element, is refused by name. `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
+element, is refused by name. `Seq(S)` is refused by name. `IsFiniteSet` is
+TRUE for every set the layout holds and for a function, tuple or record, FALSE
+for `Nat`, `Int` and `STRING`, and refused by name for a number, string,
+Boolean or model value, where TLC stops with an error. A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
@@ -153,7 +156,7 @@ so each use's guard counts: in `LET r == CHOOSE x \in S : P(x) IN \/ A
 \/ (B /\ s' = r)`, a missing witness refuses only where `B` holds in a
 reached state. A value read under more than 1,024 distinct contexts, as in
 a chain of `LET` values that each read the one before under its own `IF`,
-is refused as `a LET value read under too many contexts`. A disjunction in an action, including
+is refused as `a LET value read under too many contexts`. An operator argument that can fail is read where the body uses it. A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
 TLC explores each when it computes successors. A constant definition without
 arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
@@ -647,7 +650,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 
 | Field | Meaning |
 | --- | --- |
-| `verdict` | `success`, `invariant-violation`, `deadlock`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
+| `verdict` | `success`, `invariant-violation`, `deadlock`, `assumption-failure`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
@@ -666,12 +669,20 @@ module and configuration paths where defined by the strategy. A refusal, error o
 configured constants, established without enumerating the reachable states.
 See [how symbolic results differ from TLC](../tlc-differences.md#d-049-inductive-safety-proofs).
 
+### Models without a behavior
+
+A configuration that names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or
+property asks only for the `ASSUME`s. `symbolic`, `symbolic-path` and `auto`
+evaluate them as `dive check` does and report `success` with zero states, or
+`assumption-failure`. What the assumptions print is in the row's `output`.
+
 ### Exit codes
 
 The strategies exit with Core's code for the same outcome, under the same
 `--exit-codes native|tlc` convention (default `tlc`); see
 [exit codes](reports-and-errors.md#exit-codes). A validated invariant
-violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A
+violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A failed
+assumption of a model without a behavior exits 10 (12 native). A
 refusal or an inconclusive proof exits 3, an internal error 4, and a time or
 memory budget that runs out, or an interrupt, 5. An invalid combination of
 options exits 2, and a module SANY rejects exits 150 with Core's report. When
