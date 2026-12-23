@@ -7,7 +7,7 @@
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::probe::Silent;
 use dive_symbolic::{
-    Constant, Error, Flow, InputFormat, Json, Options, Row, Session, SymbolicInput,
+    Constant, Error, Flow, InputFormat, Json, Options, Profile, Row, Session, SymbolicInput,
 };
 use serde_json::Value;
 
@@ -79,17 +79,27 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
 /// The configuration statements a check accepts and does not apply, so
 /// every row can name them. `ALIAS` changes how TLC prints a
 /// counterexample and nothing it checks; the rows hold the states
-/// themselves. A file that cannot be read or parsed is reported by the
+/// themselves. `VIEW` makes TLC identify states by less than their values,
+/// and can hide a violation from it; the check visits every state (D-066).
+/// A file that cannot be read or parsed is reported by the
 /// strategy.
 fn not_applied(request: &CheckRequest) -> Vec<&'static str> {
     let (reading, _) = super::profile_options(request.profile());
-    let alias = request.revisions.iter().any(|revision| {
-        std::fs::read_to_string(&revision.config)
-            .ok()
-            .and_then(|text| dive_config::parse_with(&text, reading).into_config())
-            .is_some_and(|config| config.alias.is_some())
-    });
-    if alias { vec!["ALIAS"] } else { Vec::new() }
+    let configs: Vec<_> = request
+        .revisions
+        .iter()
+        .filter_map(|revision| std::fs::read_to_string(&revision.config).ok())
+        .filter_map(|text| dive_config::parse_with(&text, reading).into_config())
+        .collect();
+    let mut names = Vec::new();
+    if configs.iter().any(|config| config.alias.is_some()) {
+        names.push("ALIAS");
+    }
+    // The TLC profile refuses `VIEW`, so it applies to no row there.
+    if request.profile() != Profile::Tlc && configs.iter().any(|config| config.view.is_some()) {
+        names.push("VIEW");
+    }
+    names
 }
 
 enum Finished {

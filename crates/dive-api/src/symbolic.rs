@@ -141,7 +141,7 @@ pub fn capabilities() -> &'static [&'static str] {
 ///     "---- MODULE Flag ----\nVARIABLE on\nInit == on = FALSE\nNext == on' = ~on\n====\n",
 ///     &dive_api::dive_sema::Options::default(),
 /// );
-/// let refused = symbolic::export(&analysis, "INIT Init\nNEXT Next\nVIEW on\n", InputFormat::Safety, Profile::Default);
+/// let refused = symbolic::export(&analysis, "INIT Init\nNEXT Next\nACTION_CONSTRAINT Next\n", InputFormat::Safety, Profile::Default);
 /// let Err(ExportError::Unsupported { feature }) = refused else {
 ///     return Err("expected a named refusal".into());
 /// };
@@ -438,10 +438,18 @@ fn named(
         .collect()
 }
 
-fn check_config(cfg: &dive_config::ModelConfig, orbits: bool) -> Result<(), ExportError> {
+fn check_config(
+    cfg: &dive_config::ModelConfig,
+    orbits: bool,
+    profile: Profile,
+) -> Result<(), ExportError> {
+    // TLC identifies states by their `VIEW`; the engines identify them by
+    // their values, which the TLC profile must not report as TLC's result.
+    if cfg.view.is_some() && profile == Profile::Tlc {
+        return Err(unsupported("VIEW under --compat=tlc"));
+    }
     if (!orbits && !cfg.properties.is_empty())
         || !cfg.action_constraints.is_empty()
-        || cfg.view.is_some()
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
         || cfg.rl_reward.is_some()
@@ -698,7 +706,7 @@ fn bind(
         |error| format!("invalid configuration: {}", error.message),
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
-    check_config(&cfg, orbits)?;
+    check_config(&cfg, orbits, profile)?;
     let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
     let symmetry = m
