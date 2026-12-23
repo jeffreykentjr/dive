@@ -46,8 +46,8 @@
 //! ```
 
 mod admission;
-use admission::{check_config, total_view};
 use admission::safety_only;
+use admission::{check_config, total_view};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
