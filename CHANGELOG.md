@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `--strategy symbolic --workers N` no longer gets slower than one thread on large models. The image threads shared a computed cache sized for one and recomputed each other's results; the cache now grows with the threads, up to four times the size and within the node budget of `--max-memory`. Results are unchanged. A large threaded run holds up to about a gigabyte more memory.
 - The symbolic strategies decide membership in a difference from `Nat` or `Int`, as in `ASSUME N \in Nat \ {0}`. They refused it as `IR standard operator NaturalsNat`.
 - In the default profile, `ToString` and `ToJson` give one text for `""` and `<<>>`, which TLA+ makes one value: `ToString("")` is `"<<>>"`. An assumption such as `"" = <<>> => ToString("") = ToString(<<>>)` failed. `--compat=tlc` is unchanged. See [D-062](docs/tlc-differences.md#d-062-values-tla-leaves-unspecified).
 - `Contains`, `IsPrefix` and `IsInjective` report `unspecified-value` where the answer depends on an equality TLA+ leaves open, and answer where every way of deciding it agrees; they refused with `undecided-unspecified-dependence`. The trace validator compares `@@` keys as `dive check` does.
