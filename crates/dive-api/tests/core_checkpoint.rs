@@ -217,7 +217,7 @@ fn fresh_process_resumes_and_tlc_counter_reset_is_explicit() {
         "{paused}"
     );
     let status = std::process::Command::new(std::env::current_exe().expect("test binary"))
-        .args(["--exact", "subprocess_resume_worker"])
+        .args(["--exact", "core_checkpoint::subprocess_resume_worker"])
         .env("DIVE_CORE_CP_CHILD_ARCHIVE", &file)
         .env("DIVE_CORE_CP_CHILD_OUTPUT", &output)
         .status()

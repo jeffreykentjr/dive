@@ -2,8 +2,7 @@
 //! exactly what explicit Core reports, and what Core does not implement is a
 //! named refusal (exit 3), never a fallback to another engine.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_default.json");
 
 use std::path::{Path, PathBuf};

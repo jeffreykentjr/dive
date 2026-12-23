@@ -1,7 +1,6 @@
 //! Sampling must retain the source state's actual TLC evaluation level.
 #![allow(clippy::expect_used, reason = "test fixture failures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_sample_level.json");
 
 use std::path::PathBuf;

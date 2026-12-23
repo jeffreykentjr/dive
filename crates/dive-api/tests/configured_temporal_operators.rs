@@ -5,8 +5,7 @@
 
 use std::{path::Path, sync::Arc};
 
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 
 use core_final::Outcome;
 use dive_eval::{St, StateRef};

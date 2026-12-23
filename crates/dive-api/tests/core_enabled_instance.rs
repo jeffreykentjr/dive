@@ -1,7 +1,6 @@
 //! ENABLED can cross INSTANCE scopes whose variable mappings preserve names.
 #![allow(clippy::expect_used, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_enabled_instance.json");
 
 use std::path::{Path, PathBuf};

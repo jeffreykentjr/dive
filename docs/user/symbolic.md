@@ -159,12 +159,14 @@ TLC explores each when it computes successors. A constant definition without
 arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
 evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as
-`<<1>> = [i \in {1} |-> 1]`, is refused by name. A record field may be a
+`<<1>> = [i \in {1} |-> 1]`, is refused by name. Tuples of different lengths are
+unequal whatever they hold, and in the default profile `"" = <<>>` is TRUE. A record field may be a
 Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
 functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals
 `[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
-inside a set, or as a function argument, is refused by name. Init may choose from
+inside a set, or as a function argument, is refused by name. `r["name"]` reads a
+record's field. Init may choose from
 finite sets, from sets of functions, and from sets of records whose fields are
 sets of functions, such as `c \in [alive : {TRUE}, req : [P -> {FALSE}]]`: every
 record, the product of what each field offers, use bounded `\E` and have several branches; each enabled branch
@@ -177,8 +179,8 @@ such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions, conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
-such as `![home].state` (an index outside the function's domain leaves it
-unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
+such as `![home].state` (an integer index or field name outside the domain
+of a function, record, tuple or sequence leaves it unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
 sequence at such an index, and the usual Boolean, set and arithmetic
 operators, including unary minus and `\div`. A Boolean field of a state variable, or of its
 function's value, such as `Dir.Pending`, can stand as a conjunct of an action.

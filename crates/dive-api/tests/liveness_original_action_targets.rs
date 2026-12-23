@@ -3,8 +3,7 @@
 //! default profile's value semantics hold with the pinned counts. These ran
 //! on the retired reference final analysis until #791.
 #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 use dive_runtime::CheckOptions;
 
 const SOURCE: &str = include_str!("../../dive-liveness/tests/fixtures/constructor-alias.tla");

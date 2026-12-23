@@ -4,10 +4,8 @@
 use dive_api::trace::{Ending, SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_runtime::{CheckOptions, Verdict};
 
-#[path = "support/core_final.rs"]
-mod core_final;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::core_final;
+use crate::refused;
 
 use core_final::Outcome;
 

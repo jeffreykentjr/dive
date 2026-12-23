@@ -4,10 +4,8 @@
 //! retired reference periodic analysis until #791. In the TLC profile Core
 //! ignores the schedule and checks once at the end (D-014).
 #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
-#[path = "support/core_final.rs"]
-mod core_final;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::core_final;
+use crate::refused;
 use dive_api::{CheckReport, PeriodicSchedule};
 use dive_runtime::CheckOptions;
 use serde_json::{Value, json};

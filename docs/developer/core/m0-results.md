@@ -67,7 +67,7 @@ profile, and the two largest models are `#[ignore]`d in debug builds. Run them
 with:
 
 ```sh
-cargo nextest run -p dive-api --test core_golden --release --run-ignored all
+cargo nextest run -p dive-api --test core --release -E 'test(/^core_golden::/)' --run-ignored all
 ```
 
 `crates/dive-api/tests/core_engine.rs` (in CI) compares the core with the

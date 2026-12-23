@@ -1,6 +1,5 @@
 //! Applied LET-recursive functions retain their actual lexical activations.
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_let_recursive.json");
 
 use dive_api::trace::{Check, SpecModel, TraceDoc, TraceOptions, Validation};

@@ -1,7 +1,6 @@
 //! Empty-domain functions are sequences for Len (#527).
 #![allow(clippy::expect_used, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_len_empty.json");
 
 use dive_api::{CheckRequest, ExitConvention, check_file, check_file_core_opts};

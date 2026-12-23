@@ -1,7 +1,6 @@
 //! Bounded `PointOnLine` checker witnesses are independently validated.
 #![allow(clippy::expect_used, reason = "functional assertions")]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, Store};
 use std::path::PathBuf;

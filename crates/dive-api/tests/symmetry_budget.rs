@@ -1,8 +1,7 @@
 //! A `SYMMETRY` group is as large as the run's memory budget holds (#1543).
 #![allow(clippy::unwrap_used, reason = "test assertions and temporary fixtures")]
 
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 use dive_api::{BudgetSetting, CheckRequest, check_file};
 use serde_json::Value;

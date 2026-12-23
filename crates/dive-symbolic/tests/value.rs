@@ -247,6 +247,12 @@ fn function(cx: &mut Cx<'_>, result: Result<Bdd, Error>) -> Outcome<String> {
     encoded(cx, result.map(Value::Bool))
 }
 
+/// The `same` cases of a two-element tuple and a function on `1..1`.
+const UNEQUAL_LENGTHS: [&str; 2] = [
+    r#"{"atom":[[["tuple",[["string","s"],["int",1]]],"T"]]}, {"function":[[["int",1],{"atom":[[["int",1],"T"]]}]]}"#,
+    r#"{"function":[[["int",1],{"atom":[[["int",1],"T"]]}]]}, {"atom":[[["tuple",[["string","s"],["int",1]]],"T"]]}"#,
+];
+
 struct Table {
     json: J,
     failures: Vec<String>,
@@ -277,7 +283,13 @@ impl Table {
             self.refusals.insert(reason.to_owned());
         }
         self.checked += 1;
-        if expected != found {
+        // Declared difference: a tuple and a function on `1..n` of another
+        // length are unequal whatever they hold, where Python refused.
+        let declared = name == "same"
+            && UNEQUAL_LENGTHS.contains(&case)
+            && expected == "!incomparable finite values"
+            && found == r#"={"bdd": "F"}"#;
+        if expected != found && !declared {
             self.failures
                 .push(format!("{name}({case}): Python {expected}, Rust {found}"));
         }

@@ -355,6 +355,42 @@ pub fn append(cx: &mut Cx<'_>, sequence: &Sequence, element: &Value) -> Result<V
     .into())
 }
 
+/// The position (from 0) that the ground index `key` names, with the
+/// condition that the length reaches it. `None` when no length does.
+///
+/// # Errors
+///
+/// A stop.
+pub fn reaching(
+    cx: &mut Cx<'_>,
+    sequence: &Sequence,
+    key: &Key,
+) -> Result<Option<(usize, Bdd)>, Error> {
+    let Key::Int(position) = key else {
+        return Ok(None);
+    };
+    let Some(position) = usize::try_from(*position).ok().filter(|&p| p >= 1) else {
+        return Ok(None);
+    };
+    let mut inside = cx.manager.constant(false);
+    let mut outside = cx.manager.constant(false);
+    for (length, guard) in lengths(cx, sequence)? {
+        if position <= length {
+            inside = cx.manager.or(&inside, &guard)?;
+        } else {
+            outside = cx.manager.or(&outside, &guard)?;
+        }
+    }
+    if cx.manager.is_false(&inside) {
+        return Ok(None);
+    }
+    // True where every length reaches it, so the position needs no choice.
+    if cx.manager.is_false(&outside) {
+        inside = cx.manager.constant(true);
+    }
+    Ok(Some((position - 1, inside)))
+}
+
 /// The position (from 0) that the ground index `key` names, after refusing
 /// by name where it is past a live length. A position no sequence has is
 /// past every length.

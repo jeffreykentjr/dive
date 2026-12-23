@@ -1,6 +1,5 @@
 //! Core runs the TLC composition option with composition's TLA+ meaning (D-022).
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 use dive_api::trace::{TraceDoc, Validation};
 use dive_api::{ActionComposition, CheckRequest};
 use std::path::PathBuf;

@@ -2,8 +2,7 @@
 //! `SUBSET {e \in T : Q}` only when the compiler proves `Q` pure and
 //! independent of `E` (#853), with the agreed results (`support/agreed.rs`).
 #![allow(clippy::expect_used, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_subset_filter.json");
 
 use std::path::PathBuf;

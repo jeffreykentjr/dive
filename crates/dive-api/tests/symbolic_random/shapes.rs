@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use crate::generate::{Model, Random};
+use super::generate::{Model, Random};
 
 fn pick<'a>(random: &mut Random, items: &[&'a str]) -> &'a str {
     items[random.below(items.len())]

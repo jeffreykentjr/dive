@@ -3,10 +3,8 @@
 //! route until #791. Exact seen storage with temporal properties is a named
 //! Core refusal, so these runs use fingerprint storage.
 #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
-#[path = "support/core_final.rs"]
-mod core_final;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::core_final;
+use crate::refused;
 use core_final::Outcome;
 use dive_liveness::analyze::Limits;
 use dive_model::{BindOptions, Pred};
