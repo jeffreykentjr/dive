@@ -165,6 +165,15 @@ impl Property {
         }
     }
 
+    /// The dialect over an inferred layout although a layout operator is
+    /// declared, after that one is found unusable.
+    fn over_inferred(input: &SymbolicInput, inferred: Option<Types>) -> Self {
+        Self {
+            infer_layout: true,
+            ..Self::new(input, None, inferred)
+        }
+    }
+
     /// The property dialect of `bound`, when it was bound by one.
     #[must_use]
     pub fn of(bound: &Bound) -> Option<&Self> {
@@ -1091,6 +1100,48 @@ pub fn bind_property(
     limits: &Limits,
     probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
+    trials(manager, input, layout, false, property, limits, probe)
+}
+
+/// [`bind_property`] over an inferred layout although the layout operator
+/// `layout` (none: `TypeInvariant`) is declared, after it gave `refusal`, as
+/// a type invariant over `Nat` does. The refusal stands when no such
+/// operator is declared or the inferred layout does not bind either.
+pub(crate) fn bind_inferred(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    layout: Option<&str>,
+    property: &str,
+    limits: &Limits,
+    refusal: Error,
+    probe: &mut dyn Probe,
+) -> Result<Bound, Error> {
+    let name = layout.unwrap_or(DEFAULT_LAYOUT);
+    let declared = input
+        .ir
+        .defs()
+        .iter()
+        .any(|def| def.name == name && matches!(def.scope, DefScope::TopLevel));
+    if !declared {
+        return Err(refusal);
+    }
+    match trials(manager, input, None, true, property, limits, probe) {
+        Err(error) if error.is_unsupported() => Err(refusal),
+        bound => bound,
+    }
+}
+
+/// The trials of [`bind_property`]; `force` infers the layout even when one
+/// is declared.
+fn trials(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    layout: Option<&str>,
+    force: bool,
+    property: &str,
+    limits: &Limits,
+    probe: &mut dyn Probe,
+) -> Result<Bound, Error> {
     let mut inferred = None;
     let mut escaped = infer::Escapes::new();
     for number in 0..infer::TRIALS {
@@ -1098,7 +1149,11 @@ pub fn bind_property(
             let announced = crate::probe::property_infer::escapes(&*probe, &escaped)?;
             probe.trial(&announced);
         }
-        let dialect = Box::new(Property::new(input, layout, inferred.take()));
+        let dialect = Box::new(if force {
+            Property::over_inferred(input, inferred.take())
+        } else {
+            Property::new(input, layout, inferred.take())
+        });
         let mut bound = bind(manager, input, layout, property, dialect, limits, probe)?;
         escaped = Property::of(&bound)
             .ok_or_else(|| Error::Bug("a property bind without its dialect".to_owned()))?

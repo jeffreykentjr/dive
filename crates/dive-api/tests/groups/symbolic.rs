@@ -53,6 +53,8 @@ mod symbolic_fragment;
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
 mod symbolic_implies_equiv;
+#[path = "../symbolic_inferred_fallback.rs"]
+mod symbolic_inferred_fallback;
 #[path = "../symbolic_init_functions.rs"]
 mod symbolic_init_functions;
 #[path = "../symbolic_init_predicate.rs"]

@@ -89,6 +89,9 @@ pub fn actions(cx: &mut Cx<'_>) -> Result<Vec<(Bdd, Parts)>, Error> {
     partition::actions(cx)
 }
 
+/// The refusal of an admitted state whose action leaves the layout.
+pub(crate) const ESCAPED: &str = "reachable source emits an assignment outside finite layout";
+
 /// The violations among `states`, in report order: each invariant, then
 /// deadlock. Each comes with the states that show it.
 ///
@@ -120,10 +123,7 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
     if !missing.is_empty() {
         return Err(Error::Grow(missing));
     }
-    require(
-        !cx.model.leaves_layout(cx.manager, &admitted)?,
-        "reachable source emits an assignment outside finite layout",
-    )?;
+    require(!cx.model.leaves_layout(cx.manager, &admitted)?, ESCAPED)?;
 
     // TLC reads the invariants of a state as it adds it, and fails on a
     // partial operator there before any of them is judged.

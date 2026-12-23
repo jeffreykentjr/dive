@@ -209,17 +209,20 @@ fn a_layout_that_keeps_growing_is_refused_by_name() -> Checked {
     let module = COUNTER.replace("(x + 1) % N", "x + 1");
     let cfg = "CONSTANT N = 5\nINIT Init\nNEXT Next\nINVARIANT Big\n";
     let module = module.replace("Safe == x # 3", "Big == x < 100");
-    // Five steps need the values 0..5: six trials.
-    let (status, row) = folder.check(&module, cfg, 5)?;
-    assert_eq!(status, Status::Success, "{row:?}");
-    assert_eq!(text(&row, "verdict"), "bounded-safe");
-    // Twenty steps would need more trials than inference makes: a named
-    // refusal, never a clean bound.
-    let (status, row) = folder.check(&module, cfg, 20)?;
+    // The layout takes one trial for each value the path meets.
+    for bound in [5, 20] {
+        let (status, row) = folder.check(&module, cfg, bound)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe");
+    }
+    // A field holds 256 alternatives: a longer path is a named refusal,
+    // never a clean bound.
+    let module = module.replace("x < 100", "x < 1000");
+    let (status, row) = folder.check(&module, cfg, 300)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(
         text(&row, "reason"),
-        "cannot certify inferred finite layout: enabled assignment leaves bounds for x"
+        "inferred layout exceeds 256 alternatives at one field"
     );
     Ok(())
 }
@@ -362,7 +365,7 @@ Short == Len(s) < 4
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(
         text(&row, "reason"),
-        "cannot certify inferred finite layout: enabled assignment leaves bounds for s"
+        "inferred sequence layout exceeds 16 elements"
     );
     Ok(())
 }

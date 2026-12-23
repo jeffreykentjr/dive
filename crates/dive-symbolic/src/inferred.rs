@@ -1,0 +1,80 @@
+//! Search over a layout inferred from `Init`, for a model whose configured
+//! invariants give no usable finite layout.
+//!
+//! The layout is the one `symbolic-path` infers
+//! ([`InferredPathDialect`]). Each trial binds the relation over its layout
+//! and searches it. An assignment that leaves the layout is recorded on its
+//! exact source guard, so the search refuses only when an admitted reachable
+//! state takes one; the next trial then binds over the layout grown by the
+//! recorded alternatives. A search that ends without that refusal is exact.
+
+use std::sync::Arc;
+
+use crate::bdd::Manager;
+use crate::error::{Error, require};
+use crate::input::SymbolicInput;
+use crate::limits::Limits;
+use crate::model::{Bound, Cx};
+use crate::path::{self, InferredPathDialect};
+use crate::probe::Probe;
+use crate::property::infer;
+use crate::report::Row;
+use crate::search;
+use crate::witness::Trace;
+
+/// The most layouts one check searches. Every trial adds an alternative to
+/// some field, so a counter needs one trial per value; a field holds at most
+/// [`infer::FIELD_LIMIT`].
+pub const TRIALS: usize = infer::FIELD_LIMIT;
+
+/// Searches `input` over an inferred layout.
+///
+/// # Errors
+///
+/// A refusal of the bind, of the search or of the layout's growth, or a
+/// stop.
+pub fn search(
+    input: &SymbolicInput,
+    image_threads: usize,
+    limits: &Limits,
+    probe: &mut dyn Probe,
+) -> Result<(Row, Option<Trace>), Error> {
+    require(input.symmetry.is_none(), "symmetry over an inferred layout")?;
+    let mut layout = None;
+    let mut escaped = infer::Escapes::new();
+    for _ in 0..TRIALS {
+        limits.check()?;
+        let mut manager = Manager::new(limits)?;
+        let dialect = Box::new(InferredPathDialect::over(layout.take()));
+        let mut bound = path::bind_path(&mut manager, input, None, dialect, limits, probe)?;
+        let outcome = {
+            let ir = Arc::clone(&bound.model.doc.ir);
+            let mut cx = Cx::new(
+                &ir,
+                &mut manager,
+                &mut bound.model,
+                &*bound.dialect,
+                limits,
+                probe,
+            );
+            cx.image_threads = image_threads;
+            search::step(&mut cx)
+        };
+        match outcome {
+            Err(Error::Refusal(reason)) if reason == search::ESCAPED => {}
+            done => return done,
+        }
+        escaped = bound
+            .dialect
+            .as_any()
+            .downcast_ref::<InferredPathDialect>()
+            .ok_or_else(|| Error::Bug("an inferred bind without its dialect".to_owned()))?
+            .escapes();
+        require(!escaped.is_empty(), search::ESCAPED)?;
+        let Bound { model, dialect } = &mut bound;
+        let ir = Arc::clone(&model.doc.ir);
+        let mut cx = Cx::new(&ir, &mut manager, model, &**dialect, limits, probe);
+        layout = Some(infer::grow_layout(&mut cx, &escaped)?);
+    }
+    Err(infer::gave_up(&escaped))
+}
