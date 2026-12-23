@@ -23,7 +23,7 @@ fn run(module: PathBuf, config: PathBuf, compat_tlc: bool) -> Run {
 
 fn expect(module: &Path, config: &Path, compat_tlc: bool, expected: Status) -> Checked {
     let (status, row) = run(module.into(), config.into(), compat_tlc)?;
-    assert_eq!(status, expected, "{module:?} {compat_tlc}: {row:?}");
+    assert_eq!(status, expected, "{} {compat_tlc}: {row:?}", module.display());
     Ok(())
 }
 
