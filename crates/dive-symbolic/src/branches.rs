@@ -36,16 +36,32 @@
 //! Ported from `scripts/symbolic/engine.py` (`branches`, `initial_choices`,
 //! `action_alternatives`).
 
-use dive_ir::{Arg, BuiltinOp, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind, StdOp};
+mod choice;
+mod forms;
+mod guard;
+mod junction;
+mod quantifier;
+mod unchanged;
+pub use choice::initial_choices;
+use choice::primed_choice;
+use guard::admit_guard;
+use guard::guard_builtin;
+use guard::one_path;
+use guard::plain_guard;
+use junction::junction;
+use quantifier::exists;
+use quantifier::state_quantifier;
+use unchanged::unchanged;
+
+use dive_ir::{Arg, BuiltinOp, Expr, ExprId, Level, OpRef, QuantKind};
 
 use crate::bdd::Bdd;
-use crate::bind::WITNESS_LIMIT;
-use crate::dialect::{self, Binder, EmitBranch, EmitChoice};
+use crate::dialect::{self, EmitBranch};
 use crate::error::{Error, require};
 use crate::eval::{self, comprehension, core};
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
-use crate::value::{Enumeration, Value};
+use crate::value::Value;
 
 /// The arguments of one `branches` call.
 #[derive(Clone, Debug)]
@@ -62,159 +78,6 @@ pub struct Call<'a> {
     pub assigned: &'a Assigned,
     /// Whether the formula is a conjunct of an action-level conjunction.
     pub action_conjunct: bool,
-}
-
-/// The builtins a guard may apply: `=`, `/=`, `\in`, `\notin` and
-/// `\subseteq`.
-fn guard_builtin(op: BuiltinOp) -> bool {
-    matches!(
-        op,
-        BuiltinOp::Eq | BuiltinOp::Neq | BuiltinOp::In | BuiltinOp::NotIn | BuiltinOp::Subseteq
-    )
-}
-
-/// Refuses `node` unless it is an action conjunct read as one Boolean
-/// guard. Kept out of line so that the witness walk's frame stays small on
-/// long conjunctions.
-///
-/// # Errors
-///
-/// The refusal `unsupported action guard: <tag>`.
-#[inline(never)]
-fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
-    let admitted = match &node.expr {
-        Expr::Bool(_)
-        | Expr::Not(_)
-        | Expr::Equiv(..)
-        | Expr::Const(_)
-        | Expr::Var { primed: false, .. } => true,
-        // TLC walks the conclusion of `A => B` as an action where A holds,
-        // so B could count several witnesses; a single test counts one.
-        Expr::Implies(_, conclusion) => {
-            let conclusion = eval::node(ir, *conclusion)?;
-            match &conclusion.expr {
-                Expr::Bool(_)
-                | Expr::Const(_)
-                | Expr::Var { .. }
-                | Expr::Not(_)
-                | Expr::Equiv(..) => true,
-                Expr::Builtin { op, .. } => guard_builtin(*op),
-                _ => one_path(ir, conclusion, 0)?,
-            }
-        }
-        Expr::Quant {
-            kind: QuantKind::Forall,
-            body,
-            ..
-        } => {
-            matches!(node.level, Level::Constant | Level::State)
-                && one_path(ir, eval::node(ir, *body)?, 0)?
-        }
-        Expr::Builtin { op, .. } => guard_builtin(*op),
-        _ => one_path(ir, node, 0)?,
-    };
-    require(
-        admitted,
-        &format!("unsupported action guard: {}", node.expr.tag()),
-    )
-}
-
-/// Whether `node` is a formula over the current state that TLC's successor
-/// walk, and Core's, follows along one path, so that one witness guarded
-/// by its value is exact. Its leaves are `TRUE`, constants, unprimed
-/// variables, function applications and field selections rooted at a state
-/// variable, `~`, `<=>` and
-/// the tests of [`guard_builtin`], joined by `/\`, by `=>` (TLC walks the
-/// conclusion where the premise holds) and by bounded `\A` (walked as the
-/// conjunction of its instances). A
-/// disjunction, `\E`, `IF`, `CASE` or an operator call may branch and is
-/// not one path; nor is a formula nested deeper than [`ONE_PATH_DEPTH`].
-fn one_path(ir: &dive_ir::Ir, node: &dive_ir::Node, depth: usize) -> Result<bool, Error> {
-    if depth > ONE_PATH_DEPTH || !matches!(node.level, Level::Constant | Level::State) {
-        return Ok(false);
-    }
-    Ok(match &node.expr {
-        Expr::Bool(_)
-        | Expr::Const(_)
-        | Expr::Not(_)
-        | Expr::Equiv(..)
-        | Expr::Var { primed: false, .. } => true,
-        // A stored value can be read through any chain of fields and indices.
-        // A constructed function can branch when TLC walks its body as an action.
-        Expr::FcnApply { fcn: receiver, .. }
-        | Expr::RecordSelect {
-            record: receiver, ..
-        } => {
-            let receiver = eval::node(ir, *receiver)?;
-            matches!(
-                receiver.expr,
-                Expr::Var { .. } | Expr::FcnApply { .. } | Expr::RecordSelect { .. }
-            ) && one_path(ir, receiver, depth + 1)?
-        }
-        Expr::Builtin { op, .. } => guard_builtin(*op),
-        Expr::Junction {
-            kind: JunctionKind::And,
-            items,
-            ..
-        } => {
-            for &item in items {
-                if !one_path(ir, eval::node(ir, item)?, depth + 1)? {
-                    return Ok(false);
-                }
-            }
-            true
-        }
-        Expr::Implies(_, conclusion) => one_path(ir, eval::node(ir, *conclusion)?, depth + 1)?,
-        Expr::Quant {
-            kind: QuantKind::Forall,
-            bounds,
-            body,
-        } => {
-            bounds.iter().all(|bound| bound.domain.is_some())
-                && one_path(ir, eval::node(ir, *body)?, depth + 1)?
-        }
-        _ => false,
-    })
-}
-
-/// The deepest nesting [`one_path`] reads.
-const ONE_PATH_DEPTH: usize = 64;
-
-/// Whether TLC reads `expr` as one Boolean wherever it stands: a constant,
-/// a negation, a comparison, or a conjunction of such guards. A disjunct of
-/// this shape gives one witness where it holds.
-fn plain_guard(ir: &dive_ir::Ir, expr: ExprId) -> Result<bool, Error> {
-    Ok(match &eval::node(ir, expr)?.expr {
-        Expr::Const(_) | Expr::Bool(_) | Expr::Not(_) => true,
-        Expr::Builtin { op, .. } => guard_builtin(*op),
-        Expr::Apply {
-            callee: OpRef::Std(op),
-            ..
-        } => matches!(
-            op,
-            StdOp::NaturalsLeq
-                | StdOp::NaturalsGeq
-                | StdOp::NaturalsLt
-                | StdOp::NaturalsGt
-                | StdOp::IntegersLeq
-                | StdOp::IntegersGeq
-                | StdOp::IntegersLt
-                | StdOp::IntegersGt
-        ),
-        Expr::Junction {
-            kind: JunctionKind::And,
-            items,
-            ..
-        } => {
-            for &item in items {
-                if !plain_guard(ir, item)? {
-                    return Ok(false);
-                }
-            }
-            true
-        }
-        _ => false,
-    })
 }
 
 /// The state variable `expr` reads and whether it is primed, when it is one.
@@ -291,7 +154,7 @@ fn recurse(
 ///
 /// The refusals of the formulas the walk does not admit (`unsupported
 /// action guard: <tag>`, `UNCHANGED in Init`, `UNCHANGED of non-variable`, `duplicate assignment
-/// <name>`, `choice without assignment in action guard`, `unsupported action
+/// <name>` (a projected integer counter, or `Init` of a record layout), `choice without assignment in action guard`, `unsupported action
 /// guard: overlapping boolean alternatives`, `CASE with no conditions
 /// true`), the evaluator's refusals, a
 /// stop, or `emit`'s error.
@@ -408,10 +271,15 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                 && let Some((var, primed)) = variable(cx, *left)?
                 && primed != call.init
             {
-                require(
-                    !assigned.contains_key(&var),
-                    &format!("duplicate assignment {}", name(cx, var)?),
-                )?;
+                // A variable assigned on this branch makes the equality a
+                // test of its value, as TLC reads it.
+                if assigned.contains_key(&var) {
+                    require(
+                        !(call.init && cx.model.record_layout),
+                        &format!("duplicate assignment {}", name(cx, var)?),
+                    )?;
+                    return yield_guard(cx, call, emit);
+                }
                 // The path condition of this assignment: the conjuncts to
                 // its left, the enclosing IF and CASE arms and `\E`
                 // bindings, never a sibling disjunct.
@@ -421,7 +289,11 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                 return emit(cx, guard.clone(), &extended(assigned, var, value?));
             }
         }
-        _ => {}
+        other => {
+            if forms::walk(cx, call, other, emit)? {
+                return Ok(());
+            }
+        }
     }
     admit_guard(ir, node)?;
     yield_guard(cx, call, emit)
@@ -509,47 +381,6 @@ fn let_scope(cx: &mut Cx<'_>, call: &Call<'_>, defs: &[dive_ir::DefId]) -> Resul
 fn member_domain(cx: &mut Cx<'_>, call: &Call<'_>, expr: ExprId) -> Result<Value, Error> {
     within(cx, call, |cx| {
         dialect::member_domain(cx, expr, call.env, call.assigned)
-    })
-}
-
-/// The witnesses of `\E bounds : body`. The domains are read under the
-/// branch guard; each arm's walk sets its own.
-#[inline(never)]
-fn exists(
-    cx: &mut Cx<'_>,
-    call: &Call<'_>,
-    bounds: &[dive_ir::Bound],
-    body: ExprId,
-    emit: &mut EmitBranch<'_>,
-) -> Result<(), Error> {
-    let binder = Binder {
-        bounds,
-        multiple: true,
-        known_domains: None,
-    };
-    let outer = cx.context.clone();
-    within(cx, call, |cx| {
-        dialect::bindings(
-            cx,
-            &binder,
-            call.env,
-            call.assigned,
-            &mut |cx, _, when, scope| {
-                let active = cx.manager.and(&call.guard, &when)?;
-                let arm = Call {
-                    expr: body,
-                    env: scope,
-                    init: call.init,
-                    guard: active,
-                    assigned: call.assigned,
-                    action_conjunct: false,
-                };
-                let inside = std::mem::replace(&mut cx.context, outer.clone());
-                let result = cx.nested(|cx| action_alternatives(cx, &arm, emit));
-                cx.context = inside;
-                result
-            },
-        )
     })
 }
 
@@ -687,561 +518,12 @@ pub fn formula(cx: &mut Cx<'_>, call: &Call<'_>) -> Result<Value, Error> {
     })
 }
 
-/// A state-level `\A` or `\E` in an action (a constant-level one keeps
-/// its refusal). While a variable is
-/// unassigned, TLC's `getNextStates` walks it: `\E` as one arm per element,
-/// as it walks `\/`, and `\A` as the conjunction of its bodies, so a
-/// disjunction in a body is split there as anywhere else. Once every
-/// variable is assigned it is one Boolean. The domain is read under the
-/// branch guard; an element outside a state-dependent domain leaves `\A`
-/// unconstrained.
-#[inline(never)]
-fn state_quantifier(
-    cx: &mut Cx<'_>,
-    call: &Call<'_>,
-    forall: bool,
-    bounds: &[dive_ir::Bound],
-    body: ExprId,
-    emit: &mut EmitBranch<'_>,
-) -> Result<(), Error> {
-    // A `\A` over one test, and either quantifier once every variable is
-    // assigned, is one Boolean.
-    let single = forall
-        && matches!(
-            &eval::node(cx.ir, body)?.expr,
-            Expr::Builtin { op, .. } if guard_builtin(*op)
-        );
-    if single || call.assigned.len() >= cx.model.names.len() {
-        return yield_guard(cx, call, emit);
-    }
-    let binder = Binder {
-        bounds,
-        multiple: true,
-        known_domains: None,
-    };
-    let mut arms: Vec<(Bdd, Env)> = Vec::new();
-    in_action(cx, call, |cx| {
-        dialect::bindings(
-            cx,
-            &binder,
-            call.env,
-            call.assigned,
-            &mut |_, _, when, scope| {
-                arms.push((when, scope.clone()));
-                Ok(())
-            },
-        )
-    })?;
-    if forall {
-        return every(
-            cx,
-            call,
-            body,
-            &arms,
-            call.guard.clone(),
-            call.assigned,
-            emit,
-        );
-    }
-    for (when, scope) in &arms {
-        let arm = Call {
-            expr: body,
-            env: scope,
-            init: false,
-            guard: cx.manager.and(&call.guard, when)?,
-            assigned: call.assigned,
-            action_conjunct: call.action_conjunct,
-        };
-        cx.nested(|cx| dialect::branches(cx, &arm, emit))?;
-    }
-    Ok(())
-}
-
-/// The witnesses of `\A`'s bodies at `arms`: every combination of one
-/// witness of each body, or of its absence outside a state-dependent
-/// domain, in order. A state-level body assigns nothing, so each body is
-/// walked once, under what the bodies before it have made TRUE, and the
-/// combinations are built element by element; the nesting depth does not
-/// grow with the number of elements.
-fn every(
-    cx: &mut Cx<'_>,
-    call: &Call<'_>,
-    body: ExprId,
-    arms: &[(Bdd, Env)],
-    active: Bdd,
-    assigned: &Assigned,
-    emit: &mut EmitBranch<'_>,
-) -> Result<(), Error> {
-    let mut partials = vec![active];
-    for (when, scope) in arms {
-        let mut prior = cx.manager.constant(false);
-        for partial in &partials {
-            prior = cx.manager.or(&prior, partial)?;
-        }
-        let arm = Call {
-            expr: body,
-            env: scope,
-            init: false,
-            guard: cx.manager.and(&prior, when)?,
-            assigned,
-            action_conjunct: call.action_conjunct,
-        };
-        let mut factors = Vec::new();
-        cx.nested(|cx| {
-            dialect::branches(cx, &arm, &mut |_, guard, values| {
-                if values.len() != assigned.len() {
-                    return Err(Error::Bug(
-                        "a state-level universal body that assigns".to_owned(),
-                    ));
-                }
-                factors.push(guard);
-                Ok(())
-            })
-        })?;
-        factors.push(cx.manager.not(when)?);
-        let mut next = Vec::new();
-        for partial in &partials {
-            for factor in &factors {
-                let both = cx.manager.and(partial, factor)?;
-                if cx.manager.is_false(&both) {
-                    continue;
-                }
-                require(
-                    next.len() < WITNESS_LIMIT,
-                    "transition exceeds 100000 expanded action witnesses",
-                )?;
-                next.push(both);
-            }
-        }
-        partials = next;
-    }
-    for partial in partials {
-        emit(cx, partial, assigned)?;
-    }
-    Ok(())
-}
-
 /// One witness that assigns nothing, guarded by the formula's value.
 fn yield_guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<(), Error> {
     let value = formula(cx, call)?;
     let holds = dialect::boolean(cx, &value)?;
     let active = cx.manager.and(&call.guard, &holds)?;
     emit(cx, active, call.assigned)
-}
-
-/// The witnesses of a conjunction or disjunction.
-fn junction(
-    cx: &mut Cx<'_>,
-    call: &Call<'_>,
-    level: Level,
-    kind: JunctionKind,
-    items: &[ExprId],
-    emit: &mut EmitBranch<'_>,
-) -> Result<(), Error> {
-    match kind {
-        JunctionKind::Or if !call.init && matches!(level, Level::State | Level::Constant) => {
-            boolean_alternatives(cx, call, level, items, emit)
-        }
-        JunctionKind::Or => {
-            for &item in items {
-                let arm = Call {
-                    expr: item,
-                    env: call.env,
-                    init: call.init,
-                    guard: call.guard.clone(),
-                    assigned: call.assigned,
-                    action_conjunct: false,
-                };
-                action_alternatives(cx, &arm, emit)?;
-            }
-            Ok(())
-        }
-        // TLC walks a conjunction conjunct by conjunct whatever its level,
-        // so a state-level one keeps the action position.
-        JunctionKind::And => conjunction(
-            cx,
-            call,
-            items,
-            call.action_conjunct || level == Level::Action,
-            call.guard.clone(),
-            call.assigned,
-            emit,
-        ),
-    }
-}
-
-/// The witnesses of `items` from the first, each item's walked under every
-/// witness of the ones before it.
-fn conjunction(
-    cx: &mut Cx<'_>,
-    call: &Call<'_>,
-    items: &[ExprId],
-    action_conjunct: bool,
-    active: Bdd,
-    values: &Assigned,
-    emit: &mut EmitBranch<'_>,
-) -> Result<(), Error> {
-    let Some((&first, rest)) = items.split_first() else {
-        return emit(cx, active, values);
-    };
-    let item = Call {
-        expr: first,
-        env: call.env,
-        init: call.init,
-        guard: active,
-        assigned: values,
-        action_conjunct,
-    };
-    stacked(|| {
-        dialect::branches(cx, &item, &mut |cx, guard, assigned| {
-            conjunction(cx, call, rest, action_conjunct, guard, assigned, emit)
-        })
-    })
-}
-
-/// The arms of a disjunction, with nested disjunctions read as their arms,
-/// as TLC walks them: SANY parses `A \/ B \/ C` as `(A \/ B) \/ C`.
-fn disjuncts(ir: &dive_ir::Ir, items: &[ExprId]) -> Result<Vec<ExprId>, Error> {
-    let mut out = Vec::with_capacity(items.len());
-    let mut stack: Vec<ExprId> = items.iter().rev().copied().collect();
-    while let Some(item) = stack.pop() {
-        match &eval::node(ir, item)?.expr {
-            Expr::Junction {
-                kind: JunctionKind::Or,
-                items,
-                ..
-            } => stack.extend(items.iter().rev().copied()),
-            _ => out.push(item),
-        }
-    }
-    Ok(out)
-}
-
-/// A state-level disjunction inside an action: the arms are read as Boolean
-/// guards. Arms that overlap under the guard are enumerated one witness each,
-/// which only an action conjunction that still has variables to assign
-/// admits; otherwise their union is one witness.
-fn boolean_alternatives(
-    cx: &mut Cx<'_>,
-    call: &Call<'_>,
-    level: Level,
-    items: &[ExprId],
-    emit: &mut EmitBranch<'_>,
-) -> Result<(), Error> {
-    // A literal disjunction inside an action conjunction enumerates its arms
-    // until all variables are bound. A completed assignment can instead
-    // evaluate a pending state predicate as one Boolean. A constant-level
-    // disjunction, as in an operator body over its parameters such as
-    // `IsSafe(S) == \/ S \subseteq C \/ ...`, is walked the same way; only a
-    // constant definition without arguments is read as one value, before
-    // its body is reached.
-    let can_count_arms = call.action_conjunct
-        && call.assigned.len() < cx.model.names.len()
-        && matches!(level, Level::State | Level::Constant);
-    let mut alternatives = Vec::with_capacity(items.len());
-    let mut overlapping = false;
-    let mut combined = cx.manager.constant(false);
-    for item in disjuncts(cx.ir, items)? {
-        let node = eval::node(cx.ir, item)?;
-        let admitted = match &node.expr {
-            Expr::Const(_) | Expr::Bool(_) => true,
-            _ => plain_guard(cx.ir, item)? || one_path(cx.ir, node, 0)?,
-        };
-        require(
-            admitted,
-            &format!("unsupported action guard: {}", node.expr.tag()),
-        )?;
-        let value = evaluated(cx, call, item)?;
-        let alternative = dialect::boolean(cx, &value)?;
-        let shared = cx.manager.and(&alternative, &combined)?;
-        let shared = cx.manager.and(&shared, &call.guard)?;
-        if !cx.manager.is_false(&shared) {
-            require(
-                can_count_arms,
-                "unsupported action guard: overlapping boolean alternatives",
-            )?;
-            overlapping = true;
-        }
-        combined = cx.manager.or(&combined, &alternative)?;
-        alternatives.push(alternative);
-    }
-    if overlapping {
-        for alternative in &alternatives {
-            let active = cx.manager.and(&call.guard, alternative)?;
-            if !cx.manager.is_false(&active) {
-                emit(cx, active, call.assigned)?;
-            }
-        }
-        Ok(())
-    } else {
-        let active = cx.manager.and(&call.guard, &combined)?;
-        emit(cx, active, call.assigned)
-    }
-}
-
-/// The leaves of `UNCHANGED` operand `expr`, in order: definitions that are
-/// not replaced by a value are expanded and tuples flattened at every depth,
-/// since `<<a, <<b, c>>>>' = <<a, <<b, c>>>>` holds exactly when each of `a`,
-/// `b` and `c` is unchanged.
-fn unchanged_items(
-    cx: &mut Cx<'_>,
-    call: &Call<'_>,
-    expr: ExprId,
-    items: &mut Vec<ExprId>,
-) -> Result<(), Error> {
-    let ir = cx.ir;
-    match &eval::node(ir, expr)?.expr {
-        Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
-            let body = core::call(cx, *def, &[], call.env, call.assigned)?.0;
-            cx.nested(|cx| unchanged_items(cx, call, body, items))
-        }
-        Expr::Tuple(elements) => {
-            for &element in elements {
-                unchanged_items(cx, call, element, items)?;
-            }
-            Ok(())
-        }
-        _ => {
-            items.push(expr);
-            Ok(())
-        }
-    }
-}
-
-/// `UNCHANGED v`: one witness that assigns each variable of `v` its current
-/// value, the very value the layout holds, so the encoding skips it.
-fn unchanged(
-    cx: &mut Cx<'_>,
-    call: &Call<'_>,
-    operand: ExprId,
-    emit: &mut EmitBranch<'_>,
-) -> Result<(), Error> {
-    require(!call.init, "UNCHANGED in Init")?;
-    let mut items = Vec::new();
-    unchanged_items(cx, call, operand, &mut items)?;
-    let mut result = call.assigned.clone();
-    for item in items {
-        let Some((var, false)) = variable(cx, item)? else {
-            return Err(Error::refusal("UNCHANGED of non-variable"));
-        };
-        require(
-            !result.contains_key(&var),
-            &format!("duplicate assignment {}", name(cx, var)?),
-        )?;
-        let current = cx.model.state.get(&var).cloned().ok_or_else(|| {
-            Error::Bug(format!(
-                "state variable {} has no layout value",
-                name(cx, var).unwrap_or("?")
-            ))
-        })?;
-        result.insert(var, current);
-    }
-    emit(cx, call.guard.clone(), &result)
-}
-
-/// The values `x \in domain` offers in `Init`. Base body of the
-/// [`initial_choices`](crate::dialect::Dialect::initial_choices) hook.
-///
-/// # Errors
-///
-/// The refusals `Init choice over a non-atomic set` and `Init membership may
-/// enumerate duplicate witnesses in a lazy set`, a refusal of members of
-/// kinds TLC cannot compare, or `emit`'s error.
-pub fn initial_choices(
-    cx: &mut Cx<'_>,
-    domain: &Value,
-    emit: &mut EmitChoice<'_>,
-) -> Result<(), Error> {
-    if let Value::FunctionSpace(space) = domain {
-        return initial_functions(cx, space, emit);
-    }
-    if let Value::RecordSpace(space) = domain {
-        return initial_records(cx, space, emit);
-    }
-    let Value::Members(members) = domain else {
-        return Err(Error::refusal("Init choice over a non-atomic set"));
-    };
-    require(
-        members.enumeration != Enumeration::Unproved,
-        "Init membership may enumerate duplicate witnesses in a lazy set",
-    )?;
-    ops::comparable([members.items.keys()])?;
-    for (key, included) in members.items.iter() {
-        let value = ops::atom(cx, key)?;
-        emit(cx, included.clone(), value)?;
-    }
-    Ok(())
-}
-
-/// The values `x \in [S -> T]` offers in `Init`, for a constant domain `S`
-/// and a set `T` of scalars: every function, one witness each, the first
-/// domain element varying slowest.
-///
-/// TLC enumerates the function set once per function, so the generated
-/// count is `|T|` to the power `|S|` under the members' conditions. A
-/// codomain of other kinds, or one whose enumeration may repeat members,
-/// is refused by name.
-fn initial_functions(
-    cx: &mut Cx<'_>,
-    space: &crate::value::FunctionSpace,
-    emit: &mut EmitChoice<'_>,
-) -> Result<(), Error> {
-    let keys = dialect::static_set(cx, &space.domain)?;
-    let Value::Members(codomain) = &space.codomain else {
-        return Err(Error::refusal(
-            "Init choice over a function set with a non-atomic codomain",
-        ));
-    };
-    require(
-        codomain.enumeration != Enumeration::Unproved,
-        "Init membership may enumerate duplicate witnesses in a lazy set",
-    )?;
-    ops::comparable([codomain.items.keys()])?;
-    let mut choices = Vec::with_capacity(codomain.items.len());
-    for (key, included) in codomain.items.iter() {
-        choices.push((ops::atom(cx, key)?, included.clone()));
-    }
-    if choices.is_empty() && !keys.is_empty() {
-        return Ok(());
-    }
-    let mut digits = vec![0_usize; keys.len()];
-    loop {
-        let mut function = crate::value::Function::default();
-        let mut included = cx.manager.constant(true);
-        for (key, &digit) in keys.iter().zip(&digits) {
-            let (value, when) = &choices[digit];
-            function.0.insert(key.clone(), value.clone());
-            included = cx.manager.and(&included, when)?;
-        }
-        emit(cx, included, function.into())?;
-        // The next function: the last domain element varies fastest.
-        let mut position = digits.len();
-        loop {
-            if position == 0 {
-                return Ok(());
-            }
-            position -= 1;
-            digits[position] += 1;
-            if digits[position] < choices.len() {
-                break;
-            }
-            digits[position] = 0;
-        }
-    }
-}
-
-/// The values `x \in [f : S, g : T, ...]` offers in `Init` when a field set
-/// is a set of functions or records: every record, one witness each, the
-/// first field varying slowest. Each field offers what `x \in S` would offer
-/// on its own, so the generated count is the product of the fields' counts.
-/// A field offering more than [`INIT_LIMIT`](crate::encode::INIT_LIMIT)
-/// values is refused as `Init` would be.
-fn initial_records(
-    cx: &mut Cx<'_>,
-    space: &crate::value::RecordSpace,
-    emit: &mut EmitChoice<'_>,
-) -> Result<(), Error> {
-    let mut fields = Vec::with_capacity(space.0.len());
-    for (name, set) in &space.0 {
-        let mut choices: Vec<(Value, Bdd)> = Vec::new();
-        dialect::initial_choices(cx, set, &mut |_, included, value| {
-            require(
-                choices.len() < crate::encode::INIT_LIMIT,
-                "Init exceeds 100000 expanded witnesses",
-            )?;
-            choices.push((value, included));
-            Ok(())
-        })?;
-        if choices.is_empty() {
-            return Ok(());
-        }
-        fields.push((name, choices));
-    }
-    let mut digits = vec![0_usize; fields.len()];
-    loop {
-        let mut record = crate::value::Function::default();
-        let mut included = cx.manager.constant(true);
-        for ((name, choices), &digit) in fields.iter().zip(&digits) {
-            let (value, when) = &choices[digit];
-            record.0.insert((*name).clone(), value.clone());
-            included = cx.manager.and(&included, when)?;
-        }
-        emit(cx, included, record.into())?;
-        // The next record: the last field varies fastest.
-        let mut position = digits.len();
-        loop {
-            if position == 0 {
-                return Ok(());
-            }
-            position -= 1;
-            digits[position] += 1;
-            if digits[position] < fields[position].1.len() {
-                break;
-            }
-            digits[position] = 0;
-        }
-    }
-}
-
-/// `x' \in S` in an action with `x'` not yet assigned: one witness per
-/// value [`next_choices`] offers. `false` when `args` is not that shape.
-/// Kept out of [`base`] so its frame, which a long conjunction stacks once
-/// per item, does not grow.
-#[inline(never)]
-fn primed_choice(
-    cx: &mut Cx<'_>,
-    call: &Call<'_>,
-    args: &[ExprId],
-    emit: &mut EmitBranch<'_>,
-) -> Result<bool, Error> {
-    let [left, right] = args else {
-        return Ok(false);
-    };
-    let Some((var, true)) = variable(cx, *left)? else {
-        return Ok(false);
-    };
-    if call.assigned.contains_key(&var) {
-        return Ok(false);
-    }
-    let domain = member_domain(cx, call, *right)?;
-    next_choices(cx, &domain, &mut |cx, included, value| {
-        let active = cx.manager.and(&call.guard, &included)?;
-        // A member of a state-dependent set under a false guard is no
-        // successor: TLC never reaches it, and its value may lie outside
-        // the layout.
-        if cx.manager.is_false(&active) {
-            return Ok(());
-        }
-        emit(cx, active, &extended(call.assigned, var, value))
-    })?;
-    Ok(true)
-}
-
-/// The values `x' \in domain` offers in an action: one witness per member,
-/// as TLC's `getNextStates` enumerates the set with the loop its
-/// `getInitStates` uses for `x \in S`, so the rules of [`initial_choices`]
-/// apply. Not a dialect hook: a dialect's `Init` enumeration is not assumed
-/// to hold for actions.
-///
-/// # Errors
-///
-/// The refusals `Next choice over a non-atomic set` and `Next membership may
-/// enumerate duplicate witnesses in a lazy set`, a refusal of members of
-/// kinds TLC cannot compare, or `emit`'s error.
-fn next_choices(cx: &mut Cx<'_>, domain: &Value, emit: &mut EmitChoice<'_>) -> Result<(), Error> {
-    let Value::Members(members) = domain else {
-        return Err(Error::refusal("Next choice over a non-atomic set"));
-    };
-    require(
-        members.enumeration != Enumeration::Unproved,
-        "Next membership may enumerate duplicate witnesses in a lazy set",
-    )?;
-    ops::comparable([members.items.keys()])?;
-    for (key, included) in members.items.iter() {
-        let value = ops::atom(cx, key)?;
-        emit(cx, included.clone(), value)?;
-    }
-    Ok(())
 }
 
 /// The witnesses of a disjunct, each of which must assign a variable.

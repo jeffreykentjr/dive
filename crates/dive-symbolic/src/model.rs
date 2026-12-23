@@ -291,6 +291,19 @@ pub struct Lazy {
     pub readings: Cell<usize>,
 }
 
+impl Lazy {
+    /// `body` to be read in `env`, not read yet.
+    #[must_use]
+    pub fn new(body: ExprId, env: Env) -> Self {
+        Self {
+            body,
+            env,
+            memo: RefCell::default(),
+            readings: Cell::default(),
+        }
+    }
+}
+
 /// The most contexts one lazy `LET` value is read under before the reading
 /// is refused ([`LAZY_READINGS_REASON`]): a chain of definitions that each
 /// split the next one's context doubles them at every level.
@@ -470,6 +483,11 @@ pub struct Model {
     /// ([`crate::ops::reached`]), refused or recorded: a `LET` value whose
     /// eager reading moves it is read where it is used instead.
     pub partials_met: u64,
+    /// Whether an invariant has a record layout, so that the whole-values
+    /// route can take the model. A second assignment in `Init` is then
+    /// refused here: that route is written for `Init == TypeOK /\ ...`, and
+    /// this refusal is what sends the model to it.
+    pub record_layout: bool,
     /// One log per [`Lazy`] reading in progress, innermost last: the
     /// partial operator states recorded inside it, joined by reason, which a
     /// repeat of the reading replays.
@@ -540,6 +558,7 @@ impl Model {
             action_partials: OrderedMap::new(),
             invariant_partials: OrderedMap::new(),
             partials_met: 0,
+            record_layout: false,
             partial_logs: Vec::new(),
             initial: manager.constant(false),
             initial_generated: BigUint::default(),

@@ -440,6 +440,20 @@ pub(crate) fn handoff<'a>(
             std_redirects.insert(op, d);
         }
     }
+    // A use by `StdOp` means the definition the root module sees. A
+    // module-scoped entry on an `INSTANCE` copy of it must not take its place.
+    for (name, symbol) in &ir.module(ir.root()).context {
+        if let dive_ir::Symbol::Def(d) = symbol
+            && !name.contains('!')
+            && let Some(op) = ir.def(*d).std
+        {
+            if let Some(&target) = redirects.get(d) {
+                std_redirects.insert(op, target);
+            } else if overrides.contains(d) {
+                std_redirects.insert(op, *d);
+            }
+        }
+    }
     Ok(Handoff {
         ir,
         ctx: ev.options().ctx,
