@@ -974,7 +974,10 @@ fn replace(
     if let Value::Sequence(sequence) = &value {
         // A key that is no integer is refused, as `s[key]` is.
         if !matches!(key, Key::Int(_) | Key::BigInt(_)) {
-            super::structural::position(cx, sequence, key)?;
+            // An untyped model value is no position (ADR 0172; D-069).
+            if !(cx.model.doc.profile == Profile::Default && untyped_model(key)) {
+                super::structural::position(cx, sequence, key)?;
+            }
             return Ok(value);
         }
         // `s` itself where the index is past its length, without reading
@@ -1009,10 +1012,20 @@ fn replace(
         // f[x]]`: `f` itself for `k` outside its domain, as Core and TLC
         // give, without reading `e`. Where TLA+ does not say whether `k` is
         // in the domain, as for a string against integers, TLC errors.
-        if !function
-            .0
-            .keys()
-            .all(|member| distinct(key, member, cx.model.doc.profile))
+        // TLC reads a function on `1..n` as a tuple, which takes no model
+        // value (D-069).
+        let profile = cx.model.doc.profile;
+        let as_tuple = profile == Profile::Tlc
+            && matches!(key, Key::Model(_))
+            && (1..=function.0.len()).all(|position| {
+                i64::try_from(position)
+                    .is_ok_and(|position| function.0.get(&Key::Int(position)).is_some())
+            });
+        if as_tuple
+            || !function
+                .0
+                .keys()
+                .all(|member| distinct(key, member, profile))
         {
             let truth = cx.manager.constant(true);
             ops::partial(cx, &truth, "EXCEPT index outside finite function domain")?;
@@ -1033,6 +1046,11 @@ fn distinct(key: &Key, member: &Key, profile: Profile) -> bool {
         Profile::Default => differ(key, member),
         Profile::Tlc => tlc_differ(key, member),
     }
+}
+
+/// A model value with no type, which is unequal to every other value.
+fn untyped_model(key: &Key) -> bool {
+    matches!(key, Key::Model(name) if name.chars().nth(1) != Some('_'))
 }
 
 /// Whether two unequal scalars are different values; `None` for a pair that
@@ -1157,6 +1175,12 @@ fn replace_component(
                 if entries.iter().all(|(field, _)| {
                     distinct(key, &Key::Str(field.clone()), cx.model.doc.profile)
                 }) =>
+            {
+                None
+            }
+            // An untyped model value is no field name or position (D-069).
+            (Key::Record(_) | Key::Tuple(_), _)
+                if cx.model.doc.profile == Profile::Default && untyped_model(key) =>
             {
                 None
             }

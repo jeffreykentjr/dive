@@ -775,6 +775,13 @@ path = "conformance/corpus/except-key-shapes"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT at an untyped model value on a record and a tuple (#2167).
+[[corpus]]
+id = "except-model-key"
+path = "conformance/corpus/except-model-key"
+license = "MIT"
+layout = "examples-manifest"
+
 # An EXCEPT update calls a LET operator written under another update (#1934).
 [[corpus]]
 id = "except-lexical-at"
