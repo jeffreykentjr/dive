@@ -646,6 +646,13 @@ path = "conformance/corpus/symbolic-record-apply"
 license = "MIT"
 layout = "examples-manifest"
 
+# Membership in `Seq(S)` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-seq-membership"
+path = "conformance/corpus/symbolic-seq-membership"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"
