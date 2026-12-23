@@ -40,11 +40,13 @@ use dive_ir::{
     Level, LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
 };
 
+use num_bigint::BigInt;
+
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
-use crate::eval::comprehension::read_or_defer;
+use crate::eval::comprehension::{Checkpoint, read_or_defer};
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Scope,
@@ -693,7 +695,8 @@ pub fn fcn_cons(
 }
 
 /// `\A` or `\E` over finite domains (`Quant`). The body is evaluated under
-/// every binding, also one whose guard is false.
+/// every binding, also one whose guard is false; its partial operators count
+/// only where TLC reads it.
 ///
 /// # Errors
 ///
@@ -719,30 +722,107 @@ pub fn quant(
         multiple: true,
         known_domains: None,
     };
-    let mut result = cx.manager.constant(forall);
-    dialect::bindings(
-        cx,
-        &binder,
-        env,
-        assigned,
-        &mut |cx, _keys, guard, scope| {
-            let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
-            let value = dialect::boolean(cx, &value)?;
-            let term = if forall {
-                let outside = cx.manager.not(&guard)?;
-                cx.manager.or(&outside, &value)?
-            } else {
-                cx.manager.and(&guard, &value)?
-            };
-            result = if forall {
-                cx.manager.and(&result, &term)?
-            } else {
-                cx.manager.or(&result, &term)?
-            };
-            Ok(())
-        },
-    )?;
+    // TLC stops at the first binding that decides the quantifier, so a
+    // partial operator in a later one is not read there. Only when a reading
+    // meets a partial operator is the walk repeated, each body then read in
+    // TLC's order where the earlier bindings have not decided. Partial-free
+    // walks keep their contexts, and so the readings of lazy values. Where
+    // that order is not known here, the eager reading stands.
+    let checkpoint = Checkpoint::new(cx);
+    let mut ordered = true;
+    let walked = quant_walk(cx, forall, &binder, body, env, assigned, &mut ordered);
+    let result = if ordered && checkpoint.rewind_if_partial(cx, &walked) {
+        stopping_walk(cx, forall, &binder, body, env, assigned)?
+    } else {
+        walked?
+    };
     Ok(Value::Bool(result))
+}
+
+/// Where `key` comes among its kind in TLC's order of a set's members.
+/// `None` for kinds whose order is not known from the key: TLC orders
+/// strings and model values by their first appearance in the module.
+fn order_of(key: &Key) -> Option<(u8, BigInt)> {
+    match key {
+        Key::Bool(value) => Some((0, BigInt::from(u8::from(*value)))),
+        Key::Int(value) => Some((1, BigInt::from(*value))),
+        Key::BigInt(value) => Some((1, value.clone())),
+        _ => None,
+    }
+}
+
+/// The conjunction (`forall`) or disjunction of the body over the bindings,
+/// every body read. `ordered` is cleared by a binding without an
+/// [`order_of`] its keys.
+fn quant_walk(
+    cx: &mut Cx<'_>,
+    forall: bool,
+    binder: &Binder<'_>,
+    body: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+    ordered: &mut bool,
+) -> Result<Bdd, Error> {
+    let mut result = cx.manager.constant(forall);
+    dialect::bindings(cx, binder, env, assigned, &mut |cx, keys, guard, scope| {
+        *ordered &= keys.iter().all(|key| order_of(key).is_some());
+        let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
+        let value = dialect::boolean(cx, &value)?;
+        result = fold(cx, forall, &result, &guard, &value)?;
+        Ok(())
+    })?;
+    Ok(result)
+}
+
+/// [`quant_walk`] with each body read only where no earlier binding has
+/// decided the result, the bindings taken in TLC's order: the members
+/// ascending, the first bound variable varying fastest.
+fn stopping_walk(
+    cx: &mut Cx<'_>,
+    forall: bool,
+    binder: &Binder<'_>,
+    body: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let mut all = Vec::new();
+    dialect::bindings(cx, binder, env, assigned, &mut |_cx, keys, guard, scope| {
+        let order: Vec<_> = keys.iter().rev().map(order_of).collect();
+        all.push((order, guard, scope.clone()));
+        Ok(())
+    })?;
+    all.sort_by(|left, right| left.0.cmp(&right.0));
+    let mut result = cx.manager.constant(forall);
+    for (_, guard, scope) in all {
+        let undecided = if forall {
+            result.clone()
+        } else {
+            cx.manager.not(&result)?
+        };
+        let read = cx.manager.and(&guard, &undecided)?;
+        let value = ops::narrowed(cx, &read, |cx| eval::eval(cx, body, &scope, assigned))?;
+        let value = dialect::boolean(cx, &value)?;
+        result = fold(cx, forall, &result, &guard, &value)?;
+    }
+    Ok(result)
+}
+
+/// `result` with the body `value` of the binding under `guard` taken in.
+fn fold(
+    cx: &mut Cx<'_>,
+    forall: bool,
+    result: &Bdd,
+    guard: &Bdd,
+    value: &Bdd,
+) -> Result<Bdd, Error> {
+    Ok(if forall {
+        let outside = cx.manager.not(guard)?;
+        let term = cx.manager.or(&outside, value)?;
+        cx.manager.and(result, &term)?
+    } else {
+        let term = cx.manager.and(guard, value)?;
+        cx.manager.or(result, &term)?
+    })
 }
 
 /// `f[x]` (`FcnApply`). The function is evaluated and checked before the
