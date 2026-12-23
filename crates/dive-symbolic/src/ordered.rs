@@ -12,6 +12,10 @@ use std::collections::HashMap;
 use std::fmt;
 use std::hash::Hash;
 
+/// The largest map searched without a hash index. Most maps of a bind are
+/// this small, and hashing their keys cost more than comparing them.
+const SCANNED: usize = 8;
+
 /// An insertion-ordered map.
 ///
 /// ```
@@ -31,6 +35,7 @@ use std::hash::Hash;
 #[derive(Clone)]
 pub struct OrderedMap<K, V> {
     entries: Vec<(K, V)>,
+    /// The position of every key above [`SCANNED`] keys, empty below.
     index: HashMap<K, usize>,
 }
 
@@ -95,64 +100,85 @@ impl<K: Clone + Eq + Hash, V> OrderedMap<K, V> {
     /// The value of `key`.
     #[must_use]
     pub fn get(&self, key: &K) -> Option<&V> {
-        let position = *self.index.get(key)?;
+        let position = self.position(key)?;
         self.entries.get(position).map(|(_, value)| value)
     }
 
     /// The value of `key`, mutable.
     pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
-        let position = *self.index.get(key)?;
+        let position = self.position(key)?;
         self.entries.get_mut(position).map(|(_, value)| value)
     }
 
     /// The position of `key` in the insertion order.
     #[must_use]
     pub fn position(&self, key: &K) -> Option<usize> {
-        self.index.get(key).copied()
+        if self.entries.len() <= SCANNED {
+            self.entries.iter().position(|(known, _)| known == key)
+        } else {
+            self.index.get(key).copied()
+        }
     }
 
     /// Whether `key` is present.
     #[must_use]
     pub fn contains_key(&self, key: &K) -> bool {
-        self.index.contains_key(key)
+        self.position(key).is_some()
+    }
+
+    /// Adds the absent `key` at the end and returns its position.
+    fn push(&mut self, key: K, value: V) -> usize {
+        let position = self.entries.len();
+        self.entries.push((key, value));
+        if position == SCANNED {
+            self.index = self
+                .entries
+                .iter()
+                .enumerate()
+                .map(|(at, (key, _))| (key.clone(), at))
+                .collect();
+        } else if position > SCANNED {
+            self.index
+                .insert(self.entries[position].0.clone(), position);
+        }
+        position
     }
 
     /// Sets `key` to `value` and returns the value it replaces. A new key
     /// goes to the end; a present key keeps its position.
     pub fn insert(&mut self, key: K, value: V) -> Option<V> {
         if let Some(slot) = self
-            .index
-            .get(&key)
-            .and_then(|&position| self.entries.get_mut(position))
+            .position(&key)
+            .and_then(|position| self.entries.get_mut(position))
         {
             return Some(std::mem::replace(&mut slot.1, value));
         }
-        self.index.insert(key.clone(), self.entries.len());
-        self.entries.push((key, value));
+        self.push(key, value);
         None
     }
 
     /// The value of `key`, inserted at the end from `default` when absent:
     /// Python's `setdefault`.
     pub fn get_or_insert_with(&mut self, key: K, default: impl FnOnce() -> V) -> &mut V {
-        let position = if let Some(&position) = self.index.get(&key) {
-            position
-        } else {
-            let position = self.entries.len();
-            self.index.insert(key.clone(), position);
-            self.entries.push((key, default()));
-            position
+        let position = match self.position(&key) {
+            Some(position) => position,
+            None => self.push(key, default()),
         };
         &mut self.entries[position].1
     }
 
     /// Removes `key` and returns its value. The other keys keep their order.
     pub fn remove(&mut self, key: &K) -> Option<V> {
-        let position = self.index.remove(key)?;
+        let position = self.position(key)?;
         let (_, value) = self.entries.remove(position);
-        for (later, _) in &self.entries[position..] {
-            if let Some(slot) = self.index.get_mut(later) {
-                *slot -= 1;
+        if self.entries.len() <= SCANNED {
+            self.index.clear();
+        } else {
+            self.index.remove(key);
+            for (later, _) in &self.entries[position..] {
+                if let Some(slot) = self.index.get_mut(later) {
+                    *slot -= 1;
+                }
             }
         }
         Some(value)
@@ -228,6 +254,22 @@ mod tests {
         *map.get_or_insert_with(3, || "z") = "d";
         *map.get_or_insert_with(4, || "e") = "e";
         assert_eq!(map.values().copied().collect::<Vec<_>>(), ["b", "d", "e"]);
+    }
+
+    #[test]
+    fn keys_stay_addressable_as_a_map_grows_and_shrinks() {
+        let size = 2 * u32::try_from(super::SCANNED).unwrap_or(0);
+        let mut map: OrderedMap<u32, u32> = (0..size).map(|key| (key, key)).collect();
+        for gone in 0..size {
+            let last = if gone == 0 { size - 1 } else { gone - 1 };
+            assert_eq!(map.insert(size - 1, gone), Some(last));
+            assert_eq!(map.remove(&gone), Some(gone));
+            assert!(!map.contains_key(&gone));
+            for (position, key) in (gone + 1..size).enumerate() {
+                assert_eq!(map.position(&key), Some(position));
+            }
+        }
+        assert!(map.is_empty());
     }
 
     #[test]

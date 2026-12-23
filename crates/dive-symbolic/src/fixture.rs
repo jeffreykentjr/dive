@@ -205,10 +205,9 @@ fn checks(cx: &mut Cx<'_>, actions: &[(Bdd, Parts)]) -> Result<Vec<Check>, Error
     // The fixture has no check for a recorded partial operator.
     cx.model.require_no_partials(cx.manager, "replay fixture")?;
     let mut checks = Vec::new();
-    if !cx.manager.is_false(&cx.model.invalid_sources) {
-        let emitted = cx
-            .manager
-            .and(&cx.model.constraint, &cx.model.invalid_sources)?;
+    if cx.model.has_invalid(cx.manager) {
+        let invalid = cx.model.invalid_union(cx.manager)?;
+        let emitted = cx.manager.and(&cx.model.constraint, &invalid)?;
         checks.push(Check {
             name: "assignment outside finite layout".to_owned(),
             kind: "encoding",

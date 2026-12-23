@@ -441,13 +441,15 @@ pub struct Model {
     pub initial_missing: Vec<Coord>,
     /// The finite bound of each state variable.
     pub types: Types,
-    /// Sources that emit an assignment outside the layout.
-    pub invalid_sources: Bdd,
+    /// Sources that emit an assignment outside the layout, added by
+    /// [`Model::add_invalid`]. Private, with `escaped_sources`, so that
+    /// every reader sees both.
+    invalid_sources: Bdd,
     /// More such sources, as the separate terms a symbolic path records:
     /// their union can be far larger than any layer it is tested against,
     /// so it is never built ([`Model::leaves_layout`]). They may also hold
     /// states with a spare bit pattern, which no layer holds.
-    pub escaped_sources: Vec<Bdd>,
+    escaped_sources: Vec<Bdd>,
     /// Which formula is being read for a dialect that checks partial
     /// operators against the states it reaches
     /// ([`Dialect::defers_partials`]): `None` elsewhere, where a partial
@@ -563,6 +565,44 @@ impl Model {
         states: &Bdd,
     ) -> Result<(), Error> {
         refuse_met(manager, states, &self.invariant_partials)
+    }
+
+    /// Joins `sources` into the invalid sources.
+    ///
+    /// # Errors
+    ///
+    /// A stop.
+    pub fn add_invalid(&mut self, manager: &mut Manager, sources: &Bdd) -> Result<(), Error> {
+        self.invalid_sources = manager.or(&self.invalid_sources, sources)?;
+        Ok(())
+    }
+
+    /// Whether any invalid source is recorded.
+    #[must_use]
+    pub fn has_invalid(&self, manager: &Manager) -> bool {
+        !manager.is_false(&self.invalid_sources) || !self.escaped_sources.is_empty()
+    }
+
+    /// The invalid sources as one set, the separate terms included. A search
+    /// that only tests states against them uses [`Model::leaves_layout`],
+    /// which never builds it.
+    ///
+    /// # Errors
+    ///
+    /// A stop.
+    pub fn invalid_union(&self, manager: &mut Manager) -> Result<Bdd, Error> {
+        let mut union = self.invalid_sources.clone();
+        for sources in &self.escaped_sources {
+            union = manager.or(&union, sources)?;
+        }
+        Ok(union)
+    }
+
+    /// Whether `other` records the same invalid sources.
+    #[must_use]
+    pub fn same_invalid(&self, other: &Self) -> bool {
+        self.invalid_sources == other.invalid_sources
+            && self.escaped_sources == other.escaped_sources
     }
 
     /// Keeps `sources` as one more term of the invalid sources.

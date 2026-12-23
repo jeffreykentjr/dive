@@ -85,3 +85,40 @@ fn empty_nonfunctions_and_nonsequence_domains_do_not_become_sequences() {
         }
     }
 }
+
+#[test]
+fn wrong_kinds_of_operand_are_evaluation_errors() {
+    let dir = std::env::temp_dir().join(format!("dive-tuple-binder-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let file = dir.join("TupleBinder.tla");
+    let cfg = file.with_extension("cfg");
+    std::fs::write(&cfg, "INIT Init\nNEXT Next\nINVARIANT Inv\n").expect("config");
+    // A tuple binder over non-tuples, folded while compiling and then during
+    // the search; `UNION` of a non-set, which did not terminate.
+    for inv in [
+        r"\A <<v>> \in {0, 1} : v \in {0, 1}",
+        r"\A <<v>> \in {x, 1} : v \in {0, 1}",
+        r"UNION 0 = {}",
+        r"UNION x = {}",
+    ] {
+        std::fs::write(
+            &file,
+            format!(
+                "---- MODULE TupleBinder ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x\nInv == {inv}\n====\n"
+            ),
+        )
+        .expect("spec");
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                config: Some(cfg.clone()),
+                file: file.clone(),
+                compat_tlc,
+                ..CheckRequest::default()
+            })
+            .expect("check");
+            assert_eq!(report.to_json()["verdict"], "evaluation-error", "{inv}");
+            assert_eq!(report.exit_code_for(ExitConvention::Tlc), 75, "{inv}");
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}

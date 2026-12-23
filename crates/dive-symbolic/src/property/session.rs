@@ -668,7 +668,7 @@ fn for_candidate(
     }
     // The recorded partial operators join the receipt's admission: the same
     // diagram, and the same receipt, while none is recorded.
-    let mut sealed_sources = cx.model.invalid_sources.clone();
+    let mut sealed_sources = cx.model.invalid_union(cx.manager)?;
     let partials: Vec<Bdd> = cx
         .model
         .invariant_partials

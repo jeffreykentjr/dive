@@ -3317,10 +3317,13 @@ impl Machine {
     /// pattern.
     pub(crate) fn bind_one(&mut self, bind: &Bind, e: Handle) -> Result<(), Error> {
         if bind.tuple {
-            let v = self.heap.view(e);
-            if v.kind != Kind::IntFcn || v.lo != 1 || v.data.len() != bind.slots.len() {
+            // Only a compound handle has a node to view: viewing a scalar
+            // poisons the heap.
+            let Some(v) = e.is_compound().then(|| self.heap.view(e)).filter(|v| {
+                v.kind == Kind::IntFcn && v.lo == 1 && v.data.len() == bind.slots.len()
+            }) else {
                 return Err(eval_err("a tuple pattern does not match the element"));
-            }
+            };
             let parts = v.data.to_vec();
             for (&s, p) in bind.slots.iter().zip(parts) {
                 self.set_slot(s, p);

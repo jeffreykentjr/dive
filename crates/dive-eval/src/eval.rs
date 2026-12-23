@@ -3903,17 +3903,11 @@ impl Core {
             }
             DeferredKind::Union => {
                 if !is_enumerable(&op.a) {
+                    // Print the operand, not the union: printing the union
+                    // enumerates it, which raises this error again.
                     return Err(EvalError::general(format!(
-                        "Attempted to enumerate the nonenumerable set:\n{}",
-                        self.ppr(&Value::deferred(
-                            Arc::new(SetOp {
-                                core: self.clone(),
-                                kind: DeferredKind::Union,
-                                a: op.a.clone(),
-                                b: Value::FALSE
-                            }),
-                            self.ctx
-                        ))
+                        "Attempted to enumerate the nonenumerable set:\nUNION {}",
+                        self.ppr(&op.a)
                     )));
                 }
                 let mut out = Vec::new();
