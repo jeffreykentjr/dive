@@ -11,6 +11,8 @@ mod symbolic_action_position;
 mod symbolic_action_quantifiers;
 #[path = "../symbolic_action_selection.rs"]
 mod symbolic_action_selection;
+#[path = "../symbolic_alias.rs"]
+mod symbolic_alias;
 #[path = "../symbolic_bigint.rs"]
 mod symbolic_bigint;
 #[path = "../symbolic_boolean_cells.rs"]
