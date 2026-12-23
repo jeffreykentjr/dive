@@ -632,6 +632,13 @@ path = "conformance/corpus/fcnset-lazy-range"
 license = "MIT"
 layout = "examples-manifest"
 
+# Record application by string key in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-record-apply"
+path = "conformance/corpus/symbolic-record-apply"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"

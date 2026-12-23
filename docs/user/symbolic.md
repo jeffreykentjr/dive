@@ -164,7 +164,8 @@ Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
 functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals
 `[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
-inside a set, or as a function argument, is refused by name. Init may choose from
+inside a set, or as a function argument, is refused by name. `r["name"]` reads a
+record's field. Init may choose from
 finite sets, from sets of functions, and from sets of records whose fields are
 sets of functions, such as `c \in [alive : {TRUE}, req : [P -> {FALSE}]]`: every
 record, the product of what each field offers, use bounded `\E` and have several branches; each enabled branch
