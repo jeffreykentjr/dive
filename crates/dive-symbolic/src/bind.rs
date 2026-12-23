@@ -46,6 +46,7 @@ use crate::probe::{self, Probe};
 use crate::refine;
 use crate::spec;
 use crate::symmetry;
+use crate::whole;
 
 /// State bits a layout may use for a search.
 pub const SEARCH_BIT_LIMIT: u32 = 512;
@@ -175,6 +176,9 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     }
     cx.model.refining = request.learned.is_some();
     cx.model.defer_escapes = request.defer_escapes && !cx.model.symmetry;
+    for invariant in &doc.invariants {
+        cx.model.record_layout |= whole::whole_record_layout(doc, invariant.expr)?;
+    }
     if let Some(learned) = request.learned {
         refine::narrow(cx, &mut types, learned)?;
     }
