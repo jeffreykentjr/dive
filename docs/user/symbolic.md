@@ -159,7 +159,8 @@ TLC explores each when it computes successors. A constant definition without
 arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
 evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as
-`<<1>> = [i \in {1} |-> 1]`, is refused by name. A record field may be a
+`<<1>> = [i \in {1} |-> 1]`, is refused by name. Tuples of different lengths are
+unequal whatever they hold, and in the default profile `"" = <<>>` is TRUE. A record field may be a
 Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
 functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals

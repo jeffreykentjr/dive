@@ -639,6 +639,13 @@ path = "conformance/corpus/cfg-wide-integers"
 license = "MIT"
 layout = "examples-manifest"
 
+# Tuples of different lengths in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-tuple-equality"
+path = "conformance/corpus/symbolic-tuple-equality"
+license = "MIT"
+layout = "examples-manifest"
+
 # Actions that are LET operators applied with constant arguments, split into
 # their own roles inside the frames around them, pinned from TLC (#1757).
 [[corpus]]
