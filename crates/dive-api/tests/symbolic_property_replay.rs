@@ -43,7 +43,11 @@ fn an_earlier_failing_invariant_does_not_hide_the_violation() -> Checked {
     let _ = std::fs::remove_dir_all(&dir);
     let row = rows.pop().ok_or("no row")?;
     assert_eq!(outcome?, Outcome::Done(Status::Violation), "{row:?}");
-    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)), "{row:?}");
+    assert_eq!(
+        row.get("trace_validated"),
+        Some(&Json::Bool(true)),
+        "{row:?}"
+    );
     assert_eq!(row.get("depth"), Some(&Json::from(3_u64)), "{row:?}");
     Ok(())
 }
