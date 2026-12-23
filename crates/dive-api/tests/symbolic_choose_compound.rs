@@ -32,7 +32,7 @@ fn check(
 
 #[test]
 fn a_choice_among_compound_values_matches_tlc() -> Checked {
-    for name in ["ChooseCompound", "ChooseFields"] {
+    for name in ["ChooseCompound", "ChooseFields", "ChooseTuples"] {
         for strategy in [
             Strategy::Symbolic,
             Strategy::symbolic_path(vec![5], None, PathReceipt::default()),
