@@ -3,13 +3,15 @@
 # `apalache::Query`. `length` counts transitions.
 #
 # Examples: every `symbolic` manifest model, at Apalache's default length 10
-# or the length the module documents, and the Apalache modules without a model.
+# or the length the module documents; 5 (the Examples CI bound) where 10 does
+# not finish in 900 s, and the Apalache modules without a model.
 # Not asked: Disruptor/APRingBuffer defines no `Next` (typecheck only).
 
 [[query]]
 corpus = "apalache-probes"
 module = "specs/SkolemEmptyRange.tla"
 name = "bounded"
+local_config = "configs/probe-SkolemEmptyRange-bounded.cfg"
 kind = "bounded"
 length = 3
 invariants = ["Inv"]
@@ -19,6 +21,7 @@ expect = "violation"
 corpus = "apalache-probes"
 module = "specs/SkolemEmptyFunSet.tla"
 name = "bounded"
+local_config = "configs/probe-SkolemEmptyFunSet-bounded.cfg"
 kind = "bounded"
 length = 3
 invariants = ["Inv"]
@@ -28,6 +31,7 @@ expect = "violation"
 corpus = "apalache-probes"
 module = "specs/Counter.tla"
 name = "bounded"
+local_config = "configs/probe-Counter-bounded.cfg"
 kind = "bounded"
 length = 10
 invariants = ["Smaller", "Small", "NonNegative"]
@@ -37,6 +41,7 @@ expect = "violation"
 corpus = "apalache-probes"
 module = "specs/Counter.tla"
 name = "short"
+local_config = "configs/probe-Counter-short.cfg"
 kind = "bounded"
 length = 2
 invariants = ["Small"]
@@ -46,6 +51,7 @@ expect = "no-error"
 corpus = "apalache-probes"
 module = "specs/Halts.tla"
 name = "bounded"
+local_config = "configs/probe-Halts-bounded.cfg"
 kind = "bounded"
 length = 5
 invariants = ["Inv"]
@@ -55,6 +61,7 @@ expect = "executions-too-short"
 corpus = "apalache-probes"
 module = "specs/PartialOperator.tla"
 name = "bounded"
+local_config = "configs/probe-PartialOperator-bounded.cfg"
 kind = "bounded"
 length = 2
 invariants = ["Inv"]
@@ -111,6 +118,7 @@ expect = "violation"
 corpus = "apalache-probes"
 module = "specs/Generated.tla"
 name = "bounded"
+local_config = "configs/probe-Generated-bounded.cfg"
 kind = "bounded"
 length = 1
 invariants = ["Inv"]
@@ -139,7 +147,7 @@ corpus = "examples"
 module = "specifications/DieHard/APDieHarder.tla"
 name = "bounded"
 kind = "bounded"
-length = 10
+length = 5
 config = "specifications/DieHard/APDieHarder.cfg"
 invariants = ["TypeOK"]
 
@@ -148,7 +156,7 @@ corpus = "examples"
 module = "specifications/DiningPhilosophers/APDiningPhilosophers.tla"
 name = "bounded"
 kind = "bounded"
-length = 10
+length = 5
 config = "specifications/DiningPhilosophers/APDiningPhilosophers.cfg"
 invariants = ["TypeOK", "ExclusiveAccess"]
 
@@ -184,7 +192,7 @@ corpus = "examples"
 module = "specifications/FiniteMonotonic/APCRDT.tla"
 name = "bounded"
 kind = "bounded"
-length = 10
+length = 5
 config = "specifications/FiniteMonotonic/APCRDT.cfg"
 invariants = ["TypeOK", "Safety"]
 
@@ -211,7 +219,7 @@ corpus = "examples"
 module = "specifications/GermanProtocol/APGermanCMPWithMutex.tla"
 name = "bounded"
 kind = "bounded"
-length = 20
+length = 5
 config = "specifications/GermanProtocol/APGermanCMPWithMutex.cfg"
 invariants = ["TypeOK", "Coherence", "Lemma_1"]
 
@@ -418,7 +426,7 @@ corpus = "examples"
 module = "specifications/bosco/APbosco.tla"
 name = "bounded"
 kind = "bounded"
-length = 10
+length = 5
 config = "specifications/bosco/APbosco.cfg"
 invariants = ["TypeOK", "Lemma3_0", "Lemma3_1", "Lemma4_0", "Lemma4_1"]
 
@@ -427,7 +435,7 @@ corpus = "examples"
 module = "specifications/c1cs/APc1cs.tla"
 name = "bounded"
 kind = "bounded"
-length = 10
+length = 5
 config = "specifications/c1cs/APc1cs.cfg"
 invariants = ["TypeOK", "Validity", "Agreement", "WeakAgreement"]
 
@@ -490,7 +498,7 @@ corpus = "examples"
 module = "specifications/lamport_mutex/APLamportMutex.tla"
 name = "bounded"
 kind = "bounded"
-length = 10
+length = 5
 config = "specifications/lamport_mutex/APLamportMutex.cfg"
 invariants = ["Mutex"]
 
@@ -517,7 +525,7 @@ corpus = "examples"
 module = "specifications/tcp/APtcp.tla"
 name = "bounded"
 kind = "bounded"
-length = 10
+length = 5
 config = "specifications/tcp/APtcp.cfg"
 invariants = ["Inv"]
 

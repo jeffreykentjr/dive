@@ -134,13 +134,21 @@ impl Query {
     fn check(&self) -> Result<()> {
         let fail = |m: &str| Err(Error::Config(format!("query {}: {m}", self.id())));
         let safe = |p: &str| !p.split('/').any(|c| c == ".." || c.is_empty());
-        if !safe(&self.module) || !self.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        if !safe(&self.module)
+            || !self
+                .name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
             return fail("bad module path or name");
         }
         if self.config.is_some() && self.local_config.is_some() {
             return fail("config and local_config are exclusive");
         }
-        if ![&self.config, &self.local_config].iter().all(|p| p.as_deref().is_none_or(safe)) {
+        if ![&self.config, &self.local_config]
+            .iter()
+            .all(|p| p.as_deref().is_none_or(safe))
+        {
             return fail("bad config path");
         }
         match self.kind {
@@ -339,7 +347,11 @@ impl Obligation {
         if let Some(config) = config {
             args.push(format!("--config={}", config.display()));
         }
-        for (flag, value) in [("init", &self.init), ("next", &self.next), ("cinit", &self.cinit)] {
+        for (flag, value) in [
+            ("init", &self.init),
+            ("next", &self.next),
+            ("cinit", &self.cinit),
+        ] {
             if let Some(value) = value {
                 args.push(format!("--{flag}={value}"));
             }
@@ -358,7 +370,7 @@ impl Obligation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Refusal {
-    /// Exit code: 75 evaluation, 120 type error, 150 parse error.
+    /// Exit code: 75 evaluation, 120 type error, 150 parse error, 255 a\n    /// construct or assignment Apalache rejects.
     pub exit_code: i32,
     /// Apalache's first error line.
     pub message: String,
@@ -424,7 +436,11 @@ pub struct Provenance {
 /// The overall verdict of a query's answers.
 #[must_use]
 pub fn overall(answers: &[Answer]) -> Verdict {
-    for v in [Verdict::Violation, Verdict::Refused, Verdict::ExecutionsTooShort] {
+    for v in [
+        Verdict::Violation,
+        Verdict::Refused,
+        Verdict::ExecutionsTooShort,
+    ] {
         if answers.iter().any(|a| a.verdict == v) {
             return v;
         }
@@ -465,7 +481,10 @@ fn classify(exit: Option<i32>, stdout: &str) -> Run {
             || Err("a violation with no `State N: ... violated` line".to_owned()),
             |n| Ok((Verdict::Violation, Some(n), None)),
         ),
-        (Some(code @ (75 | 120 | 150)), _) => Ok((
+        // 255 also covers crashes; only its static rejections are answers.
+        (Some(code @ (75 | 120 | 150 | 255)), None)
+            if code != 255 || static_rejection(stdout) =>
+        Ok((
             Verdict::Refused,
             None,
             Some(Refusal {
@@ -480,14 +499,27 @@ fn classify(exit: Option<i32>, stdout: &str) -> Run {
     }
 }
 
+fn static_rejection(stdout: &str) -> bool {
+    let error = first_error(stdout);
+    error.contains("Apalache does not support") || error.contains("Assignment error")
+}
+
 /// The first error line of Apalache's console log, without its timestamp.
 fn first_error(stdout: &str) -> String {
     let line = stdout
         .lines()
         .find(|l| l.contains(" E@"))
-        .or_else(|| stdout.lines().find(|l| l.to_ascii_lowercase().contains("error")))
+        .or_else(|| {
+            stdout
+                .lines()
+                .find(|l| l.to_ascii_lowercase().contains("error"))
+        })
         .unwrap_or_default();
-    line.split(" E@").next().unwrap_or_default().trim().to_owned()
+    line.split(" E@")
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
 }
 
 /// cfg keywords Apalache ignores or that change the question.
@@ -632,7 +664,10 @@ fn run_apalache(
     }
     cmd.arg("-jar")
         .arg(&runtime.jar)
-        .arg(format!("--out-dir={}", scratch.path().join("out").display()))
+        .arg(format!(
+            "--out-dir={}",
+            scratch.path().join("out").display()
+        ))
         .args(asked.args(ws.config.as_deref()))
         .arg(&ws.module)
         .current_dir(ws.module.parent().unwrap_or_else(|| ws.path()))
@@ -800,9 +835,15 @@ mod tests {
     #[test]
     fn classifies_runs() {
         let violated = "State 3: state invariant 0 violated.  E@1\nThe outcome is: Error  I@1\n";
-        assert_eq!(classify(Some(12), violated), Ok((Verdict::Violation, Some(3), None)));
+        assert_eq!(
+            classify(Some(12), violated),
+            Ok((Verdict::Violation, Some(3), None))
+        );
         let action = "State 3: action invariant 0 violated.\nThe outcome is: Error\n";
-        assert_eq!(classify(Some(12), action), Ok((Verdict::Violation, Some(4), None)));
+        assert_eq!(
+            classify(Some(12), action),
+            Ok((Verdict::Violation, Some(4), None))
+        );
         assert_eq!(
             classify(Some(0), "The outcome is: NoError  I@1"),
             Ok((Verdict::NoError, None, None))
@@ -812,6 +853,10 @@ mod tests {
         let timeout = "State 1: state invariant 0 => TIMEOUT. Assuming it holds true.\nThe outcome is: NoError";
         assert!(classify(Some(0), timeout).is_err());
         assert!(classify(Some(255), "boom").is_err());
+        assert!(matches!(
+            classify(Some(255), "Assignment error: Missing assignments to: x   E@1"),
+            Ok((Verdict::Refused, None, Some(_)))
+        ));
         assert!(matches!(
             classify(Some(120), "Typing input error: x   E@12:00:00.000"),
             Ok((Verdict::Refused, None, Some(Refusal { message, .. }))) if message == "Typing input error: x"
@@ -845,15 +890,25 @@ mod tests {
 
     #[test]
     fn cfg_keywords_outside_comments_are_found() {
-        assert_eq!(foreign_keyword("INVARIANT A\nCONSTRAINT C", false), Some("CONSTRAINT"));
-        assert_eq!(foreign_keyword("\\* CONSTRAINT C\n(* PROPERTY P *)", false), None);
+        assert_eq!(
+            foreign_keyword("INVARIANT A\nCONSTRAINT C", false),
+            Some("CONSTRAINT")
+        );
+        assert_eq!(
+            foreign_keyword("\\* CONSTRAINT C\n(* PROPERTY P *)", false),
+            None
+        );
         assert_eq!(foreign_keyword("PROPERTY P", true), None);
     }
 
     #[test]
     fn committed_queries_are_consistent() -> Test {
         let queries = parse_queries(include_str!("../../../conformance/apalache/queries.toml"))?;
-        assert!(queries.iter().any(|q| q.corpus == PROBES && q.expect.is_some()));
+        assert!(
+            queries
+                .iter()
+                .any(|q| q.corpus == PROBES && q.expect.is_some())
+        );
         Ok(())
     }
 }
