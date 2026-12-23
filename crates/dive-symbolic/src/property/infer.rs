@@ -404,8 +404,8 @@ pub fn join_layout(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Value
 /// The inferred branch of the `layout_escape` hook, for an action's
 /// assignment (`guard` is its condition): every alternative outside the
 /// layout that the guard enables on an encoded state is recorded in
-/// `escapes` under the variable at the head of `path`, and its sources in
-/// the model's invalid sources. Nothing is refused. `domain` keeps the
+/// `escapes` under the variable at the head of `path`, and the sources of
+/// each are returned for the caller to keep as invalid. Nothing is refused. `domain` keeps the
 /// encoded states, the states whose scalar fields hold no spare bit
 /// pattern, once built.
 ///
@@ -420,9 +420,10 @@ pub fn escape(
     path: &Path,
     outside: &OrderedMap<Key, Bdd>,
     guard: &Bdd,
-) -> Result<(), Error> {
+) -> Result<Vec<Bdd>, Error> {
+    let mut invalid = Vec::new();
     if outside.is_empty() {
-        return Ok(());
+        return Ok(invalid);
     }
     let known = domain.borrow().clone();
     let encoded = if let Some(encoded) = known {
@@ -446,10 +447,10 @@ pub fn escape(
                 keys.push(key);
             }
             drop(escapes);
-            cx.model.invalid_sources = cx.manager.or(&cx.model.invalid_sources, &bad)?;
+            invalid.push(bad);
         }
     }
-    Ok(())
+    Ok(invalid)
 }
 
 /// The states no scalar field of which holds a spare bit pattern, and
