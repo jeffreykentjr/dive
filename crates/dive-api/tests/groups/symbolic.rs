@@ -41,6 +41,8 @@ mod symbolic_exact_integers;
 mod symbolic_except;
 #[path = "../symbolic_except_clauses.rs"]
 mod symbolic_except_clauses;
+#[path = "../symbolic_except_domain.rs"]
+mod symbolic_except_domain;
 #[path = "../symbolic_except_index.rs"]
 mod symbolic_except_index;
 #[path = "../symbolic_flash_actions.rs"]
