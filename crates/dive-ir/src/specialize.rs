@@ -189,6 +189,8 @@ struct Specializer<'a> {
     exprs: HashMap<(ExprId, Vec<(DeclId, Bound)>), ExprId>,
     /// The definition each body is the body of.
     owners: HashMap<ExprId, DefId>,
+    /// The `LAMBDA`s and definitions an instance binds an operator to.
+    bound_operators: BTreeSet<DefId>,
     /// The source of each primed variable's prime in `original`, the first
     /// recorded one where a node has several, so a copy keeps its origin
     /// without a scan per node.
@@ -310,15 +312,30 @@ impl Specializer<'_> {
             let mut defs = Vec::new();
             referenced(node, &mut defs);
             if matches!(node, Expr::Let { .. })
-                || defs
-                    .iter()
-                    .any(|d| self.out.defs[d.index()].scope != DefScope::TopLevel)
+                || defs.iter().any(|d| {
+                    self.out.defs[d.index()].scope != DefScope::TopLevel
+                        && !self.bound_operators.contains(d)
+                })
             {
                 return true;
             }
             node.for_each_child(|child| stack.push(child));
         }
         false
+    }
+
+    /// Whether `def`, a `LAMBDA` or `LET` operator, reads the frame it was
+    /// written in. A top-level definition has none.
+    fn captures(&self, def: DefId) -> bool {
+        let d = &self.out.defs[def.index()];
+        d.scope != DefScope::TopLevel
+            && self.any(d.body, |node| {
+                matches!(node, Expr::Local(local) if local.up > 0)
+                    || node
+                        .op_refs()
+                        .into_iter()
+                        .any(|r| matches!(r, OpRef::Param(_)))
+            })
     }
 
     fn op(&mut self, op: &OpRef, env: &Env, argument: bool) -> Result<OpRef, Unspecialized> {
@@ -376,13 +393,16 @@ impl Specializer<'_> {
             Expr::Const(c) => Target::Const(c),
             _ if !self.reads_frame(value) => Target::Expr(value),
             _ => {
+                // Its binders use slots of the definition around the
+                // instance; a parameter of that definition has no value here.
                 let owner = self
                     .owners
                     .get(&instance)
                     .and_then(|d| self.original.defs.get(d.index()))
-                    .filter(|d| d.params.is_empty())
+                    .filter(|d| !self.reads_parameter(value, d))
                     .ok_or_else(|| Unspecialized::ExpressionBinding(self.decl_name(decl)))?;
                 let mut named: Def = owner.clone();
+                named.params.clear();
                 named.body = value;
                 named.source = None;
                 let id = DefId::from_index(self.out.defs.len());
@@ -395,15 +415,38 @@ impl Specializer<'_> {
     /// Whether the tree at `e` of the output reads a frame slot or an
     /// operator parameter.
     fn reads_frame(&self, e: ExprId) -> bool {
-        let mut stack = vec![e];
-        while let Some(e) = stack.pop() {
-            let node = &self.out.exprs[e.index()].expr;
-            if matches!(node, Expr::Local(_))
+        self.any(e, |node| {
+            matches!(node, Expr::Local(_))
                 || node
                     .op_refs()
                     .into_iter()
                     .any(|r| matches!(r, OpRef::Param(_)))
-            {
+        })
+    }
+
+    /// Whether the tree at `e` of the output reads a parameter of `owner`.
+    fn reads_parameter(&self, e: ExprId, owner: &Def) -> bool {
+        let parameter = |local: &LocalRef| {
+            local.up == 0
+                && owner
+                    .frame
+                    .get(local.slot.0 as usize)
+                    .is_none_or(|slot| slot.kind == SlotKind::Param)
+        };
+        self.any(e, |node| {
+            matches!(node, Expr::Local(local) if parameter(local))
+                || node
+                    .op_refs()
+                    .into_iter()
+                    .any(|r| matches!(r, OpRef::Param(_)))
+        })
+    }
+
+    fn any(&self, e: ExprId, found: impl Fn(&Expr) -> bool) -> bool {
+        let mut stack = vec![e];
+        while let Some(e) = stack.pop() {
+            let node = &self.out.exprs[e.index()].expr;
+            if found(node) {
                 return true;
             }
             node.for_each_child(|child| stack.push(child));
@@ -435,7 +478,15 @@ impl Specializer<'_> {
                     let target = match &b.value {
                         Arg::Expr { expr, .. } => self.value(e, b.decl, *expr, env)?,
                         Arg::Op { op, .. } => match self.op(op, env, false)? {
-                            OpRef::Def(d) => Target::Def(d),
+                            OpRef::Def(d) => {
+                                if self.captures(d) {
+                                    return Err(Unspecialized::OperatorBinding(
+                                        self.decl_name(b.decl),
+                                    ));
+                                }
+                                self.bound_operators.insert(d);
+                                Target::Def(d)
+                            }
                             OpRef::Std(op) => Target::Std(op),
                             _ => {
                                 return Err(Unspecialized::OperatorBinding(self.decl_name(b.decl)));
@@ -702,6 +753,7 @@ impl Ir {
                 .enumerate()
                 .map(|(i, d)| (d.body, DefId::from_index(i)))
                 .collect(),
+            bound_operators: BTreeSet::new(),
             prime_origins: HashMap::new(),
             cloned: 0,
         };
