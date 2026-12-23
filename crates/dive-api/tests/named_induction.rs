@@ -527,7 +527,7 @@ fn a_bound_around_next_keeps_a_guard_from_the_states_it_does_not_read() {
         &folder.0,
         "Bounded.tla",
         "---- MODULE Bounded ----\nEXTENDS Naturals\nVARIABLE x\n\
-         tab == [i \\in {0, 1} |-> 0]\nD == x > 1 \\/ tab[x] = 0\n\
+         D == x > 1 \\/ (CHOOSE i \\in {0, 1} : i = x) = x\n\
          Init == x = 0\nLayout == x \\in 0..3\nSafe == x <= 2\n\
          IndInv == x \\in 0..2 /\\ D\nNext == x < 2 /\\ D /\\ x' = x + 1\n====\n",
     );
