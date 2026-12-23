@@ -652,3 +652,456 @@ next = "NextBounded"
 invariants = ["IndInv"]
 step_init = "IndInit"
 safety = ["Inv"]
+
+# Seeded bugs: one textual change to each model of the 46-configuration peer
+# panel (Einstein already violates), found by mutation checked against TLC.
+
+[[query]]
+corpus = "examples"
+module = "specifications/DiningPhilosophers/APDiningPhilosophersPCal.tla"
+name = "seeded"
+config = "specifications/DiningPhilosophers/APDiningPhilosophersPCal.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "ExclusiveAccess"]
+mutation = { file = "specifications/DiningPhilosophers/DiningPhilosophersPCal.tla", old = "/\\ ~forks[RightFork(self)].clean", new = "/\\ TRUE", line = 163 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/FlashProtocol/APFlashWithMutex.tla"
+name = "seeded"
+config = "specifications/FlashProtocol/APFlashWithMutex.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "CacheStateProp", "CacheDataProp", "MemDataProp", "Lemma_1", "Lemma_2", "Lemma_3", "Lemma_4", "Lemma_5"]
+mutation = { file = "specifications/FlashProtocol/FlashWithMutex.tla", old = "/\\ Proc[src].CacheState = \"CACHE_E\"", new = "/\\ TRUE", line = 144 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/Composing/APHourClock.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/Composing/APHourClock.cfg"
+kind = "bounded"
+length = 10
+invariants = ["HCini"]
+mutation = { file = "specifications/SpecifyingSystems/Composing/HourClock.tla", old = "HCnxt  ==  hr' = IF hr # 12 THEN hr + 1 ELSE 1", new = "HCnxt  ==  hr' = IF hr = 12 THEN hr + 1 ELSE 1", line = 5 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/HourClock/APHourClock2.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/HourClock/APHourClock2.cfg"
+kind = "bounded"
+length = 10
+invariants = ["HCini"]
+mutation = { file = "specifications/SpecifyingSystems/HourClock/HourClock2.tla", old = "HCnxt2  ==  hr' = (hr % 12) + 1", new = "HCnxt2  ==  hr' = (hr % 12) + 2", line = 15 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/acp/APACP_SB.tla"
+name = "seeded"
+config = "specifications/acp/APACP_SB.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeInv"]
+mutation = { file = "specifications/acp/ACP_SB.tla", old = "/\\ coordinator.decision # undecided", new = "/\\ TRUE", line = 181 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/bosco/APbosco.tla"
+name = "seeded"
+config = "specifications/bosco/APbosco.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "Lemma3_0", "Lemma3_1", "Lemma4_0", "Lemma4_1"]
+mutation = { file = "specifications/bosco/bosco.tla", old = "/\\ rcvd0(self) >= moreNplus3Tdiv2", new = "/\\ TRUE", line = 96 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/glowingRaccoon/APclean.tla"
+name = "seeded"
+config = "specifications/glowingRaccoon/APclean.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "primerPositive", "preservationInvariant"]
+mutation = { file = "specifications/glowingRaccoon/clean.tla", old = "/\\ dna' = 0", new = "/\\ dna' = 1", line = 44 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/nbacg_guer01/APnbacg_guer01.tla"
+name = "seeded"
+config = "specifications/nbacg_guer01/APnbacg_guer01.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK"]
+mutation = { file = "specifications/nbacg_guer01/nbacg_guer01.tla", old = "/\\ nRcvdYes[i] < nSntYes + nSntYesF    (* receives a YES message *)", new = "/\\ TRUE", line = 87 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/CoffeeCan/APCoffeeCan.tla"
+name = "seeded"
+config = "specifications/CoffeeCan/APCoffeeCan.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeInvariant"]
+mutation = { file = "specifications/CoffeeCan/CoffeeCan.tla", old = "/\\ can.black >= 2", new = "/\\ TRUE", line = 61 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/GermanProtocol/APGermanCMPWithMutex.tla"
+name = "seeded"
+config = "specifications/GermanProtocol/APGermanCMPWithMutex.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "Coherence", "Lemma_1"]
+mutation = { file = "specifications/GermanProtocol/GermanCMPWithMutex.tla", old = "/\\ i \\in invSet", new = "/\\ TRUE", line = 61 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/MisraReachability/APParReach.tla"
+name = "seeded"
+config = "specifications/MisraReachability/APParReach.cfg"
+kind = "bounded"
+length = 10
+invariants = ["Inv"]
+mutation = { file = "specifications/MisraReachability/ParReach.tla", old = "/\\ IF toVroot[self] /= {}", new = "/\\ IF toVroot[self] = {}", line = 129 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/FIFO/APMCInnerFIFO.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/FIFO/APMCInnerFIFO.cfg"
+kind = "bounded"
+length = 10
+invariants = ["ChannelTypeInvariants"]
+mutation = { file = "specifications/SpecifyingSystems/FIFO/Channel.tla", old = "/\\ chan.ack = chan.rdy", new = "/\\ TRUE", line = 9 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/ReadersWriters/APReadersWriters.tla"
+name = "seeded"
+config = "specifications/ReadersWriters/APReadersWriters.cfg"
+kind = "bounded"
+length = 10
+invariants = ["Safety"]
+mutation = { file = "specifications/ReadersWriters/ReadersWriters.tla", old = "/\\ readers = {}", new = "/\\ TRUE", line = 51 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/Liveness/APHourClock.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/Liveness/APHourClock.cfg"
+kind = "bounded"
+length = 10
+invariants = ["HCini"]
+mutation = { file = "specifications/SpecifyingSystems/Liveness/HourClock.tla", old = "HCnxt  ==  hr' = IF hr # 12 THEN hr + 1 ELSE 1", new = "HCnxt  ==  hr' = IF hr = 12 THEN hr + 1 ELSE 1", line = 5 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/ewd840/APEWD840.tla"
+name = "seeded"
+config = "specifications/ewd840/APEWD840.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "TerminationDetection"]
+mutation = { file = "specifications/ewd840/EWD840.tla", old = "/\\ tpos = i", new = "/\\ TRUE", line = 59 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/c1cs/APc1cs.tla"
+name = "seeded"
+config = "specifications/c1cs/APc1cs.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "Validity", "Agreement", "WeakAgreement"]
+mutation = { file = "specifications/c1cs/c1cs.tla", old = "/\\ msg \\in bcastMsg", new = "/\\ TRUE", line = 59 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/glowingRaccoon/APstages.tla"
+name = "seeded"
+config = "specifications/glowingRaccoon/APstages.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK"]
+mutation = { file = "specifications/glowingRaccoon/stages.tla", old = "/\\ tee' = \"TooHot\"", new = "/\\ tee' = \"annealed\"", line = 30 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/MissionariesAndCannibals/APMissionariesAndCannibals.tla"
+name = "seeded"
+config = "specifications/MissionariesAndCannibals/APMissionariesAndCannibals.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "Solution"]
+mutation = { file = "specifications/MissionariesAndCannibals/MissionariesAndCannibals.tla", old = "/\\ IsSafe(newOtherBank)", new = "/\\ TRUE", line = 169 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/FiniteMonotonic/APReplicatedLog.tla"
+name = "seeded"
+config = "specifications/FiniteMonotonic/APReplicatedLog.cfg"
+kind = "bounded"
+length = 10
+invariants = ["Safety"]
+mutation = { file = "specifications/FiniteMonotonic/ReplicatedLog.tla", old = "/\\ executed[n] < Len(log)", new = "/\\ TRUE", line = 29 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/HourClock/APHourClock.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/HourClock/APHourClock.cfg"
+kind = "bounded"
+length = 10
+invariants = ["HCini"]
+mutation = { file = "specifications/SpecifyingSystems/HourClock/HourClock.tla", old = "HCnxt  ==  hr' = IF hr # 12 THEN hr + 1 ELSE 1", new = "HCnxt  ==  hr' = IF hr = 12 THEN hr + 1 ELSE 1", line = 5 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/Liveness/APLiveHourClock.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/Liveness/APLiveHourClock.cfg"
+kind = "bounded"
+length = 10
+invariants = ["HCini"]
+mutation = { file = "specifications/SpecifyingSystems/Liveness/HourClock.tla", old = "HCnxt  ==  hr' = IF hr # 12 THEN hr + 1 ELSE 1", new = "HCnxt  ==  hr' = IF hr = 12 THEN hr + 1 ELSE 1", line = 5 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/chang_roberts/APChangRoberts.tla"
+name = "seeded"
+config = "specifications/chang_roberts/APChangRoberts.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "Correctness"]
+mutation = { file = "specifications/chang_roberts/ChangRoberts.tla", old = "succ(n) == IF n=N THEN 1 ELSE n+1", new = "succ(n) == IF n=N THEN 1 ELSE n+ 2", line = 29 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/ewd840/APSyncTerminationDetection.tla"
+name = "seeded"
+config = "specifications/ewd840/APSyncTerminationDetection.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "TDCorrect"]
+mutation = { file = "specifications/ewd840/SyncTerminationDetection.tla", old = "/\\ active[i]", new = "/\\ TRUE", line = 38 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/lamport_mutex/APLamportMutex.tla"
+name = "seeded"
+config = "specifications/lamport_mutex/APLamportMutex.cfg"
+kind = "bounded"
+length = 10
+invariants = ["Mutex"]
+mutation = { file = "specifications/lamport_mutex/LamportMutex.tla", old = "/\\ ack[p] = Proc", new = "/\\ TRUE", line = 126 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/tcp/APtcp.tla"
+name = "seeded"
+config = "specifications/tcp/APtcp.cfg"
+kind = "bounded"
+length = 10
+invariants = ["Inv"]
+mutation = { file = "specifications/tcp/tcp.tla", old = "/\\ connstate[local] = \"CLOSED\"", new = "/\\ TRUE", line = 42 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/CigaretteSmokers/APCigaretteSmokers.tla"
+name = "seeded"
+config = "specifications/CigaretteSmokers/APCigaretteSmokers.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "AtMostOne"]
+mutation = { file = "specifications/CigaretteSmokers/CigaretteSmokers.tla", old = "/\\ dealer' = {}", new = "/\\ dealer' = {{}}", line = 40 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/AsynchronousInterface/APAsynchInterface.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/AsynchronousInterface/APAsynchInterface.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeInvariant"]
+mutation = { file = "specifications/SpecifyingSystems/AsynchronousInterface/AsynchInterface.tla", old = "/\\ rdy' = 1 - rdy", new = "/\\ rdy' = 0 - rdy", line = 16 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/AsynchronousInterface/APChannel.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/AsynchronousInterface/APChannel.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeInvariant"]
+mutation = { file = "specifications/SpecifyingSystems/AsynchronousInterface/Channel.tla", old = "/\\ chan' = [chan EXCEPT !.val = d, !.rdy = 1 - @]", new = "/\\ chan' = [chan EXCEPT !.val = d, !.rdy = 0 - @]", line = 12 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/bcastFolklore/APbcastFolklore.tla"
+name = "seeded"
+config = "specifications/bcastFolklore/APbcastFolklore.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK"]
+mutation = { file = "specifications/bcastFolklore/bcastFolklore.tla", old = "/\\ pc' = [pc EXCEPT ![self] = \"AC\"]", new = "/\\ pc' = [pc EXCEPT ![self] = \"ECHO\"]", line = 71 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/Moving_Cat_Puzzle/APCat.tla"
+name = "seeded"
+config = "specifications/Moving_Cat_Puzzle/APCat.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK"]
+mutation = { file = "specifications/Moving_Cat_Puzzle/Cat.tla", old = "/\\ cat_box' \\in Boxes", new = "/\\ cat_box' \\notin Boxes", line = 60 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/Disruptor/APDisruptor_MPMC.tla"
+name = "seeded"
+config = "specifications/Disruptor/APDisruptor_MPMC.cfg"
+kind = "bounded"
+length = 10
+invariants = ["NoDataRaces"]
+mutation = { file = "specifications/Disruptor/Disruptor_MPMC.tla", old = "/\\ pc[t] = from", new = "/\\ TRUE", line = 60 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/FIFO/APInnerFIFOInstanced.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/FIFO/APInnerFIFOInstanced.cfg"
+kind = "bounded"
+length = 10
+invariants = ["ChannelTypeInvariants"]
+mutation = { file = "specifications/SpecifyingSystems/FIFO/InnerFIFOInstanced.tla", old = "/\\ in' = [in EXCEPT !.val = d, !.rdy = 1 - @]", new = "/\\ in' = [in EXCEPT !.val = d, !.rdy = 0 - @]", line = 38 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/FIFO/APChannel.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/FIFO/APChannel.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeInvariant"]
+mutation = { file = "specifications/SpecifyingSystems/FIFO/Channel.tla", old = "/\\ chan' = [chan EXCEPT !.val = d, !.rdy = 1 - @]", new = "/\\ chan' = [chan EXCEPT !.val = d, !.rdy = 0 - @]", line = 12 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/spanning/APspanning.tla"
+name = "seeded"
+config = "specifications/spanning/APspanning.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK"]
+mutation = { file = "specifications/spanning/APspanning.tla", old = "nbrsVal == { <<\"p1_OF_PROC\", \"p2_OF_PROC\">>, <<\"p2_OF_PROC\", \"p1_OF_PROC\">>,", new = "nbrsVal == { <<\"p1_OF_PROC\", \"p3_OF_PROC\">>, <<\"p2_OF_PROC\", \"p1_OF_PROC\">>,", line = 32 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/Disruptor/APDisruptor_SPMC.tla"
+name = "seeded"
+config = "specifications/Disruptor/APDisruptor_SPMC.cfg"
+kind = "bounded"
+length = 10
+invariants = ["NoDataRaces"]
+mutation = { file = "specifications/Disruptor/Disruptor_SPMC.tla", old = "/\\ min_read >= next - Size", new = "/\\ TRUE", line = 81 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/DieHard/APDieHarder.tla"
+name = "seeded"
+config = "specifications/DieHard/APDieHarder.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK"]
+mutation = { file = "specifications/DieHard/DieHarder.tla", old = "IN  contents' = [contents EXCEPT ![j] = @ - amountPoured,", new = "IN  contents' = [contents EXCEPT ![j] = @ + amountPoured,", line = 62 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpanningTree/APSpanTree.tla"
+name = "seeded"
+config = "specifications/SpanningTree/APSpanTree.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK"]
+mutation = { file = "specifications/SpanningTree/SpanTree.tla", old = "/\\ \\E d \\in (dist[m]+1) .. (dist[n] - 1) :", new = "/\\ \\E d \\in (dist[m]-1) .. (dist[n] - 1) :", line = 72 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/Composing/APChannel.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/Composing/APChannel.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeInvariant"]
+mutation = { file = "specifications/SpecifyingSystems/Composing/Channel.tla", old = "/\\ chan' = [chan EXCEPT !.val = d, !.rdy = 1 - @]", new = "/\\ chan' = [chan EXCEPT !.val = d, !.rdy = 0 - @]", line = 12 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/SpecifyingSystems/FIFO/APInnerFIFO.tla"
+name = "seeded"
+config = "specifications/SpecifyingSystems/FIFO/APInnerFIFO.cfg"
+kind = "bounded"
+length = 10
+invariants = ["ChannelTypeInvariants"]
+mutation = { file = "specifications/SpecifyingSystems/FIFO/Channel.tla", old = "/\\ chan' = [chan EXCEPT !.val = d, !.rdy = 1 - @]", new = "/\\ chan' = [chan EXCEPT !.val = d, !.rdy = 0 - @]", line = 12 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/transaction_commit/APTCommit.tla"
+name = "seeded"
+config = "specifications/transaction_commit/APTCommit.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TCTypeOK", "TCConsistent"]
+mutation = { file = "specifications/transaction_commit/TCommit.tla", old = "/\\ canCommit", new = "/\\ TRUE", line = 35 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/GermanProtocol/APGermanControl.tla"
+name = "seeded"
+config = "specifications/GermanProtocol/APGermanControl.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "Coherence"]
+mutation = { file = "specifications/GermanProtocol/GermanControl.tla", old = "/\\ chan2[i] = \"Inv\"", new = "/\\ TRUE", line = 74 }
+
+[[query]]
+corpus = "examples"
+module = "specifications/FiniteMonotonic/APCRDT.tla"
+name = "seeded"
+config = "specifications/FiniteMonotonic/APCRDT.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "Safety"]
+mutation = { file = "specifications/FiniteMonotonic/CRDT.tla", old = "Max(counter[n][nodeView], counter[o][nodeView])", new = "Max(counter[n][nodeView], counter[o][nodeView]) + 1" }
+
+[[query]]
+corpus = "examples"
+module = "specifications/barriers/APBarrier.tla"
+name = "seeded"
+config = "specifications/barriers/APBarrier.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK"]
+mutation = { file = "specifications/barriers/Barrier.tla", old = "![self] = \"b1\"", new = "![self] = \"b2\"" }
+
+[[query]]
+corpus = "examples"
+module = "specifications/ewd426/APTokenRing.tla"
+name = "seeded"
+config = "specifications/ewd426/APTokenRing.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK"]
+mutation = { file = "specifications/ewd426/TokenRing.tla", old = "(c[N-1]+ 1) % M", new = "c[N-1]+ 1" }
+
+[[query]]
+corpus = "examples"
+module = "specifications/GermanProtocol/APGermanData.tla"
+name = "seeded"
+config = "specifications/GermanProtocol/APGermanData.cfg"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "Coherence", "DataProp", "TransactionConsistency", "DirectoryAccurate", "ExclusiveIsolation", "WritebackCarriesLatest"]
+mutation = { file = "specifications/GermanProtocol/GermanData.tla", old = "/\\ memData' = chan3[i].data", new = "/\\ UNCHANGED memData" }
