@@ -179,6 +179,21 @@ pub struct InferredPathDialect {
     domain: RefCell<Option<Bdd>>,
 }
 
+impl InferredPathDialect {
+    /// The dialect of the trial over `inferred`; `None` reads `Init`.
+    pub(crate) fn over(inferred: Option<Types>) -> Self {
+        Self {
+            inferred,
+            ..Self::default()
+        }
+    }
+
+    /// The alternatives the bound relation leaves the layout for.
+    pub(crate) fn escapes(&self) -> infer::Escapes {
+        self.escapes.borrow().clone()
+    }
+}
+
 impl Dialect for InferredPathDialect {
     fn kind(&self) -> &'static str {
         "path"
@@ -899,7 +914,7 @@ fn fresh(
 /// ([`OUTSIDE_LAYOUT`]): the layers before that source are exact, since
 /// every action of a source is recorded on its exact guard. The next trial
 /// grows the layout by the recorded escapes ([`infer::grow_layout`]), up to
-/// [`infer::TRIALS`] trials.
+/// [`infer::TRIALS`] trials, or one for each step of the longest path.
 fn inferred(
     manager: &mut Manager,
     input: &SymbolicInput,
@@ -910,7 +925,18 @@ fn inferred(
 ) -> Result<Answer, Error> {
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
-    for number in 0..infer::TRIALS {
+    // A counter grows its layout by one value a trial, and a path of `k`
+    // steps meets `k` new values; a field holds at most `FIELD_LIMIT`.
+    let longest = query
+        .bounds
+        .iter()
+        .copied()
+        .chain(query.k_induction)
+        .max()
+        .unwrap_or(0);
+    let longest = usize::try_from(longest).unwrap_or(usize::MAX);
+    let trials = infer::TRIALS.max(longest.saturating_add(2).min(infer::FIELD_LIMIT));
+    for number in 0..trials {
         if number > 0 {
             let announced = crate::probe::property_infer::escapes(&*probe, &escaped)?;
             probe.trial(&announced);
@@ -961,7 +987,7 @@ fn inferred(
 }
 
 /// Binds `input` with `dialect` for a path query.
-fn bind_path(
+pub(crate) fn bind_path(
     manager: &mut Manager,
     input: &SymbolicInput,
     type_invariant: Option<&str>,

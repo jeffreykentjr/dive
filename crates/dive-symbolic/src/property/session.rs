@@ -48,7 +48,7 @@ use crate::input::SymbolicInput;
 use crate::model::{Assigned, Bound, Cx, Env};
 use crate::ops;
 use crate::predicate;
-use crate::probe::{self, Probe};
+use crate::probe::{self, Probe, Silent};
 use crate::pyjson::Json;
 use crate::report::{Row, Status};
 use crate::seal::{self, Receipt};
@@ -289,7 +289,18 @@ pub fn step(
     };
     let unreadable = state.unreadable.take();
     let layout = options.type_invariant.as_deref();
-    let mut bound = model::bind_property(manager, input, layout, property, limits, probe)?;
+    let mut bound = match model::bind_property(manager, input, layout, property, limits, probe) {
+        Err(refusal) if refusal.is_unsupported() => model::bind_inferred(
+            manager,
+            input,
+            layout,
+            property,
+            limits,
+            refusal,
+            &mut Silent,
+        )?,
+        bound => bound?,
+    };
     let dialect_state = Property::of(&bound)
         .ok_or_else(|| Error::Bug("a property proof without its dialect".to_owned()))?;
     let infer_layout = dialect_state.infer_layout();
