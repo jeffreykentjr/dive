@@ -45,6 +45,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod admission;
+use admission::check_config;
+use admission::safety_only;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -329,56 +333,6 @@ fn reaches_substitution(ir: &Ir, root: ExprId) -> bool {
     false
 }
 
-/// Whether `e` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
-/// conjunctions, universal quantifiers, labels, instance substitutions and
-/// definitions.
-///
-/// `seen` holds the definitions already decided, so a definition shared by
-/// several conjuncts is walked once.
-fn fairness(
-    ir: &Ir,
-    e: ExprId,
-    depth: usize,
-    seen: &mut std::collections::HashMap<DefId, bool>,
-) -> bool {
-    use dive_ir::{Expr, JunctionKind, OpRef, QuantKind};
-    if depth > 64 {
-        return false;
-    }
-    let mut def_body = |d: DefId| {
-        if let Some(&known) = seen.get(&d) {
-            return known;
-        }
-        let def = ir.def(d);
-        let fair = def.std.is_none() && fairness(ir, def.body, depth + 1, seen);
-        seen.insert(d, fair);
-        fair
-    };
-    match ir.expr(e) {
-        Expr::Wf { .. } | Expr::Sf { .. } => true,
-        Expr::Quant {
-            kind: QuantKind::Forall,
-            body,
-            ..
-        }
-        | Expr::Label { body, .. }
-        | Expr::Subst { body, .. } => fairness(ir, *body, depth + 1, seen),
-        Expr::Junction {
-            kind: JunctionKind::And,
-            items,
-            ..
-        } => items
-            .iter()
-            .all(|&item| fairness(ir, item, depth + 1, seen)),
-        Expr::Def(d)
-        | Expr::Apply {
-            callee: OpRef::Def(d),
-            ..
-        } => def_body(*d),
-        _ => false,
-    }
-}
-
 /// The specification the engines read, and what each role's expression is
 /// written as in it.
 struct Exported {
@@ -436,30 +390,6 @@ fn named(
             })
         })
         .collect()
-}
-
-fn check_config(cfg: &dive_config::ModelConfig, orbits: bool) -> Result<(), ExportError> {
-    if (!orbits && !cfg.properties.is_empty())
-        || !cfg.action_constraints.is_empty()
-        || cfg.view.is_some()
-        || cfg.alias.is_some()
-        || !cfg.postconditions.is_empty()
-        || cfg.periodic.is_some()
-        || cfg.rl_reward.is_some()
-        || !cfg.possible.is_empty()
-    {
-        return Err(unsupported(
-            "symbolic checking admits safety invariants and deadlock only",
-        ));
-    }
-    // A module-scoped entry binds as TLC binds it; the model records what
-    // it redirects or assigns.
-    if cfg.constants.iter().any(|entry| {
-        matches!(entry, dive_config::ConstantEntry::Assignment { args, .. } if !args.is_empty())
-    }) {
-        return Err(unsupported("unsupported operator constant binding"));
-    }
-    Ok(())
 }
 
 fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, ExportError> {
@@ -621,24 +551,6 @@ fn value_overrides(
     Ok(overrides)
 }
 
-/// Fairness in the behavior specification constrains infinite behaviors
-/// only; Core and TLC check invariants and deadlock on the reachable states
-/// without it. Any other temporal premise keeps the refusal.
-fn safety_only(ir: &Ir, m: &dive_model::Model, orbits: bool) -> Result<(), ExportError> {
-    let mut seen = std::collections::HashMap::new();
-    if !m
-        .temporals
-        .iter()
-        .all(|t| fairness(ir, t.pred.expr, 0, &mut seen))
-        || (!orbits && !m.implied_actions.is_empty())
-        || !m.implied_inits.is_empty()
-        || !m.implied_temporals.is_empty()
-    {
-        return Err(unsupported("temporal or implied obligations"));
-    }
-    Ok(())
-}
-
 /// How `profile` reads a cfg file and binds a model.
 fn profile_options(profile: Profile) -> (dive_config::Options, dive_model::BindOptions) {
     match profile {
@@ -776,7 +688,10 @@ fn bind(
     // Refused, if at all, where it always was; the engines read each value
     // override in place of its definition.
     let overrides = value_overrides(&m);
-    let exported = exported(ir, &m, &cfg, orbits, overrides.as_ref().ok());
+    // The engines read the bound IR, which carries the Java overrides TLC
+    // loads (the pinned Hanoi `Bits.class`) in place of the module's TLA+
+    // bodies.
+    let exported = exported(&m.ir, &m, &cfg, orbits, overrides.as_ref().ok());
     let (ir, init) = initial(&m, &exported)?;
     let next = role(
         &m,
