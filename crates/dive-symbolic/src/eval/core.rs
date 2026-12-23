@@ -1064,8 +1064,7 @@ fn differ(left: &Key, right: &Key) -> bool {
     if let Some(answer) = scalars_differ(left, right) {
         return answer;
     }
-    let missing =
-        |a: &[Key], b: &[Key]| a.iter().any(|a| b.iter().all(|b| differ(a, b)));
+    let missing = |a: &[Key], b: &[Key]| a.iter().any(|a| b.iter().all(|b| differ(a, b)));
     match (left, right) {
         (Key::Str(text), Key::Tuple(members)) | (Key::Tuple(members), Key::Str(text)) => {
             text.chars().count() != members.len()
@@ -1106,8 +1105,7 @@ fn tlc_differ(left: &Key, right: &Key) -> bool {
             a.len() != b.len()
                 || (left != right
                     && a.iter().all(|(field, a)| {
-                        b.iter()
-                            .all(|(other, b)| field != other || compares(a, b))
+                        b.iter().all(|(other, b)| field != other || compares(a, b))
                     }))
         }
         (Key::Subset(a), Key::Subset(b)) => {
