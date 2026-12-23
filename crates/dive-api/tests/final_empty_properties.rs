@@ -1,10 +1,8 @@
 //! Literal-empty property selection uses the ordinary safety contract on
 //! Core. These cases compared the retired reference final route with the
 //! reference safety engine until #791; they now assert Core's results.
-#[path = "support/core_final.rs"]
-mod core_final;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::core_final;
+use crate::refused;
 use core_final::Outcome;
 use dive_api::trace::{Ending, SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_runtime::{CheckOptions, CheckResult, Verdict};

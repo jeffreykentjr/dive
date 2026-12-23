@@ -1,6 +1,5 @@
 //! Original nested-query primary statuses, counts and independently checked words.
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 use dive_api::{CheckRequest, ExitConvention, Store};
 use serde_json::Value;
 use std::path::PathBuf;

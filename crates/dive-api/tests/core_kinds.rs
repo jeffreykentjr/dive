@@ -14,8 +14,7 @@
 //! `<<1>> # [a |-> 1]`), is the `unspecified-value` error, and one TLA+
 //! decides (`"a" \notin {"b", "c"}`) is answered.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_kinds.json");
 
 use std::path::Path;

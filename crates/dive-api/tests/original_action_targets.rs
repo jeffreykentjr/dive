@@ -2,8 +2,7 @@
 //! checking. The typed stage and action/state causes of these failures were
 //! exposed only by the retired reference final route (#791); Core refuses
 //! the failure report by name.
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 use dive_api::{CheckRequest, ExitConvention};
 use std::path::PathBuf;
 type TestResult = Result<(), Box<dyn std::error::Error>>;

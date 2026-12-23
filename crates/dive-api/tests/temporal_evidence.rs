@@ -5,8 +5,7 @@
 //! tested in `core_temporal_resources.rs`.
 #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
 
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 
 use dive_runtime::CheckOptions;
 use std::sync::Arc;

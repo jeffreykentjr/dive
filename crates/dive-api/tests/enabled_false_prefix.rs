@@ -3,8 +3,7 @@
 //! `enabled-false-prefix` corpus controls; their goldens come from the pinned
 //! TLC through the harness.
 #![allow(clippy::expect_used, reason = "test fixture construction")]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, ExitConvention};

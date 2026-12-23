@@ -12,33 +12,33 @@ fail-fast = false
 # Hosted-minute budget (docs/developer/ci.md, 2026-12-09): the filter also leaves out
 # the slowest tests of features frozen through v0.3 (distributed workers, checkpoint
 # recovery) and the whole-worker-range sweeps, about 560 of 2,920 test-seconds; the
-# fast refusal tests of those binaries stay.
+# fast refusal tests of those files stay.
 [profile.ci]
 fail-fast = false
 failure-output = "immediate-final"
 slow-timeout = { period = "60s", terminate-after = 3 }
 default-filter = """
 not (
-    binary_id(dive-api::native_checkpoint_spill)
-    | (binary_id(dive-api::core_candidates) & test(=candidate_spill_preserves_profiles_stores_widths_history_and_independent_words))
-    | binary_id(dive-api::core_golden)
-    | binary_id(dive-api::native_checkpoint_runtime_names)
-    | binary_id(dive-api::native_checkpoint_keys)
-    | binary_id(dive-api::view_normalization)
-    | (binary_id(dive-api::core_view_liveness) & test(=deadlock_checking_certifies_a_large_view))
-    | binary_id(dive-api::storage_tuple_function)
-    | binary_id(dive-api::process_procedure_checksum)
-    | binary_id(dive-api::recursive_procedure_checksum)
-    | binary_id(dive-api::acyclic_procedure_checksum)
-    | binary_id(dive-api::nested_procedure_checksum)
-    | binary_id(dive-api::multiline)
-    | binary_id(dive-api::material_capture)
-    | (binary_id(dive-api::configured_random) & (
-        test(=property_bearing_final_routes_do_not_return_configured_rng_false_verdicts)
-        | test(=configured_random_corrects_both_wrong_verdicts_and_matches_direct_api_reports)
+    (binary_id(dive-api::storage) & test(/^native_checkpoint_spill::/))
+    | (binary_id(dive-api::core) & test(=core_candidates::candidate_spill_preserves_profiles_stores_widths_history_and_independent_words))
+    | (binary_id(dive-api::core) & test(/^core_golden::/))
+    | (binary_id(dive-api::storage) & test(/^native_checkpoint_runtime_names::/))
+    | (binary_id(dive-api::storage) & test(/^native_checkpoint_keys::/))
+    | (binary_id(dive-api::storage) & test(/^view_normalization::/))
+    | (binary_id(dive-api::core) & test(=core_view_liveness::deadlock_checking_certifies_a_large_view))
+    | (binary_id(dive-api::storage) & test(/^storage_tuple_function::/))
+    | (binary_id(dive-api::pluscal) & test(/^process_procedure_checksum::/))
+    | (binary_id(dive-api::pluscal) & test(/^recursive_procedure_checksum::/))
+    | (binary_id(dive-api::pluscal) & test(/^acyclic_procedure_checksum::/))
+    | (binary_id(dive-api::pluscal) & test(/^nested_procedure_checksum::/))
+    | (binary_id(dive-api::pluscal) & test(/^multiline::/))
+    | (binary_id(dive-api::storage) & test(/^material_capture::/))
+    | (binary_id(dive-api::semantics) & (
+        test(=configured_random::property_bearing_final_routes_do_not_return_configured_rng_false_verdicts)
+        | test(=configured_random::configured_random_corrects_both_wrong_verdicts_and_matches_direct_api_reports)
     ))
-    | (binary_id(dive-api::native_checkpoint) & test(/^frontier_recovery_/))
-    | (binary_id(dive-api::predecessor_spill) & test(=zero_tiny_logs_equal_memory_at_all_worker_widths_and_chaos))
+    | (binary_id(dive-api::storage) & test(/^native_checkpoint::frontier_recovery_/))
+    | (binary_id(dive-api::storage) & test(=predecessor_spill::zero_tiny_logs_equal_memory_at_all_worker_widths_and_chaos))
     | (binary_id(dive-store::state_fingerprint) & test(=fingerprint_and_exact_membership_agree_on_a_large_sample))
     | (binary_id(dive-cli::ordinary_final) & test(=default_schedule_stops_at_the_first_due_level))
     | (binary_id(dive-cli::distributed) & test(=four_process_workers_match_local_results_deterministically_across_verdicts))
@@ -50,23 +50,23 @@ not (
         | test(=keys_must_be_present_exact_and_shared)
         | test(=a_unit_longer_than_the_worker_deadline_is_reported_by_the_worker)
     ))
-    | (binary_id(dive-api::distributed) & (
-        test(=rust_consumers_use_two_processes_with_exact_words_and_owned_construction_history)
-        | test(=owned_alias_receiver_and_normalization_demand_cross_actual_worker_processes)
-        | test(=a_worker_process_restarts_and_uncommitted_units_continue_at_the_same_epoch)
-        | test(=identity_key_and_unsupported_combinations_refuse_before_search_and_caps_never_hold)
-        | test(=per_unit_successor_admission_does_not_cap_ordinary_local_checking)
+    | (binary_id(dive-api::storage) & (
+        test(=distributed::rust_consumers_use_two_processes_with_exact_words_and_owned_construction_history)
+        | test(=distributed::owned_alias_receiver_and_normalization_demand_cross_actual_worker_processes)
+        | test(=distributed::a_worker_process_restarts_and_uncommitted_units_continue_at_the_same_epoch)
+        | test(=distributed::identity_key_and_unsupported_combinations_refuse_before_search_and_caps_never_hold)
+        | test(=distributed::per_unit_successor_admission_does_not_cap_ordinary_local_checking)
     ))
-    | (binary_id(dive-api::core_checkpoint) & (
-        test(=transformed_spilled_and_disk_recovery_preserves_actual_words)
-        | test(=malformed_archive_identity_no_replace_and_storage_failures_never_certify)
-        | test(=pause_fresh_owner_resume_matches_uninterrupted)
+    | (binary_id(dive-api::core) & (
+        test(=core_checkpoint::transformed_spilled_and_disk_recovery_preserves_actual_words)
+        | test(=core_checkpoint::malformed_archive_identity_no_replace_and_storage_failures_never_certify)
+        | test(=core_checkpoint::pause_fresh_owner_resume_matches_uninterrupted)
     ))
-    | (binary_id(dive-api::core_parallel) & (
-        test(=every_worker_count_gives_the_one_worker_result)
+    | (binary_id(dive-api::core) & (
+        test(=core_parallel::every_worker_count_gives_the_one_worker_result)
     ))
-    | (binary_id(dive-api::core_compat) & (
-        test(=parallel_compat_runs_give_the_one_worker_result)
+    | (binary_id(dive-api::core) & (
+        test(=core_compat::parallel_compat_runs_give_the_one_worker_result)
     ))
 )
 """

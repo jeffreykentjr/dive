@@ -1,7 +1,6 @@
 //! Canonical conversions, real argument errors and nominal compatibility gaps.
 #![allow(clippy::expect_used, reason = "pinned fixtures and model results")]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckReport, CheckRequest, ExitConvention, check_file};

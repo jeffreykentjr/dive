@@ -1,7 +1,6 @@
 //! File simulation retains independent validity for executed native choices.
 #![allow(clippy::expect_used, reason = "fixture setup and exact report checks")]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 use dive_api::{SimulateRequest, simulate_file};
 

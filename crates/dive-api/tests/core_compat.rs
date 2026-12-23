@@ -12,8 +12,7 @@
 //! (`CompatBigNumeral`), and the refusal of a comparison TLC fails on
 //! (`CompatShape`).
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_compat.json");
 
 use std::path::{Path, PathBuf};

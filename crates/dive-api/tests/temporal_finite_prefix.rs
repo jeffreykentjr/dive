@@ -11,8 +11,7 @@
 //! in both profiles, once the states at the prefix's depth are expanded.
 #![allow(clippy::expect_used, clippy::panic, reason = "test setup")]
 
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 
 use core_final::Files;
 use dive_api::ExitConvention;

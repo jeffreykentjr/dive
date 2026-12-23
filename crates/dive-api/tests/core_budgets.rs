@@ -9,8 +9,7 @@
 //! several of them on both engines, and the reports must agree. The time
 //! and memory limits are checked on a model too large to finish.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_budgets.json");
 
 use std::path::{Path, PathBuf};

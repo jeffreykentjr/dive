@@ -1,6 +1,5 @@
 //! Ordered Next replay keeps primary facts and proves its diagnostic context.
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/ordered_next_words.json");
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, check_file};

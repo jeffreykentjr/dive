@@ -1,10 +1,9 @@
 //! The real empty-BASE Init witness reaches its invariant and independent replay.
 #![allow(clippy::expect_used, reason = "bounded primary corpus controls")]
 
+use crate::refused;
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, ExitConvention};
-#[path = "support/refused.rs"]
-mod refused;
 
 #[test]
 fn empty_subset_bases_reach_the_initial_invariant_and_validate_the_finite_word() {

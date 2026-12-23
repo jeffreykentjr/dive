@@ -1,6 +1,5 @@
 //! Core DFID preserves finite visitation certificates and actual concrete words.
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_dfid.json");
 use dive_api::{DfidRequest, dfid_file};
 use std::path::PathBuf;
