@@ -159,7 +159,7 @@ impl Dialect for PathDialect {
         };
         let invalid = cx.manager.any(outside.values())?;
         let emitted = cx.manager.and(guard, &invalid)?;
-        cx.model.invalid_sources = cx.manager.or(&cx.model.invalid_sources, &emitted)?;
+        cx.model.record_escaped(cx.manager, emitted);
         Ok(true)
     }
 }
@@ -227,7 +227,9 @@ impl Dialect for InferredPathDialect {
         let Some(guard) = guard else {
             return Ok(false);
         };
-        infer::escape(cx, &self.domain, &self.escapes, path, outside, guard)?;
+        for sources in infer::escape(cx, &self.domain, &self.escapes, path, outside, guard)? {
+            cx.model.record_escaped(cx.manager, sources);
+        }
         Ok(true)
     }
 }
@@ -524,8 +526,10 @@ fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> 
             .check_action_partials(cx.manager, &admitted)
             .map_err(TrialError::induction_partial)?;
     }
-    let invalid = cx.manager.and(&admitted, &cx.model.invalid_sources)?;
-    require(cx.manager.is_false(&invalid), OUTSIDE_LAYOUT)?;
+    require(
+        !cx.model.leaves_layout(cx.manager, &admitted)?,
+        OUTSIDE_LAYOUT,
+    )?;
     let next = schedule::forward(cx, &admitted)?;
     match stage {
         Stage::Layer => probe::path::layer(cx, &next)?,

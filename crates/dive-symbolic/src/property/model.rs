@@ -503,7 +503,10 @@ impl Dialect for Property {
         if !self.infer_layout {
             return Ok(false);
         }
-        infer::escape(cx, &self.layout_domain, &self.escapes, path, outside, guard)?;
+        for sources in infer::escape(cx, &self.layout_domain, &self.escapes, path, outside, guard)?
+        {
+            cx.model.invalid_sources = cx.manager.or(&cx.model.invalid_sources, &sources)?;
+        }
         Ok(true)
     }
 
