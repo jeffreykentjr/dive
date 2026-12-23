@@ -445,7 +445,8 @@ pub struct Model {
     pub invalid_sources: Bdd,
     /// More such sources, as the separate terms a symbolic path records:
     /// their union can be far larger than any layer it is tested against,
-    /// so it is never built ([`Model::leaves_layout`]).
+    /// so it is never built ([`Model::leaves_layout`]). They may also hold
+    /// states with a spare bit pattern, which no layer holds.
     pub escaped_sources: Vec<Bdd>,
     /// Which formula is being read for a dialect that checks partial
     /// operators against the states it reaches
