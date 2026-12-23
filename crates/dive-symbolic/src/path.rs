@@ -56,10 +56,6 @@ pub const STRATEGY: &str = "symbolic-path";
 
 /// Refusal: the configuration declares a `SYMMETRY`.
 pub const SYMMETRY: &str = "symbolic paths with SYMMETRY";
-/// Refusal: the configuration sets `CHECK_DEADLOCK TRUE`.
-pub const EXPLICIT_DEADLOCK: &str = "symbolic paths with explicit CHECK_DEADLOCK TRUE";
-/// Refusal: the configuration names no invariant.
-pub const NO_INVARIANT: &str = "symbolic paths require a configured invariant";
 /// Refusal: an admitted state of a layer takes an action whose assignment
 /// leaves the layout.
 pub const OUTSIDE_LAYOUT: &str = LayoutExit::PathSource.reason();
@@ -317,15 +313,15 @@ pub fn layout_invariant<'a>(input: &SymbolicInput, requested: Option<&'a str>) -
     })
 }
 
-/// The refusals `check` makes before it binds the document.
+/// The refusals `check` makes before it binds the document. A
+/// configuration with no invariant is checked for deadlock and evaluation
+/// errors, like one that names `CHECK_DEADLOCK TRUE`.
 ///
 /// # Errors
 ///
-/// [`SYMMETRY`], [`EXPLICIT_DEADLOCK`] or [`NO_INVARIANT`], in that order.
+/// [`SYMMETRY`].
 pub fn admit(input: &SymbolicInput) -> Result<(), Error> {
-    require(input.symmetry.is_none(), SYMMETRY)?;
-    require(!input.explicit_deadlock, EXPLICIT_DEADLOCK)?;
-    require(!input.invariants.is_empty(), NO_INVARIANT)
+    require(input.symmetry.is_none(), SYMMETRY)
 }
 
 /// The canonical digest of a document: the SHA-256 of its JSON form packed
