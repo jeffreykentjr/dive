@@ -185,6 +185,22 @@ Rules every producer and consumer relies on:
   one choice. Branch splitting follows Core, including every `\/` and `\E` in
   action position. A backend may eliminate choices existentially only for
   images, never for counts.
+- **Choices are variables.** Lowering never expands a choice domain: `\E r \in
+  SUBSET S` is one `Choice` with domain `PowerSet(S)`, and `x' = r` or
+  `x' = [x EXCEPT ![i] = r]` stays `Assign(Bound(r))` or
+  `Assign(Except(..))`. A state-level `\A i \in S` in action position whose
+  body has alternatives (`\/`, `\E`) may be lowered, instead of as a product of
+  branches, as one choice `f` from `FunctionSet(S, J)`, `J` numbering the
+  alternatives, with guard `\A i \in S` of alternative `f[i]`. The counts are
+  the same, and `S` may depend on the state.
+- **Encoding choices.** A backend may encode a choice as variables (membership
+  bits for `PowerSet`, an index per key for `FunctionSet`) rather than one
+  image per value. A bit outside a state-dependent `S` is forced false, so that
+  `generated` counts models over state and choice variables. In the BDD backend,
+  a choice that an update assigns directly, whole or through `EXCEPT`, uses the
+  next-state bits of that place: separate choice bits ordered after the state
+  make `rcvd' = r` exponential. Edges, `ENABLED` and action atoms quantify the
+  choices; witnesses are states, so traces need no choice values.
 - **Definedness.** A partial operator never changes a term's meaning through a
   side flag. Lowering emits a `Fault` whose `when` includes the path condition
   under which dive evaluates it, left to right. In a state where a fault holds,
