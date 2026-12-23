@@ -186,6 +186,8 @@ jobs:
         run: cargo build -p dive-trace --locked --target-dir target/standalone-trace
       - name: standalone symbolic build
         run: cargo build -p dive-symbolic --locked --target-dir target/standalone-symbolic
+      - name: standalone SMT build
+        run: cargo build -p dive-smt --locked --target-dir target/standalone-smt
       - name: external Rust consumer (no Java or CLI on PATH)
         run: python3 -I scripts/test-rust-consumer.py
       - name: cargo-deny

@@ -292,6 +292,10 @@ fn workspace_steps(g: &mut Gate, mode: Mode) {
         .arg("--target-dir")
         .arg(g.target.join("standalone-symbolic"));
     g.run("standalone symbolic build", symbolic);
+    let mut smt = g.cargo(&["build", "-p", "dive-smt", "--locked"]);
+    smt.arg("--target-dir")
+        .arg(g.target.join("standalone-smt"));
+    g.run("standalone SMT build", smt);
     let mut consumer = Command::new("python3");
     consumer
         .current_dir(&g.root)
