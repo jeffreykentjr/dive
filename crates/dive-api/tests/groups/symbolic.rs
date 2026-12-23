@@ -103,6 +103,8 @@ mod symbolic_prime;
 mod symbolic_primed_membership;
 #[path = "../symbolic_property_others.rs"]
 mod symbolic_property_others;
+#[path = "../symbolic_property_replay.rs"]
+mod symbolic_property_replay;
 #[path = "../symbolic_random/main.rs"]
 mod symbolic_random;
 #[path = "../symbolic_reachable_escape.rs"]
