@@ -53,13 +53,21 @@ fn an_earlier_failing_check_does_not_hide_the_violation() -> Checked {
         let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()));
         let _ = std::fs::remove_dir_all(&dir);
         let row = rows.pop().ok_or("no row")?;
-        assert_eq!(outcome?, Outcome::Done(Status::Violation), "{name}: {row:?}");
+        assert_eq!(
+            outcome?,
+            Outcome::Done(Status::Violation),
+            "{name}: {row:?}"
+        );
         assert_eq!(
             row.get("trace_validated"),
             Some(&Json::Bool(true)),
             "{name}: {row:?}"
         );
-        assert_eq!(row.get("depth"), Some(&Json::from(3_u64)), "{name}: {row:?}");
+        assert_eq!(
+            row.get("depth"),
+            Some(&Json::from(3_u64)),
+            "{name}: {row:?}"
+        );
     }
     Ok(())
 }
