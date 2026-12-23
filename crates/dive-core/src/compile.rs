@@ -722,6 +722,27 @@ pub fn compile_bound_test_with_guards(
     compile_atom_guards(h, store, opts, test, true)
 }
 
+/// Non-recursive definitions are expanded in place, so a cycle that the
+/// configuration's `<-` closes (`Op <- B`, where `B` uses `Op`) must be marked
+/// recursive.
+fn mark_redirect_recursion(h: &Handoff<'_>) -> Option<dive_ir::Ir> {
+    let constants = h.constants.iter().enumerate().filter_map(|(i, binding)| {
+        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+        let constant = dive_ir::ConstId(i as u32);
+        match binding {
+            Some(ConstBinding::Def(d)) => Some((dive_ir::Redirected::Const(constant), *d)),
+            _ => None,
+        }
+    });
+    let redirects: Vec<_> = h
+        .redirects
+        .iter()
+        .map(|(&from, &to)| (dive_ir::Redirected::Def(from), to))
+        .chain(constants)
+        .collect();
+    h.ir.with_redirect_recursion(&redirects)
+}
+
 fn compile_atom_guards(
     h: &Handoff<'_>,
     store: Arc<Store>,
@@ -793,6 +814,15 @@ fn compile_inner(
     if nvars > 64 {
         return Err(Error::unsupported("more than 64 state variables (M0 core)"));
     }
+    let marked = mark_redirect_recursion(h);
+    let local;
+    let h = match &marked {
+        Some(ir) => {
+            local = Handoff { ir, ..h.clone() };
+            &local
+        }
+        None => h,
+    };
     let mut c = Compiler {
         h,
         effects: crate::plan::Effects::default(),
