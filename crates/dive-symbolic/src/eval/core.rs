@@ -434,9 +434,10 @@ pub(super) fn apply_values(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (bound, through) = callee(cx, op, env)?;
+    let (bound, _) = callee(cx, op, env)?;
     let count = values.len();
-    let (body, frame) = open_frame(cx, bound, count, env, through, |_, frame, _| {
+    // An operator argument, so a `LAMBDA` may be applied.
+    let (body, frame) = open_frame(cx, bound, count, env, true, |_, frame, _| {
         for (slot, value) in (0_u32..).zip(values) {
             frame.locals.insert(Slot(slot), value);
         }
