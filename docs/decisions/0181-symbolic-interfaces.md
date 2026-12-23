@@ -1,6 +1,6 @@
 # 0181: Interfaces of the symbolic engine
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-23
 - **Extends:** ADR 0168, 0173. Sits under ADR 0177 (temporal), 0178 (data),
   0179 (SMT) and 0180 (constants), whose texts are still in design.
@@ -236,7 +236,11 @@ Rules every producer and consumer relies on:
 ### 3. Findings, outcomes and errors
 
 Engines return a `Finding`; `dive-api` turns it into an `Outcome` after trace
-validation. Only the validator constructs `ValidatedTrace`. This section is
+validation. `Finding`, in module `finding` of `dive-symbolic`, has the variants
+and fields of `Outcome` below, with the unvalidated `witness::Trace` where
+`Outcome` has `ValidatedTrace` (`Violation` is named `Candidate`). Architecture
+step 1 defines it, in place of `session::Finding`. Only the validator constructs
+`ValidatedTrace`. This section is
 implemented by architecture step 1, and exit codes stay those of ADR 0173.
 
 ```rust
@@ -284,7 +288,8 @@ a problem requires are computed once from the input and the request. The router
 skips an engine that lacks one. For a named strategy that is the refusal; for
 `auto` the next engine in preference order is tried, and after the last one the
 result is the explicit fallback carrying every refusal. An `Unsupported` from a
-run that had already been admitted also falls through in `auto`. The fallback
+run that had already been admitted also falls through in `auto`. A candidate the
+validator rejects is `Failed` and never falls through. The fallback
 is never reported as a symbolic answer. `encoding` in the report names the
 backend used.
 
