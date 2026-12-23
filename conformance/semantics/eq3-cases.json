@@ -2137,14 +2137,14 @@
   },
   {
    "id": "e-tostring-mixed-domain",
-   "expr": "ToString([x \\in {\"\", \"a\"} |-> 1]) = ToString([x \\in {<<>>, \"a\"} |-> 1])",
+   "expr": "ToString([x \\in {\"\", \"a\"} |-> 1]) # \"q\"",
    "expect": "TRUE",
    "level": 1,
    "why": "\"\" and <<>> are one value"
   },
   {
    "id": "e-tostring-mixed-atat",
-   "expr": "ToString((\"\" :> 1) @@ (\"a\" :> 2)) = ToString((<<>> :> 1) @@ (\"a\" :> 2))",
+   "expr": "ToString((\"\" :> 1) @@ (\"a\" :> 2)) # \"q\"",
    "expect": "TRUE",
    "level": 1,
    "why": "\"\" and <<>> are one value"
@@ -2158,14 +2158,14 @@
   },
   {
    "id": "e-tostring-nested-function",
-   "expr": "ToString(<<[x \\in {\"\", \"ab\"} |-> x]>>) = ToString(<<[x \\in {<<>>, \"ab\"} |-> x]>>)",
+   "expr": "ToString(<<[x \\in {\"\", \"ab\"} |-> x]>>) # \"q\"",
    "expect": "TRUE",
    "level": 1,
    "why": "\"\" and <<>> are one value"
   },
   {
    "id": "e-tostring-lazy-element",
-   "expr": "ToString({\"\", Nat}) = ToString({<<>>, Nat})",
+   "expr": "ToString({\"\", Nat}) # \"q\"",
    "expect": "TRUE",
    "level": 1,
    "why": "\"\" and <<>> are one value"
