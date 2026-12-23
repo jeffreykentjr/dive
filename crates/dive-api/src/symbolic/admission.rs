@@ -145,14 +145,45 @@ pub(super) fn view_obligation(
         return Ok((ir, invariants));
     }
     let view = invariants.pop().ok_or_else(|| internal("view"))?;
+    // The engines compare tuples of scalars only, so each component is
+    // evaluated on its own.
+    let mut items = Vec::new();
+    components(&ir, view.expr, 0, &mut items);
     let (ir, expr) = ir
-        .with_self_equality(view.expr)
+        .with_self_equalities(&items)
         .ok_or_else(|| internal("view"))?;
     invariants.push(NamedExpr {
         name: VIEW_OBLIGATION.into(),
         expr,
     });
     Ok((std::sync::Arc::new(ir), invariants))
+}
+
+/// The expressions that evaluating `e` evaluates, through tuples, records and
+/// definitions without parameters, leaving out variables and literals.
+fn components(ir: &Ir, e: ExprId, depth: usize, out: &mut Vec<ExprId>) {
+    use dive_ir::{Expr, OpRef};
+    match ir.expr(e) {
+        Expr::Var { primed: false, .. } | Expr::Bool(_) | Expr::Num(_) | Expr::Str(_) => {}
+        Expr::Tuple(items) => {
+            for &item in items {
+                components(ir, item, depth + 1, out);
+            }
+        }
+        Expr::Record(fields) => {
+            for field in fields {
+                components(ir, field.value, depth + 1, out);
+            }
+        }
+        Expr::Def(d)
+        | Expr::Apply {
+            callee: OpRef::Def(d),
+            ..
+        } if depth < 64 && ir.def(*d).std.is_none() && ir.def(*d).params.is_empty() => {
+            components(ir, ir.def(*d).body, depth + 1, out);
+        }
+        _ => out.push(e),
+    }
 }
 
 /// Whether evaluating `e` succeeds in every state.
