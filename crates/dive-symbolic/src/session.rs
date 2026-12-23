@@ -364,7 +364,7 @@ impl Session {
             single_partition: options.single_partition,
             learned,
             direct_induction: inductive && options.verify_predicate.is_none(),
-            // Every check below conjoins `invalid_sources`: the search
+            // Every check below reads the invalid sources: the search
             // and induction through `search::first_violation`.
             defer_escapes: true,
         };
@@ -377,7 +377,7 @@ impl Session {
             // A bind that deferred an escape takes the whole-values route
             // where that route took the refused bind before.
             Ok(bound)
-                if !bound.model.refining && !manager.is_false(&bound.model.invalid_sources) =>
+                if !bound.model.refining && bound.model.has_invalid(manager) =>
             {
                 match whole_layout(input, type_invariant, eligible)? {
                     Some(layout) => Err(layout),

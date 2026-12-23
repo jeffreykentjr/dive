@@ -483,11 +483,11 @@ struct Edited {
 fn search_edited(
     text: &str,
     roles: Option<Vec<Vec<Bit>>>,
-    edit: impl FnOnce(&mut Model),
+    edit: impl FnOnce(&mut Model, &mut Manager),
 ) -> Result<Edited, Error> {
     let mut m = Manager::new(&Limits::default())?;
     let mut loaded = load(&mut m, text, roles)?;
-    edit(&mut loaded.model);
+    edit(&mut loaded.model, &mut m);
     let limits = Limits::default();
     let mut probe = Silent;
     let ir = Arc::clone(&loaded.doc.ir);
@@ -508,7 +508,7 @@ fn search_edited(
 /// decodes bits instead.
 #[test]
 fn an_invariant_fails_on_its_first_layer() -> Result<(), Error> {
-    let mut run = search_edited(TINY, Some(tiny_roles()), |model| {
+    let mut run = search_edited(TINY, Some(tiny_roles()), |model, _| {
         let initial = model.initial.clone();
         model.properties.push(("StillInitial".to_owned(), initial));
     })?;
@@ -588,7 +588,7 @@ fn violations_come_in_report_order() -> Result<(), Error> {
 /// plain breadth-first loop over the same diagrams finds independently.
 #[test]
 fn a_deadlock_is_reported_at_its_first_layer() -> Result<(), Error> {
-    let mut run = search_edited(TCOMMIT_3, None, |model| {
+    let mut run = search_edited(TCOMMIT_3, None, |model, _| {
         model.doc.check_deadlock = true;
     })?;
     let (m, model) = (&mut run.m, &run.model);
@@ -646,7 +646,7 @@ fn a_member_outside_a_narrowed_field_grows_the_domain() -> Result<(), Error> {
         key: Key::Model("p1".to_owned()),
     };
     let wanted = vec![coord.clone()];
-    let run = search_edited(TINY, Some(tiny_roles()), move |model| {
+    let run = search_edited(TINY, Some(tiny_roles()), move |model, _| {
         let initial = model.initial.clone();
         model.missing.insert(coord, initial);
     })?;
@@ -655,11 +655,12 @@ fn a_member_outside_a_narrowed_field_grows_the_domain() -> Result<(), Error> {
     Ok(())
 }
 
-/// `require(admitted & self.invalid_sources == self.b.false, ...)`.
+/// `require(admitted & self.invalid_sources == self.b.false, ...)`, for a
+/// source kept as a separate term.
 #[test]
 fn a_reachable_invalid_source_is_refused() -> Result<(), Error> {
-    let run = search_edited(TCOMMIT_3, None, |model| {
-        model.invalid_sources = model.initial.clone();
+    let run = search_edited(TCOMMIT_3, None, |model, manager| {
+        model.record_escaped(manager, model.initial.clone());
     })?;
     let refusal = Error::refusal("reachable source emits an assignment outside finite layout");
     assert_eq!(run.outcome, Err(refusal.clone()));
@@ -675,7 +676,7 @@ fn a_reachable_invalid_source_is_refused() -> Result<(), Error> {
 /// only excluded states and the depth is 1.
 #[test]
 fn excluded_emissions_are_kept_but_not_expanded() -> Result<(), Error> {
-    let run = search_edited(TCOMMIT_3, None, |model| {
+    let run = search_edited(TCOMMIT_3, None, |model, _| {
         model.constraint = model.initial.clone();
     })?;
     assert_eq!(run.outcome?, Outcome::Closed);

@@ -492,7 +492,7 @@ pub fn layout_escape(
         // Recorded, the sources are refused only once one is reached.
         Some(guard) if cx.model.refining || cx.model.defer_escapes => {
             let emitted = cx.manager.and(guard, &invalid)?;
-            cx.model.invalid_sources = cx.manager.or(&cx.model.invalid_sources, &emitted)?;
+            cx.model.add_invalid(cx.manager, &emitted)?;
             Ok(())
         }
         // In an action, an alternative outside the layout matters only

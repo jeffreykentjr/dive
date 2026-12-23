@@ -260,7 +260,7 @@ impl Dialect for Induction {
         if !outside.is_empty() {
             let invalid = cx.manager.any(outside.values())?;
             let emitted = cx.manager.and(guard, &invalid)?;
-            cx.model.invalid_sources = cx.manager.or(&cx.model.invalid_sources, &emitted)?;
+            cx.model.add_invalid(cx.manager, &emitted)?;
         }
         Ok(true)
     }
@@ -791,7 +791,7 @@ fn certify(
     discharge(cx, &bad, "initiation")?;
     let bad = cx.manager.and(&admitted, &unsafe_target)?;
     discharge(cx, &bad, "safety implication")?;
-    let invalid = cx.model.invalid_sources.clone();
+    let invalid = cx.model.invalid_union(cx.manager)?;
     let bad = cx.manager.and(&admitted, &invalid)?;
     discharge(cx, &bad, "complete finite destination layout")?;
 

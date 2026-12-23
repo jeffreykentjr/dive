@@ -512,7 +512,7 @@ impl Dialect for Property {
             guard,
             true,
         )? {
-            cx.model.invalid_sources = cx.manager.or(&cx.model.invalid_sources, &sources)?;
+            cx.model.add_invalid(cx.manager, &sources)?;
         }
         Ok(true)
     }
