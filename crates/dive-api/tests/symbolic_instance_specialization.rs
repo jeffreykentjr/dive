@@ -436,17 +436,17 @@ fn expression_and_operator_bindings_agree_with_tlc() -> Checked {
         let mut rows = Vec::new();
         symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
         let row = rows.pop().ok_or("no row")?;
-        if model != "InstanceGeneralViolated" {
+        if model == "InstanceGeneralViolated" {
+            assert_eq!(expected["verdict"], "safety-violation");
+            assert_eq!(text(&row, "verdict"), "invariant-violation", "{row:?}");
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        } else {
             assert_eq!(expected["verdict"], "success");
             assert_eq!(text(&row, "verdict"), "success", "{row:?}");
             let states = expected["counts"]["distinct_states"]
                 .as_i64()
                 .ok_or("count")?;
             assert_eq!(row.get("distinct"), Some(&Json::from(states)), "{row:?}");
-        } else {
-            assert_eq!(expected["verdict"], "safety-violation");
-            assert_eq!(text(&row, "verdict"), "invariant-violation", "{row:?}");
-            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
         }
     }
     Ok(())

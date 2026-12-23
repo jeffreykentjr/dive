@@ -190,8 +190,6 @@ struct Specializer<'a> {
     exprs: HashMap<(ExprId, Vec<(DeclId, Bound)>), ExprId>,
     /// The definition each body is the body of.
     owners: HashMap<ExprId, DefId>,
-    /// The `LAMBDA`s and definitions an instance binds an operator to.
-    bound_operators: BTreeSet<DefId>,
     /// The source of each primed variable's prime in `original`, the first
     /// recorded one where a node has several, so a copy keeps its origin
     /// without a scan per node.
@@ -313,10 +311,9 @@ impl Specializer<'_> {
             let mut defs = Vec::new();
             referenced(node, &mut defs);
             if matches!(node, Expr::Let { .. })
-                || defs.iter().any(|d| {
-                    self.out.defs[d.index()].scope != DefScope::TopLevel
-                        && !self.bound_operators.contains(d)
-                })
+                || defs
+                    .iter()
+                    .any(|d| self.out.defs[d.index()].scope != DefScope::TopLevel)
             {
                 return true;
             }
@@ -325,18 +322,29 @@ impl Specializer<'_> {
         false
     }
 
-    /// Whether `def`, a `LAMBDA` or `LET` operator, reads the frame it was
-    /// written in. A top-level definition has none.
-    fn captures(&self, def: DefId) -> bool {
-        let d = &self.out.defs[def.index()];
-        d.scope != DefScope::TopLevel
-            && self.any(d.body, |node| {
-                matches!(node, Expr::Local(local) if local.up > 0)
-                    || node
-                        .op_refs()
-                        .into_iter()
-                        .any(|r| matches!(r, OpRef::Param(_)))
-            })
+    /// The definition `decl` applies when it is bound to `def`. A `LAMBDA`
+    /// that reads nothing of the frame it is written in is one with a frame
+    /// of its own, as a top-level definition is.
+    fn operator(&mut self, decl: DeclId, def: DefId) -> Result<DefId, Unspecialized> {
+        let mut named = self.out.defs[def.index()].clone();
+        if named.scope == DefScope::TopLevel {
+            return Ok(def);
+        }
+        let captures = self.any(named.body, |node| {
+            matches!(node, Expr::Local(local) if local.up > 0)
+                || node
+                    .op_refs()
+                    .into_iter()
+                    .any(|r| matches!(r, OpRef::Param(_)))
+        });
+        if captures {
+            return Err(Unspecialized::OperatorBinding(self.decl_name(decl)));
+        }
+        named.scope = DefScope::TopLevel;
+        named.depth = 0;
+        let id = DefId::from_index(self.out.defs.len());
+        self.out.defs.push(named);
+        Ok(id)
     }
 
     fn op(&mut self, op: &OpRef, env: &Env, argument: bool) -> Result<OpRef, Unspecialized> {
@@ -479,15 +487,7 @@ impl Specializer<'_> {
                     let target = match &b.value {
                         Arg::Expr { expr, .. } => self.value(e, b.decl, *expr, env)?,
                         Arg::Op { op, .. } => match self.op(op, env, false)? {
-                            OpRef::Def(d) => {
-                                if self.captures(d) {
-                                    return Err(Unspecialized::OperatorBinding(
-                                        self.decl_name(b.decl),
-                                    ));
-                                }
-                                self.bound_operators.insert(d);
-                                Target::Def(d)
-                            }
+                            OpRef::Def(d) => Target::Def(self.operator(b.decl, d)?),
                             OpRef::Std(op) => Target::Std(op),
                             _ => {
                                 return Err(Unspecialized::OperatorBinding(self.decl_name(b.decl)));
@@ -754,7 +754,6 @@ impl Ir {
                 .enumerate()
                 .map(|(i, d)| (d.body, DefId::from_index(i)))
                 .collect(),
-            bound_operators: BTreeSet::new(),
             prime_origins: HashMap::new(),
             cloned: 0,
         };
