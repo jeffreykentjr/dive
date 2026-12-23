@@ -137,6 +137,59 @@ The seeded entries explain the v1.7.4-vs-pin report: CommunityModules, `TLCExt`/
 - Every selected model and module gets exactly one outcome; one without a golden is `oracle-error`. The exception is an implementation that refuses every model (`Implementation::models_unsupported`): its models are `unsupported`, and the detail notes a missing golden. The summary asserts that the totals equal the selection.
 - Pass `--observe-missing-goldens` to run selected in-scope models without a golden at each requested worker count. The model row stays `oracle-error`. Its `runs` record the implementation verdict, counts, elapsed time and any refusal or stop reason. They establish no parity or trace certification. Each observation uses the usual per-model timeout and resource options. A corrupt or outdated golden remains a harness error. Manifest exclusions marked `oracle_timeout = true` also get non-oracle observations when the golden is absent. Those models retain their `out-of-scope` grade. Other exclusions stay skipped.
 
+## Apalache oracle
+
+TLC is the oracle for explicit checking. Symbolic questions (bounded search,
+induction, temporal lassos, constant families) are also asked of one pinned
+Apalache build, `[[apalache]]` in `conformance/oracles.toml`: the jar upstream CI
+published for a commit with the missed-violation fixes no release has yet, with
+its own JRE. It is downloaded and verified on demand, and no required CI job
+runs it.
+
+The questions are `conformance/apalache/queries.toml`; goldens are
+`conformance/golden/<apalache-id>/<corpus>/<module>.<name>.json`. Probe modules
+under `conformance/apalache/probes/` carry an expected verdict, so a build that
+misses their violations writes no golden.
+
+```sh
+cargo run -p dive-conformance --release -- corpus fetch --corpus examples
+cargo run -p dive-conformance --release -- apalache generate --jobs 4
+cargo build -p dive-cli --release
+cargo run -p dive-conformance --release -- apalache compare \
+    --dive-bin target/release/dive --out conformance/studies/apalache-lane.json
+```
+
+Grading never counts what Apalache does not decide:
+
+- Deadlock is not graded: every run passes `--no-deadlock`, and dive, told not to
+  check it, disagrees if it reports one.
+- `Head(<<>>)`, `CHOOSE` over an empty set and a missing record field are not
+  errors in Apalache, so a dive evaluation error is `masked`.
+- A false `ASSUME` passes vacuously there.
+- Apalache's `CHOOSE` may pick a different witness at each evaluation
+  (apalache#841). A query it affects carries `mask` with the reason and is
+  `masked`; `Prisoners_Single_Switch/APPrisoner` is one.
+- Lengths count transitions; TLC's depth counts states.
+- A cfg with `CONSTRAINT` or `ACTION_CONSTRAINT`, which Apalache ignores, is
+  rejected. So is `PROPERTY` outside a temporal query.
+- Temporal queries follow `Next` only: no fairness, and stuttering only where
+  `Next` allows it.
+- A timeout, a crash or an SMT timeout (Apalache then assumes the invariant
+  holds) writes no golden.
+- Apalache and TLC share apalache#3477: unequal function sets with empty
+  domains or codomains compare unequal.
+
+`compare` asks every query of `symbolic-path` (each obligation at its length)
+and of `symbolic` (the whole state space; `--prove-inductive` for induction). A
+refusal, a failure and an undecided run have their own grades and are not
+agreement. With no violation, `symbolic-path` agrees only when it also says as
+Apalache does whether executions reach the bound, and `symbolic` only with
+`success`. A run without a report is a `dive-error`. A golden generated from
+another jar, corpus, local cfg or question is stale and is not graded. `compare`
+fails on a disagreement, a `dive-error` and a missing or stale golden. `--out`
+writes the tally, naming the obligation that decided each row; the committed one
+is `conformance/studies/apalache-lane.json`.
+
 ## Corpora
 
 `conformance/corpora.toml` pins each corpus and its `layout`:
@@ -636,3 +689,27 @@ without TLC's composition intermediates. These entries report
 without a dive profile do not use the registry. Goldens, native result values
 and comparison policies remain unchanged. See
 [the documented composition counts](../../docs/tlc-differences.md#d-022-action-composition-works-by-default-with-its-tla-meaning).
+
+## Symbolic strategies
+
+`run --impl dive:symbolic`, `dive:symbolic-path`, `dive:compiled` and
+`dive:auto` grade `dive check --strategy <name>` against the same TLC goldens.
+The strategy gets the module and its configuration, as a user would give them.
+A refusal is `unsupported`, never agreement. Where the strategy answers a
+different question, the comparison is masked (`src/dive/symbolic.rs`): a
+counterexample carries no state counts or search depth; `symbolic-path` takes
+its bound from the golden and is compared on the verdict and counterexample;
+and a refutation covered by D-030 is `expected-divergence`. A `symbolic-path`
+agreement is bounded. `auto`'s Core fallbacks are graded from a second run with
+`--seed 0 --fp 0`.
+
+The whole measurement runs on a build host on demand, not in CI:
+
+```sh
+python3 scripts/symbolic-lane.py run --out DIR
+```
+
+It covers every corpus with model goldens and writes `DIR/record.json`: per
+strategy, the totals, every disagreement and the refusal reasons ranked by
+models affected. The committed record is
+`conformance/studies/symbolic-lane.json`.
