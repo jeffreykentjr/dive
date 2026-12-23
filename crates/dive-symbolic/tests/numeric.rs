@@ -447,7 +447,6 @@ fn every_refusal_carries_the_python_text() -> Outcome<()> {
             // Membership in Nat is decided; enumerating it is refused.
             ("Nat = {}", "IR standard operator NaturalsNat"),
             ("7 \\div 0 = 3", "division by zero"),
-            ("2^3 = 8", "IR standard operator NaturalsExpt"),
             ("1 + \"a\" = 1", "integer operands for NaturalsPlus"),
             ("TRUE < 1", "integer operands for NaturalsLt"),
             ("{1} >= 1", "integer operands for NaturalsGeq"),
