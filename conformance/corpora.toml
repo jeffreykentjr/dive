@@ -661,6 +661,13 @@ path = "conformance/corpus/let-operator-roles"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT outside a domain and on whole values in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-except"
+path = "conformance/corpus/symbolic-except"
+license = "MIT"
+layout = "examples-manifest"
+
 # Interval membership, Cardinality, equality and subset, pinned from TLC (#1761).
 [[corpus]]
 id = "interval-ends"
