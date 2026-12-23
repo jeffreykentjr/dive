@@ -302,3 +302,83 @@ fn an_invariant_over_an_open_domain_comparison_is_unchecked() -> Checked {
     );
     Ok(())
 }
+
+/// `D` fails at `x = 2`, which the constraint excludes from `Next`, and
+/// `Next` reads it first. TLC reports the evaluation error there for the
+/// invariant, so the retained guard must not count it as implied.
+const GUARDS: &str = "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\n\
+    TypeInvariant == x \\in 0..3\ntab == [i \\in {0, 1} |-> 0]\nD == tab[x] # 1\n\
+    E == D /\\ x >= 0\nF == x < 2 => D\nSafe == x # 3\nCon == x < 2\nInit == x = 0\n\
+    Next == x < 2 /\\ D /\\ x' = x + 1\n====\n";
+
+fn guards(invariant: &str, constraint: &str) -> String {
+    format!(
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n\
+         INVARIANT {invariant}\n{constraint}CHECK_DEADLOCK FALSE\n"
+    )
+}
+
+#[test]
+fn a_guard_that_fails_on_an_excluded_state_is_unchecked() -> Checked {
+    for (name, invariant) in [("excluded", "D"), ("excluded-nested", "E")] {
+        let dir = folder(name)?;
+        write(&dir.0, GUARDS, &guards(invariant, "CONSTRAINT Con\n"))?;
+        let (status, row) = proof(&dir.0, "Safe")?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(
+            names(&row, "implied_invariants"),
+            ["TypeInvariant"],
+            "{row:?}"
+        );
+        assert_eq!(names(&row, "unchecked_invariants"), [invariant]);
+    }
+    Ok(())
+}
+
+/// The invariant reads `D` only where it cannot fail, and `Next` does not
+/// read it.
+#[test]
+fn a_guarded_invariant_is_implied() -> Checked {
+    let dir = folder("guarded")?;
+    let unread = GUARDS.replace("x < 2 /\\ D /\\ x' = x + 1", "x < 2 /\\ x' = x + 1");
+    write(&dir.0, &unread, &guards("F", ""))?;
+    assert_eq!(core(&dir.0)?["verdict"], "success");
+    let (status, row) = proof(&dir.0, "Safe")?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(names(&row, "implied_invariants"), ["TypeInvariant", "F"]);
+    Ok(())
+}
+
+/// `Next` reads `D` as an action, exploring both disjuncts; an invariant
+/// reads it as an expression, where the first one short-circuits.
+#[test]
+fn an_invariant_short_circuits_a_guard_that_next_read_first() -> Checked {
+    for (name, definitions, invariant) in [
+        ("notin", r"D == x \notin DOMAIN tab \/ tab[x] = 0", "D"),
+        ("above", r"D == x > 1 \/ tab[x] = 0", "D"),
+        (
+            "through",
+            "D == x > 1 \\/ tab[x] = 0\nE == D /\\ x >= 0",
+            "E",
+        ),
+    ] {
+        let dir = folder(name)?;
+        let module = format!(
+            "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nTypeInvariant == x \\in 0..3\n\
+             tab == [i \\in {{0, 1}} |-> 0]\nSafe == x # 3\nCon == x < 2\n{definitions}\n\
+             Init == x = 0\nNext == x < 2 /\\ D /\\ x' = x + 1\n====\n"
+        );
+        let cfg = format!(
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n\
+             INVARIANT {invariant}\nCONSTRAINT Con\nCHECK_DEADLOCK FALSE\n"
+        );
+        write(&dir.0, &module, &cfg)?;
+        let (status, row) = proof(&dir.0, "Safe")?;
+        assert_eq!(status, Status::Success, "{name}: {row:?}");
+        assert_eq!(
+            names(&row, "implied_invariants"),
+            ["TypeInvariant", invariant]
+        );
+    }
+    Ok(())
+}
