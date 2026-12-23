@@ -25,7 +25,7 @@ Where the code lives:
 
 | Code | Place |
 |---|---|
-| `datum`, `sort`, `term`, `system`, `lower`, `layout`, `space`, `unroll`, `finding` | modules of `dive-symbolic` |
+| `datum`, `sort`, `term`, `system`, `lower`, `infer`, `layout`, `space`, `unroll`, `finding` | modules of `dive-symbolic` |
 | BDD backend | `dive-symbolic`, module `bdd_backend` |
 | SMT backend | new crate `dive-smt`, depending on `dive-symbolic` and `dive-ir` only; `dive-api` depends on it |
 | Learned relations | `dive-api` implements the Core expansion trait declared in `dive-symbolic` |
@@ -99,7 +99,7 @@ no step from the candidate (induction) leaves the layout, so SMT issues the
 
 Terms are a hash-consed arena. `TermId` equality is structural equality, and a
 term carries no sort, so lowering needs none. A later analysis,
-`infer_sorts(&System) -> Result<Sorting, Unsupported>`, gives each term, bind
+`infer_sorts(&System) -> Result<Sorting, Unsupported>` in module `infer`, gives each term, bind
 and variable its `SortId` in a side table. SMT and the layout service read it;
 evaluating a term over values does not need it.
 
@@ -144,7 +144,7 @@ when membership in them must not enumerate.
 pub struct System {
     pub terms: Terms,
     pub vars: Vec<VarDecl>,              // id, name
-    pub atom_order: Vec<Datum>,          // strings and model values, TLC order
+    pub atom_order: Vec<Datum>,          // strings and model values, in value order
     pub init: Vec<Branch>,
     pub actions: Vec<Action>,            // in the order dive splits Next
     pub invariants: Vec<Predicate>,
@@ -199,11 +199,16 @@ Rules every producer and consumer relies on:
   With several variables in one bound list the first varies fastest, so
   lowering nests the last one outermost. Set comprehensions evaluate every
   element, so any faulting element is a fault; a function constructor's body
-  faults where `dive check` evaluates it. `Before` is TLC's order: Booleans,
-  integers, then `atom_order` for strings and model values. Where a backend
-  does not know the order of two values and a reached state has both a
-  deciding and a faulting one, it refuses; with no deciding element the fault
-  is certain.
+  faults where `dive check` evaluates it. `Before` is the order in which `dive check`
+  sorts a set (`dive-value`'s total order, not `Datum`'s `Ord`): model values,
+  Booleans, integers, strings, finite sets (by size, then members), then
+  functions, tuples and records (by domain size, domain, values). Names follow
+  `atom_order`, which lowering builds from `SymbolicInput::atom_names` (TLC's
+  order, exported in the TLC profile) and otherwise by byte order. Where
+  `dive check` enumerates a domain in some other order, as it may for `SUBSET`,
+  function, record and product sets, and a reached state has both a deciding
+  and a faulting element, the backend refuses; with no deciding element the
+  fault is certain.
 - **Order at a reached state.** Invariant faults, invariants, action faults,
   deadlock.
 - **`ENABLED`** needs no term: lowering writes it as a quantified formula over
