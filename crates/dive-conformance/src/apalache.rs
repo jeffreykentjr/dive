@@ -108,6 +108,9 @@ pub struct Query {
     /// `small` (default) or `deep`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tier: Option<String>,
+    /// Why Apalache's answer to this query is not TLA+'s; it is never graded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<String>,
     /// The verdict a probe must produce; a different one is not written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expect: Option<Verdict>,
@@ -482,16 +485,16 @@ fn classify(exit: Option<i32>, stdout: &str) -> Run {
             |n| Ok((Verdict::Violation, Some(n), None)),
         ),
         // 255 also covers crashes; only its static rejections are answers.
-        (Some(code @ (75 | 120 | 150 | 255)), None)
-            if code != 255 || static_rejection(stdout) =>
-        Ok((
-            Verdict::Refused,
-            None,
-            Some(Refusal {
-                exit_code: code,
-                message: first_error(stdout),
-            }),
-        )),
+        (Some(code @ (75 | 120 | 150 | 255)), None) if code != 255 || static_rejection(stdout) => {
+            Ok((
+                Verdict::Refused,
+                None,
+                Some(Refusal {
+                    exit_code: code,
+                    message: first_error(stdout),
+                }),
+            ))
+        }
         _ => Err(format!(
             "exit {exit:?}, outcome {outcome:?}: {}",
             first_error(stdout)
@@ -854,7 +857,10 @@ mod tests {
         assert!(classify(Some(0), timeout).is_err());
         assert!(classify(Some(255), "boom").is_err());
         assert!(matches!(
-            classify(Some(255), "Assignment error: Missing assignments to: x   E@1"),
+            classify(
+                Some(255),
+                "Assignment error: Missing assignments to: x   E@1"
+            ),
             Ok((Verdict::Refused, None, Some(_)))
         ));
         assert!(matches!(

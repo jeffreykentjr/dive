@@ -253,6 +253,8 @@ pub fn compare(
         }
         let (grade, dive) = if golden.verdict == Verdict::Refused {
             (Grade::OracleRefused, None)
+        } else if q.mask.is_some() {
+            (Grade::Masked, None)
         } else if askable(q) {
             let corpus = corpus_root(config, cache, &q.corpus)?;
             let ws = workspace(config, q, &corpus)?;

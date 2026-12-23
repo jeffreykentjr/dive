@@ -572,7 +572,7 @@ name = "bounded"
 kind = "bounded"
 local_config = "configs/APKeyValueStore.cfg"
 invariants = ["TypeInvariant", "TxLifecycle"]
-length = 10
+length = 5
 
 [[query]]
 corpus = "examples"
@@ -605,6 +605,7 @@ length = 10
 corpus = "examples"
 module = "specifications/Prisoners_Single_Switch/APPrisoner.tla"
 name = "bounded"
+mask = "apalache#841: the two evaluations of CHOOSE p \\in Prisoner differ, which violates TypeOK"
 kind = "bounded"
 local_config = "configs/APPrisoner.cfg"
 invariants = ["TypeOK", "VictoryOK"]

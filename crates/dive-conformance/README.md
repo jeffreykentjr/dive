@@ -165,6 +165,9 @@ Grading never counts what Apalache does not decide:
 - `Head(<<>>)`, `CHOOSE` over an empty set and a missing record field are not
   errors in Apalache, so a dive evaluation error is `masked`.
 - A false `ASSUME` passes vacuously there.
+- Apalache's `CHOOSE` may pick a different witness at each evaluation
+  (apalache#841). A query it affects carries `mask` with the reason and is
+  `masked`; `Prisoners_Single_Switch/APPrisoner` is one.
 - Lengths count transitions; TLC's depth counts states.
 - A cfg with `CONSTRAINT` or `ACTION_CONSTRAINT`, which Apalache ignores, is
   rejected. So is `PROPERTY` outside a temporal query.
