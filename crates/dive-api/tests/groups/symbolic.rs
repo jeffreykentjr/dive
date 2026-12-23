@@ -63,6 +63,8 @@ mod symbolic_golden;
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
 mod symbolic_implies_equiv;
+#[path = "../symbolic_init_conjunction.rs"]
+mod symbolic_init_conjunction;
 #[path = "../symbolic_init_functions.rs"]
 mod symbolic_init_functions;
 #[path = "../symbolic_init_only_bounds.rs"]
