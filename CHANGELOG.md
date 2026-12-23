@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies accept `Op <- TRUE` and `Op <- FALSE` for an operator with parameters, which they refused as `operator or layout body replaced by a value`.
 - The symbolic strategies accept a configuration's operator substitutions, `Op <- Other`, and module-scoped ones, `Op <- [Module] Other`, which they refused. Operator constants with parameters, `Op(a) = v`, are still refused by name.
 - The symbolic strategies check a specification with several initial predicates, such as `Init /\ Positive /\ [][Next]_v`, taking their conjunction as TLC does. They refused it. A refusal for a stateful operator now names the operator.
 - In the default profile, `ToString` and `ToJson` give one text for `""` and `<<>>`, which TLA+ makes one value: `ToString("")` is `"<<>>"`. An assumption such as `"" = <<>> => ToString("") = ToString(<<>>)` failed. `--compat=tlc` is unchanged. See [D-062](docs/tlc-differences.md#d-062-values-tla-leaves-unspecified).

@@ -23,7 +23,12 @@ fn admitted_forms_agree_with_tlc() {
     // Ignoring what each model states changes its count: only the first
     // initial predicate reaches six states, and the replaced definitions
     // leave the type invariant.
-    for model in ["InitConjunction", "OverrideOperator", "OverrideScoped"] {
+    for model in [
+        "InitConjunction",
+        "OverrideOperator",
+        "OverrideScoped",
+        "OverrideBoolean",
+    ] {
         let directory = repository(&format!(
             "conformance/corpus/symbolic-front-end/specifications/{model}"
         ));
