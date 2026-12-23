@@ -23,6 +23,8 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
     ("dive-bdd", &[]),
     // The symbolic engine: pure, on the diagrams and the IR alone (ADR 0168).
     ("dive-symbolic", &["dive-bdd", "dive-ir"]),
+    // The SMT backend: script bytes out, answer bytes in (ADR 0181).
+    ("dive-smt", &["dive-symbolic", "dive-ir"]),
     ("dive-config", &["dive-syntax", "dive-value"]),
     ("dive-eval", &["dive-ir", "dive-value"]),
     ("dive-stdlib", &["dive-ir", "dive-value", "dive-eval"]),
@@ -111,6 +113,7 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
             "dive-core",
             "dive-explore",
             "dive-symbolic",
+            "dive-smt",
         ],
     ),
     ("dive-cli", &["dive-api", "dive-conformance"]),

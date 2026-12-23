@@ -62,6 +62,7 @@ fn prove(source: &str) -> Test<Result<Value, Error>> {
         overrides: BTreeMap::new(),
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
+        atom_names: Vec::new(),
         step_properties: Some(vec![step]),
         symmetry: None,
         ir,

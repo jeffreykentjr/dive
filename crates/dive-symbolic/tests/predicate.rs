@@ -591,6 +591,7 @@ fn document(
         overrides: BTreeMap::new(),
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
+        atom_names: Vec::new(),
         step_properties: None,
         symmetry: None,
         ir: Arc::clone(&ir),

@@ -1,0 +1,22 @@
+[package]
+name = "dive-smt"
+description = "The SMT backend of dive's symbolic checker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = ["crates-io"]
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/dive-smt"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE"]
+
+[dependencies]
+dive-ir = { workspace = true }
+dive-symbolic = { workspace = true }
+
+[lints]
+workspace = true

@@ -775,6 +775,7 @@ fn bind(
         None
     };
     Ok(SymbolicInput {
+        atom_names: atom_names(profile, &m, &exported.ir, &constants, &overrides),
         assumptions,
         check_deadlock: m.settings.check_deadlock,
         constants,
@@ -791,6 +792,61 @@ fn bind(
         step_properties,
         symmetry,
     })
+}
+
+/// In the TLC profile, the strings and model values the document can hold, in
+/// the order of their tokens in the run's name table, which is TLC's order:
+/// string literals, record fields, and the names in constant and override
+/// values. Empty in the default profile.
+fn atom_names(
+    profile: Profile,
+    m: &dive_model::Model,
+    ir: &Ir,
+    constants: &[Constant],
+    overrides: &std::collections::BTreeMap<DefId, serde_json::Value>,
+) -> Vec<String> {
+    use dive_ir::Expr;
+    if profile == Profile::Default {
+        return Vec::new();
+    }
+    let mut found = std::collections::BTreeSet::new();
+    for node in ir.nodes() {
+        match &node.expr {
+            Expr::Str(text) => {
+                found.insert(&**text);
+            }
+            Expr::Record(fields) | Expr::RecordSet(fields) => {
+                found.extend(fields.iter().map(|field| &*field.name));
+            }
+            _ => {}
+        }
+    }
+    let mut values: Vec<&serde_json::Value> = overrides.values().collect();
+    values.extend(constants.iter().filter_map(|constant| match constant {
+        Constant::Value(value) => Some(value),
+        Constant::Unbound { .. } => None,
+    }));
+    // The keys and tags of the value form are collected too; a name the run
+    // never interned is dropped below, and an extra one orders nothing.
+    while let Some(value) = values.pop() {
+        match value {
+            serde_json::Value::String(text) => {
+                found.insert(text);
+            }
+            serde_json::Value::Array(items) => values.extend(items),
+            serde_json::Value::Object(fields) => {
+                found.extend(fields.keys().map(String::as_str));
+                values.extend(fields.values());
+            }
+            _ => {}
+        }
+    }
+    let mut atoms: Vec<(u32, &str)> = found
+        .into_iter()
+        .filter_map(|name| m.names.get(name).map(|atom| (atom.tok(), name)))
+        .collect();
+    atoms.sort_unstable();
+    atoms.into_iter().map(|(_, name)| name.to_owned()).collect()
 }
 
 fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {

@@ -141,6 +141,7 @@ Next == \E i \in 0..4 :
             overrides: BTreeMap::new(),
             profile: crate::input::Profile::Tlc,
             specification: None,
+            atom_names: Vec::new(),
             step_properties: None,
             symmetry: None,
         })

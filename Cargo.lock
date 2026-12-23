@@ -394,6 +394,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dive-smt"
+version = "0.3.0"
+dependencies = [
+ "dive-ir",
+ "dive-symbolic",
+]
+
+[[package]]
 name = "dive-stdlib"
 version = "0.3.0"
 dependencies = [

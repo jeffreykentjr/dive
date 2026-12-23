@@ -178,6 +178,7 @@ pub struct Symmetry {
 ///     overrides: Default::default(),
 ///     profile: dive_symbolic::input::Profile::Tlc,
 ///     specification: None,
+///     atom_names: Vec::new(),
 ///     step_properties: None,
 ///     symmetry: None,
 ///     ir,
@@ -191,6 +192,10 @@ pub struct Symmetry {
 pub struct SymbolicInput {
     /// The `ASSUME`s of the bound model, in declaration order.
     pub assumptions: Vec<NamedExpr>,
+    /// In the TLC profile, the strings and model values in TLC's order; empty
+    /// in the default profile, which orders them by their bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub atom_names: Vec<String>,
     /// Whether deadlock is checked, after defaults.
     pub check_deadlock: bool,
     /// One entry per declared constant, in [`Ir::consts`] order.
