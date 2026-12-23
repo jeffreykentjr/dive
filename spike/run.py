@@ -44,7 +44,7 @@ def dive_row(args, env):
     return {"exit": code, "verdict": r.get("verdict"), "distinct": s.get("distinct"),
             "generated": s.get("generated"), "depth": s.get("depth") or r.get("path_depth"),
             "property": r.get("property"), "validated": r.get("trace_validated"),
-            "keys": {k: v for k, v in r.items() if k in ("symbolic", "result", "statistics", "engine", "report")} or sorted(r),
+            "counts": [r.get("distinct"), r.get("generated"), r.get("depth")],
             "bounds": r.get("completed_bounds"),
             "why": r.get("reason") or r.get("message") or stop.get("resource")
                    or [d.get("message") for d in r.get("diagnostics", []) if d.get("severity") == "error"][:2]}
@@ -54,8 +54,9 @@ with (out / "spike.jsonl").open("w") as log:
     for name in only:
         row = {"model": name}
         if True:
-            code, stdout, _ = run([java, "-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-workers", "1",
-                                   "-metadir", tempfile.mkdtemp(), "-config", f"{name}.cfg", f"{name}.tla"])
+            code, stdout, _ = run([java, "-XX:+UseParallelGC", "-Xmx40g", "-cp", jar, "tlc2.TLC", "-workers", "16",
+                                   "-metadir", tempfile.mkdtemp(), "-config", f"{name}.cfg", f"{name}.tla"],
+                                  seconds=2400)
             gen = re.findall(r"^(\d[\d,]*) states generated.*?(\d[\d,]*) distinct", stdout, re.M)
             depth = re.findall(r"depth of the complete state graph search is (\d+)", stdout)
             row["tlc"] = {"exit": code, "counts": gen[-1] if gen else None, "depth": depth[:1],
@@ -67,9 +68,29 @@ with (out / "spike.jsonl").open("w") as log:
         for label, extra in strategies.items():
             args = ["check", f"{name}.tla", "--config", f"{name}.cfg", *extra]
             for mode, env in [("off", {}), ("on", {"DIVE_SPIKE_CHOICE": "1"})]:
+                if name == "Nested" and mode == "off":
+                    continue
                 got = dive_row(args, env)
                 got["instructions"] = instructions([dive, *args, "--time-limit", "150s"], env)
                 row[f"{label}/{mode}"] = got
         log.write(json.dumps(row) + "\n")
         log.flush()
         print(json.dumps(row, indent=1))
+
+record = json.loads((root / "conformance/reports/perf/2026-12-23-bounded-peer-panel-12879e637.json").read_text())
+with (out / "panel.jsonl").open("w") as log:
+    for row in record["peer_panel"]["rows"]:
+        cfg = row["cfg"]
+        hits = sorted(glob.glob(str(cache / "**" / "specifications" / cfg), recursive=True))
+        line = {"cfg": cfg, "found": bool(hits)}
+        if hits:
+            models = pathlib.Path(hits[0]).parent
+            args = ["check", pathlib.Path(cfg).stem + ".tla", "--config", pathlib.Path(cfg).name,
+                    "--strategy", "symbolic-path", "--path-bound", "5"]
+            for mode, env in [("off", {}), ("on", {"DIVE_SPIKE_CHOICE": "1"})]:
+                got = dive_row(args, env)
+                got.pop("validated", None)
+                got["instructions"] = instructions([dive, *args, "--time-limit", "150s"], env)
+                line[mode] = got
+        log.write(json.dumps(line) + "\n")
+        log.flush()
