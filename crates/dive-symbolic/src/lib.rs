@@ -30,6 +30,7 @@ pub mod dialect;
 pub mod encode;
 pub mod error;
 pub mod eval;
+pub mod finding;
 pub mod fixture;
 pub mod formats;
 pub mod induction;
