@@ -68,6 +68,7 @@ fn document(source: &str, constants: &[serde_json::Value]) -> Outcome<SymbolicIn
         assumptions: Vec::new(),
         check_deadlock: true,
         constants: constants.iter().cloned().map(Constant::Value).collect(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,
