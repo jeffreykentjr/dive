@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use dive_config::ConstantEntry;
 use dive_eval::{Scope, SlotView};
 use dive_ir::{Arg, DefId, Effects, Expr, ExprId, OpRef, StdOp, StdSupport};
 
@@ -68,6 +69,7 @@ pub(crate) fn unsupported(b: &Binder<'_>, model: &Model) -> Vec<Unsupported> {
             kind: UnsupportedKind::Symmetry,
         });
     }
+    out.extend(apalache_placeholders(b, ir, &used));
     // Java overrides dive does not implement, reachable from what is checked.
     let mut refused: BTreeSet<String> = BTreeSet::new();
     for r in ir.refusals() {
@@ -102,6 +104,44 @@ pub(crate) fn unsupported(b: &Binder<'_>, model: &Model) -> Vec<Unsupported> {
         feature,
         kind: UnsupportedKind::Feature,
     }));
+    out
+}
+
+/// The uses of `Apalache.tla` placeholders among the `used` definitions.
+///
+/// Apalache gives `Gen` and `Guess` a meaning their module bodies only stand
+/// in for (`Gen(n) == {}`), so evaluating a body can report success for a spec
+/// with a violation (D-064). A cfg that replaces the name supplies its own
+/// meaning, and `--compat=tlc` evaluates the body as TLC does.
+fn apalache_placeholders(b: &Binder<'_>, ir: &dive_ir::Ir, used: &[bool]) -> Vec<Unsupported> {
+    let mut out = Vec::new();
+    if b.opts.eval.is_tlc() {
+        return out;
+    }
+    let replaced = |name: &str| {
+        b.cfg.constants.iter().any(|entry| match entry {
+            ConstantEntry::Assignment { name: n, .. }
+            | ConstantEntry::Substitution { name: n, .. } => n.text == name,
+        })
+    };
+    for (mut def, _) in ir.defs().iter().zip(used).filter(|(_, used)| **used) {
+        // An instance's `A!Gen` is the module's own `Gen`.
+        while let Some(source) = def.source {
+            def = ir.def(source);
+        }
+        if ir.module(def.module).name == "Apalache"
+            && matches!(def.name.as_str(), "Gen" | "Guess")
+            && !replaced(&def.name)
+        {
+            out.push(Unsupported {
+                feature: format!(
+                    "Apalache!{} (only Apalache gives it its meaning; the module's definition is a placeholder)",
+                    def.name
+                ),
+                kind: UnsupportedKind::Feature,
+            });
+        }
+    }
     out
 }
 
