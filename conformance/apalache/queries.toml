@@ -655,16 +655,7 @@ safety = ["Inv"]
 
 # Seeded bugs: one textual change to each model of the 46-configuration peer
 # panel (Einstein already violates), found by mutation checked against TLC.
-
-[[query]]
-corpus = "examples"
-module = "specifications/DiningPhilosophers/APDiningPhilosophersPCal.tla"
-name = "seeded"
-config = "specifications/DiningPhilosophers/APDiningPhilosophersPCal.cfg"
-kind = "bounded"
-length = 10
-invariants = ["TypeOK", "ExclusiveAccess"]
-mutation = { file = "specifications/DiningPhilosophers/DiningPhilosophersPCal.tla", old = "/\\ ~forks[RightFork(self)].clean", new = "/\\ TRUE", line = 163 }
+# DiningPhilosophersPCal is not in the pinned Examples commit.
 
 [[query]]
 corpus = "examples"
@@ -804,7 +795,7 @@ config = "specifications/ewd840/APEWD840.cfg"
 kind = "bounded"
 length = 10
 invariants = ["TypeOK", "TerminationDetection"]
-mutation = { file = "specifications/ewd840/EWD840.tla", old = "/\\ tpos = i", new = "/\\ TRUE", line = 59 }
+mutation = { file = "specifications/ewd840/EWD840.tla", old = "/\\ tpos = i", new = "/\\ TRUE" }
 
 [[query]]
 corpus = "examples"
