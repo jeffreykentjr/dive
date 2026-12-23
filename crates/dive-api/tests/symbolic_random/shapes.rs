@@ -62,6 +62,7 @@ pub fn family(seed: u64, mut random: Random) -> Model {
     let member = r.chance(50);
     let table = r.chance(40);
     let flags = r.chance(50);
+    let keyed = r.chance(30);
     let mut variables = vec!["x"];
     let mut types = vec!["x \\in SUBSET Fam"];
     let mut init =
@@ -80,6 +81,18 @@ pub fn family(seed: u64, mut random: Random) -> Model {
         variables.push("h");
         types.push("h \\in [P -> BOOLEAN]");
         init.push("h = [s \\in P |-> FALSE]".to_owned());
+    }
+    if keyed {
+        variables.push("g");
+        types.push("g \\in [Fam -> 0..1]");
+        init.push("g = [m \\in Fam |-> 0]".to_owned());
+    }
+    // A model value held as a scalar, beside disjuncts with no effect.
+    let idle = flags && r.chance(30);
+    if idle {
+        variables.push("z");
+        types.push("z \\in P");
+        init.push("z \\in P".to_owned());
     }
     let v = variables.clone();
     let some_s = |body: String| format!("\\E s \\in P : {body}");
@@ -116,6 +129,25 @@ pub fn family(seed: u64, mut random: Random) -> Model {
         actions.push(action("", &[("f", "= [s \\in P |-> x]".to_owned())], &v));
         actions.push(some_s(action("", &[("x", "= f[s]".to_owned())], &v)));
     }
+    if keyed {
+        actions.push(some_s(action(
+            "",
+            &[("g", "= [g EXCEPT ![W(s)] = 1 - @]".to_owned())],
+            &v,
+        )));
+        actions.push(action(
+            "",
+            &[(
+                "g",
+                "= [m \\in Fam |-> IF m \\in x THEN 1 ELSE 0]".to_owned(),
+            )],
+            &v,
+        ));
+        actions.push(format!(
+            "\\E m \\in Fam : {}",
+            action("g[m] = 1", &[("x", "= x \\cup {m}".to_owned())], &v)
+        ));
+    }
     if flags {
         actions.push(some_s(action(
             "",
@@ -128,7 +160,18 @@ pub fn family(seed: u64, mut random: Random) -> Model {
     }
     actions.push(some_s(action("W(s) \\in x", &[], &v)));
     actions.push(action("x = {}", &[], &v));
-    let actions = some(r, actions);
+    let mut actions = some(r, actions);
+    if idle {
+        actions = vec![
+            some_s(action(
+                "",
+                &[("h", "= [h EXCEPT ![s] = ~@]".to_owned())],
+                &v,
+            )),
+            some_s(action("h[s]", &[], &v)),
+            action("(\\A s \\in P : ~h[s])", &[], &v),
+        ];
+    }
     let mut invariants = vec![
         "x = x".to_owned(),
         "Cardinality(x) <= 2".to_owned(),
@@ -137,6 +180,9 @@ pub fn family(seed: u64, mut random: Random) -> Model {
     ];
     if member {
         invariants.push("y \\in x \\/ Cardinality(x) < 2".to_owned());
+    }
+    if keyed {
+        invariants.push("\\E m \\in Fam : g[m] = 0".to_owned());
     }
     if table {
         invariants.push("\\A s \\in P : f[s] # Fam".to_owned());
@@ -171,10 +217,11 @@ pub fn family(seed: u64, mut random: Random) -> Model {
 /// Records updated as whole values, without constants and only in the forms
 /// the whole-values route reads (no arithmetic, intervals or `IF`), with tuple
 /// patterns, some of them over values that are not tuples.
+#[allow(clippy::too_many_lines, reason = "one model, part by part")]
 pub fn whole(seed: u64, mut random: Random) -> Model {
     let r = &mut random;
     let name = format!("Gen{seed}");
-    let v = ["r", "x"];
+    let v = ["r", "x", "y"];
     let pattern = |r: &mut Random| {
         let (binder, domain, a, b) = match r.below(8) {
             0..=2 => ("<<v, w>>", "{<<0, \"u\">>, <<1, \"v\">>}", "v", "w"),
@@ -183,7 +230,7 @@ pub fn whole(seed: u64, mut random: Random) -> Model {
             6 => ("<<v>>", "{<<0, 1>>}", "v", "r.b"),
             _ => ("v", "{0, 1}", "v", "r.b"),
         };
-        format!("\\E {binder} \\in {domain} : (r' = [a |-> {a}, b |-> {b}] /\\ UNCHANGED <<x>>)")
+        format!("\\E {binder} \\in {domain} : (r' = [a |-> {a}, b |-> {b}] /\\ UNCHANGED <<x, y>>)")
     };
     let mut actions = vec![pattern(r)];
     for _ in 0..r.below(3) {
@@ -199,7 +246,7 @@ pub fn whole(seed: u64, mut random: Random) -> Model {
                 "r.a \\in {0, 1}",
             ],
         );
-        let next = match r.below(6) {
+        let next = match r.below(9) {
             0 => action(guard, &[("r", "= [r EXCEPT !.a = 1]".to_owned())], &v),
             1 => action(
                 guard,
@@ -213,6 +260,28 @@ pub fn whole(seed: u64, mut random: Random) -> Model {
                 &[("x", "= CASE r.a = 0 -> x [] r.a = 1 -> r.a".to_owned())],
                 &v,
             ),
+            5 => action(guard, &[("y", "\\in SUBSET {0, 1}".to_owned())], &v),
+            6 => action(
+                guard,
+                &[(
+                    "y",
+                    pick(
+                        r,
+                        &[
+                            "= y \\ {r.a}",
+                            "= y \\cap {x}",
+                            "= UNION {y, {r.a}}",
+                            "= {x}",
+                        ],
+                    )
+                    .to_owned(),
+                )],
+                &v,
+            ),
+            7 => format!(
+                "\\E e \\in y : {}",
+                action(guard, &[("x", "= e".to_owned())], &v)
+            ),
             _ => pattern(r),
         };
         actions.push(next);
@@ -224,6 +293,7 @@ pub fn whole(seed: u64, mut random: Random) -> Model {
             "r.a = 0 \\/ x = 0",
             "r # [a |-> 1, b |-> \"v\"]",
             "x # 1",
+            "y # {0, 1}",
         ],
     );
     let start = pick(
@@ -236,8 +306,8 @@ pub fn whole(seed: u64, mut random: Random) -> Model {
     );
     let module = format!(
         "---- MODULE {name} ----\nVARIABLES r, x\n\
-         TypeOK == r \\in [a : {{0, 1}}, b : {{\"u\", \"v\"}}] /\\ x \\in {{0, 1}}\n\
-         Init == TypeOK /\\ {start}\nNext ==\n{}Inv == {invariant}\n====\n",
+         TypeOK == r \\in [a : {{0, 1}}, b : {{\"u\", \"v\"}}] /\\ x \\in {{0, 1}} /\\ y \\in SUBSET {{0, 1}}\n\
+         Init == TypeOK /\\ {start} /\\ y = {{}}\nNext ==\n{}Inv == {invariant}\n====\n",
         disjunction(&actions),
     );
     let deadlock = if r.chance(70) {
@@ -248,6 +318,90 @@ pub fn whole(seed: u64, mut random: Random) -> Model {
     let config = format!("INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n{deadlock}");
     Model {
         shape: "whole",
+        name,
+        module,
+        config,
+    }
+}
+
+/// Tuple patterns in `Init`, guards, comprehensions, function constructors and
+/// invariants, some over members that are not tuples of that length.
+pub fn patterns(seed: u64, mut random: Random) -> Model {
+    let r = &mut random;
+    let name = format!("Gen{seed}");
+    let domain = pick(
+        r,
+        &[
+            "{<<0, 1>>, <<1, 1>>}",
+            "{<<0, 1>>, <<1, 0>>}",
+            "((0..1) \\X (0..1))",
+            "{<<0, 1>>}",
+            "{0, 1}",
+            "{<<0>>}",
+            "{<<0, 1, 1>>}",
+        ],
+    );
+    let init = pick(
+        r,
+        &[
+            "x = 0 /\\ y = {}",
+            "x = 0 /\\ y = {}",
+            "\\E <<a, b>> \\in D : x = a /\\ y = {b}",
+            "x \\in {a : <<a, b>> \\in D} /\\ y = {}",
+        ],
+    );
+    let v = ["x", "y"];
+    let actions = vec![
+        format!(
+            "\\E <<a, b>> \\in D : {}",
+            action("", &[("x", "= (a + b) % 3".to_owned())], &v)
+        ),
+        action("", &[("y", "= {a : <<a, b>> \\in D}".to_owned())], &v),
+        action(
+            "(\\A <<a, b>> \\in D : a <= b)",
+            &[("x", "= (x + 1) % 3".to_owned())],
+            &v,
+        ),
+        action(
+            "(\\E <<a, b>> \\in D : a = x)",
+            &[("y", "= y \\cup {x % 2}".to_owned())],
+            &v,
+        ),
+        action(
+            "",
+            &[("y", "= {b \\in y : \\E <<a, c>> \\in D : c = b}".to_owned())],
+            &v,
+        ),
+        action(
+            "<<0, 1>> \\in D",
+            &[("x", "= [<<a, b>> \\in D |-> a + b][<<0, 1>>]".to_owned())],
+            &v,
+        ),
+    ];
+    let actions = some(r, actions);
+    let invariant = pick(
+        r,
+        &[
+            "x = x",
+            "\\A <<a, b>> \\in D : x # a + b + 1",
+            "y # {0, 1}",
+            "x < 2 \\/ \\E <<a, b>> \\in D : b = x",
+        ],
+    );
+    let module = format!(
+        "---- MODULE {name} ----\nEXTENDS Integers\nVARIABLES x, y\nD == {domain}\n\
+         TypeOK == x \\in 0..2 /\\ y \\in SUBSET (0..1)\nInit == {init}\n\
+         Next ==\n{}Inv == {invariant}\n====\n",
+        disjunction(&actions),
+    );
+    let deadlock = if r.chance(70) {
+        "CHECK_DEADLOCK FALSE\n"
+    } else {
+        ""
+    };
+    let config = format!("INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n{deadlock}");
+    Model {
+        shape: "patterns",
         name,
         module,
         config,
