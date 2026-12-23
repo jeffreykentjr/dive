@@ -93,7 +93,7 @@ def through_sail(sail, queries, work, resource_limit):
         request.write_text(json.dumps({"version": 1, "input": {"kind": "smt", "queries": [{
             "obligation_id": name, "requirement_ids": [TARGET], "backend": "z3", "script": text,
             "limits": {"resource_limit": resource_limit, "wall_time_ms": 300_000,
-                       "input_bytes": 16 * 1024 * 1024, "output_bytes": 16 * 1024 * 1024}}
+                       "input_bytes": 16 * 1024 * 1024, "output_bytes": 65536}}
             for name, text in batch]}}))
         start = time.monotonic()
         done = subprocess.run([sail, "runtime", "execute", "--file", request, "--cache", work / "cache"],
