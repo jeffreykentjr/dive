@@ -80,7 +80,7 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
 /// every row can name them. `ALIAS` changes how TLC prints a
 /// counterexample and nothing it checks; the rows hold the states
 /// themselves. `VIEW` makes TLC identify states by less than their values,
-/// and can hide a violation from it; the check visits every state (D-066).
+/// and can hide a violation from it; the check visits every state (D-067).
 /// A file that cannot be read or parsed is reported by the
 /// strategy.
 fn not_applied(request: &CheckRequest) -> Vec<&'static str> {

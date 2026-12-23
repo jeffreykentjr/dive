@@ -2693,7 +2693,7 @@ specification that uses `JavaTime`.
 **TLC's behavior in dive.** `--compat=tlc` fixes one value too; reading the
 clock at every evaluation is a [compat gap](#compat-gaps).
 
-## D-066 Symbolic checks do not apply `VIEW`
+## D-067 Symbolic checks do not apply `VIEW`
 
 TLC treats two states with the same `VIEW` value as one. `dive check` does the
 same. The symbolic strategies instead check every state, so their counts are
