@@ -1451,7 +1451,8 @@ fn integer_membership(
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
-/// `Int` with one bound name (`{n \in Nat : P}`), alone or as such a
+/// `Int` with one bound name (`{n \in Nat : P}`), or a difference whose left
+/// operand is one of these or `Nat` or `Int` (`Nat \ {0}`), alone or as such a
 /// codomain. Bare `Nat` and `Int` are decided by [`integer_membership`].
 fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
     match &eval::node(cx.ir, set)?.expr {
@@ -1464,6 +1465,13 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
                 Some(domain) => integer_set(cx, domain)?.is_some(),
                 None => false,
             }),
+        Expr::Builtin {
+            op: BuiltinOp::SetMinus,
+            args,
+        } => match args.first() {
+            Some(&left) => Ok(integer_set(cx, left)?.is_some() || pointwise_set(cx, left)?),
+            None => Ok(false),
+        },
         _ => Ok(false),
     }
 }
@@ -1543,6 +1551,26 @@ fn pointwise_membership(
                 found = cx.manager.or(&found, &term)?;
             }
             Ok(found)
+        }
+        Expr::Builtin {
+            op: BuiltinOp::SetMinus,
+            args,
+        } if pointwise_set(cx, set)? => {
+            let &[left, right] = &**args else {
+                return Err(Error::Bug("a difference without two operands".to_owned()));
+            };
+            let inside = cx.nested(|cx| pointwise_membership(cx, value, left, env, assigned))?;
+            if cx.manager.is_false(&inside) {
+                return Ok(inside);
+            }
+            // Read the right operand only for a member of the left one. TLC
+            // evaluates the operand set first, so it can fail where this
+            // does not (D-062).
+            let removed = ops::narrowed(cx, &inside, |cx| {
+                cx.nested(|cx| pointwise_membership(cx, value, right, env, assigned))
+            })?;
+            let kept = cx.manager.not(&removed)?;
+            cx.manager.and(&inside, &kept)
         }
         _ => {
             let space = eval::eval(cx, set, env, assigned)?;
