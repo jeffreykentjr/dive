@@ -141,3 +141,81 @@ fn exact_storage_runs_on_the_core() {
     assert_eq!(default["engine"], "core");
     assert_eq!(default["options"]["store"], "exact");
 }
+
+/// `Gen` and `Guess` have placeholder bodies in `Apalache.tla` (D-064): the
+/// default profile refuses them by name instead of evaluating the body.
+#[test]
+fn apalache_placeholders_are_refused_by_default_and_kept_under_compat() {
+    let dir = std::env::temp_dir().join(format!("dive-apalache-gen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    std::fs::write(
+        dir.join("Apalache.tla"),
+        "---- MODULE Apalache ----\nGen(n) == {}\nGuess(S) == CHOOSE x \\in S : TRUE\n====\n",
+    )
+    .expect("module");
+    let spec = dir.join("UsesGen.tla");
+    for (header, init, cfg_extra, refused) in [
+        (
+            "EXTENDS Integers, Apalache",
+            "s = Gen(2)",
+            "",
+            Some("Apalache!Gen"),
+        ),
+        (
+            "EXTENDS Integers, Apalache",
+            "s \\in Gen(2)",
+            "",
+            Some("Apalache!Gen"),
+        ),
+        (
+            "EXTENDS Integers\nA == INSTANCE Apalache",
+            "s = A!Gen(2)",
+            "",
+            Some("Apalache!Gen"),
+        ),
+        (
+            "EXTENDS Integers, Apalache",
+            "s = Guess({{}})",
+            "",
+            Some("Apalache!Guess"),
+        ),
+        // A cfg that replaces the operator gives it a meaning of its own.
+        (
+            "EXTENDS Integers, Apalache\nMine(n) == {}",
+            "s = Gen(2)",
+            "CONSTANT Gen <- Mine\n",
+            None,
+        ),
+    ] {
+        std::fs::write(
+            &spec,
+            format!(
+                "---- MODULE UsesGen ----\n{header}\nVARIABLE s\nInit == {init}\nNext == UNCHANGED s\nInv == TRUE\n====\n"
+            ),
+        )
+        .expect("spec");
+        std::fs::write(
+            spec.with_extension("cfg"),
+            format!("INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n{cfg_extra}"),
+        )
+        .expect("config");
+        let default = run(&request(&spec));
+        match refused {
+            Some(name) => {
+                assert_eq!(default["verdict"], "unsupported", "{init}: {default}");
+                assert!(
+                    default["message"]
+                        .as_str()
+                        .is_some_and(|m| m.contains(name)),
+                    "{init}: {default}"
+                );
+            }
+            None => assert_eq!(default["verdict"], "success", "{init}: {default}"),
+        }
+        let mut req = request(&spec);
+        req.compat_tlc = true;
+        let compat = run(&req);
+        assert_eq!(compat["verdict"], "success", "{init}: {compat}");
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}

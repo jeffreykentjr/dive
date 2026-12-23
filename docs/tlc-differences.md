@@ -1885,6 +1885,25 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-064: Apalache's Gen and Guess
+
+With `Apalache.tla` beside the spec, TLC reads the module's definitions:
+`Gen(n) == {}` and `Guess(S) == CHOOSE x \in S: TRUE`. Apalache gives the two
+operators other meanings, a bounded arbitrary value and an arbitrary element.
+
+```tla
+EXTENDS Integers, Apalache
+VARIABLE s
+Init == s = Gen(2)
+Next == UNCHANGED s
+Inv == s = {}
+```
+
+TLC reports no error here, and Apalache reports a violation of `Inv`. dive
+refuses the model by name (`Apalache!Gen`, exit 3). A cfg that replaces the
+operator, such as `CONSTANT Gen <- MyGen`, is checked with the replacement.
+`--compat=tlc` gives TLC's result.
+
 ## D-063: Lexical EXCEPT binding
 
 An `@` inside a local operator refers to the EXCEPT update where the
