@@ -73,6 +73,10 @@ const FIELDS: &[&str] = &[
     "reused",
     "reused_obligations",
     "unchecked_invariants",
+    "layout",
+    "encoding",
+    "invariants",
+    "implied_invariants",
 ];
 
 /// What to run.
@@ -243,6 +247,47 @@ fn reduce(row: &Value, folder: &str) -> Value {
     Value::Object(kept)
 }
 
+/// Puts every integer of `line` that fits neither `i64` nor `u64` in quotes:
+/// state counts reach any size and a float would round them.
+fn quote_wide_integers(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let (mut quoted, mut escaped) = (false, false);
+    let mut number = String::new();
+    let flush = |number: &mut String, out: &mut String| {
+        let digits = number.strip_prefix('-').unwrap_or(number);
+        let wide = !digits.is_empty()
+            && digits.bytes().all(|b| b.is_ascii_digit())
+            && number.parse::<i64>().is_err()
+            && number.parse::<u64>().is_err();
+        if wide {
+            out.push('"');
+        }
+        out.push_str(number);
+        if wide {
+            out.push('"');
+        }
+        number.clear();
+    };
+    for c in line.chars() {
+        if quoted {
+            out.push(c);
+            quoted = escaped || c != '"';
+            escaped = !escaped && c == '\\';
+        } else if c.is_ascii_digit()
+            || c == '-'
+            || (!number.is_empty() && matches!(c, '.' | '+' | 'e' | 'E'))
+        {
+            number.push(c);
+        } else {
+            flush(&mut number, &mut out);
+            out.push(c);
+            quoted = c == '"';
+        }
+    }
+    flush(&mut number, &mut out);
+    out
+}
+
 fn observe(options: &Options, folder: &Path, extra: &[String]) -> Result<Observed> {
     let scratch = folder.join(format!("run{}", extra.concat()));
     std::fs::create_dir_all(&scratch).map_err(|e| Error::io(&scratch, &e))?;
@@ -260,7 +305,7 @@ fn observe(options: &Options, folder: &Path, extra: &[String]) -> Result<Observe
     let mut rows = outcome
         .stdout
         .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|line| serde_json::from_str::<Value>(&quote_wide_integers(line)).ok())
         .collect::<Vec<_>>();
     let exit = rows.pop().and_then(|last| last["exit"].as_u64());
     match exit {
@@ -376,7 +421,12 @@ fn claims(answer: &Value) -> bool {
     let proof = answer["proof"].as_str().unwrap_or("inconclusive");
     matches!(
         verdict,
-        "success" | "invariant-violation" | "deadlock" | "bounded-safe" | "executions-too-short"
+        "success"
+            | "invariant-violation"
+            | "deadlock"
+            | "bounded-safe"
+            | "executions-too-short"
+            | "inductive-safety"
     ) || proof != "inconclusive"
         || answer["result"] == "proved"
 }
@@ -433,7 +483,8 @@ pub fn disagreement(answer: &Value, oracle: &Value) -> Option<String> {
         }
         _ => {
             let proof = text(answer, "proof");
-            let proved = text(answer, "result") == "proved"
+            let proved = verdict == "inductive-safety"
+                || text(answer, "result") == "proved"
                 || (!proof.is_empty() && proof != "inconclusive");
             if proved && tlc != "success" {
                 differ("proof")
@@ -713,7 +764,7 @@ pub fn record(config: &Config, cache: &Cache, options: &Options) -> Result<Vec<S
 mod tests {
     use serde_json::json;
 
-    use super::disagreement;
+    use super::{claims, disagreement, quote_wide_integers};
 
     #[test]
     fn a_success_needs_tlc_to_report_the_same_counts() {
@@ -723,6 +774,23 @@ mod tests {
         oracle["generated"] = json!(5);
         assert!(disagreement(&answer, &oracle).is_some());
         assert!(disagreement(&answer, &json!({"verdict": "timeout"})).is_some());
+    }
+
+    #[test]
+    fn an_inductive_safety_verdict_needs_tlc_success() {
+        let answer = json!({"verdict": "inductive-safety"});
+        assert!(claims(&answer));
+        assert!(disagreement(&answer, &json!({"verdict": "safety-violation"})).is_some());
+        assert_eq!(disagreement(&answer, &json!({"verdict": "success"})), None);
+    }
+
+    #[test]
+    fn wide_counts_stay_exact() {
+        let line = r#"{"a":340282366920938463463374607431768211456,"b":18446744073709551615,"c":1.5e-05,"d":"x 99999999999999999999 \"1","e":-9223372036854775809}"#;
+        assert_eq!(
+            quote_wide_integers(line),
+            r#"{"a":"340282366920938463463374607431768211456","b":18446744073709551615,"c":1.5e-05,"d":"x 99999999999999999999 \"1","e":"-9223372036854775809"}"#
+        );
     }
 
     #[test]

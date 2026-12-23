@@ -913,7 +913,8 @@ all tiers ([CI](ci.md)).
 
 `conformance/symbolic-behavior/corpus/` holds small models, each with the
 options of one symbolic check. `records/` beside it holds what that check
-shows a user: verdict or proof, counts, depth, violated property, refusal
+shows a user: verdict or proof, counts, depth, violated property, checked
+invariants, layout and encoding, refusal
 reason and exit status. CI compares every entry with its record; no TLC runs.
 
 ```sh
