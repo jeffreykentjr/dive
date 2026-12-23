@@ -20,6 +20,8 @@ The scripts that produced the records are in
 
 [Y2 scale ladder on the Python/CUDD worker](2026-12-09-y2-python-8f07a726.json) times each `y2-manifest.json` row through `dive check` (or the EWD998 ring driver) at one thread on a quiet c7i.metal-24xl, with wall time, peak RSS and the observed counts, which all equal the manifest's. It is the Python reference the Rust engine's Y2 rows compare against; `scripts/perf/release/node/y2-chain.sh --engine python` reruns it while the worker exists.
 
+[Symbolic baseline at b7b501361](2026-12-23-symbolic-baseline-b7b501361.json) runs the Y2 ladder with the current engine at one, four and eight threads and the Python/CUDD build at 8f07a7261 at one thread, on the same c7i.4xlarge, with a c7i.metal-24xl control for the rows first recorded on metal and a same-build noise check. It also reruns the 46 bounded peer configurations with Manyan, Apalache and dive on one host. `kvs-3tx-7` and the AsyncRaft rows were not run.
+
 [The 46 bounded peer configurations](2026-11-22-bounded-peers.json), [Core's explicit prefix on the same inputs](2026-11-22-explicit-prefix.json), [Elevator fairness controls](2026-11-22-elevator-fairness.json) and [the published Recomp-Verify and Scimitar artifacts](2026-11-22-published-peer-artifacts.json) have a shared [reproduction guide and interpretation](../../../docs/internal/survey/verification-workloads.md#bounded-checking-fairness-and-proofs).
 
 [Initial-assignment constraints](2026-11-23-bounded-initial-assignments.json) compare bound-zero and bound-five Einstein against pinned Manyan and Apalache, with exhaustive small permutation and changed-clue controls.
