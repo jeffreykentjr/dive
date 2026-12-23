@@ -144,7 +144,7 @@ module, `:>`, `@@`, `Assert`, `Print` and `PrintT` are read; a `:>` key or an
 `@@` domain that depends on the state is refused by name, a reached state with a failing
 `Assert` refuses as a [partial operator](#partial-operators-in-reached-states)
 does, and nothing is printed
-([D-065](../tlc-differences.md#d-065-symbolic-checks-print-nothing)). A partial operator (`Head` or `Tail`
+([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)). A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
