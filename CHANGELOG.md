@@ -5,7 +5,7 @@ are in git history.
 
 ## Unreleased
 
-- `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
+- `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively, and so does `--strategy symbolic-path`: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
 - The symbolic strategies check a model whose configuration sets `ALIAS`, which they refused. An alias changes how TLC prints a counterexample and nothing it checks, so the rows hold the states themselves and name `ALIAS` in `not_applied`.
 - Named induction applies functions, tuples and sequences at indexes that depend on the state, such as `tab[x]`, instead of reporting `symbolic function index or binder element`.
 - The symbolic strategies read `IsFiniteSet`, as TLC answers it. They refused it as `IR standard operator FiniteSetsIsFiniteSet`. See the [symbolic guide](docs/user/symbolic.md).
