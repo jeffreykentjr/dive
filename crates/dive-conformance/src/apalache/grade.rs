@@ -392,7 +392,11 @@ fn ask(
             &mode(&["--prove-inductive"]),
             timeout,
         )?;
-        graded.push(("prove-inductive".to_owned(), grade_proof(golden, &seen), seen));
+        graded.push((
+            "prove-inductive".to_owned(),
+            grade_proof(golden, &seen),
+            seen,
+        ));
     } else {
         for answer in &golden.answers {
             let bound = answer.asked.length.to_string();
@@ -432,23 +436,25 @@ struct Current<'a> {
 /// Why a golden no longer answers its query, if it does not.
 fn stale(golden: &Golden, q: &Query, now: &Current<'_>) -> Result<Option<&'static str>> {
     let made = &golden.provenance;
-    Ok(if golden.schema != SCHEMA || golden.kind != "apalache-query" {
-        Some("golden format")
-    } else if golden.oracle != now.oracle {
-        Some("oracle")
-    } else if made.jar_sha256 != now.jar_sha256 {
-        Some("Apalache jar")
-    } else if made.corpus_commit != now.corpus_commit {
-        Some("corpus")
-    } else if made.config_sha256 != now.config_sha256 {
-        Some("config")
-    } else if question(&golden.query)? != question(q)?
-        || !golden.answers.iter().map(|a| &a.asked).eq(&q.obligations())
-    {
-        Some("question")
-    } else {
-        None
-    })
+    Ok(
+        if golden.schema != SCHEMA || golden.kind != "apalache-query" {
+            Some("golden format")
+        } else if golden.oracle != now.oracle {
+            Some("oracle")
+        } else if made.jar_sha256 != now.jar_sha256 {
+            Some("Apalache jar")
+        } else if made.corpus_commit != now.corpus_commit {
+            Some("corpus")
+        } else if made.config_sha256 != now.config_sha256 {
+            Some("config")
+        } else if question(&golden.query)? != question(q)?
+            || !golden.answers.iter().map(|a| &a.asked).eq(&q.obligations())
+        {
+            Some("question")
+        } else {
+            None
+        },
+    )
 }
 
 #[derive(Serialize)]
@@ -690,7 +696,10 @@ mod tests {
         };
         assert_eq!(graded(Grade::Agree).obligation, "all");
         let bad = graded(Grade::Disagree);
-        assert_eq!((bad.grade, bad.obligation.as_str()), (Grade::Disagree, "step"));
+        assert_eq!(
+            (bad.grade, bad.obligation.as_str()),
+            (Grade::Disagree, "step")
+        );
     }
 
     #[test]
