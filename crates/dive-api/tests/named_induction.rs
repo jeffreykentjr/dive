@@ -554,3 +554,27 @@ fn a_state_dependent_index_is_applied() {
         assert_eq!(status, Status::Unsupported, "{definitions}: {row:?}");
     }
 }
+
+/// `Next` reads `D` below its bound, where both disjuncts are safe to
+/// explore; the candidate reads it above, where the first one short-circuits.
+#[test]
+fn a_bound_around_next_keeps_a_guard_from_the_states_it_does_not_read() {
+    let folder = scratch("bounded-guard");
+    let config = write(
+        &folder.0,
+        "Bounded.cfg",
+        "INIT Init\nNEXT Next\nINVARIANT Safe\nCHECK_DEADLOCK FALSE\n",
+    );
+    let module = write(
+        &folder.0,
+        "Bounded.tla",
+        "---- MODULE Bounded ----\nEXTENDS Naturals\nVARIABLE x\n\
+         D == x > 1 \\/ (CHOOSE i \\in {0, 1} : i = x) = x\n\
+         Init == x = 0\nLayout == x \\in 0..3\nSafe == x <= 2\n\
+         IndInv == x \\in 0..2 /\\ D\nNext == x < 2 /\\ D /\\ x' = x + 1\n====\n",
+    );
+    let (status, row) = run(&NamedInduction::new(request(
+        &module, &config, "Layout", "IndInv", "Safe",
+    )));
+    assert_eq!(status, Status::Success, "{row:?}");
+}
