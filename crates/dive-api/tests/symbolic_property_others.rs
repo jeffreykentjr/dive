@@ -356,7 +356,11 @@ fn an_invariant_short_circuits_a_guard_that_next_read_first() -> Checked {
     for (name, definitions, invariant) in [
         ("notin", r"D == x \notin DOMAIN tab \/ tab[x] = 0", "D"),
         ("above", r"D == x > 1 \/ tab[x] = 0", "D"),
-        ("through", "D == x > 1 \\/ tab[x] = 0\nE == D /\\ x >= 0", "E"),
+        (
+            "through",
+            "D == x > 1 \\/ tab[x] = 0\nE == D /\\ x >= 0",
+            "E",
+        ),
     ] {
         let dir = folder(name)?;
         let module = format!(
