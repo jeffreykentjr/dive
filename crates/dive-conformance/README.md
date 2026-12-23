@@ -200,6 +200,7 @@ is not reinterpreted by this feature.
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
 - `symbolic-induction` (`conformance/corpus/symbolic-induction/`, `examples-manifest` layout): inductive steps as TLC models, starting from every state that satisfies the candidate. Run it with `--corpus symbolic-induction --tier all`.
+- `isfinite-nonset` (`conformance/corpus/isfinite-nonset/`, `examples-manifest` layout): `IsFiniteSet` of numbers, Booleans, strings, model values and functions. Run it with `--corpus isfinite-nonset --tier all`.
 - `probes` (`conformance/corpus/probes/`, `examples-manifest` layout): the honesty and determinism probes of `docs/internal/survey/competitive.md` (P1–P9, M1–M2) and the D-030 `Order` regression. It contains 13 modules and 15 models with goldens from the gating oracle. Run it with `--corpus probes`.
 
 ## Commands
