@@ -5,6 +5,8 @@
 
 #[path = "../symbolic_action_agreement.rs"]
 mod symbolic_action_agreement;
+#[path = "../symbolic_action_constraint.rs"]
+mod symbolic_action_constraint;
 #[path = "../symbolic_action_position.rs"]
 mod symbolic_action_position;
 #[path = "../symbolic_action_quantifiers.rs"]

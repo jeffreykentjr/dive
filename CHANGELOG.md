@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
 - The symbolic strategies read `IsFiniteSet`, as TLC answers it. They refused it as `IR standard operator FiniteSetsIsFiniteSet`. See the [symbolic guide](docs/user/symbolic.md).
 - The `symbolic`, `symbolic-path` and `auto` strategies check a model with no behavior, whose configuration names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or property: they evaluate its assumptions and report no states, or `assumption-failure` with exit code 10, as TLC does. They refused such models.
 - The symbolic strategies decide membership in a difference from `Nat` or `Int`, as in `ASSUME N \in Nat \ {0}`. They refused it as `IR standard operator NaturalsNat`.

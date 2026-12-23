@@ -334,6 +334,15 @@ fn reaches_substitution(ir: &Ir, root: ExprId) -> bool {
     false
 }
 
+/// The expressions of `named` in the exported specification.
+fn predicates(
+    m: &dive_model::Model,
+    exported: &Exported,
+    named: &[dive_model::Named],
+) -> Result<Vec<ExprId>, ExportError> {
+    named.iter().map(|p| role(m, exported, &p.pred)).collect()
+}
+
 /// The specification the engines read, and what each role's expression is
 /// written as in it.
 struct Exported {
@@ -565,6 +574,7 @@ fn exported(
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
     roots.extend(m.constraints.iter().map(|p| p.pred.expr));
+    roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
     if orbits {
         roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
     }
@@ -598,6 +608,7 @@ fn bind(
     config: &str,
     format: InputFormat,
     profile: Profile,
+    searches: bool,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
     let (reading, binding) = profile_options(profile);
@@ -607,7 +618,7 @@ fn bind(
         |error| format!("invalid configuration: {}", error.message),
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
-    check_config(&cfg, orbits)?;
+    check_config(&cfg, orbits, searches)?;
     let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
     let symmetry = m
@@ -665,11 +676,7 @@ fn bind(
             }
         })
         .collect();
-    let constraints = m
-        .constraints
-        .iter()
-        .map(|p| role(&m, &exported, &p.pred))
-        .collect::<Result<Vec<_>, _>>()?;
+    let constraints = predicates(&m, &exported, &m.constraints)?;
     let symmetry = symmetry.and_then(|p| p.reduction).map(|r| Symmetry {
         atoms: r
             .universe()
@@ -678,6 +685,7 @@ fn bind(
             .collect(),
         maps: r.maps().iter().map(|map| map.images().to_vec()).collect(),
     });
+    let action_constraints = predicates(&m, &exported, &m.action_constraints)?;
     let constants = constants(&m, orbits)?;
     let overrides = overrides?;
     let step_properties = if orbits {
@@ -686,6 +694,7 @@ fn bind(
         None
     };
     Ok(SymbolicInput {
+        action_constraints,
         assumptions,
         check_deadlock: m.settings.check_deadlock,
         constants,
@@ -788,7 +797,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile))
+    on_binding_stack(|| bind(&ir, config, format, profile, false))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -818,11 +827,23 @@ pub fn export_file(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
+    read_and_bind(module, config, format, profile, false)
+}
+
+/// [`export_file`], for the exhaustive search of one revision (`searches`),
+/// which alone applies an `ACTION_CONSTRAINT`.
+pub(in crate::symbolic) fn read_and_bind(
+    module: &Path,
+    config: &Path,
+    format: InputFormat,
+    profile: Profile,
+    searches: bool,
+) -> Result<SymbolicInput, ExportError> {
     let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
         .map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile))
+    on_binding_stack(|| bind(&ir, &text, format, profile, searches))
 }
 
 /// Runs the binding of an export on a stack that fits the deepest

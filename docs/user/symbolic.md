@@ -25,10 +25,12 @@ Named inductive predicates and source obligations are checked from Rust
 ([below](#named-induction-and-source-obligations)).
 
 A symbolic strategy checks safety only: invariants and deadlock. Temporal
-properties, fairness, `VIEW`, action constraints and expressions outside the
+properties, fairness, `VIEW` and expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
-without `--strategy`.
+without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
+searches one revision exhaustively; the other strategies refuse it, and `auto`
+runs Core.
 
 ## A first check
 
@@ -720,7 +722,8 @@ the number of states.
 These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
-- temporal properties, fairness, `VIEW`, action constraints, stateful
+- temporal properties, fairness, `VIEW`, `ACTION_CONSTRAINT` outside an
+  exhaustive `symbolic` check of one revision without symmetry, stateful
   operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not

@@ -768,3 +768,9 @@ id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
 license = "MIT"
 layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-action"
+path = "conformance/corpus/symbolic-action"
+license = "MIT"
+layout = "examples-manifest"
