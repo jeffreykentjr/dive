@@ -49,6 +49,11 @@ KEYWORDS = {
 }
 DEFINITION = re.compile(
     r"^(?:LOCAL\s+)?([A-Za-z_]\w*)\s*(?:\([^)]*\)\s*|\[[^\]]*\]\s*)?==", re.M)
+# Modules the tools supply: a copy elsewhere in a checkout is not theirs.
+STANDARD = {
+    "Naturals", "Integers", "Reals", "RealTime", "Sequences", "FiniteSets", "TLC", "TLCExt",
+    "Bags", "Randomization", "Json", "Toolbox", "TLAPS", "IOUtils", "Apalache", "Variants",
+}
 BOUNDARY = re.compile(
     r"^(?:(?:LOCAL\s+)?[A-Za-z_]\w*\s*(?:\([^)]*\)\s*|\[[^\]]*\]\s*)?==|"
     r"(?:VARIABLES?|CONSTANTS?|ASSUME|ASSUMPTION|AXIOM|THEOREM|LEMMA|COROLLARY|PROPOSITION|"
@@ -130,7 +135,7 @@ def closure(root: Path, checkout: Path) -> tuple[list[str], set[str]]:
         sources.append(source)
         for name in imports(source):
             local = path.with_name(f"{name}.tla")
-            found = local if local.is_file() else index.get(name)
+            found = local if local.is_file() else None if name in STANDARD else index.get(name)
             if found is None:
                 external.add(name)
             else:
@@ -235,13 +240,14 @@ def unbounded_choose(text: str, cfg: str) -> bool:
     return False
 
 
-def scope(external: set[str], text: str, cfg: str) -> str:
-    """`in`, or a reason of the closed list."""
+def scope(external: set[str], text: str, cfg: str, evaluated: bool = True) -> str:
+    """`in`, or a reason of the closed list. TLC cannot evaluate an unbounded
+    `CHOOSE`, so one in a model it `evaluated` to a verdict is never run."""
     if external & {"Reals", "RealTime"}:
         return "reals"
-    if external & {"IOUtils"} or re.search(r"\b(IOEnv|IOExec)\w*", text):
+    if re.search(r"\b(IOEnv|IOExec)\w*", text):
         return "host-io"
-    if unbounded_choose(text, cfg):
+    if not evaluated and unbounded_choose(text, cfg):
         return "unbounded-choose"
     return "in"
 
@@ -312,14 +318,17 @@ def build(reports: dict[str, dict], table: dict, checkouts: dict[str, Path], gol
         if not golden.is_file() or not lane.graded(outcomes["auto"][corpus, name]):
             continue
         checkout = checkouts[corpus]
-        module = json.loads(golden.read_text(encoding="utf-8"))["model"]["module"]
+        record = json.loads(golden.read_text(encoding="utf-8"))
+        module = record["model"]["module"]
+        verdict = record["result"]["verdict"]
+        evaluated = verdict == "success" or verdict == "deadlock" or verdict.endswith("-violation")
         cfg_path = checkout / name
         cfg = cfg_path.read_text(encoding="utf-8", errors="replace") if cfg_path.is_file() else ""
         sources, external = closure(checkout / module, checkout)
         text = reachable(sources, cfg)
         needed = constructs(table["row"], text) | cfg_features(cfg, text, sources)
         needed &= set(rows)
-        entry = {"model": f"{corpus}/{name}", "scope": scope(external, text, cfg), "blockers": {}}
+        entry = {"model": f"{corpus}/{name}", "scope": scope(external, text, cfg, evaluated), "blockers": {}}
         for strategy in STRATEGIES:
             entry[strategy] = status(outcomes[strategy][corpus, name], lane)
             found = blockers(entry[strategy], needed, rows, strategy)

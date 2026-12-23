@@ -10,11 +10,11 @@
   ],
   "modules": [
     {
-      "path": "specifications/Bags/Bags.tla",
+      "path": "specifications/SequenceDependentLength/SequenceDependentLength.tla",
       "features": [],
       "models": [
         {
-          "path": "specifications/Bags/Bags.cfg",
+          "path": "specifications/SequenceDependentLength/SequenceDependentLength.cfg",
           "runtime": "00:00:01",
           "mode": "exhaustive search",
           "result": "unknown"

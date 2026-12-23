@@ -1,4 +1,4 @@
----- MODULE Variants ----
+---- MODULE VariantsProbe ----
 EXTENDS Naturals, Variants
 VARIABLE x
 TypeInvariant == x \in 0..3

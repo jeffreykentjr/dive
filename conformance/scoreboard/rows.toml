@@ -124,7 +124,7 @@ detect = "\\bApaFold(Set|SeqLeft)\\b|\\bFunAsSeq\\b|\\bSetAsFun\\b"
 id = "variants"
 title = "Variants"
 source = "apalache"
-probe = "specifications/Variants/Variants.cfg"
+probe = "specifications/VariantsProbe/VariantsProbe.cfg"
 detect = "\\bVariant(GetUnsafe|GetOrElse|Tag|Filter|Unwrap)?\\b"
 
 [[row]]
@@ -212,6 +212,13 @@ probe = "specifications/Sequence/Sequence.cfg"
 detect = "\\b(Append|Head|Tail|Len|SubSeq)\\b|\\\\o\\b|\\\\circ\\b"
 
 [[row]]
+id = "sequence-dependent-length"
+title = "Sequence with a state-dependent length"
+source = "release"
+probe = "specifications/SequenceDependentLength/SequenceDependentLength.cfg"
+detect = "(?!)"
+
+[[row]]
 id = "select-seq"
 title = "SelectSeq"
 source = "apalache"
@@ -229,7 +236,7 @@ detect = "\\bSeq\\("
 id = "bags"
 title = "Bags"
 source = "manyan"
-probe = "specifications/Bags/Bags.cfg"
+probe = "specifications/BagsProbe/BagsProbe.cfg"
 detect = "\\b(Bag\\w+|SetToBag|EmptyBag|CopiesIn)\\b|\\(\\+\\)|\\(-\\)"
 
 [[row]]

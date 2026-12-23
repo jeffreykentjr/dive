@@ -1,4 +1,4 @@
----- MODULE Bags ----
+---- MODULE BagsProbe ----
 EXTENDS Naturals, Bags
 VARIABLE x
 TypeInvariant == x \in 0..3

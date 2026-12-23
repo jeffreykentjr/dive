@@ -10,11 +10,11 @@
   ],
   "modules": [
     {
-      "path": "specifications/Variants/Variants.tla",
+      "path": "specifications/BagsProbe/BagsProbe.tla",
       "features": [],
       "models": [
         {
-          "path": "specifications/Variants/Variants.cfg",
+          "path": "specifications/BagsProbe/BagsProbe.cfg",
           "runtime": "00:00:01",
           "mode": "exhaustive search",
           "result": "unknown"

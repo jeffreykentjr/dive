@@ -40,7 +40,8 @@ class Census(unittest.TestCase):
     def test_a_replaced_choose_stays_in_scope(self):
         text = board.reachable([board.strip_comments(MODULE)], CFG)
         self.assertEqual(board.scope(set(), text, CFG), "in")
-        self.assertEqual(board.scope(set(), text, "INIT Init"), "unbounded-choose")
+        self.assertEqual(board.scope(set(), text, "INIT Init"), "in")
+        self.assertEqual(board.scope(set(), text, "INIT Init", False), "unbounded-choose")
         self.assertEqual(board.scope({"Reals"}, "", ""), "reals")
 
     def test_configuration_forms(self):
@@ -58,6 +59,18 @@ class Census(unittest.TestCase):
             directory = (ROOT / "conformance/corpus/scoreboard" / row["probe"]).parent
             sources = "\n".join(p.read_text() for p in sorted(directory.glob("*.tla")))
             self.assertRegex(board.strip_comments(sources), re.compile(row["detect"]), row["id"])
+
+
+    def test_standard_modules_are_never_taken_from_elsewhere(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "a").mkdir()
+            (root / "b").mkdir()
+            (root / "a/M.tla").write_text("---- MODULE M ----\nEXTENDS Naturals, Helper\n====\n")
+            (root / "b/Helper.tla").write_text("---- MODULE Helper ----\nH == 1\n====\n")
+            (root / "b/Naturals.tla").write_text("---- MODULE Naturals ----\n====\n")
+            sources, external = board.closure(root / "a/M.tla", root)
+        self.assertEqual((len(sources), external), (2, {"Naturals"}))
 
 
 class Queue(unittest.TestCase):
