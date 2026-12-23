@@ -22,8 +22,8 @@ use std::time::Instant;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::probe::Silent;
 use dive_symbolic::{
-    Error, Finding, Flow, InputFormat, Options, Row, Session, StopReason, formats, pyjson, pyrepr,
-    Mode,
+    Error, Finding, Flow, InputFormat, Mode, Options, Row, Session, StopReason, formats, pyjson,
+    pyrepr,
 };
 
 use super::super::budget;

@@ -46,8 +46,8 @@
 //! ```
 
 mod admission;
-use admission::safety_only;
 pub(in crate::symbolic) use admission::VIEW_OBLIGATION;
+use admission::safety_only;
 use admission::{bind_viewing, check_config, view_obligation};
 
 use std::collections::BTreeMap;
@@ -653,11 +653,8 @@ fn bind(
         &exported,
         m.next.as_ref().ok_or_else(|| rejected("missing NEXT"))?,
     )?;
-    let mut invariants = named(&m, &exported, &m.invariants)?;
-    let mut read = exported.ir.clone();
-    if viewed {
-        (read, invariants) = view_obligation(read, invariants)?;
-    }
+    let invariants = named(&m, &exported, &m.invariants)?;
+    let (read, invariants) = view_obligation(exported.ir.clone(), invariants, viewed)?;
     let assumptions = m
         .assumptions
         .iter()

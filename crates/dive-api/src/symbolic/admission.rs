@@ -109,8 +109,7 @@ pub(super) fn bind_viewing(
     searches: bool,
 ) -> Result<(dive_model::Model, bool), ExportError> {
     let bind = |cfg: &dive_config::ModelConfig| {
-        dive_model::bind_reachable(ir.clone(), cfg, binding)
-            .map_err(|e| rejected(format!("{e:?}")))
+        dive_model::bind_reachable(ir.clone(), cfg, binding).map_err(|e| rejected(format!("{e:?}")))
     };
     let m = bind(cfg)?;
     let (Some(view), Some(bound)) = (&cfg.view, &m.view) else {
@@ -119,9 +118,8 @@ pub(super) fn bind_viewing(
     if total(&m, bound.pred.expr, 0) {
         return Ok((m, false));
     }
-    let refused = || {
-        unsupported("a VIEW that can fail, outside an exhaustive search of one revision")
-    };
+    let refused =
+        || unsupported("a VIEW that can fail, outside an exhaustive search of one revision");
     if !searches {
         return Err(refused());
     }
@@ -136,12 +134,16 @@ pub(super) fn bind_viewing(
     Ok((m, true))
 }
 
-/// Turns the last invariant, the view as bound, into the obligation that
-/// evaluates it.
+/// When `viewed`, turns the last invariant, the view as bound, into the
+/// obligation that evaluates it.
 pub(super) fn view_obligation(
     ir: std::sync::Arc<Ir>,
     mut invariants: Vec<NamedExpr>,
+    viewed: bool,
 ) -> Result<(std::sync::Arc<Ir>, Vec<NamedExpr>), ExportError> {
+    if !viewed {
+        return Ok((ir, invariants));
+    }
     let view = invariants.pop().ok_or_else(|| internal("view"))?;
     let (ir, expr) = ir
         .with_self_equality(view.expr)

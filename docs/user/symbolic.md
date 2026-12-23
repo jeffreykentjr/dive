@@ -710,8 +710,9 @@ the number of states.
 These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
-- temporal properties, fairness, `VIEW` under `--compat=tlc` or one that is more
-  than state variables and literals in tuples and records, action constraints, stateful
+- temporal properties, fairness, `VIEW` under `--compat=tlc`, in proofs and path
+  queries a `VIEW` that is more than state variables and literals in tuples and
+  records, action constraints, stateful
   operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not

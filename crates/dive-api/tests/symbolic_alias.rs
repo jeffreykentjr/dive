@@ -109,6 +109,48 @@ fn a_view_does_not_hide_a_state_from_the_check() {
     assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
 }
 
+/// A view that computes is evaluated on each state: one that always has a
+/// value changes nothing, and one that fails, as TLC reports it, is not
+/// answered.
+#[test]
+fn a_computed_view_is_evaluated_on_every_state() {
+    let golden = |model: &str| {
+        let text = std::fs::read_to_string(repository(&format!(
+            "conformance/golden/tlc-2026.10.06.014338/symbolic-alias/specifications/{model}/{model}.cfg.json"
+        )))
+        .unwrap();
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()["result"].take()
+    };
+    assert_eq!(golden("ViewComputed")["verdict"], "success");
+    assert_eq!(golden("ViewFails")["verdict"], "evaluation-error");
+    for strategy in [Strategy::Symbolic, Strategy::auto(1), Strategy::compiled(1)] {
+        for model in ["ViewComputed", "ViewFails"] {
+            let directory = repository(&format!(
+                "conformance/corpus/symbolic-alias/specifications/{model}"
+            ));
+            let request = CheckRequest::new(
+                directory.join(format!("{model}.tla")),
+                directory.join(format!("{model}.cfg")),
+                strategy.clone(),
+            );
+            let mut rows: Vec<Row> = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            if model == "ViewComputed" {
+                // `Small` fails at the fourth state, which TLC never reaches.
+                assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+            } else {
+                assert!(
+                    matches!(
+                        outcome,
+                        Outcome::UseCore { .. } | Outcome::Done(Status::Unsupported)
+                    ),
+                    "{outcome:?} {rows:?}"
+                );
+            }
+        }
+    }
+}
+
 /// TLC ends with an error when the `VIEW` fails on a state, so no strategy
 /// reports success for one: a search evaluates it and refuses where it has no
 /// value, and `auto` then hands the model to Core.
