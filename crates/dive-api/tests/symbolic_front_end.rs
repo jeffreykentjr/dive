@@ -21,13 +21,15 @@ fn repository(path: &str) -> PathBuf {
 #[test]
 fn admitted_forms_agree_with_tlc() {
     // Ignoring what each model states changes its count: only the first
-    // initial predicate reaches six states, and the replaced definitions
-    // leave the type invariant.
+    // initial predicate reaches six states, the replaced definitions leave
+    // the type invariant, and a module-scoped `Nat` in place of the global
+    // one reaches 16 states, not 11.
     for model in [
         "InitConjunction",
         "OverrideOperator",
         "OverrideScoped",
         "OverrideBoolean",
+        "OverrideStdValue",
     ] {
         let directory = repository(&format!(
             "conformance/corpus/symbolic-front-end/specifications/{model}"
