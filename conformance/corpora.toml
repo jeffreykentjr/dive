@@ -737,6 +737,13 @@ path = "conformance/corpus/init-operator-arguments"
 license = "MIT"
 layout = "examples-manifest"
 
+# A repeated primed assignment in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-repeated-assignment"
+path = "conformance/corpus/symbolic-repeated-assignment"
+license = "MIT"
+layout = "examples-manifest"
+
 # Counts at an invariant error on an initial state: TLC's diagnostic replay
 # counts every initial state again (#1782, D-056), pinned from TLC.
 [[corpus]]
@@ -765,6 +772,20 @@ layout = "examples-manifest"
 [[corpus]]
 id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
+license = "MIT"
+layout = "examples-manifest"
+
+# Configurations with ALIAS, which the symbolic strategies accept (#1984).
+[[corpus]]
+id = "symbolic-alias"
+path = "conformance/corpus/symbolic-alias"
+license = "MIT"
+layout = "examples-manifest"
+
+# A global cfg value or substitution over a module-scoped one (#2138).
+[[corpus]]
+id = "substitution-precedence"
+path = "conformance/corpus/substitution-precedence"
 license = "MIT"
 layout = "examples-manifest"
 
