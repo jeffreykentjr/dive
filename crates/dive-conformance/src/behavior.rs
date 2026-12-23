@@ -578,6 +578,28 @@ pub fn check(config: &Config, cache: &Cache, options: &Options) -> Result<Vec<St
     Ok(problems)
 }
 
+/// How the committed records stand against TLC, as one line: entries TLC
+/// agrees with, entries listed as unconfirmed, and entries whose answers
+/// claim nothing TLC could contradict.
+///
+/// # Errors
+/// An unreadable record file.
+pub fn tally(repo: &Path) -> Result<String> {
+    let (mut agree, mut unconfirmed, mut unasked) = (0_usize, 0_usize, 0_usize);
+    for record in records(repo)?.values().flat_map(BTreeMap::values) {
+        if !record["unconfirmed"].is_null() {
+            unconfirmed += 1;
+        } else if record["tlc"].is_null() {
+            unasked += 1;
+        } else {
+            agree += 1;
+        }
+    }
+    Ok(format!(
+        "{agree} agree with TLC, {unconfirmed} unconfirmed, {unasked} claim nothing"
+    ))
+}
+
 /// Runs every entry and the pinned TLC, and writes the records of the
 /// entries whose answers agree with TLC. Returns one line for each entry
 /// that got none.

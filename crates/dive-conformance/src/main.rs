@@ -558,7 +558,11 @@ fn cmd_behavior(config: &Config, cache: &Cache, step: &str, o: &Opts) -> Result<
     for problem in &problems {
         out(&format!("{problem}\n"));
     }
-    out(&format!("behavior {step}: {} problems\n", problems.len()));
+    out(&format!(
+        "behavior {step}: {} problems; records: {}\n",
+        problems.len(),
+        behavior::tally(&config.repo_root)?
+    ));
     Ok(!problems.is_empty())
 }
 
