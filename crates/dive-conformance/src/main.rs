@@ -1,11 +1,11 @@
 //! The `dive-conformance` binary. Run with `--help` for usage.
 #![forbid(unsafe_code)]
 
-use dive_conformance::dive::{SymbolicImplementation, SymbolicStrategy};
 use dive_conformance::baseline::{Baseline, Part};
 use dive_conformance::cache::Cache;
 use dive_conformance::compare::Outcome;
 use dive_conformance::config::Config;
+use dive_conformance::dive::{SymbolicImplementation, SymbolicStrategy};
 use dive_conformance::divergence::Profile;
 use dive_conformance::error::{Error, Result};
 use dive_conformance::implementation::{

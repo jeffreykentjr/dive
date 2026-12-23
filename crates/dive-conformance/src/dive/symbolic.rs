@@ -119,7 +119,12 @@ fn last_row(stdout: &str) -> Option<Value> {
 /// Maps a strategy's row into the oracle vocabulary. The error class is the
 /// one TLC gives the same ending; the rows carry none of their own.
 fn row_result(row: &Value, exit_code: Option<i32>) -> ImplResult<OracleResult> {
-    let reason = || row["reason"].as_str().unwrap_or("no reason given").to_owned();
+    let reason = || {
+        row["reason"]
+            .as_str()
+            .unwrap_or("no reason given")
+            .to_owned()
+    };
     let mut result = bare(Verdict::Unclassified, exit_code, String::new());
     result.note = row["strategy"].as_str().map(|s| format!("strategy {s}"));
     let verdict = row["verdict"].as_str().unwrap_or_default();
@@ -205,7 +210,7 @@ impl SymbolicImplementation {
             args.extend(["--workers".into(), req.workers.to_string().into()]);
         }
         let (command, outcome) = self.invoke(req, &args)?;
-        self.map(req, &args, command, &outcome)
+        self.map(req, &args, &command, &outcome)
     }
 
     fn invoke(
@@ -232,12 +237,12 @@ impl SymbolicImplementation {
         &self,
         req: &ModelRequest<'_>,
         args: &[OsString],
-        command: Vec<String>,
+        command: &[String],
         outcome: &ProcessOutcome,
     ) -> Result<ImplResult<OracleResult>> {
         let done = |result| ImplResult::Completed {
             result,
-            command: command.clone(),
+            command: command.to_vec(),
             elapsed: outcome.elapsed,
         };
         if outcome.timed_out {
@@ -429,7 +434,6 @@ impl Implementation for SymbolicImplementation {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -477,7 +481,10 @@ mod tests {
     #[test]
     fn strategies_parse_by_their_command_line_names() {
         for name in ["symbolic", "symbolic-path", "compiled", "auto"] {
-            assert_eq!(SymbolicStrategy::parse(name).map(SymbolicStrategy::name), Some(name));
+            assert_eq!(
+                SymbolicStrategy::parse(name).map(SymbolicStrategy::name),
+                Some(name)
+            );
         }
         assert_eq!(SymbolicStrategy::parse("core"), None);
     }

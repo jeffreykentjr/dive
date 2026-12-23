@@ -67,8 +67,8 @@ use std::time::Duration;
 mod ordinary_final;
 mod simulation;
 mod symbolic;
-pub use symbolic::{SymbolicImplementation, SymbolicStrategy};
 pub use simulation::{StudyParams, StudyRun};
+pub use symbolic::{SymbolicImplementation, SymbolicStrategy};
 mod temporal_bounds;
 
 /// The `dive analyze` / `dive parse` JSON schema version the harness reads.
@@ -340,20 +340,20 @@ impl DiveImplementation {
             None
         };
         match check_result_with_source(
-                outcome,
-                self.profile == Profile::Tlc,
-                req.budgets.then_some(req.timeout),
-                self.symmetry_policy(),
-                source.as_ref(),
-                dive_api::ExitConvention::Tlc,
-            ) {
-                CheckMapping::Refused(why) => ImplResult::Unsupported(why),
-                CheckMapping::Result(result) => ImplResult::Completed {
-                    result: *result,
-                    command,
-                    elapsed: outcome.elapsed,
-                },
-            }
+            outcome,
+            self.profile == Profile::Tlc,
+            req.budgets.then_some(req.timeout),
+            self.symmetry_policy(),
+            source.as_ref(),
+            dive_api::ExitConvention::Tlc,
+        ) {
+            CheckMapping::Refused(why) => ImplResult::Unsupported(why),
+            CheckMapping::Result(result) => ImplResult::Completed {
+                result: *result,
+                command,
+                elapsed: outcome.elapsed,
+            },
+        }
     }
 
     /// Raw black-box model run. Final/short observation is assessed separately
