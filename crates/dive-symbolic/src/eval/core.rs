@@ -44,6 +44,7 @@ use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
+use crate::eval::comprehension::read_or_defer;
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Scope,
@@ -423,7 +424,8 @@ pub fn apply_call(
 /// The body of a user operator and the environment of its arguments:
 /// the Python engine's `call`. The arguments are evaluated left to right in
 /// the caller's environment; the frame binds slot `i` to argument `i` and
-/// nothing else. An operator argument is bound by name in the frame's
+/// nothing else. An argument whose reading meets a partial operator is bound
+/// [`Lazy`], as a `LET` value is, and read where the body uses it. An operator argument is bound by name in the frame's
 /// operators.
 ///
 /// # Errors
@@ -492,9 +494,15 @@ fn call_frame(
         match arg {
             Arg::Expr { expr, .. } => {
                 let before = cx.model.stale_reads;
-                let value = eval::eval(cx, *expr, env, assigned)?;
+                let value = read_or_defer(cx, *expr, env, assigned)?;
                 frame.mark_stale(Slot(slot), stale(cx, *expr, before));
-                frame.locals.insert(Slot(slot), value);
+                match value {
+                    Some(value) => {
+                        frame.locals.insert(Slot(slot), value);
+                    }
+                    // TLC reads an argument where the body uses it.
+                    None => frame.bind_lazy(Slot(slot), Lazy::new(*expr, env.clone())),
+                }
             }
             // A user definition, a `LAMBDA` or a parameter passed on is
             // bound with the frame it encloses; any other operator argument

@@ -77,6 +77,8 @@ mod symbolic_java_override;
 mod symbolic_kvs;
 #[path = "../symbolic_layout_invariant.rs"]
 mod symbolic_layout_invariant;
+#[path = "../symbolic_lazy_arguments.rs"]
+mod symbolic_lazy_arguments;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
 #[path = "../symbolic_nat_function_space.rs"]
