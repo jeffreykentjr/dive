@@ -11,6 +11,8 @@ mod symbolic_action_position;
 mod symbolic_action_quantifiers;
 #[path = "../symbolic_action_selection.rs"]
 mod symbolic_action_selection;
+#[path = "../symbolic_alias.rs"]
+mod symbolic_alias;
 #[path = "../symbolic_bigint.rs"]
 mod symbolic_bigint;
 #[path = "../symbolic_boolean_cells.rs"]
@@ -47,6 +49,8 @@ mod symbolic_except_clauses;
 mod symbolic_except_domain;
 #[path = "../symbolic_except_index.rs"]
 mod symbolic_except_index;
+#[path = "../symbolic_finite_set.rs"]
+mod symbolic_finite_set;
 #[path = "../symbolic_flash_actions.rs"]
 mod symbolic_flash_actions;
 #[path = "../symbolic_formats.rs"]

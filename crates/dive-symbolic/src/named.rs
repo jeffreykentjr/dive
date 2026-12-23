@@ -156,6 +156,18 @@ impl Induction {
     ) -> Result<Value, Error> {
         let value = eval::eval(cx, fcn, env, assigned)?;
         let argument = eval::eval(cx, arg, env, assigned)?;
+        // A sequence, and an index that depends on the state, are applied as
+        // on every other route. The refusals below are a ground index's.
+        let shared = match &value {
+            Value::Sequence(_) => true,
+            Value::Function(_) | Value::Atom(_) => {
+                ops::live_alternatives(cx, &argument, eval::core::SPARE_INDEX)?.is_some()
+            }
+            _ => false,
+        };
+        if shared {
+            return eval::core::apply_value(cx, value, &argument);
+        }
         let key = ops::key(cx, &argument)?;
         if let Value::Function(function) = &value {
             return function

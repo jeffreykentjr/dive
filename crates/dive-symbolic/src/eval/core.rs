@@ -777,27 +777,40 @@ pub fn fcn_apply(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let function = eval::eval(cx, fcn, env, assigned)?;
+    if !matches!(
+        function,
+        Value::Function(_) | Value::Atom(_) | Value::Sequence(_)
+    ) {
+        return Err(Error::refusal("function application"));
+    }
+    let argument = eval::eval(cx, arg, env, assigned)?;
+    apply_value(cx, function, &argument)
+}
+
+/// [`fcn_apply`] of an evaluated function and argument.
+///
+/// # Errors
+///
+/// Those of [`fcn_apply`].
+pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result<Value, Error> {
     let function = match function {
         Value::Function(function) => function,
         Value::Atom(tuples) => {
-            let argument = eval::eval(cx, arg, env, assigned)?;
-            return by_index(cx, &argument, |cx, key| {
+            return by_index(cx, argument, |cx, key| {
                 super::records::component(cx, &tuples, key)
             });
         }
         Value::Sequence(sequence) => {
-            let argument = eval::eval(cx, arg, env, assigned)?;
-            return by_index(cx, &argument, |cx, key| {
+            return by_index(cx, argument, |cx, key| {
                 super::structural::apply(cx, &sequence, key)
             });
         }
         _ => return Err(Error::refusal("function application")),
     };
-    let argument = eval::eval(cx, arg, env, assigned)?;
-    if let Some(value) = state_index(cx, &function, &argument)? {
+    if let Some(value) = state_index(cx, &function, argument)? {
         return Ok(value);
     }
-    let key = ops::key(cx, &argument)?;
+    let key = ops::key(cx, argument)?;
     if let Some(member) = function.0.get(&key) {
         return Ok(member.clone());
     }
@@ -808,7 +821,7 @@ pub fn fcn_apply(
 }
 
 /// The refusal of a function index live on a spare layout code.
-const SPARE_INDEX: &str = "function index on a spare layout code";
+pub(crate) const SPARE_INDEX: &str = "function index on a spare layout code";
 
 /// `read(k)` under the condition of each live alternative `k` of a
 /// state-dependent index, the last one standing for the rest; `read` of
@@ -1384,7 +1397,7 @@ fn builtin_name(op: BuiltinOp) -> String {
 
 /// Whether `set` is `Nat` (`Some(false)`) or `Int` (`Some(true)`), which
 /// have no finite value but whose membership is decided.
-fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
+pub(super) fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
     // A configuration that gives `Nat` or `Int` a value (`CONSTANT Nat =
     // {0, 1}`) replaces the set; the general path refuses it by name.
     let replaced = cx.model.overrides.keys().any(|def| {
