@@ -162,9 +162,9 @@ fn a_view_that_could_fail_is_not_answered() {
     // A view that computes, and has a value in every reachable state, is
     // checked by the searches and does not show in their rows.
     for view in [
-        "<<x, [seen |-> x, tag |-> \\"t\\"]>>",
-        "[i \\\\in {1, 2} |-> (x + i) \\\\div 2]",
-        "IF x = 0 THEN 0 ELSE 10 \\\\div x",
+        "<<x, [seen |-> x, tag |-> \"t\"]>>",
+        "[i \\in {1, 2} |-> (x + i) \\div 2]",
+        "IF x = 0 THEN 0 ELSE 10 \\div x",
     ] {
         std::fs::write(folder.join("Partial.tla"), module(view)).unwrap();
         for strategy in [Strategy::Symbolic, Strategy::auto(1), Strategy::compiled(1)] {
