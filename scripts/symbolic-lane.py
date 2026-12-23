@@ -95,12 +95,20 @@ def summarize(report: dict) -> dict:
     return {
         "models": len(models),
         "totals": dict(sorted(totals.items())),
+        "examples_totals": dict(
+            sorted(collections.Counter(m["outcome"] for m in models if m["corpus"] == "examples").items())
+        ),
         "agreed_non_success": agreed_violations,
         "disagreements": disagreements,
         "expected_divergences": divergences,
         "timeouts": timeouts,
         "refusals": [
-            {"reason": reason, "models": len(names), "examples": names[:EXAMPLES]}
+            {
+                "reason": reason,
+                "models": len(names),
+                "in_examples_corpus": sum(n.startswith("examples:") for n in names),
+                "such_as": sorted(names, key=lambda n: not n.startswith("examples:"))[:EXAMPLES],
+            }
             for reason, names in ranked
         ],
     }

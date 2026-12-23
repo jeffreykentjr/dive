@@ -1385,7 +1385,7 @@ fn run_model(
                     continue;
                 }
                 let own = (excused.is_none() && outcome == Outcome::Disagree)
-                    .then(|| imp.excuse(&validation_golden.result, &result, &diffs))
+                    .then(|| imp.excuse(&m.id, &validation_golden.result, &result, &diffs))
                     .flatten();
                 let outcome = if let Some(note) = own {
                     detail = Some(note);

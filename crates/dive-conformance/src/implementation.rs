@@ -194,6 +194,7 @@ pub trait Implementation: Sync {
     /// implementation, beyond `expected-divergences.toml`.
     fn excuse(
         &self,
+        _model: &str,
         _golden: &OracleResult,
         _result: &OracleResult,
         _diffs: &[crate::compare::FieldDiff],

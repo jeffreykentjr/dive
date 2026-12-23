@@ -18,6 +18,9 @@
 //! - D-030: a refutation may name another violation than TLC's when it is at
 //!   a depth no greater than TLC's and its word validates. It is reported as
 //!   `expected-divergence`, never as agreement.
+//!
+//! `auto`'s Core fallback takes no `--seed` or `--fp`, so a fallback is run a
+//! second time with the goldens' `--seed 0 --fp 0` and that run is graded.
 
 use super::{DiveImplementation, DiveProvenance, bare};
 use crate::compare::FieldDiff;
@@ -76,16 +79,29 @@ pub struct SymbolicImplementation {
     pub strategy: SymbolicStrategy,
 }
 
+/// The least path bound for a golden that stops without a counterexample:
+/// TLC reports no depth, or a small one, for a state it failed to expand.
+const ERROR_BOUND: u64 = 10;
+
 /// The path bound that asks `symbolic-path` the golden's question.
 fn path_bound(golden: &OracleResult) -> u64 {
-    golden
-        .trace
-        .as_ref()
-        .map(|trace| trace.length)
-        .or(golden.counts.depth)
-        .unwrap_or(0)
-        .saturating_sub(1)
+    if let Some(trace) = &golden.trace {
+        return trace.length.saturating_sub(1);
+    }
+    let depth = golden.counts.depth.unwrap_or(0);
+    if golden.verdict == Verdict::Success {
+        depth.saturating_sub(1)
+    } else {
+        depth.max(ERROR_BOUND)
+    }
 }
+
+/// The two corpus models where D-062 makes a success of TLC's evaluation
+/// error. Their registry entries pin state counts, which paths do not have.
+const D062_MODELS: [&str; 2] = [
+    "specifications/ExceptMember/ExceptMember.cfg",
+    "specifications/FunctionMember/FunctionMember.cfg",
+];
 
 fn refused(reason: impl Into<String>) -> ImplResult<OracleResult> {
     ImplResult::Unsupported(reason.into())
@@ -188,25 +204,34 @@ impl SymbolicImplementation {
         } else {
             args.extend(["--workers".into(), req.workers.to_string().into()]);
         }
+        let (command, outcome) = self.invoke(req, &args)?;
+        self.map(req, &args, command, &outcome)
+    }
+
+    fn invoke(
+        &self,
+        req: &ModelRequest<'_>,
+        args: &[OsString],
+    ) -> Result<(Vec<String>, ProcessOutcome)> {
         let borrowed: Vec<&std::ffi::OsStr> = args.iter().map(OsString::as_os_str).collect();
         let timeout = if req.budgets {
             req.timeout.saturating_add(crate::pipeline::KILL_GRACE)
         } else {
             req.timeout
         };
-        let (command, outcome) = self.dive.run(
+        self.dive.run(
             "check",
             &borrowed,
             req.corpus_root,
             &req.model.module,
             timeout,
-        )?;
-        self.map(req, command, &outcome)
+        )
     }
 
     fn map(
         &self,
         req: &ModelRequest<'_>,
+        args: &[OsString],
         command: Vec<String>,
         outcome: &ProcessOutcome,
     ) -> Result<ImplResult<OracleResult>> {
@@ -244,7 +269,17 @@ impl SymbolicImplementation {
                     |(code, message)| format!("frontend: {code}: {message}"),
                 )));
             }
-            let mut answer = self.dive.core_answer(req, command, outcome);
+            let mut seeded = args.to_vec();
+            seeded.extend(["--seed", "0", "--fp", "0"].map(OsString::from));
+            let (command, outcome) = self.invoke(req, &seeded)?;
+            if outcome.timed_out {
+                return Ok(done(bare(
+                    Verdict::Timeout,
+                    None,
+                    "hit the harness timeout".to_owned(),
+                )));
+            }
+            let mut answer = self.dive.core_answer(req, command, &outcome);
             match &mut answer {
                 ImplResult::Completed { result, .. } => result.note = fallback,
                 ImplResult::Unsupported(why) => {
@@ -335,6 +370,7 @@ impl Implementation for SymbolicImplementation {
 
     fn excuse(
         &self,
+        model: &str,
         golden: &OracleResult,
         result: &OracleResult,
         diffs: &[FieldDiff],
@@ -348,6 +384,13 @@ impl Implementation for SymbolicImplementation {
             "trace.length",
             "trace.ending",
         ];
+        if Self::own(result)
+            && golden.verdict == Verdict::EvaluationError
+            && result.verdict == Verdict::Success
+            && D062_MODELS.contains(&model)
+        {
+            return Some("expected divergence D-062: the invariant holds".to_owned());
+        }
         (Self::own(result)
             && refutation(golden.verdict)
             && refutation(result.verdict)
@@ -444,6 +487,8 @@ mod tests {
         let mut golden = bare(Verdict::Success, Some(0), String::new());
         golden.counts.depth = Some(7);
         assert_eq!(path_bound(&golden), 6);
+        golden.verdict = Verdict::EvaluationError;
+        assert_eq!(path_bound(&golden), ERROR_BOUND);
         golden.trace = result(&violation("Safe", 3)).and_then(|r| r.trace);
         assert_eq!(path_bound(&golden), 2);
     }
