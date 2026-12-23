@@ -653,6 +653,13 @@ path = "conformance/corpus/symbolic-finite-set"
 license = "MIT"
 layout = "examples-manifest"
 
+# Set maps and functions over several bound variables (#1960).
+[[corpus]]
+id = "symbolic-multiple-binders"
+path = "conformance/corpus/symbolic-multiple-binders"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"
