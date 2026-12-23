@@ -17,7 +17,13 @@ fn refuse(why: &str) -> EvalError {
 
 impl Core {
     pub(crate) fn to_json(&self, value: &Value, origin: ExprId) -> Result<Value> {
-        let text = self.json_node(value, origin)?;
+        let text = match self.opts.comparisons {
+            crate::options::Comparisons::Tlc => self.json_node(value, origin)?,
+            crate::options::Comparisons::Tla => self.json_node(
+                &dive_value::print::empty_string_as_sequence(value, self.ctx)?,
+                origin,
+            )?,
+        };
         Ok(Value::Str(self.names.intern(&text)))
     }
 

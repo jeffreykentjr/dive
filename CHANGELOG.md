@@ -5,6 +5,9 @@ are in git history.
 
 ## Unreleased
 
+- In the default profile, `ToString` and `ToJson` give one text for `""` and `<<>>`, which TLA+ makes one value: `ToString("")` is `"<<>>"`. An assumption such as `"" = <<>> => ToString("") = ToString(<<>>)` failed. `--compat=tlc` is unchanged. See [D-062](docs/tlc-differences.md#d-062-values-tla-leaves-unspecified).
+- `Contains`, `IsPrefix` and `IsInjective` report `unspecified-value` where the answer depends on an equality TLA+ leaves open, and answer where every way of deciding it agrees; they refused with `undecided-unspecified-dependence`. The trace validator compares `@@` keys as `dive check` does.
+- `dive validate-trace` no longer confirms a Next error with deciding code 2103 where TLC may report 2147, the fingerprint failure of a function or tuple.
 - `dive check` refuses a model that uses Apalache's `Gen` or `Guess` by name. It evaluated the placeholder definitions in `Apalache.tla`, such as `Gen(n) == {}`, and could report success for a spec with a violation. `--compat=tlc` keeps TLC's result. See [D-064](docs/tlc-differences.md#d-064-apalaches-gen-and-guess).
 - `dive check` reports TLC's evaluation error for a tuple pattern over a non-tuple, such as `\A <<v>> \in {0, 1} : TRUE`; it could stop with `internal error: a stale handle was read while compiling`. `UNION` of a number, string or Boolean in a comparison now reports an evaluation error; `dive check` did not terminate.
 - `--strategy symbolic-path` builds the relation of a model whose layout it has to grow much faster when many assignments can leave the layout: it keeps their sources apart instead of building their union. Results are unchanged.

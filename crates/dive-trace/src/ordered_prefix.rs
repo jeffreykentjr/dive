@@ -353,7 +353,7 @@ fn replay(
         }
         other => return Ok((event_validation(other), None)),
     };
-    if error.value_method().is_some() || diagnostic_tuple_apply(model, &error) {
+    if may_decide_fingerprint(model, &error) {
         return Ok(refuse(
             "ordered prefix diagnostic receiver lifetime is unproved".into(),
         ));
@@ -369,6 +369,13 @@ fn replay(
         }
     };
     Ok((Validation::Valid, Some(deciding)))
+}
+
+/// Whether TLC may report a diagnostic error as `TLC_FINGERPRINT_EXCEPTION`
+/// (2147): a value method caught it, or it was raised applying a tuple
+/// literal. Neither exception kind proves another deciding code for it.
+pub(crate) fn may_decide_fingerprint(model: &Model, error: &EvalError) -> bool {
+    error.value_method().is_some() || diagnostic_tuple_apply(model, error)
 }
 
 /// Whether a diagnostic error was raised applying a tuple literal.

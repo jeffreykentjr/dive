@@ -34,6 +34,11 @@ pub(super) fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle
         crate::print::Conversion::Report,
     )
     .map_err(Error::unsupported)?;
+    let value = if m.heap.store().semantics().tlc_comparisons {
+        value
+    } else {
+        dive_value::print::empty_string_as_sequence(&value, p.ctx).map_err(|e| value_error(&e))?
+    };
     let text = node(&value, p.ctx, 0)?;
     m.heap.string(&text)
 }

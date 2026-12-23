@@ -1639,6 +1639,10 @@ is `unsupported: undecided-unspecified-dependence`.
 - *Two forms of one value.* A set holding values the kernel proves equal
   but dive writes apart (`""` and `<<>>`) keeps the least of them, so
   `Cardinality({"", <<>>}) = 1` is TRUE; dive previously answered FALSE.
+  `ToString` and `ToJson` read both as the empty sequence, at any depth:
+  `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, where TLC gives
+  `"\"\""` twice. `Print`, `PrintT`, traces and files written keep the value
+  as written.
 - *Functions over an open domain.* `=` refuses when an operand is a set of
   functions over an unbuilt domain such as `{TRUE, 1}`, and `\in` refuses
   for a function over that domain in such a set: the trace validator cannot
@@ -1658,9 +1662,9 @@ is `unsupported: undecided-unspecified-dependence`.
   decide the same.
 - *Library comparisons.* `Contains`, `IsPrefix` and `IsInjective` are
   strong-Kleene: a determined comparison that decides the result wins over
-  an open one. An open comparison that decides it stays
-  `undecided-unspecified-dependence`, since the readings do not settle
-  these SequencesExt and Functions operators yet. `RemoveFirst` and
+  an open one. An open comparison that decides it is settled under the
+  readings; these three answer from equalities alone, so a reading runs
+  them on their arguments as written. `RemoveFirst` and
   `LongestCommonPrefix` stop at the first open comparison, as their results
   depend on it. The bag operators and `@@` look a key up among a function's
   keys, which are surely distinct, so a surely equal key leaves every other

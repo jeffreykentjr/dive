@@ -1672,6 +1672,10 @@ A set holding two forms of one value keeps one of them: a string is a
 sequence, so `""` and `<<>>` are one value and `Cardinality({"", <<>>}) = 1`
 is TRUE. `e = e` is TRUE for any expression `e` without effects, even when
 its value is one TLA+ leaves unspecified, such as `ToString({TRUE, 1})`.
+Because `""` and `<<>>` are one value, `ToString` and `ToJson` give one text
+for both: `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, also inside
+other values, where TLC gives the text of the string. `--compat=tlc` keeps
+TLC's text.
 
 Canonical enumeration can also reduce generated counts. `NxInLazyCup`
 (`r' \in [a : {1}] \cup [a : {1, 2}]`) generates 10 states in TLC and 7 in
