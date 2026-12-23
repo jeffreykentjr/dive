@@ -747,3 +747,10 @@ id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
 license = "MIT"
 layout = "examples-manifest"
+
+# Specification and configuration forms the symbolic front end admits (#2068).
+[[corpus]]
+id = "symbolic-front-end"
+path = "conformance/corpus/symbolic-front-end"
+license = "MIT"
+layout = "examples-manifest"
