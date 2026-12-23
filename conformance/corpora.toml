@@ -795,3 +795,10 @@ id = "symbolic-front-end"
 path = "conformance/corpus/symbolic-front-end"
 license = "MIT"
 layout = "examples-manifest"
+
+# `SetToSeq` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-set-to-seq"
+path = "conformance/corpus/symbolic-set-to-seq"
+license = "MIT"
+layout = "examples-manifest"

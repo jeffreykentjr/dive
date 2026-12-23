@@ -131,6 +131,8 @@ mod symbolic_sequence_domain;
 mod symbolic_sequences;
 #[path = "../symbolic_set_map.rs"]
 mod symbolic_set_map;
+#[path = "../symbolic_set_to_seq.rs"]
+mod symbolic_set_to_seq;
 #[path = "../symbolic_sets_of_sets.rs"]
 mod symbolic_sets_of_sets;
 #[path = "../symbolic_state_guards.rs"]
