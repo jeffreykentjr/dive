@@ -717,6 +717,13 @@ path = "conformance/corpus/init-operator-arguments"
 license = "MIT"
 layout = "examples-manifest"
 
+# A repeated primed assignment in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-repeated-assignment"
+path = "conformance/corpus/symbolic-repeated-assignment"
+license = "MIT"
+layout = "examples-manifest"
+
 # Counts at an invariant error on an initial state: TLC's diagnostic replay
 # counts every initial state again (#1782, D-056), pinned from TLC.
 [[corpus]]
