@@ -45,6 +45,11 @@ COMMANDS:
     corpus fetch           check out pinned corpora (--corpus <id>, repeatable; default all)
     corpus list            list models with tier, mode and scope
     golden generate        generate goldens from an oracle
+    behavior check         run the symbolic behavior corpus (--runner BIN, the
+                           symbolic_behavior example of dive-api; --recomp DIR) and
+                           compare with the committed records; --jobs, --image-threads
+    behavior record        the same, running pinned TLC and rewriting the records of
+                           the entries that agree with it; requires --reason
     run                    run an implementation against the goldens and write a report
     study final            observe dive's schema-2/3 final/short mode against pinned goldens;
                            truth/count evidence only, never a strict conformance outcome
@@ -232,6 +237,9 @@ struct Opts {
     sany_phase: Option<String>,
     dive_bin: Option<PathBuf>,
     specs: Option<PathBuf>,
+    runner: Option<PathBuf>,
+    recomp: Option<PathBuf>,
+    image_threads: Option<usize>,
     out: Option<PathBuf>,
     baselines: Vec<PathBuf>,
     only: Option<String>,
@@ -365,6 +373,9 @@ fn parse_opts(args: &mut Args) -> Result<Opts> {
             "--impl-profile" => o.impl_profile = Some(args.value(&a)?),
             "--sany-phase" => o.sany_phase = Some(args.value(&a)?),
             "--dive-bin" => o.dive_bin = Some(args.value(&a)?.into()),
+            "--runner" => o.runner = Some(args.value(&a)?.into()),
+            "--recomp" => o.recomp = Some(args.value(&a)?.into()),
+            "--image-threads" => o.image_threads = Some(parse_num(&a, &args.value(&a)?)?),
             "--specs" => o.specs = Some(args.value(&a)?.into()),
             "--out" => o.out = Some(args.value(&a)?.into()),
             "--oracle-model" => o.oracle_model = Some(args.value(&a)?.into()),
@@ -504,6 +515,7 @@ fn dispatch(cmd: &[String], o: &Opts) -> Result<bool> {
             Ok(false)
         }
         ["golden", "generate"] => cmd_golden_generate(&config, &cache, o),
+        ["behavior", step @ ("check" | "record")] => cmd_behavior(&config, &cache, step, o),
         ["run"] => cmd_run(&config, &cache, &root, o),
         ["report", "summarize"] => report_summarize(&root, o),
         ["report", "baseline"] => report_baseline(o),
@@ -519,6 +531,35 @@ fn dispatch(cmd: &[String], o: &Opts) -> Result<bool> {
             cmd.join(" ")
         ))),
     }
+}
+
+fn cmd_behavior(config: &Config, cache: &Cache, step: &str, o: &Opts) -> Result<bool> {
+    use dive_conformance::behavior;
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let options = behavior::Options {
+        runner: o
+            .runner
+            .clone()
+            .ok_or_else(|| Error::Usage("behavior requires --runner BIN".to_owned()))?,
+        recomp: o.recomp.clone(),
+        jobs: o.jobs.unwrap_or(cpus),
+        image_threads: o.image_threads.unwrap_or(1),
+        reason: o.reason.clone(),
+    };
+    let options = behavior::Options {
+        runner: std::path::absolute(&options.runner).map_err(|e| Error::io(&options.runner, &e))?,
+        ..options
+    };
+    let problems = if step == "check" {
+        behavior::check(config, cache, &options)?
+    } else {
+        behavior::record(config, cache, &options)?
+    };
+    for problem in &problems {
+        out(&format!("{problem}\n"));
+    }
+    out(&format!("behavior {step}: {} problems\n", problems.len()));
+    Ok(!problems.is_empty())
 }
 
 fn cmd_compare_models(config: &Config, cache: &Cache, o: &Opts) -> Result<bool> {

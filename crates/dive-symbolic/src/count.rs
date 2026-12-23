@@ -267,7 +267,7 @@ impl Burnside {
 /// `v`, `SHA256("B" || name(v) || sep || H(f[v:=0]) || H(f[v:=1]))`; of any
 /// other `f`, `SHA256("N" || H(NOT f))`. The inner hashes are the raw 32
 /// bytes. [`receipt`](Self::receipt) has an empty `sep` and is the identity
-/// the probe reports and closure receipts sign; [`cache`](Self::cache) has a
+/// closure receipts sign; [`cache`](Self::cache) has a
 /// zero byte and keys the obligation cache.
 ///
 /// The value remembers every diagram it has hashed and keeps those diagrams
@@ -298,7 +298,7 @@ pub struct Identities {
 }
 
 impl Identities {
-    /// The identity of `obligation_receipt.py` and of the probe protocol.
+    /// The identity of `obligation_receipt.py`.
     #[must_use]
     pub fn receipt() -> Self {
         Self {
@@ -391,8 +391,8 @@ impl Identities {
     }
 }
 
-/// The content identity of `root`, as lower-case hex: the `hash` the probe
-/// reports for a Boolean function. A caller with many diagrams keeps one
+/// The content identity of `root`, as lower-case hex: the
+/// identity of a Boolean function. A caller with many diagrams keeps one
 /// [`Identities::receipt`] instead, which shares their common nodes.
 ///
 /// # Errors

@@ -23,8 +23,8 @@ The other examples are test seams and are not shipped:
 `symbolic_worker` runs the checker from a flat command line, `named_induction`
 checks a named inductive predicate, `export_replay` writes replay fixtures,
 `orbit_proof` and `orbit_graph` serve the orbit certificate drivers, and
-`crates/dive-symbolic/examples/probe.rs` prints the engine's probe stream for
-one request. Each file's header gives its command line.
+`symbolic_behavior` runs one entry of the behavior records. Each file's header
+gives its command line.
 
 Use `dive check --strategy symbolic` when a finite TLA+ model has many
 combinations of the same few fields. It can search the complete reachable set,
@@ -909,20 +909,32 @@ implies.
 CI's `Conformance gate` runs the fast tier. The nightly `symbolic` job runs
 all tiers ([CI](ci.md)).
 
-**Frozen probe digests.** `crates/dive-symbolic/tests/probes.rs` checks the
-Rust probe stream against recorded digests over the corpus in
-`crates/dive-symbolic/tests/fixtures/probe-corpus/`. The test reads probe
-request documents that `scripts/symbolic/probe_documents.py` writes; it runs
-only the `symbolic_input` exporter:
+### Behavior records
+
+`conformance/symbolic-behavior/corpus/` holds small models, each with the
+options of one symbolic check. `records/` beside it holds what that check
+shows a user: verdict or proof, counts, depth, violated property, refusal
+reason and exit status. CI compares every entry with its record; no TLC runs.
 
 ```sh
-python3 scripts/symbolic/probe_documents.py documents --out DIR
-DIVE_PROBE_DOCUMENTS=DIR cargo test -p dive-symbolic --test probes
+cargo build --release -p dive-conformance
+cargo build --release -p dive-api --example symbolic_behavior
+recomp=$(python3 -I scripts/symbolic/fetch-recomp-inputs.py)
+target/release/dive-conformance behavior check \
+  --runner target/release/examples/symbolic_behavior --recomp "$recomp"
 ```
 
-When a stream still matches but an exported document changed, the test asks
-for `probe_documents.py refresh`, which rewrites only the documents digests.
-`probe_documents.py check` names records whose entry left the corpus.
+To add an entry, or to record a changed answer, run `behavior record` with
+the same options and `--reason "<why>"`. It runs the pinned TLC on every
+revision and writes a record only for an entry that agrees with it: the same
+counts and depth on success, the same violation (or, under D-030, another one
+no deeper), and no proof of what TLC refutes. An entry that gets no record is
+listed and the command fails. Records are never edited by hand.
+
+`exceptions.json` lists by hand the entries TLC cannot confirm: a registered
+divergence (exact integers, D-063) or a model TLC does not finish. Each names
+the verdict TLC gives instead and why. The record keeps the answer, marked
+`unconfirmed`; an exception TLC turns out to agree with fails the command.
 
 ### Point the tests at another checker
 

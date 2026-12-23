@@ -1,0 +1,11 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"FIX1564","entries":[
+{"answers":[{"depth":3,"distinct":3,"generated":4,"reused":false,"verdict":"success"}],"exit":0,"id":"closure-lexical","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
+{"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Dynamic"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"closure-dynamic","tlc":[{"depth":3,"distinct":3,"generated":3,"length":3,"property":"Dynamic","verdict":"safety-violation"}]},
+{"answers":[{"depth":3,"distinct":3,"generated":4,"reused":false,"verdict":"success"}],"exit":0,"id":"closure-lazy","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
+{"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Wrong"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"closure-lazy-wrong","tlc":[{"depth":3,"distinct":3,"generated":3,"length":3,"property":"Wrong","verdict":"safety-violation"}]},
+{"answers":[{"depth":3,"distinct":3,"generated":4,"reused":false,"verdict":"success"}],"exit":0,"id":"closure-at","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
+{"answers":[{"depth":3,"distinct":3,"generated":4,"reused":false,"verdict":"success"}],"exit":0,"id":"closure-at-other","tlc":[{"length":1,"property":"Other","verdict":"safety-violation"}],"unconfirmed":"D-063: `@` in a local operator is bound lexically; TLC reads the caller's `@`."},
+{"answers":[{"depth":3,"distinct":3,"generated":4,"reused":false,"verdict":"success"}],"exit":0,"id":"tuple-functions","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
+{"answers":[{"depth":1,"ending":{"kind":"invariant","name":"Short"},"length":1,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"tuple-functions-short","tlc":[{"length":1,"property":"Short","verdict":"safety-violation"}]},
+{"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Small"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"layout-filter","tlc":[{"depth":3,"distinct":3,"generated":3,"length":3,"property":"Small","verdict":"safety-violation"}]}
+]}

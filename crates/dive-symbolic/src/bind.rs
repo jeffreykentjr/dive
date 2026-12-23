@@ -3,9 +3,7 @@
 //! This file is complete. [`source_model`] is `SourceModel.__init__` of
 //! `scripts/symbolic/engine.py` step for step, in its refusal order, and
 //! [`step`] is `bind_source_model`. Every step calls the function of the
-//! slice that ports it and, where the Python probe has a checkpoint, the
-//! emitter of that stage, so a stage agrees with the oracle as soon as its
-//! slice lands and no slice edits this file:
+//! slice that ports it:
 //!
 //! | Step | Function | Stage | Slice |
 //! |---|---|---|---|
@@ -23,13 +21,9 @@
 //!
 //! A model class that specializes the source model (value-permutation
 //! symmetry, property proof, named induction, symbolic path, orbit proof)
-//! binds through [`source_model`] with its own dialect. The outermost binder
-//! frames the bind for the probe, as [`step`] does: [`Probe::begin`] before
-//! anything that can refuse, [`Probe::failed`] on an error, and [`bound`]
-//! once its model is complete.
+//! binds through [`source_model`] with its own dialect.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use crate::allocate::{self, Plan, TableOrder};
 use crate::bdd::{Bdd, Manager};
@@ -42,7 +36,6 @@ use crate::limits::Limits;
 use crate::model::{Assigned, Bits, Bound, Cx, Deferred, Env, Model};
 use crate::ops;
 use crate::partition;
-use crate::probe::{self, Probe};
 use crate::refine;
 use crate::spec;
 use crate::symmetry;
@@ -135,15 +128,12 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
         names.len() == cx.model.names.len(),
         "ambiguous state variable names",
     )?;
-    probe::bind::constants(cx)?;
 
     cx.model.reading_init = true;
     for (index, assumption) in doc.assumptions.iter().enumerate() {
         // Only ground operators this engine implements can discharge an
         // assumption. A false or unevaluable premise never yields Holds.
-        cx.probe.stage("assume");
         let value = eval::eval(cx, assumption.expr, &env, &unassigned)?;
-        probe::bind::assume(cx, &assumption.name, &value)?;
         let holds = dialect::boolean(cx, &value)?;
         let label = if assumption.name.is_empty() {
             (index + 1).to_string()
@@ -156,13 +146,10 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
         )?;
     }
 
-    cx.probe.stage("spec");
     if let Some(name) = &doc.specification {
         spec::check_specification(cx, name)?;
     }
-    probe::bind::spec(cx, doc.specification.as_deref())?;
 
-    cx.probe.stage("layout.types");
     let mut types = dialect::layout_types(cx, request.type_invariant)?;
     let mut atoms: &[String] = &[];
     cx.model.symmetry = doc.symmetry.is_some();
@@ -179,19 +166,11 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
         refine::narrow(cx, &mut types, learned)?;
     }
     cx.model.types = types.clone();
-    probe::bind::layout_types(cx, &types, atoms)?;
-    cx.probe.stage("layout.leaves");
     allocate::allocate(cx, &types, atoms, &plan)?;
-    probe::bind::layout_leaves(cx)?;
-    cx.probe.stage("variables");
-    probe::bind::variables(cx)?;
 
     // TLC counts every enabled Init witness before symmetry or duplicate
     // elimination. The search keeps their union; induction checks it.
-    cx.probe.stage("init");
     dialect::build_initial(cx, doc.init)?;
-    probe::bind::init(cx)?;
-    cx.probe.stage("constraint");
     require(cx.model.initial != cx.manager.constant(false), "empty Init")?;
     if !cx.model.initial_missing.is_empty() {
         return Err(Error::Grow(cx.model.initial_missing.clone()));
@@ -210,7 +189,6 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
         read => read?,
     };
     cx.model.deferring = None;
-    cx.probe.stage("effects");
     if cx.model.symmetry {
         symmetry::index::check_equivariance(cx, &updates)?;
     }
@@ -241,8 +219,6 @@ fn formulas(
         terms.push(dialect::boolean(cx, &value)?);
     }
     cx.model.constraint = cx.manager.conjunction(&terms)?;
-    probe::bind::constraint(cx)?;
-    cx.probe.stage("property");
     for invariant in &doc.invariants {
         let value = eval::eval(cx, invariant.expr, env, unassigned)?;
         let predicate = dialect::boolean(cx, &value)?;
@@ -250,9 +226,7 @@ fn formulas(
             .properties
             .push((invariant.name.clone(), predicate));
     }
-    probe::bind::properties(cx)?;
 
-    cx.probe.stage("witness");
     cx.model.deferring = defers.then_some(Deferred::Actions);
     let mut updates: Vec<(Bdd, Bits)> = Vec::new();
     let mut expanded = 0_usize;
@@ -277,7 +251,6 @@ fn formulas(
                 change.insert(*bit, value.clone());
             }
         }
-        probe::bind::witness(cx, &guard, assigned, &change)?;
         if guard != cx.manager.constant(false) {
             updates.push((guard, change));
         }
@@ -288,10 +261,6 @@ fn formulas(
 
 /// Binds `request` with `dialect`: the pipeline of `SourceModel.__init__`.
 ///
-/// The caller frames the bind for the probe ([`step`] shows how); a model
-/// class that adds steps of its own runs them on the returned model before
-/// it calls [`bound`].
-///
 /// # Errors
 ///
 /// A refusal of the model, a stop, or [`Error::Grow`] under refinement.
@@ -301,7 +270,6 @@ pub fn source_model(
     dialect: Box<dyn Dialect>,
     plan: &Plan,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
     let doc = request.input;
     require(
@@ -309,49 +277,9 @@ pub fn source_model(
         "incompatible bound IR exporter",
     )?;
     let mut model = Model::new(doc.clone(), manager);
-    let mut cx = Cx::new(&doc.ir, manager, &mut model, &*dialect, limits, probe);
+    let mut cx = Cx::new(&doc.ir, manager, &mut model, &*dialect, limits);
     construct(&mut cx, request, *plan)?;
     Ok(Bound { model, dialect })
-}
-
-/// Reports a complete bit-level model to the probe: the merged action list
-/// and, except for named induction, its image relations. The stage in
-/// progress is then the first one of the model class's check.
-///
-/// # Errors
-///
-/// A stop while the image relations are built, or an error while emitting the probe.
-pub fn bound(
-    manager: &mut Manager,
-    bound: &mut Bound,
-    limits: &Limits,
-    probe: &mut dyn Probe,
-) -> Result<(), Error> {
-    if !probe.enabled() {
-        return Ok(());
-    }
-    let ir = Arc::clone(&bound.model.doc.ir);
-    let kind = bound.dialect.kind();
-    let mut cx = Cx::new(
-        &ir,
-        manager,
-        &mut bound.model,
-        &*bound.dialect,
-        limits,
-        probe,
-    );
-    cx.probe.stage("effects");
-    probe::bind::effects(&mut cx)?;
-    if kind != "induction" {
-        cx.probe.stage("partitions");
-        probe::bind::partitions(&mut cx)?;
-    }
-    cx.probe.stage(match kind {
-        "property" => "support",
-        "induction" => "result",
-        _ => "layer",
-    });
-    Ok(())
 }
 
 /// Binds `request` as a source model, and again under value-permutation
@@ -360,12 +288,7 @@ pub fn bound(
 /// # Errors
 ///
 /// A refusal of the model, a stop, or [`Error::Grow`] under refinement.
-pub fn step(
-    manager: &mut Manager,
-    request: &Request<'_>,
-    limits: &Limits,
-    probe: &mut dyn Probe,
-) -> Result<Bound, Error> {
+pub fn step(manager: &mut Manager, request: &Request<'_>, limits: &Limits) -> Result<Bound, Error> {
     // Direct induction never stores breadth-first layers, counts the graph,
     // transfers a positional predicate or reconstructs a word. Those paths,
     // and refined or compound symmetry, keep the search bound.
@@ -383,23 +306,12 @@ pub fn step(
             SEARCH_BIT_LIMIT
         },
     };
-    probe.begin("source");
-    let result = source_model(manager, request, Box::new(Base), &plan, limits, probe).and_then(
-        |mut model| {
-            bound(manager, &mut model, limits, probe)?;
-            Ok(model)
-        },
-    );
+    let result = source_model(manager, request, Box::new(Base), &plan, limits);
     match result {
-        Err(error) => {
-            probe.failed(&error);
-            match error {
-                Error::NeedsValuePermutation(_) => {
-                    symmetry::permuted::bind(manager, request, limits, probe)
-                }
-                error => Err(error),
-            }
-        }
+        Err(error) => match error {
+            Error::NeedsValuePermutation(_) => symmetry::permuted::bind(manager, request, limits),
+            error => Err(error),
+        },
         model => model,
     }
 }

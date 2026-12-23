@@ -1,0 +1,10 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"FIX1773","entries":[
+{"answers":[{"depth":4,"distinct":4,"generated":5,"reused":false,"verdict":"success"}],"exit":0,"id":"outside-index-guarded-if","tlc":[{"depth":4,"distinct":4,"generated":5,"verdict":"success"}]},
+{"answers":[{"depth":4,"distinct":4,"generated":5,"reused":false,"verdict":"success"}],"exit":0,"id":"outside-index-guarded-or","tlc":[{"depth":4,"distinct":4,"generated":5,"verdict":"success"}]},
+{"answers":[{"depth":4,"distinct":4,"generated":5,"reused":false,"verdict":"success"}],"exit":0,"id":"outside-index-guarded-implies","tlc":[{"depth":4,"distinct":4,"generated":5,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"outside-index-unreached","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"outside-index-unreached-all-outside","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"outside-index-unreached-sets","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"reason":"index outside finite function domain","verdict":"unsupported"}],"exit":3,"id":"outside-index-reached"},
+{"answers":[{"reason":"index outside finite function domain","verdict":"unsupported"}],"exit":3,"id":"outside-index-reached-guard"}
+]}

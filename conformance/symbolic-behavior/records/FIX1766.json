@@ -1,0 +1,6 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"FIX1766","entries":[
+{"answers":[{"depth":2,"distinct":3,"generated":5,"reused":false,"verdict":"success"}],"exit":0,"id":"state-index-banks","tlc":[{"depth":2,"distinct":3,"generated":5,"verdict":"success"}]},
+{"answers":[{"depth":2,"ending":{"kind":"invariant","name":"Crossed"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"state-index-crossed","tlc":[{"depth":2,"distinct":2,"generated":2,"length":2,"property":"Crossed","verdict":"safety-violation"}]},
+{"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Late"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"state-index-ring","tlc":[{"depth":3,"distinct":3,"generated":3,"length":3,"property":"Late","verdict":"safety-violation"}]},
+{"answers":[{"reason":"index outside finite function domain","verdict":"unsupported"}],"exit":3,"id":"state-index-outside"}
+]}

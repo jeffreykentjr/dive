@@ -236,8 +236,8 @@ jobs:
         run: |
           cargo build --release --locked -p dive-conformance -p dive-cli
           cargo build --release --locked -p dive-api --example symbolic_input --example symbolic_worker \
-            --example named_induction --example orbit_graph --example orbit_proof
-          cargo build --release --locked -p dive-symbolic --example probe
+            --example named_induction --example orbit_graph --example orbit_proof \
+            --example symbolic_behavior
       - name: Fetch and verify the examples corpus
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -251,11 +251,11 @@ jobs:
           scripts/symbolic/run-differential.py --tier all --impl native \
             --install "${CARGO_TARGET_DIR:-target}/release" --python "$(command -v python3.11)" \
             --logs "$RUNNER_TEMP/symbolic-differential"
-      - name: Frozen Rust probe digests at four image threads
+      - name: Symbolic behavior records at four image threads
         run: |
-          python3.11 -I scripts/symbolic/probe_documents.py documents --out "$RUNNER_TEMP/probe-documents"
-          DIVE_PROBE_DOCUMENTS="$RUNNER_TEMP/probe-documents" DIVE_PROBE_WIDTHS=4 \
-            cargo test --release --locked -p dive-symbolic --test probes
+          target/release/dive-conformance behavior check --image-threads 4 \
+            --runner "${CARGO_TARGET_DIR:-target}/release/examples/symbolic_behavior" \
+            --recomp "$(python3.11 -I scripts/symbolic/fetch-recomp-inputs.py)"
       - name: Rust symbolic KVS growth controls
         run: |
           cargo test --release --locked -p dive-api --test symbolic \

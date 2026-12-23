@@ -35,7 +35,6 @@ use dive_symbolic::predicate::{
     self, FILE_LIMIT, INVALID_EDGE, MAX_BYTES, MAX_DEPTH, MAX_INT_DIGITS, MAX_NODES, NODE_LIMIT,
     UNKNOWN_BIT, UNSUPPORTED,
 };
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{
     Constant, Error, Flow, InputFormat, Json, Limits, Mode, NamedExpr, Options, Session, Status,
     Step, SymbolicInput, formats,
@@ -620,7 +619,7 @@ Next == x = 0 /\ x' = 1
 
 /// One revision in a fresh session.
 fn step(doc: &SymbolicInput, options: &Options) -> Result<Step, Error> {
-    Session::new(Limits::default()).step(doc, options, &mut Silent)
+    Session::new(Limits::default()).step(doc, options)
 }
 
 fn inductive() -> Options {

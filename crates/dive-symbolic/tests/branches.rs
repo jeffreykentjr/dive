@@ -2,7 +2,7 @@
 //!
 //! The differential ladder compares `init`, `constraint`, `property[i]` and
 //! `witness[i]` with the Python engine on the corpus
-//! (`fixtures/probe-corpus/K4.toml` holds the action shapes
+//! (`conformance/symbolic-behavior/corpus/K4.toml` holds the action shapes
 //! of `test_fragment.py`'s `check_action_guards`). These tests pin the
 //! generated counts TLC reports for those shapes and every refusal of the
 //! ported range (`engine.py` `branches`, `initial_choices`,
@@ -24,12 +24,10 @@ use dive_symbolic::branches::{self, Call};
 use dive_symbolic::dialect::{Base, Dialect, EmitBranch};
 use dive_symbolic::input::{Constant, InputFormat, NamedExpr, SymbolicInput};
 use dive_symbolic::model::{Assigned, Bits, Bound, Cx, Model};
-use dive_symbolic::probe::{Probe, Silent};
 use dive_symbolic::pyjson::Json;
 use dive_symbolic::pyrepr::Key;
-use dive_symbolic::report::Row;
 use dive_symbolic::value::{Atom, Enumeration, Members, Value};
-use dive_symbolic::{Error, Limits};
+use dive_symbolic::{Error, Limits, Options, Session};
 use serde_json::json;
 
 type Outcome<T> = Result<T, String>;
@@ -105,33 +103,13 @@ fn paint_constants() -> Vec<serde_json::Value> {
     ]
 }
 
-/// Records the stage events of a bind.
-#[derive(Default)]
-struct Record {
-    events: Vec<(&'static str, Row)>,
-}
-
-impl Probe for Record {
-    fn enabled(&self) -> bool {
-        true
-    }
-
-    fn event(&mut self, stage: &'static str, fields: &Row) {
-        self.events.push((stage, fields.clone()));
-    }
-}
-
 /// Binds `doc` as a source model under a search plan.
-fn bind_with(doc: &SymbolicInput, probe: &mut dyn Probe) -> Result<Bound, Error> {
-    bind_limited(doc, &Limits::default(), probe)
+fn bind_with(doc: &SymbolicInput) -> Result<Bound, Error> {
+    bind_limited(doc, &Limits::default())
 }
 
 /// [`bind_with`] under `limits`.
-fn bind_limited(
-    doc: &SymbolicInput,
-    limits: &Limits,
-    probe: &mut dyn Probe,
-) -> Result<Bound, Error> {
+fn bind_limited(doc: &SymbolicInput, limits: &Limits) -> Result<Bound, Error> {
     let limits = limits.clone();
     let mut manager = Manager::new(&limits)?;
     let request = Request {
@@ -143,13 +121,13 @@ fn bind_limited(
         direct_induction: false,
         defer_escapes: false,
     };
-    bind::step(&mut manager, &request, &limits, probe)
+    bind::step(&mut manager, &request, &limits)
 }
 
 /// The refusal reason of binding `source`.
 fn refusal(source: &str) -> Outcome<String> {
     let doc = document(source, &paint_constants())?;
-    match bind_with(&doc, &mut Silent) {
+    match bind_with(&doc) {
         Err(Error::Refusal(reason)) => Ok(reason),
         Err(other) => Err(format!("expected a refusal, got {other:?}")),
         Ok(_) => Err("expected a refusal, the model bound".to_owned()),
@@ -217,38 +195,40 @@ fn shapes() -> Vec<(String, Option<u32>)> {
     ]
 }
 
-/// The witnesses whose guard holds in some state, from the probe.
-fn live_witnesses(record: &Record) -> usize {
-    record
-        .events
-        .iter()
-        .filter(|(stage, fields)| {
-            *stage == "witness" && fields.get("guard") != Some(&Json::from("F"))
+/// The states TLC would count: the search's `generated`.
+fn generated(doc: &SymbolicInput) -> Outcome<u32> {
+    let mut options = Options::default();
+    options.type_invariant = Some("TypeInvariant".to_owned());
+    let step = Session::new(Limits::default())
+        .step(doc, &options)
+        .map_err(text)?;
+    step.row
+        .get("generated")
+        .and_then(|count| match count {
+            Json::Int(count) => u32::try_from(count).ok(),
+            _ => None,
         })
-        .count()
+        .ok_or_else(|| format!("no generated count: {:?}", step.row))
 }
 
 #[test]
 fn action_guard_shapes_have_tlc_generated_counts() -> Outcome<()> {
-    for (action, generated) in shapes() {
+    for (action, expected) in shapes() {
         let doc = document(&paint(&action), &paint_constants())?;
-        let mut record = Record::default();
-        let result = bind_with(&doc, &mut record);
-        match (generated, result) {
-            (Some(generated), Ok(bound)) => {
+        let result = bind_with(&doc);
+        match (expected, result) {
+            (Some(expected), Ok(bound)) => {
                 // One initial state, a self-loop: TLC counts the initial
                 // state and every enabled witness.
                 assert_eq!(bound.model.initial_generated, 1_u32.into(), "{action}");
-                let witnesses =
-                    u32::try_from(live_witnesses(&record)).map_err(|e| e.to_string())?;
-                assert_eq!(witnesses + 1, generated, "{action}");
+                assert_eq!(generated(&doc)?, expected, "{action}");
             }
             (None, Err(Error::Refusal(reason))) => {
                 assert!(reason.contains("action guard"), "{action}: {reason}");
             }
-            (expected, other) => {
+            (wanted, other) => {
                 return Err(format!(
-                    "{action}: expected {expected:?}, got {:?}",
+                    "{action}: expected {wanted:?}, got {:?}",
                     other.map(|_| ())
                 ));
             }
@@ -261,10 +241,10 @@ fn action_guard_shapes_have_tlc_generated_counts() -> Outcome<()> {
 fn a_function_field_read_contributes_one_witness_per_enabled_arm() -> Outcome<()> {
     let source = include_str!("fixtures/stored-guard/StoredGuard.tla");
     let doc = document(source, &[model("Key")])?;
-    let mut record = Record::default();
-    let bound = bind_with(&doc, &mut record).map_err(text)?;
+    let bound = bind_with(&doc).map_err(text)?;
     assert_eq!(bound.model.initial_generated, 1_u32.into());
-    assert_eq!(live_witnesses(&record), 2);
+    // The initial state and one witness for each enabled arm.
+    assert_eq!(generated(&doc)?, 3);
     Ok(())
 }
 
@@ -383,15 +363,7 @@ fn init_choices_need_a_certified_enumeration() -> Outcome<()> {
     let limits = Limits::default();
     let mut manager = Manager::new(&limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        &Base,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, &Base, &limits);
     let truth = cx.manager.constant(true);
     let red = Key::Model("red".to_owned());
     let lazy: Value = Members::new([(red.clone(), truth.clone())], Enumeration::Unproved).into();
@@ -485,20 +457,7 @@ Next == f' = [f EXCEPT ![A] = B] /\ x' = x
 ====
 ";
     let doc = document(source, &paint_constants())?;
-    let mut record = Record::default();
-    let bound = bind_with(&doc, &mut record).map_err(text)?;
-    let changes: Vec<&Json> = record
-        .events
-        .iter()
-        .filter(|(stage, _)| *stage == "witness")
-        .filter_map(|(_, fields)| fields.get("change"))
-        .collect();
-    assert_eq!(changes.len(), 1);
-    // f[blue] and x keep their bits; only f[red]'s one bit changes.
-    let Json::Array(bits) = changes[0] else {
-        return Err("change is not a list".to_owned());
-    };
-    assert_eq!(bits.len(), 1);
+    let bound = bind_with(&doc).map_err(text)?;
     assert_eq!(bound.model.width, 3);
     Ok(())
 }
@@ -580,14 +539,7 @@ Next == UNCHANGED x
         table_order: Some(TableOrder::Inner),
         state_bit_limit: bind::SEARCH_BIT_LIMIT,
     };
-    match bind::source_model(
-        &mut manager,
-        &request,
-        Box::new(dialect),
-        &plan,
-        &limits,
-        &mut Silent,
-    ) {
+    match bind::source_model(&mut manager, &request, Box::new(dialect), &plan, &limits) {
         Err(Error::Refusal(reason)) => Ok(reason),
         Err(other) => Err(format!("expected a refusal, got {other:?}")),
         Ok(_) => Err("expected a refusal, the model bound".to_owned()),
@@ -629,7 +581,7 @@ fn bind_on(doc: &SymbolicInput, limits: &Limits, stack: usize) -> Outcome<String
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(stack)
-            .spawn_scoped(scope, || outcome(bind_limited(doc, limits, &mut Silent)))
+            .spawn_scoped(scope, || outcome(bind_limited(doc, limits)))
             .map_err(|error| error.to_string())?
             .join()
             .map_err(|_| "the bind thread panicked".to_owned())
@@ -664,7 +616,7 @@ fn long_conjunctions_bind_on_the_engine_stack_or_refuse_by_name() -> Outcome<()>
     for (n, in_init) in [(10_000, false), (10_000, true), (50_000, false)] {
         let doc = document(&long_conjunction(n, in_init), &paint_constants())?;
         let got = dive_symbolic::limits::on_engine_stack(|| {
-            outcome(bind_limited(&doc, &Limits::default(), &mut Silent))
+            outcome(bind_limited(&doc, &Limits::default()))
         })
         .map_err(text)?;
         // A debug build reaches the engine stack's budget before 50000.
@@ -740,7 +692,7 @@ fn a_large_product_init_binds_as_a_predicate() -> Outcome<()> {
     assert!(DECLARED.contains("id = \"large-product-init\""));
     let initial = |size: usize, limits: &Limits| -> Outcome<String> {
         let doc = document(&product_init(size), &[])?;
-        Ok(match bind_limited(&doc, limits, &mut Silent) {
+        Ok(match bind_limited(&doc, limits) {
             Ok(bound) => bound.model.initial_generated.to_string(),
             Err(error) => format!("{error:?}"),
         })

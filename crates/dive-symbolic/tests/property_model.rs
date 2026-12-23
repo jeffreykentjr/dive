@@ -1,7 +1,7 @@
 //! The property-proof dialect (slice R1).
 //!
 //! The differential ladder compares the bind of a property proof with the
-//! Python engine stage by stage (`fixtures/probe-corpus/R1.toml`
+//! Python engine stage by stage (`conformance/symbolic-behavior/corpus/R1.toml`
 //! and the property entries of `H1.toml`). These tests pin what the ladder
 //! does not reach yet: the counters replayed onto a counterexample
 //! (`CounterTrace`, values 7, 10, 4), the Init enumeration counts, and the
@@ -16,7 +16,6 @@ use dive_symbolic::bdd::{Bdd, Manager};
 use dive_symbolic::dialect;
 use dive_symbolic::input::{InputFormat, NamedExpr, SymbolicInput};
 use dive_symbolic::model::{Bound, Cx};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::property::counters::Counters;
 use dive_symbolic::property::model::{self, Property};
 use dive_symbolic::pyjson::Json;
@@ -90,14 +89,7 @@ fn bind(
     layout: Option<&str>,
     property: &str,
 ) -> Result<Bound, Error> {
-    model::bind_property(
-        manager,
-        doc,
-        layout,
-        property,
-        &Limits::default(),
-        &mut Silent,
-    )
+    model::bind_property(manager, doc, layout, property, &Limits::default())
 }
 
 /// Binds `source` with the layout `TypeOK` and the property `Safe`, and
@@ -133,15 +125,7 @@ Safe == x # 2
 fn counterexample(manager: &mut Manager, bound: &mut Bound) -> Outcome<Trace> {
     let limits = Limits::default();
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &ir,
-        manager,
-        &mut bound.model,
-        &*bound.dialect,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, &limits);
     let actions = search::actions(&mut cx).map_err(text)?;
     let mut frontier = cx.model.initial.clone();
     let mut seen = frontier.clone();
@@ -209,14 +193,12 @@ fn a_replay_without_recipes_refuses_by_name() -> Outcome<()> {
     let trace = counterexample(&mut manager, &mut bound)?;
     let limits = Limits::default();
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
     let mut cx = Cx::new(
         &ir,
         &mut manager,
         &mut bound.model,
         &*bound.dialect,
         &limits,
-        &mut probe,
     );
     // The points of x = 0, 1, 2 with n's placeholder bit clear: x's two
     // bits come first in this layout.

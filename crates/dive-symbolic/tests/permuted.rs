@@ -21,7 +21,6 @@ use dive_symbolic::dialect::{self, Base};
 use dive_symbolic::input::{Constant, InputFormat, NamedExpr, SymbolicInput, Symmetry};
 use dive_symbolic::model::{Bound, Cx};
 use dive_symbolic::ordered::OrderedMap;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyjson::{self, Style};
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::symmetry::group::{self, finite_group, rename_value};
@@ -161,7 +160,7 @@ fn bind_doc(
         direct_induction: false,
         defer_escapes: false,
     };
-    bind::step(manager, &request, &Limits::default(), &mut Silent)
+    bind::step(manager, &request, &Limits::default())
 }
 
 fn refusal<T>(result: Result<T, Error>) -> Outcome<String> {
@@ -176,15 +175,7 @@ fn refusal<T>(result: Result<T, Error>) -> Outcome<String> {
 fn check(manager: &mut Manager, bound: &mut Bound) -> Outcome<serde_json::Value> {
     let limits = Limits::default();
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &ir,
-        manager,
-        &mut bound.model,
-        &*bound.dialect,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, &limits);
     let (row, _) = search::step(&mut cx).map_err(text)?;
     serde_json::from_str(&row.dumps().map_err(text)?).map_err(|e| e.to_string())
 }
@@ -475,14 +466,12 @@ fn with_bound<T>(body: impl FnOnce(&mut Cx<'_>, &Bound) -> Outcome<T>) -> Outcom
     let mut bound = bind_doc(&mut manager, &doc, false, false).map_err(text)?;
     let reference = bind_doc(&mut manager, &doc, false, false).map_err(text)?;
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
     let mut cx = Cx::new(
         &ir,
         &mut manager,
         &mut bound.model,
         &*bound.dialect,
         &limits,
-        &mut probe,
     );
     body(&mut cx, &reference)
 }
@@ -638,14 +627,12 @@ fn replay_fixtures_equal_export_replay() -> Outcome<()> {
         .map_err(text)?;
         assert_eq!(bound.dialect.kind(), "permuted", "{id}");
         let ir = Arc::clone(&bound.model.doc.ir);
-        let mut probe = Silent;
         let mut cx = Cx::new(
             &ir,
             &mut manager,
             &mut bound.model,
             &*bound.dialect,
             &limits,
-            &mut probe,
         );
         let exported = fixture::export(&mut cx).map_err(text)?;
         let rust: serde_json::Value =
@@ -684,7 +671,7 @@ fn bind_learned(
         direct_induction: false,
         defer_escapes: false,
     };
-    bind::step(manager, &request, &Limits::default(), &mut Silent)
+    bind::step(manager, &request, &Limits::default())
 }
 
 /// Under value-permutation symmetry a learned member brings its images:
@@ -772,7 +759,7 @@ fn bind_deferring(manager: &mut Manager, doc: &SymbolicInput) -> Result<Bound, E
         direct_induction: false,
         defer_escapes: true,
     };
-    bind::step(manager, &request, &Limits::default(), &mut Silent)
+    bind::step(manager, &request, &Limits::default())
 }
 
 /// The permuted route proves its generators against exact effects, so a

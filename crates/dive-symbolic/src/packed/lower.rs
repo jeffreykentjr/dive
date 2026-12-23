@@ -25,7 +25,6 @@ use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx, Effect};
 use crate::ordered::OrderedMap;
-use crate::probe::Silent;
 
 /// The most state bits the bind allocates for a packed program.
 pub const STATE_BIT_LIMIT: u32 = 63;
@@ -59,7 +58,7 @@ pub const fn plan() -> Plan {
 
 /// Binds `input` for a packed program:
 /// `SourceModel(document, type_invariant, manager, state_bit_limit=63)`,
-/// with no value-permutation retry and no probe.
+/// with no value-permutation retry.
 ///
 /// # Errors
 ///
@@ -80,14 +79,7 @@ pub fn bind(
         direct_induction: false,
         defer_escapes: false,
     };
-    bind::source_model(
-        manager,
-        &request,
-        Box::new(Base),
-        &plan(),
-        limits,
-        &mut Silent,
-    )
+    bind::source_model(manager, &request, Box::new(Base), &plan(), limits)
 }
 
 /// The packed positions of a model and the running node count: the state

@@ -5,7 +5,6 @@ use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::model::Cx;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::select::{self, Admitted, Bits};
 use dive_symbolic::witness::Trace;
 use dive_symbolic::{Error, Row, Status, formats, search, whole};
@@ -79,7 +78,7 @@ fn check(
             Ok(Checked::Finite("occupancy", row, status))
         }
         Admitted::WholeValues { mut model, .. } => {
-            let (row, trace) = whole::step(&mut model, false, &mut Silent)?;
+            let (row, trace) = whole::step(&mut model, false)?;
             symbolic_finding(revision, replay, row, trace)
         }
         Admitted::Bits { model, .. } => {
@@ -89,15 +88,7 @@ fn check(
                 program,
             } = *model;
             let ir = Arc::clone(&bound.model.doc.ir);
-            let mut probe = Silent;
-            let mut cx = Cx::new(
-                &ir,
-                &mut manager,
-                &mut bound.model,
-                &*bound.dialect,
-                limits,
-                &mut probe,
-            );
+            let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
             if let Some(program) = program {
                 // Auto's request validation keeps its witness in the report.
                 let (row, status, _) = super::compiled::search_bound(

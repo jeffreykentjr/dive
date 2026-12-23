@@ -1,0 +1,6 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"K1","entries":[
+{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"literal-kinds","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"reason":"typed model values","verdict":"unsupported"}],"exit":3,"id":"literal-typed-model"},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"literal-nested-set","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"reason":"expected a ground model value","verdict":"unsupported"}],"exit":3,"id":"literal-boolean-member"}
+]}

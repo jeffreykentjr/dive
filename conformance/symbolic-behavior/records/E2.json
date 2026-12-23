@@ -1,0 +1,15 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"first records: every entry agreeing with pinned TLC","slice":"E2","entries":[
+{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"assume-records","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"assume-record-at-limit","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"reason":"expected a Boolean expression","verdict":"unsupported"}],"exit":3,"id":"assume-record-set-value"},
+{"answers":[{"reason":"expected a Boolean expression","verdict":"unsupported"}],"exit":3,"id":"assume-record-value"},
+{"answers":[{"reason":"record lacks field c","verdict":"unsupported"}],"exit":3,"id":"assume-record-lacks"},
+{"answers":[{"reason":"field selection on a non-record","verdict":"unsupported"}],"exit":3,"id":"assume-record-nonrecord"},
+{"answers":[{"reason":"field selection outside a finite record domain","verdict":"unsupported"}],"exit":3,"id":"assume-record-outside"},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"assume-record-kind","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"assume-record-boolean","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"reason":"record fields must have finite scalar values","verdict":"unsupported"}],"exit":3,"id":"assume-record-set-kind"},
+{"answers":[{"reason":"record domain exceeds 16384 alternatives","verdict":"unsupported"}],"exit":3,"id":"assume-record-limit"},
+{"answers":[{"reason":"record lacks field z","verdict":"unsupported"}],"exit":3,"id":"assume-record-order"},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"reused":false,"verdict":"success"}],"exit":0,"id":"assume-record-symmetry","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]}
+]}

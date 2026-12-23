@@ -16,7 +16,6 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::bind::{self, Request};
 use dive_symbolic::input::{Constant, InputFormat, NamedExpr, SymbolicInput, Symmetry};
 use dive_symbolic::model::Cx;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyjson::{self, Style};
 use dive_symbolic::{Error, Limits, fixture};
 use serde_json::json;
@@ -154,7 +153,7 @@ fn bind_doc(
         direct_induction: false,
         defer_escapes: false,
     };
-    bind::step(manager, &request, &Limits::default(), &mut Silent)
+    bind::step(manager, &request, &Limits::default())
 }
 
 /// The configuration of a model of `fixtures/replay-bodies.json`.
@@ -225,14 +224,12 @@ fn replay_fixtures_equal_export_replay() -> Outcome<()> {
         )
         .map_err(text)?;
         let ir = Arc::clone(&bound.model.doc.ir);
-        let mut probe = Silent;
         let mut cx = Cx::new(
             &ir,
             &mut manager,
             &mut bound.model,
             &*bound.dialect,
             &limits,
-            &mut probe,
         );
         let exported = fixture::export(&mut cx).map_err(text)?;
         let rust: serde_json::Value =

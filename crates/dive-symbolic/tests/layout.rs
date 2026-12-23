@@ -1,7 +1,7 @@
 //! Layout inference and the static variable order.
 //!
 //! The differential ladder compares the layout stages with the Python
-//! engine on the corpus (`fixtures/probe-corpus/K3.toml`).
+//! engine on the corpus (`conformance/symbolic-behavior/corpus/K3.toml`).
 //! These tests pin what the ladder cannot reach: the table order of a
 //! permuted model (none), index-symmetry lanes, the compiled program's
 //! 63-bit limit, and every refusal of the ported range, including those that
@@ -21,7 +21,6 @@ use dive_symbolic::bdd::{Bit, Manager};
 use dive_symbolic::dialect::{self, Base};
 use dive_symbolic::input::{InputFormat, NamedExpr, SymbolicInput};
 use dive_symbolic::model::{Cx, Model};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyjson::{self, Json};
 use dive_symbolic::pyrepr::{self, Key};
 use dive_symbolic::value::Value;
@@ -118,17 +117,9 @@ fn bind(
     let limits = Limits::default();
     let mut manager = Manager::new(&limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut probe = Silent;
     let atoms: Vec<String> = setup.atoms.iter().map(|&atom| atom.to_owned()).collect();
     let result = {
-        let mut cx = Cx::new(
-            &doc.ir,
-            &mut manager,
-            &mut model,
-            &Base,
-            &limits,
-            &mut probe,
-        );
+        let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, &Base, &limits);
         (|| {
             for constant in setup.constants {
                 let value = ops::literal(&mut cx, constant)?;
@@ -700,15 +691,7 @@ fn a_replaced_layout_definition_is_refused() -> Outcome<()> {
     let limits = Limits::default();
     let mut manager = Manager::new(&limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        &Base,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, &Base, &limits);
     let bounds = doc.ir.root_def("Bounds").ok_or("no Bounds")?;
     let truth = cx.manager.constant(true);
     cx.model.overrides.insert(bounds, Value::Bool(truth));

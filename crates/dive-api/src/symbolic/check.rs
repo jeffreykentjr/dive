@@ -5,7 +5,6 @@
 //! are in [`usage`](super::usage).
 
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{Constant, Error, Flow, InputFormat, Options, Row, Session, SymbolicInput};
 use serde_json::Value;
 
@@ -156,7 +155,7 @@ fn in_memory(
     options.image_threads = budget.image_threads;
     let mut session = Session::new(watch.limits().clone());
     let step = session
-        .step(input, &options, &mut Silent)
+        .step(input, &options)
         .map_err(|error| watch.reason(error))?;
     if step.finding.is_some() {
         return Err(Error::refusal(

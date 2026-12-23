@@ -4,7 +4,7 @@
 //! of `S`, as TLC's `getNextStates` enumerates it, so the counts, depths and
 //! replayed counterexamples agree with Core's on the same files and with the
 //! `\E p \in S : x' = p` form. The Python engine bound it the same way;
-//! dive-symbolic's frozen `FIX1807` probe records hold that stream.
+//! the `FIX1807` behavior records hold the answers.
 
 use std::path::{Path, PathBuf};
 

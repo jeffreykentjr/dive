@@ -20,7 +20,7 @@
 //! | `build_initial` | a symbolic `Init` that assigns whole functions of the layout |
 //! | `branches` | the counter assignments; state-level `\E`, `\A` and `\/` and bare state reads as one guard |
 //!
-//! The probe kind is `property`; the configuration's symmetry is dropped
+//! The model kind is `property`; the configuration's symmetry is dropped
 //! (the proof checks the labeled relation) and deadlock is not checked.
 //!
 //! # For the slices that build on this one
@@ -34,7 +34,7 @@
 //!   `layout_types` and the `layout_escape` hook (it records
 //!   [`Property::escapes`]), and [`bind_property`] is the trial loop:
 //!   [`bind()`] is one trial, taking the previous trial's layout as
-//!   `inferred`; [`Probe::trial`] announces every trial after the first.
+//!   `inferred`.
 //! - **N1** (named induction) wraps a [`Property`] in a dialect of its own
 //!   and binds it with [`bind()`]. Its `super()` calls are the hooks of the
 //!   wrapped [`Property`] (each returns `None` or `false` where the property
@@ -66,7 +66,6 @@ use crate::limits::Limits;
 use crate::model::{Assigned, Bits, Bound, Cx, Env, Point, Types};
 use crate::ops;
 use crate::ordered::OrderedMap;
-use crate::probe::Probe;
 use crate::pyrepr::Key;
 use crate::report::Ending;
 use crate::value::{Atom, Enumeration, Function, Members, Value};
@@ -992,10 +991,8 @@ impl Dialect for Property {
     }
 }
 
-/// One bind of `input` for a proof of `property` with `dialect`, framed for
-/// the probe: [`Probe::begin`] with the dialect's kind, the property model's
-/// checks and [`bind::source_model`], then [`bind::bound`];
-/// [`Probe::failed`] on an error. The dialect is a [`Property`] or one that
+/// One bind of `input` for a proof of `property` with `dialect`: the property
+/// model's checks, then [`bind::source_model`]. The dialect is a [`Property`] or one that
 /// wraps it (named induction); `layout` is the layout operator the caller
 /// named, if any.
 ///
@@ -1010,21 +1007,11 @@ pub fn bind(
     property: &str,
     dialect: Box<dyn Dialect>,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
-    probe.begin(dialect.kind());
-    let result =
-        trial(manager, input, layout, property, dialect, limits, probe).and_then(|mut bound| {
-            bind::bound(manager, &mut bound, limits, probe)?;
-            Ok(bound)
-        });
-    if let Err(error) = &result {
-        probe.failed(error);
-    }
-    result
+    trial(manager, input, layout, property, dialect, limits)
 }
 
-/// The bind of one trial, without the probe frame.
+/// The bind of one trial.
 fn trial(
     manager: &mut Manager,
     input: &SymbolicInput,
@@ -1032,7 +1019,6 @@ fn trial(
     property: &str,
     dialect: Box<dyn Dialect>,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
     let selected: Vec<_> = input
         .invariants
@@ -1065,7 +1051,7 @@ fn trial(
         table_order: Some(TableOrder::Inner),
         state_bit_limit: bind::SEARCH_BIT_LIMIT,
     };
-    bind::source_model(manager, &request, dialect, &plan, limits, probe)
+    bind::source_model(manager, &request, dialect, &plan, limits)
 }
 
 /// Binds `input` for a proof of `property` with the layout operator
@@ -1075,8 +1061,7 @@ fn trial(
 /// bound once. An inferred layout is a trial: the relation is used for a
 /// proof or a witness only once no enabled assignment escapes the trial's
 /// layout; otherwise the next trial binds over the layout grown by the
-/// escapes ([`infer::grow_layout`]), announced to the probe with
-/// [`Probe::trial`], up to [`infer::TRIALS`] trials.
+/// escapes ([`infer::grow_layout`]), up to [`infer::TRIALS`] trials.
 ///
 /// # Errors
 ///
@@ -1089,17 +1074,12 @@ pub fn bind_property(
     layout: Option<&str>,
     property: &str,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
     let mut inferred = None;
     let mut escaped = infer::Escapes::new();
-    for number in 0..infer::TRIALS {
-        if number > 0 {
-            let announced = crate::probe::property_infer::escapes(&*probe, &escaped)?;
-            probe.trial(&announced);
-        }
+    for _ in 0..infer::TRIALS {
         let dialect = Box::new(Property::new(input, layout, inferred.take()));
-        let mut bound = bind(manager, input, layout, property, dialect, limits, probe)?;
+        let mut bound = bind(manager, input, layout, property, dialect, limits)?;
         escaped = Property::of(&bound)
             .ok_or_else(|| Error::Bug("a property bind without its dialect".to_owned()))?
             .escapes();
@@ -1108,18 +1088,10 @@ pub fn bind_property(
         }
         let Bound { model, dialect } = &mut bound;
         let ir = std::sync::Arc::clone(&model.doc.ir);
-        let mut cx = Cx::new(&ir, manager, model, &**dialect, limits, probe);
-        match infer::grow_layout(&mut cx, &escaped) {
-            Ok(types) => inferred = Some(types),
-            Err(error) => {
-                probe.failed(&error);
-                return Err(error);
-            }
-        }
+        let mut cx = Cx::new(&ir, manager, model, &**dialect, limits);
+        inferred = Some(infer::grow_layout(&mut cx, &escaped)?);
     }
-    let error = infer::gave_up(&escaped);
-    probe.failed(&error);
-    Err(error)
+    Err(infer::gave_up(&escaped))
 }
 
 #[cfg(test)]

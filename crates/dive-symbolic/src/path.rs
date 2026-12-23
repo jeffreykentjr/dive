@@ -42,7 +42,6 @@ use crate::limits::Limits;
 use crate::model::{Bound, Cx, Path, Types};
 use crate::ordered::OrderedMap;
 use crate::predicate;
-use crate::probe::{self, Probe};
 use crate::property::infer;
 use crate::pyjson::{self, Json, Style};
 use crate::pyrepr::Key;
@@ -517,8 +516,7 @@ fn python_equal(left: &Json, right: &Json) -> bool {
 }
 
 /// The admitted states of `layer` and their successors under every action:
-/// `bounded_path`'s `image`. Each image is reported to the probe as the
-/// event of `stage`.
+/// `bounded_path`'s `image`.
 fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> {
     let constraint = cx.model.constraint.clone();
     let admitted = cx.manager.and(layer, &constraint)?;
@@ -532,14 +530,10 @@ fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> 
         OUTSIDE_LAYOUT,
     )?;
     let next = schedule::forward(cx, &admitted)?;
-    match stage {
-        Stage::Layer => probe::path::layer(cx, &next)?,
-        Stage::Induction => probe::path::induction(cx, &next)?,
-    }
     Ok(next)
 }
 
-/// The probe stage an image belongs to.
+/// What an image is taken for.
 #[derive(Clone, Copy)]
 enum Stage {
     Layer,
@@ -556,12 +550,6 @@ impl TrialError {
         match error {
             Error::Refusal(_) => Self::InductionPartial(error),
             _ => Self::Other(error),
-        }
-    }
-
-    fn error(&self) -> &Error {
-        match self {
-            Self::InductionPartial(error) | Self::Other(error) => error,
         }
     }
 }
@@ -589,7 +577,6 @@ fn induction_step(
     length: u32,
     deadlocked: Option<&Bdd>,
 ) -> Result<Json, TrialError> {
-    cx.probe.stage("induction");
     let mut predicates: Vec<Bdd> = cx
         .model
         .properties
@@ -692,9 +679,7 @@ fn layers(
     query: &Query<'_>,
     clock: &mut dyn FnMut() -> f64,
 ) -> Result<(Row, Option<Trace>, Vec<f64>), TrialError> {
-    cx.probe.stage("layer");
     let initial = cx.model.initial.clone();
-    probe::path::layer(cx, &initial)?;
     let bounds = query.sorted_bounds();
     let last = bounds
         .last()
@@ -810,9 +795,6 @@ fn layers(
 /// the induction step, the check uses a layout inferred from `Init`.
 /// The answer's `layout` says which.
 ///
-/// The probe sees each bind, each exact-depth layer (`layer[d]`, the initial
-/// states at 0) and each image of the induction chain (`induction[d]`).
-///
 /// # Errors
 ///
 /// A refusal of [`admit`], of the bind or of a layer ([`OUTSIDE_LAYOUT`]),
@@ -822,16 +804,14 @@ pub fn check(
     input: &SymbolicInput,
     query: &Query<'_>,
     limits: &Limits,
-    probe: &mut dyn Probe,
     clock: &mut dyn FnMut() -> f64,
 ) -> Result<Answer, Error> {
     admit(input)?;
     if let Some(type_invariant) = query.type_invariant {
         let started = clock();
-        probe.begin("path");
         let dialect = Box::new(PathDialect);
-        let mut bound = bind_path(manager, input, Some(type_invariant), dialect, limits, probe)?;
-        let answer = answer(manager, &mut bound, query, limits, probe, clock, started)?;
+        let mut bound = bind_path(manager, input, Some(type_invariant), dialect, limits)?;
+        let answer = answer(manager, &mut bound, query, limits, clock, started)?;
         return Ok(answer.laid_out(format!("{INVARIANT_LAYOUT}{type_invariant}")));
     }
     // A configured invariant that declares one finite bound for every state
@@ -840,23 +820,15 @@ pub fn check(
     // manager of its own.
     let mut binds = 0;
     for invariant in &input.invariants {
-        fresh(manager, &mut binds, limits, probe)?;
+        fresh(manager, &mut binds, limits)?;
         let started = clock();
-        probe.begin("path");
         let dialect = Box::new(PathDialect);
-        let mut bound = match bind_path(
-            manager,
-            input,
-            Some(&invariant.name),
-            dialect,
-            limits,
-            probe,
-        ) {
+        let mut bound = match bind_path(manager, input, Some(&invariant.name), dialect, limits) {
             Ok(bound) => bound,
             Err(error) if error.is_unsupported() => continue,
             Err(error) => return Err(error),
         };
-        match answer(manager, &mut bound, query, limits, probe, clock, started) {
+        match answer(manager, &mut bound, query, limits, clock, started) {
             Err(TrialError::Other(Error::Refusal(reason))) if reason == OUTSIDE_LAYOUT => break,
             // The base layers completed. The inferred layout must check
             // them again and establish its own induction step.
@@ -868,8 +840,8 @@ pub fn check(
             }
         }
     }
-    fresh(manager, &mut binds, limits, probe)?;
-    inferred(manager, input, query, limits, probe, clock)
+    fresh(manager, &mut binds, limits)?;
+    inferred(manager, input, query, limits, clock)
         .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()))
 }
 
@@ -879,15 +851,9 @@ pub fn check(
 /// # Errors
 ///
 /// The new manager's refusal of `limits`.
-fn fresh(
-    manager: &mut Manager,
-    binds: &mut usize,
-    limits: &Limits,
-    probe: &mut dyn Probe,
-) -> Result<(), Error> {
+fn fresh(manager: &mut Manager, binds: &mut usize, limits: &Limits) -> Result<(), Error> {
     if *binds > 0 {
         *manager = Manager::new(limits)?;
-        probe.fresh();
     }
     *binds += 1;
     Ok(())
@@ -905,17 +871,11 @@ fn inferred(
     input: &SymbolicInput,
     query: &Query<'_>,
     limits: &Limits,
-    probe: &mut dyn Probe,
     clock: &mut dyn FnMut() -> f64,
 ) -> Result<Answer, Error> {
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
-    for number in 0..infer::TRIALS {
-        if number > 0 {
-            let announced = crate::probe::property_infer::escapes(&*probe, &escaped)?;
-            probe.trial(&announced);
-        }
-        probe.begin("path");
+    for _ in 0..infer::TRIALS {
         // Each trial builds its own relation; the row reports the last one,
         // as `bounded_path.py` does.
         let started = clock();
@@ -923,8 +883,8 @@ fn inferred(
             inferred: layout.take(),
             ..InferredPathDialect::default()
         });
-        let mut bound = bind_path(manager, input, None, dialect, limits, probe)?;
-        match answer(manager, &mut bound, query, limits, probe, clock, started) {
+        let mut bound = bind_path(manager, input, None, dialect, limits)?;
+        match answer(manager, &mut bound, query, limits, clock, started) {
             Err(TrialError::Other(Error::Refusal(reason))) if reason == OUTSIDE_LAYOUT => {}
             done => return done.map_err(Error::from),
         }
@@ -937,27 +897,17 @@ fn inferred(
             .borrow()
             .clone();
         if escaped.is_empty() {
-            let error = Error::refusal(OUTSIDE_LAYOUT);
-            probe.failed(&error);
-            return Err(error);
+            return Err(Error::refusal(OUTSIDE_LAYOUT));
         }
         let Bound { model, dialect } = &mut bound;
         let ir = Arc::clone(&model.doc.ir);
-        let mut cx = Cx::new(&ir, manager, model, &**dialect, limits, probe);
-        match infer::grow_layout(&mut cx, &escaped) {
-            Ok(types) => layout = Some(types),
-            Err(error) => {
-                cx.probe.failed(&error);
-                return Err(error);
-            }
-        }
+        let mut cx = Cx::new(&ir, manager, model, &**dialect, limits);
+        layout = Some(infer::grow_layout(&mut cx, &escaped)?);
     }
     // The last trial stopped at a source outside its layout, in its layers
     // or its induction step; the give-up is reported at that stage, as
     // `bounded_path.py` gives up there.
-    let error = infer::gave_up(&escaped);
-    probe.failed(&error);
-    Err(error)
+    Err(infer::gave_up(&escaped))
 }
 
 /// Binds `input` with `dialect` for a path query.
@@ -967,7 +917,6 @@ fn bind_path(
     type_invariant: Option<&str>,
     dialect: Box<dyn Dialect>,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
     let request = bind::Request {
         input,
@@ -983,13 +932,7 @@ fn bind_path(
         table_order: Some(TableOrder::Inner),
         state_bit_limit: SEARCH_BIT_LIMIT,
     };
-    let bound = bind::source_model(manager, &request, dialect, &plan, limits, probe).and_then(
-        |mut model: Bound| {
-            bind::bound(manager, &mut model, limits, probe)?;
-            Ok(model)
-        },
-    );
-    bound.inspect_err(|error| probe.failed(error))
+    bind::source_model(manager, &request, dialect, &plan, limits)
 }
 
 /// The layers and induction step of `query` on a bound relation.
@@ -998,38 +941,16 @@ fn answer(
     bound: &mut Bound,
     query: &Query<'_>,
     limits: &Limits,
-    probe: &mut dyn Probe,
     clock: &mut dyn FnMut() -> f64,
     started: f64,
 ) -> Result<Answer, TrialError> {
-    let trial = bound.dialect.as_any().is::<InferredPathDialect>();
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut cx = Cx::new(
-        &ir,
-        manager,
-        &mut bound.model,
-        &*bound.dialect,
-        limits,
-        probe,
-    );
+    let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, limits);
     // The relation's partitions are built once, for every layer and the
     // induction step.
     let relation_actions = search::actions(&mut cx)?.len();
     let built = clock();
-    let (result, trace, depth_seconds) = match layers(&mut cx, query, clock) {
-        Ok(solved) => solved,
-        Err(error) => {
-            // A source outside an inferred trial's layout opens the next
-            // trial ([`inferred`]), which announces it.
-            if !(trial
-                && matches!(error.error(), Error::Refusal(reason) if reason == OUTSIDE_LAYOUT))
-            {
-                cx.probe.failed(error.error());
-            }
-            return Err(error);
-        }
-    };
-    cx.probe.stage("result");
+    let (result, trace, depth_seconds) = layers(&mut cx, query, clock)?;
     let finished = clock();
     Ok(Answer {
         result,
@@ -1062,9 +983,8 @@ pub fn solve(
     input: &SymbolicInput,
     query: &Query<'_>,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<(Row, Option<Trace>), Error> {
-    let answer = check(manager, input, query, limits, probe, &mut || 0.0)?;
+    let answer = check(manager, input, query, limits, &mut || 0.0)?;
     let binding = binding(input, query, &[])?;
     let mut row = answer.result.clone();
     for (key, value) in answer.tail(&binding).iter() {
