@@ -63,6 +63,15 @@ pub mod session;
 pub mod sort;
 pub mod space;
 pub mod spec;
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    missing_docs,
+    reason = "throwaway spike"
+)]
+pub mod spike;
 pub mod symmetry;
 pub mod system;
 pub mod term;

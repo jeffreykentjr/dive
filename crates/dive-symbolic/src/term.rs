@@ -112,6 +112,8 @@ pub enum Term {
     },
     /// A bound variable.
     Bound(BindId),
+    /// `Nat` (added by the spike).
+    Naturals,
     /// Negation.
     Not(TermId),
     /// Conjunction.
