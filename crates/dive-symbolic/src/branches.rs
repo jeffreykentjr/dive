@@ -154,7 +154,7 @@ fn recurse(
 ///
 /// The refusals of the formulas the walk does not admit (`unsupported
 /// action guard: <tag>`, `UNCHANGED in Init`, `UNCHANGED of non-variable`, `duplicate assignment
-/// <name>`, `choice without assignment in action guard`, `unsupported action
+/// <name>` (a projected integer counter, or `Init` of a record layout), `choice without assignment in action guard`, `unsupported action
 /// guard: overlapping boolean alternatives`, `CASE with no conditions
 /// true`), the evaluator's refusals, a
 /// stop, or `emit`'s error.
@@ -271,10 +271,15 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                 && let Some((var, primed)) = variable(cx, *left)?
                 && primed != call.init
             {
-                require(
-                    !assigned.contains_key(&var),
-                    &format!("duplicate assignment {}", name(cx, var)?),
-                )?;
+                // A variable assigned on this branch makes the equality a
+                // test of its value, as TLC reads it.
+                if assigned.contains_key(&var) {
+                    require(
+                        !(call.init && cx.model.record_layout),
+                        &format!("duplicate assignment {}", name(cx, var)?),
+                    )?;
+                    return yield_guard(cx, call, emit);
+                }
                 // The path condition of this assignment: the conjuncts to
                 // its left, the enclosing IF and CASE arms and `\E`
                 // bindings, never a sibling disjunct.
