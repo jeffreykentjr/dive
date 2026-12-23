@@ -722,27 +722,6 @@ pub fn compile_bound_test_with_guards(
     compile_atom_guards(h, store, opts, test, true)
 }
 
-/// Non-recursive definitions are expanded in place, so a cycle that the
-/// configuration's `<-` closes (`Op <- B`, where `B` uses `Op`) must be marked
-/// recursive.
-fn mark_redirect_recursion(h: &Handoff<'_>) -> Option<dive_ir::Ir> {
-    let constants = h.constants.iter().enumerate().filter_map(|(i, binding)| {
-        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
-        let constant = dive_ir::ConstId(i as u32);
-        match binding {
-            Some(ConstBinding::Def(d)) => Some((dive_ir::Redirected::Const(constant), *d)),
-            _ => None,
-        }
-    });
-    let redirects: Vec<_> = h
-        .redirects
-        .iter()
-        .map(|(&from, &to)| (dive_ir::Redirected::Def(from), to))
-        .chain(constants)
-        .collect();
-    h.ir.with_redirect_recursion(&redirects)
-}
-
 fn compile_atom_guards(
     h: &Handoff<'_>,
     store: Arc<Store>,
@@ -810,23 +789,61 @@ fn compile_inner(
     mapped: bool,
     with_target_guard: bool,
 ) -> Result<(Plan, BoundGuards), Error> {
+    // Non-recursive definitions are expanded in place. Where the
+    // configuration's `<-` closes a cycle (`Op <- B`, `B` using `Op`), the
+    // expansion reports it, and compiles again with that definition recursive.
+    let cycle = Cycle::default();
+    let mut marked: Option<dive_ir::Ir> = None;
+    loop {
+        let local = Handoff {
+            ir: marked.as_ref().unwrap_or(h.ir),
+            ..h.clone()
+        };
+        let result = compile_once(
+            &local,
+            Arc::clone(&store),
+            opts,
+            test,
+            mapped,
+            with_target_guard,
+            &cycle,
+        );
+        let Some(d) = cycle.take() else {
+            return result;
+        };
+        marked
+            .get_or_insert_with(|| h.ir.clone())
+            .set_recursive(d);
+    }
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "ordered role compilation and optional source map finalization"
+)]
+fn compile_once(
+    h: &Handoff<'_>,
+    store: Arc<Store>,
+    opts: Opts,
+    test: Option<BoundTest>,
+    mapped: bool,
+    with_target_guard: bool,
+    cycle: &Cycle,
+) -> Result<(Plan, BoundGuards), Error> {
     let nvars = h.ir.vars().len();
     if nvars > 64 {
         return Err(Error::unsupported("more than 64 state variables (M0 core)"));
     }
-    let marked = mark_redirect_recursion(h);
-    let local;
-    let h = match &marked {
-        Some(ir) => {
-            local = Handoff { ir, ..h.clone() };
-            &local
-        }
-        None => h,
-    };
     let mut c = Compiler {
         h,
         effects: crate::plan::Effects::default(),
         ir: h.ir,
+        redirected: !h.redirects.is_empty()
+            || h.constants
+                .iter()
+                .any(|c| matches!(c, Some(ConstBinding::Def(_)))),
+        expanding: Vec::new(),
+        cycle: Cycle::clone(cycle),
         code: Code {
             source_map: mapped.then(|| crate::debug::SourceMap {
                 files: h.ir.files().to_vec(),
@@ -1017,6 +1034,13 @@ fn compile_inner(
     Ok((plan, c.bound_guards))
 }
 
+/// How deep a definition may expand inside itself before it is taken to be a
+/// cycle that a substitution closed.
+const MAX_NESTED_EXPANSIONS: usize = 32;
+
+/// Where an expansion reports the definition that closes such a cycle.
+type Cycle = std::rc::Rc<std::cell::Cell<Option<DefId>>>;
+
 #[allow(
     clippy::struct_excessive_bools,
     reason = "independent compile modes and whole-plan proof obligations"
@@ -1026,6 +1050,12 @@ struct Compiler<'a> {
     /// The effects compiled nodes reach (`Info::effect`).
     effects: crate::plan::Effects,
     ir: &'a Ir,
+    /// Whether the configuration's `<-` replaces anything.
+    redirected: bool,
+    /// The frames whose bodies are being expanded, when `redirected`.
+    expanding: Vec<usize>,
+    /// A definition found to expand inside itself (see `compile_inner`).
+    cycle: Cycle,
     code: Code,
     debug_current: Option<usize>,
     debug_bytes: usize,
@@ -3311,7 +3341,37 @@ impl Compiler<'_> {
     // Value compilation
     // ------------------------------------------------------------------
 
+    /// Runs `compile` for an expression of frame `env`, refusing to expand a
+    /// definition inside itself without end.
+    fn expand<T>(
+        &mut self,
+        env: usize,
+        compile: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if !self.redirected || self.expanding.last() == Some(&env) {
+            return compile(self);
+        }
+        let d = self.envs[env].def;
+        let nested = self
+            .expanding
+            .iter()
+            .filter(|&&outer| self.envs[outer].def == d)
+            .count();
+        if nested >= MAX_NESTED_EXPANSIONS && !self.ir.def(d).recursive {
+            self.cycle.set(Some(d));
+            return Err(Error::unsupported("a self-referential substitution"));
+        }
+        self.expanding.push(env);
+        let result = compile(self);
+        self.expanding.pop();
+        result
+    }
+
     fn p(&mut self, e: ExprId, env: usize, mode: Mode) -> Result<P, Error> {
+        self.expand(env, |c| c.p_mapped(e, env, mode))
+    }
+
+    fn p_mapped(&mut self, e: ExprId, env: usize, mode: Mode) -> Result<P, Error> {
         if self.code.source_map.is_none() {
             return self.p_inner(e, env, mode);
         }
@@ -5889,6 +5949,10 @@ impl Compiler<'_> {
     }
 
     fn g(&mut self, e: ExprId, env: usize) -> Result<G, Error> {
+        self.expand(env, |c| c.g_mapped(e, env))
+    }
+
+    fn g_mapped(&mut self, e: ExprId, env: usize) -> Result<G, Error> {
         if self.code.source_map.is_none() {
             return self.g_inner(e, env);
         }

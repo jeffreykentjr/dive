@@ -99,15 +99,6 @@ impl From<dive_sema::Level> for Level {
     }
 }
 
-/// What a configuration's `<-` replaces with a definition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Redirected {
-    /// An operator definition.
-    Def(DefId),
-    /// A `CONSTANT`.
-    Const(ConstId),
-}
-
 /// One lowered specification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ir {
@@ -743,6 +734,14 @@ impl Ir {
             .map(|(_, s)| *s)
     }
 
+    /// Marks `d` recursive. A configuration's `Op <- B`, where `B` uses `Op`,
+    /// makes `B` call itself although no `RECURSIVE` declares it.
+    pub fn set_recursive(&mut self, d: DefId) {
+        if let Some(def) = self.defs.get_mut(d.index()) {
+            def.recursive = true;
+        }
+    }
+
     /// The definition `name` in the root module's context.
     #[must_use]
     pub fn root_def(&self, name: &str) -> Option<DefId> {
@@ -827,104 +826,6 @@ impl Ir {
             }
         }
         seen
-    }
-
-    /// A copy with every definition on a cycle that `redirects` close marked
-    /// recursive, or `None` when they close none.
-    ///
-    /// A configuration's `Op <- B`, where `B` uses `Op`, makes `B` call
-    /// itself. Without the mark a compiler that expands non-recursive
-    /// definitions in place does not terminate.
-    #[must_use]
-    pub fn with_redirect_recursion(&self, redirects: &[(Redirected, DefId)]) -> Option<Ir> {
-        let target = |from: Redirected| {
-            redirects
-                .iter()
-                .find(|(f, _)| *f == from)
-                .map(|&(_, to)| to)
-        };
-        // What each definition names, before any redirect.
-        let names: Vec<(Vec<Redirected>, Vec<DefId>)> = (0..self.defs.len())
-            .map(|i| {
-                let mut named = Vec::new();
-                let mut local = Vec::new();
-                let mut exprs = vec![self.defs[i].body];
-                while let Some(e) = exprs.pop() {
-                    let node = self.node(e);
-                    match &node.expr {
-                        Expr::Def(x) => named.push(Redirected::Def(*x)),
-                        Expr::Const(c) => named.push(Redirected::Const(*c)),
-                        Expr::Let { defs, .. } => local.extend(defs.iter().copied()),
-                        _ => {}
-                    }
-                    for r in node.expr.op_refs() {
-                        match r {
-                            OpRef::Def(x) => named.push(Redirected::Def(*x)),
-                            OpRef::Const(c) => named.push(Redirected::Const(*c)),
-                            _ => {}
-                        }
-                    }
-                    node.expr.for_each_child(|child| exprs.push(child));
-                }
-                (named, local)
-            })
-            .collect();
-        let uses: Vec<Vec<DefId>> = names
-            .iter()
-            .map(|(named, local)| {
-                named
-                    .iter()
-                    .filter_map(|&n| match (target(n), n) {
-                        (Some(to), _) | (None, Redirected::Def(to)) => Some(to),
-                        (None, Redirected::Const(_)) => None,
-                    })
-                    .chain(local.iter().copied())
-                    .collect()
-            })
-            .collect();
-        let reach = |from: DefId| {
-            let mut seen = vec![false; self.defs.len()];
-            let mut work = vec![from];
-            while let Some(d) = work.pop() {
-                if let Some(s) = seen.get_mut(d.index())
-                    && !*s
-                {
-                    *s = true;
-                    work.extend(uses[d.index()].iter().copied());
-                }
-            }
-            seen
-        };
-        let mut cycle = Vec::new();
-        for &(from, to) in redirects {
-            let forward = reach(to);
-            // The definitions reached from `to` that name what `to` replaces:
-            // only a cycle through such a use is made by this redirect.
-            let closing: Vec<usize> = (0..self.defs.len())
-                .filter(|&d| forward[d] && names[d].0.contains(&from))
-                .collect();
-            if closing.is_empty() {
-                continue;
-            }
-            if let Redirected::Def(from) = from {
-                cycle.push(from.index());
-            }
-            for (i, _) in forward.iter().enumerate().filter(|(_, r)| **r) {
-                #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
-                let back = reach(DefId(i as u32));
-                if closing.iter().any(|&d| back[d]) {
-                    cycle.push(i);
-                }
-            }
-        }
-        if cycle.is_empty() {
-            return None;
-        }
-        let mut out = self.clone();
-        for d in cycle {
-            out.defs[d].recursive = true;
-        }
-        Some(out)
     }
 
     /// For each expression, the definition whose frame it is evaluated in
