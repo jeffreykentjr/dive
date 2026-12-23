@@ -26,6 +26,7 @@
 //! answer, for `scripts/symbolic/random_tlc.py` to check against TLC.
 
 mod generate;
+mod shapes;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -75,6 +76,8 @@ enum Route {
     /// Bounded paths, or induction from the invariants.
     Bounded,
     Inductive,
+    /// `--property-proof Inv`.
+    Proof,
 }
 
 struct Case {
@@ -115,6 +118,11 @@ fn cases(seed: u64) -> Vec<Case> {
     let mut prove = case("prove-inductive", Strategy::Symbolic, Route::Inductive, 1);
     prove.mode = Mode::ProveInductive;
     cases.push(prove);
+    let mut proof = case("property-proof", Strategy::Symbolic, Route::Proof, 1);
+    proof.mode = Mode::PropertyProof {
+        property: "Inv".to_owned(),
+    };
+    cases.push(proof);
     cases
 }
 
@@ -270,6 +278,7 @@ fn disagreement(route: Route, want: &Answer, got: &Answer) -> Option<&'static st
         },
         Answer::Violation { name, depth } => match want {
             Answer::Success { .. } => Some("violation where Core succeeds"),
+            Answer::Violation { .. } if route == Route::Proof => None,
             Answer::Violation {
                 depth: core_depth, ..
             } => {
@@ -416,7 +425,11 @@ fn check_seed(
                     && matches!(want, Answer::Success { .. } | Answer::Violation { .. })
                     && matches!(got, Answer::NoVerdict { .. })
                 {
-                    tally.add(format!("refused-valid {label} {profile} {}", kind(got)));
+                    tally.add(format!(
+                        "refused-valid {label} {profile} {} {}",
+                        model.shape,
+                        kind(got)
+                    ));
                     tally.example(format!("{label} {}", kind(got)), seed);
                 }
                 if let Some(why) = disagreement(case.route, &want, got) {

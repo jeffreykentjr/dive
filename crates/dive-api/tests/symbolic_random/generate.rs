@@ -10,8 +10,10 @@
 
 use std::fmt::Write as _;
 
+use crate::shapes;
+
 /// Splitmix64: a fixed sequence for each seed.
-struct Random(u64);
+pub struct Random(u64);
 
 impl Random {
     fn next(&mut self) -> u64 {
@@ -22,11 +24,11 @@ impl Random {
         z ^ (z >> 31)
     }
 
-    fn below(&mut self, bound: usize) -> usize {
+    pub fn below(&mut self, bound: usize) -> usize {
         usize::try_from(self.next() % u64::try_from(bound.max(1)).unwrap_or(1)).unwrap_or(0)
     }
 
-    fn chance(&mut self, percent: usize) -> bool {
+    pub fn chance(&mut self, percent: usize) -> bool {
         self.below(100) < percent
     }
 }
@@ -120,6 +122,8 @@ impl Ty {
 
 /// One generated model.
 pub struct Model {
+    /// Which part of the generator made it.
+    pub shape: &'static str,
     /// The module's name.
     pub name: String,
     /// The module text.
@@ -819,6 +823,7 @@ fn status_table(seed: u64, mut random: Random) -> Model {
          INVARIANT TypeOK\nINVARIANT Inv\n{deadlock}"
     );
     Model {
+        shape: "table",
         name,
         module,
         config,
@@ -829,8 +834,12 @@ fn status_table(seed: u64, mut random: Random) -> Model {
 #[allow(clippy::too_many_lines, reason = "one model, part by part")]
 pub fn model(seed: u64) -> Model {
     let mut random = Random(seed);
-    if random.chance(4) {
-        return status_table(seed, random);
+    match random.below(100) {
+        0..4 => return status_table(seed, random),
+        4..14 => return shapes::family(seed, random),
+        14..20 => return shapes::whole(seed, random),
+        20..28 => return shapes::proof(seed, random),
+        _ => {}
     }
     let symmetric = random.chance(20);
     let vars = variables(&mut random);
@@ -933,6 +942,7 @@ pub fn model(seed: u64) -> Model {
         config.push_str("CHECK_DEADLOCK FALSE\n");
     }
     Model {
+        shape: "general",
         name,
         module,
         config,
