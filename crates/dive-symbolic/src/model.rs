@@ -437,6 +437,9 @@ pub struct Model {
     pub whole_domains: OrderedMap<Path, Value>,
     /// Where an action emits a member outside a narrowed field, by member.
     pub missing: OrderedMap<Coord, Bdd>,
+    /// Unions of the sources of `missing`, pairwise from its values up to
+    /// one, built by the search.
+    pub(crate) missing_unions: Vec<Vec<Bdd>>,
     /// Members `Init` needs outside a narrowed field.
     pub initial_missing: Vec<Coord>,
     /// The finite bound of each state variable.
@@ -528,6 +531,7 @@ impl Model {
             whole_domains: OrderedMap::new(),
             records: Vec::new(),
             missing: OrderedMap::new(),
+            missing_unions: Vec::new(),
             initial_missing: Vec::new(),
             types: OrderedMap::new(),
             invalid_sources: manager.constant(false),
