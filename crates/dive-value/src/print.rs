@@ -22,8 +22,9 @@ use crate::atom::Atom;
 use crate::ctx::Ctx;
 use crate::enumerate;
 use crate::error::Result;
+use crate::order::total_cmp;
 use crate::stream::elems_in;
-use crate::value::{FcnRepr, SetRepr, Value};
+use crate::value::{FcnRepr, Set, SetRepr, Value};
 
 pub use crate::pprint::{WIDTH, ppr, ppr_width};
 
@@ -103,7 +104,13 @@ fn rewrite_empty_strings(v: &Value, ctx: Ctx) -> Result<Option<Value>> {
             };
             match s.repr() {
                 SetRepr::Enum | SetRepr::Raw(_) => match each(&s.quiet_elements(ctx)?)? {
-                    Some(elements) => Some(Value::set_canonical(elements, ctx)?),
+                    // Sorted as they are: rebuilding through a set
+                    // constructor would refuse a lazy element such as `Nat`.
+                    Some(mut elements) => {
+                        elements.sort_by(|a, b| total_cmp(a, b, ctx.order));
+                        elements.dedup_by(|a, b| total_cmp(a, b, ctx.order).is_eq());
+                        Some(Value::Set(Set::from_sorted(ctx.order, elements)))
+                    }
                     None => None,
                 },
                 SetRepr::Subset(b) => rewrite_empty_strings(b, ctx)?.map(|b| Value::subset(b, ctx)),
