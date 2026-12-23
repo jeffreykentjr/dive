@@ -111,12 +111,13 @@ fn order(left: &Key, right: &Key, met: &mut Met) -> Ordering {
             .cmp(&b.len())
             .then_with(|| each(a.iter().zip(b), met)),
         (Key::Record(a), Key::Record(b)) => a.len().cmp(&b.len()).then_with(|| {
-            let names = a.iter().map(|(name, _)| name).cmp(b.iter().map(|(name, _)| name));
+            let names = a
+                .iter()
+                .map(|(name, _)| name)
+                .cmp(b.iter().map(|(name, _)| name));
             // TLC orders the fields themselves by its intern order.
             met.names |= a.len() > 1 || names != Ordering::Equal;
-            names.then_with(|| {
-                each(a.iter().zip(b).map(|((_, a), (_, b))| (a, b)), met)
-            })
+            names.then_with(|| each(a.iter().zip(b).map(|((_, a), (_, b))| (a, b)), met))
         }),
         (Key::Subset(a), Key::Subset(b)) => a.len().cmp(&b.len()).then_with(|| {
             let mut a: Vec<&Key> = a.iter().collect();
