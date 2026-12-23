@@ -84,10 +84,24 @@ outside a universe returns the `Escape`; only the service decides whether to
 grow, and a layout that does not converge is a refusal naming the `Place`.
 Every value has one encoding under a layout, so counts stay exact.
 
+No universe comes from another backend's search. The service builds them from
+the `System` alone: model values and strings are the closed set in the
+constants and the module; set members and function keys come from the type
+invariant's constant sets, and otherwise from a fixpoint over what `Init` and
+the updates can construct, evaluated on values, with no diagram. A universe
+that cannot be bounded is `Unbounded`: a finite backend refuses it, and SMT
+encodes integers as `Int` and such a set as a membership predicate. A universe
+is a claim to be checked: a result holds only if no reachable step (bounded) or
+no step from the candidate (induction) leaves the layout, so SMT issues the
+`LeavesLayout` query and feeds a `Sat` back as an `Escape`.
+
 ### 2. Transition form
 
-Terms are a hash-consed arena; every term has a sort. `TermId` equality is
-structural equality.
+Terms are a hash-consed arena. `TermId` equality is structural equality, and a
+term carries no sort, so lowering needs none. A later analysis,
+`infer_sorts(&System) -> Result<Sorting, Unsupported>`, gives each term, bind
+and variable its `SortId` in a side table. SMT and the layout service read it;
+evaluating a term over values does not need it.
 
 ```rust
 pub enum Frame { Current, Next }
@@ -97,6 +111,8 @@ pub enum Term {
     Bound(BindId),
     Not(TermId), And(Vec<TermId>), Or(Vec<TermId>), Ite(TermId, TermId, TermId),
     Eq(TermId, TermId), Arith(ArithOp, Vec<TermId>), Compare(CmpOp, TermId, TermId),
+    Before(TermId, TermId),                      // TLC enumeration order
+    Infinite(Infinite),                          // Nat, Int, STRING, Seq(S)
     Tuple(Vec<TermId>), Record(Vec<(String, TermId)>), Field(TermId, String),
     Lambda { bind: BindId, domain: TermId, body: TermId },
     Apply(TermId, TermId), Except(TermId, TermId, TermId), Domain(TermId),
@@ -119,10 +135,16 @@ them over universes (with a shared helper), SMT expands or instantiates them.
 Adding a `Term` variant is a hook-only change to `term.rs` that lands before
 the feature.
 
+`pub enum Infinite { Nat, Int, Str, Seq(TermId) }` is read by membership. A
+finite backend refuses to enumerate one. Record sets and `S \X T` are lowered
+as `Map` over binds; structural `RecordSet` and `Product` variants are added
+when membership in them must not enumerate.
+
 ```rust
 pub struct System {
     pub terms: Terms,
-    pub vars: Vec<VarDecl>,              // id, name, sort
+    pub vars: Vec<VarDecl>,              // id, name
+    pub atom_order: Vec<Datum>,          // strings and model values, TLC order
     pub init: Vec<Branch>,
     pub actions: Vec<Action>,            // in the order dive splits Next
     pub invariants: Vec<Predicate>,
@@ -142,7 +164,12 @@ pub struct Branch {
 pub struct Choice { pub bind: BindId, pub domain: TermId }
 pub enum Update { Unchanged, Assign(TermId) }
 pub struct Predicate { pub name: String, pub holds: TermId, pub faults: Vec<Fault> }
-pub struct Fault { pub when: TermId, pub class: FaultClass, pub at: ExprId }
+pub struct Fault {
+    pub after: u32,                      // choices bound where it is evaluated
+    pub when: TermId,
+    pub class: FaultClass,
+    pub at: ExprId,
+}
 ```
 
 Rules every producer and consumer relies on:
@@ -154,12 +181,29 @@ Rules every producer and consumer relies on:
   constraints, `[][A]_v`, fairness atoms).
 - **Counts.** `generated` is the number of triples (source state, branch,
   choice tuple) whose guard is true; for `Init`, of pairs (branch, choice
-  tuple). Branch splitting follows Core. A backend may eliminate choices
-  existentially only for images, never for counts.
+  tuple). A choice ranges over distinct values: equal members of a domain are
+  one choice. Branch splitting follows Core, including every `\/` and `\E` in
+  action position. A backend may eliminate choices existentially only for
+  images, never for counts.
 - **Definedness.** A partial operator never changes a term's meaning through a
   side flag. Lowering emits a `Fault` whose `when` includes the path condition
   under which dive evaluates it, left to right. In a state where a fault holds,
   backends may give the faulting term any value, because the run ends there.
+  `when` reads only the binds of the first `after` choices and is checked for
+  every tuple of those, also when a later domain is empty. A predicate's faults
+  have `after` 0.
+- **Faults under a binder.** `\E`, `\A` and `CHOOSE` stop at the first element
+  that decides them, in TLC's order, as `dive check` does. With body `P` and
+  body fault `F`, `\E x \in S` faults when `F(x)` holds for some `x` with no
+  `y` in `S` such that `Before(y, x) /\ ~F(y) /\ P(y)`; `\A` uses `~P(y)`.
+  With several variables in one bound list the first varies fastest, so
+  lowering nests the last one outermost. Set comprehensions evaluate every
+  element, so any faulting element is a fault; a function constructor's body
+  faults where `dive check` evaluates it. `Before` is TLC's order: Booleans,
+  integers, then `atom_order` for strings and model values. Where a backend
+  does not know the order of two values and a reached state has both a
+  deciding and a faulting one, it refuses; with no deciding element the fault
+  is certain.
 - **Order at a reached state.** Invariant faults, invariants, action faults,
   deadlock.
 - **`ENABLED`** needs no term: lowering writes it as a quantified formula over
@@ -186,7 +230,7 @@ pub enum Outcome {
     Failed { message: String },
 }
 pub enum ViolationKind { Invariant(String), Deadlock, Properties(Vec<String>) }
-pub struct Unsupported { pub feature: Feature, pub detail: String, pub at: Option<Span> }
+pub struct Unsupported { pub feature: Feature, pub detail: String, pub at: Option<Origin> }
 ```
 
 `ModelError` (an evaluation error, a failed `ASSUME`, a configuration error) is
