@@ -139,7 +139,12 @@ domain holds. A set map whose elements are sequences, such as
 `{Append(q, v) : v \in 1..2}`, holds each sequence once, so `Cardinality`
 and `=` count equal sequences from different bindings as one member; an
 element with more than 16384 alternatives, or a function or Boolean
-element, is refused by name. `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
+element, is refused by name. `Seq(S)` is refused by name. From the `TLC`
+module, `:>`, `@@`, `Assert`, `Print` and `PrintT` are read; a `:>` key or an
+`@@` domain that depends on the state is refused by name, a reached state with a failing
+`Assert` refuses as a [partial operator](#partial-operators-in-reached-states)
+does, and nothing is printed
+([D-065](../tlc-differences.md#d-065-symbolic-checks-print-nothing)). A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise

@@ -1564,6 +1564,13 @@ the harness records no golden for TLC's exit 75.
 See
 [the user explanation](tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free).
 
+## D-065: Symbolic checks print nothing
+
+The symbolic strategies work on sets of states, so `Print` and `PrintT` have no
+single evaluation to print from. They evaluate the message, return TLC's value
+and print nothing, in both profiles. Verdicts and counts are unchanged. See
+[the user explanation](tlc-differences.md#d-065-symbolic-checks-print-nothing).
+
 ## D-064: Apalache's Gen and Guess
 
 `Apalache.tla` defines these two operators only as placeholders: Apalache
