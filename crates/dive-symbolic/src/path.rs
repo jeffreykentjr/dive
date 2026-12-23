@@ -227,7 +227,8 @@ impl Dialect for InferredPathDialect {
         let Some(guard) = guard else {
             return Ok(false);
         };
-        for sources in infer::escape(cx, &self.domain, &self.escapes, path, outside, guard)? {
+        for sources in infer::escape(cx, &self.domain, &self.escapes, path, outside, guard, false)?
+        {
             cx.model.record_escaped(cx.manager, sources);
         }
         Ok(true)
