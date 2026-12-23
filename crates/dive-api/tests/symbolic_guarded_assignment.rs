@@ -189,7 +189,10 @@ const SAFE_UNDER_GUARD: &[&str] = &[
 /// of their own, by index: the layout escape is never reached.
 const UNSUPPORTED_GUARDS: &[(usize, &str)] = &[
     (1, "choice without assignment in action guard"),
-    (3, "unsupported action guard: overlapping boolean alternatives"),
+    (
+        3,
+        "unsupported action guard: overlapping boolean alternatives",
+    ),
 ];
 
 #[test]

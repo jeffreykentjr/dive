@@ -85,10 +85,12 @@ fn check(strategy: &Strategy, label: &str) -> Checked {
                 strategy.clone(),
                 named,
             )?;
-            let depth = row.get("trace").and_then(|trace| match trace.get("states") {
-                Some(Json::Array(word)) => u64::try_from(word.len()).ok(),
-                _ => None,
-            });
+            let depth = row
+                .get("trace")
+                .and_then(|trace| match trace.get("states") {
+                    Some(Json::Array(word)) => u64::try_from(word.len()).ok(),
+                    _ => None,
+                });
             let found = status == Status::Violation
                 && row.get("verdict").and_then(Json::as_str) == Some("invariant-violation")
                 && row.get("trace_validated") == Some(&Json::Bool(true))
