@@ -219,11 +219,7 @@ impl Core {
         }) && model.redirects.values().all(constant_pure);
         let startup = (0..ir.defs().len()).map(|_| OnceLock::new()).collect();
         let startup_eager = (0..ir.defs().len()).map(|_| OnceLock::new()).collect();
-        let std_redirects = model
-            .redirects
-            .iter()
-            .filter_map(|(d, t)| ir.def(*d).std.map(|op| (op, *t)))
-            .collect::<HashMap<_, _>>();
+        let std_redirects = std_redirects(&ir, &model.redirects);
         let mut std_redirect_table = vec![None; dive_ir::StdOp::ALL.len()].into_boxed_slice();
         for (&op, &target) in &std_redirects {
             if let Some(slot) = std_redirect_table.get_mut(op as usize) {
@@ -675,6 +671,26 @@ fn structural_set_operand(value: &Value) -> bool {
         todo.extend(s.components().into_iter().map(|(_, v)| v));
     }
     true
+}
+
+/// The redirect of each `StdOp` a configuration replaces.
+fn std_redirects(ir: &Ir, redirects: &HashMap<DefId, DefId>) -> HashMap<dive_ir::StdOp, DefId> {
+    let of = |d: &DefId| ir.def(*d).std;
+    let mut out: HashMap<_, _> = redirects
+        .iter()
+        .filter_map(|(d, t)| of(d).map(|op| (op, *t)))
+        .collect();
+    // A use by `StdOp` means the definition the root module sees. A
+    // module-scoped entry on an `INSTANCE` copy of it must not take its place.
+    for (name, symbol) in &ir.module(ir.root()).context {
+        if let dive_ir::Symbol::Def(d) = symbol
+            && !name.contains('!')
+            && let (Some(op), Some(&target)) = (of(d), redirects.get(d))
+        {
+            out.insert(op, target);
+        }
+    }
+    out
 }
 
 /// The configuration's values of Java-implemented definitions
