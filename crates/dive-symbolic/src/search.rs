@@ -17,7 +17,7 @@
 
 use crate::bdd::{Bdd, Manager};
 use crate::dialect;
-use crate::error::{Error, require};
+use crate::error::{Coord, Error, require};
 use crate::model::{Complete, Counts, Cx, Parts};
 use crate::partition;
 use crate::pyjson::Json;
@@ -116,13 +116,7 @@ pub fn first_violation(cx: &mut Cx<'_>, states: &Bdd) -> Result<Option<(Ending, 
 fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>, Error> {
     let constraint = cx.model.constraint.clone();
     let admitted = cx.manager.and(states, &constraint)?;
-    let mut missing = Vec::new();
-    for (coord, predicate) in cx.model.missing.iter() {
-        let emitted = cx.manager.and(&admitted, predicate)?;
-        if !cx.manager.is_false(&emitted) {
-            missing.push(coord.clone());
-        }
-    }
+    let missing = emitted_members(cx, &admitted)?;
     if !missing.is_empty() {
         return Err(Error::Grow(missing));
     }
@@ -168,6 +162,39 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
         }
     }
     Ok(found)
+}
+
+/// The members outside their narrowed fields that one of `admitted` emits.
+/// A refined model can know hundreds of such members and usually none is
+/// emitted, so their union is tested first: one walk of `admitted`, not one
+/// for each member.
+fn emitted_members(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<Vec<Coord>, Error> {
+    let mut terms: Vec<Bdd> = cx.model.missing.values().cloned().collect();
+    // Pairwise, so that no operand is joined more than a logarithmic number
+    // of times; a repeat in a later layer is found in the computed cache.
+    while terms.len() > 1 {
+        let mut joined = Vec::with_capacity(terms.len().div_ceil(2));
+        for pair in terms.chunks(2) {
+            joined.push(match pair {
+                [left, right] => cx.manager.or(left, right)?,
+                _ => pair[0].clone(),
+            });
+        }
+        terms = joined;
+    }
+    let mut emitted = Vec::new();
+    if let Some(union) = terms.pop() {
+        let any = cx.manager.and(admitted, &union)?;
+        if !cx.manager.is_false(&any) {
+            for (coord, predicate) in cx.model.missing.iter() {
+                let one = cx.manager.and(admitted, predicate)?;
+                if !cx.manager.is_false(&one) {
+                    emitted.push(coord.clone());
+                }
+            }
+        }
+    }
+    Ok(emitted)
 }
 
 /// The image of `states` under one action: the guard, then each partition's
