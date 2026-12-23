@@ -1384,7 +1384,7 @@ fn builtin_name(op: BuiltinOp) -> String {
 
 /// Whether `set` is `Nat` (`Some(false)`) or `Int` (`Some(true)`), which
 /// have no finite value but whose membership is decided.
-fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
+pub(super) fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
     // A configuration that gives `Nat` or `Int` a value (`CONSTANT Nat =
     // {0, 1}`) replaces the set; the general path refuses it by name.
     let replaced = cx.model.overrides.keys().any(|def| {
