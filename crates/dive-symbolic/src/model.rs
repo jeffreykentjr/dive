@@ -291,6 +291,19 @@ pub struct Lazy {
     pub readings: Cell<usize>,
 }
 
+impl Lazy {
+    /// `body` to be read in `env`, not read yet.
+    #[must_use]
+    pub fn new(body: ExprId, env: Env) -> Self {
+        Self {
+            body,
+            env,
+            memo: RefCell::default(),
+            readings: Cell::default(),
+        }
+    }
+}
+
 /// The most contexts one lazy `LET` value is read under before the reading
 /// is refused ([`LAZY_READINGS_REASON`]): a chain of definitions that each
 /// split the next one's context doubles them at every level.

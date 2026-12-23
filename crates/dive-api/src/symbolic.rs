@@ -96,6 +96,7 @@ pub static IMPLEMENTATION: std::sync::LazyLock<String> = std::sync::LazyLock::ne
 
 mod budget;
 mod check;
+mod constants;
 mod core_search;
 mod exit;
 mod files;
