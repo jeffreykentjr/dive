@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "kind": "apalache-query",
+  "oracle": "apalache-3fd4af603",
+  "query": {
+    "corpus": "examples",
+    "module": "specifications/Prisoners_Single_Switch/APPrisoner.tla",
+    "name": "bounded",
+    "kind": "bounded",
+    "length": 10,
+    "local_config": "configs/APPrisoner.cfg",
+    "invariants": [
+      "TypeOK",
+      "VictoryOK"
+    ],
+    "temporal": [],
+    "safety": [],
+    "mask": "apalache#841: the two evaluations of CHOOSE p \\in Prisoner differ, which violates TypeOK"
+  },
+  "verdict": "violation",
+  "answers": [
+    {
+      "asked": {
+        "name": "bounded",
+        "init": null,
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "TypeOK",
+          "VictoryOK"
+        ],
+        "temporal": [],
+        "length": 10
+      },
+      "verdict": "violation",
+      "violation_length": 0,
+      "violated": [
+        "TypeOK"
+      ]
+    }
+  ],
+  "provenance": {
+    "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
+    "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
+    "corpus_commit": "6a7b26a31c1a6aeec789b455e9bbfa3b3ad2728f",
+    "reason": null,
+    "generator": "dive-conformance 0.3.0",
+    "generated_at": "2026-12-23T13:29:03Z"
+  }
+}

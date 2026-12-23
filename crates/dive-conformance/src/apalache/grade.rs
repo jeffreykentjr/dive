@@ -11,7 +11,9 @@
 //! be asked, or whose difference Apalache does not define is reported under
 //! its own grade and never counts.
 
-use super::{Answer, Golden, Kind, Obligation, Query, Verdict, Workspace, corpus_root, oracle, workspace};
+use super::{
+    Answer, Golden, Kind, Obligation, Query, Verdict, Workspace, corpus_root, oracle, workspace,
+};
 use crate::cache::Cache;
 use crate::config::Config;
 use crate::error::{Error, Result};
@@ -191,7 +193,10 @@ fn dive_cfg(base: &str, asked: &Obligation) -> String {
             ),
         );
     }
-    for (keyword, names) in [("INVARIANTS", &asked.invariants), ("PROPERTIES", &asked.temporal)] {
+    for (keyword, names) in [
+        ("INVARIANTS", &asked.invariants),
+        ("PROPERTIES", &asked.temporal),
+    ] {
         if !names.is_empty() {
             out.push_str(keyword);
             for name in names {
@@ -250,8 +255,12 @@ fn observed(report: &Value) -> Observed {
         verdict: text(report.get("verdict").or_else(|| report.get("proof"))).unwrap_or_default(),
         property: text(report.pointer("/ending/name")).or_else(|| text(report.get("property"))),
         length: states.and_then(|n| u32::try_from(n.checked_sub(1)?).ok()),
-        reason: text(report.get("reason").or_else(|| report.get("failed_obligation")))
-            .map(|r| clip(&r)),
+        reason: text(
+            report
+                .get("reason")
+                .or_else(|| report.get("failed_obligation")),
+        )
+        .map(|r| clip(&r)),
     }
 }
 
@@ -264,14 +273,14 @@ fn run_dive(
 ) -> Result<Observed> {
     let scratch = TempDir::new_in(ws.path(), "dive")?;
     let base = match &ws.config {
-        Some(config) => {
-            std::fs::read_to_string(config).map_err(|e| Error::io(config, &e))?
-        }
+        Some(config) => std::fs::read_to_string(config).map_err(|e| Error::io(config, &e))?,
         None => String::new(),
     };
-    let cfg = ws
-        .module
-        .with_file_name(format!("dive-{}-{}.cfg", mode.join("").replace('-', ""), asked.name));
+    let cfg = ws.module.with_file_name(format!(
+        "dive-{}-{}.cfg",
+        mode.join("").replace('-', ""),
+        asked.name
+    ));
     std::fs::write(&cfg, dive_cfg(&base, asked)).map_err(|e| Error::io(&cfg, &e))?;
     let mut cmd = Command::new(dive_bin);
     cmd.arg("check")
@@ -293,7 +302,9 @@ fn run_dive(
             ..Observed::default()
         });
     }
-    let stderr = done.stderr.replace(&ws.path().display().to_string(), "$TMP");
+    let stderr = done
+        .stderr
+        .replace(&ws.path().display().to_string(), "$TMP");
     Ok(report_of(&done.stdout).map_or_else(
         || Observed {
             // Exit 2 is a usage refusal, 3 an unsupported one.
@@ -334,7 +345,13 @@ fn ask(
     if strategy == "symbolic" && q.kind == Kind::Inductive {
         let mut candidate = q.obligations().swap_remove(0);
         candidate.invariants.extend(q.safety.iter().cloned());
-        let seen = run_dive(dive_bin, ws, &candidate, &mode(&["--prove-inductive"]), timeout)?;
+        let seen = run_dive(
+            dive_bin,
+            ws,
+            &candidate,
+            &mode(&["--prove-inductive"]),
+            timeout,
+        )?;
         keep(grade_proof(golden, &seen), seen);
     } else {
         for answer in &golden.answers {
@@ -379,7 +396,10 @@ struct Record<'a> {
 fn totals(rows: &[Row]) -> BTreeMap<&'static str, BTreeMap<Grade, usize>> {
     let mut all: BTreeMap<&'static str, BTreeMap<Grade, usize>> = BTreeMap::new();
     for row in rows {
-        *all.entry(row.strategy).or_default().entry(row.grade).or_default() += 1;
+        *all.entry(row.strategy)
+            .or_default()
+            .entry(row.grade)
+            .or_default() += 1;
     }
     all
 }
@@ -494,7 +514,10 @@ mod tests {
         assert_eq!(found("B", 2), Grade::Agree);
         assert_eq!(found("A", 2), Grade::Disagree);
         assert_eq!(found("B", 3), Grade::Disagree);
-        assert_eq!(grade(&a, &seen("bounded-safe", "B", 2), false), Grade::Disagree);
+        assert_eq!(
+            grade(&a, &seen("bounded-safe", "B", 2), false),
+            Grade::Disagree
+        );
         Ok(())
     }
 
@@ -549,7 +572,10 @@ mod tests {
             dive_cfg(base, &asked),
             "\nCONSTANT N = 3 \nINIT IndInit\nNEXT Next\nINVARIANTS IndInv\nCHECK_DEADLOCK FALSE\n"
         );
-        let own = Obligation { init: None, ..asked };
+        let own = Obligation {
+            init: None,
+            ..asked
+        };
         assert!(dive_cfg(base, &own).contains("SPECIFICATION Spec"));
     }
 }
