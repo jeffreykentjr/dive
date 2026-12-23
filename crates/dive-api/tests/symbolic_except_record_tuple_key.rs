@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use dive_api::symbolic::{self, CheckRequest, Outcome, ProofKey, Status, Strategy};
+use dive_api::symbolic::{self, CheckRequest, Outcome, ProofKey, Row, Status, Strategy};
 
 use crate::symbolic_golden::Checked;
 
-fn status(compat_tlc: bool) -> Result<Status, Box<dyn std::error::Error>> {
+fn check(compat_tlc: bool) -> Result<(Status, Row), Box<dyn std::error::Error>> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(
         "../../conformance/corpus/except-record-tuple-key/specifications/ExceptRecordTupleKey",
     );
@@ -18,21 +18,25 @@ fn status(compat_tlc: bool) -> Result<Status, Box<dyn std::error::Error>> {
     );
     request.proof_key = ProofKey::None;
     request.compat_tlc = compat_tlc;
-    match symbolic::check(&request, &mut |_| {})? {
-        Outcome::Done(status) => Ok(status),
+    let mut rows = Vec::new();
+    match symbolic::check(&request, &mut |row| rows.push(row.clone()))? {
+        Outcome::Done(status) => Ok((status, rows.pop().ok_or("no row")?)),
         other => Err(format!("no verdict: {other:?}").into()),
     }
 }
 
 #[test]
 fn the_default_profile_leaves_the_record_unchanged() -> Checked {
-    assert_eq!(status(false)?, Status::Success);
+    let (status, row) = check(false)?;
+    assert_eq!(status, Status::Success, "{row:?}");
     Ok(())
 }
 
 /// TLC stops with an error here, so its profile never reports success.
 #[test]
 fn the_tlc_profile_is_never_success() -> Checked {
-    assert_eq!(status(true)?, Status::Unsupported);
+    let (status, row) = check(true)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert!(format!("{row:?}").contains("EXCEPT index"), "{row:?}");
     Ok(())
 }
