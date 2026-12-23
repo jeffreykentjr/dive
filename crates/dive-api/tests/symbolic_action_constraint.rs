@@ -87,10 +87,7 @@ fn action_constraints_agree_with_tlc() {
 /// the model to Core.
 #[test]
 fn other_strategies_leave_action_constraints_to_core() {
-    for strategy in [
-        Strategy::auto(1),
-        Strategy::compiled(1),
-    ] {
+    for strategy in [Strategy::auto(1), Strategy::compiled(1)] {
         let mut rows: Vec<Row> = Vec::new();
         let outcome = symbolic::check(&request("ActionCounts", strategy), &mut |row| {
             rows.push(row.clone());

@@ -590,6 +590,38 @@ fn rejected(cx: &mut Cx<'_>, layer: &Bdd) -> Result<Option<Bdd>, Error> {
     search::rejected_successors(cx, &admitted)
 }
 
+/// The states of a depth whose invariants are read: its layer and the
+/// successors an `ACTION_CONSTRAINT` rejects on the way to it.
+fn with_rejected(cx: &mut Cx<'_>, layer: &Bdd, beyond: Option<&Bdd>) -> Result<Bdd, Error> {
+    match beyond {
+        Some(beyond) => Ok(cx.manager.or(layer, beyond)?),
+        None => Ok(layer.clone()),
+    }
+}
+
+/// The row and path of the first invariant that fails in `seen`, the states
+/// read at the depth of the last of `layers`.
+fn violated(
+    cx: &mut Cx<'_>,
+    layers: &[Bdd],
+    seen: &Bdd,
+    properties: &[(String, Bdd)],
+) -> Result<Option<(Row, Option<Trace>)>, Error> {
+    for (name, safe) in properties {
+        let unsafe_states = cx.manager.not(safe)?;
+        let bad = cx.manager.and(seen, &unsafe_states)?;
+        if !cx.manager.is_false(&bad) {
+            let ending = Ending::Invariant { name: name.clone() };
+            let mut path = layers.to_vec();
+            if let Some(last) = path.last_mut() {
+                *last = seen.clone();
+            }
+            return search::failure(cx, &path, &bad, &ending, false).map(Some);
+        }
+    }
+    Ok(None)
+}
+
 /// The k-induction step of `length`: from every legal state that satisfies
 /// the invariants, `length` constrained steps through safe states, then
 /// one unsafe state, or none. The last step may be one an
@@ -760,30 +792,15 @@ fn layers(
             .last()
             .cloned()
             .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
-        // The states of this depth whose invariants are read: the layer and
-        // the successors an `ACTION_CONSTRAINT` rejects on the way to it.
-        let seen = match &beyond {
-            Some(beyond) => cx.manager.or(&layer, beyond)?,
-            None => layer.clone(),
-        };
+        let seen = with_rejected(cx, &layer, beyond.as_ref())?;
         // TLC reads the invariants of a state as it adds it, and fails on
         // a partial operator there before any of its invariants is judged.
         cx.model.check_invariant_partials(cx.manager, &seen)?;
-        for (name, safe) in &properties {
-            let unsafe_states = cx.manager.not(safe)?;
-            let bad = cx.manager.and(&seen, &unsafe_states)?;
-            if !cx.manager.is_false(&bad) {
-                let ending = Ending::Invariant { name: name.clone() };
-                let mut path = layers.clone();
-                if let Some(last) = path.last_mut() {
-                    *last = seen.clone();
-                }
-                let (mut row, trace) = search::failure(cx, &path, &bad, &ending, false)?;
-                row.insert("path_depth", u64::from(depth))
-                    .insert("completed_bounds", Json::Array(completed))
-                    .insert("model_proved", false);
-                return Ok((row, trace, timings));
-            }
+        if let Some((mut row, trace)) = violated(cx, &layers, &seen, &properties)? {
+            row.insert("path_depth", u64::from(depth))
+                .insert("completed_bounds", Json::Array(completed))
+                .insert("model_proved", false);
+            return Ok((row, trace, timings));
         }
         // Every admitted state of the layer, the last one too, is one whose
         // actions TLC evaluates: after the layer's invariants, before
