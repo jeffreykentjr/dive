@@ -1885,6 +1885,17 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-069: A self-referential substitution that never stops
+
+```tla
+Op == 1
+B == Op + 1     \* with `CONSTANT Op <- B` in the cfg
+```
+
+`B` now calls itself without end. TLC fails with a Java `StackOverflowError`
+(exit 255). dive reports that it reached its recursion depth limit
+(`unsupported`, exit 3), under `--compat=tlc` too.
+
 ## D-065: The violating successor of a wide next-state choice
 
 ```tla
