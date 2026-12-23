@@ -38,6 +38,8 @@ def record(argv):
         seconds = time.monotonic() - start
         text = solver.to_smt2()
         text = "".join(line + "\n" for line in text.splitlines() if not line.startswith("(set-info"))
+        # z3py prints a name such as -2.vote bare, which the parser rejects.
+        text = re.sub(r"(?<=[\s(])(-\d[^\s()|]*)(?=[\s)])", r"|\1|", text)
         queries.append((text, str(answer), seconds))
         return answer
 
