@@ -90,6 +90,13 @@ path = "conformance/corpus/symbolic-induction"
 license = "MIT"
 layout = "examples-manifest"
 
+# Models where only what binding substitutes violates an invariant.
+[[corpus]]
+id = "symbolic-replacements"
+path = "conformance/corpus/symbolic-replacements"
+license = "MIT"
+layout = "examples-manifest"
+
 # RandomSubset and RandomSetOfSubsets in Init and Next of model checking
 # (issue #1141): the draws of the pinned TLC at -seed 0 -fp 0.
 [[corpus]]
@@ -679,6 +686,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "interval-ends"
 path = "conformance/corpus/interval-ends"
+license = "MIT"
+layout = "examples-manifest"
+
+# Partial operator arguments in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-lazy-arguments"
+path = "conformance/corpus/symbolic-lazy-arguments"
 license = "MIT"
 layout = "examples-manifest"
 
