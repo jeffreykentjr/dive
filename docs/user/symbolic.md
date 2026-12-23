@@ -206,7 +206,10 @@ refused as `division by zero`, where `dive check` stops with TLC's error.
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
-source set. A primed
+source set. A second
+`x' = e` on a branch, or `UNCHANGED` of a variable already assigned, tests
+the value assigned, as TLC reads it (`--property-proof` still refuses this for
+a projected integer counter). A primed
 variable must be assigned before it is read. A primed expression such as
 `terminated'` reads every variable in it as primed, so each must be assigned
 by a conjunct to its left. A prime over an operator argument or `LET` value
