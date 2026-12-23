@@ -11,6 +11,8 @@ mod symbolic_action_position;
 mod symbolic_action_quantifiers;
 #[path = "../symbolic_action_selection.rs"]
 mod symbolic_action_selection;
+#[path = "../symbolic_alias.rs"]
+mod symbolic_alias;
 #[path = "../symbolic_bigint.rs"]
 mod symbolic_bigint;
 #[path = "../symbolic_boolean_cells.rs"]
@@ -31,6 +33,8 @@ mod symbolic_check;
 mod symbolic_choose;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
+#[path = "../symbolic_constants.rs"]
+mod symbolic_constants;
 #[path = "../symbolic_dependent_layout.rs"]
 mod symbolic_dependent_layout;
 #[path = "../symbolic_domain.rs"]
@@ -45,6 +49,8 @@ mod symbolic_except_clauses;
 mod symbolic_except_domain;
 #[path = "../symbolic_except_index.rs"]
 mod symbolic_except_index;
+#[path = "../symbolic_finite_set.rs"]
+mod symbolic_finite_set;
 #[path = "../symbolic_flash_actions.rs"]
 mod symbolic_flash_actions;
 #[path = "../symbolic_formats.rs"]
@@ -59,6 +65,8 @@ mod symbolic_guarded_assignment;
 mod symbolic_implies_equiv;
 #[path = "../symbolic_init_functions.rs"]
 mod symbolic_init_functions;
+#[path = "../symbolic_init_only_bounds.rs"]
+mod symbolic_init_only_bounds;
 #[path = "../symbolic_init_predicate.rs"]
 mod symbolic_init_predicate;
 #[path = "../symbolic_input.rs"]
@@ -69,10 +77,14 @@ mod symbolic_instance_roles;
 mod symbolic_instance_specialization;
 #[path = "../symbolic_integer_guards.rs"]
 mod symbolic_integer_guards;
+#[path = "../symbolic_java_override.rs"]
+mod symbolic_java_override;
 #[path = "../symbolic_kvs.rs"]
 mod symbolic_kvs;
 #[path = "../symbolic_layout_invariant.rs"]
 mod symbolic_layout_invariant;
+#[path = "../symbolic_lazy_arguments.rs"]
+mod symbolic_lazy_arguments;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
 #[path = "../symbolic_nat_function_space.rs"]

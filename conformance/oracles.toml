@@ -94,3 +94,44 @@ sha256 = "190480874ccceb358cbc840393207f77ac3e63a4c5f8129d0e23e9518b96ad05"
 [jre.platforms.macos-x86_64]
 url = "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20.1%2B1/OpenJDK17U-jre_x64_mac_hotspot_17.0.20.1_1.tar.gz"
 sha256 = "333cb81123c36568586646c73c8fa2326dab8badc43f5ea388a90fff59c9df27"
+
+# Apalache, the oracle for symbolic questions (queries in apalache/queries.toml).
+# Never on a required CI job; dive itself links no solver.
+#
+# No release has the missed-violation fixes for a skolemized `\E` over a range
+# or function set that is empty in some state (apalache#3503, #3504) or the
+# missing array-encoding constraints (#3493): v0.63.0 is the latest release.
+# The jar is the one upstream CI built from the commit below and published in
+# ghcr.io/apalache-mc/apalache:main (index
+# sha256:32070e0de1fb5629f570d8d483ca0600314a2705642c27baca1cb8d5f512598b).
+# Move to the next release that contains these fixes.
+[[apalache]]
+id = "apalache-3fd4af603"
+description = "Apalache 0.63.1-SNAPSHOT at upstream commit 3fd4af603, from the upstream container image"
+upstream_commit = "3fd4af603d66fa62319b15de1063fca66e140f3b"
+url = "https://ghcr.io/v2/apalache-mc/apalache/blobs/sha256:ab14a33b54451794165d67317fbe11b951c53724cd6ef7e34f0c7b1d6a0eba79"
+token_url = "https://ghcr.io/token?scope=repository:apalache-mc/apalache:pull"
+sha256 = "ab14a33b54451794165d67317fbe11b951c53724cd6ef7e34f0c7b1d6a0eba79"
+jar_path = "opt/apalache/lib/apalache.jar"
+jar_sha256 = "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981"
+module_libraries = ["tlapm-library-d8b9747"]
+
+# Eclipse Temurin JRE 25.0.5.1+2, the Java of the upstream image.
+[apalache.jre]
+version = "25.0.5.1+2"
+
+[apalache.jre.platforms.linux-x86_64]
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz"
+sha256 = "2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf"
+
+[apalache.jre.platforms.linux-aarch64]
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_linux_hotspot_25.0.5.1_2.tar.gz"
+sha256 = "c6161dcfb365024fbfbcda265343d562d6f821c78dd8e7aeaeaf294893f6ff8b"
+
+[apalache.jre.platforms.macos-aarch64]
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5.1_2.tar.gz"
+sha256 = "70adbb3ce5cf924c8b60dd84272fdd5fba6d021014aa0c1f5cf66a198bd270c5"
+
+[apalache.jre.platforms.macos-x86_64]
+url = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_mac_hotspot_25.0.5.1_2.tar.gz"
+sha256 = "fac7e81bba96b45cfc3381dbc8bbca6ffd129e3e30aed70493245b61dde7d639"
