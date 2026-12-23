@@ -1471,6 +1471,43 @@ fn seq_range(cx: &Cx<'_>, set: ExprId) -> Result<Option<ExprId>, Error> {
     })
 }
 
+/// Evaluates the operands of `set`, a set that membership reads point by
+/// point, so an operand that fails does so where TLC, which evaluates the
+/// whole set expression first, reports it: also when the value has no
+/// element to test (`<<>> \in Seq(Seq({1 \div 0}))`).
+fn evaluate_operands(
+    cx: &mut Cx<'_>,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<(), Error> {
+    if integer_set(cx, set)?.is_some() {
+        return Ok(());
+    }
+    if let Some(range) = seq_range(cx, set)? {
+        return cx.nested(|cx| evaluate_operands(cx, range, env, assigned));
+    }
+    if !pointwise_set(cx, set)? {
+        eval::eval(cx, set, env, assigned)?;
+        return Ok(());
+    }
+    match &eval::node(cx.ir, set)?.expr {
+        Expr::FcnSet { domain, range } => {
+            let (domain, range) = (*domain, *range);
+            eval::eval(cx, domain, env, assigned)?;
+            cx.nested(|cx| evaluate_operands(cx, range, env, assigned))
+        }
+        Expr::Builtin { args, .. } => {
+            for &operand in &**args {
+                cx.nested(|cx| evaluate_operands(cx, operand, env, assigned))?;
+            }
+            Ok(())
+        }
+        // A filter over `Nat` or `Int` evaluates its predicate by member.
+        _ => Ok(()),
+    }
+}
+
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
@@ -1526,6 +1563,7 @@ fn pointwise_membership(
         // `Seq(Nat)` and the like stay point by point; a finite `S` is
         // evaluated once.
         let space = if integer_set(cx, range)?.is_some() || pointwise_set(cx, range)? {
+            evaluate_operands(cx, range, env, assigned)?;
             None
         } else {
             Some(eval::eval(cx, range, env, assigned)?)
