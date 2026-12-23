@@ -1022,9 +1022,7 @@ fn answer(
         Err(error) => {
             // A source outside an inferred trial's layout opens the next
             // trial ([`inferred`]), which announces it.
-            if !(trial
-                && matches!(error.error(), Error::LeavesLayout(_)))
-            {
+            if !(trial && matches!(error.error(), Error::LeavesLayout(_))) {
                 cx.probe.failed(error.error());
             }
             return Err(error);
