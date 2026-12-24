@@ -25,7 +25,7 @@ Named inductive predicates and source obligations are checked from Rust
 ([below](#named-induction-and-source-obligations)).
 
 A symbolic strategy checks safety only: invariants and deadlock. Temporal
-properties, fairness, `VIEW` and expressions outside the
+properties, fairness and expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
 without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
@@ -468,8 +468,10 @@ searches it breadth first over a membership bitset, with `--workers` from 1 to
 when the model has proved index symmetry with two to six interchangeable
 lanes. Under `SYMMETRY` it takes only model values that index functions or sets
 directly; model values in scalar fields, records, or set members used as indexes
-are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next`, supports configured invariants and
-deadlock, and refuses state constraints. No compiler or toolchain is used.
+are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next` and supports configured invariants,
+deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
+is generated and has its invariants checked, and is neither counted as distinct
+nor expanded. No compiler or toolchain is used.
 
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
@@ -687,7 +689,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
-| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves |
+| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves; `VIEW`, so every state is visited ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)) |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
@@ -755,9 +757,10 @@ the number of states.
 These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
-- temporal properties, fairness, `VIEW`, `ACTION_CONSTRAINT` outside an
-  exhaustive `symbolic` check of one revision or a `symbolic-path` check, both
-  without symmetry, stateful
+- temporal properties, fairness, `VIEW` under `--compat=tlc`, in proofs and path
+  queries a `VIEW` that is more than state variables and literals in tuples and
+  records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
+  revision or a `symbolic-path` check, both without symmetry, stateful
   operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
@@ -766,10 +769,10 @@ feature:
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
   Operator substitutions (`Op <- Other`) and module-scoped bindings
-  (`Op <- [M] Other`) are read as `dive check` reads them. A substitution
-  whose target is itself configured, such as `H <- B` beside
-  `B <- [M] E`, and operator constants with parameters (`Op(a) = v`) are
-  refused;
+  (`Op <- [M] Other`) are read as `dive check` reads them, including
+  `H <- B` beside `B <- [M] E`. A substitution whose target is otherwise
+  configured, such as by `B = [M] 7`, and operator constants with parameters
+  (`Op(a) = v`) are refused;
 - any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and
