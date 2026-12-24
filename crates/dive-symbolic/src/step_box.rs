@@ -146,8 +146,8 @@ fn actions(cx: &mut Cx<'_>, property: usize) -> Result<Vec<(Bdd, Parts)>, Error>
         .collect()
 }
 
-/// [`actions`] of the property named `name`: the only actions that can be
-/// the last step of its counterexample.
+/// The steps that break the property named `name`: the only actions that
+/// can be the last step of its counterexample.
 ///
 /// # Errors
 ///

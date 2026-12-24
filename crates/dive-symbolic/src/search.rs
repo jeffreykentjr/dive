@@ -23,7 +23,7 @@ use crate::partition;
 use crate::pyjson::Json;
 use crate::report::{Count, Ending, Row};
 use crate::schedule;
-use crate::step;
+use crate::step_box;
 use crate::witness::Trace;
 
 /// Which set a layer expanded.
@@ -422,7 +422,7 @@ fn broken_step(
     expanded: &Bdd,
     frontier: &Bdd,
 ) -> Result<Option<(Ending, Bdd)>, Error> {
-    let Some(broken) = step::violation(cx, expanded)? else {
+    let Some(broken) = step_box::violation(cx, expanded)? else {
         return Ok(None);
     };
     let first = first_violation(cx, frontier)?;

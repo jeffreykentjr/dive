@@ -50,7 +50,7 @@ use crate::report::{Count, Ending, Row};
 use crate::schedule;
 use crate::seal;
 use crate::search;
-use crate::step;
+use crate::step_box;
 use crate::witness::Trace;
 
 /// The `strategy` of a symbolic-path row.
@@ -637,7 +637,7 @@ fn induction_step(
         if depth == length {
             let constraint = cx.model.constraint.clone();
             let sources = cx.manager.and(&frontier, &constraint)?;
-            broken = step::violation(cx, &sources)?.map(|(_, target)| target);
+            broken = step_box::violation(cx, &sources)?.map(|(_, target)| target);
         }
         frontier = image(cx, &frontier, Stage::Induction)?;
         cx.model
@@ -766,7 +766,7 @@ fn layers(
         if let Some(previous) = layers.len().checked_sub(2).and_then(|i| layers.get(i)) {
             let constraint = cx.model.constraint.clone();
             let sources = cx.manager.and(previous, &constraint)?;
-            if let Some((ending, target)) = step::violation(cx, &sources)? {
+            if let Some((ending, target)) = step_box::violation(cx, &sources)? {
                 return found(cx, &layers, &target, &ending, completed, timings);
             }
         }

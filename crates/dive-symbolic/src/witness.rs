@@ -30,7 +30,7 @@ use crate::pyjson::{self, Json};
 use crate::pyrepr::Key;
 use crate::report::Ending;
 use crate::search;
-use crate::step;
+use crate::step_box;
 use crate::value::Value;
 
 /// The values of one state, by variable name in declaration order, in the
@@ -299,7 +299,7 @@ pub fn witness(
     // The last step of an action-property counterexample is one that breaks
     // the property.
     let breaking = match ending {
-        Ending::Property { name } => Some(step::last_steps(cx, name)?),
+        Ending::Property { name } => Some(step_box::last_steps(cx, name)?),
         _ => None,
     };
     let mut target = target.clone();

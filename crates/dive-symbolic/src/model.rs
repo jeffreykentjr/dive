@@ -509,7 +509,7 @@ pub struct Model {
     /// effect. `action_effects` holds the others.
     pub excluded_effects: Vec<(Bdd, Effect)>,
     /// The steps that break an action property.
-    pub step_violations: Vec<crate::step::Violating>,
+    pub step_violations: Vec<crate::step_box::Violating>,
     /// The multiset of `action_effects`.
     pub effects: OrderedMap<(Bdd, Effect), u64>,
     /// Ablation: one partition per effect.

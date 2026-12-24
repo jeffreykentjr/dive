@@ -45,7 +45,7 @@ use crate::partition;
 use crate::probe::{self, Probe};
 use crate::refine;
 use crate::spec;
-use crate::step;
+use crate::step_box;
 use crate::symmetry;
 use crate::whole;
 use dive_ir::ExprId;
@@ -263,7 +263,7 @@ fn formulas(
     let mut updates: Vec<(Bdd, Bits)> = Vec::new();
     let mut excluded: Vec<(Bdd, Bits)> = Vec::new();
     let mut expanded = 0_usize;
-    let mut broken = step::Found::new();
+    let mut broken = step_box::Found::new();
     let properties = doc.step_properties.as_deref().unwrap_or_default();
     let next = branches::Call {
         expr: doc.next,
@@ -289,7 +289,7 @@ fn formulas(
         probe::bind::witness(cx, &guard, assigned, &change)?;
         if !properties.is_empty() {
             let effect = partition::effect(&change);
-            step::read(cx, properties, env, assigned, &guard, &effect, &mut broken)?;
+            step_box::read(cx, properties, env, assigned, &guard, &effect, &mut broken)?;
         }
         let (guard, rejected) = permitted(cx, &doc.action_constraints, env, assigned, guard)?;
         if rejected != cx.manager.constant(false) {
@@ -303,7 +303,7 @@ fn formulas(
     partition::exclude(cx, excluded);
     cx.model.step_violations = broken
         .iter()
-        .map(|((property, effect), guard)| step::Violating {
+        .map(|((property, effect), guard)| step_box::Violating {
             property: *property,
             guard: guard.clone(),
             effect: effect.clone(),
