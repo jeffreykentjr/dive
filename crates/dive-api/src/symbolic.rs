@@ -47,7 +47,7 @@
 
 mod admission;
 use admission::safety_only;
-use admission::{check_config, check_substitutions};
+use admission::{check_config, check_substitutions, total_view};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -146,7 +146,7 @@ pub fn capabilities() -> &'static [&'static str] {
 ///     "---- MODULE Flag ----\nVARIABLE on\nInit == on = FALSE\nNext == on' = ~on\n====\n",
 ///     &dive_api::dive_sema::Options::default(),
 /// );
-/// let refused = symbolic::export(&analysis, "INIT Init\nNEXT Next\nVIEW on\n", InputFormat::Safety, Profile::Default);
+/// let refused = symbolic::export(&analysis, "INIT Init\nNEXT Next\nPOSTCONDITION Next\n", InputFormat::Safety, Profile::Default);
 /// let Err(ExportError::Unsupported { feature }) = refused else {
 ///     return Err("expected a named refusal".into());
 /// };
@@ -540,6 +540,19 @@ fn substituted(
     dive_trace::value_json::to_json(&value, m.evaluator.options().ctx).map_err(unsupported)
 }
 
+/// The operators with parameters that the configuration replaces by `TRUE`
+/// or `FALSE`, which TLC admits for no other value.
+fn configured_booleans(m: &dive_model::Model) -> Vec<(DefId, bool)> {
+    (0..m.ir.defs().len())
+        .filter_map(|i| u32::try_from(i).ok().map(DefId))
+        .filter(|id| !m.ir.def(*id).params.is_empty())
+        .filter_map(|id| match m.evaluator.value_override(id)? {
+            dive_value::Value::Bool(value) => Some((id, value)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn value_overrides(
     m: &dive_model::Model,
 ) -> Result<BTreeMap<DefId, serde_json::Value>, ExportError> {
@@ -547,7 +560,11 @@ fn value_overrides(
     let mut overrides = BTreeMap::new();
     for (i, _) in m.ir.defs().iter().enumerate() {
         let id = DefId(u32::try_from(i).map_err(|e| internal(e.to_string()))?);
-        if let Some(v) = m.evaluator.value_override(id) {
+        // `Op <- FALSE` for an operator with parameters is written into the
+        // specification instead ([`configured_booleans`]).
+        if let Some(v) = m.evaluator.value_override(id)
+            && m.ir.def(id).params.is_empty()
+        {
             overrides.insert(
                 id,
                 dive_trace::value_json::to_json(&v, ctx).map_err(unsupported)?,
@@ -611,7 +628,12 @@ fn exported(
     });
     let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
     let redirected = ir.with_redirects(&redirects);
-    let resolved = redirected.as_ref().unwrap_or(ir).with_renamings_resolved();
+    let redirected = redirected.as_ref().unwrap_or(ir);
+    let replaced = redirected.with_boolean_bodies(&configured_booleans(m));
+    let resolved = replaced
+        .as_ref()
+        .unwrap_or(redirected)
+        .with_renamings_resolved();
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
@@ -679,10 +701,11 @@ fn bind(
         |error| format!("invalid configuration: {}", error.message),
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
-    check_config(&cfg, orbits, searches)?;
+    check_config(&cfg, orbits, profile, searches)?;
     check_substitutions(&cfg, ir)?;
     let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
+    total_view(&m)?;
     let symmetry = m
         .prepare_symmetry(
             &cfg,

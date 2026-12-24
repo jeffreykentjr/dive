@@ -250,8 +250,8 @@ fn word_of(point: &[bool]) -> u64 {
 ///
 /// # Errors
 ///
-/// The generator's refusals, in its order: `state constraints in compiled
-/// checking`, `expected one to 63 state bits`, `too many symmetry lanes`,
+/// The generator's refusals, in its order: `expected one to 63 state bits`,
+/// `too many symmetry lanes`,
 /// `unequal compiled symmetry lanes`, `generated worker exceeds 512 action
 /// witnesses`, `generated decision DAG exceeds 8192 nodes`, then on a
 /// 64-bit word `wide compiled states require proved index symmetry`, `wide
@@ -291,10 +291,6 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
     };
 
     // `emit`.
-    require(
-        manager.is_true(&model.constraint),
-        "state constraints in compiled checking",
-    )?;
     require(0 < width && width < 64, "expected one to 63 state bits")?;
     require(model.roles.len() <= ROLE_LIMIT, "too many symmetry lanes")?;
     let lane_widths: HashSet<usize> = model.roles.iter().map(Vec::len).collect();
@@ -332,6 +328,13 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
             properties.push(Property { index, dag, holds });
         }
     }
+    let constraint = if manager.is_true(&model.constraint) {
+        None
+    } else {
+        let mut dag = Dag::default();
+        let holds = lowering.edge(manager, &model.constraint, &mut OrderedMap::new(), &mut dag)?;
+        Some((dag, holds))
+    };
     let lane = model
         .roles
         .first()
@@ -351,6 +354,7 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
         roles: model.roles.len(),
         lane,
         check_deadlock: model.doc.check_deadlock,
+        constraint,
         initial_generated: u64::try_from(&model.initial_generated)
             .map_err(|_| Error::Bug("more than 2^64 Init witnesses".to_owned()))?,
         initials,

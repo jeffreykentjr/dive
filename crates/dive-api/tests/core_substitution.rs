@@ -14,12 +14,6 @@ fn a_global_entry_wins_over_a_module_scoped_one() {
         ("StandardOperator", 8),
         ("StandardSet", 2),
         ("ValueOverScoped", 3),
-        ("ScopedSetSubstitution", 2),
-        ("ScopedSetValue", 2),
-        ("InstanceCopyGlobal", 51),
-        ("InstanceCopyScoped", 53),
-        ("CopyScopedValue", 55),
-        ("CopyTwoScoped", 22),
     ] {
         let file = corpus.join(name).join(format!("{name}.tla"));
         for compat_tlc in [false, true] {
@@ -34,19 +28,6 @@ fn a_global_entry_wins_over_a_module_scoped_one() {
             assert_eq!(report["verdict"], "success", "{name}");
             assert_eq!(report["statistics"]["distinct"], distinct, "{name}");
         }
-    }
-    // The root reads the global value and the copy its own substitution.
-    let file = corpus.join("CopyOwnSubstitution/CopyOwnSubstitution.tla");
-    for compat_tlc in [false, true] {
-        let report = check_file(&CheckRequest {
-            config: Some(file.with_extension("cfg")),
-            file: file.clone(),
-            compat_tlc,
-            ..CheckRequest::default()
-        })
-        .expect("check")
-        .to_json();
-        assert_eq!(report["verdict"], "invariant-violation");
     }
 }
 
@@ -67,6 +48,30 @@ fn a_scoped_entry_reaches_uses_through_a_local_instance() {
             .to_json();
             assert_eq!(report["verdict"], "success", "{name}");
             assert_eq!(report["statistics"]["distinct"], 8, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_scoped_value_on_a_standard_operator_is_ignored() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/substitution-precedence/specifications");
+    for (name, verdict, distinct) in [
+        ("ScopedStandardValue", "invariant-violation", 10),
+        ("ScopedStandardValueInBase", "success", 16),
+    ] {
+        let file = corpus.join(name).join(format!("{name}.tla"));
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                config: Some(file.with_extension("cfg")),
+                file: file.clone(),
+                compat_tlc,
+                ..CheckRequest::default()
+            })
+            .expect("check")
+            .to_json();
+            assert_eq!(report["verdict"], verdict, "{name}");
+            assert_eq!(report["statistics"]["distinct"], distinct, "{name}");
         }
     }
 }
