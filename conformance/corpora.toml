@@ -934,3 +934,11 @@ id = "bits-instance"
 path = "conformance/corpus/bits-instance"
 license = "MIT"
 layout = "examples-manifest"
+
+# One tiny model per construct and configuration form of the 0.3 scoreboard
+# (conformance/scoreboard/rows.toml).
+[[corpus]]
+id = "scoreboard"
+path = "conformance/corpus/scoreboard"
+license = "MIT"
+layout = "examples-manifest"
