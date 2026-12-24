@@ -282,6 +282,7 @@ impl Core {
             intermediate: 0,
             sink: &mut collect,
             choices: None,
+            wanted: None,
         };
         let result = if self.bounded_composition() {
             let outer = COMPOSING.with(|composing| composing.replace(true));
@@ -433,6 +434,7 @@ impl Gen<'_, '_, '_> {
                 intermediate: 0,
                 sink: &mut collect,
                 choices: None,
+                wanted: None,
             };
             g.step(a, acts, env)?;
         }
@@ -455,6 +457,7 @@ impl Gen<'_, '_, '_> {
                 intermediate: 0,
                 sink: &mut *self.sink,
                 choices: None,
+                wanted: None,
             };
             let r = g.step(b, acts, env);
             let n = g.emitted;
