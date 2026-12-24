@@ -952,6 +952,19 @@ impl Lower<'_> {
     fn fixed_members(&self, set: TermId) -> Option<Vec<Datum>> {
         match self.terms.get(set)? {
             Term::Const(Datum::Set(items)) => Some(items.clone()),
+            // `{1, 2}` written out, when every member is a constant.
+            Term::Enumerate(items) => {
+                let mut members = Vec::new();
+                for (guard, item) in items {
+                    match (self.terms.get(*guard)?, self.terms.get(*item)?) {
+                        (Term::Const(Datum::Bool(true)), Term::Const(x)) => members.push(x.clone()),
+                        _ => return None,
+                    }
+                }
+                members.sort();
+                members.dedup();
+                Some(members)
+            }
             Term::Interval(a, b) => match (self.terms.get(*a)?, self.terms.get(*b)?) {
                 (Term::Const(Datum::Int(a)), Term::Const(Datum::Int(b))) => {
                     let count = usize::try_from(b - a + 1u32).unwrap_or(0);

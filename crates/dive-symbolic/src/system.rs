@@ -69,6 +69,9 @@ pub struct Fault {
 }
 
 /// One deterministic way to take a step.
+///
+/// The choice domains are evaluated before the guard, so a domain may have no
+/// value where the guard is false; it then has no members.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch {
     /// The choices, in order.

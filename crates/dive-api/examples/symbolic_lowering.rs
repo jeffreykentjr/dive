@@ -584,7 +584,16 @@ impl Run<'_> {
             }
             return Ok(());
         };
-        for x in self.set(choice.domain, env)? {
+        let failed = self.failed;
+        let domain = match self.set(choice.domain, env) {
+            // No value where the guard is false: no members (see `Branch`).
+            Err(Stop::Error) if matches!(self.truth(branch.guard, env), Ok(false)) => {
+                self.failed = failed;
+                Vec::new()
+            }
+            other => other?,
+        };
+        for x in domain {
             let mut inner = env.clone();
             inner.insert(choice.bind, x);
             self.branch(branch, at + 1, &inner, out)?;
