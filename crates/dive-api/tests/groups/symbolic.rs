@@ -59,6 +59,8 @@ mod symbolic_except_index;
 mod symbolic_except_key_kind;
 #[path = "../symbolic_except_key_shapes.rs"]
 mod symbolic_except_key_shapes;
+#[path = "../symbolic_except_model_key.rs"]
+mod symbolic_except_model_key;
 #[path = "../symbolic_except_record_tuple_key.rs"]
 mod symbolic_except_record_tuple_key;
 #[path = "../symbolic_finite_set.rs"]
@@ -111,6 +113,8 @@ mod symbolic_let_operators;
 mod symbolic_multiple_binders;
 #[path = "../symbolic_nat_function_space.rs"]
 mod symbolic_nat_function_space;
+#[path = "../symbolic_nat_subsets.rs"]
+mod symbolic_nat_subsets;
 #[path = "../symbolic_next_sets.rs"]
 mod symbolic_next_sets;
 #[path = "../symbolic_occupancy.rs"]
