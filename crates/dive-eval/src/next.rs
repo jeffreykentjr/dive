@@ -2455,6 +2455,9 @@ impl Core {
 // Splitting the next-state relation (`Tool.getActions`)
 // -----------------------------------------------------------------------------
 
+/// The most definitions the splitting inlines inside one another.
+const MAX_INLINE_DEPTH: usize = 256;
+
 /// Why a subtree could not be split.
 enum Split1 {
     /// TLC throws here (`ClassCastException`, a failed evaluation): the
@@ -2654,6 +2657,13 @@ impl Expander<'_> {
         let name = ActionName::Def(def);
         if !constant_args {
             return self.push(expr, env, name);
+        }
+        // An operator that reaches itself through a disjunct or `\E` splits
+        // without end; TLC overflows its stack there.
+        if self.stack.len() >= MAX_INLINE_DEPTH {
+            return Err(Split1::Fatal(EvalError::resource_limit(
+                "next-state action expansion limit",
+            )));
         }
         let Some(body) = self.split.defs.get(&def) else {
             return Err(Split1::Fatal(EvalError::bug(
