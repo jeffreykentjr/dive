@@ -28,7 +28,6 @@ use dive_symbolic::count::{self, Burnside, Identities};
 use dive_symbolic::dialect::{self, Base};
 use dive_symbolic::input::{InputFormat, SymbolicInput};
 use dive_symbolic::model::{Cx, Model};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{Error, Limits, StopReason};
 use num_bigint::BigUint;
 use proptest::prelude::*;
@@ -651,8 +650,7 @@ fn a_model_counts_through_the_dialect_hook() -> Result<(), Error> {
         .map(|guard| (guard.clone(), Rc::from(Vec::new())))
         .collect();
     let limits = Limits::default();
-    let mut probe = Silent;
-    let mut cx = Cx::new(&doc.ir, &mut m, &mut model, &Base, &limits, &mut probe);
+    let mut cx = Cx::new(&doc.ir, &mut m, &mut model, &Base, &limits);
 
     let one = BigUint::from(1u8);
     let counts = dialect::counts(&mut cx, &tiny.reached, true, &one)?;

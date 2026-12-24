@@ -3,7 +3,7 @@
 //! Each test lowers a small module and evaluates one of its definitions with
 //! the base evaluator. The differential ladder compares the same code with
 //! the Python engine through `assume[i]` and `spec`
-//! (`fixtures/probe-corpus/K2.toml`); these tests pin what
+//! (`conformance/symbolic-behavior/corpus/K2.toml`); these tests pin what
 //! the ladder cannot see: the order in which subexpressions are evaluated,
 //! every refusal of the ported range, the refusals Python only meets by
 //! accident, and shapes no exporter writes.
@@ -22,10 +22,9 @@ use dive_symbolic::dialect::{Base, Dialect};
 use dive_symbolic::eval::{self, core};
 use dive_symbolic::input::{InputFormat, NamedExpr, SymbolicInput};
 use dive_symbolic::model::{Assigned, Cx, Env, Model};
-use dive_symbolic::probe::{self, Silent, Stream};
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::value::{Atom, Enumeration, Function, Members, Value};
-use dive_symbolic::{Error, Limits, pyjson, spec};
+use dive_symbolic::{Error, Limits, spec};
 
 type Outcome<T> = Result<T, String>;
 
@@ -92,15 +91,7 @@ fn with_doc<T>(
 ) -> Outcome<T> {
     let mut manager = Manager::with_bits(["b0", "b1"], limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        dialect,
-        limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, dialect, limits);
     test(&mut cx)
 }
 
@@ -1222,58 +1213,6 @@ fn a_specification_name_must_be_one_top_level_definition() -> Outcome<()> {
     })
 }
 
-/// The probe's `assume[i]` and `spec` events.
-#[test]
-fn the_probe_reports_assumptions_and_the_specification() -> Outcome<()> {
-    let limits = Limits::default();
-    let mut manager = Manager::new(&limits).map_err(text)?;
-    let doc = document(lower(&module(""))?)?;
-    let mut model = Model::new(doc.clone(), &manager);
-    let mut stream = Stream::new(Vec::new(), "e", "source");
-    stream.revision(0, b"{}", &pyjson::Json::Null);
-    {
-        let mut cx = Cx::new(
-            &doc.ir,
-            &mut manager,
-            &mut model,
-            &Base,
-            &limits,
-            &mut stream,
-        );
-        let truth = Value::Bool(cx.manager.constant(true));
-        let name = atom(&cx, &[string("on")]);
-        probe::bind::assume(&mut cx, "Named", &truth).map_err(text)?;
-        probe::bind::assume(&mut cx, "", &name).map_err(text)?;
-        probe::bind::spec(&mut cx, Some("Spec")).map_err(text)?;
-        probe::bind::spec(&mut cx, None).map_err(text)?;
-    }
-    let written = String::from_utf8(stream.end(0)?).map_err(|error| error.to_string())?;
-    let fields: Vec<&str> = written
-        .lines()
-        .skip(1)
-        .take(4)
-        .map(|event| {
-            event
-                .split_once(r#""trial": 0, "#)
-                .map_or(event, |(_, fields)| fields)
-        })
-        .collect();
-    assert_eq!(
-        fields,
-        [
-            r#""name": "Named", "value": {"bdd": "T"}}"#,
-            r#""name": "", "value": {"atom": [["('string', 'on')", "T"]]}}"#,
-            r#""name": "Spec"}"#,
-            r#""name": null}"#,
-        ]
-    );
-    assert!(
-        written.contains(r#""stage": "assume", "index": 1"#),
-        "{written}"
-    );
-    Ok(())
-}
-
 /// The bind evaluates each `ASSUME` in order and words a false one by its
 /// name, or by its position from 1.
 #[test]
@@ -1311,7 +1250,7 @@ fn a_false_assumption_is_refused_by_name_or_position() -> Outcome<()> {
             direct_induction: false,
             defer_escapes: false,
         };
-        refusal(bind::step(&mut manager, &request, &limits, &mut Silent).map(|_| ()))
+        refusal(bind::step(&mut manager, &request, &limits).map(|_| ()))
     };
     assert_eq!(
         reason(assumptions.clone())?,

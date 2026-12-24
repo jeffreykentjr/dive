@@ -108,9 +108,9 @@
       "$TMP/states"
     ],
     "timeout_seconds": 300,
-    "reason": "add symbolic front-end models for #2068",
+    "reason": "corpus files added after generation",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T17:35:10Z",
-    "elapsed_ms": 413
+    "generated_at": "2026-12-24T00:40:52Z",
+    "elapsed_ms": 412
   }
 }
