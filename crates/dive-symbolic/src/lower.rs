@@ -1001,6 +1001,7 @@ impl Lower<'_> {
     /// guards the body.
     fn act_forall(
         &mut self,
+        id: ExprId,
         bounds: &[(u32, ExprId)],
         body: ExprId,
         env: &Rc<Env>,
@@ -1012,9 +1013,9 @@ impl Lower<'_> {
         }
         let mut envs = vec![(env.clone(), Vec::new())];
         for (slot, domain) in domains {
-            let (members, exact) = self
-                .members_of(domain)
-                .ok_or("an action under \\A over a set without a fixed bound")?;
+            let Some((members, exact)) = self.members_of(domain) else {
+                return self.pure_guard(id, env, path);
+            };
             let mut next = Vec::new();
             for (outer, conditions) in &envs {
                 for member in &members {
@@ -1054,6 +1055,28 @@ impl Lower<'_> {
             }
         }
         Ok(paths)
+    }
+
+    /// A `\A` over a set without a fixed bound is a guard when its body
+    /// neither splits nor assigns.
+    fn pure_guard(&mut self, id: ExprId, env: &Rc<Env>, path: Path) -> R<Vec<Path>> {
+        let input = self.input;
+        let Expr::Quant { bounds, body, .. } = input.ir.expr(id) else {
+            return self.guard(id, env, path);
+        };
+        let mut inner = env.clone();
+        for (slot, _) in Self::single(bounds)? {
+            let bind = self.fresh();
+            let x = self.t(Term::Bound(bind));
+            inner = Self::bind_slot(&inner, slot, x);
+        }
+        let tried = self.act(*body, &inner, path.clone())?;
+        match tried.as_slice() {
+            [one] if one.assigned == path.assigned && one.choices == path.choices => {
+                self.guard(id, env, path)
+            }
+            _ => Err("an action under \\A over a set without a fixed bound".into()),
+        }
     }
 
     /// `CASE` in action position: the step takes the first arm that holds.
@@ -1165,7 +1188,7 @@ impl Lower<'_> {
                 kind: IrQuant::Forall,
                 bounds,
                 body,
-            } => self.act_forall(&Self::single(bounds)?, *body, env, path),
+            } => self.act_forall(id, &Self::single(bounds)?, *body, env, path),
             Expr::Implies(a, b) => {
                 let mut path = path;
                 let c = self.on_path(*a, env, &mut path)?;
