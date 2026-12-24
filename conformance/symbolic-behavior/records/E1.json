@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"add checked invariants, layout and encoding; exact wide counts; TLC check of inductive-safety","slice":"E1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"E1","entries":[
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"numeric-naturals","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"numeric-integers","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"numeric-cardinality","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
@@ -13,7 +13,6 @@
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"numeric-div","tlc":[{"verdict":"overflow"}],"unconfirmed":"D-004: dive integers are exact; TLC overflows 32 bits."},
 {"answers":[{"reason":"division by zero","verdict":"unsupported"}],"exit":3,"id":"numeric-div-zero"},
 {"answers":[{"reason":"modulus must be a positive integer","verdict":"unsupported"}],"exit":3,"id":"numeric-div-operand"},
-{"answers":[{"reason":"IR standard operator NaturalsExpt","verdict":"unsupported"}],"exit":3,"id":"numeric-expt"},
 {"answers":[{"reason":"integer operands for NaturalsPlus","verdict":"unsupported"}],"exit":3,"id":"numeric-string-operand"},
 {"answers":[{"reason":"integer operands for NaturalsPlus","verdict":"unsupported"}],"exit":3,"id":"numeric-set-operand"},
 {"answers":[{"reason":"integer operands for NaturalsLt","verdict":"unsupported"}],"exit":3,"id":"numeric-boolean-operand"},

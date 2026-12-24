@@ -14,7 +14,7 @@ use std::sync::Arc;
 use dive_ir::{ExprId, Ir};
 use dive_symbolic::bdd::Manager;
 use dive_symbolic::input::{InputFormat, NamedExpr, Profile, SymbolicInput};
-use dive_symbolic::path::{self, Answer, OUTSIDE_LAYOUT, Query};
+use dive_symbolic::path::{self, Answer, Query};
 use dive_symbolic::pyjson::Json;
 
 use dive_symbolic::{Error, LayoutExit, Limits, Options, Session};

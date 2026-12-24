@@ -247,9 +247,7 @@ fn passes(revision: &Revision<'_>, restart: bool) -> Outcome<(String, bool, usiz
     let started = Instant::now();
     let limits = Limits::default().with_cancel(Arc::new(move || started.elapsed() > PASS_LIMIT));
     let mut session = Session::new(limits);
-    let step = session
-        .step(&document(revision)?, &options)
-        .map_err(text)?;
+    let step = session.step(&document(revision)?, &options).map_err(text)?;
     let row = step.row.dumps().map_err(text)?;
     let resumed = session.refine_state().resumed;
     Ok((row, step.finding.is_some(), resumed))
