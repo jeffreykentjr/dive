@@ -20,7 +20,7 @@
 //! | `build_initial` | a symbolic `Init` that assigns whole functions of the layout |
 //! | `branches` | the counter assignments; state-level `\E`, `\A` and `\/` and bare state reads as one guard |
 //!
-//! The probe kind is `property`; the configuration's symmetry is dropped
+//! The model kind is `property`; the configuration's symmetry is dropped
 //! (the proof checks the labeled relation) and deadlock is not checked.
 //!
 //! # For the slices that build on this one
@@ -34,7 +34,7 @@
 //!   `layout_types` and the `layout_escape` hook (it records
 //!   [`Property::escapes`]), and [`bind_property`] is the trial loop:
 //!   [`bind()`] is one trial, taking the previous trial's layout as
-//!   `inferred`; [`Probe::trial`] announces every trial after the first.
+//!   `inferred`.
 //! - **N1** (named induction) wraps a [`Property`] in a dialect of its own
 //!   and binds it with [`bind()`]. Its `super()` calls are the hooks of the
 //!   wrapped [`Property`] (each returns `None` or `false` where the property
@@ -66,7 +66,6 @@ use crate::limits::Limits;
 use crate::model::{Assigned, Bits, Bound, Cx, Env, Point, Types};
 use crate::ops;
 use crate::ordered::OrderedMap;
-use crate::probe::Probe;
 use crate::pyrepr::Key;
 use crate::report::Ending;
 use crate::value::{Atom, Enumeration, Function, Members, Value};
@@ -94,16 +93,6 @@ pub const TUPLE_BINDINGS: usize = 100_000;
 /// The most `Init` witnesses the symbolic `Init` expands.
 pub const INIT_LIMIT: usize = encode::INIT_LIMIT;
 
-/// A retained closed state predicate.
-#[derive(Debug)]
-struct Closed {
-    /// The states in which it holds.
-    value: Bdd,
-    /// The partial operator states its evaluation recorded, by refusal:
-    /// every later reading records or refuses them again.
-    partials: Vec<(String, Bdd)>,
-}
-
 /// The property dialect: `PropertyModel`'s overrides and state.
 ///
 /// The dialect keeps the model's mutable state (counters and their recipes,
@@ -112,8 +101,10 @@ struct Closed {
 pub struct Property {
     /// The definitions a closed state predicate is the body of.
     closed_state_predicates: BTreeSet<ExprId>,
-    /// The closed state predicates evaluated so far.
-    closed_guard_values: RefCell<OrderedMap<ExprId, Closed>>,
+    /// The closed state predicates read so far: the states in which each
+    /// holds, or `None` for one that meets a partial operator, which every
+    /// reader evaluates for itself.
+    closed_guard_values: RefCell<OrderedMap<ExprId, Option<Bdd>>>,
     /// The projected counters and their recipes.
     counters: RefCell<Counters>,
     /// The points decoded by the witness in progress.
@@ -455,51 +446,41 @@ impl Property {
         env: &Env,
         assigned: &Assigned,
     ) -> Result<Option<Value>, Error> {
-        let hit = self
-            .closed_guard_values
-            .borrow()
-            .get(&expr)
-            .map(|closed| (closed.value.clone(), closed.partials.clone()));
-        if let Some((value, partials)) = hit {
-            // They were met in action position, where every disjunct is
-            // explored. An expression short-circuits, so it is read again.
-            if !partials.is_empty() && !cx.action_formula {
-                return Ok(None);
-            }
-            // The failing states are those of the states this reading
-            // looks at, as for an expression evaluated here.
-            for (reason, bad) in &partials {
-                ops::partial(cx, bad, reason)?;
-            }
-            return Ok(Some(Value::Bool(value)));
+        if let Some(retained) = self.closed_guard_values.borrow().get(&expr) {
+            return Ok(retained.clone().map(Value::Bool));
         }
-        // Without a table to record in, a value computed under no context
-        // would refuse for states this reading never looks at.
+        // Without a table to record in, a partial operator would refuse
+        // under no context, for states this reading never looks at.
         if cx.model.deferring.is_none() {
             return Ok(None);
         }
-        // The retained value is read under every context and in action
-        // position too, so it is computed under none, exploring every
-        // disjunct: a partial operator is recorded wherever it can fail.
+        // A retained value serves every reader, so it is computed under no
+        // context. Which states a partial operator fails in depends on the
+        // reader's context and position, so a reading that meets one is
+        // dropped with what it recorded.
+        let met = cx.model.partials_met;
+        let recorded = (
+            cx.model.invariant_partials.clone(),
+            cx.model.action_partials.clone(),
+        );
+        let logs = cx.model.partial_logs.clone();
         let saved = cx.context.take();
         let action = std::mem::replace(&mut cx.action_formula, true);
-        cx.model.partial_logs.push(OrderedMap::new());
         let value = eval::base(cx, expr, env, assigned);
-        let log = cx.model.partial_logs.pop().unwrap_or_default();
         cx.context = saved;
         cx.action_formula = action;
+        if cx.model.partials_met != met && matches!(value, Ok(_) | Err(Error::Refusal(_))) {
+            cx.model.partials_met = met;
+            (cx.model.invariant_partials, cx.model.action_partials) = recorded;
+            cx.model.partial_logs = logs;
+            self.closed_guard_values.borrow_mut().insert(expr, None);
+            return Ok(None);
+        }
         let value = value?;
         if let Value::Bool(function) = &value {
-            self.closed_guard_values.borrow_mut().insert(
-                expr,
-                Closed {
-                    value: function.clone(),
-                    partials: log
-                        .iter()
-                        .map(|((_, reason), bad)| (reason.clone(), bad.clone()))
-                        .collect(),
-                },
-            );
+            self.closed_guard_values
+                .borrow_mut()
+                .insert(expr, Some(function.clone()));
         }
         Ok(Some(value))
     }
@@ -1001,10 +982,8 @@ impl Dialect for Property {
     }
 }
 
-/// One bind of `input` for a proof of `property` with `dialect`, framed for
-/// the probe: [`Probe::begin`] with the dialect's kind, the property model's
-/// checks and [`bind::source_model`], then [`bind::bound`];
-/// [`Probe::failed`] on an error. The dialect is a [`Property`] or one that
+/// One bind of `input` for a proof of `property` with `dialect`: the property
+/// model's checks, then [`bind::source_model`]. The dialect is a [`Property`] or one that
 /// wraps it (named induction); `layout` is the layout operator the caller
 /// named, if any.
 ///
@@ -1019,21 +998,11 @@ pub fn bind(
     property: &str,
     dialect: Box<dyn Dialect>,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
-    probe.begin(dialect.kind());
-    let result =
-        trial(manager, input, layout, property, dialect, limits, probe).and_then(|mut bound| {
-            bind::bound(manager, &mut bound, limits, probe)?;
-            Ok(bound)
-        });
-    if let Err(error) = &result {
-        probe.failed(error);
-    }
-    result
+    trial(manager, input, layout, property, dialect, limits)
 }
 
-/// The bind of one trial, without the probe frame.
+/// The bind of one trial.
 fn trial(
     manager: &mut Manager,
     input: &SymbolicInput,
@@ -1041,7 +1010,6 @@ fn trial(
     property: &str,
     dialect: Box<dyn Dialect>,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
     let selected: Vec<_> = input
         .invariants
@@ -1074,7 +1042,7 @@ fn trial(
         table_order: Some(TableOrder::Inner),
         state_bit_limit: bind::SEARCH_BIT_LIMIT,
     };
-    bind::source_model(manager, &request, dialect, &plan, limits, probe)
+    bind::source_model(manager, &request, dialect, &plan, limits)
 }
 
 /// Binds `input` for a proof of `property` with the layout operator
@@ -1084,8 +1052,7 @@ fn trial(
 /// bound once. An inferred layout is a trial: the relation is used for a
 /// proof or a witness only once no enabled assignment escapes the trial's
 /// layout; otherwise the next trial binds over the layout grown by the
-/// escapes ([`infer::grow_layout`]), announced to the probe with
-/// [`Probe::trial`], up to [`infer::TRIALS`] trials.
+/// escapes ([`infer::grow_layout`]), up to [`infer::TRIALS`] trials.
 ///
 /// # Errors
 ///
@@ -1098,9 +1065,8 @@ pub fn bind_property(
     layout: Option<&str>,
     property: &str,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
-    trials(manager, input, layout, false, property, limits, probe)
+    trials(manager, input, layout, false, property, limits)
 }
 
 /// [`bind_property`] over an inferred layout although the layout operator
@@ -1114,7 +1080,6 @@ pub(crate) fn bind_inferred(
     property: &str,
     limits: &Limits,
     refusal: Error,
-    probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
     let name = layout.unwrap_or(DEFAULT_LAYOUT);
     let declared = input
@@ -1125,7 +1090,7 @@ pub(crate) fn bind_inferred(
     if !declared {
         return Err(refusal);
     }
-    match trials(manager, input, None, true, property, limits, probe) {
+    match trials(manager, input, None, true, property, limits) {
         Err(error) if error.is_unsupported() => Err(refusal),
         bound => bound,
     }
@@ -1140,21 +1105,16 @@ fn trials(
     force: bool,
     property: &str,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Bound, Error> {
     let mut inferred = None;
     let mut escaped = infer::Escapes::new();
-    for number in 0..infer::TRIALS {
-        if number > 0 {
-            let announced = crate::probe::property_infer::escapes(&*probe, &escaped)?;
-            probe.trial(&announced);
-        }
+    for _ in 0..infer::TRIALS {
         let dialect = Box::new(if force {
             Property::over_inferred(input, inferred.take())
         } else {
             Property::new(input, layout, inferred.take())
         });
-        let mut bound = bind(manager, input, layout, property, dialect, limits, probe)?;
+        let mut bound = bind(manager, input, layout, property, dialect, limits)?;
         escaped = Property::of(&bound)
             .ok_or_else(|| Error::Bug("a property bind without its dialect".to_owned()))?
             .escapes();
@@ -1163,18 +1123,10 @@ fn trials(
         }
         let Bound { model, dialect } = &mut bound;
         let ir = std::sync::Arc::clone(&model.doc.ir);
-        let mut cx = Cx::new(&ir, manager, model, &**dialect, limits, probe);
-        match infer::grow_layout(&mut cx, &escaped) {
-            Ok(types) => inferred = Some(types),
-            Err(error) => {
-                probe.failed(&error);
-                return Err(error);
-            }
-        }
+        let mut cx = Cx::new(&ir, manager, model, &**dialect, limits);
+        inferred = Some(infer::grow_layout(&mut cx, &escaped)?);
     }
-    let error = infer::gave_up(&escaped);
-    probe.failed(&error);
-    Err(error)
+    Err(infer::gave_up(&escaped))
 }
 
 #[cfg(test)]

@@ -177,16 +177,21 @@ pub struct Budget {
     /// The growth is the whole process's resident size: the budget is meant
     /// for one check per process, as the command line runs it. A caller that
     /// does other work in the same process, or runs several checks at once,
-    /// should leave it unset or allow for that work in the figure.
+    /// should pass `Some(u64::MAX)` or allow for that work in the figure.
     ///
-    /// `None` is no budget, except that `auto` then takes half of physical
-    /// memory; `Some(u64::MAX)` is no budget for every strategy
+    /// `None` is the default, half of physical memory or of the cgroup
+    /// limit where that is lower; `Some(u64::MAX)` is no budget
     /// (`--max-memory none`).
     pub max_memory: Option<u64>,
     /// Set to stop the check; it then ends as [`Status::Stopped`].
     pub cancel: Option<Arc<AtomicBool>>,
     /// Threads an image may use; zero lets the engine choose.
     pub image_threads: usize,
+    /// A test seam: the engine's
+    /// [`initial_predicate_above`](dive_symbolic::Limits::initial_predicate_above),
+    /// which changes cost, never a result.
+    #[doc(hidden)]
+    pub initial_predicate_above: Option<usize>,
 }
 
 /// Where the local proof key comes from. Seals and receipts are made and

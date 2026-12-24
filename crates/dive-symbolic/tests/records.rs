@@ -1,7 +1,7 @@
 //! Records, record sets and field selection.
 //!
 //! The differential ladder compares the same code with the Python engine
-//! through `assume[i]` and `spec` (`fixtures/probe-corpus/E2.toml`);
+//! through `assume[i]` and `spec` (`conformance/symbolic-behavior/corpus/E2.toml`);
 //! these tests pin what the ladder cannot see: every refusal of the ported
 //! arms and the order in which they are met, symbolic guards, padding, and
 //! the symmetry refusal that sends the bind to value permutation.
@@ -19,7 +19,6 @@ use dive_symbolic::eval;
 use dive_symbolic::eval::records::RECORD_LIMIT;
 use dive_symbolic::input::{InputFormat, SymbolicInput, Symmetry};
 use dive_symbolic::model::{Assigned, Cx, Env, Model};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::value::{Atom, Enumeration, Members, Value};
 use dive_symbolic::{Error, Limits};
@@ -62,6 +61,7 @@ fn document(defs: &str) -> Outcome<SymbolicInput> {
         assumptions: Vec::new(),
         check_deadlock: true,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,
@@ -85,15 +85,7 @@ fn with_doc<T>(
     let limits = Limits::default();
     let mut manager = Manager::with_bits(["b0", "b1"], &limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        dialect,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, dialect, &limits);
     test(&mut cx)
 }
 

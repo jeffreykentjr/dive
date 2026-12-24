@@ -11,12 +11,11 @@
 use std::sync::Arc;
 
 use crate::bdd::Manager;
-use crate::error::{Error, require};
+use crate::error::{Error, LayoutExit, require};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx};
 use crate::path::{self, InferredPathDialect};
-use crate::probe::Probe;
 use crate::property::infer;
 use crate::report::Row;
 use crate::search;
@@ -37,7 +36,6 @@ pub fn search(
     input: &SymbolicInput,
     image_threads: usize,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<(Row, Option<Trace>), Error> {
     require(input.symmetry.is_none(), "symmetry over an inferred layout")?;
     let mut layout = None;
@@ -46,22 +44,15 @@ pub fn search(
         limits.check()?;
         let mut manager = Manager::new(limits)?;
         let dialect = Box::new(InferredPathDialect::over(layout.take()));
-        let mut bound = path::bind_path(&mut manager, input, None, dialect, limits, probe)?;
+        let mut bound = path::bind_path(&mut manager, input, None, dialect, limits)?;
         let outcome = {
             let ir = Arc::clone(&bound.model.doc.ir);
-            let mut cx = Cx::new(
-                &ir,
-                &mut manager,
-                &mut bound.model,
-                &*bound.dialect,
-                limits,
-                probe,
-            );
+            let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
             cx.image_threads = image_threads;
             search::step(&mut cx)
         };
         match outcome {
-            Err(Error::Refusal(reason)) if reason == search::ESCAPED => {}
+            Err(Error::LeavesLayout(_)) => {}
             done => return done,
         }
         escaped = bound
@@ -70,10 +61,12 @@ pub fn search(
             .downcast_ref::<InferredPathDialect>()
             .ok_or_else(|| Error::Bug("an inferred bind without its dialect".to_owned()))?
             .escapes();
-        require(!escaped.is_empty(), search::ESCAPED)?;
+        if escaped.is_empty() {
+            return Err(Error::LeavesLayout(LayoutExit::Reached));
+        }
         let Bound { model, dialect } = &mut bound;
         let ir = Arc::clone(&model.doc.ir);
-        let mut cx = Cx::new(&ir, &mut manager, model, &**dialect, limits, probe);
+        let mut cx = Cx::new(&ir, &mut manager, model, &**dialect, limits);
         layout = Some(infer::grow_layout(&mut cx, &escaped)?);
     }
     Err(infer::gave_up(&escaped))

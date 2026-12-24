@@ -4,7 +4,7 @@
 //! of `S`, as TLC's `getNextStates` enumerates it, so the counts, depths and
 //! replayed counterexamples agree with Core's on the same files and with the
 //! `\E p \in S : x' = p` form. The Python engine bound it the same way;
-//! dive-symbolic's frozen `FIX1807` probe records hold that stream.
+//! the `FIX1807` behavior records hold the answers.
 
 use std::path::{Path, PathBuf};
 
@@ -117,6 +117,10 @@ const ACTIONS: &[(&str, &str)] = &[
         "owner' = owner /\\ owner' \\in Peers /\\ count' = (count + 1) % 3",
         "owner' = owner /\\ count' = (count + 1) % 3",
     ),
+    (
+        "owner' \\in Peers \\ {owner} /\\ count' = (count + 1) % 3",
+        "\\E p \\in Peers \\ {owner} : owner' = p /\\ count' = (count + 1) % 3",
+    ),
 ];
 
 #[test]
@@ -160,26 +164,18 @@ fn primed_membership_violations_replay_at_cores_depth() -> Checked {
     Ok(())
 }
 
-/// TLC enumerates `x' \in S` as it enumerates `x \in S` in `Init`, so a
-/// lazy set whose enumeration may repeat a member is refused as there. The
-/// evaluator refuses an infinite set.
+/// The evaluator refuses an infinite set.
 #[test]
 fn unprovable_primed_membership_is_refused_by_name() -> Checked {
     let dir = folder("refused")?;
-    for (next, reason) in [
-        (
-            "owner' \\in Peers \\ {owner} /\\ count' = (count + 1) % 3",
-            "Next membership may enumerate duplicate witnesses in a lazy set",
-        ),
-        (
-            "owner' \\in Peers /\\ count' \\in Nat",
-            "IR standard operator NaturalsNat",
-        ),
-    ] {
-        write(&dir.0, next, CONFIG)?;
-        let (status, row) = symbolic(&dir.0)?;
-        assert_eq!(status, Status::Unsupported, "{next}: {row:?}");
-        assert_eq!(field(&row, "reason")?, &Json::from(reason), "{next}");
-    }
+    let next = "owner' \\in Peers /\\ count' \\in Nat";
+    write(&dir.0, next, CONFIG)?;
+    let (status, row) = symbolic(&dir.0)?;
+    assert_eq!(status, Status::Unsupported, "{next}: {row:?}");
+    assert_eq!(
+        field(&row, "reason")?,
+        &Json::from("IR standard operator NaturalsNat"),
+        "{next}"
+    );
     Ok(())
 }

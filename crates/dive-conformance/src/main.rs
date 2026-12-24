@@ -1,10 +1,12 @@
 //! The `dive-conformance` binary. Run with `--help` for usage.
 #![forbid(unsafe_code)]
 
+use dive_conformance::apalache;
 use dive_conformance::baseline::{Baseline, Part};
 use dive_conformance::cache::Cache;
 use dive_conformance::compare::Outcome;
 use dive_conformance::config::Config;
+use dive_conformance::dive::{SymbolicImplementation, SymbolicStrategy};
 use dive_conformance::divergence::Profile;
 use dive_conformance::error::{Error, Result};
 use dive_conformance::implementation::{
@@ -45,6 +47,11 @@ COMMANDS:
     corpus fetch           check out pinned corpora (--corpus <id>, repeatable; default all)
     corpus list            list models with tier, mode and scope
     golden generate        generate goldens from an oracle
+    behavior check         run the symbolic behavior corpus (--runner BIN, the
+                           symbolic_behavior example of dive-api; --recomp DIR) and
+                           compare with the committed records; --jobs, --image-threads
+    behavior record        the same, running pinned TLC and rewriting the records of
+                           the entries that agree with it; requires --reason
     run                    run an implementation against the goldens and write a report
     study final            observe dive's schema-2/3 final/short mode against pinned goldens;
                            truth/count evidence only, never a strict conformance outcome
@@ -169,6 +176,15 @@ R2 (r2 classify | small | large | canary | probe | record):
                            merge parts into the R2 record; exit 1 if the gate fails
     Select a shard with --filter; --dive-bin as for run.
 
+APALACHE (apalache <step>; --filter selects query ids, --tier small|deep|all):
+    apalache fetch         download and verify the pinned Apalache build and its JRE
+    apalache list          list the queries of conformance/apalache/queries.toml
+    apalache generate      generate goldens; --jobs (default 2), --xmx (default 4g),
+                           --timeout secs per obligation (default 600), --reason to
+                           overwrite
+    apalache compare       run --dive-bin on every query with a golden and grade it;
+                           --out <file> writes the tally, --timeout secs (default 600)
+
 EXIT STATUS:
     0 success; 1 findings (failed goldens, or disagree/oracle-error/timeout outcomes,
     except in runs involving a reference oracle, or `--baseline` regressions);
@@ -232,6 +248,9 @@ struct Opts {
     sany_phase: Option<String>,
     dive_bin: Option<PathBuf>,
     specs: Option<PathBuf>,
+    runner: Option<PathBuf>,
+    recomp: Option<PathBuf>,
+    image_threads: Option<usize>,
     out: Option<PathBuf>,
     baselines: Vec<PathBuf>,
     only: Option<String>,
@@ -365,6 +384,9 @@ fn parse_opts(args: &mut Args) -> Result<Opts> {
             "--impl-profile" => o.impl_profile = Some(args.value(&a)?),
             "--sany-phase" => o.sany_phase = Some(args.value(&a)?),
             "--dive-bin" => o.dive_bin = Some(args.value(&a)?.into()),
+            "--runner" => o.runner = Some(args.value(&a)?.into()),
+            "--recomp" => o.recomp = Some(args.value(&a)?.into()),
+            "--image-threads" => o.image_threads = Some(parse_num(&a, &args.value(&a)?)?),
             "--specs" => o.specs = Some(args.value(&a)?.into()),
             "--out" => o.out = Some(args.value(&a)?.into()),
             "--oracle-model" => o.oracle_model = Some(args.value(&a)?.into()),
@@ -504,12 +526,14 @@ fn dispatch(cmd: &[String], o: &Opts) -> Result<bool> {
             Ok(false)
         }
         ["golden", "generate"] => cmd_golden_generate(&config, &cache, o),
+        ["behavior", step @ ("check" | "record")] => cmd_behavior(&config, &cache, step, o),
         ["run"] => cmd_run(&config, &cache, &root, o),
         ["report", "summarize"] => report_summarize(&root, o),
         ["report", "baseline"] => report_baseline(o),
         ["trace-controls"] => cmd_trace_controls(&config, &cache, &root, o),
         ["r2", step] => cmd_r2(&config, &cache, &root, step, o),
         ["compare-models"] => cmd_compare_models(&config, &cache, o),
+        ["apalache", step] => cmd_apalache(&config, &cache, step, o),
         ["dev", "capture"] => {
             dev_capture(&config, &cache, o)?;
             Ok(false)
@@ -518,6 +542,74 @@ fn dispatch(cmd: &[String], o: &Opts) -> Result<bool> {
             "unknown command `{}`\n\n{USAGE}",
             cmd.join(" ")
         ))),
+    }
+}
+
+fn cmd_behavior(config: &Config, cache: &Cache, step: &str, o: &Opts) -> Result<bool> {
+    use dive_conformance::behavior;
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let options = behavior::Options {
+        runner: o
+            .runner
+            .clone()
+            .ok_or_else(|| Error::Usage("behavior requires --runner BIN".to_owned()))?,
+        recomp: o.recomp.clone(),
+        jobs: o.jobs.unwrap_or(cpus),
+        image_threads: o.image_threads.unwrap_or(1),
+        reason: o.reason.clone(),
+    };
+    let options = behavior::Options {
+        runner: std::path::absolute(&options.runner).map_err(|e| Error::io(&options.runner, &e))?,
+        ..options
+    };
+    let problems = if step == "check" {
+        behavior::check(config, cache, &options)?
+    } else {
+        behavior::record(config, cache, &options)?
+    };
+    for problem in &problems {
+        out(&format!("{problem}\n"));
+    }
+    out(&format!(
+        "behavior {step}: {} problems; records: {}\n",
+        problems.len(),
+        behavior::tally(&config.repo_root)?
+    ));
+    Ok(!problems.is_empty())
+}
+
+fn cmd_apalache(config: &Config, cache: &Cache, step: &str, o: &Opts) -> Result<bool> {
+    let tier = o.tier.clone().unwrap_or_else(|| "small".to_owned());
+    let queries = apalache::load_queries(config, &tier, &o.filters)?;
+    let timeout = Duration::from_secs(o.timeout.unwrap_or(600));
+    match step {
+        "fetch" => {
+            out(&apalache::fetch(config, cache)?);
+            Ok(false)
+        }
+        "list" => {
+            for q in &queries {
+                out(&format!("{}\n", q.id()));
+            }
+            Ok(false)
+        }
+        "generate" => {
+            let opts = apalache::GenerateOptions {
+                jobs: o.jobs.unwrap_or(2).max(1),
+                xmx: o.xmx.clone().unwrap_or_else(|| "4g".to_owned()),
+                timeout,
+                reason: o.reason.clone(),
+            };
+            apalache::generate(config, cache, &queries, &opts)
+        }
+        "compare" => {
+            let dive_bin = o
+                .dive_bin
+                .as_deref()
+                .ok_or_else(|| Error::Usage("apalache compare requires --dive-bin".to_owned()))?;
+            apalache::grade::compare(config, cache, &queries, dive_bin, timeout, o.out.as_deref())
+        }
+        _ => Err(Error::Usage(format!("unknown apalache step `{step}`"))),
     }
 }
 
@@ -823,6 +915,7 @@ fn sany_phase(o: &Opts) -> Result<SanyPhase> {
 }
 
 /// `run`: returns whether there were findings.
+#[allow(clippy::too_many_lines, reason = "one arm per implementation kind")]
 fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool> {
     let imp_spec = o
         .imp
@@ -832,8 +925,14 @@ fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool
         Some(id) => id.clone(),
         None => config.oracles.default_oracle()?.id.clone(),
     };
-    let dive_engine = dive_engine(&imp_spec)?;
-    if o.dive_bin.is_some() && dive_engine.is_none() {
+    let strategy = imp_spec
+        .strip_prefix("dive:")
+        .and_then(SymbolicStrategy::parse);
+    let dive_engine = match strategy {
+        Some(_) => None,
+        None => dive_engine(&imp_spec)?,
+    };
+    if o.dive_bin.is_some() && dive_engine.is_none() && strategy.is_none() {
         return Err(Error::Usage(
             "--dive-bin applies to --impl dive only".to_owned(),
         ));
@@ -899,6 +998,20 @@ fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool
             None => Profile::from_env()?.unwrap_or_default(),
         };
         imp.options = parse_impl_options(&o.impl_options, &imp)?;
+        pipeline::run(config, cache, &imp, None, &opts)?
+    } else if let Some(strategy) = strategy {
+        let bin = o.dive_bin.clone().unwrap_or_else(|| default_dive_bin(root));
+        let mut dive = DiveImplementation::prepare(config, cache, &golden_oracle, &bin)?;
+        dive.profile = match &o.impl_profile {
+            Some(p) => Profile::parse(p)?,
+            None => Profile::from_env()?.unwrap_or_default(),
+        };
+        if !o.impl_options.is_empty() {
+            return Err(Error::Usage(
+                "the symbolic strategies take no --impl-option".to_owned(),
+            ));
+        }
+        let imp = SymbolicImplementation { dive, strategy };
         pipeline::run(config, cache, &imp, None, &opts)?
     } else if let Some(path) = imp_spec.strip_prefix("adapter:") {
         if o.impl_profile.is_some() {

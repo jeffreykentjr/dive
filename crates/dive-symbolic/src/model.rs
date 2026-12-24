@@ -6,7 +6,7 @@
 //! - [`Model`]: the data, field for field what `SourceModel` holds;
 //! - [`Dialect`]: the methods a subclass overrides, as hooks;
 //! - the functions of the other modules, which take a [`Cx`] that lends them
-//!   the manager, the model, the dialect, the limits and the probe.
+//!   the manager, the model, the dialect and the limits.
 //!
 //! A [`Bound`] is a model with the dialect that built it; a session keeps the
 //! previous revision's `Bound` to reuse its layers.
@@ -29,7 +29,6 @@ use crate::error::{Coord, Error};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::ordered::OrderedMap;
-use crate::probe::Probe;
 use crate::pyrepr::Key;
 use crate::value::Value;
 
@@ -291,6 +290,19 @@ pub struct Lazy {
     pub readings: Cell<usize>,
 }
 
+impl Lazy {
+    /// `body` to be read in `env`, not read yet.
+    #[must_use]
+    pub fn new(body: ExprId, env: Env) -> Self {
+        Self {
+            body,
+            env,
+            memo: RefCell::default(),
+            readings: Cell::default(),
+        }
+    }
+}
+
 /// The most contexts one lazy `LET` value is read under before the reading
 /// is refused ([`LAZY_READINGS_REASON`]): a chain of definitions that each
 /// split the next one's context doubles them at every level.
@@ -407,6 +419,9 @@ pub struct Model {
     /// Whether `Init` or the layout is being read: state reads must come
     /// from the branch's assignments.
     pub reading_init: bool,
+    /// Whether the set of `x' \in S` is being read, whose members the action
+    /// enumerates one by one, as `Init` does.
+    pub enumerating: bool,
     /// Whether `e'` is being read: every state read is of the successor, as
     /// far as the conjuncts to its left have assigned it.
     pub priming: bool,
@@ -470,6 +485,11 @@ pub struct Model {
     /// ([`crate::ops::reached`]), refused or recorded: a `LET` value whose
     /// eager reading moves it is read where it is used instead.
     pub partials_met: u64,
+    /// Whether an invariant has a record layout, so that the whole-values
+    /// route can take the model. A second assignment in `Init` is then
+    /// refused here: that route is written for `Init == TypeOK /\ ...`, and
+    /// this refusal is what sends the model to it.
+    pub record_layout: bool,
     /// One log per [`Lazy`] reading in progress, innermost last: the
     /// partial operator states recorded inside it, joined by reason, which a
     /// repeat of the reading replays.
@@ -484,6 +504,9 @@ pub struct Model {
     pub properties: Vec<(String, Bdd)>,
     /// One entry per merged action witness: its guard and effect.
     pub action_effects: Vec<(Bdd, Effect)>,
+    /// The steps an `ACTION_CONSTRAINT` rejects: the guard of each with its
+    /// effect. `action_effects` holds the others.
+    pub excluded_effects: Vec<(Bdd, Effect)>,
     /// The multiset of `action_effects`.
     pub effects: OrderedMap<(Bdd, Effect), u64>,
     /// Ablation: one partition per effect.
@@ -520,6 +543,7 @@ impl Model {
             names,
             state: OrderedMap::new(),
             reading_init: true,
+            enumerating: false,
             priming: false,
             stale_reads: 0,
             updates: 0,
@@ -540,12 +564,14 @@ impl Model {
             action_partials: OrderedMap::new(),
             invariant_partials: OrderedMap::new(),
             partials_met: 0,
+            record_layout: false,
             partial_logs: Vec::new(),
             initial: manager.constant(false),
             initial_generated: BigUint::default(),
             constraint: manager.constant(true),
             properties: Vec::new(),
             action_effects: Vec::new(),
+            excluded_effects: Vec::new(),
             effects: OrderedMap::new(),
             single_partition: false,
             roles: Vec::new(),
@@ -764,9 +790,13 @@ pub struct Cx<'a> {
     /// The session's limits.
     pub limits: &'a Limits,
     /// Where stage events go.
-    pub probe: &'a mut dyn Probe,
     pub(crate) image_threads: usize,
     pub(crate) adaptive_layers: bool,
+    /// The layers a refinement pass starts from, and on [`Error::Grow`] the
+    /// ones it leaves for the next.
+    pub(crate) resume: Option<crate::refine::Resume>,
+    /// Whether this pass started from those layers.
+    pub(crate) resumed: bool,
     depth: usize,
     /// What TLC has evaluated to TRUE before reaching the expression being
     /// evaluated: the conjuncts to its left, the enclosing `IF` condition,
@@ -787,7 +817,6 @@ impl<'a> Cx<'a> {
         model: &'a mut Model,
         dialect: &'a dyn Dialect,
         limits: &'a Limits,
-        probe: &'a mut dyn Probe,
     ) -> Self {
         Self {
             ir,
@@ -795,9 +824,10 @@ impl<'a> Cx<'a> {
             model,
             dialect,
             limits,
-            probe,
             image_threads: 1,
             adaptive_layers: false,
+            resume: None,
+            resumed: false,
             depth: 0,
             context: None,
             action_formula: false,

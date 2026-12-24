@@ -1,6 +1,6 @@
 //! Comparisons of tuples of different lengths (#1959).
 
-mod symbolic_golden;
+use crate::symbolic_golden;
 
 use symbolic_golden::Checked;
 

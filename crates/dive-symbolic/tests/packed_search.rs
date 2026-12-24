@@ -30,7 +30,6 @@ use dive_symbolic::packed::search::{
     BITSET_EXHAUSTED, Counts, Failed, MEMORY_EXHAUSTED, Outcome as Found, Violation, search,
 };
 use dive_symbolic::packed::witness::{NOT_REPRODUCED, witness};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{Error, Limits, Status};
 use serde_json::{Value, json};
 
@@ -142,6 +141,7 @@ fn document(model: &Value) -> Outcome<SymbolicInput> {
             .as_bool()
             .ok_or("no check_deadlock")?,
         constants,
+        action_constraints: Vec::new(),
         constraints: named("constraints")?
             .into_iter()
             .map(|named| named.expr)
@@ -171,15 +171,7 @@ fn bind(manager: &mut Manager, model: &Value) -> Outcome<Result<Bound, String>> 
 fn lower_bound(manager: &mut Manager, bound: &mut Bound) -> Result<Program, Error> {
     let limits = Limits::default();
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &ir,
-        manager,
-        &mut bound.model,
-        &*bound.dialect,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, &limits);
     lower::lower(&mut cx)
 }
 

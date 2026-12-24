@@ -99,3 +99,9 @@ Decision:
     - depth for constant-only models (`508aaf05f`).
 
     Two differences there have no recorded commit and stay `disagree`: v1.7.4 omits the depth after a liveness violation, and it cannot resolve a nested module that an earlier module in the same file extends.
+- **Apalache as a second oracle for symbolic questions (2026-12-22).**
+  `[[apalache]]` pins one build by the SHA-256 of an upstream container-image
+  layer and of the jar in it, with its own Temurin JRE. No release has the
+  fixes for apalache#3493, #3503 and #3504, so the pin is upstream CI's build of
+  `3fd4af603`. Its goldens are separate from TLC's and ask separate questions
+  (`conformance/apalache/queries.toml`); TLC goldens are unaffected.

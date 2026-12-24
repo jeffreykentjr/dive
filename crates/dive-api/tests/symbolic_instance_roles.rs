@@ -170,7 +170,7 @@ fn a_named_renaming_instance_is_read_through() -> Checked {
 }
 
 #[test]
-fn instances_with_different_captures_are_refused_or_written_out() -> Checked {
+fn instances_with_different_captures_are_written_out() -> Checked {
     let folder = Folder::new("captures")?;
     // Conflating the two values of N would change the answer: with N = 2 the
     // counter stays below 3, with N = 5 it reaches 3.
@@ -181,11 +181,8 @@ fn instances_with_different_captures_are_refused_or_written_out() -> Checked {
     let renamed = "---- MODULE Wrap ----\nEXTENDS Naturals\nCONSTANT N\nVARIABLE y\n\
                    INSTANCE Counter WITH x <- y\n====\n";
     let (status, row) = folder.check(pair, "INIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n")?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        text(&row, "reason"),
-        "Dive frontend: instance binding of N to an expression"
-    );
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe");
     // Renaming `x` to `y` is written out: Core reaches y = 3 after three
     // steps with N = 5.
     let (status, row) = folder.check(renamed, CFG)?;
@@ -287,10 +284,11 @@ fn a_constant_substituted_by_a_closed_expression_is_read_as_it() -> Checked {
     assert_eq!(ending(&row), "Safe");
     assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
     folder.replay()?;
-    // `x \notin Nat` never holds, and quantifying over `Int` is refused by
-    // name.
+    // The initial 0 is in `Int` and so not in `Int \ Nat`; quantifying over
+    // `Int` is refused by name.
     let (status, row) = folder.check(&slots("Int \\ Nat", "Safe"), CFG)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), Some(0));
     let (status, row) = folder.check(&slots("Int", "Counted"), CFG)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert!(

@@ -1,0 +1,53 @@
+//! A global cfg entry wins over a module-scoped one (#2138), with the counts
+//! pinned TLC gives.
+#![allow(clippy::expect_used, reason = "test fixtures")]
+
+use std::path::PathBuf;
+
+use dive_api::{CheckRequest, check_file};
+
+#[test]
+fn a_global_entry_wins_over_a_module_scoped_one() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/substitution-precedence/specifications");
+    for (name, distinct) in [
+        ("StandardOperator", 8),
+        ("StandardSet", 2),
+        ("ValueOverScoped", 3),
+    ] {
+        let file = corpus.join(name).join(format!("{name}.tla"));
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                config: Some(file.with_extension("cfg")),
+                file: file.clone(),
+                compat_tlc,
+                ..CheckRequest::default()
+            })
+            .expect("check")
+            .to_json();
+            assert_eq!(report["verdict"], "success", "{name}");
+            assert_eq!(report["statistics"]["distinct"], distinct, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_scoped_entry_reaches_uses_through_a_local_instance() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/substitution-precedence/specifications");
+    for name in ["LocalInstanceRoot", "LocalInstanceMiddle"] {
+        let file = corpus.join(name).join(format!("{name}.tla"));
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                config: Some(file.with_extension("cfg")),
+                file: file.clone(),
+                compat_tlc,
+                ..CheckRequest::default()
+            })
+            .expect("check")
+            .to_json();
+            assert_eq!(report["verdict"], "success", "{name}");
+            assert_eq!(report["statistics"]["distinct"], 8, "{name}");
+        }
+    }
+}
