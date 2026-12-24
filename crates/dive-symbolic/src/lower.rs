@@ -3,7 +3,7 @@
 //! This is the only walk over TLA+ that the transition form needs: a backend
 //! reads [`System`] and never the IR. A construct outside the fragment is
 //! refused by name; nothing is approximated, except that a partial operator
-//! under a quantifier or function constructor raises its fault when any
+//! under a quantifier, set map or function constructor raises its fault when any
 //! element would fail, where TLC may stop at an earlier element.
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -233,6 +233,32 @@ impl Lower<'_> {
             self.faults.push(Fault { when, ..f });
         }
         Ok((bind, out))
+    }
+
+    /// The body of a set map over `bounds`, the first of which ranges over
+    /// `domain`, and the binders in `binds`, outermost first.
+    fn map_body(
+        &mut self,
+        bounds: &[(u32, ExprId)],
+        domain: TermId,
+        expr: ExprId,
+        env: &Rc<Env>,
+        binds: &mut Vec<(BindId, TermId)>,
+    ) -> R<TermId> {
+        let Some((&(slot, _), rest)) = bounds.split_first() else {
+            return Err("set map without a bound".into());
+        };
+        let mut inner = Vec::new();
+        let (bind, body) = self.under_bind(domain, slot, env, |s, env| match rest.first() {
+            Some(&(_, next)) => {
+                let next = s.value(next, env)?;
+                s.map_body(rest, next, expr, env, &mut inner)
+            }
+            None => s.value(expr, env),
+        })?;
+        binds.push((bind, domain));
+        binds.append(&mut inner);
+        Ok(body)
     }
 
     fn single(bounds: &[Bound]) -> R<Vec<(u32, ExprId)>> {
@@ -471,20 +497,10 @@ impl Lower<'_> {
             }
             Expr::SetMap { expr, bounds } => {
                 let b = Self::single(bounds)?;
-                let mut env = env.clone();
+                let &(_, first) = b.first().ok_or("set map without a bound")?;
+                let domain = self.value(first, env)?;
                 let mut binds = Vec::new();
-                for (slot, d) in b {
-                    let domain = self.value(d, &env)?;
-                    let bind = self.fresh();
-                    let x = self.t(Term::Bound(bind));
-                    env = Self::bind_slot(&env, slot, x);
-                    binds.push((bind, domain));
-                }
-                let mark = self.faults.len();
-                let body = self.value(*expr, &env)?;
-                if self.faults.len() != mark {
-                    return Err("partial operator under set map".into());
-                }
+                let body = self.map_body(&b, domain, *expr, env, &mut binds)?;
                 self.t(Term::Map { binds, body })
             }
             Expr::FcnCons { bounds, body } => {

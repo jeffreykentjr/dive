@@ -93,6 +93,23 @@ Inv == f[<<1, 3>>] < 3
 }
 
 #[test]
+fn a_partial_operator_under_a_set_map_leaves_a_fault_behind() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE f
+Init == f = [p \in {1, 2} |-> 0]
+Next == f' = f
+Inv == {f[i] : i \in {1, 2}} = {0}
+====
+",
+        CFG,
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert_eq!(system.invariants[0].faults.len(), 1);
+}
+
+#[test]
 fn a_construct_outside_the_fragment_is_refused_by_name() {
     let refused = lower(
         r"---- MODULE Lowered ----
