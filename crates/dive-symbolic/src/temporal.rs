@@ -738,6 +738,42 @@ fn fair(
     }))
 }
 
+/// A walk from a state of `start` to `entry`, `entry` last. The prefix may
+/// use any edge the tableau allows.
+fn prefix(
+    cx: &mut Cx<'_>,
+    product: &Product<'_>,
+    entry: &Point,
+    start: &Set,
+    all: &Set,
+) -> Result<Vec<Point>, Error> {
+    let nodes = product.nodes.len();
+    let edges = product.edges.len();
+    let here = single(cx, product, entry)?;
+    Ok(if intersect(cx, start, &here)?
+        .iter()
+        .any(|f| !cx.manager.is_false(f))
+    {
+        vec![entry.clone()]
+    } else {
+        let into = {
+            let set = single(cx, product, entry)?;
+            (0..nodes)
+                .map(|n| {
+                    (0..edges)
+                        .map(|e| product.pre_edge(cx, &set, n, e, &product.label))
+                        .collect()
+                })
+                .collect::<Result<Vec<Vec<Bdd>>, Error>>()?
+        };
+        let mut walk = path(cx, product, start, all, &product.label, &into)?;
+        // The last step of the walk goes to the entry itself.
+        let last = walk.len() - 1;
+        walk[last] = entry.clone();
+        walk
+    })
+}
+
 /// A lasso through a terminal strongly connected part of the fair states.
 fn extract(
     cx: &mut Cx<'_>,
@@ -777,30 +813,7 @@ fn extract(
             })
             .collect()
     };
-    // The prefix may use any edge the tableau allows.
-    let here = single(cx, product, &entry)?;
-    let mut prefix = if intersect(cx, start, &here)?
-        .iter()
-        .any(|f| !cx.manager.is_false(f))
-    {
-        vec![entry.clone()]
-    } else {
-        let into = {
-            let set = single(cx, product, &entry)?;
-            (0..nodes)
-                .map(|n| {
-                    (0..edges)
-                        .map(|e| product.pre_edge(cx, &set, n, e, &product.label))
-                        .collect()
-                })
-                .collect::<Result<Vec<Vec<Bdd>>, Error>>()?
-        };
-        let mut walk = path(cx, product, start, all, &product.label, &into)?;
-        // The last step of the walk goes to the entry itself.
-        let last = walk.len() - 1;
-        walk[last] = entry.clone();
-        walk
-    };
+    let mut prefix = prefix(cx, product, &entry, start, all)?;
     let mut cycle = vec![entry.clone()];
     let mut goals = recurring;
     for (_, again) in &pairs {
