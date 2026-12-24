@@ -204,6 +204,7 @@ pub(super) fn export(
         Applies {
             failing_views: searches,
             action_constraints: searches && matches!(request.strategy, Strategy::Symbolic),
+            action_properties: searches && matches!(request.strategy, Strategy::Symbolic),
         },
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
