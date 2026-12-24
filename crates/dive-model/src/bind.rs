@@ -500,6 +500,14 @@ impl<'a> Binder<'a> {
                 return Err(BindError::tlc(Ec::TlcNoModules, &[&k]).into());
             }
         }
+        // TLC reads an operator's global value or substitution before a
+        // module-scoped one. The two are kept in separate tables downstream,
+        // so drop the shadowed entry here.
+        for (name, d) in &root_defs {
+            if overrides.contains_key(name.as_str()) || table.contains_key(name.as_str()) {
+                self.t.body_obj.remove(d);
+            }
+        }
         Ok(())
     }
 
