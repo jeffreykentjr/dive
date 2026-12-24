@@ -26,7 +26,7 @@ Named inductive predicates and source obligations are checked from Rust
 
 A symbolic strategy checks safety only: invariants, deadlock and, where noted
 below, action properties. Temporal
-properties, fairness, `VIEW` and expressions outside the
+properties, fairness and expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
 without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
@@ -691,7 +691,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
-| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves |
+| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves; `VIEW`, so every state is visited ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)) |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
@@ -759,11 +759,12 @@ the number of states.
 These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
-- temporal properties, fairness, `VIEW`, `ACTION_CONSTRAINT` outside an
-  exhaustive `symbolic` check of one revision or a `symbolic-path` check, both
-  without symmetry, action properties outside those checks, a `PROPERTY` that
-  is a state predicate without `[]`, stateful operators and expressions outside
-  the supported fragment;
+- temporal properties, fairness, `VIEW` under `--compat=tlc` or one that is more
+  than state variables and literals in tuples and records, `ACTION_CONSTRAINT`
+  outside an exhaustive `symbolic` check of one revision or a `symbolic-path`
+  check, both without symmetry, action properties outside those checks, a
+  `PROPERTY` that is a state predicate without `[]`, stateful operators and
+  expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
   instantiated. `C` gets the value `dive check` gives it in the same
