@@ -72,9 +72,9 @@
       "ExceptAtProduct.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "Goldens for the EXCEPT and product cases",
+    "reason": "The corpus gained the EXCEPT and product cases",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T16:08:12Z",
-    "elapsed_ms": 161
+    "generated_at": "2026-12-24T17:01:27Z",
+    "elapsed_ms": 179
   }
 }

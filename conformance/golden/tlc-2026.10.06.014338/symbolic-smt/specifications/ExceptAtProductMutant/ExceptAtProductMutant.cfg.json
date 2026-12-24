@@ -284,9 +284,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "Goldens for the EXCEPT and product cases",
+    "reason": "The corpus gained the EXCEPT and product cases",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T16:08:12Z",
-    "elapsed_ms": 393
+    "generated_at": "2026-12-24T17:01:25Z",
+    "elapsed_ms": 412
   }
 }

@@ -108,9 +108,9 @@
       "$TMP/states"
     ],
     "timeout_seconds": 300,
-    "reason": "Goldens for the EXCEPT and product cases",
+    "reason": "The corpus gained the EXCEPT and product cases",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T16:08:11Z",
-    "elapsed_ms": 368
+    "generated_at": "2026-12-24T17:01:24Z",
+    "elapsed_ms": 406
   }
 }
