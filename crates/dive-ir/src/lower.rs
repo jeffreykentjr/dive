@@ -154,7 +154,7 @@ struct Lowerer<'a> {
     in_std_body: bool,
     root: ModuleId,
     root_node: Option<NodeId>,
-    other_std_uses: BTreeSet<ExprId>,
+    other_std_uses: BTreeSet<(ExprId, u32)>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -504,6 +504,39 @@ impl<'a> Lowerer<'a> {
             return true;
         };
         self.m.context(root.ctx).get(Key::Sym(od.name)) == Some(op)
+    }
+
+    /// Whether a use of `op` written at `at` names another copy of a
+    /// Java-implemented operator. A standard module's own uses are never
+    /// evaluated.
+    fn is_other_copy(&mut self, at: NodeId, op: NodeId) -> bool {
+        let written_by_user = self
+            .origin_of(at)
+            .file
+            .and_then(|f| self.files.get(f.index()))
+            .is_some_and(|f| !f.standard);
+        written_by_user && !self.is_root_symbol(op)
+    }
+
+    /// Records which operators passed by `values`, the operands or
+    /// substitutions of `e`, are such copies. `slot` is where the first one
+    /// stands in [`Expr::op_refs`].
+    fn note_passed_copies(
+        &mut self,
+        e: ExprId,
+        mut slot: u32,
+        values: impl Iterator<Item = NodeId>,
+    ) {
+        for value in values {
+            let NodeKind::OpArg(d) = &self.m.node(value).kind else {
+                continue;
+            };
+            let op = d.op;
+            if self.std_of(op).is_some() && self.is_other_copy(value, op) {
+                self.other_std_uses.insert((e, slot));
+            }
+            slot += 1;
+        }
     }
 
     // ---- Definitions -----------------------------------------------------
@@ -947,13 +980,15 @@ impl<'a> Lowerer<'a> {
                     Some(b) => self.expr(b),
                     None => self.push(Expr::Unevaluable(Unevaluable::Proof), node),
                 };
-                self.push(
+                let e = self.push(
                     Expr::Subst {
                         bindings: bindings.into(),
                         body,
                     },
                     node,
-                )
+                );
+                self.note_passed_copies(e, 0, substs.iter().map(|s| s.expr));
+                e
             }
             NodeKind::OpArg(d) => {
                 // An operator where an expression is expected; SANY only
@@ -1224,6 +1259,12 @@ impl<'a> Lowerer<'a> {
     }
 
     fn appl(&mut self, node: NodeId, d: &OpApplData) -> ExprId {
+        let e = self.appl_node(node, d);
+        self.note_passed_copies(e, 1, d.operands.iter().copied().flatten());
+        e
+    }
+
+    fn appl_node(&mut self, node: NodeId, d: &OpApplData) -> ExprId {
         let op = d.operator;
         match &self.m.node(op).kind {
             NodeKind::OpDef(od) => match od.kind {
@@ -1293,14 +1334,8 @@ impl<'a> Lowerer<'a> {
                 node,
             );
             self.refuse(s, e);
-            // A standard module's own uses are never evaluated.
-            let written_by_user = self
-                .origin_of(node)
-                .file
-                .and_then(|f| self.files.get(f.index()))
-                .is_some_and(|f| !f.standard);
-            if written_by_user && !self.is_root_symbol(op) {
-                self.other_std_uses.insert(e);
+            if self.is_other_copy(node, op) {
+                self.other_std_uses.insert((e, 0));
             }
             return e;
         }
