@@ -345,10 +345,6 @@ fn walk_refusals() -> Outcome<()> {
             "choice without assignment in action guard",
         ),
         (
-            paint(KEEP).replace("got = {}", r"got \in SUBSET Colors"),
-            "Init choice over a non-atomic set",
-        ),
-        (
             paint(KEEP).replace("Init == x = A", "Init == FALSE /\\ x = A"),
             "empty Init",
         ),

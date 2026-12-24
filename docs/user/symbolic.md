@@ -25,7 +25,7 @@ Named inductive predicates and source obligations are checked from Rust
 ([below](#named-induction-and-source-obligations)).
 
 A symbolic strategy checks invariants, deadlock and, where noted below,
-action and temporal properties. `VIEW` and expressions outside the
+action and temporal properties. Expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
 without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
@@ -124,10 +124,13 @@ action with `scalar assignment outside finite layout`.
 
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
-refusal. Without one, `--strategy symbolic-path` and a property proof infer
-the layout from Init, and the other strategies refuse. A symbolic path also
-checks again over an inferred layout when a state leaves the chosen one
-(`layout: "inferred"`).
+refusal. When no invariant gives a finite layout, as with `x \in Nat`, a
+variable it does not declare, or no type invariant at all,
+`--strategy symbolic`, `symbolic-path` and a property proof infer the layout
+from Init and grow it by the values reached states assign (`layout:
+"inferred"`). `symbolic` does not do this under `SYMMETRY`, `--prove-inductive`
+or a predicate file, and the other strategies refuse. A symbolic path also
+checks again over an inferred layout when a state leaves the chosen one.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -464,9 +467,9 @@ deadlock unchecked. With `CHECK_DEADLOCK FALSE`, `deadlock` is `disabled`.
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of
 finite functions such as `table \in [Node -> SUBSET Key]`. Without
-`--type-invariant` and without a `TypeInvariant` operator, the checker infers a
-layout from Init and the actions and certifies it before use
-(`layout: "inferred"`).
+`--type-invariant` and without a `TypeInvariant` operator, or when the one
+named gives no finite layout, the checker infers a layout from Init and the
+actions and certifies it before use (`layout: "inferred"`).
 
 Passing both `--verify-predicate OLD --write-predicate NEW` repairs a
 candidate: if the old predicate still proves, it is reused
@@ -487,8 +490,10 @@ searches it breadth first over a membership bitset, with `--workers` from 1 to
 when the model has proved index symmetry with two to six interchangeable
 lanes. Under `SYMMETRY` it takes only model values that index functions or sets
 directly; model values in scalar fields, records, or set members used as indexes
-are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next`, supports configured invariants and
-deadlock, and refuses state constraints. No compiler or toolchain is used.
+are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next` and supports configured invariants,
+deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
+is generated and has its invariants checked, and is neither counted as distinct
+nor expanded. No compiler or toolchain is used.
 
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
@@ -524,7 +529,8 @@ the reachable ones, and only when that set is inductive; otherwise the row
 names the failing obligation in `predicate_not_written` and no file is
 written. `--verify-predicate` proves an edited model safe with the file, even
 when process names, their number or the order of statuses change.
-`--prove-inductive` proves the support directly.
+`--prove-inductive` proves the support directly. Core evaluates any `ASSUME`
+first; a false one ends the check with `assumption-failure`.
 
 ## Finite-induction certificates
 
@@ -540,6 +546,11 @@ configured invariants against the certificate, including successors that
 leave a state constraint. Passing `--verify-predicate IN --write-predicate OUT`
 transfers a candidate from another proof and writes a certificate for the
 current model.
+
+The configuration names `INIT` and `NEXT`, or a `SPECIFICATION`, of which the
+safety part is checked. A false `ASSUME` ends the check with
+`assumption-failure`. `SYMMETRY`, `VIEW`, `ACTION_CONSTRAINT` and properties
+are refused.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and
@@ -700,7 +711,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
-| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves |
+| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves; `VIEW`, so every state is visited ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)) |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
@@ -769,11 +780,12 @@ These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
 - temporal properties outside an exhaustive `symbolic` check of one revision
-  without symmetry, `VIEW`, `ACTION_CONSTRAINT` outside an exhaustive
-  `symbolic` check of one revision or a `symbolic-path` check, both without
-  symmetry, action properties outside those checks, a `PROPERTY` that is a
-  state predicate without `[]`, stateful operators and expressions outside the
-  supported fragment;
+  without symmetry or `VIEW`, `VIEW` under `--compat=tlc`, in proofs and path
+  queries a `VIEW` that is more than state variables and literals in tuples and
+  records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
+  revision or a `symbolic-path` check, both without symmetry, action properties
+  outside those checks, a `PROPERTY` that is a state predicate without `[]`,
+  stateful operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
   instantiated. `C` gets the value `dive check` gives it in the same
@@ -781,10 +793,10 @@ feature:
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
   Operator substitutions (`Op <- Other`) and module-scoped bindings
-  (`Op <- [M] Other`) are read as `dive check` reads them. A substitution
-  whose target is itself configured, such as `H <- B` beside
-  `B <- [M] E`, and operator constants with parameters (`Op(a) = v`) are
-  refused;
+  (`Op <- [M] Other`) are read as `dive check` reads them, including
+  `H <- B` beside `B <- [M] E`. A substitution whose target is otherwise
+  configured, such as by `B = [M] 7`, and operator constants with parameters
+  (`Op(a) = v`) are refused;
 - any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and
