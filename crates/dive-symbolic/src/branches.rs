@@ -222,6 +222,10 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         Expr::Junction { kind, items, .. } => {
             return junction(cx, call, node.level, *kind, items, emit);
         }
+        // `lab :: e` is `e`, in action position too.
+        Expr::Label { body, .. } => {
+            return recurse(cx, call, *body, call.env, call.action_conjunct, emit);
+        }
         // Out of line, so that this recursive walk keeps a small frame.
         Expr::Quant { kind, bounds, body } if !call.init && node.level == Level::State => {
             let forall = matches!(kind, QuantKind::Forall);

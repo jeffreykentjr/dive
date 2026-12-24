@@ -197,7 +197,9 @@ choices, except for an `Init` that gives each variable its own `x \in S` or
 `x = e` over values of the layout: that one is built directly, whatever the
 number of initial states. `Next` may use bounded choices, disjunction,
 `UNCHANGED` of variables and of tuples and definitions of them at any depth,
-such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions, conjuncts that
+such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
+(without `OTHER`, a reached state with no true guard is refused), labels,
+conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,

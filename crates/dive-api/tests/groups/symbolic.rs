@@ -27,6 +27,8 @@ mod symbolic_boolean_guard;
 mod symbolic_boolean_select;
 #[path = "../symbolic_budget.rs"]
 mod symbolic_budget;
+#[path = "../symbolic_case_values.rs"]
+mod symbolic_case_values;
 #[path = "../symbolic_cfg_functions.rs"]
 mod symbolic_cfg_functions;
 #[path = "../symbolic_cfg_tuples.rs"]

@@ -717,7 +717,7 @@ Unary == UNION {1}
 NotAFunction == DOMAIN 1
 SetKind == {1} \cup [p \in {1} |-> 1]
 Mixed == {1, "one"}
-Case == CASE TRUE -> TRUE
+NoArm == CASE FALSE -> TRUE
 "#,
         &[
             ("Application", "function application"),
@@ -729,8 +729,28 @@ Case == CASE TRUE -> TRUE
             ("NotAFunction", "DOMAIN of a value that is not a function"),
             ("SetKind", "set operation kind"),
             ("Mixed", "incomparable finite values"),
-            ("Case", "IR expression Case"),
+            ("NoArm", "CASE with no conditions true"),
         ],
+    )
+}
+
+/// The first true guard wins, no later guard is read, `OTHER` covers the rest
+/// and a label is its body.
+#[test]
+fn a_case_takes_its_first_true_arm() -> Outcome<()> {
+    with_defs(
+        r#"
+First == CASE FALSE -> FALSE [] TRUE -> TRUE [] TRUE -> FALSE
+Unread == CASE TRUE -> TRUE [] {1}[1] -> FALSE
+Fallback == CASE FALSE -> FALSE [] OTHER -> TRUE
+Labeled == L:: TRUE
+"#,
+        |cx| {
+            for name in ["First", "Unread", "Fallback", "Labeled"] {
+                assert!(truth(cx, name)?, "{name}");
+            }
+            Ok(())
+        },
     )
 }
 
