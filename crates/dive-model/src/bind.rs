@@ -669,8 +669,44 @@ impl<'a> Binder<'a> {
         }
     }
 
+    /// TLC looks a substituted name up once: `H <- B` gives `H` the body of
+    /// `B`, even when a module-scoped entry replaces `B` where it is used.
+    /// Lookups here chain, so such an entry moves to an id that the uses of
+    /// `B` name and `H <- B` does not.
+    fn separate_overridden_targets(&mut self) {
+        let ir = self.t.ir.clone();
+        let mut targets: Vec<DefId> = self
+            .t
+            .tool_obj
+            .values()
+            .chain(self.t.body_obj.values())
+            .chain(self.t.consts.iter().flatten())
+            .filter_map(|l| match l {
+                Look::Def(r) => Some(*r),
+                _ => None,
+            })
+            .filter(|&r| {
+                ir.def(r).std.is_none()
+                    && !self.t.tool_obj.contains_key(&r)
+                    && match self.t.body_obj.get(&r) {
+                        Some(Look::Def(x) | Look::Java(_, x)) => *x != r,
+                        Some(Look::Value(_) | Look::Literal(_)) | None => false,
+                    }
+            })
+            .collect();
+        targets.sort_unstable_by_key(|d| d.index());
+        targets.dedup();
+        for target in targets {
+            let uses = Arc::make_mut(&mut self.t.ir).split_uses(target);
+            if let Some(entry) = self.t.body_obj.remove(&target) {
+                self.t.body_obj.insert(uses, entry);
+            }
+        }
+    }
+
     /// Builds the evaluator once the constants and overrides are bound.
     pub(crate) fn build_evaluator(&mut self) -> R<()> {
+        self.separate_overridden_targets();
         self.bind_effects();
         let ir = self.t.ir.clone();
         let mut model = dive_eval::Model::new(ir.clone());
