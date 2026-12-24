@@ -144,7 +144,10 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
         cx.model.check_action_partials(cx.manager, &admitted)?;
     }
     if cx.model.doc.check_deadlock {
-        let guards = actions(cx)?;
+        // A state whose every step an `ACTION_CONSTRAINT` rejects has
+        // successors, as TLC counts them.
+        let mut guards = actions(cx)?;
+        guards.extend(partition::excluded(cx)?);
         let enabled = cx.manager.any(guards.iter().map(|(guard, _)| guard))?;
         let disabled = cx.manager.not(&enabled)?;
         let bad = cx.manager.and(&constraint, &disabled)?;
@@ -364,6 +367,17 @@ fn walk(
                 source_nodes,
             },
         )?;
+        if let Some((ending, target, beyond)) = rejected_violation(cx, &sources, &reached)? {
+            if let Some(retained) = &mut layers {
+                retained.push(beyond);
+            }
+            return Ok(Walk::Violation {
+                layers,
+                depth: depth + 1,
+                target,
+                ending,
+            });
+        }
         let successors = forward.image(cx, &sources)?;
         let unseen = cx.manager.not(&reached)?;
         frontier = cx.manager.and(&successors, &unseen)?;
@@ -384,6 +398,38 @@ fn walk(
         depth: admitted_depth,
         reached,
     })
+}
+
+/// TLC checks the invariants of a successor its `ACTION_CONSTRAINT`
+/// rejects, without going on from it. The first invariant such a successor
+/// of `sources` fails, the failing states, and every state looked at.
+fn rejected_violation(
+    cx: &mut Cx<'_>,
+    sources: &Bdd,
+    reached: &Bdd,
+) -> Result<Option<(Ending, Bdd, Bdd)>, Error> {
+    let rejected = partition::excluded(cx)?;
+    if rejected.is_empty() {
+        return Ok(None);
+    }
+    let mut beyond = cx.manager.constant(false);
+    for (guard, parts) in rejected {
+        let emitted = image(cx, sources, &guard, &parts)?;
+        beyond = cx.manager.or(&beyond, &emitted)?;
+    }
+    // A state already reached has passed.
+    let unseen = cx.manager.not(reached)?;
+    let beyond = cx.manager.and(&beyond, &unseen)?;
+    cx.model.check_invariant_partials(cx.manager, &beyond)?;
+    for (name, property) in &cx.model.properties {
+        let bad = cx.manager.not(property)?;
+        let target = cx.manager.and(&beyond, &bad)?;
+        if !cx.manager.is_false(&target) {
+            let ending = Ending::Invariant { name: name.clone() };
+            return Ok(Some((ending, target, beyond)));
+        }
+    }
+    Ok(None)
 }
 
 fn closure_counts(cx: &mut Cx<'_>, reached: &Bdd) -> Result<(Bdd, Counts), Error> {
@@ -580,6 +626,7 @@ mod tests {
             assumptions: Vec::new(),
             check_deadlock: true,
             constants: Vec::new(),
+            action_constraints: Vec::new(),
             constraints: Vec::new(),
             explicit_deadlock: false,
             overrides: BTreeMap::new(),

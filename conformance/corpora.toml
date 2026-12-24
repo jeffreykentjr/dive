@@ -652,6 +652,13 @@ path = "conformance/corpus/symbolic-finite-set"
 license = "MIT"
 layout = "examples-manifest"
 
+# The `TLC` module's operators in the symbolic strategies (#1977).
+[[corpus]]
+id = "symbolic-tlc-module"
+path = "conformance/corpus/symbolic-tlc-module"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"
@@ -807,5 +814,17 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-set-to-seq"
 path = "conformance/corpus/symbolic-set-to-seq"
+license = "MIT"
+layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-instance"
+path = "conformance/corpus/symbolic-instance"
+license = "MIT"
+layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-action"
+path = "conformance/corpus/symbolic-action"
 license = "MIT"
 layout = "examples-manifest"

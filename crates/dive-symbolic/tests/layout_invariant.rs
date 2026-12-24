@@ -65,6 +65,7 @@ fn document(source: &str, names: &[&str]) -> Outcome<SymbolicInput> {
         assumptions: Vec::new(),
         check_deadlock: false,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,

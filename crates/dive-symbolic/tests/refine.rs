@@ -75,6 +75,7 @@ fn document(revision: &Revision<'_>) -> Outcome<SymbolicInput> {
         assumptions: Vec::new(),
         check_deadlock: revision.deadlock,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: vec![body(&ir, revision.constraint)?],
         explicit_deadlock: false,
         format: InputFormat::Safety,

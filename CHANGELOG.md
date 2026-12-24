@@ -5,6 +5,9 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies read `:>`, `@@`, `Assert`, `Print` and `PrintT`, which they refused as `IR standard operator`. A reached state with a failing `Assert` is refused by name, and nothing is printed ([D-066](docs/tlc-differences.md#d-066-symbolic-checks-print-nothing)). See the [symbolic guide](docs/user/symbolic.md).
+- `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
+- The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. An instance that binds a name to its own parameter is still refused.
 - The symbolic strategies read `SetToSeq` of a set of integers, Booleans, strings or model values. They refused it as `IR standard operator SequencesExtSetToSeq`.
 - The symbolic strategies check a specification with several initial predicates, such as `Init /\ Positive /\ [][Next]_v`, taking their conjunction as TLC does. They refused it. A refusal for a stateful operator now names the operator.
 - When a cfg gives an operator both a global value or substitution and a module-scoped one, such as `Len <- M1` and `Len <- [Sequences] M2`, `dive check` uses the global one, as TLC does; it used the scoped one and reported different states.
@@ -33,6 +36,7 @@ are in git history.
 - The symbolic strategies read a second primed assignment of a variable, or `UNCHANGED` of an assigned one, as a test of its value, as TLC does, instead of refusing it.
 - `--property-proof` no longer lists an invariant as implied when its definition can fail on the proved set and `Next` read it first; it is unchecked and the run is `unsupported`. It reported `inductive-safety` and exit code 0 where `dive check` stops with an evaluation error on a state a `CONSTRAINT` excludes.
 - Named induction reads each candidate conjunct where the ones before it hold, and actions from the states the candidate admits, so a partial operator that fails only elsewhere no longer refuses a valid proof.
+- The symbolic strategies no longer report success for `EXCEPT` on a function with a key of another kind than its domain, such as `!["a"]` on a function over integers, where TLC and `dive check` stop with an error.
 - `--strategy occupancy --write-predicate` writes a support file only when it is inductive; otherwise the row carries `predicate_not_written`. `--strategy finite-induction` keeps exit code 12 and one verdict row when `--trace` cannot be written, and `--verify-predicate` reports a resource limit as `stopped` (exit code 5) instead of an inconclusive proof.
 - `--strategy symbolic-path --k-induction` exits 3 when the induction step does not close (`induction-inconclusive`); it exited 0, so a script read an unproved model as passed. `executions-too-short` exits 0, as Core's bounded path does.
 - Every symbolic strategy and library call has a default memory budget and ends `stopped` with exit 5 instead of running out of memory. Only `auto` had one. `--max-memory auto` is accepted. The default is half of physical memory, or of the control group's limit where that is lower. `dive check` without a strategy keeps its default, half of physical memory.
