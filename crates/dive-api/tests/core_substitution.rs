@@ -57,7 +57,7 @@ fn a_scoped_value_on_a_standard_operator_is_ignored() {
     let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../conformance/corpus/substitution-precedence/specifications");
     for (name, verdict, distinct) in [
-        ("ScopedStandardValue", "safety-violation", 10),
+        ("ScopedStandardValue", "invariant-violation", 10),
         ("ScopedStandardValueInBase", "success", 16),
     ] {
         let file = corpus.join(name).join(format!("{name}.tla"));
