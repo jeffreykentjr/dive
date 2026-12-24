@@ -362,9 +362,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "UNCHANGED in an action constraint (#2071)",
+    "reason": "the corpus gained specifications, which changes its recorded identity",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T01:00:24Z",
-    "elapsed_ms": 368
+    "generated_at": "2026-12-24T13:34:00Z",
+    "elapsed_ms": 405
   }
 }
