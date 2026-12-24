@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `--strategy symbolic` and `symbolic-path` check a specification used as a property, such as `PROPERTY Abs!Spec` without fairness: its initial predicate on the initial states and its steps as an action property. They refused it.
 - `--strategy symbolic` and `symbolic-path` check action properties, `PROPERTY [][A]_v`, and `PROPERTY []P`; they refused every `PROPERTY`. A violation exits 13 with a validated trace ending on the violating step. See the [symbolic guide](docs/user/symbolic.md).
 - The symbolic strategies check a model whose configuration sets `VIEW`, which they refused. They visit every state, so a violation that the view hides from TLC is reported, and the row names `VIEW` in `not_applied`. TLC ends with an error where a view fails, so `symbolic`, `compiled` and `auto` checks of one revision evaluate a view that can fail on every state and do not report success where it has no value. Proofs and path queries admit only state variables and literals in tuples and records. `--compat=tlc` is still refused. See [D-067](docs/tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
 - With `K <- Nat` or `K <- Int` beside a cfg value for `Nat` or `Int`, `K` is the standard set, as in TLC; `dive check` gave `K` the value and could report success for a model with a violation.

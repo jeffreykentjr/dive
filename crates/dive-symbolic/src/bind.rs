@@ -232,6 +232,13 @@ fn formulas(
             .properties
             .push((invariant.name.clone(), predicate));
     }
+    for property in &doc.init_properties {
+        let value = eval::eval(cx, property.expr, env, unassigned)?;
+        let predicate = dialect::boolean(cx, &value)?;
+        cx.model
+            .init_properties
+            .push((property.name.clone(), predicate));
+    }
 
     cx.model.deferring = defers.then_some(Deferred::Actions);
     let mut updates: Vec<(Bdd, Bits)> = Vec::new();

@@ -749,6 +749,7 @@ fn same_relation(kept: &SymbolicInput, input: &SymbolicInput) -> bool {
         overrides,
         profile,
         specification,
+        init_properties: Vec::new(),
         step_properties,
         symmetry,
     } = input;

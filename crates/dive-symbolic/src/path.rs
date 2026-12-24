@@ -810,6 +810,11 @@ fn layers(
                 .insert("model_proved", false);
             return Ok((row, trace, timings));
         }
+        if layers.len() == 1
+            && let Some((ending, target)) = search::broken_initially(cx, &layer)?
+        {
+            return found(cx, &layers, &target, &ending, completed, timings);
+        }
         // The steps into this layer, after its invariants.
         if let Some(previous) = layers.len().checked_sub(2).and_then(|i| layers.get(i)) {
             let constraint = cx.model.constraint.clone();

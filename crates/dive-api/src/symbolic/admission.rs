@@ -266,7 +266,7 @@ pub(super) fn safety_only(
         .iter()
         .all(|t| fairness(ir, t.pred.expr, 0, &mut seen))
         || (!actions && !m.implied_actions.is_empty())
-        || !m.implied_inits.is_empty()
+        || (!actions && !m.implied_inits.is_empty())
         || !m.implied_temporals.is_empty()
     {
         return Err(unsupported("temporal or implied obligations"));

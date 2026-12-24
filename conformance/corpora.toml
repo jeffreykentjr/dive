@@ -919,3 +919,10 @@ id = "substitution-standard-set"
 path = "conformance/corpus/substitution-standard-set"
 license = "MIT"
 layout = "examples-manifest"
+
+# A specification used as a property: refinement in the symbolic strategies.
+[[corpus]]
+id = "symbolic-refinement"
+path = "conformance/corpus/symbolic-refinement"
+license = "MIT"
+layout = "examples-manifest"

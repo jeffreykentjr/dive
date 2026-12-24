@@ -630,6 +630,7 @@ fn exported(
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
     roots.extend(m.constraints.iter().map(|p| p.pred.expr));
     roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
+    roots.extend(m.implied_inits.iter().map(|x| x.pred.expr));
     roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
     let fixed = overrides
         .map(|o| o.keys().copied().collect())
@@ -782,6 +783,7 @@ fn bind(
         overrides,
         profile,
         specification: cfg.specification.as_ref().map(|n| n.text.clone()),
+        init_properties: named(&m, &exported, &m.implied_inits)?,
         step_properties,
         symmetry,
     })

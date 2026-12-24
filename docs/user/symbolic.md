@@ -42,6 +42,11 @@ state already reached, one that leaves the `CONSTRAINT` and one an
 violating step. `PROPERTY []P` for a state predicate `P` is checked as an
 invariant. The other strategies refuse action properties, and `auto` runs Core.
 
+A specification used as a property, `PROPERTY Abs!Spec` of an `INSTANCE` or a
+formula `Init /\ [][A]_v`, is checked the same way: its initial predicate on
+every initial state (`verdict: "property-violation"` with a one-state trace)
+and its steps as an action property.
+
 ## A first check
 
 Save this model, which delivers each receipt at most once:
