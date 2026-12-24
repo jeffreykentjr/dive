@@ -175,11 +175,33 @@ impl SpecModel {
         Self::load_hosted(spec, cfg, opts, None)
     }
 
+    /// [`SpecModel::load`] with `invariant` as the only invariant, so a
+    /// counterexample to it is not rejected for another invariant that fails
+    /// earlier. Constraints still apply.
+    pub(crate) fn load_only(
+        spec: &Path,
+        cfg: &Path,
+        opts: &TraceOptions,
+        invariant: &str,
+    ) -> Result<Self, ApiError> {
+        Self::load_filtered(spec, cfg, opts, None, Some(invariant))
+    }
+
     pub(crate) fn load_hosted(
         spec: &Path,
         cfg: &Path,
         opts: &TraceOptions,
         host: Option<Arc<dyn dive_eval::Host>>,
+    ) -> Result<Self, ApiError> {
+        Self::load_filtered(spec, cfg, opts, host, None)
+    }
+
+    fn load_filtered(
+        spec: &Path,
+        cfg: &Path,
+        opts: &TraceOptions,
+        host: Option<Arc<dyn dive_eval::Host>>,
+        only: Option<&str>,
     ) -> Result<Self, ApiError> {
         let sema = sema_options(opts);
         let shown = spec.display().to_string();
@@ -192,7 +214,7 @@ impl SpecModel {
             error,
         })?;
         let (_, parsed) = dive_config::parse_bytes_with(&text, cfg_options(opts));
-        Self::bind_hosted(&shown, &analysis, parsed, opts, host)
+        Self::bind_hosted(&shown, &analysis, parsed, opts, host, only)
     }
 
     /// Binds specification source text (the root module; others come from
@@ -221,7 +243,7 @@ impl SpecModel {
         cfg: dive_config::ConfigParse,
         opts: &TraceOptions,
     ) -> Result<Self, ApiError> {
-        Self::bind_hosted(file, analysis, cfg, opts, None)
+        Self::bind_hosted(file, analysis, cfg, opts, None, None)
     }
 
     #[allow(
@@ -234,6 +256,7 @@ impl SpecModel {
         cfg: dive_config::ConfigParse,
         opts: &TraceOptions,
         owned_host: Option<Arc<dyn dive_eval::Host>>,
+        only: Option<&str>,
     ) -> Result<Self, ApiError> {
         if owned_host.is_some() && opts.inputs.is_some() {
             return Err(ApiError::Unsupported {
@@ -245,12 +268,15 @@ impl SpecModel {
                 message: format!("{file} has errors; `dive analyze` lists them"),
             });
         }
-        let Some(cfg) = cfg.into_config() else {
+        let Some(mut cfg) = cfg.into_config() else {
             return Err(ApiError::Rejected {
                 message: "the configuration has errors; `dive parse --config` lists them"
                     .to_owned(),
             });
         };
+        if let Some(only) = only {
+            cfg.invariants.retain(|name| name.text == only);
+        }
         let ir = dive_ir::lower(analysis).map_err(|e| ApiError::Unsupported {
             feature: e.to_string(),
         })?;
