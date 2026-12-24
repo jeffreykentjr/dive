@@ -7,8 +7,8 @@
 
 use dive_ir::{ExprId, VarId};
 use dive_symbolic::datum::Datum;
-use dive_symbolic::system::{Action, Branch, Predicate, System, Update, VarDecl};
-use dive_symbolic::term::{ArithOp, CmpOp, Frame, Term, Terms};
+use dive_symbolic::system::{Action, Branch, Choice, Predicate, System, Update, VarDecl};
+use dive_symbolic::term::{ArithOp, BindId, CmpOp, Frame, SetOp, Term, Terms};
 
 use crate::{Answer, Question, Verdict, bounded, induction};
 
@@ -126,4 +126,57 @@ fn a_witness_reads_the_states_from_the_model() {
         }
     }
     assert!(step.witness(at, &format!("sat\n({reply})\n")).is_some());
+}
+
+/// `seen' = seen \cup {<<x>>}` with `x` symbolic: the set grows by one
+/// member a step, not twofold.
+#[test]
+fn a_set_of_symbolic_members_does_not_double_at_each_step() {
+    let script_bytes = |bound| {
+        let mut system = counter(2, 3, false);
+        let terms = &mut system.terms;
+        let x = terms.intern(Term::Read {
+            var: VarId(0),
+            frame: Frame::Current,
+        });
+        let seen = terms.intern(Term::Read {
+            var: VarId(1),
+            frame: Frame::Current,
+        });
+        let empty = terms.intern(Term::Const(Datum::set(Vec::new())));
+        let yes = terms.intern(Term::Const(Datum::Bool(true)));
+        let item = terms.intern(Term::Tuple(vec![x]));
+        let one = terms.intern(Term::Enumerate(vec![(yes, item)]));
+        let grown = terms.intern(Term::SetOp(SetOp::Union, seen, one));
+        let any = terms.intern(Term::Const(Datum::set(
+            (0..2).map(|n| Datum::Int(n.into())).collect(),
+        )));
+        system.vars.push(VarDecl {
+            id: VarId(1),
+            name: "seen".to_owned(),
+        });
+        system.invariants.clear();
+        system.init = vec![Branch {
+            choices: vec![Choice {
+                bind: BindId(0),
+                domain: any,
+            }],
+            guard: yes,
+            updates: vec![
+                Update::Assign(terms.intern(Term::Bound(BindId(0)))),
+                Update::Assign(empty),
+            ],
+            faults: Vec::new(),
+        }];
+        let step = Branch {
+            choices: Vec::new(),
+            guard: yes,
+            updates: vec![Update::Assign(x), Update::Assign(grown)],
+            faults: Vec::new(),
+        };
+        system.actions[0].branches = vec![step.clone(), step];
+        let obligations = bounded(&system, bound).unwrap_or_else(|error| panic!("{error}"));
+        obligations.script.len()
+    };
+    assert!(script_bytes(12) < 4 * script_bytes(4));
 }

@@ -12,7 +12,7 @@ use crate::script::{Name, Script};
 
 /// A member of a symbolic set or a field of a symbolic function: present when
 /// `guard` holds.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Elem {
     pub(crate) guard: Name,
     pub(crate) value: Rc<Value>,
@@ -24,7 +24,7 @@ pub(crate) struct Elem {
 pub(crate) type Entries = BTreeMap<Datum, (Name, Rc<Value>)>;
 
 /// A value with one guarded alternative per kind; the guards are disjoint.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Value {
     pub(crate) boolean: Option<(Name, Name)>,
     pub(crate) int: Option<(Name, Name)>,

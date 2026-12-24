@@ -496,9 +496,11 @@ impl<'a> Eval<'a> {
         if Script::known(&elem.guard) == Some(false) {
             return;
         }
-        if elem.datum.is_some()
-            && let Some(old) = out.iter_mut().find(|old| old.datum == elem.datum)
-        {
+        // Members written as the same terms are one member. Without this a
+        // set carried through many steps doubles at each.
+        if let Some(old) = out.iter_mut().find(|old| {
+            old.datum == elem.datum && (elem.datum.is_some() || old.value == elem.value)
+        }) {
             old.guard = self.script.or(&old.guard, &elem.guard);
             return;
         }
