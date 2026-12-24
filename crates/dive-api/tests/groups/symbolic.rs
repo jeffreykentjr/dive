@@ -5,6 +5,8 @@
 
 #[path = "../symbolic_action_agreement.rs"]
 mod symbolic_action_agreement;
+#[path = "../symbolic_action_constraint.rs"]
+mod symbolic_action_constraint;
 #[path = "../symbolic_action_position.rs"]
 mod symbolic_action_position;
 #[path = "../symbolic_action_quantifiers.rs"]
@@ -147,6 +149,8 @@ mod symbolic_std_guards;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
+#[path = "../symbolic_tlc_module.rs"]
+mod symbolic_tlc_module;
 #[path = "../symbolic_tuple_equality.rs"]
 mod symbolic_tuple_equality;
 #[path = "../symbolic_tuples.rs"]

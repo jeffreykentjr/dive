@@ -7,6 +7,8 @@ are in git history.
 
 - `dive check` refuses an action that reaches itself without end, through a disjunct, `UNCHANGED` or a primed operator, instead of overflowing its stack.
 - A cfg substitution that makes a definition call itself, such as `Op <- B` with `B(n) == IF n = 0 THEN 2 ELSE Op(n - 1)`, is checked as a recursive operator; `dive check` aborted with a stack overflow. Recursion deeper than Core's limit is refused, as for a `RECURSIVE` operator.
+- The symbolic strategies read `:>`, `@@`, `Assert`, `Print` and `PrintT`, which they refused as `IR standard operator`. A reached state with a failing `Assert` is refused by name, and nothing is printed ([D-066](docs/tlc-differences.md#d-066-symbolic-checks-print-nothing)). See the [symbolic guide](docs/user/symbolic.md).
+- `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
 - The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. An instance that binds a name to its own parameter is still refused.
 - The symbolic strategies read `SetToSeq` of a set of integers, Booleans, strings or model values. They refused it as `IR standard operator SequencesExtSetToSeq`.
 - The symbolic strategies check a specification with several initial predicates, such as `Init /\ Positive /\ [][Next]_v`, taking their conjunction as TLC does. They refused it. A refusal for a stateful operator now names the operator.

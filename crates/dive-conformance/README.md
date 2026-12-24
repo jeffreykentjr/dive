@@ -151,6 +151,9 @@ The questions are `conformance/apalache/queries.toml`; goldens are
 under `conformance/apalache/probes/` carry an expected verdict, so a build that
 misses their violations writes no golden.
 
+A query named `seeded` carries a `mutation`, one textual change applied to the
+scratch copy, so that the question has a violation to find.
+
 ```sh
 cargo run -p dive-conformance --release -- corpus fetch --corpus examples
 cargo run -p dive-conformance --release -- apalache generate --jobs 4

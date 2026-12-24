@@ -1896,6 +1896,24 @@ B == Op + 1     \* with `CONSTANT Op <- B` in the cfg
 (exit 255). dive reports that it reached its recursion depth limit
 (`unsupported`, exit 3), under `--compat=tlc` too.
 
+---
+
+## D-066: Symbolic checks print nothing
+
+TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
+`print`:
+
+```tla
+Next == /\ x < 2
+        /\ PrintT(<<"x", x>>)
+        /\ x' = x + 1
+```
+
+The symbolic strategies work on sets of states and print nothing. The verdict
+and counts are TLC's. `dive check` prints as TLC does.
+
+---
+
 ## D-065: The violating successor of a wide next-state choice
 
 ```tla

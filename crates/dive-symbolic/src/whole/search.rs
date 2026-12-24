@@ -780,6 +780,7 @@ fn same_relation(kept: &SymbolicInput, input: &SymbolicInput) -> bool {
         assumptions,
         check_deadlock,
         constants,
+        action_constraints,
         constraints,
         explicit_deadlock,
         format,
@@ -797,6 +798,7 @@ fn same_relation(kept: &SymbolicInput, input: &SymbolicInput) -> bool {
         && *check_deadlock == kept.check_deadlock
         && *constants == kept.constants
         && *constraints == kept.constraints
+        && *action_constraints == kept.action_constraints
         && *explicit_deadlock == kept.explicit_deadlock
         && *format == kept.format
         && *init == kept.init
