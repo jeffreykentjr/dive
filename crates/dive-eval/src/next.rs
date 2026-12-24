@@ -2456,7 +2456,7 @@ impl Core {
 // -----------------------------------------------------------------------------
 
 /// The most times the splitting inlines one definition inside itself.
-const MAX_SELF_INLINES: usize = 64;
+const MAX_SELF_INLINES: usize = 256;
 
 /// Why a subtree could not be split.
 enum Split1 {

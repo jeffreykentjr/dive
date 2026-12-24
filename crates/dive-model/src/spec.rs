@@ -27,6 +27,9 @@ enum Found {
     Other(String),
 }
 
+/// The most times a specification or property is split inside one formula.
+const MAX_SELF_SPLITS: usize = 64;
+
 impl Binder<'_> {
     /// `SpecProcessor.processConfig`.
     #[allow(clippy::too_many_lines, reason = "TLC's sequence, step by step")]
@@ -522,9 +525,9 @@ impl Binder<'_> {
     /// Records that the split of a specification or property is inside `e`,
     /// refusing a formula that reaches itself: it would split without end.
     fn enter_formula(&mut self, e: ExprId) -> R<()> {
-        // Once inside itself is split, so that the error TLC finds there first
-        // (a second `[][Next]_v`) is still reported.
-        if self.formulas.iter().filter(|&&outer| outer == e).count() >= 2 {
+        // Nesting one body is ordinary (`W(W(Init))`), and the split goes on
+        // far enough to report a second `[][Next]_v` as TLC does.
+        if self.formulas.iter().filter(|&&outer| outer == e).count() >= MAX_SELF_SPLITS {
             return Err(BindError::unsupported(
                 "a specification or property that uses itself without end",
             )
@@ -765,8 +768,10 @@ impl Binder<'_> {
         out: &mut Vec<dive_ir::VarId>,
         depth: u32,
     ) -> R<bool> {
+        // Only a subscript that reaches itself nests this far; TLC overflows
+        // its stack collecting it.
         if depth > 200 {
-            return Ok(false);
+            return Err(BindError::unsupported("a subscript that uses itself without end").into());
         }
         let ir = self.ir();
         Ok(match ir.expr(e) {
