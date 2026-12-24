@@ -187,7 +187,7 @@ pub(super) fn search_bound(
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
     watch.bitset(search::bitset_bytes(program))?;
     let searched = Instant::now();
-    let found = search::search(program, workers, cx.limits)?;
+    let found = search::search_within(program, workers, watch.sparse_rows(), cx.limits)?;
     let search_seconds = searched.elapsed().as_secs_f64();
     let (mut row, status, staged) = match found {
         Found::Success(_) => {
@@ -901,9 +901,17 @@ Next == x < 5 /\ x' = x + 1
             WIDE_BASE.replace("SYMMETRY Symmetric\n", "")
         ))?;
         let (status, row) = model.check(1)?;
-        assert_eq!(status, Status::Unsupported);
-        let reason = row["reason"].as_str().unwrap_or_default();
-        assert!(reason.contains("proved index symmetry"), "{reason}");
+        assert_eq!(status, Status::Success, "{row}");
+        assert_eq!(
+            (row["distinct"].as_u64(), row["membership_bits"].as_u64()),
+            (Some(8), Some(0)),
+            "{row}"
+        );
+        // Its rows share the bitset's half of the memory budget.
+        let mut budgeted = model.request(1);
+        budgeted.budget.max_memory = Some(2 * 32 * 7);
+        let watch = budget::limits(&budgeted.budget)?;
+        assert_eq!(watch.sparse_rows(), 7);
         Ok(())
     }
 

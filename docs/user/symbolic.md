@@ -481,9 +481,12 @@ dive check MCKVS.tla --config MCKVSSafetyMedium.cfg --strategy compiled \
 
 `--strategy compiled` lowers the finite layout to a packed program and
 searches it breadth first over a membership bitset, with `--workers` from 1 to
-8 (default 1). It accepts layouts up to 32 bits directly, and 33 to 63 bits
-when the model has proved index symmetry with two to six interchangeable
-lanes. Under `SYMMETRY` it takes only model values that index functions or sets
+8 (default 1). It accepts layouts up to 63 bits. Up to 32 bits the bitset is
+indexed by the state. From 33 bits, a model with proved index symmetry over two
+to six interchangeable lanes indexes it by the orbit; any other keeps the
+states it reaches in a hash set, which shares the bitset's half of
+`--max-memory` and stops with `compiled state bitset exceeds available memory`
+beyond it. Under `SYMMETRY` it takes only model values that index functions or sets
 directly; model values in scalar fields, records, or set members used as indexes
 are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next` and supports configured invariants,
 deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
@@ -758,7 +761,7 @@ and `SIGHUP` stop a check the same way, with reason `interrupted`.
 | --- | --- |
 | Search and predicate layouts | 512 state bits |
 | Direct induction (`--prove-inductive`) | 2,048 state bits |
-| Compiled layouts | 32 bits; 33 to 63 bits with index symmetry |
+| Compiled layouts | 63 state bits |
 | Symmetry | Up to six model values per group |
 | Occupancy | 8 statuses, 8,192 processes, `--max-orbits` default 1,000,000 |
 | Portable predicate files | 100,000 nodes and 16 MiB |
