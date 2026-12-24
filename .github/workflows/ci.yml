@@ -139,8 +139,6 @@ jobs:
         run: python3 -I scripts/perf/release/test-campaign-tools.py
       - name: Scale recipe tests
         run: python3 -I scripts/perf/scale/test_scale_recipes.py
-      - name: Probe document tests
-        run: python3 -I scripts/symbolic/test_probe_documents.py
       - name: Symbolic regression runner tests
         run: python3 -I scripts/symbolic/test-regression-runner.py
       - name: Pre-commit hook and ai-markers pin tests
@@ -263,14 +261,12 @@ jobs:
       - name: Symbolic regression suite (fast tier)
         run: |
           cargo build --release --locked -p dive-api --example symbolic_input --example symbolic_worker \
-            --example named_induction
-          cargo build --release --locked -p dive-symbolic --example probe
+            --example named_induction --example symbolic_behavior
           scripts/symbolic/run-differential.py --tier fast --impl native \
             --install "${CARGO_TARGET_DIR:-target}/release" \
             --python "$(command -v python3.11)" --logs "$RUNNER_TEMP/symbolic-differential"
-      - name: Check frozen Rust probe digests
+      - name: Symbolic behavior records
         run: |
-          python3.11 -I scripts/symbolic/probe_documents.py check
-          python3.11 -I scripts/symbolic/probe_documents.py documents --out "$RUNNER_TEMP/probe-documents"
-          DIVE_PROBE_DOCUMENTS="$RUNNER_TEMP/probe-documents" DIVE_PROBE_WIDTHS=1 \
-            cargo test --release --locked -p dive-symbolic --test probes
+          target/release/dive-conformance behavior check \
+            --runner "${CARGO_TARGET_DIR:-target}/release/examples/symbolic_behavior" \
+            --recomp "$(python3.11 -I scripts/symbolic/fetch-recomp-inputs.py)"

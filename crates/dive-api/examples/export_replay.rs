@@ -12,7 +12,6 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::bind::{self, Request};
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::model::Cx;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyjson::{self, Json, Style};
 use dive_symbolic::{Error, InputFormat, Limits, fixture, search, whole};
 
@@ -108,8 +107,7 @@ fn capture(args: &Args, started: Instant) -> Result<Json, Error> {
     };
     let limits = Limits::default().with_memory_estimate(BIT_MEMORY);
     let mut manager = Manager::new(&limits)?;
-    let mut probe = Silent;
-    let bound = bind::step(&mut manager, &request, &limits, &mut probe);
+    let bound = bind::step(&mut manager, &request, &limits);
     match bound {
         Ok(mut bound) => {
             let bound_at = Instant::now();
@@ -119,7 +117,6 @@ fn capture(args: &Args, started: Instant) -> Result<Json, Error> {
                 &mut bound.model,
                 &*bound.dialect,
                 &limits,
-                &mut probe,
             );
             let check = if args.skip_engine_check {
                 None
@@ -155,12 +152,12 @@ fn capture(args: &Args, started: Instant) -> Result<Json, Error> {
             }
             drop(manager);
             let limits = Limits::default().with_memory_estimate(WHOLE_MEMORY);
-            let mut model = whole::bind(&input, layout.expr, &limits, &mut probe)?;
+            let mut model = whole::bind(&input, layout.expr, &limits)?;
             let bound_at = Instant::now();
             let check = if args.skip_engine_check {
                 None
             } else {
-                let (row, _) = whole::step(&mut model, false, &mut probe)?;
+                let (row, _) = whole::step(&mut model, false)?;
                 Some((
                     bound_at.elapsed().as_secs_f64(),
                     fixture::reference(&row)?,
