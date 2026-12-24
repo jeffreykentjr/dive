@@ -31,7 +31,7 @@ use crate::branches;
 use crate::dialect::{self, Base, Dialect};
 use crate::error::{Coord, Error, require, require_index_permutation};
 use crate::eval;
-use crate::input::{InputFormat, SymbolicInput, Symmetry};
+use crate::input::{InputFormat, SymbolicInput, Symmetry, VIEW_OBLIGATION};
 use crate::limits::Limits;
 use crate::model::{Assigned, Bits, Bound, Cx, Deferred, Env, Model};
 use crate::ops;
@@ -225,8 +225,17 @@ fn formulas(
     }
     cx.model.constraint = cx.manager.conjunction(&terms)?;
     for invariant in &doc.invariants {
+        let view = invariant.name == VIEW_OBLIGATION;
+        if view {
+            cx.model.unviewed_partials = Some(cx.model.invariant_partials.clone());
+        }
         let value = eval::eval(cx, invariant.expr, env, unassigned)?;
-        let predicate = dialect::boolean(cx, &value)?;
+        let mut predicate = dialect::boolean(cx, &value)?;
+        if view {
+            // A state a constraint excludes has no view to fail.
+            let excluded = cx.manager.not(&cx.model.constraint)?;
+            predicate = cx.manager.or(&predicate, &excluded)?;
+        }
         cx.model
             .properties
             .push((invariant.name.clone(), predicate));

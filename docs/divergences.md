@@ -2077,10 +2077,11 @@ invariant. The symbolic strategies visit every state, report counts of states
 rather than views, and name `VIEW` in the row's `not_applied`. `dive check` in
 the default profile also reports such a violation
 ([D-058](#d-058-liveness-under-an-uncertified-view)). TLC evaluates the view on
-every state and ends with an error where it fails. A `symbolic`, `compiled` or
-`auto` check of one revision evaluates a view that can fail as one more
-obligation on every state, and refuses where it has no value; `auto` then
-hands the model to Core. State variables and literals, in tuples, records and
+each state it fingerprints, those the constraints admit, and ends with an error
+where it fails. A `symbolic`, `compiled` or `auto` check of one revision
+evaluates a view that can fail as one more obligation, and refuses where it has
+no value; `auto` then hands the model to Core. `symbolic` leaves out the states
+`CONSTRAINT` or `ACTION_CONSTRAINT` excludes, as TLC does. State variables and literals, in tuples, records and
 definitions without parameters, cannot fail and are not evaluated. Proofs,
 path queries, occupancy search and checks of several revisions refuse any
 other view. Under `--compat=tlc` they refuse a configuration with `VIEW`.

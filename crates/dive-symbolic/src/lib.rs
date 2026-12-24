@@ -65,7 +65,9 @@ pub mod whole;
 pub mod witness;
 
 pub use error::{Error, LayoutExit, StopReason};
-pub use input::{Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry};
+pub use input::{
+    Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry, VIEW_OBLIGATION,
+};
 pub use limits::{CancelHook, Config, Limits};
 pub use ordered::OrderedMap;
 pub use pyjson::Json;
