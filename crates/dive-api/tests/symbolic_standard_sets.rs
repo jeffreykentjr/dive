@@ -27,3 +27,18 @@ fn a_configured_standard_set_is_read() -> Checked {
     }
     Ok(())
 }
+
+/// `K <- Nat` names the set of naturals even where the configuration values
+/// `Nat`, as in TLC. The configured value must not be read for it.
+#[test]
+fn a_substitution_of_nat_is_not_the_configured_value() -> Checked {
+    let module = "---- MODULE Model ----\nEXTENDS Naturals\nVARIABLE x\nK == {7}\n\
+                  TypeOK == x \\in 0..5\nInit == x = 0\n\
+                  Next == x' = IF x \\in K /\\ x < 4 THEN x + 1 ELSE 0\nInv == x < 4\n====\n";
+    let config = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n\
+                  CONSTANT Nat = {0, 1}\nCONSTANT K <- Nat\n";
+    let (core, status, row) = symbolic_golden::inline("nat-substitution", module, config)?;
+    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    Ok(())
+}
