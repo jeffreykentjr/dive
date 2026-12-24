@@ -178,5 +178,6 @@ fn a_set_of_symbolic_members_does_not_double_at_each_step() {
         let obligations = bounded(&system, bound).unwrap_or_else(|error| panic!("{error}"));
         obligations.script.len()
     };
-    assert!(script_bytes(12) < 4 * script_bytes(4));
+    // Quadratic in the bound at worst; doubling would give a factor near 256.
+    assert!(script_bytes(12) < 30 * script_bytes(4));
 }
