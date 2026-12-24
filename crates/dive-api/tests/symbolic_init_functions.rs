@@ -333,3 +333,40 @@ fn a_function_set_of_sets_in_init_is_refused() -> Checked {
     );
     Ok(())
 }
+
+/// `x \in SUBSET S` offers every subset, the empty set of an empty `S`
+/// included, as Core does.
+#[test]
+fn initial_subsets_agree_with_core() -> Checked {
+    let dir = folder("subsets")?;
+    for (set, init) in [
+        ("Node", "c \\in SUBSET Node /\\ n = 0"),
+        ("{}", "c \\in SUBSET {} /\\ n = 0"),
+        ("Node", "n \\in 0..1 /\\ c \\in SUBSET (0..n)"),
+        ("Node", "c \\in SUBSET Node /\\ n = 0 /\\ 1 \\in c"),
+    ] {
+        let source = format!(
+            "---- MODULE Ring ----
+EXTENDS Naturals
+VARIABLES c, n
+Node == 0..2
+TypeOK == c \\in SUBSET Node /\\ n \\in 0..3
+Init == {init}
+Next == n < 3 /\\ n' = n + 1 /\\ c' = c
+====
+"
+        );
+        agrees_on(&dir.0, &format!("{set}: {init}"), &source)?;
+    }
+    // The same as a record field.
+    let source = "---- MODULE Ring ----
+EXTENDS Naturals
+VARIABLES c, n
+Node == 0..2
+TypeOK == c \\in [m : SUBSET Node, k : 0..1] /\\ n \\in 0..3
+Init == c \\in [m : SUBSET Node, k : 0..1] /\\ n = 0
+Next == n < 3 /\\ n' = n + 1 /\\ c' = c
+====
+";
+    agrees_on(&dir.0, "record field", source)
+}
