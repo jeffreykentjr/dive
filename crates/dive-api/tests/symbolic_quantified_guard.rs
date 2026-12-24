@@ -21,7 +21,16 @@ fn repository(path: &str) -> PathBuf {
 
 #[test]
 fn branching_guards_agree_with_tlc() {
-    for model in ["ExistsArm", "ExistsArmBad", "BranchingImplies", "BranchingImpliesBad", "ForallExists", "ForallExistsBad", "PaintImplies", "PaintNestedArm"] {
+    for model in [
+        "ExistsArm",
+        "ExistsArmBad",
+        "BranchingImplies",
+        "BranchingImpliesBad",
+        "ForallExists",
+        "ForallExistsBad",
+        "PaintImplies",
+        "PaintNestedArm",
+    ] {
         let directory = repository(&format!(
             "conformance/corpus/symbolic-quantified-guard/specifications/{model}"
         ));
