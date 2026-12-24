@@ -183,7 +183,10 @@ fn checked(name: &str, body: &str, cfg: &str) -> String {
     .expect("check")
     .to_json();
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
-    format!("{} {} {report}", report["verdict"], report["statistics"]["distinct"])
+    format!(
+        "{} {} {report}",
+        report["verdict"], report["statistics"]["distinct"]
+    )
 }
 
 /// Nesting one operator, recursion that stops, and `LET RECURSIVE` names
