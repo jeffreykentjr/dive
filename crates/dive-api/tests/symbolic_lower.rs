@@ -1,7 +1,10 @@
 //! Lowering a bound source model to the transition form both symbolic
 //! backends read.
 
-#![allow(clippy::panic, reason = "test code: a failed expectation fails the test")]
+#![allow(
+    clippy::panic,
+    reason = "test code: a failed expectation fails the test"
+)]
 
 use dive_api::symbolic::{self, InputFormat, Profile};
 use dive_symbolic::system::{System, Update};
@@ -89,7 +92,9 @@ Inv == Sum(x) = 0
         CFG,
     );
     assert!(
-        refused.as_ref().is_err_and(|detail| detail.contains("recursi")),
+        refused
+            .as_ref()
+            .is_err_and(|detail| detail.contains("recursi")),
         "{refused:?}"
     );
 }
