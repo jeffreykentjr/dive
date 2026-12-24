@@ -3874,9 +3874,7 @@ mod tests {
             (config, 1000, 1000, [planned; 2]),
         ] {
             let mut m = NativeManager::from_order(["a"], config)?;
-            let sizes = |m: &NativeManager| {
-                on_engine!(&m.engine, engine => (engine.gc_threshold, engine.run.home.max_cache))
-            };
+            let sizes = |m: &NativeManager| on_engine!(&m.engine, engine => (engine.gc_threshold, engine.run.home.max_cache));
             for _ in 1..PATIENCE {
                 m.collect_garbage();
             }
