@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use dive_api::ExitConvention;
 use dive_api::symbolic::{
-    self, CheckRequest, ExitStatus, Json, Outcome, PathReceipt, Row, Status, Strategy,
+    self, CheckRequest, ExitStatus, Json, Outcome, PathReceipt, Row, Strategy,
 };
 
 const MODELS: [&str; 11] = ["RefineHolds", "RefineInitBad", "RefineStepBad", "RefineLeavesConstraint", "RefineRejectedStep", "RefineInitOutside", "RefineTwo", "RefineIdentity", "RefineIdentityBad", "RefineWithConstant", "RefineCfgScoped"];

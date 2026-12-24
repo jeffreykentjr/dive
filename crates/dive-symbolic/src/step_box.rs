@@ -153,13 +153,23 @@ fn actions(cx: &mut Cx<'_>, property: usize) -> Result<Vec<(Bdd, Parts)>, Error>
 ///
 /// [`Error::Bug`] for a name the document does not have, and a stop.
 pub fn last_steps(cx: &mut Cx<'_>, name: &str) -> Result<Vec<(Bdd, Parts)>, Error> {
-    let index = cx
+    // Two instances of one module give their step formulas one name.
+    let named: Vec<usize> = cx
         .model
         .doc
         .step_properties
         .iter()
         .flatten()
-        .position(|property| property.name == name)
-        .ok_or_else(|| Error::Bug(format!("no action property named {name}")))?;
-    actions(cx, index)
+        .enumerate()
+        .filter(|(_, property)| property.name == name)
+        .map(|(index, _)| index)
+        .collect();
+    if named.is_empty() {
+        return Err(Error::Bug(format!("no action property named {name}")));
+    }
+    let mut steps = Vec::new();
+    for index in named {
+        steps.extend(actions(cx, index)?);
+    }
+    Ok(steps)
 }
