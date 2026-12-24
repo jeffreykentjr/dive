@@ -1,6 +1,6 @@
 //! What a symbolic check admits of a configuration and a model.
 
-use super::{ExportError, unsupported};
+use super::{ExportError, Profile, unsupported};
 use dive_ir::{DefId, ExprId, Ir};
 
 /// Whether `e` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
@@ -56,15 +56,20 @@ pub(super) fn fairness(
 pub(super) fn check_config(
     cfg: &dive_config::ModelConfig,
     orbits: bool,
+    profile: Profile,
     searches: bool,
 ) -> Result<(), ExportError> {
+    // TLC identifies states by their `VIEW`; the engines identify them by
+    // their values, which the TLC profile must not report as TLC's result.
+    if cfg.view.is_some() && profile == Profile::Tlc {
+        return Err(unsupported("VIEW under --compat=tlc"));
+    }
     if !cfg.action_constraints.is_empty() && (!searches || cfg.symmetry.is_some()) {
         return Err(unsupported(
-            "ACTION_CONSTRAINT outside an exhaustive symbolic search without symmetry",
+            "ACTION_CONSTRAINT outside an exhaustive symbolic or symbolic-path search without symmetry",
         ));
     }
     if (!orbits && !cfg.properties.is_empty())
-        || cfg.view.is_some()
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
         || cfg.rl_reward.is_some()
@@ -74,19 +79,90 @@ pub(super) fn check_config(
             "symbolic checking admits safety invariants and deadlock only",
         ));
     }
+    // A module-scoped entry binds as TLC binds it; the model records what
+    // it redirects or assigns.
     if cfg.constants.iter().any(|entry| {
-        !matches!(entry,
-        dive_config::ConstantEntry::Assignment { args, module: None, .. } if args.is_empty())
-            && !matches!(
-                entry,
-                dive_config::ConstantEntry::Substitution { module: None, .. }
-            )
+        matches!(entry, dive_config::ConstantEntry::Assignment { args, .. } if !args.is_empty())
     }) {
-        return Err(unsupported(
-            "unsupported scoped or operator constant binding",
-        ));
+        return Err(unsupported("unsupported operator constant binding"));
     }
     Ok(())
+}
+
+/// TLC gives `H <- B` the definition `B` itself, not what another entry
+/// puts in `B`'s place, and Core follows that entry too. Such a
+/// configuration is refused: under a module-scoped entry for the target,
+/// whatever it replaces, and under a global one unless it replaces a
+/// constant without parameters.
+pub(super) fn check_substitutions(
+    cfg: &dive_config::ModelConfig,
+    ir: &Ir,
+) -> Result<(), ExportError> {
+    use dive_config::ConstantEntry::{Assignment, Substitution};
+    for entry in &cfg.constants {
+        let Substitution { name, target, .. } = entry else {
+            continue;
+        };
+        let constant = ir.consts().iter().any(|&decl| {
+            let declared = ir.decl(decl);
+            declared.name == name.text && declared.arity == 0
+        });
+        let configured = cfg.constants.iter().any(|other| {
+            let (configured, module) = match other {
+                Assignment { name, module, .. } | Substitution { name, module, .. } => {
+                    (name, module)
+                }
+            };
+            !std::ptr::eq(other, entry)
+                && configured.text == target.text
+                && (module.is_some() || !constant && matches!(other, Substitution { .. }))
+        });
+        if configured {
+            return Err(unsupported(format!(
+                "a configuration substitution whose target is itself configured: {} <- {}",
+                name.text, target.text
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// TLC evaluates the `VIEW` on every state it generates, and a view that
+/// fails there ends its check in an error. The engines do not evaluate it,
+/// so they admit only a view that cannot fail: state variables and literals,
+/// under tuples, records and definitions without parameters.
+pub(super) fn total_view(m: &dive_model::Model) -> Result<(), ExportError> {
+    match &m.view {
+        Some(view) if !total(m, view.pred.expr, 0) => Err(unsupported(
+            "a VIEW that is more than variables and literals in tuples and records",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether evaluating `e` succeeds in every state.
+fn total(m: &dive_model::Model, e: ExprId, depth: usize) -> bool {
+    use dive_ir::{Expr, OpRef};
+    if depth > 64 {
+        return false;
+    }
+    let definition = |d: DefId| {
+        let d = m.evaluator.redirected(d);
+        let def = m.ir.def(d);
+        m.evaluator.value_override(d).is_some()
+            || (def.std.is_none() && def.params.is_empty() && total(m, def.body, depth + 1))
+    };
+    match m.ir.expr(e) {
+        Expr::Var { primed: false, .. } | Expr::Bool(_) | Expr::Num(_) | Expr::Str(_) => true,
+        Expr::Tuple(items) => items.iter().all(|&item| total(m, item, depth + 1)),
+        Expr::Record(fields) => fields.iter().all(|f| total(m, f.value, depth + 1)),
+        Expr::Def(d) => definition(*d),
+        Expr::Apply {
+            callee: OpRef::Def(d),
+            args,
+        } if args.is_empty() => definition(*d),
+        _ => false,
+    }
 }
 
 /// Fairness in the behavior specification constrains infinite behaviors

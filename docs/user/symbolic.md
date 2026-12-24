@@ -25,12 +25,12 @@ Named inductive predicates and source obligations are checked from Rust
 ([below](#named-induction-and-source-obligations)).
 
 A symbolic strategy checks safety only: invariants and deadlock. Temporal
-properties, fairness, `VIEW` and expressions outside the
+properties, fairness and expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
 without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
-searches one revision exhaustively; the other strategies refuse it, and `auto`
-runs Core.
+searches one revision exhaustively, and so does `--strategy symbolic-path`; the
+other strategies refuse it, and `auto` runs Core.
 
 ## A first check
 
@@ -692,7 +692,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
-| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves |
+| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves; `VIEW`, so every state is visited ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)) |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
@@ -760,8 +760,10 @@ the number of states.
 These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
-- temporal properties, fairness, `VIEW`, `ACTION_CONSTRAINT` outside an
-  exhaustive `symbolic` check of one revision without symmetry, stateful
+- temporal properties, fairness, `VIEW` under `--compat=tlc` or one that is more
+  than state variables and literals in tuples and records, `ACTION_CONSTRAINT`
+  outside an exhaustive `symbolic` check of one revision or a `symbolic-path`
+  check, both without symmetry, stateful
   operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
@@ -769,8 +771,11 @@ feature:
   profile, so a `CHOOSE` takes that profile's value order. A
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
-  Module-scoped bindings (`C <- [M] D`), constant operators and
-  `Op <- Other` for a definition are refused;
+  Operator substitutions (`Op <- Other`) and module-scoped bindings
+  (`Op <- [M] Other`) are read as `dive check` reads them. A substitution
+  whose target is itself configured, such as `H <- B` beside
+  `B <- [M] E`, and operator constants with parameters (`Op(a) = v`) are
+  refused;
 - any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and

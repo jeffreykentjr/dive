@@ -34,7 +34,6 @@ use crate::limits::Limits;
 use crate::model::{Bound, Cx};
 use crate::path;
 use crate::predicate;
-use crate::probe::{Probe, Silent};
 use crate::property;
 use crate::recheck;
 use crate::refine;
@@ -320,18 +319,13 @@ impl Session {
     ///
     /// A refusal, a stop or a bug. The session is over; the caller reports
     /// [`Row::terminal`] as it is, with no tail.
-    pub fn step(
-        &mut self,
-        input: &SymbolicInput,
-        options: &Options,
-        probe: &mut dyn Probe,
-    ) -> Result<Step, Error> {
+    pub fn step(&mut self, input: &SymbolicInput, options: &Options) -> Result<Step, Error> {
         self.limits.check()?;
         if let Mode::PropertyProof { property } = &options.mode {
-            return property::session::step(self, input, options, property, probe);
+            return property::session::step(self, input, options, property);
         }
         if options.refine_domains {
-            return match refine::step(self, input, options, probe) {
+            return match refine::step(self, input, options) {
                 Err(error) if escaped(&error) => self.inferred(input, options, error),
                 done => done,
             };
@@ -339,7 +333,7 @@ impl Session {
         if options.verify_predicate.is_some() || options.mode == Mode::ProveInductive {
             self.reset();
         }
-        match self.attempt(input, options, None, probe) {
+        match self.attempt(input, options, None) {
             // A reached step that leaves the declared layout may be the
             // violation of the invariant that declares it (#2024).
             Err(error) if self.unbound && error.is_unsupported() || escaped(&error) => {
@@ -375,7 +369,7 @@ impl Session {
         self.previous_whole = None;
         self.layout_name = None;
         let (mut row, trace) =
-            match inferred::search(input, options.image_threads, &self.limits, &mut Silent) {
+            match inferred::search(input, options.image_threads, &self.limits) {
                 Err(error) if error.is_unsupported() => return Err(refusal),
                 done => done?,
             };
@@ -408,7 +402,6 @@ impl Session {
         input: &SymbolicInput,
         options: &Options,
         learned: Option<&[Coord]>,
-        probe: &mut dyn Probe,
     ) -> Result<Step, Error> {
         self.unbound = false;
         // Without a named layout, the bind reads it from TypeInvariant or
@@ -450,7 +443,7 @@ impl Session {
             || options.single_partition
             || inductive
             || !input.action_constraints.is_empty());
-        let bits = match bind::step(manager, &request, &self.limits, probe) {
+        let bits = match bind::step(manager, &request, &self.limits) {
             // A bind that deferred an escape takes the whole-values route
             // where that route took the refused bind before.
             Ok(bound) if !bound.model.refining && bound.model.has_invalid(manager) => {
@@ -486,12 +479,12 @@ impl Session {
                 }
                 self.layout_name = chosen;
                 if let Some(previous) = self.previous_whole.as_mut() {
-                    cached = whole::recheck(previous, input, layout, probe)?;
+                    cached = whole::recheck(previous, input, layout)?;
                 }
                 self.previous = None;
                 let model = match self.previous_whole.take() {
                     Some(previous) if cached.is_some() => previous,
-                    _ => whole::bind(input, layout, &self.limits, probe)
+                    _ => whole::bind(input, layout, &self.limits)
                         .inspect_err(|_| self.unbound = true)?,
                 };
                 Current::Whole(model)
@@ -514,7 +507,6 @@ impl Session {
                         &mut bound.model,
                         &*bound.dialect,
                         &self.limits,
-                        probe,
                     );
                     let failed = predicate::step(&mut cx, options.verify_predicate.as_deref())?;
                     (failed, None)
@@ -558,7 +550,7 @@ impl Session {
             Current::Whole(model) => {
                 let (row, trace) = match cached {
                     Some(row) => (row, None),
-                    None => whole::step(model, options.retain, probe)?,
+                    None => whole::step(model, options.retain)?,
                 };
                 let predicate = if options.write_predicate {
                     whole::save(model, proof_key)?
@@ -574,7 +566,6 @@ impl Session {
                     &mut bound.model,
                     &*bound.dialect,
                     &self.limits,
-                    probe,
                 );
                 cx.image_threads = options.image_threads;
                 let previous = self.previous.as_ref();

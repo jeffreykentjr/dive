@@ -25,6 +25,7 @@
 
 pub mod apalache;
 pub mod baseline;
+pub mod behavior;
 pub mod cache;
 pub mod compare;
 pub mod config;

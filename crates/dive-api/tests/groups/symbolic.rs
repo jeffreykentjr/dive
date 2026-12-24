@@ -55,6 +55,8 @@ mod symbolic_except_domain;
 mod symbolic_except_index;
 #[path = "../symbolic_except_key_kind.rs"]
 mod symbolic_except_key_kind;
+#[path = "../symbolic_except_record_tuple_key.rs"]
+mod symbolic_except_record_tuple_key;
 #[path = "../symbolic_finite_set.rs"]
 mod symbolic_finite_set;
 #[path = "../symbolic_flash_actions.rs"]
@@ -65,6 +67,8 @@ mod symbolic_folds;
 mod symbolic_formats;
 #[path = "../symbolic_fragment.rs"]
 mod symbolic_fragment;
+#[path = "../symbolic_front_end.rs"]
+mod symbolic_front_end;
 #[path = "../symbolic_golden/mod.rs"]
 mod symbolic_golden;
 #[path = "../symbolic_guarded_assignment.rs"]

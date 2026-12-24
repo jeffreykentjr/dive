@@ -1889,6 +1889,37 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-069: A self-referential substitution that never stops
+
+```tla
+Op == 1
+B == Op + 1     \* with `CONSTANT Op <- B` in the cfg
+```
+
+`B` now calls itself without end. TLC fails with a Java `StackOverflowError`
+(exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches
+it). dive reports that it reached its recursion depth limit
+(`unsupported`, exit 3), under `--compat=tlc` too.
+
+---
+
+## D-068: EXCEPT on a record at a tuple
+
+`[[a |-> 1] EXCEPT ![<<1, 2>>] = 2]` is `[a |-> 1]` in TLA+: the record's
+domain is `{"a"}`, a string is the tuple of its characters, and `<<1, 2>>` has
+another length than `"a"`. TLC stops with "Attempted to access record by a
+non-string argument".
+
+| Mode | Behavior |
+|---|---|
+| **Default** | The record is unchanged, in Core and in symbolic checking. |
+| `--compat=tlc` | Core and symbolic checking report `unsupported`. |
+
+A key that TLA+ does not decide, such as `1`, `TRUE` or `<<"a">>`, is an error
+or a refusal in both modes.
+
+---
+
 ## D-066: Symbolic checks print nothing
 
 TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
@@ -2073,6 +2104,14 @@ the set. When `x` is outside the left operand, the right one is not
 evaluated, so `x \notin Nat \ {1 \div 0}` with `x = -1` is `TRUE`. TLC
 evaluates the operand first and stops with the division error. The symbolic
 strategies answer this in either profile.
+
+Membership in a set of records with a field set that is read by member, such
+as `[a : Seq(S)]`, tests the fields in alphabetical order and stops at the
+first that fails. TLC tests them in the order it first met their names, so
+with `S == [z : Seq(0..2), a : Seq({0})]`, `[z |-> 5, a |-> <<1>>] \notin S`
+is `TRUE` in the symbolic strategies and an error in TLC, which tests `z`
+first. Likewise a value that is not a record is not in `[a : {1}, b : {}]`,
+which is empty, where TLC stops with an error.
 
 ## D-059: Liveness under a VIEW whose steps into one class differ
 
@@ -2718,3 +2757,16 @@ specification that uses `JavaTime`.
 
 **TLC's behavior in dive.** `--compat=tlc` fixes one value too; reading the
 clock at every evaluation is a [compat gap](#compat-gaps).
+
+## D-067 Symbolic checks do not apply `VIEW`
+
+TLC treats two states with the same `VIEW` value as one, and so does
+`dive check --compat=tlc`. The symbolic strategies check every state, so their
+counts are counts of states, and they report a violation that the view hides
+from TLC, as `dive check` in its default profile does. Each row names `VIEW` in
+`not_applied`.
+
+The view must be one that cannot fail: state variables and literals, in tuples,
+records and definitions without parameters. TLC ends with an error where a
+view fails, so any other view is refused, and `auto` runs Core for it. With
+`--compat=tlc` the symbolic strategies refuse a configuration that has `VIEW`.

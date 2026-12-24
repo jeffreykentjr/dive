@@ -12,8 +12,7 @@
 //!
 //! Ported from `scripts/symbolic/engine.py` (`violations`, `image`, the
 //! fresh path of `check`, `depth`, `failure`, `success`). Slice K6a fills
-//! the search and its counts; witness decoding and the probe's layer events
-//! are slice K6b's.
+//! the search and its counts; witness decoding is slice K6b's.
 
 use crate::bdd::{Bdd, Manager};
 use crate::dialect;
@@ -400,6 +399,21 @@ fn walk(
     })
 }
 
+/// The successors of `sources` by the steps an `ACTION_CONSTRAINT`
+/// rejects, or `None` when it rejects no step.
+pub(crate) fn rejected_successors(cx: &mut Cx<'_>, sources: &Bdd) -> Result<Option<Bdd>, Error> {
+    let rejected = partition::excluded(cx)?;
+    if rejected.is_empty() {
+        return Ok(None);
+    }
+    let mut successors = cx.manager.constant(false);
+    for (guard, parts) in rejected {
+        let emitted = image(cx, sources, &guard, &parts)?;
+        successors = cx.manager.or(&successors, &emitted)?;
+    }
+    Ok(Some(successors))
+}
+
 /// TLC checks the invariants of a successor its `ACTION_CONSTRAINT`
 /// rejects, without going on from it. The first invariant such a successor
 /// of `sources` fails, the failing states, and every state looked at.
@@ -408,15 +422,9 @@ fn rejected_violation(
     sources: &Bdd,
     reached: &Bdd,
 ) -> Result<Option<(Ending, Bdd, Bdd)>, Error> {
-    let rejected = partition::excluded(cx)?;
-    if rejected.is_empty() {
+    let Some(beyond) = rejected_successors(cx, sources)? else {
         return Ok(None);
-    }
-    let mut beyond = cx.manager.constant(false);
-    for (guard, parts) in rejected {
-        let emitted = image(cx, sources, &guard, &parts)?;
-        beyond = cx.manager.or(&beyond, &emitted)?;
-    }
+    };
     // A state already reached has passed.
     let unseen = cx.manager.not(reached)?;
     let beyond = cx.manager.and(&beyond, &unseen)?;
@@ -512,8 +520,6 @@ pub fn step_observed(
     cx: &mut Cx<'_>,
     observe: &mut dyn FnMut(&Manager, &Expansion<'_>) -> Result<(), Error>,
 ) -> Result<(Row, Option<Trace>), Error> {
-    // A probe sees the layers once the check returns, as the Python probe's
-    // `check` reports them.
     cx.model.complete = None;
     let mut forward = schedule::Forward::default();
     let history_budget = schedule::history_budget(cx);
@@ -530,7 +536,6 @@ pub fn step_observed(
             };
             drop(forward);
             let result = failure(cx, &layers, &target, &ending, false)?;
-            crate::probe::search::layers(cx, &layers)?;
             Ok(result)
         }
         Walk::Closed {
@@ -549,7 +554,6 @@ pub fn step_observed(
                 false,
             )?;
             if let Some(layers) = layers {
-                crate::probe::search::layers(cx, &layers)?;
                 cx.model.complete = Some(Complete {
                     reached,
                     layers,
@@ -590,7 +594,6 @@ mod tests {
     use crate::Limits;
     use crate::bind;
     use crate::input::{InputFormat, NamedExpr, SymbolicInput};
-    use crate::probe::Silent;
 
     use super::{Cx, Manager, Walk, failure, replay_layers, schedule, walk};
 
@@ -637,7 +640,6 @@ mod tests {
         };
         let limits = Limits::default();
         let mut manager = Manager::new(&limits)?;
-        let mut probe = Silent;
         let request = bind::Request {
             input: &input,
             type_invariant: Some("TypeInvariant"),
@@ -647,14 +649,13 @@ mod tests {
             direct_induction: false,
             defer_escapes: false,
         };
-        let mut bound = bind::step(&mut manager, &request, &limits, &mut probe)?;
+        let mut bound = bind::step(&mut manager, &request, &limits)?;
         let mut cx = Cx::new(
             &ir,
             &mut manager,
             &mut bound.model,
             &*bound.dialect,
             &limits,
-            &mut probe,
         );
         let mut forward = schedule::Forward::default();
         let Walk::Violation {
