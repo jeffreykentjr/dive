@@ -371,7 +371,12 @@ impl<'a> Binder<'a> {
             for (name, d) in self.t.op_defs(m) {
                 if let Some(v) = mtable.get(name.as_str()) {
                     let v = self.cfg_value(&v.value)?;
-                    self.set_body_obj(d, &Look::Value(v));
+                    // TLC's Java override of a standard operator takes the
+                    // place of a scoped value on it, such as `Nat = [Naturals] S`
+                    // (#2177).
+                    if ir.def(d).std.is_none() {
+                        self.set_body_obj(d, &Look::Value(v));
+                    }
                 }
             }
         }

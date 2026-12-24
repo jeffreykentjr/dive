@@ -52,6 +52,30 @@ fn a_scoped_entry_reaches_uses_through_a_local_instance() {
     }
 }
 
+#[test]
+fn a_scoped_value_on_a_standard_operator_is_ignored() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/substitution-precedence/specifications");
+    for (name, verdict, distinct) in [
+        ("ScopedStandardValue", "invariant-violation", 10),
+        ("ScopedStandardValueInBase", "success", 16),
+    ] {
+        let file = corpus.join(name).join(format!("{name}.tla"));
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                config: Some(file.with_extension("cfg")),
+                file: file.clone(),
+                compat_tlc,
+                ..CheckRequest::default()
+            })
+            .expect("check")
+            .to_json();
+            assert_eq!(report["verdict"], verdict, "{name}");
+            assert_eq!(report["statistics"]["distinct"], distinct, "{name}");
+        }
+    }
+}
+
 /// TLC looks a name up once: `H <- B` gives `H` the body of `B`, and the
 /// module-scoped `B <- E` applies where `B` itself is used (#2185).
 #[test]
