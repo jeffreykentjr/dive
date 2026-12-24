@@ -30,6 +30,7 @@ use crate::pyjson::{self, Json};
 use crate::pyrepr::Key;
 use crate::report::Ending;
 use crate::search;
+use crate::step;
 use crate::value::Value;
 
 /// The values of one state, by variable name in declaration order, in the
@@ -295,6 +296,12 @@ pub fn witness(
     let actions = search::actions(cx)?;
     // Only the last step of a path can be one an `ACTION_CONSTRAINT` rejects.
     let rejected = partition::excluded(cx)?;
+    // The last step of an action-property counterexample is one that breaks
+    // the property.
+    let breaking = match ending {
+        Ending::Property { name } => Some(step::last_steps(cx, name)?),
+        _ => None,
+    };
     let mut target = target.clone();
     let mut path = Vec::with_capacity(layers.len());
     for depth in (0..layers.len()).rev() {
@@ -309,12 +316,14 @@ pub fn witness(
         let literals: Vec<(Bit, bool)> = bits.iter().copied().zip(point).collect();
         let cube = cx.manager.cube(&literals)?;
         let admitted = cx.manager.and(previous, &cx.model.constraint)?;
-        let last: &[_] = if depth + 1 == layers.len() {
-            &rejected
+        let (first, last): (&[_], &[_]) = if depth + 1 != layers.len() {
+            (&actions, &[])
+        } else if let Some(breaking) = &breaking {
+            (breaking, &[])
         } else {
-            &[]
+            (&actions, &rejected)
         };
-        for (guard, parts) in actions.iter().chain(last) {
+        for (guard, parts) in first.iter().chain(last) {
             let mut pred = cube.clone();
             for part in parts.iter().rev() {
                 let back: Vec<(Var, Var)> =

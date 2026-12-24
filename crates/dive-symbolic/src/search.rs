@@ -23,6 +23,7 @@ use crate::partition;
 use crate::pyjson::Json;
 use crate::report::{Count, Ending, Row};
 use crate::schedule;
+use crate::step;
 use crate::witness::Trace;
 
 /// Which set a layer expanded.
@@ -378,10 +379,29 @@ fn walk(
                 ending,
             });
         }
+        let expanded = cx.manager.and(&frontier, &constraint)?;
         let successors = forward.image(cx, &sources)?;
         let unseen = cx.manager.not(&reached)?;
         frontier = cx.manager.and(&successors, &unseen)?;
         reached = cx.manager.or(&reached, &frontier)?;
+        // Earlier layers' steps passed when they were expanded. An invariant
+        // a successor fails comes first, as TLC reads it before the step.
+        if let Some((ending, target)) = step::violation(cx, &expanded)?
+            && !matches!(
+                first_violation(cx, &frontier)?,
+                Some((Ending::Invariant { .. }, _))
+            )
+        {
+            if let Some(retained) = &mut layers {
+                retained.push(target.clone());
+            }
+            return Ok(Walk::Violation {
+                layers,
+                depth: depth + 1,
+                target,
+                ending,
+            });
+        }
         if layers.is_some() && history_budget.is_some_and(|cap| cx.manager.stats().nodes >= cap) {
             layers = None;
             drop((sources, successors, unseen));

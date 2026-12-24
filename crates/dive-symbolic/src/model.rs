@@ -508,6 +508,8 @@ pub struct Model {
     /// The steps an `ACTION_CONSTRAINT` rejects: the guard of each with its
     /// effect. `action_effects` holds the others.
     pub excluded_effects: Vec<(Bdd, Effect)>,
+    /// The steps that break an action property.
+    pub step_violations: Vec<crate::step::Violating>,
     /// The multiset of `action_effects`.
     pub effects: OrderedMap<(Bdd, Effect), u64>,
     /// Ablation: one partition per effect.
@@ -573,6 +575,7 @@ impl Model {
             properties: Vec::new(),
             action_effects: Vec::new(),
             excluded_effects: Vec::new(),
+            step_violations: Vec::new(),
             effects: OrderedMap::new(),
             single_partition: false,
             roles: Vec::new(),

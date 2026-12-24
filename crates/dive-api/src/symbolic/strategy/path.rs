@@ -24,7 +24,7 @@ use dive_symbolic::{Error, InputFormat, Json, Row, Status, SymbolicInput, pyjson
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
-use super::super::{ExportError, export_file, files, validate};
+use super::super::{ExportError, Steps, files, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
@@ -204,11 +204,16 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
 
 /// The document of `revision`, or the exporter's refusal.
 fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, Error> {
-    export_file(
+    read_and_bind(
         &revision.module,
         &revision.config,
         InputFormat::Safety,
         request.profile(),
+        // The path engine checks action properties.
+        Steps {
+            constraints: false,
+            properties: true,
+        },
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }

@@ -46,6 +46,7 @@
 //! ```
 
 mod admission;
+use admission::Steps;
 use admission::check_config;
 use admission::safety_only;
 
@@ -579,7 +580,6 @@ fn exported(
     ir: &Ir,
     m: &dive_model::Model,
     cfg: &dive_config::ModelConfig,
-    orbits: bool,
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
 ) -> Exported {
     let resolved = ir.with_renamings_resolved();
@@ -588,9 +588,7 @@ fn exported(
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
     roots.extend(m.constraints.iter().map(|p| p.pred.expr));
     roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
-    if orbits {
-        roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
-    }
+    roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
     let fixed = overrides
         .map(|o| o.keys().copied().collect())
         .unwrap_or_default();
@@ -640,7 +638,7 @@ fn bind(
     config: &str,
     format: InputFormat,
     profile: Profile,
-    searches: bool,
+    steps: Steps,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
     let (reading, binding) = profile_options(profile);
@@ -650,7 +648,7 @@ fn bind(
         |error| format!("invalid configuration: {}", error.message),
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
-    check_config(&cfg, orbits, searches)?;
+    check_config(&cfg, orbits, steps)?;
     let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
     let symmetry = m
@@ -677,7 +675,7 @@ fn bind(
             m.output
         )));
     }
-    safety_only(ir, &m, orbits)?;
+    safety_only(ir, &m, orbits || steps.properties)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
@@ -690,7 +688,7 @@ fn bind(
     // The engines read the bound IR, which carries the Java overrides TLC
     // loads (the pinned Hanoi `Bits.class`) in place of the module's TLA+
     // bodies.
-    let exported = exported(&m.ir, &m, &cfg, orbits, overrides.as_ref().ok());
+    let exported = exported(&m.ir, &m, &cfg, overrides.as_ref().ok());
     let (ir, init) = initial(&m, &exported)?;
     let next = role(
         &m,
@@ -721,7 +719,7 @@ fn bind(
     let action_constraints = predicates(&m, &exported, &m.action_constraints)?;
     let constants = constants(&m, orbits)?;
     let overrides = overrides?;
-    let step_properties = if orbits {
+    let step_properties = if orbits || !m.implied_actions.is_empty() {
         Some(named(&m, &exported, &m.implied_actions)?)
     } else {
         None
@@ -830,7 +828,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile, false))
+    on_binding_stack(|| bind(&ir, config, format, profile, Steps::default()))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -860,23 +858,22 @@ pub fn export_file(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
-    read_and_bind(module, config, format, profile, false)
+    read_and_bind(module, config, format, profile, Steps::default())
 }
 
-/// [`export_file`], for the exhaustive search of one revision (`searches`),
-/// which alone applies an `ACTION_CONSTRAINT`.
+/// [`export_file`], for an engine that applies `steps`.
 pub(in crate::symbolic) fn read_and_bind(
     module: &Path,
     config: &Path,
     format: InputFormat,
     profile: Profile,
-    searches: bool,
+    steps: Steps,
 ) -> Result<SymbolicInput, ExportError> {
     let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
         .map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile, searches))
+    on_binding_stack(|| bind(&ir, &text, format, profile, steps))
 }
 
 /// Runs the binding of an export on a stack that fits the deepest

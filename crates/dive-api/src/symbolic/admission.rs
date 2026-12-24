@@ -53,17 +53,26 @@ pub(super) fn fairness(
     }
 }
 
+/// The step formulas the caller's engine applies.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::symbolic) struct Steps {
+    /// `ACTION_CONSTRAINT`.
+    pub constraints: bool,
+    /// Action properties, `[][A]_v`.
+    pub properties: bool,
+}
+
 pub(super) fn check_config(
     cfg: &dive_config::ModelConfig,
     orbits: bool,
-    searches: bool,
+    steps: Steps,
 ) -> Result<(), ExportError> {
-    if !cfg.action_constraints.is_empty() && (!searches || cfg.symmetry.is_some()) {
+    if !cfg.action_constraints.is_empty() && (!steps.constraints || cfg.symmetry.is_some()) {
         return Err(unsupported(
             "ACTION_CONSTRAINT outside an exhaustive symbolic search without symmetry",
         ));
     }
-    if (!orbits && !cfg.properties.is_empty())
+    if (!orbits && !cfg.properties.is_empty() && (!steps.properties || cfg.symmetry.is_some()))
         || cfg.view.is_some()
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
@@ -92,13 +101,17 @@ pub(super) fn check_config(
 /// Fairness in the behavior specification constrains infinite behaviors
 /// only; Core and TLC check invariants and deadlock on the reachable states
 /// without it. Any other temporal premise keeps the refusal.
-pub(super) fn safety_only(ir: &Ir, m: &dive_model::Model, orbits: bool) -> Result<(), ExportError> {
+pub(super) fn safety_only(
+    ir: &Ir,
+    m: &dive_model::Model,
+    actions: bool,
+) -> Result<(), ExportError> {
     let mut seen = std::collections::HashMap::new();
     if !m
         .temporals
         .iter()
         .all(|t| fairness(ir, t.pred.expr, 0, &mut seen))
-        || (!orbits && !m.implied_actions.is_empty())
+        || (!actions && !m.implied_actions.is_empty())
         || !m.implied_inits.is_empty()
         || !m.implied_temporals.is_empty()
     {

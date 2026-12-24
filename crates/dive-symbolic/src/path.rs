@@ -50,6 +50,7 @@ use crate::report::{Count, Ending, Row};
 use crate::schedule;
 use crate::seal;
 use crate::search;
+use crate::step;
 use crate::witness::Trace;
 
 /// The `strategy` of a symbolic-path row.
@@ -628,8 +629,16 @@ fn induction_step(
         .check_invariant_partials(cx.manager, &legal)
         .map_err(TrialError::induction_partial)?;
     let mut frontier = cx.manager.and(&legal, &safe)?;
+    // The successor of a step that breaks an action property, from the last
+    // state of a chain.
+    let mut broken = None;
     for depth in 1..=length {
         cx.limits.check()?;
+        if depth == length {
+            let constraint = cx.model.constraint.clone();
+            let sources = cx.manager.and(&frontier, &constraint)?;
+            broken = step::violation(cx, &sources)?.map(|(_, target)| target);
+        }
         frontier = image(cx, &frontier, Stage::Induction)?;
         cx.model
             .check_invariant_partials(cx.manager, &frontier)
@@ -639,7 +648,10 @@ fn induction_step(
         }
     }
     let unsafe_states = cx.manager.not(&safe)?;
-    let bad = cx.manager.and(&frontier, &unsafe_states)?;
+    let mut bad = cx.manager.and(&frontier, &unsafe_states)?;
+    if let Some(broken) = broken {
+        bad = cx.manager.or(&bad, &broken)?;
+    }
     let mut result = OrderedMap::new();
     result.insert("bound".to_owned(), Json::from(u64::from(length)));
     result.insert("base".to_owned(), Json::from("unsat"));
@@ -731,6 +743,18 @@ fn layers(
             if !cx.manager.is_false(&bad) {
                 let ending = Ending::Invariant { name: name.clone() };
                 let (mut row, trace) = search::failure(cx, &layers, &bad, &ending, false)?;
+                row.insert("path_depth", u64::from(depth))
+                    .insert("completed_bounds", Json::Array(completed))
+                    .insert("model_proved", false);
+                return Ok((row, trace, timings));
+            }
+        }
+        // The steps into this layer, after its invariants.
+        if let Some(previous) = layers.len().checked_sub(2).and_then(|i| layers.get(i)) {
+            let constraint = cx.model.constraint.clone();
+            let sources = cx.manager.and(previous, &constraint)?;
+            if let Some((ending, target)) = step::violation(cx, &sources)? {
+                let (mut row, trace) = search::failure(cx, &layers, &target, &ending, false)?;
                 row.insert("path_depth", u64::from(depth))
                     .insert("completed_bounds", Json::Array(completed))
                     .insert("model_proved", false);
