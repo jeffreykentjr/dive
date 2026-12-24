@@ -91,7 +91,9 @@ impl Lower<'_> {
                 self.atoms.insert(d.clone());
             }
             Datum::Set(items) | Datum::Tuple(items) => {
-                items.iter().for_each(|x| self.note_atoms(x));
+                for x in items {
+                    self.note_atoms(x);
+                }
             }
             Datum::Record(fields) => {
                 for (name, x) in fields {
