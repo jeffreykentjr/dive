@@ -6,7 +6,8 @@
 //! answers Core's counts where every escaping source is unreachable.
 //! Induction refuses a hypothesis that holds an escaping source. Every
 //! other route reads the effects as exact and keeps the bind's refusal:
-//! compiled, occupancy, property proofs and symmetry. The Python engine
+//! compiled, occupancy and symmetry; a property proof infers a layout. The
+//! Python engine
 //! (`scripts/symbolic/engine.py`) applies the same rule.
 
 use std::path::PathBuf;
@@ -263,7 +264,10 @@ fn routes_that_read_effects_as_exact_keep_the_refusal() -> Checked {
         property: "Safe".to_owned(),
     };
     proof.type_invariant = Some("TypeOK".to_owned());
-    refused(Folder::run(&proof)?, BIND);
+    // A property proof infers a layout that holds the escaping values.
+    let (status, row) = Folder::run(&proof)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "layout"), "inferred", "{row:?}");
     Ok(())
 }
 

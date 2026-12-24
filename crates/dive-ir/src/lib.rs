@@ -1017,6 +1017,34 @@ impl Ir {
         Some(out)
     }
 
+    /// A copy in which each application of a constant operator `c` names
+    /// the definition `to` the configuration replaces it with (`c <- to`),
+    /// also where the operator is passed as an argument.
+    #[must_use]
+    pub fn with_constant_operators(&self, replacements: &[(ConstId, DefId)]) -> Self {
+        let mut out = self.clone();
+        for &(c, to) in replacements {
+            for node in &mut out.exprs {
+                let Expr::Apply { callee, args } = &mut node.expr else {
+                    continue;
+                };
+                for arg in args.iter_mut() {
+                    if let Arg::Op { op, .. } = arg
+                        && *op == OpRef::Const(c)
+                    {
+                        *op = OpRef::Def(to);
+                    }
+                }
+                if *callee == OpRef::Const(c) {
+                    *callee = OpRef::Def(to);
+                }
+            }
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        out
+    }
+
     /// The definitions reachable from `roots`: through uses, `LET`s and
     /// operator arguments, but not into the TLA+ bodies of Java overrides,
     /// which are never evaluated. Indexed by [`DefId`].
