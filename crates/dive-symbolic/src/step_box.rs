@@ -80,8 +80,7 @@ pub fn unchanged(
 ) -> Result<Bdd, Error> {
     cx.nested(|cx| match &eval::node(cx.ir, sub)?.expr {
         Expr::Def(def) => {
-            let (body, inner) =
-                eval::core::call(cx, *def, &[], &Env::default(), &Assigned::new())?;
+            let (body, inner) = eval::core::call(cx, *def, &[], &Env::default(), &Assigned::new())?;
             require(inner.locals.is_empty(), "parameterized step subscript")?;
             unchanged(cx, body, &inner, assigned)
         }

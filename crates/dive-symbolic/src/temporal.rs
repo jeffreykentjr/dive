@@ -28,8 +28,8 @@ use crate::ops;
 use crate::partition;
 use crate::pyjson::Json;
 use crate::report::{Ending, Row};
-use crate::step_box;
 use crate::search;
+use crate::step_box;
 use crate::witness::{StateValues, Trace};
 
 /// A bound value of an atom's scope.
@@ -204,11 +204,7 @@ impl Truth {
 }
 
 /// Where the effects `left` and `right` give the same successor.
-fn same_effect(
-    cx: &mut Cx<'_>,
-    left: &[(Bit, Bdd)],
-    right: &[(Bit, Bdd)],
-) -> Result<Bdd, Error> {
+fn same_effect(cx: &mut Cx<'_>, left: &[(Bit, Bdd)], right: &[(Bit, Bdd)]) -> Result<Bdd, Error> {
     let mut bits: Vec<Bit> = left.iter().chain(right).map(|(bit, _)| *bit).collect();
     bits.sort_by_key(|bit| bit.0);
     bits.dedup();
@@ -278,11 +274,7 @@ fn atom(cx: &mut Cx<'_>, atom: &Atom, edges: &[Edge]) -> Result<Truth, Error> {
 /// The effect of the step to `values` where `guard` holds, without the
 /// sources from which it leaves the layout: no edge of the graph, whose
 /// states are all inside, is that step.
-fn witness(
-    cx: &mut Cx<'_>,
-    guard: &Bdd,
-    values: &Assigned,
-) -> Result<(Bdd, Effect), Error> {
+fn witness(cx: &mut Cx<'_>, guard: &Bdd, values: &Assigned) -> Result<(Bdd, Effect), Error> {
     let none = cx.manager.constant(false);
     let recorded = cx.model.swap_invalid(none);
     let change = dialect::encode(cx, values, Some(guard));
@@ -522,7 +514,8 @@ fn path(
         if let Some((n, e, sources)) = found {
             let mut only = product.empty(cx);
             only[n] = sources;
-            let source = pick(cx, &only)?.ok_or_else(|| Error::Bug("an empty source".to_owned()))?;
+            let source =
+                pick(cx, &only)?.ok_or_else(|| Error::Bug("an empty source".to_owned()))?;
             // The destination of that step.
             let from_cube = cube(cx, &source.bits)?;
             let image = product.image(cx, &from_cube, e)?;
@@ -550,7 +543,10 @@ fn path(
         let next = product.post(cx, &layer, t)?;
         let next = intersect(cx, &next, within)?;
         let next = minus(cx, &next, &seen)?;
-        require(!Product::is_empty(cx, &next), "temporal: goal not reachable")?;
+        require(
+            !Product::is_empty(cx, &next),
+            "temporal: goal not reachable",
+        )?;
         seen = union(cx, &seen, &next)?;
         layers.push(next);
     }
@@ -774,7 +770,11 @@ fn extract(
     let arrive = |cx: &mut Cx<'_>, point: &Point| -> Result<Vec<Vec<Bdd>>, Error> {
         let set = single(cx, product, point)?;
         (0..nodes)
-            .map(|n| (0..edges).map(|e| product.pre_edge(cx, &set, n, e, &t)).collect())
+            .map(|n| {
+                (0..edges)
+                    .map(|e| product.pre_edge(cx, &set, n, e, &t))
+                    .collect()
+            })
             .collect()
     };
     // The prefix may use any edge the tableau allows.

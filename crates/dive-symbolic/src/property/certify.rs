@@ -70,7 +70,9 @@ pub fn certify(cx: &mut Cx<'_>, states: &Bdd, checked: &Checked) -> Result<Certi
     if let Some((ending, _)) = search::first_violation(cx, states)? {
         return match ending {
             Ending::Invariant { name } => Ok(failed(&name)),
-            Ending::Lasso { .. } | Ending::Stuttering { .. } => Err(Error::Bug("temporal".to_owned())),
+            Ending::Lasso { .. } | Ending::Stuttering { .. } => {
+                Err(Error::Bug("temporal".to_owned()))
+            }
             Ending::Deadlock => Err(Error::Bug("a property proof checked deadlock".to_owned())),
             Ending::Property { .. } => {
                 Err(Error::Bug("a property proof checked a step".to_owned()))

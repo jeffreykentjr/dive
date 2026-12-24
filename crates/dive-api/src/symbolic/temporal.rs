@@ -54,9 +54,7 @@ fn condition((nodes, root): &(Vec<formula::Node>, usize)) -> Result<out::Cond, E
     Ok(out::Cond { nodes, root: *root })
 }
 
-fn conditions(
-    list: &[(Vec<formula::Node>, usize)],
-) -> Result<Vec<out::Cond>, ExportError> {
+fn conditions(list: &[(Vec<formula::Node>, usize)]) -> Result<Vec<out::Cond>, ExportError> {
     list.iter().map(condition).collect()
 }
 

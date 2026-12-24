@@ -89,8 +89,10 @@ impl Trace {
             ("states", Json::Array(states)),
             ("ending", self.ending.to_json()),
         ]);
-        if let (Ending::Lasso { property, .. } | Ending::Stuttering { property }, Json::Object(members)) =
-            (&self.ending, &mut document)
+        if let (
+            Ending::Lasso { property, .. } | Ending::Stuttering { property },
+            Json::Object(members),
+        ) = (&self.ending, &mut document)
         {
             members.insert(
                 "properties".to_owned(),

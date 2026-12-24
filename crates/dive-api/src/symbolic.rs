@@ -684,14 +684,10 @@ fn bind(
         return Err(unsupported("symmetry startup warning"));
     }
     let symmetry_flag = m.symmetry.as_ref().map(|name| format!("SYMMETRY {name}"));
-    if let Some(reason) = m
-        .unsupported
-        .iter()
-        .find(|reason| {
-            Some(&reason.feature) != symmetry_flag.as_ref()
-                && !(steps.temporal && reason.kind == dive_model::UnsupportedKind::TemporalProperty)
-        })
-    {
+    if let Some(reason) = m.unsupported.iter().find(|reason| {
+        Some(&reason.feature) != symmetry_flag.as_ref()
+            && !(steps.temporal && reason.kind == dive_model::UnsupportedKind::TemporalProperty)
+    }) {
         return Err(unsupported(reason.feature.clone()));
     }
     if !m.output.is_empty() {
