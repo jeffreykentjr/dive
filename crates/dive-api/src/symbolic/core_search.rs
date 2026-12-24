@@ -195,6 +195,50 @@ pub(super) fn core_witness(
     }
 }
 
+/// The first failure Core finds in `profile`, for a finding a symbolic search
+/// made without reading every configured check: the verdict, the trace and
+/// Core's exit status under the TLC convention.
+///
+/// # Errors
+///
+/// A stop when Core stopped, and a refusal when Core reports no trace.
+pub(super) fn first_failure(
+    revision: &Revision,
+    profile: Profile,
+    cancel: Option<Arc<AtomicBool>>,
+) -> Result<(Finding, u64), Error> {
+    let checked = search_within(
+        revision,
+        profile,
+        CoreBudget::Lifted,
+        SearchLimits {
+            cancel,
+            ..SearchLimits::default()
+        },
+    )?;
+    let (verdict, trace) = counterexample(&checked.report);
+    if matches!(verdict, "stopped" | "resource-limit") {
+        return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
+    }
+    let status = checked
+        .report
+        .get("tlc")
+        .and_then(|tlc| tlc.get("exit_status"))
+        .and_then(Value::as_u64);
+    match (trace, status) {
+        (Some(trace), Some(status)) if status != 0 => Ok((
+            Finding {
+                verdict: verdict.to_owned(),
+                trace: trace.clone(),
+            },
+            status,
+        )),
+        _ => Err(Error::refusal(format!(
+            "Core found no trace for a reachable deadlock ({verdict})"
+        ))),
+    }
+}
+
 /// `finite_certificate.py`'s `reachable_failure`: the invariant violation
 /// Core finds from the original initial states in the default profile,
 /// replayed independently in the same profile. The search stops at

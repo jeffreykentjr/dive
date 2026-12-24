@@ -420,3 +420,48 @@ fn a_reader_meets_a_partial_operator_only_where_it_reads() -> Checked {
     }
     Ok(())
 }
+
+/// #2225: an invariant the proof leaves unchecked fails or errors before the
+/// deadlock, or on a shorter behavior. Core's verdict and exit status are
+/// reported, with a validated trace.
+#[test]
+fn an_unproved_invariant_that_fails_first_wins_over_the_deadlock() -> Checked {
+    const FORK: &str = r"(x < 2 /\ x' = x + 1) \/ (x = 0 /\ x' = 3)";
+    for (name, next, extra, verdict, depth, status) in [
+        ("fails", STOPS, "Other == x < 1", "invariant-violation", 2_usize, 12),
+        ("last", STOPS, "Other == x < 2", "invariant-violation", 3, 12),
+        ("branch", FORK, "Other == x # 3", "invariant-violation", 2, 12),
+        (
+            "errors",
+            STOPS,
+            "Other == (x = 1) => (1 \\div 0 = 0)",
+            "evaluation-error",
+            2,
+            76,
+        ),
+    ] {
+        let dir = folder(name)?;
+        let body = module(next, extra);
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\nINVARIANT Other\n";
+        write(&dir.0, &body, cfg)?;
+        let found = core(&dir.0)?;
+        assert_eq!(found["verdict"], verdict, "{name}: {found}");
+        let (ended, row) = proof(&dir.0, "Safe")?;
+        assert_eq!(ended, Status::Violation, "{name}: {row:?}");
+        assert_eq!(text(&row, "verdict"), Some(verdict), "{name}: {row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(depth)), "{name}: {row:?}");
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::from(true)),
+            "{name}: {row:?}"
+        );
+        let mut exit = symbolic::ExitStatus::default();
+        exit.observe(&row);
+        assert_eq!(
+            exit.code(ended, dive_api::ExitConvention::Tlc),
+            status,
+            "{name}: {row:?}"
+        );
+    }
+    Ok(())
+}

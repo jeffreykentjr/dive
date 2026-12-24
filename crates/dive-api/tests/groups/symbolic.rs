@@ -15,6 +15,8 @@ mod symbolic_action_quantifiers;
 mod symbolic_action_selection;
 #[path = "../symbolic_alias.rs"]
 mod symbolic_alias;
+#[path = "../symbolic_assume.rs"]
+mod symbolic_assume;
 #[path = "../symbolic_bigint.rs"]
 mod symbolic_bigint;
 #[path = "../symbolic_boolean_cells.rs"]
@@ -55,6 +57,8 @@ mod symbolic_except_domain;
 mod symbolic_except_index;
 #[path = "../symbolic_except_key_kind.rs"]
 mod symbolic_except_key_kind;
+#[path = "../symbolic_except_key_shapes.rs"]
+mod symbolic_except_key_shapes;
 #[path = "../symbolic_except_record_tuple_key.rs"]
 mod symbolic_except_record_tuple_key;
 #[path = "../symbolic_finite_set.rs"]
@@ -75,6 +79,8 @@ mod symbolic_golden;
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
 mod symbolic_implies_equiv;
+#[path = "../symbolic_inferred_fallback.rs"]
+mod symbolic_inferred_fallback;
 #[path = "../symbolic_init_conjunction.rs"]
 mod symbolic_init_conjunction;
 #[path = "../symbolic_init_functions.rs"]
