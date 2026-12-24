@@ -36,7 +36,8 @@ pub enum ArithOp {
     Neg,
     /// `a * b`.
     Mul,
-    /// `a \div b`.
+    /// `a \div b` as TLC computes it: the truncated quotient, one less when
+    /// it is negative and inexact. A truncated quotient of 0 stays 0.
     Div,
     /// `a % b`.
     Mod,

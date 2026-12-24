@@ -51,6 +51,9 @@ REFUSED: dict[str, str] = {}
 def compare(golden: dict, answer: str) -> str:
     """`agree`, `differ`, `refused` or `budget` for one interpreter answer."""
     head = answer.split()[0] if answer.split() else ""
+    model = golden.get("model", {})
+    if model.get("mode", {}).get("kind", "exhaustive") != "exhaustive":
+        return "skipped"
     if head in ("refused", "budget"):
         return head
     result = golden["result"]

@@ -942,7 +942,7 @@ impl Lower<'_> {
         let ir = &input.ir;
         // Once every variable is assigned TLC evaluates the rest of the action
         // as a predicate: a disjunction or `\E` no longer splits the step.
-        if self.mode == Mode::Next && path.assigned.len() == ir.vars().len() {
+        if path.assigned.len() == ir.vars().len() {
             return self.guard(id, env, path);
         }
         match ir.expr(id) {
@@ -1004,6 +1004,11 @@ impl Lower<'_> {
                 Ok(out)
             }
             Expr::Let { body, .. } | Expr::Label { body, .. } => self.act(*body, env, path),
+            // An argument used as an action splits as it would written here.
+            Expr::Local(r) => match Self::local(env, r.up, r.slot.0)?.1 {
+                Some(Binding::Thunk(e, at)) => self.act(e, &at, path),
+                _ => self.guard(id, env, path),
+            },
             Expr::Def(d) if ir.def(*d).std.is_none() && !input.overrides.contains_key(d) => {
                 if ir.def(*d).recursive {
                     return Err("recursive action".into());

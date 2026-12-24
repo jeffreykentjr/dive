@@ -115,11 +115,17 @@ fn equal(a: &Datum, b: &Datum) -> R<bool> {
             if x.len() != y.len() {
                 return Ok(false);
             }
+            // Keys of different kinds do not compare.
+            for ((key, _), (other, _)) in x.iter().zip(&y) {
+                if !equal(key, other)? {
+                    return Ok(false);
+                }
+            }
             for (key, value) in &x {
-                let Some((_, other)) = y.iter().find(|(k, _)| k == key) else {
+                let Some(other) = at(&y, key)? else {
                     return Ok(false);
                 };
-                if !equal(value, other)? {
+                if !equal(value, &y[other].1)? {
                     return Ok(false);
                 }
             }
@@ -127,6 +133,40 @@ fn equal(a: &Datum, b: &Datum) -> R<bool> {
         }
         _ => return Err(Stop::Error),
     })
+}
+
+/// The position of `key` in a function's graph.
+fn at(pairs: &[(Datum, Datum)], key: &Datum) -> R<Option<usize>> {
+    if let Some(found) = pairs.iter().position(|p| p.0 == *key) {
+        return Ok(Some(found));
+    }
+    for (other, _) in pairs {
+        if equal(key, other)? {
+            return Ok(None);
+        }
+    }
+    Ok(None)
+}
+
+/// The value of a function at `key`.
+fn apply(function: &Datum, key: &Datum) -> R<Datum> {
+    let mut pairs = graph(function)?;
+    let found = at(&pairs, key)?.ok_or(Stop::Error)?;
+    Ok(pairs.swap_remove(found).1)
+}
+
+/// The set of `items`. TLC sorts a set's members, so they must compare.
+fn set_of(items: Vec<Datum>) -> R<Datum> {
+    for pair in items.windows(2) {
+        equal(&pair[0], &pair[1])?;
+    }
+    let set = Datum::set(items);
+    if let Datum::Set(sorted) = &set {
+        for pair in sorted.windows(2) {
+            equal(&pair[0], &pair[1])?;
+        }
+    }
+    Ok(set)
 }
 
 /// Whether `x` is one of `set`.
@@ -263,8 +303,8 @@ impl Run<'_> {
                         if b == 0 {
                             return Err(Stop::Error);
                         }
-                        let down = a % b != 0 && (a < 0) != (b < 0);
-                        a.checked_div(b).map(|q| q - i64::from(down))
+                        a.checked_div(b)
+                            .map(|q| q - i64::from(q < 0 && q.checked_mul(b) != Some(a)))
                     }
                     (ArithOp::Mod, &[a, b]) => {
                         if b <= 0 {
@@ -295,12 +335,7 @@ impl Run<'_> {
             }
             Term::Field(record, name) => {
                 let record = self.eval(record, env)?;
-                let key = Datum::Str(name);
-                graph(&record)?
-                    .into_iter()
-                    .find(|p| p.0 == key)
-                    .ok_or(Stop::Error)?
-                    .1
+                apply(&record, &Datum::Str(name))?
             }
             Term::Lambda { bind, domain, body } => {
                 let mut pairs = Vec::new();
@@ -311,17 +346,13 @@ impl Run<'_> {
             }
             Term::Apply(f, x) => {
                 let (f, x) = (self.eval(f, env)?, self.eval(x, env)?);
-                graph(&f)?
-                    .into_iter()
-                    .find(|p| p.0 == x)
-                    .ok_or(Stop::Error)?
-                    .1
+                apply(&f, &x)?
             }
             Term::Except(f, x, value) => {
                 let (f, x) = (self.eval(f, env)?, self.eval(x, env)?);
                 let mut pairs = graph(&f)?;
-                if let Some(at) = pairs.iter().position(|p| p.0 == x) {
-                    pairs[at].1 = self.eval(value, env)?;
+                if let Some(found) = at(&pairs, &x)? {
+                    pairs[found].1 = self.eval(value, env)?;
                 }
                 function(pairs)?
             }
@@ -336,7 +367,7 @@ impl Run<'_> {
                         out.push(self.eval(x, env)?);
                     }
                 }
-                Datum::set(out)
+                set_of(out)?
             }
             Term::Interval(a, b) => {
                 let (a, b) = (self.integer(a, env)?, self.integer(b, env)?);
@@ -390,7 +421,7 @@ impl Run<'_> {
                         out.push(x);
                     }
                 }
-                Datum::set(out)
+                set_of(out)?
             }
             Term::Map { binds, body } => {
                 let mut envs = vec![env.clone()];
@@ -412,7 +443,7 @@ impl Run<'_> {
                 for inner in &envs {
                     out.push(self.eval(body, inner)?);
                 }
-                Datum::set(out)
+                set_of(out)?
             }
             Term::SetOp(op, a, b) => {
                 let (a, b) = (self.set(a, env)?, self.set(b, env)?);
@@ -427,14 +458,14 @@ impl Run<'_> {
                         }
                     }
                 }
-                Datum::set(out)
+                set_of(out)?
             }
             Term::BigUnion(sets) => {
                 let mut out = Vec::new();
                 for inner in self.set(sets, env)? {
                     out.extend(members(inner)?);
                 }
-                Datum::set(out)
+                set_of(out)?
             }
             Term::Member(x, set) => {
                 let x = self.eval(x, env)?;
@@ -483,12 +514,20 @@ impl Run<'_> {
                 Datum::Bool(!exists)
             }
             Term::Choose { bind, domain, body } => {
-                for x in self.set(domain, env)? {
+                let domain = self.set(domain, env)?;
+                let ordered = domain.iter().all(|x| matches!(x, Datum::Int(_)));
+                let mut found = None;
+                for x in domain {
                     if boolean(&self.with(body, env, bind, x.clone())?)? {
-                        return Ok(x);
+                        if ordered {
+                            return Ok(x);
+                        }
+                        if found.replace(x).is_some() {
+                            return Err(Stop::Term("CHOOSE with several witnesses"));
+                        }
                     }
                 }
-                return Err(Stop::Error);
+                found.ok_or(Stop::Error)?
             }
             Term::Infinite(_) => return Err(Stop::Term("infinite set as a value")),
             Term::Before(..) | Term::Fold { .. } => return Err(Stop::Term("order or fold")),
@@ -583,8 +622,16 @@ impl Search<'_> {
 
     fn search(&mut self) -> R<String> {
         let system = self.run.system;
+        if system.symmetry.is_some() {
+            return Err(Stop::Term("SYMMETRY"));
+        }
         for assumption in &system.assumptions {
-            if !self.run.predicate(assumption)? {
+            // TLC reports an error in an ASSUME as a failed assumption.
+            let holds = match self.run.predicate(assumption) {
+                Err(Stop::Error) => false,
+                other => other?,
+            };
+            if !holds {
                 return Ok("assume-false".to_owned());
             }
         }
@@ -598,7 +645,7 @@ impl Search<'_> {
                 return Ok(violation);
             }
         }
-        let mut deepest = 0;
+        let mut deepest = u64::from(self.generated > 0);
         while let Some((state, depth)) = self.queue.pop_front() {
             deepest = deepest.max(depth);
             let mut moved = false;
