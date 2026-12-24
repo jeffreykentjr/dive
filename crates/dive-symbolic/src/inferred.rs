@@ -47,13 +47,7 @@ pub fn search(
         let mut bound = path::bind_path(&mut manager, input, None, dialect, limits)?;
         let outcome = {
             let ir = Arc::clone(&bound.model.doc.ir);
-            let mut cx = Cx::new(
-                &ir,
-                &mut manager,
-                &mut bound.model,
-                &*bound.dialect,
-                limits,
-            );
+            let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
             cx.image_threads = image_threads;
             search::step(&mut cx)
         };

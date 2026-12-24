@@ -368,11 +368,10 @@ impl Session {
         self.previous = None;
         self.previous_whole = None;
         self.layout_name = None;
-        let (mut row, trace) =
-            match inferred::search(input, options.image_threads, &self.limits) {
-                Err(error) if error.is_unsupported() => return Err(refusal),
-                done => done?,
-            };
+        let (mut row, trace) = match inferred::search(input, options.image_threads, &self.limits) {
+            Err(error) if error.is_unsupported() => return Err(refusal),
+            done => done?,
+        };
         row.insert("layout", path::INFERRED_LAYOUT);
         let finding = trace.map(|trace| Finding {
             trace,
