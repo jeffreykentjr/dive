@@ -818,6 +818,30 @@ impl Expr {
         Ok(())
     }
 
+    /// [`Self::op_refs`], for rewriting them.
+    pub(crate) fn op_refs_mut(&mut self) -> Vec<&mut OpRef> {
+        let mut out = Vec::new();
+        match self {
+            Self::Apply { callee, args } => {
+                out.push(callee);
+                for a in args.iter_mut() {
+                    if let Arg::Op { op, .. } = a {
+                        out.push(op);
+                    }
+                }
+            }
+            Self::Subst { bindings, .. } => {
+                for b in bindings.iter_mut() {
+                    if let Arg::Op { op, .. } = &mut b.value {
+                        out.push(op);
+                    }
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
     /// The operator references this node makes directly (callees, operator
     /// arguments and operator substitutions).
     #[must_use]

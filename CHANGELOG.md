@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- With `H <- B` beside `B <- [M] E`, `H` has the body of `B`, as in TLC; it was given `E`. The symbolic strategies check such a configuration instead of refusing it. Where `B` is a constant without parameters, TLC also loses the entry on `B` and dive keeps it ([D-071](docs/tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target)).
 - The symbolic strategies check a model whose configuration sets `VIEW`, which they refused. They visit every state, so a violation that the view hides from TLC is reported, and the row names `VIEW` in `not_applied`. TLC ends with an error where a view fails, so `symbolic`, `compiled` and `auto` checks of one revision evaluate a view that can fail on every state and do not report success where it has no value. Proofs and path queries admit only state variables and literals in tuples and records. `--compat=tlc` is still refused. See [D-067](docs/tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
 - With `K <- Nat` or `K <- Int` beside a cfg value for `Nat` or `Int`, `K` is the standard set, as in TLC; `dive check` gave `K` the value and could report success for a model with a violation.
 - The symbolic strategies accept `Op <- TRUE` and `Op <- FALSE` for an operator with parameters, which they refused as `operator or layout body replaced by a value`.
