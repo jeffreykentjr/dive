@@ -104,6 +104,8 @@ pub(crate) struct Binder<'a> {
     pub(crate) temporals: Vec<Named>,
     pub(crate) implied_temporals: Vec<Named>,
     pub(crate) implied_temporal_action_names: Vec<String>,
+    /// The formulas the split of a specification or property is inside.
+    pub(crate) formulas: Vec<dive_ir::ExprId>,
     pub(crate) configured_properties: Vec<Named>,
     pub(crate) constraints: Vec<Named>,
     pub(crate) action_constraints: Vec<Named>,
@@ -164,6 +166,7 @@ impl<'a> Binder<'a> {
             temporals: Vec::new(),
             implied_temporals: Vec::new(),
             implied_temporal_action_names: Vec::new(),
+            formulas: Vec::new(),
             configured_properties: Vec::new(),
             constraints: Vec::new(),
             action_constraints: Vec::new(),
