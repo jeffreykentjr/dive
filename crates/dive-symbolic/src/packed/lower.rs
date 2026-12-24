@@ -177,6 +177,22 @@ impl Lowering {
         Ok((dag, holds))
     }
 
+    /// The checked invariants that some row can violate.
+    fn properties(
+        &mut self,
+        manager: &mut Manager,
+        model: &[(String, Bdd)],
+    ) -> Result<Vec<Property>, Error> {
+        let mut properties = Vec::new();
+        for (index, (_, root)) in model.iter().enumerate() {
+            let (dag, holds) = self.predicate(manager, root)?;
+            if holds != Edge::Const(true) {
+                properties.push(Property { index, dag, holds });
+            }
+        }
+        Ok(properties)
+    }
+
     /// `Rust.action`: one guarded update. Adjacent destination bits that
     /// copy a contiguous source field move together.
     fn action(
@@ -327,14 +343,7 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
             actions.push(lowering.action(manager, guard, effect)?);
         }
     }
-    let mut properties = Vec::new();
-    for (index, (_, root)) in model.properties.iter().enumerate() {
-        let mut dag = Dag::default();
-        let holds = lowering.edge(manager, root, &mut OrderedMap::new(), &mut dag)?;
-        if holds != Edge::Const(true) {
-            properties.push(Property { index, dag, holds });
-        }
-    }
+    let properties = lowering.properties(manager, &model.properties)?;
     let constraint = if manager.is_true(&model.constraint) {
         None
     } else {
