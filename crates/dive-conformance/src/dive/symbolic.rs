@@ -631,7 +631,10 @@ mod tests {
                 let model = &golden.model.id;
                 assert_ne!(diffs, [], "{model} {}", strategy.name());
                 assert!(d030(&golden.result, &safe, &diffs).is_none(), "{model}");
-                assert!(d062(model, &golden.result, &safe, &diffs).is_none(), "{model}");
+                assert!(
+                    d062(model, &golden.result, &safe, &diffs).is_none(),
+                    "{model}"
+                );
             }
         }
         assert!(failing > 0);
