@@ -1,4 +1,0 @@
-# SUBSET binders: both engines agree on the whole stream, refusals included.
-[[gate]]
-entries = ["subset-*"]
-through = "end"

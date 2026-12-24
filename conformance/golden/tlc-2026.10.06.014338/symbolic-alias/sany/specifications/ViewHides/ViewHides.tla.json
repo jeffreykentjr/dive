@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:4a908fab94fdf78265ea0027f1e2d67e91653fafdcd1f7ab538dd6010487305c",
+    "corpus_commit": "sha256:1ab7b529882e8be9e89162ecdc141807ab35efd2a0a6743ec5f4a4e78da8b55e",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "ViewHides.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "computed VIEW cases (#1984)",
+    "reason": "the corpus gained specifications, which changes its recorded identity",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T20:46:38Z",
-    "elapsed_ms": 214
+    "generated_at": "2026-12-24T13:36:27Z",
+    "elapsed_ms": 174
   }
 }

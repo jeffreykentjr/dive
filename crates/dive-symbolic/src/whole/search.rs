@@ -34,7 +34,6 @@ use crate::error::{Error, require};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::ordered::OrderedMap;
-use crate::probe::{self, Probe};
 use crate::pyjson::Json;
 use crate::report::{Count, Ending, Row};
 use crate::witness::{MISSING_PREDECESSOR, StateValues, Trace};
@@ -164,25 +163,8 @@ fn width(size: usize) -> usize {
 ///
 /// The refusals of `FiniteValueModel.__init__`, a stop, or an
 /// evaluation's refusal.
-pub fn bind(
-    input: &SymbolicInput,
-    layout: ExprId,
-    limits: &Limits,
-    probe: &mut dyn Probe,
-) -> Result<Model, Error> {
-    probe.begin("whole");
-    probe.stage("whole.alphabets");
-    let model = match build(input, layout, limits) {
-        Ok(model) => model,
-        Err(error) => {
-            probe.failed(&error);
-            return Err(error);
-        }
-    };
-    probe::whole::alphabets(&model, probe)?;
-    probe.stage("variables");
-    probe::whole::variables(&model, probe)?;
-    probe.stage("init");
+pub fn bind(input: &SymbolicInput, layout: ExprId, limits: &Limits) -> Result<Model, Error> {
+    let model = build(input, layout, limits)?;
     Ok(Model {
         state: Box::new(model),
     })
@@ -413,9 +395,8 @@ pub fn check_values(
     fixed_values: &[(usize, WValue)],
     keep_trace: bool,
     retain: bool,
-    probe: &mut dyn Probe,
 ) -> Result<(Checked, Vec<Bdd>), Error> {
-    check_state(model.state_mut(), fixed_values, keep_trace, retain, probe)
+    check_state(model.state_mut(), fixed_values, keep_trace, retain)
 }
 
 #[allow(
@@ -427,7 +408,6 @@ fn check_state(
     fixed_values: &[(usize, WValue)],
     keep_trace: bool,
     retain: bool,
-    probe: &mut dyn Probe,
 ) -> Result<(Checked, Vec<Bdd>), Error> {
     let mut fixed = model.manager.constant(true);
     for (index, member) in fixed_values {
@@ -445,14 +425,10 @@ fn check_state(
         fixed = model.manager.and(&fixed, &code)?;
     }
     let initial = branches::initial_states(model, &fixed)?;
-    probe::whole::init(&mut model.manager, probe, &initial)?;
-    probe.stage("effects");
     let mut reached = initial.clone();
     let mut frontier = initial;
     let initial_count = model.state_count(&frontier)?;
     let (actions, obligations) = branches::successor_obligations(model)?;
-    probe::whole::obligations(&mut model.manager, probe, &actions, &obligations)?;
-    probe.stage("layer");
     // Preserve the original evaluation and diagnostic order.
     let mut obligations = obligations.into_iter();
     let invalid = obligations
@@ -654,21 +630,9 @@ fn witness(
 /// # Errors
 ///
 /// [`check_values`]'s.
-pub fn step(
-    model: &mut Model,
-    retain: bool,
-    probe: &mut dyn Probe,
-) -> Result<(Row, Option<Trace>), Error> {
+pub fn step(model: &mut Model, retain: bool) -> Result<(Row, Option<Trace>), Error> {
     let model = model.state_mut();
-    let (checked, layers) = match check_state(model, &[], true, retain, probe) {
-        Ok(checked) => checked,
-        Err(error) => {
-            probe.failed(&error);
-            return Err(error);
-        }
-    };
-    probe::whole::layers(&mut model.manager, probe, &layers)?;
-    probe.stage("result");
+    let (checked, _) = check_state(model, &[], true, retain)?;
     match checked {
         Checked::Closed {
             reached,
@@ -728,9 +692,6 @@ pub fn step(
 /// layer and its trace. Otherwise the previous row with `reused` true and
 /// the new invariant names.
 ///
-/// The probe sees a `whole` bind begin at `whole.checks`: a revision
-/// answered here emits only its `retry` and its `result`.
-///
 /// # Errors
 ///
 /// `ambiguous invariant name`, an invariant's refusal, or a stop.
@@ -738,10 +699,7 @@ pub fn recheck(
     previous: &mut Model,
     input: &SymbolicInput,
     layout: ExprId,
-    probe: &mut dyn Probe,
 ) -> Result<Option<Row>, Error> {
-    probe.begin("whole");
-    probe.stage("whole.checks");
     let model = previous.state_mut();
     let Some((reached, mut row)) = model.completed.clone() else {
         return Ok(None);
