@@ -357,7 +357,7 @@ impl Compiler<'_> {
                 }
                 let parent = self.lexical_parent(d, env)?;
                 let inner = self.new_env(d, parent);
-                self.unchanged_items(def.body, inner, out)
+                self.expand(inner, |c| c.unchanged_items(def.body, inner, out))
             }
             Expr::Apply {
                 callee: OpRef::Def(d),
@@ -374,7 +374,7 @@ impl Compiler<'_> {
                 }
                 let parent = self.lexical_parent(d, env)?;
                 let inner = self.new_env(d, parent);
-                self.unchanged_items(def.body, inner, out)
+                self.expand(inner, |c| c.unchanged_items(def.body, inner, out))
             }
             // An `INSTANCE` substitution (stream 2): a substituted name is
             // followed like an argument, an unsubstituted one is the root's
