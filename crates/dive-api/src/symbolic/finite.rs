@@ -82,7 +82,6 @@ fn load(ir: Arc<Ir>, text: &str) -> Result<Model, ExportError> {
         .into_config()
         .ok_or_else(|| rejected("invalid finite safety configuration"))?;
     let refused = [
-        ("SPECIFICATION", cfg.specification.is_some()),
         ("SYMMETRY", cfg.symmetry.is_some()),
         ("VIEW", cfg.view.is_some()),
         ("ALIAS", cfg.alias.is_some()),
@@ -118,8 +117,15 @@ fn load(ir: Arc<Ir>, text: &str) -> Result<Model, ExportError> {
             "{stateful} is unsupported in finite induction"
         )));
     }
-    if !model.assumptions.is_empty() {
-        return Err(unsupported("ASSUME is unsupported in finite induction"));
+    // Only the safety part of a `SPECIFICATION` is checked, as by TLC. A
+    // boxed action beyond `[][Next]_vars` would restrict the steps.
+    if !model.action_constraints.is_empty() {
+        return Err(unsupported(
+            "ACTION_CONSTRAINT is unsupported in finite induction",
+        ));
+    }
+    if let Some(message) = assumption_failure(&model) {
+        return Err(failed(format!("{ASSUMPTION}{message}")));
     }
     if !model.output.is_empty() || dive_runtime::admission::effectful(&model) {
         return Err(unsupported(
@@ -138,6 +144,40 @@ fn load(ir: Arc<Ir>, text: &str) -> Result<Model, ExportError> {
         ));
     }
     Ok(model)
+}
+
+/// The start of the failure a false or unevaluable `ASSUME` ends a load
+/// with.
+pub(super) const ASSUMPTION: &str = "assumption failure: ";
+
+/// What Core says of the first `ASSUME` that is not `TRUE`; TLC ends a
+/// false one and one that fails to evaluate alike.
+fn assumption_failure(model: &Model) -> Option<String> {
+    match model.check_assumptions() {
+        dive_eval::AssumptionOutcome::AllTrue => None,
+        dive_eval::AssumptionOutcome::False { message, .. }
+        | dive_eval::AssumptionOutcome::Error { message, .. } => Some(message),
+    }
+}
+
+/// [`assumption_failure`] of the model a module and a configuration on disk
+/// bind to in `profile`, for a route whose own engine does not evaluate
+/// `ASSUME`.
+pub(super) fn failed_assumption(
+    revision: &Revision,
+    profile: dive_symbolic::Profile,
+) -> Result<Option<String>, ExportError> {
+    let (module, config) = (&revision.module, &revision.config);
+    let analysis = dive_sema::analyze_file(module, &super::search_options(revision))
+        .map_err(|error| io(module, &error))?;
+    let text = std::fs::read_to_string(config).map_err(|error| io(config, &error))?;
+    let (reading, binding) = super::profile_options(profile);
+    let cfg = dive_config::parse_with(&text, reading)
+        .into_config()
+        .ok_or_else(|| rejected("invalid model configuration"))?;
+    let model = dive_model::bind_reachable(lower(&analysis)?, &cfg, &binding)
+        .map_err(|error| rejected(format!("{error:?}")))?;
+    Ok(assumption_failure(&model))
 }
 
 fn representation_observer(model: &Model) -> Option<StdOp> {
@@ -1031,9 +1071,9 @@ impl FiniteQuestion {
     /// # Errors
     ///
     /// The input is rejected, or the model uses something finite induction
-    /// does not admit: `SPECIFICATION`, `SYMMETRY`, `VIEW`, properties,
-    /// `ASSUME`, effectful or representation-sensitive operators, or a
-    /// missing `INIT`, `NEXT` or `INVARIANT`.
+    /// does not admit: `SYMMETRY`, `VIEW`, `ACTION_CONSTRAINT`, properties,
+    /// effectful or representation-sensitive operators, or a missing `INIT`,
+    /// `NEXT` or `INVARIANT`. A false `ASSUME` is [`ExportError::Failed`].
     pub fn bind(analysis: &dive_sema::Analysis, config: &str) -> Result<Self, ExportError> {
         let model = load(lower(analysis)?, config)?;
         Ok(Self {
