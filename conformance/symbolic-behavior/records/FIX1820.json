@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"FIX1820","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"FIX1820","entries":[
 {"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":4}],"layout":"invariant:Wide","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"pick-order-path","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
 {"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":4}],"layout":"invariant:TypeOK","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"pick-unbounded-path","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
 {"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":4}],"layout":"inferred","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"pick-none-path","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},

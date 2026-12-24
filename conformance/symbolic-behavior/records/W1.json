@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"W1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"W1","entries":[
 {"answers":[{"depth":1,"distinct":4,"encoding":"whole-values","generated":12,"invariants":["TypeInvariant","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"whole-fresh","tlc":[{"depth":1,"distinct":4,"generated":12,"verdict":"success"}]},
 {"answers":[{"depth":1,"distinct":4,"encoding":"whole-values","generated":12,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"whole-no-deadlock","tlc":[{"depth":1,"distinct":4,"generated":12,"verdict":"success"}]},
 {"answers":[{"depth":1,"encoding":"whole-values","ending":{"kind":"invariant","name":"Bad"},"length":1,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"whole-bad","tlc":[{"length":1,"property":"Bad","verdict":"safety-violation"}]},

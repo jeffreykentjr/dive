@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"FIX1737","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"FIX1737","entries":[
 {"answers":[{"depth":3,"distinct":4,"generated":9,"invariants":["TypeInvariant","NatOK","Bounded","Nested"],"reused":false,"verdict":"success"}],"exit":0,"id":"nat-function-sets","tlc":[{"depth":3,"distinct":4,"generated":9,"verdict":"success"}]},
 {"answers":[{"depth":2,"ending":{"kind":"invariant","name":"NatOK"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"nat-function-sets-spill","tlc":[{"depth":2,"distinct":4,"generated":4,"length":2,"property":"NatOK","verdict":"safety-violation"}]},
 {"answers":[{"depth":2,"ending":{"kind":"invariant","name":"Bounded"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"nat-function-sets-filter-spill","tlc":[{"depth":2,"distinct":4,"generated":4,"length":2,"property":"Bounded","verdict":"safety-violation"}]},

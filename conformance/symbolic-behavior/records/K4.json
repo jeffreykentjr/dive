@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"K4","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"K4","entries":[
 {"answers":[{"depth":1,"distinct":1,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"action-guard-01","tlc":[{"depth":1,"distinct":1,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":1,"distinct":1,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"action-guard-02","tlc":[{"depth":1,"distinct":1,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":1,"distinct":1,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"action-guard-03","tlc":[{"depth":1,"distinct":1,"generated":3,"verdict":"success"}]},
