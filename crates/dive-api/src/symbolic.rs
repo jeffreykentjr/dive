@@ -146,7 +146,7 @@ pub fn capabilities() -> &'static [&'static str] {
 ///     "---- MODULE Flag ----\nVARIABLE on\nInit == on = FALSE\nNext == on' = ~on\n====\n",
 ///     &dive_api::dive_sema::Options::default(),
 /// );
-/// let refused = symbolic::export(&analysis, "INIT Init\nNEXT Next\nACTION_CONSTRAINT Next\n", InputFormat::Safety, Profile::Default);
+/// let refused = symbolic::export(&analysis, "INIT Init\nNEXT Next\nPOSTCONDITION Next\n", InputFormat::Safety, Profile::Default);
 /// let Err(ExportError::Unsupported { feature }) = refused else {
 ///     return Err("expected a named refusal".into());
 /// };
