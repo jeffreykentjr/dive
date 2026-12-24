@@ -468,8 +468,10 @@ searches it breadth first over a membership bitset, with `--workers` from 1 to
 when the model has proved index symmetry with two to six interchangeable
 lanes. Under `SYMMETRY` it takes only model values that index functions or sets
 directly; model values in scalar fields, records, or set members used as indexes
-are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next`, supports configured invariants and
-deadlock, and refuses state constraints. No compiler or toolchain is used.
+are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next` and supports configured invariants,
+deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
+is generated and has its invariants checked, and is neither counted as distinct
+nor expanded. No compiler or toolchain is used.
 
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
