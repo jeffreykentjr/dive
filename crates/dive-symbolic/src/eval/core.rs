@@ -575,10 +575,8 @@ fn open_frame(
         ),
     )?;
     require(count == definition.params.len(), "operator arity")?;
-    let mut frame = Env {
-        unrolling: definition.recursive,
-        ..Env::default()
-    };
+    let mut frame = Env::default();
+    frame.unrolling = definition.recursive;
     let mut operators = OrderedMap::new();
     fill(cx, &mut frame, &mut operators)?;
     // A body written inside an update and applied under another reads the
