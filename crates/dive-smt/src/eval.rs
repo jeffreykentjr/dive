@@ -801,7 +801,7 @@ impl<'a> Eval<'a> {
                 Value::set(elems)
             }
             Term::Enumerate(items) => {
-                let mut elems = Vec::new();
+                let mut elems: Vec<Elem> = Vec::new();
                 for (guard, item) in items {
                     let guard = self.truth(*guard)?;
                     let value = self.under(&guard, |e| e.eval(*item))?;
