@@ -6,6 +6,8 @@ are in git history.
 ## Unreleased
 
 - The symbolic strategies decide inclusion in `Nat`, `Int` and sets built on them, as in `{x} \subseteq Nat`, and membership in a product such as `Nat \X Nat`. They refused these as `IR standard operator NaturalsNat`.
+- The symbolic strategies check a model whose configuration sets `VIEW`, which they refused. They visit every state, so a violation that the view hides from TLC is reported, and the row names `VIEW` in `not_applied`. TLC ends with an error where a view fails, so `symbolic`, `compiled` and `auto` checks of one revision evaluate a view that can fail on every state and do not report success where it has no value. Proofs and path queries admit only state variables and literals in tuples and records. `--compat=tlc` is still refused. See [D-067](docs/tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
+- With `K <- Nat` or `K <- Int` beside a cfg value for `Nat` or `Int`, `K` is the standard set, as in TLC; `dive check` gave `K` the value and could report success for a model with a violation.
 - The symbolic strategies accept `Op <- TRUE` and `Op <- FALSE` for an operator with parameters, which they refused as `operator or layout body replaced by a value`.
 - The symbolic strategies check a model whose configuration sets `VIEW`, which they refused. They visit every state, so a violation that the view hides from TLC is reported, and the row names `VIEW` in `not_applied`. The view has to be one that cannot fail, state variables and literals in tuples and records, since TLC ends with an error where a view fails; other views and `--compat=tlc` are still refused. See [D-067](docs/tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
 - The symbolic strategies check a model whose configuration sets `ALIAS`, which they refused. An alias changes how TLC prints a counterexample and nothing it checks, so the rows hold the states themselves and name `ALIAS` in `not_applied`.
@@ -28,6 +30,7 @@ are in git history.
 - When a cfg gives an operator both a global value or substitution and a module-scoped one, such as `Len <- M1` and `Len <- [Sequences] M2`, `dive check` uses the global one, as TLC does; it used the scoped one and reported different states.
 - Named induction applies functions, tuples and sequences at indexes that depend on the state, such as `tab[x]`, instead of reporting `symbolic function index or binder element`.
 - The symbolic strategies read `IsFiniteSet`, as TLC answers it. They refused it as `IR standard operator FiniteSetsIsFiniteSet`. See the [symbolic guide](docs/user/symbolic.md).
+- The symbolic strategies accept `EXCEPT` at a set, record or `<<>>` key outside a function's domain that they refused, and under `--compat=tlc` no longer report success for a tuple key that TLC cannot compare with the domain.
 - The symbolic strategies read set maps and functions over several bound variables, as in `{e : a \in A, b \in B}` and `[a, b \in S |-> e]`. They refused them as `expected a single bound variable`.
 - The `symbolic`, `symbolic-path` and `auto` strategies check a model with no behavior, whose configuration names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or property: they evaluate its assumptions and report no states, or `assumption-failure` with exit code 10, as TLC does. They refused such models.
 - The symbolic strategies decide membership in a difference from `Nat` or `Int`, as in `ASSUME N \in Nat \ {0}`. They refused it as `IR standard operator NaturalsNat`.
@@ -211,6 +214,9 @@ are in git history.
 
 ### Fixed
 
+- `dive check` ignores a module-scoped configuration value on an operator TLC
+  implements in Java, such as `Nat = [Naturals] {0, 1}`, as TLC does. It used
+  the value and could report success for a spec that TLC finds violating.
 - `dive check` uses a value the configuration gives a definition of a standard module, such as `CONSTANT Nat = {0, 1}` or `CONSTANT Int = {0, 1}`, wherever the definition is used, as TLC does, in both profiles and through `INSTANCE ... WITH`. It ignored the value and checked against the standard set, so it could report success where TLC reports a violation.
 - Under a temporal property, a successor of a later state that leaves a variable unassigned (2109, exit 75) is now reported by default once `dive validate-trace` confirms the behavior, as a later `Next` error is ([D-053](docs/tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property)); it was refused by name. Under `--compat=tlc` it is reported only when the state it comes from is the only state outside Init and every temporal formula evaluates everywhere, and refused by name otherwise.
 - Simulation validates its violation again when an invariant reads `TLCGet("level")`, as in EWD687a_anim and EWD840_anim. In TLC's simulator the level is the state's position in the behavior, but the validator required a breadth-first level proof and refused once that search passed 100000 states.

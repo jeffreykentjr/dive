@@ -35,7 +35,7 @@ use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, pyjson};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{core_search, export_file, files, validate};
+use super::super::{Applies, core_search, files, read_and_bind, validate};
 use super::symbolic::{FRONTEND, python_path};
 
 /// The `strategy` of every row.
@@ -147,11 +147,15 @@ fn check(
     watch: &Watch,
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
     let limits = watch.limits();
-    let input = export_file(
+    let input = read_and_bind(
         &revision.module,
         &revision.config,
         InputFormat::Safety,
         request.profile(),
+        Applies {
+            failing_views: true,
+            action_constraints: false,
+        },
     )
     .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
     limits.check()?;

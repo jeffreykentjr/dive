@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:852eede322c47f196e6063e56b70701759232de4426978fe73b14daae9bb443b",
+    "corpus_commit": "sha256:d10aaaceacd03310ccf042470482864d191b01c7bbec00bb287affb3f4f1c8e2",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "StandardSet.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "corpus files added after generation",
+    "reason": "Add module-scoped values on Java-backed standard operators (#2177)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T11:56:16Z",
-    "elapsed_ms": 166
+    "generated_at": "2026-12-24T14:50:59Z",
+    "elapsed_ms": 161
   }
 }
