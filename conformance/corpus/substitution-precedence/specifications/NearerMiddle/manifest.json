@@ -22,7 +22,12 @@
       ]
     },
     {
-      "path": "specifications/NearerMiddle/ScopedBase.tla",
+      "path": "specifications/NearerMiddle/NearerBase.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/NearerMiddle/NearerMid.tla",
       "features": [],
       "models": []
     }

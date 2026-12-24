@@ -22,7 +22,7 @@
       ]
     },
     {
-      "path": "specifications/NearerValue/ScopedBase.tla",
+      "path": "specifications/NearerValue/NearerLeaf.tla",
       "features": [],
       "models": []
     }
