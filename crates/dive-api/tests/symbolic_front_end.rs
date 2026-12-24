@@ -84,7 +84,7 @@ fn a_substitution_takes_the_body_of_a_configured_target() {
     let row = rows.pop().expect("a row");
     assert_eq!(
         row.get("verdict"),
-        Some(&Json::from("safety-violation")),
+        Some(&Json::from("invariant-violation")),
         "{row:?}"
     );
 }
