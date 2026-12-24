@@ -1914,6 +1914,20 @@ on `B`. This holds under `--compat=tlc` too.
 
 ---
 
+## D-069: A self-referential substitution that never stops
+
+```tla
+Op == 1
+B == Op + 1     \* with `CONSTANT Op <- B` in the cfg
+```
+
+`B` now calls itself without end. TLC fails with a Java `StackOverflowError`
+(exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches
+it). dive reports that it reached its recursion depth limit
+(`unsupported`, exit 3), under `--compat=tlc` too.
+
+---
+
 ## D-066: Symbolic checks print nothing
 
 TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
