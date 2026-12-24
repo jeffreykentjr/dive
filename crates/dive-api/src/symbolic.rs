@@ -746,10 +746,9 @@ fn bind(
             m.output
         )));
     }
-    safety_only(ir, &m, orbits || applies.action_properties, applies.temporal)?;
-    if !m.implied_temporals.is_empty() && cfg.view.is_some() {
-        return Err(unsupported("temporal properties under a VIEW"));
-    }
+    // TLC's liveness under a `VIEW` is not the engine's.
+    let temporal = applies.temporal && cfg.view.is_none();
+    safety_only(ir, &m, orbits || applies.action_properties, temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
@@ -945,6 +944,10 @@ pub fn export_file(
 /// What the run that reads an export does with the parts of a configuration
 /// that not every run honors.
 #[derive(Clone, Copy, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one run"
+)]
 pub(in crate::symbolic) struct Applies {
     /// It visits every reachable state of one revision, so it can evaluate a
     /// `VIEW` that could fail.
