@@ -62,7 +62,10 @@ impl Solver {
                 run(command, script, limits)?
             }
         };
-        if let Some(line) = text.lines().find(|line| line.trim_start().starts_with("(error")) {
+        if let Some(line) = text
+            .lines()
+            .find(|line| line.trim_start().starts_with("(error"))
+        {
             return Err(Error::Bug(format!(
                 "the solver rejected a transcript: {line}"
             )));

@@ -51,8 +51,11 @@ fn datums_comparable(a: &Datum, b: &Datum) -> bool {
         })
     };
     match (a, b) {
-        (D::Model(_), _) | (_, D::Model(_)) => true,
-        (D::Bool(_), D::Bool(_)) | (D::Int(_), D::Int(_)) | (D::Str(_), D::Str(_)) => true,
+        (D::Model(_), _)
+        | (_, D::Model(_))
+        | (D::Bool(_), D::Bool(_))
+        | (D::Int(_), D::Int(_))
+        | (D::Str(_), D::Str(_)) => true,
         (D::Set(x), D::Set(y)) => x.iter().all(|a| y.iter().all(|b| datums_comparable(a, b))),
         _ => {
             let (Some(x), Some(y)) = (graph(a), graph(b)) else {
@@ -445,9 +448,8 @@ impl<'a> Eval<'a> {
                 let mut all = guard.clone();
                 for (key, (present, value)) in entries.iter() {
                     let at = Value::constant(&mut self.script, key);
-                    let inside = self.under(present, |e| {
-                        Ok(e.holds_member(&keys, &at, Some(key)))
-                    })?;
+                    let inside =
+                        self.under(present, |e| Ok(e.holds_member(&keys, &at, Some(key))))?;
                     let in_range = self.under(present, |e| e.member(value, *range))?;
                     let both = self.script.and(&inside, &in_range);
                     let yes = self.script.and(present, &both);
