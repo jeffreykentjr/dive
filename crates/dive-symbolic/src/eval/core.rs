@@ -40,11 +40,13 @@ use dive_ir::{
     Level, LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
 };
 
+use num_bigint::BigInt;
+
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
-use crate::eval::comprehension::read_or_defer;
+use crate::eval::comprehension::{Checkpoint, read_or_defer};
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Scope,
@@ -130,11 +132,21 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
             .cloned()
             .ok_or_else(|| Error::refusal(format!("primed state read before assignment: {name}")))
     } else {
-        cx.model
+        let mut value = cx
+            .model
             .state
             .get(&var)
             .cloned()
-            .ok_or_else(|| Error::refusal(format!("state read outside the layout: {name}")))
+            .ok_or_else(|| Error::refusal(format!("state read outside the layout: {name}")))?;
+        // A set operation that the action enumerates yields each member of a
+        // state's set once. TLC can hold such a set unnormalized and count a
+        // repeated successor, which dive does not (D-028).
+        if cx.model.enumerating
+            && let Value::Members(members) = &mut value
+        {
+            std::rc::Rc::make_mut(members).enumeration = Enumeration::Reducible;
+        }
+        Ok(value)
     }
 }
 
@@ -714,16 +726,6 @@ pub fn fcn_set(
     Ok(Value::function_space(domain, range))
 }
 
-/// The one key of a binding of a single-variable binder.
-fn single(keys: &[Key]) -> Result<&Key, Error> {
-    match keys {
-        [key] => Ok(key),
-        _ => Err(Error::Bug(
-            "a single-variable binder bound several keys".to_owned(),
-        )),
-    }
-}
-
 /// `[x \in S |-> e]` (`FcnCons`).
 ///
 /// # Errors
@@ -739,13 +741,17 @@ pub fn fcn_cons(
 ) -> Result<Value, Error> {
     let binder = Binder {
         bounds,
-        multiple: false,
+        multiple: true,
         known_domains: None,
     };
     let mut out = OrderedMap::new();
     dialect::bindings(cx, &binder, env, assigned, &mut |cx, keys, guard, scope| {
         require(cx.manager.is_true(&guard), "symbolic function domain")?;
-        let key = single(keys)?.clone();
+        // Several variables make a function of tuples.
+        let key = match keys {
+            [key] => key.clone(),
+            _ => Key::Tuple(keys.to_vec()),
+        };
         let value = eval::eval(cx, body, scope, assigned)?;
         out.insert(key, value);
         Ok(())
@@ -754,7 +760,8 @@ pub fn fcn_cons(
 }
 
 /// `\A` or `\E` over finite domains (`Quant`). The body is evaluated under
-/// every binding, also one whose guard is false.
+/// every binding, also one whose guard is false; its partial operators count
+/// only where TLC reads it.
 ///
 /// # Errors
 ///
@@ -780,30 +787,107 @@ pub fn quant(
         multiple: true,
         known_domains: None,
     };
-    let mut result = cx.manager.constant(forall);
-    dialect::bindings(
-        cx,
-        &binder,
-        env,
-        assigned,
-        &mut |cx, _keys, guard, scope| {
-            let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
-            let value = dialect::boolean(cx, &value)?;
-            let term = if forall {
-                let outside = cx.manager.not(&guard)?;
-                cx.manager.or(&outside, &value)?
-            } else {
-                cx.manager.and(&guard, &value)?
-            };
-            result = if forall {
-                cx.manager.and(&result, &term)?
-            } else {
-                cx.manager.or(&result, &term)?
-            };
-            Ok(())
-        },
-    )?;
+    // TLC stops at the first binding that decides the quantifier, so a
+    // partial operator in a later one is not read there. Only when a reading
+    // meets a partial operator is the walk repeated, each body then read in
+    // TLC's order where the earlier bindings have not decided. Partial-free
+    // walks keep their contexts, and so the readings of lazy values. Where
+    // that order is not known here, the eager reading stands.
+    let checkpoint = Checkpoint::new(cx);
+    let mut ordered = true;
+    let walked = quant_walk(cx, forall, &binder, body, env, assigned, &mut ordered);
+    let result = if ordered && checkpoint.rewind_if_partial(cx, &walked) {
+        stopping_walk(cx, forall, &binder, body, env, assigned)?
+    } else {
+        walked?
+    };
     Ok(Value::Bool(result))
+}
+
+/// Where `key` comes among its kind in TLC's order of a set's members.
+/// `None` for kinds whose order is not known from the key: TLC orders
+/// strings and model values by their first appearance in the module.
+fn order_of(key: &Key) -> Option<(u8, BigInt)> {
+    match key {
+        Key::Bool(value) => Some((0, BigInt::from(u8::from(*value)))),
+        Key::Int(value) => Some((1, BigInt::from(*value))),
+        Key::BigInt(value) => Some((1, value.clone())),
+        _ => None,
+    }
+}
+
+/// The conjunction (`forall`) or disjunction of the body over the bindings,
+/// every body read. `ordered` is cleared by a binding without an
+/// [`order_of`] its keys.
+fn quant_walk(
+    cx: &mut Cx<'_>,
+    forall: bool,
+    binder: &Binder<'_>,
+    body: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+    ordered: &mut bool,
+) -> Result<Bdd, Error> {
+    let mut result = cx.manager.constant(forall);
+    dialect::bindings(cx, binder, env, assigned, &mut |cx, keys, guard, scope| {
+        *ordered &= keys.iter().all(|key| order_of(key).is_some());
+        let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
+        let value = dialect::boolean(cx, &value)?;
+        result = fold(cx, forall, &result, &guard, &value)?;
+        Ok(())
+    })?;
+    Ok(result)
+}
+
+/// [`quant_walk`] with each body read only where no earlier binding has
+/// decided the result, the bindings taken in TLC's order: the members
+/// ascending, the first bound variable varying fastest.
+fn stopping_walk(
+    cx: &mut Cx<'_>,
+    forall: bool,
+    binder: &Binder<'_>,
+    body: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let mut all = Vec::new();
+    dialect::bindings(cx, binder, env, assigned, &mut |_cx, keys, guard, scope| {
+        let order: Vec<_> = keys.iter().rev().map(order_of).collect();
+        all.push((order, guard, scope.clone()));
+        Ok(())
+    })?;
+    all.sort_by(|left, right| left.0.cmp(&right.0));
+    let mut result = cx.manager.constant(forall);
+    for (_, guard, scope) in all {
+        let undecided = if forall {
+            result.clone()
+        } else {
+            cx.manager.not(&result)?
+        };
+        let read = cx.manager.and(&guard, &undecided)?;
+        let value = ops::narrowed(cx, &read, |cx| eval::eval(cx, body, &scope, assigned))?;
+        let value = dialect::boolean(cx, &value)?;
+        result = fold(cx, forall, &result, &guard, &value)?;
+    }
+    Ok(result)
+}
+
+/// `result` with the body `value` of the binding under `guard` taken in.
+fn fold(
+    cx: &mut Cx<'_>,
+    forall: bool,
+    result: &Bdd,
+    guard: &Bdd,
+    value: &Bdd,
+) -> Result<Bdd, Error> {
+    Ok(if forall {
+        let outside = cx.manager.not(guard)?;
+        let term = cx.manager.or(&outside, value)?;
+        cx.manager.and(result, &term)?
+    } else {
+        let term = cx.manager.and(guard, value)?;
+        cx.manager.or(result, &term)?
+    })
 }
 
 /// `f[x]` (`FcnApply`). The function is evaluated and checked before the
@@ -1054,13 +1138,48 @@ fn replace(
     let Some(member) = function.0.get(key) else {
         // `[f EXCEPT ![k] = e]` is `[x \in DOMAIN f |-> IF x = k THEN e ELSE
         // f[x]]`: `f` itself for `k` outside its domain, as Core and TLC
-        // give, without reading `e`.
+        // give, without reading `e`. Where TLA+ does not say whether `k` is
+        // in the domain, as for a string against integers, TLC errors.
+        if !function.0.keys().all(|member| distinct(key, member)) {
+            let truth = cx.manager.constant(true);
+            ops::partial(cx, &truth, "EXCEPT index outside finite function domain")?;
+        }
         return Ok(Value::Function(function));
     };
     let replaced = replace(cx, member.clone(), rest, update, env, assigned)?;
     let mut copy = (*function).clone();
     copy.0.insert(key.clone(), replaced);
     Ok(copy.into())
+}
+
+/// Whether TLA+ determines that `left` and `right`, unequal keys, are
+/// different values (ADR 0172): values of one kind, an untyped model value
+/// against anything, a string against a tuple of another length, records with
+/// other fields and tuples of other lengths.
+fn distinct(left: &Key, right: &Key) -> bool {
+    // A typed model value, `a_x`, compares only within its type.
+    let typed = |name: &str| name.chars().nth(1) == Some('_');
+    match (left, right) {
+        (Key::Str(_), Key::Str(_))
+        | (Key::Int(_) | Key::BigInt(_), Key::Int(_) | Key::BigInt(_))
+        | (Key::Bool(_), Key::Bool(_)) => left != right,
+        (Key::Model(a), Key::Model(b)) => {
+            a != b && (!typed(a) || !typed(b) || a.chars().next() == b.chars().next())
+        }
+        (Key::Model(name), _) | (_, Key::Model(name)) => !typed(name),
+        (Key::Str(text), Key::Tuple(members)) | (Key::Tuple(members), Key::Str(text)) => {
+            text.chars().count() != members.len()
+        }
+        (Key::Tuple(a), Key::Tuple(b)) => {
+            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| distinct(a, b))
+        }
+        (Key::Record(a), Key::Record(b)) => {
+            a.len() != b.len()
+                || a.iter().zip(b).any(|((f, _), (g, _))| f != g)
+                || a.iter().zip(b).any(|((_, a), (_, b))| distinct(a, b))
+        }
+        _ => false,
+    }
 }
 
 /// Records and tuples held as whole values, with the component `key` of each
@@ -1517,6 +1636,66 @@ fn integer_membership(
     }))
 }
 
+/// The `S` of `set` when it is `Seq(S)` and the configuration keeps `Seq`
+/// (`Seq <- BoundedSeq` replaces it with a finite set).
+fn seq_range(cx: &Cx<'_>, set: ExprId) -> Result<Option<ExprId>, Error> {
+    let replaced = cx
+        .model
+        .overrides
+        .keys()
+        .any(|def| cx.ir.def(*def).std == Some(StdOp::SequencesSeq));
+    if replaced {
+        return Ok(None);
+    }
+    Ok(match &eval::node(cx.ir, set)?.expr {
+        Expr::Apply {
+            callee: OpRef::Std(StdOp::SequencesSeq),
+            args,
+        } => match &**args {
+            [Arg::Expr { expr, .. }] => Some(*expr),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// Evaluates the operands of `set`, a set that membership reads point by
+/// point, so an operand that fails does so where TLC, which evaluates the
+/// whole set expression first, reports it: also when the value has no
+/// element to test (`<<>> \in Seq(Seq({1 \div 0}))`).
+fn evaluate_operands(
+    cx: &mut Cx<'_>,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<(), Error> {
+    if integer_set(cx, set)?.is_some() {
+        return Ok(());
+    }
+    if let Some(range) = seq_range(cx, set)? {
+        return cx.nested(|cx| evaluate_operands(cx, range, env, assigned));
+    }
+    if !pointwise_set(cx, set)? {
+        eval::eval(cx, set, env, assigned)?;
+        return Ok(());
+    }
+    match &eval::node(cx.ir, set)?.expr {
+        Expr::FcnSet { domain, range } => {
+            let (domain, range) = (*domain, *range);
+            eval::eval(cx, domain, env, assigned)?;
+            cx.nested(|cx| evaluate_operands(cx, range, env, assigned))
+        }
+        Expr::Builtin { args, .. } => {
+            for &operand in &**args {
+                cx.nested(|cx| evaluate_operands(cx, operand, env, assigned))?;
+            }
+            Ok(())
+        }
+        // A filter over `Nat` or `Int` evaluates its predicate by member.
+        _ => Ok(()),
+    }
+}
+
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
@@ -1541,7 +1720,7 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
             Some(&left) => Ok(integer_set(cx, left)?.is_some() || pointwise_set(cx, left)?),
             None => Ok(false),
         },
-        _ => Ok(false),
+        _ => Ok(seq_range(cx, set)?.is_some()),
     }
 }
 
@@ -1567,6 +1746,20 @@ fn pointwise_membership(
 ) -> Result<Bdd, Error> {
     if let Some(signed) = integer_set(cx, set)? {
         return integer_present(cx, value, signed);
+    }
+    if let Some(range) = seq_range(cx, set)? {
+        // `Seq(Nat)` and the like stay point by point; a finite `S` is
+        // evaluated once.
+        let space = if integer_set(cx, range)?.is_some() || pointwise_set(cx, range)? {
+            evaluate_operands(cx, range, env, assigned)?;
+            None
+        } else {
+            Some(eval::eval(cx, range, env, assigned)?)
+        };
+        return super::sequences::membership(cx, value, &mut |cx, item| match &space {
+            None => cx.nested(|cx| pointwise_membership(cx, item, range, env, assigned)),
+            Some(space) => cx.nested(|cx| ops::contains(cx, item, space)),
+        });
     }
     match &eval::node(cx.ir, set)?.expr {
         Expr::FcnSet { domain, range } => {
@@ -1745,7 +1938,7 @@ pub fn builtin(
                 };
                 items.insert(key.clone(), when);
             }
-            let enumeration = if cx.model.reading_init {
+            let enumeration = if cx.model.reading_init || cx.model.enumerating {
                 set_enumeration(cx, op, left, right)?
             } else {
                 Enumeration::Unproved
