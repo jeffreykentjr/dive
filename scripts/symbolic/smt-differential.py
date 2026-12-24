@@ -40,6 +40,7 @@ INDUCTION = {
     "Queue": UNTYPED,
     "QueuePartial": UNTYPED,
     "Ring": UNTYPED,
+    "Stuck": NOT_PROVED,
     "TCommit": PROVED,
     "TCommitMutant": NOT_PROVED,
     "TwoPhase": NOT_PROVED,

@@ -400,6 +400,14 @@ impl<'a> Unroll<'a> {
         Ok(out)
     }
 
+    /// Whether a state that satisfies `reached` enables no instance.
+    fn stuck(&mut self, reached: &str, instances: &[Instance]) -> Name {
+        let enabled: Vec<Name> = instances.iter().map(|i| i.enabled.clone()).collect();
+        let any = self.eval.script.any(&enabled);
+        let none = self.eval.script.not(&any);
+        self.eval.script.and(reached, &none)
+    }
+
     /// Asserts that one instance is taken and returns the state it leads to.
     fn transition(&mut self, instances: Vec<Instance>) -> Outcome<State> {
         let mut some = Script::truth(false);
@@ -506,10 +514,7 @@ pub fn bounded(system: &System, bound: u32) -> Result<Obligations, String> {
         let instances = unroll.successors(&reached)?;
         unroll.ask_faults(step);
         if system.check_deadlock {
-            let enabled: Vec<Name> = instances.iter().map(|i| i.enabled.clone()).collect();
-            let any = unroll.eval.script.any(&enabled);
-            let none = unroll.eval.script.not(&any);
-            let stuck = unroll.eval.script.and(&reached, &none);
+            let stuck = unroll.stuck(&reached, &instances);
             unroll.ask(&stuck, Question::Deadlock, step);
         }
         if step == bound {
@@ -522,7 +527,9 @@ pub fn bounded(system: &System, bound: u32) -> Result<Obligations, String> {
 }
 
 /// The base and step of induction on the conjunction of the invariants: the
-/// initial states satisfy it, and no step leaves it. Deadlock is not asked.
+/// initial states satisfy it, and no step leaves it. When the system asks
+/// about deadlock, the step also asks whether a state satisfying them can
+/// have no successor.
 ///
 /// # Errors
 ///
@@ -559,6 +566,10 @@ pub fn induction(system: &System) -> Result<[Obligations; 2], String> {
     step.ask_faults(0);
     let instances = step.successors(&assumed)?;
     step.ask_faults(0);
+    if system.check_deadlock {
+        let stuck = step.stuck(&assumed, &instances);
+        step.ask(&stuck, Question::Deadlock, 0);
+    }
     let next = step.transition(instances)?;
     step.enter(next);
     step.invariants(1)?;

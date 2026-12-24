@@ -106,21 +106,22 @@ impl Check<'_> {
             Verdict::Holds => {
                 row.insert("verdict", "inductive");
                 row.insert("model_proved", true);
-                row.insert("deadlock_checked", false);
+                row.insert("deadlock_checked", self.system.check_deadlock);
                 (row, Status::Success)
             }
             Verdict::Unknown(reason) => inconclusive(row, &reason),
             Verdict::Counterexample(at) => {
-                let name = match step.checks.get(at).map(|check| &check.question) {
-                    Some(Question::Violation(name)) => name.as_str(),
-                    _ => "an invariant",
-                };
-                inconclusive(
-                    row,
-                    &format!(
-                        "the invariants are not inductive: a step from a state satisfying them breaks {name}"
+                let reason = match step.checks.get(at).map(|check| &check.question) {
+                    Some(Question::Deadlock) => "a state satisfying the invariants can have no \
+                         successor; strengthen them or check for deadlock another way"
+                        .to_owned(),
+                    Some(Question::Violation(name)) => format!(
+                        "the invariants are not inductive: a step from a state satisfying them \
+                         breaks {name}"
                     ),
-                )
+                    _ => "the invariants are not inductive".to_owned(),
+                };
+                inconclusive(row, &reason)
             }
         })
     }
@@ -152,6 +153,13 @@ impl Check<'_> {
                 "the solver found a counterexample and returned no states for it",
             ));
         };
+        if states.iter().flatten().any(beyond_64_bits) {
+            return Ok(inconclusive(
+                row,
+                "the solver found a counterexample with an integer beyond 64 bits, which \
+                 trace replay does not read",
+            ));
+        }
         let check = obligations
             .checks
             .get(at)
@@ -199,6 +207,19 @@ impl Check<'_> {
             }
         }
         Ok((row, Status::Violation))
+    }
+}
+
+/// Whether an integer of `datum` does not fit in 64 bits.
+fn beyond_64_bits(datum: &Datum) -> bool {
+    match datum {
+        Datum::Int(n) => i64::try_from(n).is_err(),
+        Datum::Set(items) | Datum::Tuple(items) => items.iter().any(beyond_64_bits),
+        Datum::Record(fields) => fields.iter().any(|(_, x)| beyond_64_bits(x)),
+        Datum::Function(pairs) => pairs
+            .iter()
+            .any(|(k, x)| beyond_64_bits(k) || beyond_64_bits(x)),
+        Datum::Bool(_) | Datum::Str(_) | Datum::Model(_) => false,
     }
 }
 

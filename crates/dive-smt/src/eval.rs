@@ -32,6 +32,41 @@ const INTERVAL_LIMIT: usize = 4096;
 
 pub(crate) type Outcome<T> = Result<T, String>;
 
+/// Whether TLC compares the two constants without an error.
+fn datums_comparable(a: &Datum, b: &Datum) -> bool {
+    use Datum as D;
+    let graph = |d: &Datum| -> Option<Vec<(Datum, Datum)>> {
+        Some(match d {
+            D::Tuple(items) => items
+                .iter()
+                .zip(1_u64..)
+                .map(|(x, at)| (D::Int(BigInt::from(at)), x.clone()))
+                .collect(),
+            D::Record(fields) => fields
+                .iter()
+                .map(|(k, x)| (D::Str(k.clone()), x.clone()))
+                .collect(),
+            D::Function(pairs) => pairs.clone(),
+            _ => return None,
+        })
+    };
+    match (a, b) {
+        (D::Model(_), _) | (_, D::Model(_)) => true,
+        (D::Bool(_), D::Bool(_)) | (D::Int(_), D::Int(_)) | (D::Str(_), D::Str(_)) => true,
+        (D::Set(x), D::Set(y)) => x.iter().all(|a| y.iter().all(|b| datums_comparable(a, b))),
+        _ => {
+            let (Some(x), Some(y)) = (graph(a), graph(b)) else {
+                return false;
+            };
+            let keys = x
+                .iter()
+                .all(|(k, _)| y.iter().all(|(j, _)| datums_comparable(k, j)));
+            let domains = x.len() == y.len() && x.iter().zip(&y).all(|(a, b)| a.0 == b.0);
+            keys && (!domains || x.iter().zip(&y).all(|(a, b)| datums_comparable(&a.1, &b.1)))
+        }
+    }
+}
+
 pub(crate) struct Eval<'a> {
     pub(crate) system: &'a System,
     pub(crate) script: Script,
@@ -168,30 +203,105 @@ impl<'a> Eval<'a> {
         out
     }
 
-    /// `x = y`. Comparing values of two different kinds, neither a model
-    /// value, is an error.
+    // Every comparison TLA+ makes (`=`, `#`, `\in`, building a set, applying
+    // a function) goes through `equal`, `compared` or `holds_member`, which
+    // record where TLC would raise an error. `same`, `among` and `included`
+    // only give the truth and are not asked directly by a term.
+
+    /// `x = y`.
     pub(crate) fn equal(&mut self, x: &Value, y: &Value) -> Name {
+        let always = Script::truth(true);
+        self.compared(x, y, &always);
+        self.same(x, y)
+    }
+
+    /// Records that TLC must compare `x` with `y` without an error wherever
+    /// the current term is reached and `when` holds.
+    fn compared(&mut self, x: &Value, y: &Value, when: &str) {
+        let ok = self.comparable(x, y);
+        let not = self.script.not(when);
+        let ok = self.script.or(&not, &ok);
+        self.require(&ok);
+    }
+
+    /// `ok` and, where `when` holds, `then`.
+    fn also(&mut self, ok: &str, when: &str, then: &str) -> Name {
+        let not = self.script.not(when);
+        let here = self.script.or(&not, then);
+        self.script.and(ok, &here)
+    }
+
+    /// The condition under which TLC compares `x` with `y` without an error:
+    /// values of different kinds do not compare unless one is a model value;
+    /// functions compare their domains and, for equal domains, their values;
+    /// sets compare their members.
+    fn comparable(&mut self, x: &Value, y: &Value) -> Name {
+        let no = Script::truth(false);
+        let mut ok = Script::truth(true);
         for (a, g) in Self::kinds(x) {
             for (b, h) in Self::kinds(y) {
                 if a != b && a != Kind::Model && b != Kind::Model {
                     let both = self.script.and(&g, &h);
-                    let not = self.script.not(&both);
-                    self.require(&not);
+                    ok = self.also(&ok, &both, &no);
                 }
             }
         }
-        // Nor do functions whose domains are of different kinds, such as a
-        // record and a tuple.
         if let (Some((g, m)), Some((h, n))) = (&x.fun, &y.fun) {
-            let strings = |e: &Entries| e.keys().any(|k| matches!(k, Datum::Str(_)));
-            let integers = |e: &Entries| e.keys().any(|k| matches!(k, Datum::Int(_)));
-            if strings(m) && integers(n) || integers(m) && strings(n) {
-                let both = self.script.and(g, h);
-                let not = self.script.not(&both);
-                self.require(&not);
+            let guards = self.script.and(g, h);
+            for (k, (p, _)) in m.iter() {
+                for (j, (q, _)) in n.iter() {
+                    if !datums_comparable(k, j) {
+                        let present = self.script.and(p, q);
+                        let here = self.script.and(&guards, &present);
+                        ok = self.also(&ok, &here, &no);
+                    }
+                }
+            }
+            let mut domains = guards;
+            let keys: BTreeSet<&Datum> = m.keys().chain(n.keys()).collect();
+            for key in &keys {
+                let p = m.get(key).map_or(&no, |e| &e.0);
+                let q = n.get(key).map_or(&no, |e| &e.0);
+                let both = self.script.and(p, q);
+                let np = self.script.not(p);
+                let nq = self.script.not(q);
+                let neither = self.script.and(&np, &nq);
+                let agree = self.script.or(&both, &neither);
+                domains = self.script.and(&domains, &agree);
+            }
+            // TLC stops at the first position of two sequences that differs.
+            // The order of other keys is not modeled, so all are compared.
+            let ordered = keys.iter().all(|key| matches!(key, Datum::Int(_)));
+            let mut reached = domains;
+            for key in &keys {
+                if let (Some((p, a)), Some((_, b))) = (m.get(key), n.get(key)) {
+                    let values = self.comparable(a, b);
+                    let here = self.script.and(&reached, p);
+                    ok = self.also(&ok, &here, &values);
+                    if ordered {
+                        let same = self.same(a, b);
+                        reached = self.script.and(&reached, &same);
+                    }
+                }
             }
         }
-        self.same(x, y)
+        if let (Some((g, m)), Some((h, n))) = (&x.set, &y.set) {
+            let guards = self.script.and(g, h);
+            for a in m.iter() {
+                for b in n.iter() {
+                    if let (Some(k), Some(j)) = (&a.datum, &b.datum)
+                        && datums_comparable(k, j)
+                    {
+                        continue;
+                    }
+                    let members = self.comparable(&a.value, &b.value);
+                    let present = self.script.and(&a.guard, &b.guard);
+                    let here = self.script.and(&guards, &present);
+                    ok = self.also(&ok, &here, &members);
+                }
+            }
+        }
+        ok
     }
 
     /// Whether `x` and `y` are the same value.
@@ -254,7 +364,20 @@ impl<'a> Eval<'a> {
         out
     }
 
+    /// `x \in set`, comparing `x` with each member.
     fn holds_member(&mut self, set: &[Elem], x: &Value, datum: Option<&Datum>) -> Name {
+        for elem in set {
+            if let (Some(a), Some(b)) = (datum, elem.datum.as_ref())
+                && datums_comparable(a, b)
+            {
+                continue;
+            }
+            self.compared(x, &elem.value, &elem.guard);
+        }
+        self.among(set, x, datum)
+    }
+
+    fn among(&mut self, set: &[Elem], x: &Value, datum: Option<&Datum>) -> Name {
         let mut out = Script::truth(false);
         for elem in set {
             let same = match (datum, elem.datum.as_ref()) {
@@ -270,7 +393,7 @@ impl<'a> Eval<'a> {
     fn included(&mut self, m: &[Elem], n: &[Elem]) -> Name {
         let mut out = Script::truth(true);
         for elem in m {
-            let there = self.holds_member(n, &elem.value, elem.datum.as_ref());
+            let there = self.among(n, &elem.value, elem.datum.as_ref());
             let absent = self.script.not(&elem.guard);
             let here = self.script.or(&absent, &there);
             out = self.script.and(&out, &here);
@@ -302,18 +425,29 @@ impl<'a> Eval<'a> {
                     return Ok(Script::truth(false));
                 };
                 self.require(&guard);
+                for elem in members.iter() {
+                    let present = elem.guard.clone();
+                    self.under(&present, |e| {
+                        e.holds_member(&base, &elem.value, elem.datum.as_ref());
+                        Ok(())
+                    })?;
+                }
                 let included = self.included(&members, &base);
                 self.script.and(&guard, &included)
             }
             Term::FunctionSet(domain, range) => {
                 let keys = self.members(*domain)?;
                 let Some((guard, entries)) = &x.fun else {
+                    self.require("false");
                     return Ok(Script::truth(false));
                 };
+                self.require(guard);
                 let mut all = guard.clone();
                 for (key, (present, value)) in entries.iter() {
                     let at = Value::constant(&mut self.script, key);
-                    let inside = self.holds_member(&keys, &at, Some(key));
+                    let inside = self.under(present, |e| {
+                        Ok(e.holds_member(&keys, &at, Some(key)))
+                    })?;
                     let in_range = self.under(present, |e| e.member(value, *range))?;
                     let both = self.script.and(&inside, &in_range);
                     let yes = self.script.and(present, &both);
@@ -353,15 +487,6 @@ impl<'a> Eval<'a> {
             _ => {
                 let members = self.members(set)?;
                 let datum = x.datum(&self.script);
-                for elem in &members {
-                    // Membership compares `x` with each member.
-                    let present = elem.guard.clone();
-                    let value = elem.value.clone();
-                    self.under(&present, |e| {
-                        e.equal(x, &value);
-                        Ok(())
-                    })?;
-                }
                 self.holds_member(&members, x, datum.as_ref())
             }
         })
@@ -507,6 +632,16 @@ impl<'a> Eval<'a> {
         if Script::known(&elem.guard) == Some(false) {
             return;
         }
+        // TLC sorts a set's members, so they must compare.
+        for old in out.iter() {
+            if let (Some(a), Some(b)) = (&old.datum, &elem.datum)
+                && datums_comparable(a, b)
+            {
+                continue;
+            }
+            let both = self.script.and(&old.guard, &elem.guard);
+            self.compared(&old.value, &elem.value, &both);
+        }
         // Members written as the same terms are one member. Without this a
         // set carried through many steps doubles at each.
         if let Some(old) = out.iter_mut().find(|old| {
@@ -534,9 +669,13 @@ impl<'a> Eval<'a> {
         for (at, elem) in members.iter().enumerate() {
             let mut present = self.script.and(guard, &elem.guard);
             for earlier in &members[..at] {
-                if elem.datum.is_some() && earlier.datum.is_some() {
+                if let (Some(a), Some(b)) = (&elem.datum, &earlier.datum)
+                    && datums_comparable(a, b)
+                {
                     continue;
                 }
+                let both = self.script.and(&present, &earlier.guard);
+                self.compared(&elem.value, &earlier.value, &both);
                 let same = self.same(&elem.value, &earlier.value);
                 let both = self.script.and(&earlier.guard, &same);
                 let not = self.script.not(&both);
@@ -558,10 +697,13 @@ impl<'a> Eval<'a> {
         let mut out = Value::default();
         let mut found = Script::truth(false);
         for (key, (present, value)) in entries.iter() {
-            let same = if let Some(datum) = &constant {
+            let same = if let Some(datum) = &constant
+                && datums_comparable(datum, key)
+            {
                 Script::truth(datum == key)
             } else {
                 let at = Value::constant(&mut self.script, key);
+                self.compared(x, &at, present);
                 self.same(x, &at)
             };
             let here = self.script.and(&same, present);
@@ -806,11 +948,6 @@ impl<'a> Eval<'a> {
                     let guard = self.truth(*guard)?;
                     let value = self.under(&guard, |e| e.eval(*item))?;
                     let datum = value.datum(&self.script);
-                    // TLC sorts a set's members, so they must compare.
-                    for earlier in &elems {
-                        let both = self.script.and(&guard, &earlier.guard);
-                        self.under(&both, |e| Ok(e.equal(&value, &earlier.value)))?;
-                    }
                     self.push(
                         &mut elems,
                         Elem {
@@ -1117,7 +1254,9 @@ impl<'a> Eval<'a> {
             }
         } else {
             for elem in m {
-                let mut there = self.holds_member(&n, &elem.value, elem.datum.as_ref());
+                let mut there = self.under(&elem.guard, |e| {
+                    Ok(e.holds_member(&n, &elem.value, elem.datum.as_ref()))
+                })?;
                 if op == SetOp::Difference {
                     there = self.script.not(&there);
                 }
