@@ -700,15 +700,15 @@ impl<'a> Binder<'a> {
                 continue;
             };
             let std = ir.def(target).std;
-            let ir_mut = Arc::make_mut(&mut self.t.ir);
             let uses = if let Some(op) = std {
                 // Every copy shares the body node the entry is on.
-                self.t
+                let tables = &mut self.t;
+                tables
                     .body_obj
-                    .retain(|&other, _| ir.def(other).std != Some(op));
-                ir_mut.split_std_target(target)
+                    .retain(|&other, _| tables.ir.def(other).std != Some(op));
+                Arc::make_mut(&mut tables.ir).split_std_target(target)
             } else {
-                Some(ir_mut.split_uses(target))
+                Some(Arc::make_mut(&mut self.t.ir).split_uses(target))
             };
             if let Some(uses) = uses {
                 self.t.body_obj.insert(uses, entry);
