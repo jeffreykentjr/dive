@@ -424,7 +424,7 @@ the `CONSTRAINT` enables an action, and `unchecked` when one does not; the
 proof is then `inconclusive` and the run ends `unsupported` (exit code 3),
 naming the deadlock when no invariant is unchecked. This is conservative in
 the same way: a stuck state the set holds but no behavior reaches leaves
-deadlock unchecked. With `CHECK_DEADLOCK FALSE`, `deadlock` is `disabled`.
+deadlock unchecked. With `CHECK_DEADLOCK FALSE` or `-deadlock`, `deadlock` is `disabled`.
 
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of
@@ -601,7 +601,8 @@ directly to Core. That route prints `dive: auto selected Core` and uses the
 ordinary Core report.
 
 Every strategy takes `--library-path`, `--module-path` and `-deadlock` as
-`dive check` does. Other `dive check` options, such as `--seed`,
+`dive check` does. Only property-proof rows say that deadlock was unchecked;
+other proof rows do not record `-deadlock`. Other `dive check` options, such as `--seed`,
 `--max-states` and `--store`, are rejected by the named strategies: they
 search deterministically and have no state limit.
 
@@ -666,7 +667,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
-| `deadlock` | On property-proof rows: `proved` when every state of the proved set inside `CONSTRAINT` enables an action, `unchecked` when one does not, `disabled` under `CHECK_DEADLOCK FALSE` |
+| `deadlock` | On property-proof rows: `proved` when every state of the proved set inside `CONSTRAINT` enables an action, `unchecked` when one does not, `disabled` under `CHECK_DEADLOCK FALSE` or `-deadlock` |
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
