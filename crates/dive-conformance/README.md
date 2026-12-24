@@ -253,6 +253,7 @@ is not reinterpreted by this feature.
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
 - `symbolic-induction` (`conformance/corpus/symbolic-induction/`, `examples-manifest` layout): inductive steps as TLC models, starting from every state that satisfies the candidate. Run it with `--corpus symbolic-induction --tier all`.
+- `substitution-precedence` (`conformance/corpus/substitution-precedence/`, `examples-manifest` layout): a global cfg value or substitution together with a module-scoped one. Run it with `--corpus substitution-precedence --tier all`.
 - `probes` (`conformance/corpus/probes/`, `examples-manifest` layout): the honesty and determinism probes of `docs/internal/survey/competitive.md` (P1–P9, M1–M2) and the D-030 `Order` regression. It contains 13 modules and 15 models with goldens from the gating oracle. Run it with `--corpus probes`.
 
 ## Commands
@@ -688,3 +689,27 @@ without TLC's composition intermediates. These entries report
 without a dive profile do not use the registry. Goldens, native result values
 and comparison policies remain unchanged. See
 [the documented composition counts](../../docs/tlc-differences.md#d-022-action-composition-works-by-default-with-its-tla-meaning).
+
+## Symbolic strategies
+
+`run --impl dive:symbolic`, `dive:symbolic-path`, `dive:compiled` and
+`dive:auto` grade `dive check --strategy <name>` against the same TLC goldens.
+The strategy gets the module and its configuration, as a user would give them.
+A refusal is `unsupported`, never agreement. Where the strategy answers a
+different question, the comparison is masked (`src/dive/symbolic.rs`): a
+counterexample carries no state counts or search depth; `symbolic-path` takes
+its bound from the golden and is compared on the verdict and counterexample;
+and a refutation covered by D-030 is `expected-divergence`. A `symbolic-path`
+agreement is bounded. `auto`'s Core fallbacks are graded from a second run with
+`--seed 0 --fp 0`.
+
+The whole measurement runs on a build host on demand, not in CI:
+
+```sh
+python3 scripts/symbolic-lane.py run --out DIR
+```
+
+It covers every corpus with model goldens and writes `DIR/record.json`: per
+strategy, the totals, every disagreement and the refusal reasons ranked by
+models affected. The committed record is
+`conformance/studies/symbolic-lane.json`.
