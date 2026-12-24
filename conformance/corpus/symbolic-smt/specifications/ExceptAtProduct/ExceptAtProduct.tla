@@ -8,5 +8,6 @@ Next == \E k \in Keys :
           /\ count[k] < 3
           /\ count' = [count EXCEPT ![k] = @ + 1]
           /\ seen' = seen \cup {<<k, count[k] + 1>>}
-Counted == \A p \in seen : p[2] <= count[p[1]]
+Counted == /\ \A p \in seen : p[2] <= count[p[1]]
+           /\ {count[p[1]] : p \in seen} \subseteq 1..4
 ====
