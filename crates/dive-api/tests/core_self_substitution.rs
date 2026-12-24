@@ -82,10 +82,7 @@ fn an_unbounded_self_reference_in_an_action_is_refused() {
             "Next == LET RECURSIVE R\n R == R\n IN x' = x /\\\\ UNCHANGED R",
             "",
         ),
-        (
-            "Next == LET RECURSIVE R\n R == R\n IN R' = 1",
-            "",
-        ),
+        ("Next == LET RECURSIVE R\n R == R\n IN R' = 1", ""),
     ];
     let dir = std::env::temp_dir().join(format!("dive-selfaction-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temporary spec directory");
