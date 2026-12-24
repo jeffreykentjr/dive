@@ -772,6 +772,14 @@ With `INVARIANT InvAlpha InvZeta`, the pinned TLC reports `InvZeta` after 2 stat
 
 **What dive does.** In the default profile, dive explores sets in the canonical order, as it does for `CHOOSE`, so the whole default profile is independent of the module text. Complete searches give the same states, totals and depth as TLC. Only *which* of several violations at the same depth is reported first, and the counts and the depth at that stop, can differ: at a stop, depth is the deepest level admitted before the stop, so it depends on order like the counts. `--compat=tlc` reproduces TLC's order.
 
+**Symbolic strategies.** `symbolic` and `symbolic-path` search whole layers and
+keep no queue order, in either profile. Among violations at the same depth from
+different states they report an invariant before an action property, and
+invariants in configured order, so the violated name and the exit code (12 or
+13) can differ from TLC's. When one state has both a step that breaks an action
+property and a successor that fails an invariant, they report the one whose
+action comes first, as TLC does.
+
 **Measured.** These Examples models report the same violated property, depth
 and counterexample length as TLC in the default profile, and only the counts at
 the stop differ. Under `--compat=tlc` they agree with TLC. The order of
