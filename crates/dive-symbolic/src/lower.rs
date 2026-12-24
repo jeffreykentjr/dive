@@ -741,7 +741,20 @@ impl Lower<'_> {
                     (ArithOp::Mod, self.t(Term::Compare(CmpOp::Le, d, zero)))
                 };
                 self.fault(bad);
-                arith(self, o, a)
+                let q = arith(self, o, a);
+                if op != S::NaturalsDiv {
+                    return Ok(q);
+                }
+                // TLC's `Naturals` leaves a quotient in (-1, 0) at 0, where
+                // rounding down gives -1.
+                let least = self.int(-1);
+                let low = self.t(Term::Eq(q, least));
+                let sum = arith(self, ArithOp::Add, a);
+                let zero = self.int(0);
+                let exact = self.t(Term::Eq(sum, zero));
+                let inexact = self.not(exact);
+                let between = self.t(Term::And(vec![low, inexact]));
+                self.t(Term::Ite(between, zero, q))
             }
             (S::NaturalsLt | S::IntegersLt, &[x, y]) => self.t(Term::Compare(CmpOp::Lt, x, y)),
             (S::NaturalsLeq | S::IntegersLeq, &[x, y]) => self.t(Term::Compare(CmpOp::Le, x, y)),

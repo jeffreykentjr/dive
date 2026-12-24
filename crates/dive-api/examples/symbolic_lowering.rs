@@ -53,6 +53,8 @@ struct Run<'a> {
     system: &'a System,
     current: Vec<Datum>,
     steps: u64,
+    /// The innermost term that raised the first error.
+    failed: Option<TermId>,
 }
 
 fn int(value: i64) -> Datum {
@@ -250,6 +252,14 @@ impl Run<'_> {
     }
 
     fn eval(&mut self, id: TermId, env: &Binds) -> R<Datum> {
+        let value = self.eval_term(id, env);
+        if matches!(value, Err(Stop::Error)) {
+            self.failed.get_or_insert(id);
+        }
+        value
+    }
+
+    fn eval_term(&mut self, id: TermId, env: &Binds) -> R<Datum> {
         self.steps += 1;
         if self.steps > STEPS {
             return Err(Stop::Budget);
@@ -303,8 +313,8 @@ impl Run<'_> {
                         if b == 0 {
                             return Err(Stop::Error);
                         }
-                        a.checked_div(b)
-                            .map(|q| q - i64::from(q < 0 && q.checked_mul(b) != Some(a)))
+                        let down = a.checked_rem(b) != Some(0) && (a < 0) != (b < 0);
+                        a.checked_div(b).map(|q| q - i64::from(down))
                     }
                     (ArithOp::Mod, &[a, b]) => {
                         if b <= 0 {
@@ -691,12 +701,17 @@ fn check(module: &str, config: &str) -> Result<String, String> {
             system: &system,
             current: Vec::new(),
             steps: 0,
+            failed: None,
         },
         seen: HashSet::new(),
         queue: VecDeque::new(),
         generated: 0,
     };
-    Ok(match search.search() {
+    let outcome = search.search();
+    if let Some(term) = search.run.failed.and_then(|id| system.terms.get(id)) {
+        eprintln!("first error in {term:?}");
+    }
+    Ok(match outcome {
         Ok(answer) => answer,
         Err(Stop::Error) => "eval-error".to_owned(),
         Err(Stop::Budget) => "budget".to_owned(),

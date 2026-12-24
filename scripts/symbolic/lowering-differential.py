@@ -39,13 +39,56 @@ VERDICTS = {
     "eval-error": "evaluation-error",
     "assume-false": "assumption-failure",
 }
-# Differences by design, each with its reason.
+def _named(reason: str, *names: str) -> dict[str, str]:
+    return {
+        f"{corpus}/specifications/{model}.cfg": reason
+        for corpus, model in (name.split(":") for name in names)
+    }
+
+
+# Differences that stay, each with its reason. A backend reports the first two
+# groups as no verdict or as its profile's answer, never as TLC's success.
 EXPECTED = {
-    f"{STRICT}/specifications/ShortExists/ShortExists.cfg":
-        "a fault under a quantifier is over-approximated (System contract)",
+    **_named(
+        "a fault under a quantifier or function is over-approximated",
+        f"{STRICT}:ShortExists/ShortExists",
+        f"{STRICT}:LazyFcn/LazyFcn",
+        "symbolic-quantifiers:QuantifierStops/QuantifierStops",
+    ),
+    **_named(
+        "a set whose members do not compare is an error here; TLC sorts it lazily",
+        "literal-set-history-primary:RawScalarEarlyHit/RawScalarEarlyHit",
+        "literal-set-history-primary:RawTupleEarlyHit/RawTupleEarlyHit",
+        "product-operations:SingletonFunctionDomainHistory/SingletonFunctionDomainHistory",
+        "compound-domain-emptiness:EmptyProductSkipsMixedInit/EmptyProductSkipsMixedInit",
+        "compound-domain-emptiness:EmptyRecordSkipsMixedInit/EmptyRecordSkipsMixedInit",
+        "empty-subset-base-primary:EmptyBase/EmptyBase",
+    ),
+    **_named(
+        "TLC refuses a non-tuple asked into an empty product; the terms keep no product",
+        "product-receivers:AppendMember/AppendMember",
+        "product-receivers:ExceptMember/ExceptMember",
+        "product-receivers:FunctionMember/FunctionMember",
+    ),
+    **_named(
+        "the symbolic strategies check every state of a model with VIEW",
+        "symbolic-alias:ViewHides/ViewHides",
+        "view-liveness-certificate:InvariantReadsDropped/Unsound",
+    ),
+    **_named("D-047: dive splits a forced argument as written",
+             "forced-boolean-formal:ForcedFormal/ForcedFormal"),
+    **_named("D-052: dive reads a wide cfg integer", "cfg-signed-integer:CfgSignedInteger/CfgSignedInteger"),
+    **_named("dive's integers are unbounded", "probes:P1Overflow/P1Overflow"),
 }
-# Models of the strict corpus that the lowering refuses, each with its reason.
-REFUSED: dict[str, str] = {}
+# Models of the strict corpus that are refused, each with its reason.
+REFUSED = _named(
+    "outside the lowered fragment",
+    f"{STRICT}:InlineInitLet/InlineInitLet",
+    f"{STRICT}:InlineNextLet/InlineNextLet",
+    f"{STRICT}:LambdaCapture/LambdaCapture",
+    f"{STRICT}:LocalOpArg/LocalOpArg",
+    f"{STRICT}:PrimedParam/PrimedParam",
+)
 
 
 def compare(golden: dict, answer: str) -> str:
