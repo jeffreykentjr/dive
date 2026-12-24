@@ -733,3 +733,7 @@ it from a lane run on the same machine:
 python3 scripts/symbolic-lane.py run --out EMPTY_DIR
 python3 scripts/scoreboard.py EMPTY_DIR/*/*.json --sha "$(git rev-parse HEAD)"
 ```
+
+For the second blockers of temporal specifications, run the same corpora again
+with `--dive-bin scripts/dive-without-properties.py` and pass those reports as
+`--after-property`.

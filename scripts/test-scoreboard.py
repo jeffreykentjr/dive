@@ -106,6 +106,40 @@ class WrongEngine(unittest.TestCase):
         self.assertEqual(set(summary["answered"].values()), {1})
 
 
+def load_wrapper():
+    spec = importlib.util.spec_from_file_location("noprop", ROOT / "scripts/dive-without-properties.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class WithoutProperties(unittest.TestCase):
+    def test_drops_only_the_property_sections(self):
+        cfg = ("\\* PROPERTY in a comment\nSPECIFICATION Spec\nPROPERTIES\n  Live (* INVARIANT *)\n"
+               "  Other\nINVARIANT Safe\nPROPERTY Last\n")
+        out = load_wrapper().without_properties(cfg)
+        self.assertEqual(out, "\\* PROPERTY in a comment\nSPECIFICATION Spec\nINVARIANT Safe\n")
+
+    def test_rewrites_the_configuration_argument_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cfg = Path(temp) / "M.cfg"
+            cfg.write_text("INIT I\nPROPERTY P\n")
+            args = load_wrapper().arguments(["check", "--config", str(cfg), "M.tla"])
+            self.assertEqual((args[0], args[1], args[3]), ("check", "--config", "M.tla"))
+            self.assertEqual(Path(args[2]).read_text(), "INIT I\n")
+            Path(args[2]).unlink()
+
+    def test_second_blockers_count_only_temporal_models(self):
+        lane = board.load_lane()
+        model = {"corpus": "examples", "model": "M.cfg", "outcome": "unsupported",
+                 "golden_verdict": "success", "detail": "typed model values", "runs": []}
+        record = {"models": [{"model": "examples/M.cfg", "scope": "in", "temporal": True}]}
+        report = {"implementation": "dive:symbolic", "golden_oracle": "o", "corpora": [],
+                  "models": [model, {**model, "model": "N.cfg"}]}
+        found = board.after_property(record, [report], "h", lane)
+        self.assertEqual(found["strategies"]["symbolic"]["refusals"], [["typed model values", 1]])
+
+
 class Queue(unittest.TestCase):
     def test_counts_every_blocker_and_the_sole_ones(self):
         rows = {"union": {"symbolic": "refused: x"}, "case": {"symbolic": "agree"}}

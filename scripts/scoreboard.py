@@ -26,6 +26,9 @@ It reads the reports of a symbolic lane run (any split by corpus) and the pinned
 corpus checkouts:
 
     python3 scripts/scoreboard.py DIR/*/*.json --sha SHA
+
+`--after-property` adds the second blockers of the temporal specifications from
+a second run of the same corpora through `dive-without-properties.py`.
 """
 
 from __future__ import annotations
@@ -360,7 +363,8 @@ def build(reports: dict[str, dict], table: dict, checkouts: dict[str, Path], gol
         needed &= set(rows)
         if not cfg_names(cfg, "PROPERTY"):
             needed -= TEMPORAL
-        entry = {"model": f"{corpus}/{name}", "scope": scope(external, text, cfg, verdict), "blockers": {}}
+        entry = {"model": f"{corpus}/{name}", "scope": scope(external, text, cfg, verdict),
+                 "temporal": bool(cfg_names(cfg, "PROPERTY")), "blockers": {}}
         for strategy in STRATEGIES:
             model = outcomes[strategy][corpus, name]
             entry[strategy] = status(model, lane) if graded else "ungraded"
@@ -412,8 +416,9 @@ def encode(record: dict) -> str:
               for s, q in record["queue"].items()}
     rows = {name: [ref(v[s]) for s in STRATEGIES] for name, v in record["rows"].items()}
     head = {k: record[k] for k in ("schema", "head", "summary", "out_of_scope_reasons", "agreement_is", "commands")}
-    if "apalache" in record:
-        head["apalache"] = record["apalache"]
+    for optional in ("apalache", "after_property"):
+        if optional in record:
+            head[optional] = record[optional]
     head["strategies"] = list(STRATEGIES)
     head["queue_columns"] = {"rows": ["row", "models", "only_failing_row_of"],
                              "refusals": ["text", "models"]}
@@ -423,6 +428,27 @@ def encode(record: dict) -> str:
     parts.append('"models":[\n' + ",\n".join(one(m) for m in models) + "\n]")
     parts.append('"texts":[\n' + ",\n".join(one(t) for t in texts) + "\n]")
     return "{\n" + ",\n".join(parts) + "\n}\n"
+
+
+def after_property(record: dict, reports: Sequence[dict], sha: str, lane) -> dict:
+    """What each strategy refuses in the in-scope temporal specifications once
+    their properties are removed (`dive-without-properties.py`)."""
+    temporal = {m["model"] for m in record["models"] if m["scope"] == "in" and m["temporal"]}
+    result: dict = {"head": sha, "temporal_models": len(temporal), "strategies": {}}
+    for report in lane.merge(reports):
+        refusals, other = Counter(), Counter()
+        for model in report["models"]:
+            if f"{model['corpus']}/{model['model']}" not in temporal or not lane.graded(model):
+                continue
+            if model["outcome"] == "unsupported":
+                refusals[lane.reason_class(model.get("detail") or "")] += 1
+            else:
+                other["timeout" if model["outcome"] == "timeout" else "admitted"] += 1
+        result["strategies"][report["implementation"].removeprefix("dive:")] = {
+            **dict(sorted(other.items())),
+            "refusals": sorted(([k, n] for k, n in refusals.items()), key=lambda i: (-i[1], i[0])),
+        }
+    return result
 
 
 def apalache_totals(tally: dict) -> dict:
@@ -447,6 +473,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--apalache", type=Path,
                         default=ROOT / "conformance/studies/apalache-lane.json",
                         help="an `apalache compare` tally")
+    parser.add_argument("--after-property", type=Path, nargs="+",
+                        help="reports of a run through dive-without-properties.py")
     parser.add_argument("--out", type=Path, default=ROOT / "conformance/studies/scoreboard.json")
     args = parser.parse_args(argv)
     lane = load_lane()
@@ -464,6 +492,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         (ROOT / "crates/dive-cli/tests/golden/command-help.txt").read_text(encoding="utf-8"),
         args.sha, lane)
     record["apalache"] = apalache_totals(json.loads(args.apalache.read_text(encoding="utf-8")))
+    if args.after_property:
+        record["after_property"] = after_property(record, [
+            json.loads(p.read_text(encoding="utf-8")) for p in args.after_property], args.sha, lane)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(encode(record), encoding="utf-8")
     print(json.dumps(record["summary"], indent=1))
