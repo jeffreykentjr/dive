@@ -109,43 +109,52 @@ fn multiple_emissions_and_normal_exhaustion_are_membership_proofs() -> TestResul
     Ok(())
 }
 
+/// Errors, partial candidates and effects are never taken for membership. In
+/// the default profile an error or a partial candidate in a branch that gives
+/// another value than the claimed state is not looked at.
 #[test]
 fn source_errors_partial_candidates_and_effects_never_prove_membership() -> TestResult {
     for tlc in [false, true] {
-        for (body, variables, extra, word) in [
+        for (body, variables, extra, word, elsewhere) in [
             (
                 "Init == (x \\in {1} /\\ 1 \\div (x-1)=0) \\/ (x=0)\nNext == UNCHANGED x",
                 "x",
                 "",
                 json!({"x":0}),
+                true,
             ),
             (
                 "Init == (x=0) \\/ (x=1 /\\ y=0)\nNext == UNCHANGED <<x,y>>",
                 "x,y",
                 "",
                 json!({"x":1,"y":0}),
+                true,
             ),
             (
                 "Init == (x=0 /\\ TLCSet(0,42)) \\/ (x=1)\nNext == UNCHANGED x",
                 "x",
                 "",
                 json!({"x":0}),
+                false,
             ),
             (
                 "Leaf(v) == TRUE\nEffect(v) == TLCSet(0,v)\nInit == (x=0 /\\ Leaf(42)) \\/ (x=1)\nNext == UNCHANGED x",
                 "x",
                 "CONSTANT Leaf <- Effect",
                 json!({"x":0}),
+                false,
             ),
         ] {
             let model = session(body, variables, extra, tlc)?;
-            assert!(
-                matches!(
-                    model.try_read(&behavior(word)?)?.0.validation,
-                    Validation::Unsupported(_)
-                ),
-                "{body}/{tlc}"
-            );
+            let validation = model.try_read(&behavior(word)?)?.0.validation;
+            if elsewhere && !tlc {
+                assert_eq!(validation, Validation::Valid, "{body}");
+            } else {
+                assert!(
+                    matches!(validation, Validation::Unsupported(_)),
+                    "{body}/{tlc}: {validation:?}"
+                );
+            }
         }
     }
     Ok(())
@@ -170,15 +179,16 @@ impl HostControl for StopAfter {
 fn ordered_initial_enumeration_keeps_typed_interruption() -> TestResult {
     for tlc in [false, true] {
         let model = session("Init == x \\in 1..10000\nNext == UNCHANGED x", "x", "", tlc)?;
-        let doc = behavior(json!({"x":10000}))?;
+        // No state matches, so the whole enumeration runs.
+        let doc = behavior(json!({"x":10001}))?;
         let control = Arc::new(StopAfter {
             calls: AtomicUsize::new(0),
             limit: usize::MAX,
         });
-        assert_eq!(
+        assert!(matches!(
             model.read_controlled(&doc, control.clone())?.0.validation,
-            Validation::Valid
-        );
+            Validation::Invalid(ref failure) if failure.check == Check::Init
+        ));
         let calls = control.calls.load(Ordering::Relaxed);
         assert!(calls > 10000);
         let stop = Arc::new(StopAfter {

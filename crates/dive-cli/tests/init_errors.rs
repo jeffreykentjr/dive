@@ -1,6 +1,7 @@
 //! Every engine reports an evaluation error of an `Init` branch, whichever
 //! state a finding would start from. The trace validator does not: it looks
-//! only for the trace's first state.
+//! only for the trace's first state. The occupancy strategy admits no
+//! disjunctive `Init` and refuses the model.
 
 use std::fs;
 use std::process::Command;
@@ -13,7 +14,7 @@ Init == \/ /\ x = 1
         \/ /\ x = 0
            /\ y = 0
 Next == UNCHANGED <<x, y>>
-TypeOK == x \in 0..1 /\ y \in 0..1
+TypeInvariant == x \in 0..1 /\ y \in 0..1
 Bad == x # 0
 ====
 ";
@@ -33,10 +34,10 @@ fn every_engine_reports_the_error_of_another_init_branch() -> std::io::Result<()
         &["--strategy", "symbolic-path", "--path-bound", "2"],
         &["--strategy", "bounded-path", "--path-bound", "2"],
     ];
-    for invariant in ["TypeOK", "Bad"] {
+    for invariants in ["TypeInvariant", "TypeInvariant Bad"] {
         fs::write(
             folder.join("InitError.cfg"),
-            format!("INIT Init\nNEXT Next\nINVARIANT {invariant}\n"),
+            format!("INIT Init\nNEXT Next\nINVARIANTS {invariants}\n"),
         )?;
         for route in routes {
             let output = Command::new(env!("CARGO_BIN_EXE_dive"))
@@ -49,8 +50,15 @@ fn every_engine_reports_the_error_of_another_init_branch() -> std::io::Result<()
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );
-            println!("ROUTE {invariant} {route:?} {:?}\n{text}", output.status.code());
             assert!(!output.status.success(), "{route:?}: {text}");
+            let reported = if route.contains(&"occupancy") {
+                text.contains("unsupported")
+            } else {
+                ["division by zero", "DivisionByZero", "\\\\div is 0"]
+                    .iter()
+                    .any(|words| text.contains(words))
+            };
+            assert!(reported, "{route:?} with {invariants}: {text}");
         }
     }
     fs::remove_dir_all(&folder)
