@@ -162,6 +162,17 @@ fn rejected(
         dive_api::analyze_file(&revision.module, &dive_api::AnalyzeOptions::default())
             .is_ok_and(|report| !report.accepted())
     })?;
+    Some(core_report(request, revision, args, out, err))
+}
+
+/// `dive check` of `revision`, in the request's profile and output format.
+fn core_report(
+    request: &CheckRequest,
+    revision: &symbolic::Revision,
+    args: &[String],
+    out: &mut impl std::io::Write,
+    err: &mut impl std::io::Write,
+) -> ExitCode {
     let mut core = vec![
         revision.module.to_string_lossy().into_owned(),
         "--config".to_owned(),
@@ -174,7 +185,7 @@ fn rejected(
         "--compat={}",
         if request.compat_tlc { "tlc" } else { "dive" }
     ));
-    Some(super::check_command(&core, out, err))
+    super::check_command(&core, out, err)
 }
 
 /// Whether the request runs in the TLC profile, from `--compat` (`flag`)
@@ -222,6 +233,22 @@ pub(super) fn run(
     {
         return status;
     }
+    let profile = if request.compat_tlc {
+        symbolic::Profile::Tlc
+    } else {
+        symbolic::Profile::Default
+    };
+    let mut warnings = Vec::new();
+    for revision in &request.revisions {
+        match symbolic::startup(&revision.module, &revision.config, profile) {
+            symbolic::Startup::Warnings(found) => warnings.extend(found),
+            // `auto` reaches Core on its own.
+            symbolic::Startup::CoreReports if core.is_none() => {
+                return core_report(&request, revision, args, out, err);
+            }
+            symbolic::Startup::CoreReports => {}
+        }
+    }
     let mut request = request;
     request.budget.cancel = Some(super::signals::flag());
     // One table for every strategy: the exit code is Core's for the same
@@ -233,7 +260,13 @@ pub(super) fn run(
     });
     match checked {
         Err(error) => super::simulation_usage_error(err, error.message()),
-        Ok(Outcome::Done(status)) => ExitCode::from(exit.code(status, convention)),
+        Ok(Outcome::Done(status)) => {
+            // Core prints its own.
+            for warning in &warnings {
+                let _ = writeln!(err, "Warning: {warning}");
+            }
+            ExitCode::from(exit.code(status, convention))
+        }
         Ok(Outcome::UseCore { reason, .. }) => match (&core, request.revisions.first()) {
             (Some(core), Some(revision)) => {
                 // Core gets what is left of the invocation's time limit.
