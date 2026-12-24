@@ -893,8 +893,8 @@ pub fn export_file(
     read_and_bind(module, config, format, profile, false)
 }
 
-/// [`export_file`], for the exhaustive search of one revision (`searches`),
-/// which alone applies an `ACTION_CONSTRAINT`.
+/// [`export_file`], for a search that applies an `ACTION_CONSTRAINT`
+/// (`searches`): the exhaustive search of one revision and `symbolic-path`.
 pub(in crate::symbolic) fn read_and_bind(
     module: &Path,
     config: &Path,
