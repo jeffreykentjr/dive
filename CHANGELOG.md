@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- A large symbolic check that collected garbage over and over now keeps more of it, within `--max-memory`, instead of computing the discarded results again. TransactionCommit with 256 resource managers runs about eight times faster and holds about 800 MB more. A check with fewer than eight collections is unchanged.
 - The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. An instance that binds a name to its own parameter is still refused.
 - The symbolic strategies read `SetToSeq` of a set of integers, Booleans, strings or model values. They refused it as `IR standard operator SequencesExtSetToSeq`.
 - The symbolic strategies check a specification with several initial predicates, such as `Init /\ Positive /\ [][Next]_v`, taking their conjunction as TLC does. They refused it. A refusal for a stateful operator now names the operator.

@@ -183,7 +183,10 @@ impl Config {
 impl Config {
     /// Do not collect garbage while fewer than `nodes` decision nodes are in
     /// use. Above that, a collection runs whenever the node count has doubled
-    /// since the last one. A higher threshold trades memory for time.
+    /// since the last one. A higher threshold trades memory for time. Under a
+    /// [node budget](Self::with_node_budget), a manager that has collected
+    /// eight times doubles the threshold at each further collection, to at
+    /// most five eighths of the budget.
     ///
     /// ```
     /// let config = dive_bdd::Config::default().with_gc_threshold(1 << 20);

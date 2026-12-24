@@ -75,6 +75,9 @@ const THREAD_STEPS: u64 = 1 << 14;
 const SHARE_STEPS: u64 = 1 << 16;
 const INITIAL_CACHE_LOG2: u8 = 16;
 const DEFAULT_MAX_CACHE_LOG2: u8 = 22;
+/// Collections a manager with a node budget runs before each further one
+/// doubles its collection threshold ([`grown_threshold`]).
+const PATIENCE: u64 = 8;
 /// Tasks between two polls of the cancellation hook.
 const POLL_MASK: u32 = (1 << 12) - 1;
 /// Nodes per arena segment.
@@ -914,6 +917,24 @@ const fn pair(low: u32, high: u32) -> u64 {
 )]
 const fn low_half(word: u64) -> u32 {
     word as u32
+}
+
+/// The collection threshold after the `runs`th collection of a manager that
+/// holds `budget` nodes and collected from `threshold`.
+///
+/// A collection also throws out the computed results that mention garbage.
+/// Once garbage has passed the threshold again and again, the manager spends
+/// most of its time computing those results again, and has budget left to
+/// keep them. So the threshold doubles, to at most five eighths of the budget.
+/// A manager with few collections, or without a budget, keeps its plan.
+fn grown_threshold(threshold: usize, runs: u64, budget: usize) -> usize {
+    if runs < PATIENCE || budget >= MAX_NODES - 1 {
+        return threshold;
+    }
+    threshold
+        .saturating_mul(2)
+        .min(budget / 8 * 5)
+        .max(threshold)
 }
 
 /// Double `cache`, up to `max_cache` slots, as `grow_cache` does.
@@ -2116,14 +2137,15 @@ impl<H: Owner> Engine<H> {
         for worker in &mut self.workers {
             worker.forget_slots();
         }
-        self.gc_trigger = (live * 2).max(self.gc_threshold);
+        self.gc_runs += 1;
         let budget = self.run.home.arena().budget();
+        self.gc_threshold = grown_threshold(self.gc_threshold, self.gc_runs, budget);
+        self.gc_trigger = (live * 2).max(self.gc_threshold);
         if self.gc_trigger > budget {
             // Collect before the budget does it the expensive way, by
             // aborting an operation, but not on every operation.
             self.gc_trigger = (budget - budget / 8).max(live + budget / 16);
         }
-        self.gc_runs += 1;
     }
 }
 
@@ -3769,6 +3791,32 @@ mod tests {
             });
         }
         Ok((m, states, actions))
+    }
+
+    /// A manager that keeps collecting raises its threshold, up to the share
+    /// of its node budget; one without a budget keeps it.
+    #[test]
+    fn repeated_collections_raise_the_threshold() -> Result<(), BddError> {
+        let config = Config::default().with_gc_threshold(1000);
+        for (config, grown, largest) in [
+            (config.clone().with_node_budget(1 << 20), 2000, 5 << 17),
+            (config, 1000, 1000),
+        ] {
+            let mut m = NativeManager::from_order(["a"], config)?;
+            let threshold =
+                |m: &NativeManager| on_engine!(&m.engine, engine => engine.gc_threshold);
+            for _ in 1..PATIENCE {
+                m.collect_garbage();
+            }
+            assert_eq!(threshold(&m), 1000);
+            m.collect_garbage();
+            assert_eq!(threshold(&m), grown);
+            for _ in 0..20 {
+                m.collect_garbage();
+            }
+            assert_eq!(threshold(&m), largest);
+        }
+        Ok(())
     }
 
     /// Small images stay on the calling thread and on the plain store
