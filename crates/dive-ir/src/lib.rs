@@ -828,6 +828,14 @@ impl Ir {
         !self.split_std.contains(&d)
     }
 
+    /// Marks `d` recursive. A configuration's `Op <- B`, where `B` uses `Op`,
+    /// makes `B` call itself although no `RECURSIVE` declares it.
+    pub fn set_recursive(&mut self, d: DefId) {
+        if let Some(def) = self.defs.get_mut(d.index()) {
+            def.recursive = true;
+        }
+    }
+
     /// The definition `name` in the root module's context.
     #[must_use]
     pub fn root_def(&self, name: &str) -> Option<DefId> {
@@ -873,6 +881,53 @@ impl Ir {
     #[must_use]
     pub fn def_hash(&self, id: DefId) -> u64 {
         self.def(id).hash
+    }
+
+    /// Points every application of the standard operator `op` at `to`.
+    fn redirect_std(&mut self, op: StdOp, to: DefId) {
+        for node in &mut self.exprs {
+            let Expr::Apply { callee, args } = &mut node.expr else {
+                continue;
+            };
+            for arg in args.iter_mut() {
+                if let Arg::Op { op: named, .. } = arg
+                    && *named == OpRef::Std(op)
+                {
+                    *named = OpRef::Def(to);
+                }
+            }
+            if *callee == OpRef::Std(op) {
+                if args.is_empty() {
+                    node.expr = Expr::Def(to);
+                } else {
+                    *callee = OpRef::Def(to);
+                }
+            }
+        }
+    }
+
+    /// A copy of this IR in which each `(from, to)` pair of `redirects` is
+    /// written out: `from` is defined as `to` is, under its own name, as a
+    /// configuration's `from <- to` makes it. A consumer that reads
+    /// definitions then needs no redirection table. Where `from` is a
+    /// standard operator, such as `Nat`, its applications name `to`
+    /// instead. `None` when a pair names a definition this IR does not have.
+    #[must_use]
+    pub fn with_redirects(&self, redirects: &[(DefId, DefId)]) -> Option<Self> {
+        let mut out = self.clone();
+        for &(from, to) in redirects {
+            let mut def = self.defs.get(to.index())?.clone();
+            let slot = out.defs.get_mut(from.index())?;
+            def.name.clone_from(&slot.name);
+            let replaced = slot.std;
+            *slot = def;
+            if let Some(op) = replaced {
+                out.redirect_std(op, to);
+            }
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some(out)
     }
 
     /// The definitions reachable from `roots`: through uses, `LET`s and

@@ -79,7 +79,7 @@ pub struct Binder<'a> {
 
 /// The hooks a model kind overrides. Every default defers to the base body.
 pub trait Dialect {
-    /// The model kind, as the probe envelope names it: `source`, `permuted`,
+    /// The model kind, by name: `source`, `permuted`,
     /// `property`, `induction`, `path` or `orbit`.
     fn kind(&self) -> &'static str;
 
