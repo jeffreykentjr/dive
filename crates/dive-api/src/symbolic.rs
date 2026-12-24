@@ -658,8 +658,6 @@ fn exported(
             .collect();
     let resolved = replaced
         .with_constant_operators(&operators)
-        .as_ref()
-        .unwrap_or(replaced)
         .with_renamings_resolved();
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
