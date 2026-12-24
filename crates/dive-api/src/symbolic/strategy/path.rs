@@ -19,12 +19,11 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::path::{self as engine, Query};
 use dive_symbolic::predicate;
-use dive_symbolic::probe::{self, Silent};
 use dive_symbolic::{Error, InputFormat, Json, Row, Status, SymbolicInput, pyjson, pyrepr};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
-use super::super::{ExportError, export_file, files, validate};
+use super::super::{ExportError, files, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
@@ -112,14 +111,9 @@ fn solve(
     };
     let mut manager = Manager::new(watch.limits())?;
     let started = Instant::now();
-    let answer = engine::check(
-        &mut manager,
-        input,
-        query,
-        watch.limits(),
-        &mut Silent,
-        &mut || started.elapsed().as_secs_f64(),
-    )?;
+    let answer = engine::check(&mut manager, input, query, watch.limits(), &mut || {
+        started.elapsed().as_secs_f64()
+    })?;
     let mut row = answer.result.clone();
     if let Some(expect) = &expect {
         if answer.trace.is_some() || !engine::same_receipt(expect, &binding, &answer.result) {
@@ -132,7 +126,7 @@ fn solve(
         if let Err(report) =
             validate::validate_trace(revision, &trace, Replay::of(request.profile()))
         {
-            return Err(Error::refusal(format!(
+            return Err(Error::Bug(format!(
                 "{}{}",
                 validate::FAILED,
                 validate::tail(&report)
@@ -196,7 +190,7 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
         .into_iter()
         .map(|path| {
             fs::read(path)
-                .map(|bytes| probe::digest(&bytes))
+                .map(|bytes| dive_symbolic::formats::digest(&bytes))
                 .map_err(|error| Error::refusal(os_error(&error, path)))
         })
         .collect()
@@ -204,11 +198,13 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
 
 /// The document of `revision`, or the exporter's refusal.
 fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, Error> {
-    export_file(
+    read_and_bind(
         &revision.module,
         &revision.config,
         InputFormat::Safety,
         request.profile(),
+        // The path engine applies an `ACTION_CONSTRAINT`.
+        true,
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }

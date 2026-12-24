@@ -3,17 +3,13 @@
 //!
 //! The expected values are the Python engine's on the same sessions
 //! (`test_fragment.py`'s `check_refined_domains`, `check_refined_edits` and
-//! the `--refine-domains` half of `check_layer_edits`). The differential
-//! ladder (`gates/E7.toml`) and `rows/E7.toml` compare the same sessions
-//! with the Python engine event for event and row for row, including
-//! `PacketRoles` under recheck, which needs the exporter's constants.
+//! the `--refine-domains` half of `check_layer_edits`).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dive_ir::{ExprId, Ir};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{
     Error, Flow, InputFormat, Limits, Mode, NamedExpr, Options, Session, Status, SymbolicInput,
     refine,
@@ -118,7 +114,7 @@ fn session(revisions: &[Revision<'_>], trace_file: bool) -> Outcome<Vec<Checked>
     let mut rows = Vec::new();
     for revision in revisions {
         let doc = document(revision)?;
-        let step = session.step(&doc, &options, &mut Silent).map_err(text)?;
+        let step = session.step(&doc, &options).map_err(text)?;
         let dumped = step.row.dumps().map_err(text)?;
         let row: Value = serde_json::from_str(&dumped).map_err(|error| error.to_string())?;
         let keys = step.row.iter().map(|(key, _)| key.to_owned()).collect();
@@ -239,6 +235,37 @@ fn a_pass_grows_the_domain_until_the_closure_holds() -> Outcome<()> {
             "initial_hint_members"
         ]
     );
+    Ok(())
+}
+
+/// The row of one revision, whether it found a counterexample, and how many
+/// passes started from the layers of the pass before.
+fn passes(revision: &Revision<'_>, restart: bool) -> Outcome<(String, bool, usize)> {
+    let mut options = Options::default();
+    options.refine_domains = true;
+    options.restart_refinement = restart;
+    let started = Instant::now();
+    let limits = Limits::default().with_cancel(Arc::new(move || started.elapsed() > PASS_LIMIT));
+    let mut session = Session::new(limits);
+    let step = session.step(&document(revision)?, &options).map_err(text)?;
+    let row = step.row.dumps().map_err(text)?;
+    let resumed = session.refine_state().resumed;
+    Ok((row, step.finding.is_some(), resumed))
+}
+
+/// A pass that starts from the closed layers of the pass before gives the row
+/// of one that starts from `Init`: the states it keeps hold none of the new
+/// members, and the fields after `mail` move up to make room for them.
+#[test]
+fn a_resumed_pass_gives_the_row_of_a_restarted_one() -> Outcome<()> {
+    for invariants in [TYPE, SAFE] {
+        let revision = mail("Next", invariants);
+        let (row, found, resumed) = passes(&revision, false)?;
+        let (expected, violated, restarted) = passes(&revision, true)?;
+        assert_eq!((row, found), (expected, violated));
+        assert!(resumed > 0, "no pass resumed");
+        assert_eq!(restarted, 0);
+    }
     Ok(())
 }
 
@@ -409,7 +436,7 @@ fn refinement_supports_reachability_only() -> Outcome<()> {
         options.refine_domains = true;
         change(&mut options);
         let error = Session::new(Limits::default())
-            .step(&doc, &options, &mut Silent)
+            .step(&doc, &options)
             .err()
             .ok_or("refined induction ran")?;
         assert_eq!(error.to_string(), refine::REFINE_ONLY);

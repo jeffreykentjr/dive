@@ -20,7 +20,6 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{
     Error, Finding, Flow, InputFormat, Mode, Options, Row, Session, StopReason, formats, pyjson,
     pyrepr,
@@ -115,7 +114,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             if let Some(path) = &request.verify_predicate {
                 options.verify_predicate = Some(read_predicate(path)?);
             }
-            engine.step(&input, &options, &mut Silent)
+            engine.step(&input, &options)
         })()
         .map_err(|error| settle(&watch, error))?;
         let mut row = step.row;
@@ -254,7 +253,7 @@ fn validated(
 ) -> Result<(), Error> {
     let trace = validate::candidate(revision, finding.trace.to_json());
     if let Err(report) = validate::validate_trace(revision, &trace, Replay::of(request.profile())) {
-        return Err(Error::refusal(format!(
+        return Err(Error::Bug(format!(
             "{}{}",
             validate::FAILED,
             validate::tail(&report)

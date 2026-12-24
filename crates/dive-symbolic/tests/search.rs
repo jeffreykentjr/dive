@@ -40,14 +40,13 @@ use dive_symbolic::error::Coord;
 use dive_symbolic::input::{InputFormat, SymbolicInput};
 use dive_symbolic::model::{Cx, Effect, Leaf, Model, Parts, Point};
 use dive_symbolic::ordered::OrderedMap;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyjson::Json;
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::report::{Ending, Row};
 use dive_symbolic::search::{self, Outcome};
 use dive_symbolic::value::{Atom, Function, Members, Value as EngineValue};
 use dive_symbolic::witness::{self, StateValues, Trace};
-use dive_symbolic::{Error, Limits};
+use dive_symbolic::{Error, LayoutExit, Limits};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -351,9 +350,8 @@ fn tiny_roles() -> Vec<Vec<Bit>> {
 /// Runs the search on `loaded` and returns its row and its expansions.
 fn run(m: &mut Manager, loaded: &mut Loaded) -> Result<(Row, Vec<Iteration>), Error> {
     let limits = Limits::default();
-    let mut probe = Silent;
     let ir = Arc::clone(&loaded.doc.ir);
-    let mut cx = Cx::new(&ir, m, &mut loaded.model, &Base, &limits, &mut probe);
+    let mut cx = Cx::new(&ir, m, &mut loaded.model, &Base, &limits);
     let mut iterations = Vec::new();
     let (row, trace) = search::step_observed(&mut cx, &mut |m, expansion| {
         assert_eq!(expansion.depth, iterations.len() + 1);
@@ -490,9 +488,8 @@ fn search_edited(
     let mut loaded = load(&mut m, text, roles)?;
     edit(&mut loaded.model, &mut m);
     let limits = Limits::default();
-    let mut probe = Silent;
     let ir = Arc::clone(&loaded.doc.ir);
-    let mut cx = Cx::new(&ir, &mut m, &mut loaded.model, &Base, &limits, &mut probe);
+    let mut cx = Cx::new(&ir, &mut m, &mut loaded.model, &Base, &limits);
     let outcome = search::layered(&mut cx, &mut |_, _| Ok(()));
     let stepped = search::step(&mut cx);
     Ok(Edited {
@@ -559,9 +556,8 @@ fn violations_come_in_report_order() -> Result<(), Error> {
         *guard = m.constant(false);
     }
     let limits = Limits::default();
-    let mut probe = Silent;
     let ir = Arc::clone(&loaded.doc.ir);
-    let mut cx = Cx::new(&ir, &mut m, &mut loaded.model, &Base, &limits, &mut probe);
+    let mut cx = Cx::new(&ir, &mut m, &mut loaded.model, &Base, &limits);
     let initial = cx.model.initial.clone();
     let all = search::violations(&mut cx, &initial)?;
     let endings: Vec<&Ending> = all.iter().map(|(ending, _)| ending).collect();
@@ -687,7 +683,7 @@ fn a_reachable_invalid_source_is_refused() -> Result<(), Error> {
     let run = search_edited(TCOMMIT_3, None, |model, manager| {
         model.record_escaped(manager, model.initial.clone());
     })?;
-    let refusal = Error::refusal("reachable source emits an assignment outside finite layout");
+    let refusal = Error::LeavesLayout(LayoutExit::Reached);
     assert_eq!(run.outcome, Err(refusal.clone()));
     assert_eq!(
         refusal.to_string(),
@@ -766,16 +762,8 @@ fn walks(
     let mut loaded = load(&mut m, text, roles)?;
     edit(&mut m, &mut loaded.model)?;
     let limits = Limits::default();
-    let mut probe = Silent;
     let ir = Arc::clone(&loaded.doc.ir);
-    let mut cx = Cx::new(
-        &ir,
-        &mut m,
-        &mut loaded.model,
-        &RawBits,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&ir, &mut m, &mut loaded.model, &RawBits, &limits);
     let Outcome::Violation {
         layers,
         target,
@@ -792,7 +780,7 @@ fn walks(
     assert_eq!(trace.variables, loaded.model.names);
     assert_eq!(trace.states.len(), layers.len());
     let actions = {
-        let mut cx = Cx::new(&ir, &mut m, &mut loaded.model, &Base, &limits, &mut probe);
+        let mut cx = Cx::new(&ir, &mut m, &mut loaded.model, &Base, &limits);
         search::actions(&mut cx)?
     };
     let mut before: Option<Bdd> = None;
@@ -804,7 +792,7 @@ fn walks(
             let admitted = m.and(before, &loaded.model.constraint)?;
             assert_eq!(&admitted, before, "state {} is admitted", depth - 1);
             let mut reaches = false;
-            let mut cx = Cx::new(&ir, &mut m, &mut loaded.model, &Base, &limits, &mut probe);
+            let mut cx = Cx::new(&ir, &mut m, &mut loaded.model, &Base, &limits);
             for (guard, parts) in &actions {
                 let image = search::image(&mut cx, before, guard, parts)?;
                 let hit = cx.manager.and(&image, &state)?;
@@ -855,10 +843,9 @@ fn a_deadlock_witness_crosses_every_layer() -> Result<(), Error> {
 fn a_deep_invariant_witness_on_kvs() -> Result<(), Error> {
     let (trace, _) = walks(KVS_SMALL, None, |m, model| {
         let limits = Limits::default();
-        let mut probe = Silent;
         let ir = Arc::clone(&model.doc.ir);
         let layers = {
-            let mut cx = Cx::new(&ir, m, model, &Base, &limits, &mut probe);
+            let mut cx = Cx::new(&ir, m, model, &Base, &limits);
             search::layered(&mut cx, &mut |_, _| Ok(()))?;
             cx.model.complete.as_ref().expect("closed").layers.clone()
         };
@@ -884,16 +871,8 @@ fn layers_the_relation_does_not_connect_have_no_witness() -> Result<(), Error> {
     let mut m = Manager::new(&Limits::default())?;
     let mut loaded = load(&mut m, TCOMMIT_3, None)?;
     let limits = Limits::default();
-    let mut probe = Silent;
     let ir = Arc::clone(&loaded.doc.ir);
-    let mut cx = Cx::new(
-        &ir,
-        &mut m,
-        &mut loaded.model,
-        &RawBits,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&ir, &mut m, &mut loaded.model, &RawBits, &limits);
     search::layered(&mut cx, &mut |_, _| Ok(()))?;
     let layers = cx.model.complete.as_ref().expect("closed").layers.clone();
     // Layer 2 is reached in two steps and in no fewer, so none of its states
@@ -984,9 +963,8 @@ fn decoding_model(m: &mut Manager) -> Result<Model, Error> {
 
 fn decoded(m: &mut Manager, model: &mut Model, point: &[bool]) -> Result<String, Error> {
     let limits = Limits::default();
-    let mut probe = Silent;
     let ir = Arc::clone(&model.doc.ir);
-    let mut cx = Cx::new(&ir, m, model, &Base, &limits, &mut probe);
+    let mut cx = Cx::new(&ir, m, model, &Base, &limits);
     let values = witness::decode(&mut cx, &point.to_vec())?;
     dive_symbolic::pyjson::dumps(&Json::Object(values))
 }

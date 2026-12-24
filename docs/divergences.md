@@ -15,6 +15,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
 | Non-terminating self-referential substitution (D-069) | `Op <- B`, where `B` uses `Op` without ever stopping, overflows the Java stack (`This was a Java StackOverflowError`, exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches it) | Refuses at the recursion depth limit (`unsupported`, exit 3), as for a non-terminating `RECURSIVE` operator | `--compat=tlc` does the same; a documented gap | refusing | default (a resource limit) | `a_self_referential_substitution_is_a_recursive_operator` in `crates/dive-api/tests/core_self_substitution.rs`; D-069 |
+| `EXCEPT` on a record at a tuple (D-068) | `[[a \|-> 1] EXCEPT ![<<1, 2>>] = 2]` stops with an error, as a record takes string arguments only | The record is unchanged: a tuple of another length than each field name is outside the domain | Core and symbolic checking report `unsupported` under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `except-record-tuple-key` `ExceptRecordTupleKey`; `crates/dive-api/tests/symbolic_except_record_tuple_key.rs`; D-068 |
 | Symbolic checks print nothing (D-066) | `Print` and `PrintT` write a line at each evaluation | The symbolic strategies evaluate the message, give TLC's value and print nothing; `dive check` prints | None | permanent | default | `symbolic-tlc-module` `TlcOps/TlcOps.cfg` |
 | Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
 | Apalache's `Gen` and `Guess` (D-064) | Evaluates the placeholder body in `Apalache.tla` (`Gen(n) == {}`, `Guess(S) == CHOOSE x \in S: TRUE`), so a spec that Apalache finds a violation in can report success | Refuses by name (`unsupported`, exit 3) when a checked definition reaches either; a cfg that replaces the name is honored | `--compat=tlc` evaluates the body, as TLC does | changing | default (owner may overrule, see open questions) | `apalache_placeholders_are_refused_by_default_and_kept_under_compat` in `crates/dive-api/tests/core_default.rs` |
@@ -106,6 +107,11 @@ The existing pinned `NxInLazyCup` control generates 10 states in TLC and 7
 in default Core, with 3 distinct states, depth 2 and no queued states in both:
 canonical enumeration removes the repeated `[a |-> 1]` from the lazy union.
 `core_rules` asserts that exact generated-count difference without an oracle edit.
+
+The symbolic strategies count the same way in both profiles. A union that
+`x' \in` enumerates over a set held in a variable yields each member once: with
+`s = [a : {1, 2}]`, `x' \in s \cup {[a |-> 1]}` generates 7 states where TLC
+generates 10.
 
 The same difference applies to initial membership. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
@@ -1580,6 +1586,15 @@ both profiles. A self-reference that stops, such as
 (`substitution-recursion` `GuardedSelfReference`). See
 [the user explanation](tlc-differences.md#d-069-a-self-referential-substitution-that-never-stops).
 
+## D-068: EXCEPT on a record at a tuple
+
+A record is a function on strings and a string is the tuple of its
+characters (ADR 0172), so a tuple of another length than each field name is
+outside the record's domain and `EXCEPT` leaves the record unchanged.
+`ExceptRecordTupleKey` in `except-record-tuple-key` holds the TLC golden,
+an evaluation error. See
+[the user explanation](tlc-differences.md#d-068-except-on-a-record-at-a-tuple).
+
 ## D-066: Symbolic checks print nothing
 
 The symbolic strategies work on sets of states, so `Print` and `PrintT` have no
@@ -1674,8 +1689,9 @@ is `unsupported: undecided-unspecified-dependence`.
   `Cardinality({"", <<>>}) = 1` is TRUE; dive previously answered FALSE.
   `ToString` and `ToJson` read both as the empty sequence, at any depth:
   `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, where TLC gives
-  `"\"\""` twice. `Print`, `PrintT`, traces and files written keep the value
-  as written.
+  `"\"\""` twice. `IsFiniteSet("")` is TRUE, as for `<<>>`, where TLC reports
+  an error. `Print`, `PrintT`, traces and files written keep the value as
+  written.
 - *Functions over an open domain.* `=` refuses when an operand is a set of
   functions over an unbuilt domain such as `{TRUE, 1}`, and `\in` refuses
   for a function over that domain in such a set: the trace validator cannot

@@ -14,11 +14,10 @@ use std::sync::Arc;
 use dive_ir::{ExprId, Ir};
 use dive_symbolic::bdd::Manager;
 use dive_symbolic::input::{InputFormat, NamedExpr, Profile, SymbolicInput};
-use dive_symbolic::path::{self, Answer, OUTSIDE_LAYOUT, Query};
-use dive_symbolic::probe::{Probe, Silent};
+use dive_symbolic::path::{self, Answer, Query};
 use dive_symbolic::pyjson::Json;
 
-use dive_symbolic::{Error, Limits, Options, Session};
+use dive_symbolic::{Error, LayoutExit, Limits, Options, Session};
 
 type Outcome<T> = Result<T, String>;
 
@@ -81,38 +80,11 @@ fn document(source: &str, names: &[&str]) -> Outcome<SymbolicInput> {
     })
 }
 
-/// The binds, new managers and refusals of a check, in order. A refusal is
-/// kept once, however many binders pass it on.
-#[derive(Default)]
-struct Steps(Vec<String>);
-
-impl Probe for Steps {
-    fn begin(&mut self, kind: &'static str) {
-        self.0.push(format!("begin {kind}"));
-    }
-
-    fn failed(&mut self, error: &Error) {
-        let step = format!("failed {error}");
-        if self.0.last() != Some(&step) {
-            self.0.push(step);
-        }
-    }
-
-    fn trial(&mut self, _escapes: &Json) {
-        self.0.push("trial".to_owned());
-    }
-
-    fn fresh(&mut self) {
-        self.0.push("fresh".to_owned());
-    }
-}
-
 fn check(
     source: &str,
     names: &[&str],
     type_invariant: Option<&str>,
     bound: u32,
-    probe: &mut dyn Probe,
 ) -> Outcome<Result<Answer, Error>> {
     let input = document(source, names)?;
     let limits = Limits::default();
@@ -127,13 +99,12 @@ fn check(
         &input,
         &query,
         &limits,
-        probe,
         &mut || 0.0,
     ))
 }
 
 fn answer_in(source: &str, names: &[&str], bound: u32) -> Outcome<Answer> {
-    check(source, names, None, bound, &mut Silent)?.map_err(text)
+    check(source, names, None, bound)?.map_err(text)
 }
 
 fn verdict(answer: &Answer) -> &str {
@@ -159,22 +130,9 @@ Unbounded == x \in Nat
 
 #[test]
 fn the_first_invariant_that_binds_in_configuration_order_is_the_layout() -> Outcome<()> {
-    let mut steps = Steps::default();
-    let answer = check(COUNTER, &["Safe", "Wide", "TypeOK"], None, 4, &mut steps)?.map_err(text)?;
+    let answer = check(COUNTER, &["Safe", "Wide", "TypeOK"], None, 4)?.map_err(text)?;
     assert_eq!(answer.layout, "invariant:Wide");
     assert_eq!(verdict(&answer), "bounded-safe");
-    // `Safe` declares no bound; `Wide` binds in a new manager.
-    assert_eq!(steps.0.first().map(String::as_str), Some("begin path"));
-    assert!(
-        steps
-            .0
-            .get(1)
-            .is_some_and(|step| step.starts_with("failed ")),
-        "{:?}",
-        steps.0
-    );
-    assert_eq!(&steps.0[2..4], ["fresh", "begin path"], "{:?}", steps.0);
-    assert_eq!(steps.0.len(), 4, "{:?}", steps.0);
     let answer = answer_of(&["TypeOK", "Wide"])?;
     assert_eq!(answer.layout, "invariant:TypeOK");
     Ok(())
@@ -234,8 +192,7 @@ Small == x \in 0..2
 
 #[test]
 fn a_source_outside_the_chosen_layout_hands_the_check_to_an_inferred_layout() -> Outcome<()> {
-    let mut steps = Steps::default();
-    let answer = check(TIGHT, &["Small"], None, 4, &mut steps)?.map_err(text)?;
+    let answer = check(TIGHT, &["Small"], None, 4)?.map_err(text)?;
     assert_eq!(answer.layout, "inferred");
     assert_eq!(
         answer.result.get("path_depth"),
@@ -244,34 +201,17 @@ fn a_source_outside_the_chosen_layout_hands_the_check_to_an_inferred_layout() ->
         answer.result
     );
     assert!(answer.trace.is_some());
-    // The inferred layout binds in a new manager after the refusal.
-    let outside = format!("failed {OUTSIDE_LAYOUT}");
-    assert_eq!(
-        &steps.0[..4],
-        ["begin path", outside.as_str(), "fresh", "begin path"],
-        "{:?}",
-        steps.0
-    );
-    assert_eq!(
-        steps.0.iter().filter(|step| *step == "fresh").count(),
-        1,
-        "{:?}",
-        steps.0
-    );
     Ok(())
 }
 
 #[test]
 fn a_named_layout_invariant_is_the_layout_or_the_refusal() -> Outcome<()> {
-    let mut steps = Steps::default();
-    let refused = check(TIGHT, &["Small"], Some("Small"), 4, &mut steps)?;
+    let refused = check(TIGHT, &["Small"], Some("Small"), 4)?;
     assert!(
-        matches!(&refused, Err(Error::Refusal(reason)) if reason == OUTSIDE_LAYOUT),
+        matches!(&refused, Err(Error::LeavesLayout(LayoutExit::PathSource))),
         "{refused:?}"
     );
-    assert!(!steps.0.iter().any(|step| step == "fresh"), "{:?}", steps.0);
-    let answer =
-        check(COUNTER, &["Wide", "TypeOK"], Some("TypeOK"), 4, &mut Silent)?.map_err(text)?;
+    let answer = check(COUNTER, &["Wide", "TypeOK"], Some("TypeOK"), 4)?.map_err(text)?;
     assert_eq!(answer.layout, "invariant:TypeOK");
     Ok(())
 }
@@ -286,28 +226,6 @@ Next == \/ r.s = "a" /\ r' = [s |-> "b"]
         \/ r.s = "c" /\ r' = [s |-> "d"]
 ====
 "#;
-
-/// The stages, new managers and failures of a check, in order.
-#[derive(Default)]
-struct Stages(Vec<String>);
-
-impl Probe for Stages {
-    fn begin(&mut self, kind: &'static str) {
-        self.0.push(format!("begin {kind}"));
-    }
-
-    fn stage(&mut self, stage: &'static str) {
-        self.0.push(stage.to_owned());
-    }
-
-    fn failed(&mut self, error: &Error) {
-        self.0.push(format!("failed {error}"));
-    }
-
-    fn fresh(&mut self) {
-        self.0.push("fresh".to_owned());
-    }
-}
 
 /// The document of `names` behind a first invariant whose expression the
 /// specification does not have.
@@ -336,46 +254,21 @@ fn a_layout_candidate_bug_ends_the_check() -> Outcome<()> {
         bounds: &[4],
         k_induction: None,
     };
-    let mut stages = Stages::default();
-    match path::check(
-        &mut manager,
-        &input,
-        &query,
-        &limits,
-        &mut stages,
-        &mut || 0.0,
-    ) {
+    match path::check(&mut manager, &input, &query, &limits, &mut || 0.0) {
         Err(Error::Bug(_)) => {}
         Err(other) => return Err(format!("path: {other:?}")),
         Ok(answer) => return Err(format!("path: answered on {}", answer.layout)),
     }
-    assert!(
-        !stages.0.iter().any(|stage| stage == "fresh"),
-        "{:?}",
-        stages.0
-    );
     for (what, source, names) in [
         ("search", COUNTER, &["Wide", "TypeOK"][..]),
         ("whole values", RECORD, &["TypeOK"][..]),
     ] {
         let input = broken(source, names)?;
-        let mut stages = Stages::default();
-        match Session::new(Limits::default()).step(&input, &Options::default(), &mut stages) {
+        match Session::new(Limits::default()).step(&input, &Options::default()) {
             Err(Error::Bug(_)) => {}
             Err(other) => return Err(format!("{what}: {other:?}")),
             Ok(_) => return Err(format!("{what}: answered")),
         }
-        let last = stages
-            .0
-            .iter()
-            .rev()
-            .find(|stage| !stage.starts_with("failed "));
-        assert_eq!(
-            last.map(String::as_str),
-            Some("layout.types"),
-            "{what}: {:?}",
-            stages.0
-        );
     }
     Ok(())
 }

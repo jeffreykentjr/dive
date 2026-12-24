@@ -2,7 +2,7 @@
 //!
 //! The differential ladder compares the comprehensions with the Python
 //! engine through `assume[i]` and `spec`
-//! (`fixtures/probe-corpus/E3.toml`). These tests pin what
+//! (`conformance/symbolic-behavior/corpus/E3.toml`). These tests pin what
 //! the ladder cannot see: every refusal of the ported range, shapes no
 //! exporter writes, the bindings a false guard skips, and the
 //! pair-exclusion shortcut, which only runs once the layout is read. The
@@ -21,7 +21,6 @@ use dive_symbolic::eval::sequences::SEQUENCE_LIMIT;
 use dive_symbolic::eval::{self, pair_exclusion};
 use dive_symbolic::input::{InputFormat, SymbolicInput};
 use dive_symbolic::model::{Assigned, Cx, Env, Model};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::value::{Atom, Enumeration, Function, Members, Sequence, Value};
 use dive_symbolic::{Error, Limits};
@@ -94,15 +93,7 @@ fn with_doc<T>(
     let names: Vec<String> = (0..bits).map(|bit| format!("b{bit}")).collect();
     let mut manager = Manager::with_bits(names, &limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        dialect,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, dialect, &limits);
     test(&mut cx)
 }
 
@@ -376,7 +367,6 @@ Large == {v : v \in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cup {11}}
             ("TupleFilter", "unbounded or tuple binder"),
             ("Compound", "set map of compound values"),
             ("Boolean", "set map of compound values"),
-            ("TwoBinders", "expected a single bound variable"),
             ("TupleMap", "unbounded or tuple binder"),
             ("MapDomain", "binder over a non-atomic set"),
             ("NotBoolean", "expected a Boolean expression"),
@@ -384,6 +374,7 @@ Large == {v : v \in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cup {11}}
             assert_eq!(refusal(value(cx, name))?, reason, "{name}");
         }
         assert_eq!(members(cx, "Large")?.items.len(), 11);
+        assert_eq!(members(cx, "TwoBinders")?.items.len(), 1);
         Ok(())
     })
 }

@@ -117,7 +117,7 @@ fn extended(assigned: &Assigned, var: dive_ir::VarId, value: Value) -> Assigned 
 /// The walk follows Python's lazy generators, which reach the next item
 /// under each witness before the item's next witness, so it recurses per
 /// item rather than iterating; collecting an item's witnesses first would
-/// move its refusals and probe events ahead of the earlier witnesses'
+/// move its refusals ahead of the earlier witnesses'
 /// subtrees.
 fn stacked<T>(body: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
     let outermost = crate::limits::enter_stack()?;

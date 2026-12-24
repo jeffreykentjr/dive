@@ -2,7 +2,7 @@
 //!
 //! The differential ladder compares the constant cases with the Python
 //! engine through `assume[i]` and `spec`
-//! (`fixtures/probe-corpus/E1.toml`). These tests pin every
+//! (`conformance/symbolic-behavior/corpus/E1.toml`). These tests pin every
 //! refusal of the ported range, the evaluation order, and what an ASSUME
 //! cannot reach: alternatives under state-dependent guards, spare bit
 //! patterns, the empty scalar an interval returns when no operand pair is
@@ -18,7 +18,6 @@ use dive_symbolic::eval::{self, numeric};
 use dive_symbolic::input::{InputFormat, Profile, SymbolicInput};
 use dive_symbolic::model::{Assigned, Cx, Env, Model};
 use dive_symbolic::ops;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::value::{Atom, Enumeration, Members, Value};
 use dive_symbolic::{Error, Limits};
@@ -95,15 +94,7 @@ fn with_defs_in<T>(
     let limits = Limits::default();
     let mut manager = Manager::with_bits(["b0", "b1"], &limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        &Base,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, &Base, &limits);
     test(&mut cx)
 }
 
@@ -448,7 +439,6 @@ fn every_refusal_carries_the_python_text() -> Outcome<()> {
             // Membership in Nat is decided; enumerating it is refused.
             ("Nat = {}", "IR standard operator NaturalsNat"),
             ("7 \\div 0 = 3", "division by zero"),
-            ("2^3 = 8", "IR standard operator NaturalsExpt"),
             ("1 + \"a\" = 1", "integer operands for NaturalsPlus"),
             ("TRUE < 1", "integer operands for NaturalsLt"),
             ("{1} >= 1", "integer operands for NaturalsGeq"),

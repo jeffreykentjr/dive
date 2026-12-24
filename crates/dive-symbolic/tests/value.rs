@@ -9,16 +9,18 @@
 //! tests after it cover what the table cannot: shapes of JSON the Python
 //! engine meets by accident, the dialect hooks, and the probe event.
 
+mod value_encoding;
+
+use value_encoding as encode;
+
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use dive_ir::DefId;
 use dive_symbolic::bdd::{Bdd, Bit, Manager};
 use dive_symbolic::dialect::{self, Base, Dialect};
 use dive_symbolic::input::{InputFormat, SymbolicInput};
 use dive_symbolic::model::{Cx, Model};
-use dive_symbolic::probe::{self, Silent, Stream, encode};
 use dive_symbolic::pyrepr::{self, Key};
 use dive_symbolic::value::{Atom, Enumeration, Function, IntegerUpdate, Members, Value};
 use dive_symbolic::{Error, Limits, ops, pyjson};
@@ -72,15 +74,7 @@ fn with_cx<T>(dialect: &dyn Dialect, body: impl FnOnce(&mut Cx<'_>) -> Outcome<T
     let mut manager = Manager::with_bits(["b0", "b1", "b2"], &limits).map_err(text)?;
     let doc = document()?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        dialect,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, dialect, &limits);
     body(&mut cx)
 }
 
@@ -231,7 +225,10 @@ fn outcome(result: Result<String, Error>) -> Outcome<String> {
         Err(other) => return Err(format!("{other:?}")),
     };
     Ok(if written.len() > 96 {
-        format!("#{}", &probe::digest(written.as_bytes())[..24])
+        format!(
+            "#{}",
+            &dive_symbolic::formats::digest(written.as_bytes())[..24]
+        )
     } else {
         written
     })
@@ -239,7 +236,7 @@ fn outcome(result: Result<String, Error>) -> Outcome<String> {
 
 fn encoded(cx: &mut Cx<'_>, result: Result<Value, Error>) -> Outcome<String> {
     outcome(result.and_then(|value| {
-        let json = encode::value(cx.manager, cx.probe, &value)?;
+        let json = encode::value(cx.manager, &value)?;
         pyjson::dumps(&json)
     }))
 }
@@ -596,59 +593,4 @@ fn compound_values_reach_the_dialect_hooks() -> Outcome<()> {
         assert_eq!(equal, cx.manager.constant(false));
         Ok(())
     })
-}
-
-/// The `constants` event: the constants in document order, an unassigned one
-/// as Python's `None`, and the overrides by definition.
-#[test]
-fn the_probe_reports_constants_and_overrides() -> Outcome<()> {
-    let limits = Limits::default();
-    let mut manager = Manager::new(&limits).map_err(text)?;
-    let doc = document()?;
-    let mut model = Model::new(doc.clone(), &manager);
-    let mut stream = Stream::new(Vec::new(), "e", "source");
-    stream.revision(0, b"{}", &pyjson::Json::Null);
-    {
-        let mut cx = Cx::new(
-            &doc.ir,
-            &mut manager,
-            &mut model,
-            &Base,
-            &limits,
-            &mut stream,
-        );
-        let set = ops::literal(&mut cx, &json!({"set": [{"model": "b"}, 1]})).map_err(text)?;
-        let flag = ops::literal(&mut cx, &json!(true)).map_err(text)?;
-        let name = ops::literal(&mut cx, &json!("s")).map_err(text)?;
-        cx.model.constants = vec![Some(set), None, Some(flag)];
-        cx.model.overrides.insert(DefId(10), name.clone());
-        cx.model.overrides.insert(DefId(9), name);
-        probe::bind::constants(&mut cx).map_err(text)?;
-    }
-    let written = String::from_utf8(stream.end(0)?).map_err(|error| error.to_string())?;
-    let event = written.lines().nth(1).ok_or("no event")?;
-    let fields = event
-        .split_once(r#""trial": 0, "#)
-        .map_or(event, |(_, fields)| fields);
-    assert!(
-        event.starts_with(r#"{"seq": 1, "stage": "constants", "#),
-        "{event}"
-    );
-    assert_eq!(
-        fields,
-        r#""constants": [{"members": [["'b'", "T"], ["('int', 1)", "T"]], "enumeration": "REDUCIBLE"}, {"python": "None"}, {"bdd": "T"}], "overrides": [[10, {"atom": [["('string', 's')", "T"]]}], [9, {"atom": [["('string', 's')", "T"]]}]]}"#
-    );
-
-    // Without a probe the emitter builds nothing.
-    let mut silent = Silent;
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        &Base,
-        &limits,
-        &mut silent,
-    );
-    probe::bind::constants(&mut cx).map_err(text)?;
-    Ok(())
 }
