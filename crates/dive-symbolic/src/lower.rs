@@ -5,7 +5,7 @@
 //! refused by name; nothing is approximated, except that a partial operator
 //! under a quantifier, set map or function constructor raises its fault when any
 //! element would fail, where TLC may stop at an earlier element.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use dive_ir::{
@@ -69,6 +69,8 @@ struct Lower<'a> {
     primed: bool,
     /// The values `@` names, innermost `EXCEPT` clause last.
     old_values: Vec<TermId>,
+    /// The strings and model values of the terms built so far.
+    atoms: BTreeSet<Datum>,
     at: ExprId,
     /// Path condition of the value being lowered.
     cond: Vec<TermId>,
@@ -80,7 +82,31 @@ impl Lower<'_> {
         self.terms.intern(term)
     }
     fn konst(&mut self, d: Datum) -> TermId {
+        self.note_atoms(&d);
         self.t(Term::Const(d))
+    }
+    fn note_atoms(&mut self, d: &Datum) {
+        match d {
+            Datum::Str(_) | Datum::Model(_) => {
+                self.atoms.insert(d.clone());
+            }
+            Datum::Set(items) | Datum::Tuple(items) => {
+                items.iter().for_each(|x| self.note_atoms(x));
+            }
+            Datum::Record(fields) => {
+                for (name, x) in fields {
+                    self.atoms.insert(Datum::Str(name.clone()));
+                    self.note_atoms(x);
+                }
+            }
+            Datum::Function(pairs) => {
+                for (k, x) in pairs {
+                    self.note_atoms(k);
+                    self.note_atoms(x);
+                }
+            }
+            Datum::Bool(_) | Datum::Int(_) => {}
+        }
     }
     fn truth(&mut self, b: bool) -> TermId {
         self.konst(Datum::Bool(b))
@@ -161,7 +187,12 @@ impl Lower<'_> {
             DefScope::Local { parent } | DefScope::Inline { parent } => {
                 let mut e = env.clone();
                 while e.def != parent {
-                    e = e.parent.clone().ok_or("closure frame")?;
+                    e = e.parent.clone().ok_or_else(|| {
+                        format!(
+                            "operator `{}` used outside the definition that encloses it",
+                            d.name
+                        )
+                    })?;
                 }
                 Some(e)
             }
@@ -235,30 +266,34 @@ impl Lower<'_> {
         Ok((bind, out))
     }
 
-    /// The body of a set map over `bounds`, the first of which ranges over
-    /// `domain`, and the binders in `binds`, outermost first.
+    /// The body of a set map over `bounds` and the binders in `binds`,
+    /// outermost first.
     fn map_body(
         &mut self,
-        bounds: &[(u32, ExprId)],
-        domain: TermId,
+        bounds: &[(u32, TermId)],
         expr: ExprId,
         env: &Rc<Env>,
         binds: &mut Vec<(BindId, TermId)>,
     ) -> R<TermId> {
-        let Some((&(slot, _), rest)) = bounds.split_first() else {
-            return Err("set map without a bound".into());
+        let Some((&(slot, domain), rest)) = bounds.split_first() else {
+            return self.value(expr, env);
         };
         let mut inner = Vec::new();
-        let (bind, body) = self.under_bind(domain, slot, env, |s, env| match rest.first() {
-            Some(&(_, next)) => {
-                let next = s.value(next, env)?;
-                s.map_body(rest, next, expr, env, &mut inner)
-            }
-            None => s.value(expr, env),
+        let (bind, body) = self.under_bind(domain, slot, env, |s, env| {
+            s.map_body(rest, expr, env, &mut inner)
         })?;
         binds.push((bind, domain));
         binds.append(&mut inner);
         Ok(body)
+    }
+
+    /// The domains of `bounds`. TLC evaluates every one of them before it
+    /// binds a variable, also when an earlier one is empty.
+    fn domains(&mut self, bounds: &[(u32, ExprId)], env: &Rc<Env>) -> R<Vec<(u32, TermId)>> {
+        bounds
+            .iter()
+            .map(|&(slot, d)| Ok((slot, self.value(d, env)?)))
+            .collect()
     }
 
     fn single(bounds: &[Bound]) -> R<Vec<(u32, ExprId)>> {
@@ -278,14 +313,13 @@ impl Lower<'_> {
     fn quant(
         &mut self,
         kind: QuantKind,
-        bounds: &[(u32, ExprId)],
+        bounds: &[(u32, TermId)],
         body: ExprId,
         env: &Rc<Env>,
     ) -> R<TermId> {
-        let Some(&(slot, d)) = bounds.first() else {
+        let Some(&(slot, domain)) = bounds.first() else {
             return self.value(body, env);
         };
-        let domain = self.value(d, env)?;
         let (bind, inner) = self.under_bind(domain, slot, env, |s, e| {
             s.quant(kind, &bounds[1..], body, e)
         })?;
@@ -312,7 +346,7 @@ impl Lower<'_> {
                 var,
                 frame: Frame::Current,
             })),
-            Mode::Next | Mode::Init => Err("read of unassigned variable".into()),
+            Mode::Next | Mode::Init => Err("a variable is read before the action assigns it".into()),
         }
     }
 
@@ -362,7 +396,7 @@ impl Lower<'_> {
                         .map(|s| s.kind.clone())
                     {
                         Some(SlotKind::LetValue(d)) => self.value(ir.def(d).body, &frame)?,
-                        _ => return Err("unbound slot".into()),
+                        _ => return Err("a name whose binding the lowering does not track".into()),
                     },
                 }
             }
@@ -483,6 +517,7 @@ impl Lower<'_> {
                     QuantKind::Forall
                 };
                 let b = Self::single(bounds)?;
+                let b = self.domains(&b, env)?;
                 self.quant(k, &b, *body, env)?
             }
             Expr::SetFilter { bound, pred } => {
@@ -497,10 +532,9 @@ impl Lower<'_> {
             }
             Expr::SetMap { expr, bounds } => {
                 let b = Self::single(bounds)?;
-                let &(_, first) = b.first().ok_or("set map without a bound")?;
-                let domain = self.value(first, env)?;
+                let b = self.domains(&b, env)?;
                 let mut binds = Vec::new();
-                let body = self.map_body(&b, domain, *expr, env, &mut binds)?;
+                let body = self.map_body(&b, *expr, env, &mut binds)?;
                 self.t(Term::Map { binds, body })
             }
             Expr::FcnCons { bounds, body } => {
@@ -584,6 +618,14 @@ impl Lower<'_> {
                 self.primed = was;
                 out?
             }
+            Expr::Unchanged(e) => {
+                let now = self.value(*e, env)?;
+                let was = std::mem::replace(&mut self.primed, true);
+                let next = self.value(*e, env);
+                self.primed = was;
+                let next = next?;
+                self.t(Term::Eq(next, now))
+            }
             Expr::ExceptAt => *self.old_values.last().ok_or("`@` outside EXCEPT")?,
             Expr::Cartesian(sets) => {
                 let mut binds = Vec::new();
@@ -613,8 +655,12 @@ impl Lower<'_> {
         let Some((&key, rest)) = keys.split_first() else {
             return Err("empty EXCEPT path".into());
         };
-        // TLC ignores an update outside the domain (with a warning).
+        // TLC ignores an update outside the domain (with a warning) and does
+        // not evaluate its value.
         let old = self.t(Term::Apply(f, key));
+        let dom = self.t(Term::Domain(f));
+        let inside = self.t(Term::Member(key, dom));
+        self.cond.push(inside);
         let new = if rest.is_empty() {
             let env = match at {
                 Some(s) => Self::bind_slot(env, s, old),
@@ -623,10 +669,12 @@ impl Lower<'_> {
             self.old_values.push(old);
             let new = self.value(value, &env);
             self.old_values.pop();
-            new?
+            new
         } else {
-            self.except(old, rest, value, at, env)?
+            self.except(old, rest, value, at, env)
         };
+        self.cond.pop();
+        let new = new?;
         Ok(self.t(Term::Except(f, key, new)))
     }
 
@@ -667,20 +715,30 @@ impl Lower<'_> {
     fn std(&mut self, op: StdOp, a: &[TermId]) -> R<TermId> {
         use StdOp as S;
         let arith = |s: &mut Self, o, v: &[TermId]| s.t(Term::Arith(o, v.to_vec()));
+        // `CONSTANT Nat = {0, 1}` replaces the standard definition.
+        let input = self.input;
+        if let Some((_, v)) = input
+            .overrides
+            .iter()
+            .find(|(d, _)| input.ir.def(**d).std == Some(op))
+        {
+            let v = Self::datum(v)?;
+            return Ok(self.konst(v));
+        }
         Ok(match (op, a) {
             (S::NaturalsPlus | S::IntegersPlus, _) => arith(self, ArithOp::Add, a),
             (S::NaturalsMinus | S::IntegersMinus, _) => arith(self, ArithOp::Sub, a),
             (S::NaturalsTimes | S::IntegersTimes, _) => arith(self, ArithOp::Mul, a),
             (S::IntegersNeg, _) => arith(self, ArithOp::Neg, a),
             (S::NaturalsDiv | S::IntegersDiv | S::NaturalsMod | S::IntegersMod, &[_, d]) => {
+                // TLC divides by a negative number but takes no remainder.
                 let zero = self.int(0);
-                let bad = self.t(Term::Compare(CmpOp::Le, d, zero));
-                self.fault(bad);
-                let o = if matches!(op, S::NaturalsDiv | S::IntegersDiv) {
-                    ArithOp::Div
+                let (o, bad) = if matches!(op, S::NaturalsDiv | S::IntegersDiv) {
+                    (ArithOp::Div, self.t(Term::Eq(d, zero)))
                 } else {
-                    ArithOp::Mod
+                    (ArithOp::Mod, self.t(Term::Compare(CmpOp::Le, d, zero)))
                 };
+                self.fault(bad);
                 arith(self, o, a)
             }
             (S::NaturalsLt | S::IntegersLt, &[x, y]) => self.t(Term::Compare(CmpOp::Lt, x, y)),
@@ -802,7 +860,7 @@ impl Lower<'_> {
                     var,
                     frame: Frame::Current,
                 })),
-                None => Err("read of unassigned variable".into()),
+                None => Err("a variable is read before the action assigns it".into()),
             };
         }
         let mut failed = None;
@@ -867,7 +925,7 @@ impl Lower<'_> {
                 }
                 Ok(paths)
             }
-            Expr::Def(d) => {
+            Expr::Def(d) if !input.overrides.contains_key(d) => {
                 let frame = self.frame(*d, &[], env)?;
                 self.unchanged(input.ir.def(*d).body, &frame, path)
             }
@@ -880,6 +938,11 @@ impl Lower<'_> {
     fn act(&mut self, id: ExprId, env: &Rc<Env>, path: Path) -> R<Vec<Path>> {
         let input = self.input;
         let ir = &input.ir;
+        // Once every variable is assigned TLC evaluates the rest of the action
+        // as a predicate: a disjunction or `\E` no longer splits the step.
+        if self.mode == Mode::Next && path.assigned.len() == ir.vars().len() {
+            return self.guard(id, env, path);
+        }
         match ir.expr(id) {
             Expr::Junction {
                 kind: JunctionKind::And,
@@ -912,10 +975,13 @@ impl Lower<'_> {
                 bounds,
                 body,
             } => {
-                let mut env = env.clone();
                 let mut path = path;
+                let mut domains = Vec::new();
                 for (slot, d) in Self::single(bounds)? {
-                    let domain = self.on_path(d, &env, &mut path)?;
+                    domains.push((slot, self.on_path(d, env, &mut path)?));
+                }
+                let mut env = env.clone();
+                for (slot, domain) in domains {
                     let bind = self.fresh();
                     let x = self.t(Term::Bound(bind));
                     env = Self::bind_slot(&env, slot, x);
@@ -946,7 +1012,9 @@ impl Lower<'_> {
             Expr::Apply { callee, args } => {
                 let (op, _) = Self::resolve(callee, env)?;
                 match op {
-                    OpRef::Def(d) if ir.def(d).std.is_none() => {
+                    OpRef::Def(d)
+                        if ir.def(d).std.is_none() && !input.overrides.contains_key(&d) =>
+                    {
                         if ir.def(d).recursive {
                             return Err("recursive action".into());
                         }
@@ -1135,6 +1203,7 @@ fn build(input: &SymbolicInput) -> R<System> {
         mode: Mode::State,
         primed: false,
         old_values: Vec::new(),
+        atoms: BTreeSet::new(),
         at: input.init,
         cond: Vec::new(),
         faults: Vec::new(),
@@ -1164,7 +1233,7 @@ fn build(input: &SymbolicInput) -> R<System> {
     Ok(System {
         terms: l.terms,
         vars,
-        atom_order: Vec::new(),
+        atom_order: std::mem::take(&mut l.atoms).into_iter().collect(),
         init,
         actions: vec![Action {
             name: "Next".to_owned(),
