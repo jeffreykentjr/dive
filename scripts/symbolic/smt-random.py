@@ -30,8 +30,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BOUND = 20
 
-#: TLC exit codes: no error, deadlock, a false invariant, evaluation errors.
-HOLDS, DEADLOCK, VIOLATED, ERRORS = 0, 11, 12, (75, 76)
+#: TLC exit codes: no error, deadlock, a false invariant, and evaluation errors.
+#: TLC exits 150 or 151 when an invariant without variables fails to evaluate.
+HOLDS, DEADLOCK, VIOLATED, ERRORS = 0, 11, 12, (75, 76, 150, 151)
 
 
 def value(rng: random.Random, depth: int) -> str:

@@ -206,3 +206,53 @@ fn values_that_do_not_compare_are_asked_as_faults() {
         assert_eq!(asks, mixed, "{mixed}");
     }
 }
+
+#[test]
+fn the_induction_step_asks_for_deadlock_when_checked() {
+    for checked in [true, false] {
+        let [_, step] =
+            induction(&counter(2, 3, checked)).unwrap_or_else(|error| panic!("{error}"));
+        let asks = step
+            .checks
+            .iter()
+            .any(|check| check.question == Question::Deadlock);
+        assert_eq!(asks, checked);
+    }
+}
+
+/// Comparisons TLC fails on below the top level of their operands.
+#[test]
+fn nested_values_that_do_not_compare_are_asked_as_faults() {
+    let mut system = counter(2, 3, false);
+    let terms = &mut system.terms;
+    let x = terms.intern(Term::Read {
+        var: VarId(0),
+        frame: Frame::Current,
+    });
+    let yes = terms.intern(Term::Const(Datum::Bool(true)));
+    let one = terms.intern(Term::Const(Datum::Int(1.into())));
+    let a = terms.intern(Term::Const(Datum::Str("a".into())));
+    let ones = terms.intern(Term::Const(Datum::set(vec![Datum::Int(1.into())])));
+    let is_one = terms.intern(Term::Eq(x, one));
+    let tuple_a = terms.intern(Term::Tuple(vec![a]));
+    let tuple_flag = terms.intern(Term::Tuple(vec![is_one]));
+    let tuple_x = terms.intern(Term::Tuple(vec![x]));
+    let set_x = terms.intern(Term::Enumerate(vec![(yes, x)]));
+    let set_a = terms.intern(Term::Enumerate(vec![(yes, a)]));
+    let set_tuple = terms.intern(Term::Enumerate(vec![(yes, tuple_x)]));
+    let functions = terms.intern(Term::FunctionSet(ones, ones));
+    let cases = [
+        (terms.intern(Term::Eq(tuple_a, tuple_flag)), true),
+        (terms.intern(Term::Eq(set_tuple, set_x)), true),
+        (terms.intern(Term::Eq(set_x, set_a)), true),
+        (terms.intern(Term::Member(x, functions)), true),
+        (terms.intern(Term::Eq(tuple_x, tuple_x)), false),
+    ];
+    for (holds, faults) in cases {
+        system.invariants[0].holds = holds;
+        let asks = questions(&system, 0)
+            .iter()
+            .any(|(question, _)| *question == Question::Fault);
+        assert_eq!(asks, faults, "{:?}", system.terms.get(holds));
+    }
+}
