@@ -811,7 +811,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile))
+    on_binding_stack(|| bind(&ir, config, format, profile, false))
 }
 
 /// Reads a module and a model configuration from disk and builds the
