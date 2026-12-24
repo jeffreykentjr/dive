@@ -1889,6 +1889,20 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-069: A self-referential substitution that never stops
+
+```tla
+Op == 1
+B == Op + 1     \* with `CONSTANT Op <- B` in the cfg
+```
+
+`B` now calls itself without end. TLC fails with a Java `StackOverflowError`
+(exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches
+it). dive reports that it reached its recursion depth limit
+(`unsupported`, exit 3), under `--compat=tlc` too.
+
+---
+
 ## D-068: EXCEPT on a record at a tuple
 
 `[[a |-> 1] EXCEPT ![<<1, 2>>] = 2]` is `[a |-> 1]` in TLA+: the record's
