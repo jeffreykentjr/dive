@@ -3949,6 +3949,11 @@ impl Compiler<'_> {
 
     fn local(&mut self, r: LocalRef, env: usize, mode: Mode) -> Result<P, Error> {
         let fe = self.frame_env(env, r.up)?;
+        // A `LET RECURSIVE` value is a recursive operator, not a thunk or a
+        // capture: following its body would compile without end.
+        if let Some((def, lenv)) = self.recursive_value(fe, r.slot.index()) {
+            return self.call(def, &[], lenv, mode);
+        }
         if self.lifts.last().is_some_and(|l| fe < l.floor) {
             return self.capture(fe, r.slot.index(), mode);
         }
@@ -4032,6 +4037,15 @@ impl Compiler<'_> {
                     .map_or("?", |s| s.name.as_str()),
                 self.ir.def(self.envs[fe].def).name
             ))),
+        }
+    }
+
+    /// The definition and environment of the `LET RECURSIVE` value in a
+    /// slot, if it holds one.
+    fn recursive_value(&self, env: usize, slot: usize) -> Option<(DefId, usize)> {
+        match self.envs[env].slots.get(slot) {
+            Some(&Sb::LetVal { def, env, .. }) if self.ir.def(def).recursive => Some((def, env)),
+            _ => None,
         }
     }
 
@@ -6331,7 +6345,7 @@ impl Compiler<'_> {
                         self.stats.by_name += 1;
                         self.g(expr, aenv)
                     }
-                    Some(Sb::LetVal { def, env: lenv, .. }) => {
+                    Some(Sb::LetVal { def, env: lenv, .. }) if !self.ir.def(def).recursive => {
                         let body = self.ir.def(def).body;
                         self.g(body, lenv)
                     }
@@ -6390,7 +6404,7 @@ impl Compiler<'_> {
                     Some(Sb::Arg {
                         expr, env: aenv, ..
                     }) => self.target(expr, aenv, under_prime),
-                    Some(Sb::LetVal { def, env: lenv, .. }) => {
+                    Some(Sb::LetVal { def, env: lenv, .. }) if !self.ir.def(def).recursive => {
                         let body = self.ir.def(def).body;
                         self.target(body, lenv, under_prime)
                     }

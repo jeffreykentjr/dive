@@ -523,7 +523,27 @@ impl Binder<'_> {
     /// substitution TLC wraps around what it finds (`Specs.addSubsts`), whose
     /// location TLC reports.
     #[allow(clippy::too_many_lines, reason = "one arm per case of TLC's method")]
+    /// Records that the split of a specification or property is inside `e`,
+    /// refusing a formula that reaches itself: it would split without end.
+    fn enter_formula(&mut self, e: ExprId) -> R<()> {
+        if self.formulas.contains(&e) {
+            return Err(BindError::unsupported(
+                "a specification or property that uses itself without end",
+            )
+            .into());
+        }
+        self.formulas.push(e);
+        Ok(())
+    }
+
     fn spec(&mut self, e: ExprId, scope: Scope, wrap: Option<ExprId>) -> R<()> {
+        self.enter_formula(e)?;
+        let result = self.spec_of(e, scope, wrap);
+        self.formulas.pop();
+        result
+    }
+
+    fn spec_of(&mut self, e: ExprId, scope: Scope, wrap: Option<ExprId>) -> R<()> {
         let ir = self.t.ir.clone();
         match ir.expr(e) {
             Expr::Subst { body, .. } => {
@@ -823,6 +843,20 @@ impl Binder<'_> {
     /// name separately from the derived labels TLC reports (`name`).
     #[allow(clippy::too_many_lines, reason = "one arm per case of TLC's method")]
     fn props(
+        &mut self,
+        name: String,
+        config_name: &str,
+        e: ExprId,
+        scope: Scope,
+        wrap: Option<ExprId>,
+    ) -> R<()> {
+        self.enter_formula(e)?;
+        let result = self.props_of(name, config_name, e, scope, wrap);
+        self.formulas.pop();
+        result
+    }
+
+    fn props_of(
         &mut self,
         name: String,
         config_name: &str,

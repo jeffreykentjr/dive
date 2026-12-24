@@ -2455,8 +2455,8 @@ impl Core {
 // Splitting the next-state relation (`Tool.getActions`)
 // -----------------------------------------------------------------------------
 
-/// The most definitions the splitting inlines inside one another.
-const MAX_INLINE_DEPTH: usize = 256;
+/// The most times the splitting inlines one definition inside itself.
+const MAX_SELF_INLINES: usize = 64;
 
 /// Why a subtree could not be split.
 enum Split1 {
@@ -2659,8 +2659,9 @@ impl Expander<'_> {
             return self.push(expr, env, name);
         }
         // An operator that reaches itself through a disjunct or `\E` splits
-        // without end; TLC overflows its stack there.
-        if self.stack.len() >= MAX_INLINE_DEPTH {
+        // without end; TLC overflows its stack there. Chains of distinct
+        // definitions are not limited.
+        if self.stack.iter().filter(|(outer, _)| *outer == def).count() >= MAX_SELF_INLINES {
             return Err(Split1::Fatal(EvalError::resource_limit(
                 "next-state action expansion limit",
             )));

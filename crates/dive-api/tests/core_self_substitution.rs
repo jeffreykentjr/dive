@@ -91,3 +91,31 @@ fn an_unbounded_self_reference_in_an_action_is_refused() {
     }
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
 }
+
+/// Only a definition inside itself is bounded: a long chain of distinct
+/// actions splits.
+#[test]
+fn a_long_chain_of_actions_is_checked() {
+    let chain: String = (1..=300)
+        .map(|i| format!("A{i} == FALSE \\/ A{}\n", i - 1))
+        .collect();
+    let dir = std::env::temp_dir().join(format!("dive-chain-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let file = dir.join("Chain.tla");
+    std::fs::write(
+        &file,
+        format!("---- MODULE Chain ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nA0 == x' = 1 - x\n{chain}====\n"),
+    )
+    .expect("spec");
+    std::fs::write(file.with_extension("cfg"), "INIT Init\nNEXT A300\n").expect("config");
+    let report = check_file(&CheckRequest {
+        config: Some(file.with_extension("cfg")),
+        file: file.clone(),
+        ..CheckRequest::default()
+    })
+    .expect("check")
+    .to_json();
+    assert_eq!(report["verdict"], "success", "{report}");
+    assert_eq!(report["statistics"]["distinct"], 2, "{report}");
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}

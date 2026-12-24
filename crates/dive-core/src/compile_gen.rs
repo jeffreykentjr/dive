@@ -155,8 +155,14 @@ impl Compiler<'_> {
                         expr, env: aenv, ..
                     }) => self.class(expr, aenv, depth + 1),
                     Some(Sb::LetVal { def, env: lenv, .. }) => {
-                        let body = self.ir.def(def).body;
-                        self.class(body, lenv, depth + 1)
+                        let value = self.ir.def(def);
+                        if !value.recursive {
+                            return self.class(value.body, lenv, depth + 1);
+                        }
+                        if risky(self.ir, value.body, 0) {
+                            return Err(Error::unsupported(LAZY_DEFINITION));
+                        }
+                        Ok(Class::Plain)
                     }
                     _ => Ok(Class::Plain),
                 }
@@ -419,7 +425,7 @@ impl Compiler<'_> {
                     Some(Sb::Arg {
                         expr, env: aenv, ..
                     }) => self.unchanged_items(expr, aenv, out),
-                    Some(Sb::LetVal { def, env: lenv, .. }) => {
+                    Some(Sb::LetVal { def, env: lenv, .. }) if !self.ir.def(def).recursive => {
                         let body = self.ir.def(def).body;
                         self.unchanged_items(body, lenv, out)
                     }
@@ -558,7 +564,7 @@ impl Compiler<'_> {
                     Some(Sb::Arg {
                         expr, env: aenv, ..
                     }) => self.subscript_vars(expr, aenv, depth + 1, out),
-                    Some(Sb::LetVal { def, env: lenv, .. }) => {
+                    Some(Sb::LetVal { def, env: lenv, .. }) if !self.ir.def(def).recursive => {
                         let body = self.ir.def(def).body;
                         self.subscript_vars(body, lenv, depth + 1, out)
                     }
