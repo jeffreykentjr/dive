@@ -570,7 +570,7 @@ fn exported(
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
 ) -> Exported {
     let resolved = ir.with_renamings_resolved();
-    let mut roots = vec![m.init[0].pred.expr];
+    let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
     roots.extend(m.constraints.iter().map(|p| p.pred.expr));
@@ -601,6 +601,25 @@ fn exported(
             unspecialized: Some(why),
         },
     }
+}
+
+/// The specification with the one initial predicate the engines read: TLC
+/// takes an initial state to satisfy every one the specification states, in
+/// that order.
+fn initial(m: &dive_model::Model, exported: &Exported) -> Result<(Arc<Ir>, ExprId), ExportError> {
+    let inits = m
+        .init
+        .iter()
+        .map(|init| role(m, exported, &init.pred))
+        .collect::<Result<Vec<_>, _>>()?;
+    if let [one] = inits.as_slice() {
+        return Ok((exported.ir.clone(), *one));
+    }
+    exported
+        .ir
+        .with_conjunction(&inits)
+        .map(|(ir, id)| (Arc::new(ir), id))
+        .ok_or_else(|| internal("initial predicates"))
 }
 
 fn bind(
@@ -646,10 +665,11 @@ fn bind(
         )));
     }
     safety_only(ir, &m, orbits)?;
-    if m.init.len() != 1 || m.stateful_checking().is_some() {
-        return Err(unsupported(
-            "unsupported initial-role multiplicity or stateful operator",
-        ));
+    if m.init.is_empty() {
+        return Err(unsupported("no initial predicate"));
+    }
+    if let Some(stateful) = m.stateful_checking() {
+        return Err(unsupported(format!("stateful operator: {stateful}")));
     }
     // Refused, if at all, where it always was; the engines read each value
     // override in place of its definition.
@@ -658,7 +678,7 @@ fn bind(
     // loads (the pinned Hanoi `Bits.class`) in place of the module's TLA+
     // bodies.
     let exported = exported(&m.ir, &m, &cfg, orbits, overrides.as_ref().ok());
-    let init = role(&m, &exported, &m.init[0].pred)?;
+    let (ir, init) = initial(&m, &exported)?;
     let next = role(
         &m,
         &exported,
@@ -703,7 +723,7 @@ fn bind(
         format,
         init,
         invariants,
-        ir: exported.ir,
+        ir,
         next,
         overrides,
         profile,
