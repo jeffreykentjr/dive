@@ -72,9 +72,9 @@
       "OverrideChained.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "a substitution of a configured target (#1980)",
+    "reason": "corpus files added after generation",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T00:46:01Z",
-    "elapsed_ms": 136
+    "generated_at": "2026-12-24T12:16:46Z",
+    "elapsed_ms": 172
   }
 }

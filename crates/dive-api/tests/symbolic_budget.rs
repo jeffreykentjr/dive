@@ -18,7 +18,6 @@ use dive_api::symbolic::{
     self, CheckRequest, InputFormat, Mode, Outcome, ProofKey, Revision, Row, Status, Strategy,
 };
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{Error, Limits, Options, Session, StopReason};
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
@@ -243,7 +242,7 @@ fn polled(
         options.image_threads = 1;
         let mut session = Session::new(limits);
         session
-            .step(&input, &options, &mut Silent)
+            .step(&input, &options)
             .and_then(|step| step.row.dumps())
     })?;
     Ok((result, polls.load(Ordering::Relaxed)))
