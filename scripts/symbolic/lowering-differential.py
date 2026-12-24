@@ -78,7 +78,8 @@ EXPECTED = {
     **_named("D-047: dive splits a forced argument as written",
              "forced-boolean-formal:ForcedFormal/ForcedFormal"),
     **_named("D-052: dive reads a wide cfg integer", "cfg-signed-integer:CfgSignedInteger/CfgSignedInteger"),
-    **_named("dive's integers are unbounded", "probes:P1Overflow/P1Overflow"),
+    **_named("dive's integers are unbounded", "probes:P1Overflow/P1Overflow",
+             "naturals-division:NatDivPinned/NatDivPinned"),
 }
 # Models of the strict corpus that are refused, each with its reason.
 REFUSED = _named(

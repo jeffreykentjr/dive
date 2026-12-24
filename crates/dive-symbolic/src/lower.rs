@@ -948,6 +948,126 @@ impl Lower<'_> {
         }
     }
 
+    /// The members of a set term that the configuration fixes.
+    fn fixed_members(&self, set: TermId) -> Option<Vec<Datum>> {
+        match self.terms.get(set)? {
+            Term::Const(Datum::Set(items)) => Some(items.clone()),
+            Term::Interval(a, b) => match (self.terms.get(*a)?, self.terms.get(*b)?) {
+                (Term::Const(Datum::Int(a)), Term::Const(Datum::Int(b))) => {
+                    let count = usize::try_from(b - a + 1u32).unwrap_or(0);
+                    (count <= 1024).then(|| {
+                        std::iter::successors(Some(a.clone()), |x| Some(x + 1u32))
+                            .take(count)
+                            .map(Datum::Int)
+                            .collect()
+                    })
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `\A` in action position. TLC takes the conjunction of the body over
+    /// the members, so a disjunction in the body splits once per member.
+    fn act_forall(
+        &mut self,
+        id: ExprId,
+        bounds: &[(u32, ExprId)],
+        body: ExprId,
+        env: &Rc<Env>,
+        mut path: Path,
+    ) -> R<Vec<Path>> {
+        let mut domains = Vec::new();
+        for &(slot, d) in bounds {
+            domains.push((slot, self.on_path(d, env, &mut path)?));
+        }
+        let mut envs = vec![env.clone()];
+        for (slot, domain) in domains {
+            let Some(members) = self.fixed_members(domain) else {
+                return self.pure_guard(id, env, path);
+            };
+            let mut next = Vec::new();
+            for outer in &envs {
+                for member in &members {
+                    let x = self.konst(member.clone());
+                    next.push(Self::bind_slot(outer, slot, x));
+                }
+                if next.len() > 1024 {
+                    return Err("\\A over too large a set in an action".into());
+                }
+            }
+            envs = next;
+        }
+        let mut paths = vec![path];
+        for inner in envs {
+            let mut next = Vec::new();
+            for p in paths {
+                next.extend(self.act(body, &inner, p)?);
+            }
+            paths = next;
+        }
+        Ok(paths)
+    }
+
+    /// A `\A` over a set that depends on the state is a guard when its body
+    /// neither splits nor assigns.
+    fn pure_guard(&mut self, id: ExprId, env: &Rc<Env>, path: Path) -> R<Vec<Path>> {
+        let input = self.input;
+        let Expr::Quant { bounds, body, .. } = input.ir.expr(id) else {
+            return self.guard(id, env, path);
+        };
+        let mut inner = env.clone();
+        for (slot, _) in Self::single(bounds)? {
+            let bind = self.fresh();
+            let x = self.t(Term::Bound(bind));
+            inner = Self::bind_slot(&inner, slot, x);
+        }
+        let tried = self.act(*body, &inner, path.clone())?;
+        match tried.as_slice() {
+            [one] if one.assigned == path.assigned && one.choices == path.choices => {
+                self.guard(id, env, path)
+            }
+            _ => Err("an action under \\A over a set that depends on the state".into()),
+        }
+    }
+
+    /// `CASE` in action position: the step takes the first arm that holds.
+    fn act_case(
+        &mut self,
+        arms: &[(ExprId, ExprId)],
+        other: Option<ExprId>,
+        env: &Rc<Env>,
+        mut path: Path,
+    ) -> R<Vec<Path>> {
+        let mut out = Vec::new();
+        for &(guard, value) in arms {
+            let g = self.on_path(guard, env, &mut path)?;
+            let mut taken = path.clone();
+            taken.guard.push(g);
+            out.extend(self.act(value, env, taken)?);
+            let not = self.not(g);
+            path.guard.push(not);
+        }
+        if let Some(other) = other {
+            out.extend(self.act(other, env, path)?);
+        } else {
+            // No arm holds: an evaluation error.
+            let when = self.and(path.guard.clone());
+            let fault = Fault {
+                after: u32::try_from(path.choices.len()).map_err(|_| "too many choices")?,
+                when,
+                class: FaultClass::Evaluation,
+                at: self.at,
+            };
+            match out.first_mut() {
+                Some(first) => first.faults.push(fault),
+                None => return Err("empty CASE".into()),
+            }
+        }
+        Ok(out)
+    }
+
     /// Action position: every disjunction and existential splits, as TLC does.
     #[allow(clippy::too_many_lines, reason = "one arm per IR form")]
     fn act(&mut self, id: ExprId, env: &Rc<Env>, path: Path) -> R<Vec<Path>> {
@@ -1017,6 +1137,27 @@ impl Lower<'_> {
                 Ok(out)
             }
             Expr::Let { body, .. } | Expr::Label { body, .. } => self.act(*body, env, path),
+            Expr::Quant {
+                kind: IrQuant::Forall,
+                bounds,
+                body,
+            } => self.act_forall(id, &Self::single(bounds)?, *body, env, path),
+            Expr::Implies(a, b) => {
+                let mut path = path;
+                let c = self.on_path(*a, env, &mut path)?;
+                let mut no = path.clone();
+                let nc = self.not(c);
+                no.guard.push(nc);
+                let mut yes = path;
+                yes.guard.push(c);
+                let mut out = vec![no];
+                out.extend(self.act(*b, env, yes)?);
+                Ok(out)
+            }
+            Expr::Case { arms, other } => {
+                let arms: Vec<_> = arms.iter().map(|arm| (arm.guard, arm.value)).collect();
+                self.act_case(&arms, *other, env, path)
+            }
             // An argument used as an action splits as it would written here.
             Expr::Local(r) => match Self::local(env, r.up, r.slot.0)?.1 {
                 Some(Binding::Thunk(e, at)) => self.act(e, &at, path),

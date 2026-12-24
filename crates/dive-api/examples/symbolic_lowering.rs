@@ -207,15 +207,26 @@ impl Run<'_> {
     }
 
     fn truth(&mut self, id: TermId, env: &Binds) -> R<bool> {
-        boolean(&self.eval(id, env)?)
+        let value = self.eval(id, env)?;
+        self.note(id, boolean(&value))
     }
 
     fn integer(&mut self, id: TermId, env: &Binds) -> R<i64> {
-        number(&self.eval(id, env)?)
+        let value = self.eval(id, env)?;
+        self.note(id, number(&value))
     }
 
     fn set(&mut self, id: TermId, env: &Binds) -> R<Vec<Datum>> {
-        members(self.eval(id, env)?)
+        let value = self.eval(id, env)?;
+        self.note(id, members(value))
+    }
+
+    /// Records `id` as the term of the first error.
+    fn note<T>(&mut self, id: TermId, outcome: R<T>) -> R<T> {
+        if matches!(outcome, Err(Stop::Error)) {
+            self.failed.get_or_insert(id);
+        }
+        outcome
     }
 
     fn all(&mut self, ids: &[TermId], env: &Binds) -> R<Vec<Datum>> {
@@ -253,10 +264,7 @@ impl Run<'_> {
 
     fn eval(&mut self, id: TermId, env: &Binds) -> R<Datum> {
         let value = self.eval_term(id, env);
-        if matches!(value, Err(Stop::Error)) {
-            self.failed.get_or_insert(id);
-        }
-        value
+        self.note(id, value)
     }
 
     fn eval_term(&mut self, id: TermId, env: &Binds) -> R<Datum> {
