@@ -717,7 +717,7 @@ fn bind(
             m.output
         )));
     }
-    safety_only(ir, &m, orbits || steps.properties)?;
+    safety_only(ir, &m, orbits || applies.action_properties)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }

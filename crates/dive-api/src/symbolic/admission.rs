@@ -64,12 +64,15 @@ pub(super) fn check_config(
     if cfg.view.is_some() && profile == Profile::Tlc {
         return Err(unsupported("VIEW under --compat=tlc"));
     }
-    if !cfg.action_constraints.is_empty() && (!applies.action_constraints || cfg.symmetry.is_some()) {
+    if !cfg.action_constraints.is_empty() && (!applies.action_constraints || cfg.symmetry.is_some())
+    {
         return Err(unsupported(
             "ACTION_CONSTRAINT outside an exhaustive symbolic or symbolic-path search without symmetry",
         ));
     }
-    if (!orbits && !cfg.properties.is_empty() && (!applies.action_properties || cfg.symmetry.is_some()))
+    if (!orbits
+        && !cfg.properties.is_empty()
+        && (!applies.action_properties || cfg.symmetry.is_some()))
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
         || cfg.rl_reward.is_some()
