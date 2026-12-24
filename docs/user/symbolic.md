@@ -287,8 +287,8 @@ dive check Receipts.tla --strategy symbolic --workers 4 --output json
 
 `--workers N` uses up to N threads for each bit-level forward image.
 Choose 1 through 8 (default 1). Whole-value searches and direct induction
-use one thread. On large models, extra threads help less as the model grows,
-and 4 can be slower than 1, so compare 1 and 2 before trying more.
+use one thread. With several threads the computed cache may grow to four
+times the size it has with one, so a large model holds more memory.
 
 A completed search reports exact `distinct` and `generated` counts and the
 breadth-first `depth`, as Core does. `generated` counts every initial state
