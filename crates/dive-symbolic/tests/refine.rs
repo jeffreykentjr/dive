@@ -3,17 +3,13 @@
 //!
 //! The expected values are the Python engine's on the same sessions
 //! (`test_fragment.py`'s `check_refined_domains`, `check_refined_edits` and
-//! the `--refine-domains` half of `check_layer_edits`). The differential
-//! ladder (`gates/E7.toml`) and `rows/E7.toml` compare the same sessions
-//! with the Python engine event for event and row for row, including
-//! `PacketRoles` under recheck, which needs the exporter's constants.
+//! the `--refine-domains` half of `check_layer_edits`).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dive_ir::{ExprId, Ir};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{
     Error, Flow, InputFormat, Limits, Mode, NamedExpr, Options, Session, Status, SymbolicInput,
     refine,
@@ -118,7 +114,7 @@ fn session(revisions: &[Revision<'_>], trace_file: bool) -> Outcome<Vec<Checked>
     let mut rows = Vec::new();
     for revision in revisions {
         let doc = document(revision)?;
-        let step = session.step(&doc, &options, &mut Silent).map_err(text)?;
+        let step = session.step(&doc, &options).map_err(text)?;
         let dumped = step.row.dumps().map_err(text)?;
         let row: Value = serde_json::from_str(&dumped).map_err(|error| error.to_string())?;
         let keys = step.row.iter().map(|(key, _)| key.to_owned()).collect();
@@ -251,9 +247,7 @@ fn passes(revision: &Revision<'_>, restart: bool) -> Outcome<(String, bool, usiz
     let started = Instant::now();
     let limits = Limits::default().with_cancel(Arc::new(move || started.elapsed() > PASS_LIMIT));
     let mut session = Session::new(limits);
-    let step = session
-        .step(&document(revision)?, &options, &mut Silent)
-        .map_err(text)?;
+    let step = session.step(&document(revision)?, &options).map_err(text)?;
     let row = step.row.dumps().map_err(text)?;
     let resumed = session.refine_state().resumed;
     Ok((row, step.finding.is_some(), resumed))
@@ -442,7 +436,7 @@ fn refinement_supports_reachability_only() -> Outcome<()> {
         options.refine_domains = true;
         change(&mut options);
         let error = Session::new(Limits::default())
-            .step(&doc, &options, &mut Silent)
+            .step(&doc, &options)
             .err()
             .ok_or("refined induction ran")?;
         assert_eq!(error.to_string(), refine::REFINE_ONLY);

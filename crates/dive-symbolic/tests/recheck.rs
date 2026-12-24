@@ -2,9 +2,7 @@
 //!
 //! The expected rows are the Python engine's on the same sessions
 //! (`test_fragment.py`'s `check_layer_edits`, `check_deleted_shortcut` and
-//! `check_constraints`, and a multiplicity-only edit). The differential ladder
-//! (`gates/E6.toml`) and `rows/E6.toml` compare the same sessions with the
-//! Python engine event for event and row for row.
+//! `check_constraints`, and a multiplicity-only edit).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -13,7 +11,6 @@ use dive_ir::{ExprId, Ir};
 use dive_symbolic::bdd::Manager;
 use dive_symbolic::bind::{self, Request};
 use dive_symbolic::model::Cx;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{
     Error, Flow, InputFormat, Limits, NamedExpr, Options, Session, SymbolicInput, recheck,
 };
@@ -100,7 +97,7 @@ fn session(source: &str, revisions: &[Revision<'_>]) -> Outcome<Vec<(Value, bool
     let mut rows = Vec::new();
     for revision in revisions {
         let doc = document(&ir, revision)?;
-        let step = session.step(&doc, &options, &mut Silent).map_err(text)?;
+        let step = session.step(&doc, &options).map_err(text)?;
         assert_eq!(step.flow, Flow::Continue);
         let row = step.row.dumps().map_err(text)?;
         let row: Value = serde_json::from_str(&row).map_err(|error| error.to_string())?;
@@ -419,7 +416,7 @@ fn encoding_and_admission_are_compared_within_one_manager() -> Outcome<()> {
             direct_induction: false,
             defer_escapes: false,
         };
-        bind::step(manager, &request, &limits, &mut Silent).map_err(text)
+        bind::step(manager, &request, &limits).map_err(text)
     };
     let mut manager = Manager::new(&limits).map_err(text)?;
     let mut other_manager = Manager::new(&limits).map_err(text)?;
@@ -427,14 +424,12 @@ fn encoding_and_admission_are_compared_within_one_manager() -> Outcome<()> {
     let elsewhere = bind(&mut other_manager, &walk_doc)?;
     let restricted = bind(&mut manager, &limited)?;
     let mut grow = bind(&mut manager, &grow_doc)?;
-    let mut probe = Silent;
     let mut cx = Cx::new(
         &grow_doc.ir,
         &mut manager,
         &mut grow.model,
         &*grow.dialect,
         &limits,
-        &mut probe,
     );
     assert!(recheck::same_encoding_and_admission(&mut cx, &first).map_err(text)?);
     assert!(!recheck::same_relation(&mut cx, &first).map_err(text)?);

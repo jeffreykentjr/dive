@@ -26,8 +26,7 @@
 //! | `int(x)` of a decimal numeral over 4300 digits (`sys.int_max_str_digits`) | none: the exact value is used, and only a value outside the profile's range is refused |
 //! | `RecursionError` past the interpreter's recursion limit | none below [`EVAL_DEPTH_LIMIT`] levels, then `expression nesting exceeds the depth limit` |
 //!
-//! The probe compares such a refusal with the oracle's accidental one by
-//! stage and verdict only. The last two rows are declared differences
+//! The last two rows are declared differences
 //! (`tests/fixtures/declared/K2.toml`): Rust answers where
 //! Python fails by accident, and never refuses what Python accepts.
 //!

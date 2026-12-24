@@ -1,0 +1,7 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"FIX1805","entries":[
+{"answers":[{"depth":5,"distinct":5,"generated":6,"invariants":["TypeInvariant","Wraps"],"reused":false,"verdict":"success"}],"exit":0,"id":"oparg-holds","tlc":[{"depth":5,"distinct":5,"generated":6,"verdict":"success"}]},
+{"answers":[{"depth":5,"ending":{"kind":"invariant","name":"Small"},"length":5,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"oparg-pass-on","tlc":[{"depth":5,"distinct":5,"generated":5,"length":5,"property":"Small","verdict":"safety-violation"}]},
+{"answers":[{"depth":2,"ending":{"kind":"invariant","name":"Ahead"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"oparg-twice","tlc":[{"depth":2,"distinct":2,"generated":2,"length":2,"property":"Ahead","verdict":"safety-violation"}]},
+{"answers":[{"depth":4,"ending":{"kind":"invariant","name":"Low"},"length":4,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"oparg-primed","tlc":[{"depth":4,"distinct":4,"generated":4,"length":4,"property":"Low","verdict":"safety-violation"}]},
+{"answers":[{"depth":5,"distinct":5,"generated":6,"invariants":["TypeInvariant","Capture"],"reused":false,"verdict":"success"}],"exit":0,"id":"oparg-captured","tlc":[{"depth":5,"distinct":5,"generated":6,"verdict":"success"}]}
+]}
