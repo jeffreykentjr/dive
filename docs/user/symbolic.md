@@ -526,7 +526,8 @@ current model.
 The configuration names `INIT` and `NEXT`, or a `SPECIFICATION`, of which the
 safety part is checked. A false `ASSUME` ends the check with
 `assumption-failure`. `SYMMETRY`, `VIEW`, `ACTION_CONSTRAINT` and properties
-are refused.
+are refused. A reachable deadlock or invariant violation is found by an exact
+Core search and reported with its validated trace.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and

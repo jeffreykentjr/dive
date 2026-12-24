@@ -146,6 +146,10 @@ fn load(ir: Arc<Ir>, text: &str) -> Result<Model, ExportError> {
     Ok(model)
 }
 
+/// The failure of a cover that reaches a state without successors while
+/// deadlock is checked.
+pub(super) const DEADLOCK: &str = "deadlock at an admitted prestate";
+
 /// The start of the failure a false or unevaluable `ASSUME` ends a load
 /// with.
 pub(super) const ASSUMPTION: &str = "assumption failure: ";
@@ -481,7 +485,7 @@ fn exact_cover(
             ordinal += outcome.emitted;
         }
         if ordinal == 0 && model.settings.check_deadlock {
-            return Err(failed("deadlock at an admitted prestate"));
+            return Err(failed(DEADLOCK));
         }
         coverage.expansions += 1;
     }

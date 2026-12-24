@@ -498,7 +498,9 @@ impl<'a> Job<'a> {
                 let reason = message.trim_start_matches(finite::ASSUMPTION);
                 return self.assumption_failed(reason);
             }
-            Err(ExportError::Failed { message }) if message.contains("false predicate ") => {
+            Err(ExportError::Failed { message })
+                if message.contains("false predicate ") || message.contains(finite::DEADLOCK) =>
+            {
                 return self.reachable_failure();
             }
             Err(ExportError::Limit { message }) => {
@@ -545,7 +547,7 @@ impl<'a> Job<'a> {
             .and_then(Value::as_array)
             .map_or(0, Vec::len);
         let mut row = self.row();
-        row.insert("verdict", "invariant-violation")
+        row.insert("verdict", found.verdict.as_str())
             .insert("ending", trace.get("ending").cloned().unwrap_or(Json::Null))
             .insert("depth", depth)
             .insert("trace", trace.clone())
@@ -993,6 +995,27 @@ mod tests {
         let mut expected = dive_symbolic::pyjson::pack(&json(&row["trace"]))?;
         expected.push(b'\n');
         assert_eq!(std::fs::read(folder.path("trace.json"))?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn a_reachable_deadlock_is_reported_with_its_trace() -> Checked {
+        let module = "---- MODULE Bounded ----\nEXTENDS Naturals\nVARIABLE x\n\
+            Init == x = 0\nNext == x < 2 /\\ x' = x + 1\nNonnegative == x >= 0\n====\n";
+        let folder = Folder::new(
+            "deadlock",
+            module,
+            "INIT Init\nNEXT Next\nINVARIANT Nonnegative\n",
+        )?;
+        let mut request = written(&folder);
+        request.trace = Some(folder.path("trace.json"));
+        let (status, row) = one(&request)?;
+        assert_eq!(status, Status::Violation, "{row}");
+        assert_eq!(row["verdict"], "deadlock");
+        assert_eq!(row["trace_validated"], true);
+        assert_eq!(row["depth"], 3);
+        assert!(folder.path("trace.json").exists());
+        assert!(!folder.path("certificate.json").exists());
         Ok(())
     }
 
