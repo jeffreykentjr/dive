@@ -130,24 +130,46 @@ fn a_violation_under_function_constants_replays_at_cores_depth() -> Checked {
     Ok(())
 }
 
-/// A field selection on a function constant is refused by name rather
-/// than read as a record, and so is comparing it with a record literal. Each
-/// invariant reads a variable, so binding does not decide it as a constant.
+/// Field selections on a function constant, and comparisons of one with a
+/// record literal, answer as Core does, whether the invariant is a constant or
+/// reads the state.
 #[test]
-fn record_forms_of_a_function_constant_are_refused() -> Checked {
-    for (name, invariant) in [
-        ("select", "Select == at \\in Nodes /\\ Capacity.small = 3"),
+fn record_forms_of_a_function_constant_agree_with_core() -> Checked {
+    for (name, invariant, expected) in [
+        ("select", "Form == Capacity.small = 3", Status::Success),
         (
             "compare",
-            "Compare == at \\in Nodes /\\ Capacity = [small |-> 3, big |-> 5]",
+            "Form == Capacity = [small |-> 3, big |-> 5]",
+            Status::Success,
+        ),
+        (
+            "select-state",
+            "Form == contents[\"small\"] <= Capacity.small",
+            Status::Success,
+        ),
+        (
+            "select-broken",
+            "Form == contents[\"big\"] < Capacity.big",
+            Status::Violation,
+        ),
+        (
+            "compare-broken",
+            "Form == contents # [small |-> 3, big |-> 5] /\\ Capacity = [small |-> 3, big |-> 5]",
+            Status::Violation,
         ),
     ] {
         let source = ROOT.replace("====", &format!("{invariant}\n===="));
-        let label = invariant.split(' ').next().unwrap_or_default();
-        let dir = folder(name, &format!("{BOUND}INVARIANT {label}\n"))?;
+        let dir = folder(name, &format!("{BOUND}INVARIANT Form\n"))?;
         std::fs::write(dir.0.join("Jugs.tla"), source)?;
+        let core = core(&dir.0)?;
+        let verdict = if expected == Status::Success {
+            "success"
+        } else {
+            "invariant-violation"
+        };
+        assert_eq!(core["verdict"], verdict, "{name}: {core}");
         let (status, row) = symbolic(&dir.0)?;
-        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        assert_eq!(status, expected, "{name}: {row:?}");
     }
     Ok(())
 }
