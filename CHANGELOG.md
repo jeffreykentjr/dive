@@ -34,6 +34,8 @@ are in git history.
 - The symbolic strategies decide membership in `Seq(S)`, as in `queue \in Seq(Msg)`. They refused it as `IR standard operator SequencesSeq`.
 - A symbolic counterexample that independent trace validation rejects is an internal error (exit 4) from every strategy, where `symbolic`, `symbolic-path` and `auto` reported it as unsupported (exit 3). `--property-proof` still reports it as unsupported.
 - The symbolic strategies decide membership in `Seq(S)`, as in `queue \in Seq(Msg)`, also through a definition or `LET` (`Msgs == Seq(Msg)`), a union or a set of records. They refused it as `IR standard operator SequencesSeq`.
+- `--strategy symbolic-path` checks a configuration that names no invariant, for deadlock and evaluation errors, and accepts `CHECK_DEADLOCK TRUE`. It refused both.
+- `--strategy symbolic`, `symbolic-path` and `compiled` enumerate `x \in SUBSET S` in `Init` for a set `S` of scalars. They refused it as `Init choice over a non-atomic set`.
 - In the default profile, `ToString` and `ToJson` give one text for `""` and `<<>>`, which TLA+ makes one value: `ToString("")` is `"<<>>"`. An assumption such as `"" = <<>> => ToString("") = ToString(<<>>)` failed. `--compat=tlc` is unchanged. See [D-062](docs/tlc-differences.md#d-062-values-tla-leaves-unspecified).
 - The symbolic strategies read `CHOOSE` over records, tuples and sets, in Core's order, instead of refusing it as members of more than one scalar kind.
 - `Contains`, `IsPrefix` and `IsInjective` report `unspecified-value` where the answer depends on an equality TLA+ leaves open, and answer where every way of deciding it agrees; they refused with `undecided-unspecified-dependence`. The trace validator compares `@@` keys as `dive check` does.
@@ -191,6 +193,8 @@ are in git history.
 - `dive-api` has a `symbolic` module: `symbolic::export` and `export_file` build the typed input document of the symbolic preview (`SymbolicInput`), and `symbolic::finite` holds the finite-induction reports. It is part of the 0.3 preview and may change. See the [symbolic preview](docs/developer/symbolic-preview.md).
 
 ### Changed
+
+- `dive check --strategy compiled` checks models with a `CONSTRAINT`, which it refused with `state constraints in compiled checking`. See the [symbolic guide](docs/user/symbolic.md).
 
 - **Breaking:** dive spells its own cancellation values in American English. Reports write the stop resource `"canceled"` (was `"cancelled"`) and the simulation trace class `statistics.trace_classes.canceled` (was `cancelled`), and the stop message reads `canceled during <phase>`. Library callers use `dive_runtime::Resource::Canceled`, `dive_sim::Outcome::Canceled` and `dive_sim::TraceClasses::canceled`. Reports carry `schema_version: 5` (`dive_api::REPORT_SCHEMA_VERSION`); the spelling is the only incompatible change in schema 5 so far. A reader that matches the old value must accept the new one; see [report compatibility](docs/user/reports-and-errors.md#report-compatibility).
 - **Breaking:** `dive check --strategy ...` exits with Core's code for each outcome, under the same `--exit-codes native|tlc` convention, which the strategies now accept. Scripts that read the old codes must change. `dive_api::symbolic::ExitStatus` gives the same codes to library callers. See [exit codes](docs/user/symbolic.md#exit-codes).

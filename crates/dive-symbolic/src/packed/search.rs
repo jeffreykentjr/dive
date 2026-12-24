@@ -188,7 +188,7 @@ impl Outcome {
 /// use dive_symbolic::packed::search::bitset_bytes;
 ///
 /// # let program = Program {
-/// #     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true,
+/// #     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true, constraint: None,
 /// #     initial_generated: 1, initials: vec![0], actions: Vec::new(),
 /// #     properties: Vec::new(), ranks: None, membership_bits: 65, decision_nodes: 0,
 /// # };
@@ -278,6 +278,12 @@ impl<'a> Wave<'a> {
 
     fn emit(&mut self, row: u64) -> Result<(), Error> {
         self.generated += 1;
+        if !self.program.admits(row) {
+            // As TLC: the invariants are checked, and nothing else is done.
+            let failure = self.program.failed_property(row);
+            self.invariant = Failed::merge(self.invariant, failure.map(Failed::One));
+            return Ok(());
+        }
         let Some((key, rank)) = rank::identity(self.program, row) else {
             // Projections cover every state satisfying all configured
             // invariants. A missing rank can still be a real finding.
@@ -434,7 +440,7 @@ fn parallel<'a>(
 ///
 /// // One state, no actions: a deadlock at depth 1 unless deadlock is off.
 /// let mut program = Program {
-///     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true,
+///     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true, constraint: None,
 ///     initial_generated: 1, initials: vec![0], actions: Vec::new(),
 ///     properties: Vec::new(), ranks: None, membership_bits: 1, decision_nodes: 0,
 /// };
@@ -519,7 +525,8 @@ pub fn search(program: &Program, workers: u8, limits: &Limits) -> Result<Outcome
     Ok(Outcome::Success(Counts {
         generated,
         distinct,
-        depth,
+        // TLC reports depth 1 when the constraints exclude every initial state.
+        depth: depth.max(u64::from(!program.initials.is_empty())),
         initial_generated: program.initial_generated,
         workers_used: count(used),
     }))
