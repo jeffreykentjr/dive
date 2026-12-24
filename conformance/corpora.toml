@@ -809,3 +809,9 @@ id = "symbolic-set-to-seq"
 path = "conformance/corpus/symbolic-set-to-seq"
 license = "MIT"
 layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-instance"
+path = "conformance/corpus/symbolic-instance"
+license = "MIT"
+layout = "examples-manifest"

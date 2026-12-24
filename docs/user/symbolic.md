@@ -743,9 +743,7 @@ feature:
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
   Module-scoped bindings (`C <- [M] D`), constant operators and
   `Op <- Other` for a definition are refused;
-- an `INSTANCE` substitution other than a renaming or, for a constant, one
-  closed constant-level expression such as `WITH Values <- Int`
-  (`unsupported captured role`), and any enumeration of `Int` or `Nat`;
+- any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and
   a `CASE` action without `OTHER` whose conditions can all be false.
@@ -767,11 +765,12 @@ feature:
 - a configuration the selected strategy does not admit, such as constraints
   for `compiled` or symmetry for `symbolic-path`;
 - an `INSTANCE` substitution the strategies cannot write out. Each instance
-  that binds its module's variables and constants to root variables and
-  constants is read as if written out by hand, as `InChan` and `OutChan` in
-  InnerFIFO are. Bindings to other expressions or operators, a substituted
-  read under `ENABLED`, recursive or `LET` definitions under such an
-  instance, and more than 1,024 written-out definitions are refused;
+  is read as if written out by hand, as `InChan` and `OutChan` in InnerFIFO
+  are, whether it binds names to variables, constants, other expressions or
+  operators. A binding that reads a parameter of the instance, as in
+  `I(p) == INSTANCE M WITH x <- p`, a substituted read under `ENABLED`,
+  recursive or `LET` definitions under an instance, and more than 1,024
+  written-out definitions are refused;
 - the TLC profile with `--strategy finite-induction`;
 - option combinations that ask for two different checks, such as
   `--prove-inductive` with `--write-predicate`. A worker count is accepted
