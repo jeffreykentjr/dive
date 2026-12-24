@@ -38,6 +38,7 @@ are in git history.
 - The symbolic strategies accept `EXCEPT` at a set, record or `<<>>` key outside a function's domain that they refused, and under `--compat=tlc` no longer report success for a tuple key that TLC cannot compare with the domain.
 - The symbolic strategies read set maps and functions over several bound variables, as in `{e : a \in A, b \in B}` and `[a, b \in S |-> e]`. They refused them as `expected a single bound variable`.
 - The `symbolic`, `symbolic-path` and `auto` strategies check a model with no behavior, whose configuration names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or property: they evaluate its assumptions and report no states, or `assumption-failure` with exit code 10, as TLC does. They refused such models.
+- The symbolic strategies leave a tuple or record unchanged under `EXCEPT` at an untyped model value, and under `--compat=tlc` report `unsupported` where TLC stops with an error ([D-070](docs/tlc-differences.md#d-070-except-at-a-model-value)).
 - The symbolic strategies decide membership in a difference from `Nat` or `Int`, as in `ASSUME N \in Nat \ {0}`. They refused it as `IR standard operator NaturalsNat`.
 - The symbolic strategies read the folds of `FiniteSetsExt`, `Functions` and `SequencesExt`, and `Quantify`, which they refused as `IR standard operator`. See the [symbolic guide](docs/user/symbolic.md). `FoldFunctionOnSet` also reads a tuple.
 - The symbolic strategies decide membership in `Seq(S)`, as in `queue \in Seq(Msg)`. They refused it as `IR standard operator SequencesSeq`.

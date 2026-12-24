@@ -803,6 +803,13 @@ path = "conformance/corpus/except-key-shapes"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT at an untyped model value on a record and a tuple (#2167).
+[[corpus]]
+id = "except-model-key"
+path = "conformance/corpus/except-model-key"
+license = "MIT"
+layout = "examples-manifest"
+
 # CHOOSE over records, tuples and sets in the symbolic strategies (#2150).
 [[corpus]]
 id = "symbolic-choose-compound"
