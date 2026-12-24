@@ -137,7 +137,10 @@ fn a_violation_under_function_constants_replays_at_cores_depth() -> Checked {
 fn record_forms_of_a_function_constant_are_refused() -> Checked {
     for (name, invariant) in [
         ("select", "Select == at \\in Nodes /\\ Capacity.small = 3"),
-        ("compare", "Compare == at \\in Nodes /\\ Capacity = [small |-> 3, big |-> 5]"),
+        (
+            "compare",
+            "Compare == at \\in Nodes /\\ Capacity = [small |-> 3, big |-> 5]",
+        ),
     ] {
         let source = ROOT.replace("====", &format!("{invariant}\n===="));
         let label = invariant.split(' ').next().unwrap_or_default();
