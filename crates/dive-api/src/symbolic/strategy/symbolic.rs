@@ -254,7 +254,7 @@ fn validated(
 ) -> Result<(), Error> {
     let trace = validate::candidate(revision, finding.trace.to_json());
     if let Err(report) = validate::validate_trace(revision, &trace, Replay::of(request.profile())) {
-        return Err(Error::refusal(format!(
+        return Err(Error::Bug(format!(
             "{}{}",
             validate::FAILED,
             validate::tail(&report)

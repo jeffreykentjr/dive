@@ -141,10 +141,23 @@ domain holds. A set map whose elements are sequences, such as
 `{Append(q, v) : v \in 1..2}`, holds each sequence once, so `Cardinality`
 and `=` count equal sequences from different bindings as one member; an
 element with more than 16384 alternatives, or a function or Boolean
-element, is refused by name. `Seq(S)` is refused by name. `IsFiniteSet` is
+element, is refused by name. `IsFiniteSet` is
 TRUE for every set the layout holds and for a function, tuple or record, FALSE
 for `Nat`, `Int` and `STRING`, and refused by name for a number, string,
-Boolean or model value, where TLC stops with an error. A partial operator (`Head` or `Tail`
+Boolean or model value, where TLC stops with an error. `FoldSet`,
+`FoldFunction`, `FoldFunctionOnSet`, `FoldSeq`, `FoldLeft`, `FoldRight` and
+`Quantify` are read, and so `SumSet` and `ProductSet`. A set or function is
+folded in ascending order; where its members are not integers, only `+`, `*`,
+`\cup` or `\cap` applied to the accumulator is folded, and another operator is
+refused by name. A partial operator (`Head` or `Tail`
+Boolean or model value, where TLC stops with an error. Membership in `Seq(S)` is decided element
+by element; any other use of `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
+Boolean or model value, where TLC stops with an error. From the `TLC`
+module, `:>`, `@@`, `Assert`, `Print` and `PrintT` are read; a `:>` key or an
+`@@` domain that depends on the state is refused by name, a reached state with a failing
+`Assert` refuses as a [partial operator](#partial-operators-in-reached-states)
+does, and nothing is printed
+([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)). A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
@@ -188,7 +201,8 @@ fields with any number of clauses, also an index that depends on the state,
 such as `![home].state` (an integer index or field name outside the domain
 of a function, record, tuple or sequence leaves it unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
 sequence at such an index, and the usual Boolean, set and arithmetic
-operators, including unary minus and `\div`. A Boolean field of a state variable, or of its
+operators, including unary minus, `\div` and `^`, where a negative exponent and
+`0^0` are partial. A Boolean field of a state variable, or of its
 function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
 An `IF` may choose between a Boolean expression and a Boolean read from
 the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
@@ -274,8 +288,8 @@ dive check Receipts.tla --strategy symbolic --workers 4 --output json
 
 `--workers N` uses up to N threads for each bit-level forward image.
 Choose 1 through 8 (default 1). Whole-value searches and direct induction
-use one thread. On large models, extra threads help less as the model grows,
-and 4 can be slower than 1, so compare 1 and 2 before trying more.
+use one thread. With several threads the computed cache may grow to four
+times the size it has with one, so a large model holds more memory.
 
 A completed search reports exact `distinct` and `generated` counts and the
 breadth-first `depth`, as Core does. `generated` counts every initial state
@@ -745,8 +759,11 @@ feature:
   profile, so a `CHOOSE` takes that profile's value order. A
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
-  Module-scoped bindings (`C <- [M] D`), constant operators and
-  `Op <- Other` for a definition are refused;
+  Operator substitutions (`Op <- Other`) and module-scoped bindings
+  (`Op <- [M] Other`) are read as `dive check` reads them. A substitution
+  whose target is itself configured, such as `H <- B` beside
+  `B <- [M] E`, and operator constants with parameters (`Op(a) = v`) are
+  refused;
 - any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and
@@ -755,9 +772,10 @@ feature:
   integers, strings or model values, one initial state per function; other
   codomains are refused (`Init choice over a function set with a non-atomic
   codomain`), as are `\E f \in [S -> T]` and `BOOLEAN`;
-- a `CHOOSE x \in S : P` whose members are not all integers, all Booleans,
-  all strings or all model values, a choice between strings or model values
-  under `DIVE_COMPAT=tlc`, where TLC's order is its intern order, and one
+- a `CHOOSE x \in S : P` whose members are of more than one kind, such as
+  `{1, "a"}` or `{<<1>>, <<"a">>}`, a choice that orders strings, model values
+  or record field names under `DIVE_COMPAT=tlc`, where TLC's order is its
+  intern order, and one
   that can find no witness in a state where `dive check` would evaluate it
   and stop with an error, checked against the states it reaches (see
   [reached states](#partial-operators-in-reached-states)). The conjuncts to the left of an assignment

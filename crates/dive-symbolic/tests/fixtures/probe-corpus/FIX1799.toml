@@ -179,7 +179,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# Members whose order is not ported are refused by name.
+# A choice among tuples, once refused (#2150).
 [[entry]]
 id = "choose-tuples"
 kind = "source"

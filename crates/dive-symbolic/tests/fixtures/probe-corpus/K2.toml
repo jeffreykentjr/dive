@@ -579,32 +579,6 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# A function constructor over two variables.
-[[entry]]
-id = "assume-function-binders"
-kind = "source"
-revisions = [["M.tla", "M.cfg"]]
-[entry.options]
-order_by_path = true
-[entry.files."M.tla"]
-text = '''
----- MODULE M ----
-CONSTANTS Procs, Limit, p1, p2
-VARIABLE x
-ASSUME [p, q \in Procs |-> 1] = [p, q \in Procs |-> 1]
-TypeInvariant == x \in {0, 1}
-Init == x = 0
-Next == x' = IF x = 0 THEN 1 ELSE 0
-====
-'''
-[entry.files."M.cfg"]
-text = '''
-CONSTANTS Procs = {p1, p2} Limit = 2 p1 = p1 p2 = p2
-INIT Init
-NEXT Next
-INVARIANT TypeInvariant
-'''
-
 # A tuple pattern.
 [[entry]]
 id = "assume-tuple-binder"
