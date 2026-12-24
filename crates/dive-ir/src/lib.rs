@@ -888,6 +888,36 @@ impl Ir {
         self.def(id).hash
     }
 
+    /// A copy of this IR in which each listed definition's body is the
+    /// Boolean beside it, whatever its parameters, as a configuration's
+    /// `Op <- TRUE` or `Op <- FALSE` makes it. `None` when an entry names a
+    /// definition this IR does not have.
+    #[must_use]
+    pub fn with_boolean_bodies(&self, bodies: &[(DefId, bool)]) -> Option<Self> {
+        let mut out = self.clone();
+        for &(id, value) in bodies {
+            let body = out.defs.get(id.index())?.body;
+            let like = self.exprs.get(body.index())?;
+            let new = ExprId::from_index(out.exprs.len());
+            out.exprs.push(Node {
+                expr: Expr::Bool(value),
+                origin: like.origin,
+                level: Level::Constant,
+                effects: like.effects,
+            });
+            if let Some(&sema) = self.sema_nodes.get(body.index()) {
+                out.sema_nodes.push(sema);
+            }
+            let def = out.defs.get_mut(id.index())?;
+            def.body = new;
+            def.level = Level::Constant;
+            def.recursive = false;
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some(out)
+    }
+
     /// Points every application of the standard operator `op` at `to`.
     fn redirect_std(&mut self, op: StdOp, to: DefId) {
         for node in &mut self.exprs {
