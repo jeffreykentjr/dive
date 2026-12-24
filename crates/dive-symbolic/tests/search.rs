@@ -47,7 +47,7 @@ use dive_symbolic::report::{Ending, Row};
 use dive_symbolic::search::{self, Outcome};
 use dive_symbolic::value::{Atom, Function, Members, Value as EngineValue};
 use dive_symbolic::witness::{self, StateValues, Trace};
-use dive_symbolic::{Error, Limits};
+use dive_symbolic::{Error, LayoutExit, Limits};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -687,7 +687,7 @@ fn a_reachable_invalid_source_is_refused() -> Result<(), Error> {
     let run = search_edited(TCOMMIT_3, None, |model, manager| {
         model.record_escaped(manager, model.initial.clone());
     })?;
-    let refusal = Error::refusal("reachable source emits an assignment outside finite layout");
+    let refusal = Error::LeavesLayout(LayoutExit::Reached);
     assert_eq!(run.outcome, Err(refusal.clone()));
     assert_eq!(
         refusal.to_string(),

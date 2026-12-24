@@ -18,7 +18,7 @@ use dive_symbolic::path::{self, Answer, OUTSIDE_LAYOUT, Query};
 use dive_symbolic::probe::{Probe, Silent};
 use dive_symbolic::pyjson::Json;
 
-use dive_symbolic::{Error, Limits, Options, Session};
+use dive_symbolic::{Error, LayoutExit, Limits, Options, Session};
 
 type Outcome<T> = Result<T, String>;
 
@@ -266,7 +266,7 @@ fn a_named_layout_invariant_is_the_layout_or_the_refusal() -> Outcome<()> {
     let mut steps = Steps::default();
     let refused = check(TIGHT, &["Small"], Some("Small"), 4, &mut steps)?;
     assert!(
-        matches!(&refused, Err(Error::Refusal(reason)) if reason == OUTSIDE_LAYOUT),
+        matches!(&refused, Err(Error::LeavesLayout(LayoutExit::PathSource))),
         "{refused:?}"
     );
     assert!(!steps.0.iter().any(|step| step == "fresh"), "{:?}", steps.0);

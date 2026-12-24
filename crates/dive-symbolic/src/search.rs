@@ -17,7 +17,7 @@
 
 use crate::bdd::{Bdd, Manager};
 use crate::dialect;
-use crate::error::{Coord, Error, require};
+use crate::error::{Coord, Error, LayoutExit};
 use crate::model::{Complete, Counts, Cx, Parts};
 use crate::partition;
 use crate::pyjson::Json;
@@ -120,10 +120,9 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
     if !missing.is_empty() {
         return Err(Error::Grow(missing));
     }
-    require(
-        !cx.model.leaves_layout(cx.manager, &admitted)?,
-        "reachable source emits an assignment outside finite layout",
-    )?;
+    if cx.model.leaves_layout(cx.manager, &admitted)? {
+        return Err(Error::LeavesLayout(LayoutExit::Reached));
+    }
 
     // TLC reads the invariants of a state as it adds it, and fails on a
     // partial operator there before any of them is judged.
