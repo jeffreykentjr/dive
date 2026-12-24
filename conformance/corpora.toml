@@ -913,6 +913,13 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
+# Inclusion in and membership of sets built on `Nat` in the symbolic strategies.
+[[corpus]]
+id = "symbolic-nat-subsets"
+path = "conformance/corpus/symbolic-nat-subsets"
+license = "MIT"
+layout = "examples-manifest"
+
 # A cfg substitution naming a standard set that also has a cfg value (#2188).
 [[corpus]]
 id = "substitution-standard-set"
