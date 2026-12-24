@@ -340,22 +340,15 @@ fn errors_are_classified_and_keep_the_exporter_messages() -> Result {
         );
     }
 
-    for (module, feature) in [
-        ("Toggle", "ASSUME is unsupported in finite induction"),
-        ("Swap", "SPECIFICATION is unsupported in finite induction"),
-    ] {
-        let refused = FiniteQuestion::load(
-            &fixture(&format!("{module}.tla")),
-            &fixture(&format!("{module}.cfg")),
-        )
-        .map(|_| ());
-        assert_eq!(
-            refused,
-            Err(ExportError::Unsupported {
-                feature: feature.into()
-            })
-        );
-    }
+    // True `ASSUME`s load; `SPECIFICATION` does, `SYMMETRY` does not.
+    FiniteQuestion::load(&fixture("Toggle.tla"), &fixture("Toggle.cfg"))?;
+    let refused = FiniteQuestion::load(&fixture("Swap.tla"), &fixture("Swap.cfg")).map(|_| ());
+    assert_eq!(
+        refused,
+        Err(ExportError::Unsupported {
+            feature: "SYMMETRY is unsupported in finite induction".into()
+        })
+    );
     Ok(())
 }
 

@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"I1","entries":[
-{"answers":[{"reason":"expected a configured finite layout invariant named TypeInvariant","verdict":"unsupported"}],"exit":3,"id":"finite-bounded"},
-{"answers":[{"reason":"expected a configured finite layout invariant named TypeInvariant","verdict":"unsupported"}],"exit":3,"id":"finite-preview"}
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a layout is inferred when the type invariant gives none (issues 2025-2027)","slice":"I1","entries":[
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["Nonnegative"],"layout":"inferred","reused":false,"verdict":"success"}],"exit":0,"id":"finite-bounded","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["Nonnegative"],"layout":"inferred","reused":false,"verdict":"success"}],"exit":0,"id":"finite-preview","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]}
 ]}
