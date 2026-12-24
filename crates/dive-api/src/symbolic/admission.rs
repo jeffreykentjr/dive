@@ -69,7 +69,7 @@ pub(super) fn check_config(
 ) -> Result<(), ExportError> {
     if !cfg.action_constraints.is_empty() && (!steps.constraints || cfg.symmetry.is_some()) {
         return Err(unsupported(
-            "ACTION_CONSTRAINT outside an exhaustive symbolic search without symmetry",
+            "ACTION_CONSTRAINT outside an exhaustive symbolic or symbolic-path search without symmetry",
         ));
     }
     if (!orbits && !cfg.properties.is_empty() && (!steps.properties || cfg.symmetry.is_some()))

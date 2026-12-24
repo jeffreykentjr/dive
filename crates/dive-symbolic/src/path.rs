@@ -41,6 +41,7 @@ use crate::layout;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx, Path, Types};
 use crate::ordered::OrderedMap;
+use crate::partition;
 use crate::predicate;
 use crate::property::infer;
 use crate::pyjson::{self, Json, Style};
@@ -568,9 +569,51 @@ impl From<TrialError> for Error {
     }
 }
 
+/// The successors of the admitted states of `layer` that an
+/// `ACTION_CONSTRAINT` rejects. TLC checks their invariants and does not go
+/// on from them.
+fn rejected(cx: &mut Cx<'_>, layer: &Bdd) -> Result<Option<Bdd>, Error> {
+    let constraint = cx.model.constraint.clone();
+    let admitted = cx.manager.and(layer, &constraint)?;
+    search::rejected_successors(cx, &admitted)
+}
+
+/// The states of a depth whose invariants are read: its layer and the
+/// successors an `ACTION_CONSTRAINT` rejects on the way to it.
+fn with_rejected(cx: &mut Cx<'_>, layer: &Bdd, beyond: Option<&Bdd>) -> Result<Bdd, Error> {
+    match beyond {
+        Some(beyond) => Ok(cx.manager.or(layer, beyond)?),
+        None => Ok(layer.clone()),
+    }
+}
+
+/// The row and path of the first invariant that fails in `seen`, the states
+/// read at the depth of the last of `layers`.
+fn violated(
+    cx: &mut Cx<'_>,
+    layers: &[Bdd],
+    seen: &Bdd,
+    properties: &[(String, Bdd)],
+) -> Result<Option<(Row, Option<Trace>)>, Error> {
+    for (name, safe) in properties {
+        let unsafe_states = cx.manager.not(safe)?;
+        let bad = cx.manager.and(seen, &unsafe_states)?;
+        if !cx.manager.is_false(&bad) {
+            let ending = Ending::Invariant { name: name.clone() };
+            let mut path = layers.to_vec();
+            if let Some(last) = path.last_mut() {
+                *last = seen.clone();
+            }
+            return search::failure(cx, &path, &bad, &ending, false).map(Some);
+        }
+    }
+    Ok(None)
+}
+
 /// The k-induction step of `length`: from every legal state that satisfies
 /// the invariants, `length` constrained steps through safe states, then
-/// one unsafe state, or none. The base case is the layers up to `length`.
+/// one unsafe state, or none. The last step may be one an
+/// `ACTION_CONSTRAINT` rejects. The base case is the layers up to `length`.
 /// With deadlock checked, a safe state is also not `deadlocked`.
 fn induction_step(
     cx: &mut Cx<'_>,
@@ -616,17 +659,21 @@ fn induction_step(
         .check_invariant_partials(cx.manager, &legal)
         .map_err(TrialError::induction_partial)?;
     let mut frontier = cx.manager.and(&legal, &safe)?;
-    // The successor of a step that breaks an action property, from the last
-    // state of a chain.
+    // What the last step of a chain can reach besides its image: successors
+    // an `ACTION_CONSTRAINT` rejects, and those of a step that breaks an
+    // action property.
+    let mut last_rejected = None;
     let mut broken = None;
     for depth in 1..=length {
         cx.limits.check()?;
+        let source = frontier;
         if depth == length {
+            last_rejected = rejected(cx, &source)?;
             let constraint = cx.model.constraint.clone();
-            let sources = cx.manager.and(&frontier, &constraint)?;
-            broken = step_box::violation(cx, &sources)?.map(|(_, target)| target);
+            let admitted = cx.manager.and(&source, &constraint)?;
+            broken = step_box::violation(cx, &admitted)?.map(|(_, target)| target);
         }
-        frontier = image(cx, &frontier, Stage::Induction)?;
+        frontier = image(cx, &source, Stage::Induction)?;
         cx.model
             .check_invariant_partials(cx.manager, &frontier)
             .map_err(TrialError::induction_partial)?;
@@ -638,6 +685,22 @@ fn induction_step(
     let mut bad = cx.manager.and(&frontier, &unsafe_states)?;
     if let Some(broken) = broken {
         bad = cx.manager.or(&bad, &broken)?;
+    }
+    // A rejected successor is never expanded, so it can be no deadlock.
+    if let Some(beyond) = last_rejected {
+        cx.model
+            .check_invariant_partials(cx.manager, &beyond)
+            .map_err(TrialError::induction_partial)?;
+        let properties: Vec<Bdd> = cx
+            .model
+            .properties
+            .iter()
+            .map(|(_, term)| term.clone())
+            .collect();
+        let holds = cx.manager.conjunction(&properties)?;
+        let fails = cx.manager.not(&holds)?;
+        let beyond = cx.manager.and(&beyond, &fails)?;
+        bad = cx.manager.or(&bad, &beyond)?;
     }
     let mut result = OrderedMap::new();
     result.insert("bound".to_owned(), Json::from(u64::from(length)));
@@ -663,7 +726,10 @@ fn deadlocked(cx: &mut Cx<'_>) -> Result<Option<Bdd>, Error> {
     if !cx.model.doc.check_deadlock {
         return Ok(None);
     }
-    let guards = search::actions(cx)?;
+    // A state whose every step an `ACTION_CONSTRAINT` rejects has
+    // successors.
+    let mut guards = search::actions(cx)?;
+    guards.extend(partition::excluded(cx)?);
     let enabled = cx.manager.any(guards.iter().map(|(guard, _)| guard))?;
     let disabled = cx.manager.not(&enabled)?;
     let constraint = cx.model.constraint.clone();
@@ -722,6 +788,7 @@ fn layers(
     for depth in 0..=last {
         cx.limits.check()?;
         let started = clock();
+        let mut beyond = None;
         if depth > 0 {
             // Keeping the full exact-depth image preserves explicit
             // stuttering and revisits. Only admitted states take a step.
@@ -730,22 +797,22 @@ fn layers(
                 .cloned()
                 .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
             let next = image(cx, &previous, Stage::Layer)?;
+            beyond = rejected(cx, &previous)?;
             layers.push(next);
         }
         let layer = layers
             .last()
             .cloned()
             .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
+        let seen = with_rejected(cx, &layer, beyond.as_ref())?;
         // TLC reads the invariants of a state as it adds it, and fails on
         // a partial operator there before any of its invariants is judged.
-        cx.model.check_invariant_partials(cx.manager, &layer)?;
-        for (name, safe) in &properties {
-            let unsafe_states = cx.manager.not(safe)?;
-            let bad = cx.manager.and(&layer, &unsafe_states)?;
-            if !cx.manager.is_false(&bad) {
-                let ending = Ending::Invariant { name: name.clone() };
-                return found(cx, &layers, &bad, &ending, completed, timings);
-            }
+        cx.model.check_invariant_partials(cx.manager, &seen)?;
+        if let Some((mut row, trace)) = violated(cx, &layers, &seen, &properties)? {
+            row.insert("path_depth", u64::from(depth))
+                .insert("completed_bounds", Json::Array(completed))
+                .insert("model_proved", false);
+            return Ok((row, trace, timings));
         }
         // The steps into this layer, after its invariants.
         if let Some(previous) = layers.len().checked_sub(2).and_then(|i| layers.get(i)) {
@@ -768,7 +835,10 @@ fn layers(
                 // expands the layer, so an evaluation error there and the
                 // deadlock come in its search order, which is not ported.
                 if !cx.model.invariant_partials.is_empty() {
-                    let successors = schedule::forward(cx, &admitted)?;
+                    let mut successors = schedule::forward(cx, &admitted)?;
+                    if let Some(beyond) = search::rejected_successors(cx, &admitted)? {
+                        successors = cx.manager.or(&successors, &beyond)?;
+                    }
                     cx.model.check_invariant_partials(cx.manager, &successors)?;
                 }
                 return found(cx, &layers, &bad, &Ending::Deadlock, completed, timings);
