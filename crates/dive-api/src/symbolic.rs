@@ -47,8 +47,8 @@
 
 mod admission;
 use admission::Steps;
-use admission::check_config;
 use admission::safety_only;
+use admission::{check_config, check_substitutions};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -548,9 +548,6 @@ fn value_overrides(
     let mut overrides = BTreeMap::new();
     for (i, _) in m.ir.defs().iter().enumerate() {
         let id = DefId(u32::try_from(i).map_err(|e| internal(e.to_string()))?);
-        if m.evaluator.redirected(id) != id {
-            return Err(unsupported("unsupported operator substitution"));
-        }
         if let Some(v) = m.evaluator.value_override(id) {
             overrides.insert(
                 id,
@@ -582,7 +579,30 @@ fn exported(
     cfg: &dive_config::ModelConfig,
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
 ) -> Exported {
-    let resolved = ir.with_renamings_resolved();
+    // `Op <- Other` defines `Op` as `Other` for every reader.
+    let others: Vec<(DefId, DefId)> = (0..ir.defs().len())
+        .filter_map(|i| u32::try_from(i).ok().map(DefId))
+        .map(|id| (id, m.evaluator.redirected(id)))
+        .filter(|(from, to)| from != to)
+        .collect();
+    // A use of a standard operator means the definition the root module
+    // sees, so what the configuration says of that one comes first: it takes
+    // the applications, and a module-scoped entry on a copy does not. A
+    // value takes them only from such a competing entry.
+    let root_standard = ir.module(ir.root()).context.iter().filter_map(|(name, s)| {
+        let dive_ir::Symbol::Def(d) = *s else {
+            return None;
+        };
+        let std = ir.def(d).std;
+        let to = m.evaluator.redirected(d);
+        let configured = to != d
+            || (m.evaluator.value_override(d).is_some()
+                && others.iter().any(|(from, _)| ir.def(*from).std == std));
+        (!name.contains('!') && std.is_some() && configured).then_some((d, to))
+    });
+    let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
+    let redirected = ir.with_redirects(&redirects);
+    let resolved = redirected.as_ref().unwrap_or(ir).with_renamings_resolved();
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
@@ -649,6 +669,7 @@ fn bind(
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
     check_config(&cfg, orbits, steps)?;
+    check_substitutions(&cfg, ir)?;
     let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
     let symmetry = m
