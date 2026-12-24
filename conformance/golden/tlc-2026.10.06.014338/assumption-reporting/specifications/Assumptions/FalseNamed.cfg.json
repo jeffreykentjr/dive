@@ -109,7 +109,7 @@
     "timeout_seconds": 300,
     "reason": "corpus files added after generation",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T00:27:13Z",
-    "elapsed_ms": 505
+    "generated_at": "2026-12-24T00:40:52Z",
+    "elapsed_ms": 399
   }
 }
