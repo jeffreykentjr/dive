@@ -803,6 +803,13 @@ path = "conformance/corpus/except-key-shapes"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT at an untyped model value on a record and a tuple (#2167).
+[[corpus]]
+id = "except-model-key"
+path = "conformance/corpus/except-model-key"
+license = "MIT"
+layout = "examples-manifest"
+
 # CHOOSE over records, tuples and sets in the symbolic strategies (#2150).
 [[corpus]]
 id = "symbolic-choose-compound"
@@ -906,10 +913,10 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
-# Action properties, `[][A]_v`, in the symbolic strategies (#1972).
+# Inclusion in and membership of sets built on `Nat` in the symbolic strategies.
 [[corpus]]
-id = "symbolic-step"
-path = "conformance/corpus/symbolic-step"
+id = "symbolic-nat-subsets"
+path = "conformance/corpus/symbolic-nat-subsets"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -925,6 +932,21 @@ layout = "examples-manifest"
 [[corpus]]
 id = "bits-instance"
 path = "conformance/corpus/bits-instance"
+license = "MIT"
+layout = "examples-manifest"
+
+# One tiny model per construct and configuration form of the 0.3 scoreboard
+# (conformance/scoreboard/rows.toml).
+[[corpus]]
+id = "scoreboard"
+path = "conformance/corpus/scoreboard"
+license = "MIT"
+layout = "examples-manifest"
+
+# Action properties, `[][A]_v`, in the symbolic strategies (#1972).
+[[corpus]]
+id = "symbolic-step"
+path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
 

@@ -537,6 +537,7 @@ impl Implementation for SymbolicImplementation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compare::{CompareContext, diff_results};
     use crate::dive::DiveEngine;
     use serde_json::json;
 
@@ -607,6 +608,63 @@ mod tests {
         for wrong in ["success", "executions-too-short"] {
             assert_eq!(verdict(Path, wrong), Some(Verdict::Unclassified));
         }
+    }
+
+    fn goldens_under(dir: &Path, found: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                goldens_under(&path, found)?;
+            } else if path.to_string_lossy().ends_with(".cfg.json") {
+                found.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// A mutant that calls every model safe, in the strategy's own word, must
+    /// agree with none of the scoreboard goldens that TLC did not pass.
+    #[test]
+    fn a_constant_safe_mutant_agrees_with_no_failing_golden() -> Result<()> {
+        use SymbolicStrategy::{Auto, Compiled, Path as Paths, Symbolic};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../conformance/golden/tlc-2026.10.06.014338/scoreboard");
+        let mut files = Vec::new();
+        goldens_under(&dir, &mut files).map_err(|e| crate::error::Error::io(&dir, &e))?;
+        let context = CompareContext {
+            workers: 1,
+            counts_comparable: true,
+        };
+        let mut failing = 0;
+        for file in files {
+            let golden = crate::golden::read_model_golden(&file)?;
+            if golden.result.verdict == Verdict::Success {
+                continue;
+            }
+            failing += 1;
+            for (strategy, word) in [
+                (Paths, "bounded-safe"),
+                (Symbolic, "success"),
+                (Compiled, "success"),
+                (Auto, "success"),
+            ] {
+                let row = json!({"verdict": word});
+                let Some(safe) = asked(strategy, Some(&golden.result), &row) else {
+                    continue;
+                };
+                let mut diffs = diff_results(&golden.result, &safe, context);
+                mask(strategy, &safe, &mut diffs);
+                let model = &golden.model.id;
+                assert_ne!(diffs, [], "{model} {}", strategy.name());
+                assert!(d030(&golden.result, &safe, &diffs).is_none(), "{model}");
+                assert!(
+                    d062(model, &golden.result, &safe, &diffs).is_none(),
+                    "{model}"
+                );
+            }
+        }
+        assert!(failing > 0);
+        Ok(())
     }
 
     #[test]

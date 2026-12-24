@@ -43,7 +43,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  DIVE_CACHE_DIR: ${{ github.workspace }}/../dive-cache
+  DIVE_CACHE_DIR: ${{ github.workspace }}-cache
   TIER: ${{ inputs.tier || 'small' }}
 
 jobs:

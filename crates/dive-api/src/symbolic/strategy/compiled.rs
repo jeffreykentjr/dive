@@ -148,8 +148,7 @@ fn check(
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
     let limits = watch.limits();
     let input = read_and_bind(
-        &revision.module,
-        &revision.config,
+        revision,
         InputFormat::Safety,
         request.profile(),
         Applies {
