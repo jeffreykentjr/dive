@@ -1,7 +1,6 @@
 //! State-dependent native arguments must not enter an empty-state cache (#515).
 #![allow(clippy::expect_used, reason = "pinned regression fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/instance_naturals.json");
 
 use std::path::PathBuf;

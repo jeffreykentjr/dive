@@ -19,183 +19,30 @@
 //! value whose name is not a string and a set whose members are not a list
 //! are both an `unsupported configuration value`.
 
-use std::collections::HashMap;
+mod integers;
+mod literal;
+mod powerset;
+pub use integers::ENGINE_BITS;
+pub use integers::OUTSIDE_ENGINE;
+pub use integers::OUTSIDE_TLC;
+pub use integers::integer;
+pub use literal::literal;
+pub use powerset::SUBSET_ALPHABET;
+#[cfg(test)]
+pub(crate) use powerset::combinations;
+pub use powerset::subset_choices;
 
-use num_bigint::BigInt;
-use num_traits::ToPrimitive;
+use std::collections::HashMap;
 
 use crate::bdd::{Bdd, Bit};
 use crate::dialect;
-use crate::error::{Error, require, require_index_permutation};
+use crate::error::{Error, require};
 use crate::eval::{records, structural};
 use crate::input::Profile;
 use crate::model::{Cx, Deferred};
 use crate::ordered::OrderedMap;
-use crate::pyjson;
 use crate::pyrepr::{self, Key};
 use crate::value::{Atom, Enumeration, Function, Members, Value};
-
-/// The value of a configured constant or override, from its trace value
-/// form. The bind reads the document's constants through
-/// [`dialect::constant`].
-///
-/// # Errors
-///
-/// A refusal of a value outside Booleans, integers in the profile's
-/// range, strings, untyped model values, finite sets of those, and
-/// functions from those to such values (written `{"fcn": ...}`, or
-/// `{"record": ...}` on strings), and tuples of scalars (`{"seq": ...}`).
-pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Error> {
-    use serde_json::Value as J;
-    // A JSON integer or `{"int": "<digits>"}`; a number written as a float
-    // is not a value.
-    if let Some(number) = pyjson::read_integer(value)? {
-        let key = integer(&number, cx.model.doc.profile)?;
-        return atom(cx, &key);
-    }
-    match value {
-        J::Bool(truth) => Ok(Value::Bool(cx.manager.constant(*truth))),
-        J::String(text) => atom(cx, &Key::Str(text.clone())),
-        J::Object(fields) => {
-            let mut entries = fields.iter();
-            match (entries.next(), entries.next()) {
-                (Some((tag, J::String(name))), None) if tag == "model" => {
-                    // TLC types a model value by its second character:
-                    // `a_1` is of type `a`.
-                    let mut units = name.encode_utf16().skip(1);
-                    let typed = units.next() == Some(u16::from(b'_')) && units.next().is_some();
-                    require(!typed, "typed model values")?;
-                    atom(cx, &Key::Model(name.clone()))
-                }
-                (Some((tag, J::Array(members))), None) if tag == "set" => {
-                    let truth = cx.manager.constant(true);
-                    let mut items = OrderedMap::new();
-                    for member in members {
-                        let member = cx.nested(|cx| literal(cx, member))?;
-                        items.insert(key(cx, &member)?, truth.clone());
-                    }
-                    Ok(Members {
-                        items,
-                        enumeration: Enumeration::Reducible,
-                    }
-                    .into())
-                }
-                // Core writes a function whose domain is all strings as a
-                // record. TLC does not tell the two apart; the evaluators
-                // apply it as a function on its field names.
-                (Some((tag, J::Object(fields))), None) if tag == "record" => {
-                    let mut out = OrderedMap::new();
-                    for (name, member) in fields {
-                        let member = cx.nested(|cx| literal(cx, member))?;
-                        out.insert(Key::Str(name.clone()), member);
-                    }
-                    Ok(Function(out).into())
-                }
-                (Some((tag, J::Array(pairs))), None) if tag == "fcn" => {
-                    let mut shaped = Vec::with_capacity(pairs.len());
-                    for pair in pairs {
-                        let Some([argument, member]) = pair.as_array().map(Vec::as_slice) else {
-                            return Err(Error::refusal("unsupported configuration value"));
-                        };
-                        shaped.push((argument, member));
-                    }
-                    let mut out = OrderedMap::new();
-                    for (argument, member) in shaped {
-                        let argument = cx.nested(|cx| literal(cx, argument))?;
-                        let argument = key(cx, &argument)?;
-                        let member = cx.nested(|cx| literal(cx, member))?;
-                        out.insert(argument, member);
-                    }
-                    Ok(Function(out).into())
-                }
-                (Some((tag, J::Array(components))), None) if tag == "seq" => {
-                    require_index_permutation(
-                        cx.model.doc.symmetry.is_none(),
-                        "symmetry on tuple-valued finite domains",
-                    )?;
-                    let mut keys = Vec::with_capacity(components.len());
-                    for component in components {
-                        let mut component = cx.nested(|cx| literal(cx, component))?;
-                        if let Value::Bool(truth) = &component {
-                            component = boolean_atom(cx, truth)?;
-                        }
-                        require(
-                            matches!(component, Value::Atom(_)),
-                            "tuple components must have finite scalar values",
-                        )?;
-                        keys.push(key(cx, &component)?);
-                    }
-                    atom(cx, &Key::Tuple(keys))
-                }
-                (Some((tag, _)), None)
-                    if ["model", "set", "record", "fcn", "seq"].contains(&tag.as_str()) =>
-                {
-                    Err(Error::refusal("unsupported configuration value"))
-                }
-                _ => Err(Error::refusal(
-                    "configured value outside model-value or finite set fragment",
-                )),
-            }
-        }
-        J::Null | J::Number(_) | J::Array(_) => {
-            Err(Error::refusal("unsupported configuration value"))
-        }
-    }
-}
-
-/// The key of an integer in the range of `profile`: TLC's 32-bit integers,
-/// or, in the default profile, every integer whose magnitude is below
-/// 2^[`ENGINE_BITS`].
-///
-/// ```
-/// use dive_symbolic::input::Profile;
-/// use dive_symbolic::ops;
-/// use dive_symbolic::pyrepr::Key;
-/// use num_bigint::BigInt;
-///
-/// assert_eq!(ops::integer(&BigInt::from(-7), Profile::Tlc)?, Key::Int(-7));
-/// assert!(ops::integer(&BigInt::from(1_u64 << 31), Profile::Tlc).is_err());
-/// assert_eq!(
-///     ops::integer(&BigInt::from(1_u64 << 31), Profile::Default)?,
-///     Key::Int(1 << 31)
-/// );
-/// let wide = BigInt::from(1_u8) << 64_u32;
-/// assert_eq!(ops::integer(&wide, Profile::Default)?, Key::BigInt(wide.clone()));
-/// let past = BigInt::from(1_u8) << ops::ENGINE_BITS;
-/// assert!(ops::integer(&past, Profile::Default).is_err());
-/// assert!(ops::integer(&(past - 1_u8), Profile::Default).is_ok());
-/// # Ok::<(), dive_symbolic::Error>(())
-/// ```
-///
-/// # Errors
-///
-/// A refusal of an integer outside `-2^31 .. 2^31 - 1` in the TLC profile,
-/// "integer outside the nominal TLC range", and of one whose magnitude is
-/// 2^[`ENGINE_BITS`] or more in the default one, "integer outside the
-/// symbolic engine's range".
-pub fn integer(value: &BigInt, profile: Profile) -> Result<Key, Error> {
-    match profile {
-        Profile::Tlc => match value.to_i32() {
-            Some(small) => Ok(Key::Int(i64::from(small))),
-            None => Err(Error::refusal(OUTSIDE_TLC)),
-        },
-        Profile::Default if value.bits() <= ENGINE_BITS => Ok(Key::integer(value.clone())),
-        Profile::Default => Err(Error::refusal(OUTSIDE_ENGINE)),
-    }
-}
-
-/// The bits of the largest magnitude the default profile holds: every
-/// integer strictly between -2^4096 and 2^4096. The bound keeps every
-/// integer's decimal text (at most 1234 digits) inside `CPython`'s
-/// 4300-digit conversion limit, which the Python engine's `repr` needs.
-// Revisit when #1588 removes the Python engine (#1687).
-pub const ENGINE_BITS: u64 = 4096;
-
-/// The refusal of an integer outside TLC's 32-bit range in the TLC profile.
-pub const OUTSIDE_TLC: &str = "integer outside the nominal TLC range";
-
-/// The refusal of an integer outside [`ENGINE_BITS`] in the default profile.
-pub const OUTSIDE_ENGINE: &str = "integer outside the symbolic engine's range";
 
 /// The value that is exactly `key`.
 ///
@@ -351,74 +198,6 @@ pub fn set_key(cx: &mut Cx<'_>, set: &Members) -> Result<Key, Error> {
     }
     comparable([live.iter()])?;
     Ok(Key::Subset(pyrepr::sorted(live)?))
-}
-
-/// The most members of a powerset alphabet a binder ranges over: 4096
-/// subsets.
-pub const SUBSET_ALPHABET: usize = 12;
-
-/// `self.subset_choices(members)`, the members of `SUBSET members` as a
-/// binder walks them: every subset of the members whose condition can hold,
-/// as a scalar, by size and then in `repr` order; each is present when all
-/// its members are.
-///
-/// # Errors
-///
-/// The refusals `expected a finite powerset alphabet`, `powerset binder
-/// exceeds 4096 subsets`, incomparable members, or a stop.
-pub fn subset_choices(cx: &mut Cx<'_>, members: &Value) -> Result<Value, Error> {
-    let Value::Members(members) = members else {
-        return Err(Error::refusal("expected a finite powerset alphabet"));
-    };
-    comparable([members.items.keys()])?;
-    let live = members
-        .items
-        .iter()
-        .filter(|(_, when)| !cx.manager.is_false(when))
-        .map(|(key, _)| key.clone());
-    let keys = pyrepr::sorted(live)?;
-    require(
-        keys.len() <= SUBSET_ALPHABET,
-        "powerset binder exceeds 4096 subsets",
-    )?;
-    let mut items = OrderedMap::new();
-    for size in 0..=keys.len() {
-        for subset in combinations(keys.len(), size) {
-            let mut terms = Vec::with_capacity(size);
-            let mut chosen = Vec::with_capacity(size);
-            for index in subset {
-                let key = &keys[index];
-                chosen.push(key.clone());
-                if let Some(when) = members.items.get(key) {
-                    terms.push(when.clone());
-                }
-            }
-            let present = cx.manager.conjunction(&terms)?;
-            items.insert(Key::Subset(chosen), present);
-        }
-    }
-    Ok(Members::new(items, Enumeration::Unique).into())
-}
-
-/// The `size`-element combinations of `0..count` in
-/// `itertools.combinations` order.
-pub(crate) fn combinations(count: usize, size: usize) -> Vec<Vec<usize>> {
-    let mut all = Vec::new();
-    if size > count {
-        return all;
-    }
-    let mut chosen: Vec<usize> = (0..size).collect();
-    loop {
-        all.push(chosen.clone());
-        // The rightmost position that can still move.
-        let Some(position) = (0..size).rev().find(|&i| chosen[i] != i + count - size) else {
-            return all;
-        };
-        chosen[position] += 1;
-        for later in position + 1..size {
-            chosen[later] = chosen[later - 1] + 1;
-        }
-    }
 }
 
 /// `value` as a scalar where a set may stand: a set whose members do not
@@ -597,7 +376,8 @@ pub fn boolean_atom(cx: &mut Cx<'_>, value: &Bdd) -> Result<Value, Error> {
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Step {
     Name(String),
-    Position(usize),
+    /// The tuple's length and the position in it.
+    Position(usize, usize),
 }
 
 /// The typed kinds of a key.
@@ -679,8 +459,10 @@ impl Comparison {
                 }
             }
             Key::Tuple(members) => {
+                // Tuples of different lengths are unequal whatever they
+                // hold, so only tuples of one length share positions.
                 for (position, member) in members.iter().enumerate() {
-                    path.push(Step::Position(position));
+                    path.push(Step::Position(members.len(), position));
                     let visited = self.visit(member, path);
                     path.pop();
                     visited?;
@@ -837,6 +619,11 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
     require(left.same_kind(right), "mixed-type equality")?;
     match (left, right) {
         (Value::Atom(a), Value::Atom(b)) => {
+            if cx.model.doc.profile == Profile::Default
+                && let Some(equal) = string_tuple(cx, a, b)?
+            {
+                return Ok(equal);
+            }
             comparable([a.0.keys(), b.0.keys()])?;
             pointwise(cx, &a.0, &b.0)
         }
@@ -865,6 +652,50 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
             cx.manager.equiv(&a, &b)
         }
     }
+}
+
+/// `=` between strings and tuples, where TLA+ determines it (ADR 0172): a
+/// string is the tuple of its characters, so `"" = <<>>`, and a string and a
+/// tuple of different lengths are unequal. `None` unless every live
+/// alternative of one side is a string and of the other a tuple, or when
+/// some pair of one nonzero length can hold together.
+fn string_tuple(cx: &mut Cx<'_>, left: &Atom, right: &Atom) -> Result<Option<Bdd>, Error> {
+    let live = |cx: &Cx<'_>, atom: &Atom| {
+        atom.0
+            .iter()
+            .filter(|(key, when)| !key.is_padding() && !cx.manager.is_false(when))
+            .map(|(key, when)| (key.clone(), when.clone()))
+            .collect::<Vec<_>>()
+    };
+    let (mut strings, mut tuples) = (live(cx, left), live(cx, right));
+    if matches!(strings.first(), Some((Key::Tuple(_), _))) {
+        std::mem::swap(&mut strings, &mut tuples);
+    }
+    if strings.is_empty()
+        || tuples.is_empty()
+        || !strings.iter().all(|(key, _)| matches!(key, Key::Str(_)))
+        || !tuples.iter().all(|(key, _)| matches!(key, Key::Tuple(_)))
+    {
+        return Ok(None);
+    }
+    let mut equal = cx.manager.constant(false);
+    for (string, when) in &strings {
+        for (tuple, holds) in &tuples {
+            let (Key::Str(text), Key::Tuple(members)) = (string, tuple) else {
+                return Ok(None);
+            };
+            if text.chars().count() != members.len() {
+                continue;
+            }
+            let both = cx.manager.and(when, holds)?;
+            if members.is_empty() {
+                equal = cx.manager.or(&equal, &both)?;
+            } else if !cx.manager.is_false(&both) {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(equal))
 }
 
 /// The live alternatives of `atom` as ground functions on their field names,

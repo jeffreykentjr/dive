@@ -4,8 +4,7 @@
 //! (`an_exhausted_time_limit_stops_graph_capture_with_no_temporal_claim`).
 #![allow(clippy::expect_used, clippy::panic, reason = "test setup")]
 
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 
 use core_final::Files;
 use dive_api::BudgetSetting;

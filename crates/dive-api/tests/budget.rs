@@ -1,8 +1,7 @@
 //! Run budgets (ADR 0107): `--time-limit` and `--max-memory` stop a run with
 //! a structured `stopped` result in both profiles, at every worker count and
 //! in every phase, and never with a verdict.
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

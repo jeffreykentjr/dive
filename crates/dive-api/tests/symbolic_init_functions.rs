@@ -277,8 +277,7 @@ fn guard_disjunctions_and_sets_of_functions_in_init_are_refused() -> Checked {
     )
 }
 
-/// `CHOOSE` in `Init` takes Core's witness, and a choice between members
-/// whose order is not ported keeps a named refusal.
+/// `CHOOSE` in `Init` takes Core's witness, among numbers and among tuples.
 #[test]
 fn choose_in_init_agrees_with_core() -> Checked {
     let dir = folder("choose")?;
@@ -286,10 +285,9 @@ fn choose_in_init_agrees_with_core() -> Checked {
         &dir.0,
         "n = (CHOOSE m \\in 0..3 : m > 1) /\\ c \\in [Node -> 0..1]",
     )?;
-    refused(
+    agrees(
         &dir.0,
-        "n = (IF (CHOOSE t \\in {<<1>>, <<2>>} : TRUE) = <<1>> THEN 0 ELSE 1) /\\ c \\in [Node -> 0..1]",
-        "CHOOSE over members of more than one scalar kind",
+        "n = (IF (CHOOSE t \\in {<<2>>, <<1>>} : TRUE) = <<1>> THEN 0 ELSE 1) /\\ c \\in [Node -> 0..1]",
     )
 }
 
@@ -334,4 +332,41 @@ fn a_function_set_of_sets_in_init_is_refused() -> Checked {
         &Json::from("Init choice over a function set with a non-atomic codomain")
     );
     Ok(())
+}
+
+/// `x \in SUBSET S` offers every subset, the empty set of an empty `S`
+/// included, as Core does.
+#[test]
+fn initial_subsets_agree_with_core() -> Checked {
+    let dir = folder("subsets")?;
+    for (set, init) in [
+        ("Node", "c \\in SUBSET Node /\\ n = 0"),
+        ("{}", "c \\in SUBSET {} /\\ n = 0"),
+        ("Node", "n \\in 0..1 /\\ c \\in SUBSET (0..n)"),
+        ("Node", "c \\in SUBSET Node /\\ n = 0 /\\ 1 \\in c"),
+    ] {
+        let source = format!(
+            "---- MODULE Ring ----
+EXTENDS Naturals
+VARIABLES c, n
+Node == 0..2
+TypeOK == c \\in SUBSET Node /\\ n \\in 0..3
+Init == {init}
+Next == n < 3 /\\ n' = n + 1 /\\ c' = c
+====
+"
+        );
+        agrees_on(&dir.0, &format!("{set}: {init}"), &source)?;
+    }
+    // The same as a record field.
+    let source = "---- MODULE Ring ----
+EXTENDS Naturals
+VARIABLES c, n
+Node == 0..2
+TypeOK == c \\in [m : SUBSET Node, k : 0..1] /\\ n \\in 0..3
+Init == c \\in [m : SUBSET Node, k : 0..1] /\\ n = 0
+Next == n < 3 /\\ n' = n + 1 /\\ c' = c
+====
+";
+    agrees_on(&dir.0, "record field", source)
 }

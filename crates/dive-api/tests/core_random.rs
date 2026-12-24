@@ -16,8 +16,7 @@
 //! several successors (#1479), and a printed draw TLC may hold in another
 //! form (fixture `RndNext`).
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_random.json");
 
 use std::path::{Path, PathBuf};

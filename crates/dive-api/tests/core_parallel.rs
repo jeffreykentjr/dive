@@ -5,8 +5,7 @@
 //! stop, output (warnings included), and trace document, with and without
 //! admission limits.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_parallel.json");
 
 use std::path::{Path, PathBuf};

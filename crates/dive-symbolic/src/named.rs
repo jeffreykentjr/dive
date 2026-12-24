@@ -49,7 +49,6 @@ use crate::limits::Limits;
 use crate::model::{Assigned, Bits, Bound, Counts, Cx, Env, Path, Point, Types};
 use crate::ops;
 use crate::ordered::OrderedMap;
-use crate::probe::{self, Probe};
 use crate::property::model::{self as property, Property};
 use crate::pyjson::{self, Json, Style};
 use crate::pyrepr::{self, Key};
@@ -61,6 +60,10 @@ use crate::witness::{StateValues, Trace};
 /// Refusal: the layout leaves a state variable out, so the property model
 /// would project it as a counter.
 pub const INCOMPLETE_LAYOUT: &str = "the layout must cover every original variable";
+
+/// The text that follows the reason of an inconclusive named induction: the
+/// state the BDD package happened to pick.
+const VALUATION: &str = "; symbolic source valuation ";
 
 /// The start of the refusal of a failed obligation.
 pub const UNDISCHARGED: &str = "undischarged ";
@@ -156,6 +159,18 @@ impl Induction {
     ) -> Result<Value, Error> {
         let value = eval::eval(cx, fcn, env, assigned)?;
         let argument = eval::eval(cx, arg, env, assigned)?;
+        // A sequence, and an index that depends on the state, are applied as
+        // on every other route. The refusals below are a ground index's.
+        let shared = match &value {
+            Value::Sequence(_) => true,
+            Value::Function(_) | Value::Atom(_) => {
+                ops::live_alternatives(cx, &argument, eval::core::SPARE_INDEX)?.is_some()
+            }
+            _ => false,
+        };
+        if shared {
+            return eval::core::apply_value(cx, value, &argument);
+        }
         let key = ops::key(cx, &argument)?;
         if let Value::Function(function) = &value {
             return function
@@ -519,7 +534,7 @@ fn discharge(cx: &mut Cx<'_>, bad: &Bdd, obligation: &str) -> Result<(), Error> 
         .pick(bad, &bits)?
         .ok_or_else(|| Error::Bug("an empty set of states to pick from".to_owned()))?;
     let state = dialect::decode(cx, &point)?;
-    let mut text = format!("{UNDISCHARGED}{obligation}{}", probe::VALUATION);
+    let mut text = format!("{UNDISCHARGED}{obligation}{VALUATION}");
     python_str(&Json::Object(state), &mut text);
     Err(Error::refusal(text))
 }
@@ -673,9 +688,8 @@ pub fn verify(
     input: &SymbolicInput,
     question: &Question<'_>,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Row, Error> {
-    prove(manager, input, question, None, limits, probe).map(|proof| proof.certificate)
+    prove(manager, input, question, None, limits).map(|proof| proof.certificate)
 }
 
 /// Proves `question` and returns its certificate and the cache's counts:
@@ -695,7 +709,6 @@ pub fn prove(
     question: &Question<'_>,
     cache: Option<&Cache<'_>>,
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Proof, Error> {
     let dialect = Box::new(Induction::new(input, question.layout));
     let mut bound = property::bind(
@@ -705,7 +718,6 @@ pub fn prove(
         question.property,
         dialect,
         limits,
-        probe,
     )?;
     let ir = Arc::clone(&bound.model.doc.ir);
     let Bound { model, dialect } = &mut bound;
@@ -713,7 +725,7 @@ pub fn prove(
         .as_any()
         .downcast_ref::<Induction>()
         .is_some_and(|induction| induction.inner.counters().is_empty());
-    let mut cx = Cx::new(&ir, manager, model, &**dialect, limits, probe);
+    let mut cx = Cx::new(&ir, manager, model, &**dialect, limits);
     require(counters_empty, INCOMPLETE_LAYOUT)?;
     certify(&mut cx, input, question, cache)
 }

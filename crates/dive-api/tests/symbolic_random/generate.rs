@@ -10,7 +10,7 @@
 
 use std::fmt::Write as _;
 
-use crate::shapes;
+use super::shapes;
 
 /// Splitmix64: a fixed sequence for each seed.
 pub struct Random(u64);

@@ -2,8 +2,7 @@
 //! agreed on (`support/agreed.rs`) for verdicts and TLC's counts, under every
 //! strategy switch, and refuses what it does not implement.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_engine.json");
 
 use std::path::PathBuf;

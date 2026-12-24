@@ -1,8 +1,7 @@
 //! Initial-state generation sets TLC's depth even when constraints exclude
 //! every candidate; an initial predicate emitting nothing leaves depth zero.
 #![allow(clippy::expect_used, reason = "test fixture failures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_initial_depth.json");
 
 use std::path::PathBuf;

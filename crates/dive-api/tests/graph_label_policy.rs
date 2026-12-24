@@ -5,8 +5,7 @@
     reason = "finite policy assertions"
 )]
 
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 
 use dive_runtime::CheckOptions;
 

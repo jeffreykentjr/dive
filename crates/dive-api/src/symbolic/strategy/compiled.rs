@@ -29,7 +29,6 @@ use dive_symbolic::packed::lower;
 use dive_symbolic::packed::program::Program;
 use dive_symbolic::packed::search::{self, Failed, Outcome as Found, Violation};
 use dive_symbolic::packed::witness;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::report::Ending;
 use dive_symbolic::witness::Trace;
 use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, pyjson};
@@ -166,15 +165,7 @@ fn check(
         limits,
     )?;
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &ir,
-        &mut manager,
-        &mut bound.model,
-        &*bound.dialect,
-        limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
     let program = lower::lower(&mut cx)?;
 
     search_bound(request, revision, workers, watch, &mut cx, &program)
@@ -736,26 +727,56 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
         Ok(())
     }
 
+    const BOUNDED: &str = r"---- MODULE Bounded ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..5
+Below2 == x < 2
+Above0 == x > 0
+Not2 == x # 2
+Not0 == x # 0
+Init == x = 0
+Next == x < 5 /\ x' = x + 1
+====
+";
+
+    #[test]
+    fn a_constraint_excludes_states_as_in_core() -> Checked {
+        let model = Model::new("bounded-constraint", "Bounded", BOUNDED)?;
+        let base = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\n";
+        // Deadlock stays checked: an excluded successor is still a successor.
+        for (constraint, expected) in [("Below2", [1, 2, 3, 2, 0]), ("Above0", [1, 0, 1, 1, 0])] {
+            model.configure(&format!("{base}CONSTRAINT {constraint}\n"))?;
+            let ordinary = model.core()?;
+            assert_eq!(counts(&ordinary["statistics"]), numbers(&expected));
+            let (status, row) = model.check(1)?;
+            assert_eq!(status, Status::Success, "{constraint}");
+            assert_eq!(counts(&row), numbers(&expected), "{constraint}");
+        }
+        // The invariants of an excluded state are still checked.
+        for (constraint, invariant, depth) in [("Below2", "Not2", 3), ("Above0", "Not0", 1)] {
+            model.configure(&format!(
+                "{base}CONSTRAINT {constraint}\nINVARIANT {invariant}\n"
+            ))?;
+            let (status, row) = model.check(1)?;
+            assert_eq!(status, Status::Violation, "{constraint}");
+            assert_eq!(row["depth"], depth, "{constraint}");
+            assert_eq!(row["witness_strategy"], "compiled");
+            assert_eq!(row["ending"]["name"], invariant);
+        }
+        // On a ranked 64-bit program an excluded row needs no orbit rank.
+        let wide = Model::new("wide-constraint", "WideReceipts", WIDE)?;
+        wide.configure(&format!("{WIDE_BASE}NEXT Next\nCONSTRAINT SomeEmpty\n"))?;
+        let ordinary = wide.core()?;
+        let (status, row) = wide.check(1)?;
+        assert_eq!(status, Status::Success);
+        assert_eq!(counts(&row), counts(&ordinary["statistics"]));
+        Ok(())
+    }
+
     #[test]
     fn refusals_and_stops_keep_the_workers_rows() -> Checked {
         let model = Model::new("receipts-refusals", "Receipts", RECEIPTS)?;
-        model.configure(&format!(
-            "{RECEIPTS_BASE}NEXT Next\nCONSTRAINT Restricted\n"
-        ))?;
-        let (status, row) = model.check(1)?;
-        assert_eq!(status, Status::Unsupported);
-        assert_eq!(
-            (row["verdict"].as_str(), row["reason"].as_str()),
-            (
-                Some("unsupported"),
-                Some("state constraints in compiled checking")
-            )
-        );
-        for key in ["format", "strategy", "module", "config", "seconds"] {
-            assert!(row.get(key).is_some(), "{key}");
-        }
-        assert!(row.get("distinct").is_none());
-
         // The supervisor's deadline: the bare row, no counts.
         model.configure(&format!("{RECEIPTS_BASE}NEXT Next\n"))?;
         let mut request = model.request(1);

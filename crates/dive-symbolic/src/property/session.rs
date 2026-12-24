@@ -48,7 +48,6 @@ use crate::input::SymbolicInput;
 use crate::model::{Assigned, Bound, Cx, Env};
 use crate::ops;
 use crate::predicate;
-use crate::probe::{self, Probe};
 use crate::pyjson::Json;
 use crate::report::{Row, Status};
 use crate::seal::{self, Receipt};
@@ -101,10 +100,9 @@ fn reused(actions: &[Obligation], checked: &Checked) -> usize {
     actions.iter().filter(|key| checked.contains(*key)).count()
 }
 
-/// Runs [`certify::certify`] and reports it to the probe.
+/// Runs [`certify::certify`].
 fn certified(cx: &mut Cx<'_>, states: &Bdd, checked: &Checked) -> Result<Certified, Error> {
     let found = certify::certify(cx, states, checked)?;
-    probe::property::certify(cx, states, checked.len(), &found)?;
     Ok(found)
 }
 
@@ -281,7 +279,6 @@ pub fn step(
     input: &SymbolicInput,
     options: &Options,
     property: &str,
-    probe: &mut dyn Probe,
 ) -> Result<Step, Error> {
     let Session {
         limits,
@@ -298,7 +295,7 @@ pub fn step(
     };
     let unreadable = state.unreadable.take();
     let layout = options.type_invariant.as_deref();
-    let mut bound = model::bind_property(manager, input, layout, property, limits, probe)?;
+    let mut bound = model::bind_property(manager, input, layout, property, limits)?;
     let dialect_state = Property::of(&bound)
         .ok_or_else(|| Error::Bug("a property proof without its dialect".to_owned()))?;
     let infer_layout = dialect_state.infer_layout();
@@ -324,9 +321,8 @@ pub fn step(
     }
 
     let Bound { model, dialect } = &mut bound;
-    let mut cx = Cx::new(&input.ir, manager, model, &**dialect, limits, probe);
+    let mut cx = Cx::new(&input.ir, manager, model, &**dialect, limits);
     let relevant = certify::support(&mut cx)?;
-    probe::property::support(&mut cx, &relevant)?;
     row.insert("support_bits", relevant.len());
     let mut variables = BTreeSet::new();
     for (path, leaf) in cx.model.layout.iter() {
@@ -449,13 +445,11 @@ pub fn step(
             states = Some(candidate);
             row.insert("closure_sweeps", 0_u64);
         } else {
-            cx.probe.stage("sweep");
             match closure::closure(&mut cx, &relevant)? {
                 Closure::Closed {
                     states: closed,
                     sweeps,
                 } => {
-                    cx.probe.stage("result");
                     states = Some(closed);
                     row.insert("closure_sweeps", sweeps);
                 }

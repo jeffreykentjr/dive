@@ -5,8 +5,7 @@
 //! when the ones before it are false) gives the agreed result,
 //! and one that reaches it names the operator.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_deferred_introspection.json");
 
 use std::path::Path;

@@ -425,6 +425,42 @@ impl Ir {
         &self.defs[id.index()]
     }
 
+    /// A copy of this IR with one new expression: the conjunction of
+    /// `items`, in order. It takes the first item's source location and the
+    /// highest of their levels. `None` when `items` is empty or names an
+    /// expression this IR does not have.
+    ///
+    /// A behavior specification can have several initial predicates, as in
+    /// `Init /\\ Positive /\\ [][Next]_v`, and a consumer that reads one
+    /// takes their conjunction.
+    #[must_use]
+    pub fn with_conjunction(&self, items: &[ExprId]) -> Option<(Self, ExprId)> {
+        let first = *items.first()?;
+        let mut level = self.exprs.get(first.index())?.level;
+        for item in items {
+            level = level.max(self.exprs.get(item.index())?.level);
+        }
+        let mut out = self.clone();
+        let id = ExprId::from_index(out.exprs.len());
+        let node = &self.exprs[first.index()];
+        out.exprs.push(Node {
+            expr: Expr::Junction {
+                kind: JunctionKind::And,
+                bulleted: true,
+                items: items.into(),
+            },
+            origin: node.origin,
+            level,
+            effects: node.effects,
+        });
+        if let Some(&sema) = self.sema_nodes.get(first.index()) {
+            out.sema_nodes.push(sema);
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some((out, id))
+    }
+
     /// Installs an explicitly verified local-class override on a definition.
     ///
     /// Returns false without mutation for a missing id, a non-native operator,
@@ -734,6 +770,14 @@ impl Ir {
             .map(|(_, s)| *s)
     }
 
+    /// Marks `d` recursive. A configuration's `Op <- B`, where `B` uses `Op`,
+    /// makes `B` call itself although no `RECURSIVE` declares it.
+    pub fn set_recursive(&mut self, d: DefId) {
+        if let Some(def) = self.defs.get_mut(d.index()) {
+            def.recursive = true;
+        }
+    }
+
     /// The definition `name` in the root module's context.
     #[must_use]
     pub fn root_def(&self, name: &str) -> Option<DefId> {
@@ -779,6 +823,83 @@ impl Ir {
     #[must_use]
     pub fn def_hash(&self, id: DefId) -> u64 {
         self.def(id).hash
+    }
+
+    /// A copy of this IR in which each listed definition's body is the
+    /// Boolean beside it, whatever its parameters, as a configuration's
+    /// `Op <- TRUE` or `Op <- FALSE` makes it. `None` when an entry names a
+    /// definition this IR does not have.
+    #[must_use]
+    pub fn with_boolean_bodies(&self, bodies: &[(DefId, bool)]) -> Option<Self> {
+        let mut out = self.clone();
+        for &(id, value) in bodies {
+            let body = out.defs.get(id.index())?.body;
+            let like = self.exprs.get(body.index())?;
+            let new = ExprId::from_index(out.exprs.len());
+            out.exprs.push(Node {
+                expr: Expr::Bool(value),
+                origin: like.origin,
+                level: Level::Constant,
+                effects: like.effects,
+            });
+            if let Some(&sema) = self.sema_nodes.get(body.index()) {
+                out.sema_nodes.push(sema);
+            }
+            let def = out.defs.get_mut(id.index())?;
+            def.body = new;
+            def.level = Level::Constant;
+            def.recursive = false;
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some(out)
+    }
+
+    /// Points every application of the standard operator `op` at `to`.
+    fn redirect_std(&mut self, op: StdOp, to: DefId) {
+        for node in &mut self.exprs {
+            let Expr::Apply { callee, args } = &mut node.expr else {
+                continue;
+            };
+            for arg in args.iter_mut() {
+                if let Arg::Op { op: named, .. } = arg
+                    && *named == OpRef::Std(op)
+                {
+                    *named = OpRef::Def(to);
+                }
+            }
+            if *callee == OpRef::Std(op) {
+                if args.is_empty() {
+                    node.expr = Expr::Def(to);
+                } else {
+                    *callee = OpRef::Def(to);
+                }
+            }
+        }
+    }
+
+    /// A copy of this IR in which each `(from, to)` pair of `redirects` is
+    /// written out: `from` is defined as `to` is, under its own name, as a
+    /// configuration's `from <- to` makes it. A consumer that reads
+    /// definitions then needs no redirection table. Where `from` is a
+    /// standard operator, such as `Nat`, its applications name `to`
+    /// instead. `None` when a pair names a definition this IR does not have.
+    #[must_use]
+    pub fn with_redirects(&self, redirects: &[(DefId, DefId)]) -> Option<Self> {
+        let mut out = self.clone();
+        for &(from, to) in redirects {
+            let mut def = self.defs.get(to.index())?.clone();
+            let slot = out.defs.get_mut(from.index())?;
+            def.name.clone_from(&slot.name);
+            let replaced = slot.std;
+            *slot = def;
+            if let Some(op) = replaced {
+                out.redirect_std(op, to);
+            }
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some(out)
     }
 
     /// The definitions reachable from `roots`: through uses, `LET`s and

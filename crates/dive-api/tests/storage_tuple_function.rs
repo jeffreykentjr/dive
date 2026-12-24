@@ -1,12 +1,9 @@
 //! Structural storage keeps function diagnostics and independently checked words.
 #![allow(clippy::expect_used, reason = "captured storage regression assertions")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/storage_tuple_function.json");
-#[path = "support/memory_observations.rs"]
-mod memory_observations;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::memory_observations;
+use crate::refused;
 
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, Store, checkpoint};

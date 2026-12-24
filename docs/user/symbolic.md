@@ -25,10 +25,12 @@ Named inductive predicates and source obligations are checked from Rust
 ([below](#named-induction-and-source-obligations)).
 
 A symbolic strategy checks safety only: invariants and deadlock. Temporal
-properties, fairness, `VIEW`, action constraints and expressions outside the
+properties, fairness and expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
-without `--strategy`.
+without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
+searches one revision exhaustively, and so does `--strategy symbolic-path`; the
+other strategies refuse it, and `auto` runs Core.
 
 ## A first check
 
@@ -139,11 +141,28 @@ domain holds. A set map whose elements are sequences, such as
 `{Append(q, v) : v \in 1..2}`, holds each sequence once, so `Cardinality`
 and `=` count equal sequences from different bindings as one member; an
 element with more than 16384 alternatives, or a function or Boolean
-element, is refused by name. `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
+element, is refused by name. `IsFiniteSet` is
+TRUE for every set the layout holds and for a function, tuple or record, FALSE
+for `Nat`, `Int` and `STRING`, and refused by name for a number, string,
+Boolean or model value, where TLC stops with an error. `FoldSet`,
+`FoldFunction`, `FoldFunctionOnSet`, `FoldSeq`, `FoldLeft`, `FoldRight` and
+`Quantify` are read, and so `SumSet` and `ProductSet`. A set or function is
+folded in ascending order; where its members are not integers, only `+`, `*`,
+`\cup` or `\cap` applied to the accumulator is folded, and another operator is
+refused by name. A partial operator (`Head` or `Tail`
+Boolean or model value, where TLC stops with an error. Membership in `Seq(S)` is decided element
+by element; any other use of `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
+Boolean or model value, where TLC stops with an error. From the `TLC`
+module, `:>`, `@@`, `Assert`, `Print` and `PrintT` are read; a `:>` key or an
+`@@` domain that depends on the state is refused by name, a reached state with a failing
+`Assert` refuses as a [partial operator](#partial-operators-in-reached-states)
+does, and nothing is printed
+([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)). A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
-of `=>`, the disjuncts to its left and the binding. Where its error is
+of `=>`, the disjuncts to its left and the binding. A quantifier over integers
+or Booleans stops at the binding that decides it, in TLC's order. Where its error is
 possible there in a state the check reaches, it is refused by name:
 `Head(s) = 1 /\ s # <<>>` is refused when an empty `s` is reached, and
 `s # <<>> /\ Head(s) = 1` is not. A failure only in unreached states does
@@ -153,18 +172,20 @@ so each use's guard counts: in `LET r == CHOOSE x \in S : P(x) IN \/ A
 \/ (B /\ s' = r)`, a missing witness refuses only where `B` holds in a
 reached state. A value read under more than 1,024 distinct contexts, as in
 a chain of `LET` values that each read the one before under its own `IF`,
-is refused as `a LET value read under too many contexts`. A disjunction in an action, including
+is refused as `a LET value read under too many contexts`. An operator argument that can fail is read where the body uses it. A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
 TLC explores each when it computes successors. A constant definition without
 arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
 evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as
-`<<1>> = [i \in {1} |-> 1]`, is refused by name. A record field may be a
+`<<1>> = [i \in {1} |-> 1]`, is refused by name. Tuples of different lengths are
+unequal whatever they hold, and in the default profile `"" = <<>>` is TRUE. A record field may be a
 Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
 functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals
 `[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
-inside a set, or as a function argument, is refused by name. Init may choose from
+inside a set, or as a function argument, is refused by name. `r["name"]` reads a
+record's field. Init may choose from
 finite sets, from sets of functions, and from sets of records whose fields are
 sets of functions, such as `c \in [alive : {TRUE}, req : [P -> {FALSE}]]`: every
 record, the product of what each field offers, use bounded `\E` and have several branches; each enabled branch
@@ -177,10 +198,11 @@ such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions, conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
-such as `![home].state` (an index outside the function's domain leaves it
-unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
+such as `![home].state` (an integer index or field name outside the domain
+of a function, record, tuple or sequence leaves it unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
 sequence at such an index, and the usual Boolean, set and arithmetic
-operators, including unary minus and `\div`. A Boolean field of a state variable, or of its
+operators, including unary minus, `\div` and `^`, where a negative exponent and
+`0^0` are partial. A Boolean field of a state variable, or of its
 function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
 An `IF` may choose between a Boolean expression and a Boolean read from
 the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
@@ -201,7 +223,10 @@ refused as `division by zero`, where `dive check` stops with TLC's error.
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
-source set. A primed
+source set. A second
+`x' = e` on a branch, or `UNCHANGED` of a variable already assigned, tests
+the value assigned, as TLC reads it (`--property-proof` still refuses this for
+a projected integer counter). A primed
 variable must be assigned before it is read. A primed expression such as
 `terminated'` reads every variable in it as primed, so each must be assigned
 by a conjunct to its left. A prime over an operator argument or `LET` value
@@ -263,8 +288,8 @@ dive check Receipts.tla --strategy symbolic --workers 4 --output json
 
 `--workers N` uses up to N threads for each bit-level forward image.
 Choose 1 through 8 (default 1). Whole-value searches and direct induction
-use one thread. On large models, extra threads help less as the model grows,
-and 4 can be slower than 1, so compare 1 and 2 before trying more.
+use one thread. With several threads the computed cache may grow to four
+times the size it has with one, so a large model holds more memory.
 
 A completed search reports exact `distinct` and `generated` counts and the
 breadth-first `depth`, as Core does. `generated` counts every initial state
@@ -443,8 +468,10 @@ searches it breadth first over a membership bitset, with `--workers` from 1 to
 when the model has proved index symmetry with two to six interchangeable
 lanes. Under `SYMMETRY` it takes only model values that index functions or sets
 directly; model values in scalar fields, records, or set members used as indexes
-are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next`, supports configured invariants and
-deadlock, and refuses state constraints. No compiler or toolchain is used.
+are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next` and supports configured invariants,
+deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
+is generated and has its invariants checked, and is neither counted as distinct
+nor expanded. No compiler or toolchain is used.
 
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
@@ -569,7 +596,8 @@ field names the choice. `--workers` sets the worker count for compiled
 search or Core. If `auto` picks symbolic or occupancy, the search uses one
 thread.
 
-When no finite strategy admits the model, `auto` prints
+When no finite strategy admits the model, or the one it picked then refuses
+it or outgrows its decision-diagram node budget, `auto` prints
 `dive: auto selected Core (REASON)` on standard error and runs ordinary
 `dive check` with the same arguments, store and output format, so the result
 is Core's report and exit code, the same as plain `dive check --output json`.
@@ -577,16 +605,18 @@ A JSON counterexample for a false invariant or property, a deadlock or a
 liveness word is also replayed independently and carries
 `counterexample.validation: "valid"`. Evaluation errors, assertions and
 incomplete states are Core's report unchanged.
-Core gets what is left of `--time-limit` after the finite attempt. `auto`
+Core gets what is left of `--time-limit` after the finite attempt, under the
+same `--max-memory`. A time limit, a memory limit on the whole process or an
+interrupt ends the check without running Core, and so does a counterexample
+that independent validation rejects. `auto`
 checks one configuration exhaustively. `--type-invariant NAME` selects the
 finite layout; Core checks every configured invariant and does not read it.
 `auto` refuses, by name, the options only another strategy reads, such as
 `--trace`, `--recheck`, predicates, `--refine-domains`, `--max-orbits` and
-`--path-bound`. Without
-`--max-memory`, its finite strategies use at most half of physical memory.
-Options owned by Core, such as `--store`, `--compat`, `--seed` and human output,
-route directly to Core. That route prints `dive: auto selected Core` and uses
-the ordinary Core report.
+`--path-bound`. Options owned by Core, such as `--store`, `--seed`, human
+output and the TLC profile (`--compat=tlc` or `DIVE_COMPAT=tlc`), route
+directly to Core. That route prints `dive: auto selected Core` and uses the
+ordinary Core report.
 
 ## Named induction and source obligations
 
@@ -645,7 +675,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 
 | Field | Meaning |
 | --- | --- |
-| `verdict` | `success`, `invariant-violation`, `deadlock`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
+| `verdict` | `success`, `invariant-violation`, `deadlock`, `assumption-failure`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
@@ -653,6 +683,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
+| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves; `VIEW`, so every state is visited ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)) |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
@@ -663,13 +694,24 @@ module and configuration paths where defined by the strategy. A refusal, error o
 configured constants, established without enumerating the reachable states.
 See [how symbolic results differ from TLC](../tlc-differences.md#d-049-inductive-safety-proofs).
 
+### Models without a behavior
+
+A configuration that names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or
+property asks only for the `ASSUME`s. `symbolic`, `symbolic-path` and `auto`
+evaluate them as `dive check` does and report `success` with zero states, or
+`assumption-failure`. What the assumptions print is in the row's `output`.
+
 ### Exit codes
 
 The strategies exit with Core's code for the same outcome, under the same
 `--exit-codes native|tlc` convention (default `tlc`); see
 [exit codes](reports-and-errors.md#exit-codes). A validated invariant
-violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A
-refusal or an inconclusive proof exits 3, an internal error 4, and a time or
+violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A failed
+assumption of a model without a behavior exits 10 (12 native). A path check
+that ends `bounded-safe` or `executions-too-short` exits 0: the latter means
+every execution ends before the bound, so every state was checked. A refusal
+or an inconclusive proof, `induction-inconclusive` among them, exits 3, an
+internal error 4, and a time or
 memory budget that runs out, or an interrupt, 5. An invalid combination of
 options exits 2, and a module SANY rejects exits 150 with Core's report. When
 a `--recheck` session reports several counterexamples, the first decides the
@@ -681,7 +723,9 @@ code. A refused, inconclusive or stopped check proves nothing about the model.
 every `--recheck` revision and counterexample validation. `--max-memory SIZE`
 bounds the check's growth in resident memory and must be at least 1 MiB.
 The decision diagrams or packed bitset get half of that budget. `none`
-removes either limit. A check that runs out ends with
+removes either limit. Without `--max-memory`, or with `auto`, every strategy
+and library call takes half of physical memory, or of the control group's
+limit where that is lower. A check that runs out ends with
 `verdict: "stopped"` and exit 5, and carries no counts. `SIGINT`, `SIGTERM`
 and `SIGHUP` stop a check the same way, with reason `interrupted`.
 
@@ -707,7 +751,10 @@ the number of states.
 These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
-- temporal properties, fairness, `VIEW`, action constraints, stateful
+- temporal properties, fairness, `VIEW` under `--compat=tlc` or one that is more
+  than state variables and literals in tuples and records, `ACTION_CONSTRAINT`
+  outside an exhaustive `symbolic` check of one revision or a `symbolic-path`
+  check, both without symmetry, stateful
   operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
@@ -715,11 +762,12 @@ feature:
   profile, so a `CHOOSE` takes that profile's value order. A
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
-  Module-scoped bindings (`C <- [M] D`), constant operators and
-  `Op <- Other` for a definition are refused;
-- an `INSTANCE` substitution other than a renaming or, for a constant, one
-  closed constant-level expression such as `WITH Values <- Int`
-  (`unsupported captured role`), and any enumeration of `Int` or `Nat`;
+  Operator substitutions (`Op <- Other`) and module-scoped bindings
+  (`Op <- [M] Other`) are read as `dive check` reads them. A substitution
+  whose target is itself configured, such as `H <- B` beside
+  `B <- [M] E`, and operator constants with parameters (`Op(a) = v`) are
+  refused;
+- any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and
   a `CASE` action without `OTHER` whose conditions can all be false.
@@ -727,9 +775,10 @@ feature:
   integers, strings or model values, one initial state per function; other
   codomains are refused (`Init choice over a function set with a non-atomic
   codomain`), as are `\E f \in [S -> T]` and `BOOLEAN`;
-- a `CHOOSE x \in S : P` whose members are not all integers, all Booleans,
-  all strings or all model values, a choice between strings or model values
-  under `DIVE_COMPAT=tlc`, where TLC's order is its intern order, and one
+- a `CHOOSE x \in S : P` whose members are of more than one kind, such as
+  `{1, "a"}` or `{<<1>>, <<"a">>}`, a choice that orders strings, model values
+  or record field names under `DIVE_COMPAT=tlc`, where TLC's order is its
+  intern order, and one
   that can find no witness in a state where `dive check` would evaluate it
   and stop with an error, checked against the states it reaches (see
   [reached states](#partial-operators-in-reached-states)). The conjuncts to the left of an assignment
@@ -741,11 +790,12 @@ feature:
 - a configuration the selected strategy does not admit, such as constraints
   for `compiled` or symmetry for `symbolic-path`;
 - an `INSTANCE` substitution the strategies cannot write out. Each instance
-  that binds its module's variables and constants to root variables and
-  constants is read as if written out by hand, as `InChan` and `OutChan` in
-  InnerFIFO are. Bindings to other expressions or operators, a substituted
-  read under `ENABLED`, recursive or `LET` definitions under such an
-  instance, and more than 1,024 written-out definitions are refused;
+  is read as if written out by hand, as `InChan` and `OutChan` in InnerFIFO
+  are, whether it binds names to variables, constants, other expressions or
+  operators. A binding that reads a parameter of the instance, as in
+  `I(p) == INSTANCE M WITH x <- p`, a substituted read under `ENABLED`,
+  recursive or `LET` definitions under an instance, and more than 1,024
+  written-out definitions are refused;
 - the TLC profile with `--strategy finite-induction`;
 - option combinations that ask for two different checks, such as
   `--prove-inductive` with `--write-predicate`. A worker count is accepted

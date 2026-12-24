@@ -33,11 +33,12 @@ pub(super) fn finite_request(args: &[String]) -> bool {
     if std::env::vars_os().any(|(key, _)| {
         matches!(
             key.to_str(),
-            Some("DIVE_COMPAT" | "DIVE_CORE_OPT" | "DIVE_CHAOS" | "DIVE_NATIVE_ATOM_AUDIT")
+            Some("DIVE_CORE_OPT" | "DIVE_CHAOS" | "DIVE_NATIVE_ATOM_AUDIT")
         )
     }) {
         return false;
     }
+    let mut compat = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         if !arg.starts_with('-') {
@@ -48,15 +49,21 @@ pub(super) fn finite_request(args: &[String]) -> bool {
             .map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
         let value = inline.or_else(|| it.next().map(String::as_str));
         match (key, value) {
-            ("--config" | "--time-limit", Some(_))
+            ("--config" | "--time-limit" | "--max-memory", Some(_))
             | ("--output", Some("json"))
             | ("--exit-codes", Some("native" | "tlc")) => {}
-            ("--max-memory", Some(v)) if v != "auto" => {}
+            ("--compat", Some(v)) => compat = Some(v),
             ("--workers", Some(v)) if v.parse::<u8>().is_ok_and(|w| (1..=8).contains(&w)) => {}
             _ => return false,
         }
     }
-    true
+    // Only the default profile has finite strategies; Core runs the TLC one
+    // and reports an unknown name.
+    let environment = std::env::var_os("DIVE_COMPAT").map(|v| v.to_string_lossy().into_owned());
+    matches!(
+        dive_api::compat_tlc(compat, environment.as_deref()),
+        Ok(false)
+    )
 }
 
 /// The options only the finite strategies read. `auto` takes

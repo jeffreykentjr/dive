@@ -19,16 +19,18 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::path::{self as engine, Query};
 use dive_symbolic::predicate;
-use dive_symbolic::probe::{self, Silent};
-use dive_symbolic::{Error, InputFormat, Row, Status, SymbolicInput, pyjson, pyrepr};
+use dive_symbolic::{Error, InputFormat, Json, Row, Status, SymbolicInput, pyjson, pyrepr};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
-use super::super::{ExportError, export_file, files, validate};
+use super::super::{ExportError, files, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
 const FRONTEND: &str = "Dive frontend: ";
+
+/// The verdict of a k-induction whose step does not close.
+const INCONCLUSIVE: &str = "induction-inconclusive";
 
 /// Refusal: the module or configuration changed while it was exported.
 pub(in crate::symbolic) const CHANGED: &str = "source or CFG changed during binding";
@@ -109,14 +111,9 @@ fn solve(
     };
     let mut manager = Manager::new(watch.limits())?;
     let started = Instant::now();
-    let answer = engine::check(
-        &mut manager,
-        input,
-        query,
-        watch.limits(),
-        &mut Silent,
-        &mut || started.elapsed().as_secs_f64(),
-    )?;
+    let answer = engine::check(&mut manager, input, query, watch.limits(), &mut || {
+        started.elapsed().as_secs_f64()
+    })?;
     let mut row = answer.result.clone();
     if let Some(expect) = &expect {
         if answer.trace.is_some() || !engine::same_receipt(expect, &binding, &answer.result) {
@@ -129,7 +126,7 @@ fn solve(
         if let Err(report) =
             validate::validate_trace(revision, &trace, Replay::of(request.profile()))
         {
-            return Err(Error::refusal(format!(
+            return Err(Error::Bug(format!(
                 "{}{}",
                 validate::FAILED,
                 validate::tail(&report)
@@ -155,8 +152,14 @@ fn solve(
         row.insert(key, value.clone());
     }
     watch.limits().check()?;
+    // A step that does not close proves nothing, so the request for a proof
+    // ends as every unproved one does (ADR 0173). `executions-too-short`
+    // has checked every state there is, as in Core's bounded path.
+    let inconclusive = answer.result.get("verdict").and_then(Json::as_str) == Some(INCONCLUSIVE);
     let status = if answer.trace.is_some() {
         Status::Violation
+    } else if inconclusive {
+        Status::Unsupported
     } else {
         Status::Success
     };
@@ -187,7 +190,7 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
         .into_iter()
         .map(|path| {
             fs::read(path)
-                .map(|bytes| probe::digest(&bytes))
+                .map(|bytes| dive_symbolic::formats::digest(&bytes))
                 .map_err(|error| Error::refusal(os_error(&error, path)))
         })
         .collect()
@@ -195,11 +198,13 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
 
 /// The document of `revision`, or the exporter's refusal.
 fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, Error> {
-    export_file(
+    read_and_bind(
         &revision.module,
         &revision.config,
         InputFormat::Safety,
         request.profile(),
+        // The path engine applies an `ACTION_CONSTRAINT`.
+        true,
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
@@ -389,7 +394,7 @@ Admitted == x # 3
         let receipt = folder.file("path-receipt.json");
         let (status, row) =
             folder.run(Some(2), PathReceipt::new(Some(receipt.clone()), None), None);
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(text(&row, "verdict"), "induction-inconclusive");
         let induction = row.get("induction").expect("an induction step");
         assert_eq!(induction.get("base").and_then(Json::as_str), Some("unsat"));
@@ -399,7 +404,7 @@ Admitted == x # 3
         assert!(written.contains(formats::PATH_RECEIPT) && written.ends_with("}\n"));
 
         let (status, row) = folder.run(Some(2), verify(&receipt), None);
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(row.get("receipt_rechecked"), Some(&Json::Bool(true)));
 
         let forged = folder.file("forged-receipt.json");
@@ -512,7 +517,7 @@ TypeOK == x \in 0..4
 ";
         folder.write(source, DEFAULT_CFG);
         let (status, row) = folder.query(vec![3], Some(1));
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(text(&row, "verdict"), "induction-inconclusive");
         assert_eq!(row.get("model_proved"), Some(&Json::Bool(false)));
         let step = row.get("induction").expect("an induction step");
@@ -525,6 +530,41 @@ TypeOK == x \in 0..4
         folder.write(source, &format!("{DEFAULT_CFG}CHECK_DEADLOCK FALSE\n"));
         let (_, row) = folder.query(vec![3], Some(1));
         assert_eq!(text(&row, "verdict"), "inductive-safety");
+    }
+
+    #[test]
+    fn a_configuration_without_an_invariant_checks_deadlock() {
+        let folder = Folder::new("deadlock-only");
+        let check_cfg = || {
+            let request = CheckRequest::new(
+                folder.file("PathControls.tla"),
+                folder.file("PathControls.cfg"),
+                Strategy::symbolic_path(vec![5], None, PathReceipt::default()),
+            );
+            let mut printed = Vec::new();
+            let outcome =
+                check(&request, &mut |row| printed.push(row.clone())).expect("a valid request");
+            let Outcome::Done(status) = outcome else {
+                panic!("no row: {outcome:?}");
+            };
+            (status, printed.remove(0))
+        };
+        // `x` stays 0, or walks 0 to 3 and has no step there.
+        let stuck = SOURCE.replace("x' = 0", "x' = 1");
+        assert_ne!(stuck, SOURCE);
+        for deadlock in ["", "CHECK_DEADLOCK TRUE\n"] {
+            let cfg = format!("INIT Init\nNEXT Next\n{deadlock}");
+            folder.write(SOURCE, &cfg);
+            let (status, row) = check_cfg();
+            assert_eq!(status, Status::Success, "{row:?}");
+            assert_eq!(text(&row, "verdict"), "bounded-safe");
+            folder.write(&stuck, &cfg);
+            let (_, row) = check_cfg();
+            assert_eq!(text(&row, "verdict"), "deadlock", "{row:?}");
+        }
+        folder.write(&stuck, "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n");
+        let (status, row) = check_cfg();
+        assert_eq!(status, Status::Success, "{row:?}");
     }
 
     #[test]
@@ -552,21 +592,6 @@ TypeOK == x \in 0..4
     #[test]
     fn refusals_before_binding_name_the_configuration() {
         let folder = Folder::new("refusals");
-        for (cfg, refusal) in [
-            (
-                "INIT Init\nNEXT Next\nINVARIANTS TypeOK Safe\nCHECK_DEADLOCK TRUE\n",
-                "symbolic paths with explicit CHECK_DEADLOCK TRUE",
-            ),
-            (
-                "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n",
-                "symbolic paths require a configured invariant",
-            ),
-        ] {
-            folder.write(SOURCE, cfg);
-            let (status, row) = folder.run(None, PathReceipt::default(), None);
-            assert_eq!(status, Status::Unsupported);
-            assert_eq!(reason(&row), refusal);
-        }
         let fixtures =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/symbolic/fixtures");
         let request = CheckRequest::new(

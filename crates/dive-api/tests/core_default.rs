@@ -2,8 +2,7 @@
 //! exactly what explicit Core reports, and what Core does not implement is a
 //! named refusal (exit 3), never a fallback to another engine.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_default.json");
 
 use std::path::{Path, PathBuf};
@@ -218,4 +217,24 @@ fn apalache_placeholders_are_refused_by_default_and_kept_under_compat() {
         assert_eq!(compat["verdict"], "success", "{init}: {compat}");
     }
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}
+
+/// D-065: the counterexample includes the violating successor however wide
+/// the next-state choice is; TLC prints the initial state alone.
+#[test]
+fn a_wide_successor_violation_prints_both_states() {
+    let spec = repo().join(
+        "conformance/corpus/interval-streaming/specifications/WideIntervalNext/WideIntervalNext.tla",
+    );
+    for compat_tlc in [false, true] {
+        let mut req = request(&spec);
+        req.compat_tlc = compat_tlc;
+        let report = run(&req);
+        assert_eq!(report["verdict"], "invariant-violation", "{report}");
+        let human = report["human"].as_str().unwrap_or_default();
+        assert!(
+            human.contains("x = -1") && human.contains("x = 0"),
+            "{human}"
+        );
+    }
 }

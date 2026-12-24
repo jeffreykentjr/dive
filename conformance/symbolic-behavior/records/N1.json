@@ -1,0 +1,6 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"N1","entries":[
+{"answers":[{"layout":"Layout","property":"Safety","result":"proved"}],"exit":0,"id":"named-ring","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
+{"answers":[{"reason":"undischarged Inc preservation clause 1; symbolic source valuation {'pc': 'a', 'n': 1, 'pair': {'seq': [0, 1]}}","result":"inconclusive"}],"exit":3,"id":"named-ring-weak"},
+{"answers":[{"reason":"undischarged safety implication; symbolic source valuation {'pc': 'a', 'n': 2, 'pair': {'seq': [0, 1]}}","result":"inconclusive"}],"exit":3,"id":"named-ring-unsafe"},
+{"answers":[{"reason":"undischarged complete finite destination layout; symbolic source valuation {'n': 1}","result":"inconclusive"}],"exit":3,"id":"named-escape"}
+]}

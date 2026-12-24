@@ -74,6 +74,13 @@ path = "conformance/corpus/bits-override"
 license = "MIT"
 layout = "examples-manifest"
 
+# CONSTRAINT under the compiled search, graded against the pinned TLC.
+[[corpus]]
+id = "compiled-constraint"
+path = "conformance/corpus/compiled-constraint"
+license = "MIT"
+layout = "examples-manifest"
+
 # Symmetry over model values inside set keys, and the neighboring symbolic
 # symmetry and whole-value cases, graded against the pinned TLC.
 [[corpus]]
@@ -87,6 +94,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-induction"
 path = "conformance/corpus/symbolic-induction"
+license = "MIT"
+layout = "examples-manifest"
+
+# Models where only what binding substitutes violates an invariant.
+[[corpus]]
+id = "symbolic-replacements"
+path = "conformance/corpus/symbolic-replacements"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -375,7 +389,6 @@ path = "conformance/corpus/constant-retry-lazy"
 license = "MIT"
 layout = "examples-manifest"
 
-
 # Finite generator errors before completed-row temporal analysis (#737).
 [[corpus]]
 id = "next-error-temporal"
@@ -632,10 +645,38 @@ path = "conformance/corpus/fcnset-lazy-range"
 license = "MIT"
 layout = "examples-manifest"
 
+# Record application by string key in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-record-apply"
+path = "conformance/corpus/symbolic-record-apply"
+license = "MIT"
+layout = "examples-manifest"
+
+# `IsFiniteSet` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-finite-set"
+path = "conformance/corpus/symbolic-finite-set"
+license = "MIT"
+layout = "examples-manifest"
+
+# The `TLC` module's operators in the symbolic strategies (#1977).
+[[corpus]]
+id = "symbolic-tlc-module"
+path = "conformance/corpus/symbolic-tlc-module"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"
 path = "conformance/corpus/cfg-wide-integers"
+license = "MIT"
+layout = "examples-manifest"
+
+# Tuples of different lengths in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-tuple-equality"
+path = "conformance/corpus/symbolic-tuple-equality"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -647,10 +688,24 @@ path = "conformance/corpus/let-operator-roles"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT outside a domain and on whole values in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-except"
+path = "conformance/corpus/symbolic-except"
+license = "MIT"
+layout = "examples-manifest"
+
 # Interval membership, Cardinality, equality and subset, pinned from TLC (#1761).
 [[corpus]]
 id = "interval-ends"
 path = "conformance/corpus/interval-ends"
+license = "MIT"
+layout = "examples-manifest"
+
+# Partial operator arguments in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-lazy-arguments"
+path = "conformance/corpus/symbolic-lazy-arguments"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -659,6 +714,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "function-state-invariant-errors"
 path = "conformance/corpus/function-state-invariant-errors"
+license = "MIT"
+layout = "examples-manifest"
+
+# Quantifiers that stop before a partial operator in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-quantifiers"
+path = "conformance/corpus/symbolic-quantifiers"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -696,6 +758,13 @@ path = "conformance/corpus/init-operator-arguments"
 license = "MIT"
 layout = "examples-manifest"
 
+# A repeated primed assignment in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-repeated-assignment"
+path = "conformance/corpus/symbolic-repeated-assignment"
+license = "MIT"
+layout = "examples-manifest"
+
 # Counts at an invariant error on an initial state: TLC's diagnostic replay
 # counts every initial state again (#1782, D-056), pinned from TLC.
 [[corpus]]
@@ -720,9 +789,112 @@ path = "conformance/corpus/simulation-stops"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT on a record at a tuple, which TLC refuses and TLA+ answers (#2058).
+[[corpus]]
+id = "except-record-tuple-key"
+path = "conformance/corpus/except-record-tuple-key"
+license = "MIT"
+layout = "examples-manifest"
+
+# CHOOSE over records, tuples and sets in the symbolic strategies (#2150).
+[[corpus]]
+id = "symbolic-choose-compound"
+path = "conformance/corpus/symbolic-choose-compound"
+license = "MIT"
+layout = "examples-manifest"
+
 # An EXCEPT update calls a LET operator written under another update (#1934).
 [[corpus]]
 id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
+license = "MIT"
+layout = "examples-manifest"
+
+# A cfg substitution that makes a definition call itself (#2139).
+[[corpus]]
+id = "substitution-recursion"
+path = "conformance/corpus/substitution-recursion"
+license = "MIT"
+layout = "examples-manifest"
+
+# IsFiniteSet of a value that is not a set (#2127), pinned from TLC.
+[[corpus]]
+id = "isfinite-nonset"
+path = "conformance/corpus/isfinite-nonset"
+license = "MIT"
+layout = "examples-manifest"
+
+# Configurations with ALIAS, which the symbolic strategies accept (#1984).
+[[corpus]]
+id = "symbolic-alias"
+path = "conformance/corpus/symbolic-alias"
+license = "MIT"
+layout = "examples-manifest"
+
+# A global cfg value or substitution over a module-scoped one (#2138).
+[[corpus]]
+id = "substitution-precedence"
+path = "conformance/corpus/substitution-precedence"
+license = "MIT"
+layout = "examples-manifest"
+
+# Specification and configuration forms the symbolic front end admits (#2068).
+[[corpus]]
+id = "symbolic-front-end"
+path = "conformance/corpus/symbolic-front-end"
+license = "MIT"
+layout = "examples-manifest"
+
+# `SetToSeq` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-set-to-seq"
+path = "conformance/corpus/symbolic-set-to-seq"
+license = "MIT"
+layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-instance"
+path = "conformance/corpus/symbolic-instance"
+license = "MIT"
+layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-action"
+path = "conformance/corpus/symbolic-action"
+license = "MIT"
+layout = "examples-manifest"
+
+# Membership in `Seq(S)` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-seq-membership"
+path = "conformance/corpus/symbolic-seq-membership"
+license = "MIT"
+layout = "examples-manifest"
+
+# Folds and `Quantify` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-folds"
+path = "conformance/corpus/symbolic-folds"
+license = "MIT"
+layout = "examples-manifest"
+
+# Set maps and functions over several bound variables (#1960).
+[[corpus]]
+id = "symbolic-multiple-binders"
+path = "conformance/corpus/symbolic-multiple-binders"
+license = "MIT"
+layout = "examples-manifest"
+
+# `x' \in` a computed set in the symbolic strategies (#1960).
+[[corpus]]
+id = "symbolic-next-sets"
+path = "conformance/corpus/symbolic-next-sets"
+license = "MIT"
+layout = "examples-manifest"
+
+# `^` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-power"
+path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"

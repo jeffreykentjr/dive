@@ -21,7 +21,6 @@ use std::sync::Arc;
 
 use dive_ir::{ExprId, Ir};
 use dive_symbolic::input::{InputFormat, NamedExpr, Profile, SymbolicInput};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyjson::{self, Json, Style};
 use dive_symbolic::whole::search::{self as whole_search, Checked};
 use dive_symbolic::whole::value::{WValue, powerset, union_members};
@@ -57,6 +56,7 @@ fn document(source: &str, invariants: &[&str], check_deadlock: bool) -> Symbolic
         assumptions: Vec::new(),
         check_deadlock,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,
@@ -151,9 +151,14 @@ fn fresh_checks_agree_with_python() {
             let id = case["id"].as_str().expect("an id");
             let doc = case_document(case);
             let mut session = Session::new(Limits::default());
-            let step = session.step(&doc, &Options::default(), &mut Silent);
+            let step = session.step(&doc, &Options::default());
             let outcome = &case["outcome"];
-            if outcome == "bits" {
+            // Declared differences (FIX1959.toml): TLC reads a repeated
+            // assignment as a test, which holds in both of these.
+            if ["repeated-assignment", "repeated-frame"].contains(&id) {
+                let step = step.unwrap_or_else(|error| panic!("{id}: {error:?}"));
+                assert!(step.finding.is_none(), "{id}");
+            } else if outcome == "bits" {
                 let step = step.unwrap_or_else(|error| panic!("{id}: {error:?}"));
                 assert_ne!(
                     step.row.get("encoding"),
@@ -190,7 +195,7 @@ fn fixtures_equal_export_replay() {
         for entry in fixture["models"].as_array().expect("models") {
             let id = entry["id"].as_str().expect("an id");
             let doc = case_document(cases[entry["case"].as_str().expect("a case")]);
-            let mut model = whole::bind(&doc, layout(&doc), &Limits::default(), &mut Silent)
+            let mut model = whole::bind(&doc, layout(&doc), &Limits::default())
                 .unwrap_or_else(|error| panic!("{id}: {error:?}"));
             let exported = json(&whole_search::fixture(&mut model).expect("a fixture"));
             assert_eq!(exported, entry["body"], "{id}");
@@ -226,10 +231,9 @@ fn cells_equal_check_values() {
                         (usize::try_from(index).expect("an index"), value(&pair[1]))
                     })
                     .collect();
-                let mut model = whole::bind(&doc, layout(&doc), &Limits::default(), &mut Silent)
+                let mut model = whole::bind(&doc, layout(&doc), &Limits::default())
                     .unwrap_or_else(|error| panic!("{id}: {error:?}"));
-                let result =
-                    whole_search::check_values(&mut model, &fixed, false, false, &mut Silent);
+                let result = whole_search::check_values(&mut model, &fixed, false, false);
                 let outcome = &cell["outcome"];
                 match (result, outcome["refusal"].as_str()) {
                     (Err(Error::Refusal(text)), Some(reason)) => {
@@ -254,15 +258,8 @@ fn a_fixed_value_outside_the_alphabet_is_refused() {
         let fixture = fixture();
         let case = &fixture["cases"][0];
         let doc = case_document(case);
-        let mut model =
-            whole::bind(&doc, layout(&doc), &Limits::default(), &mut Silent).expect("a model");
-        let refused = whole_search::check_values(
-            &mut model,
-            &[(1, WValue::from(7))],
-            false,
-            false,
-            &mut Silent,
-        );
+        let mut model = whole::bind(&doc, layout(&doc), &Limits::default()).expect("a model");
+        let refused = whole_search::check_values(&mut model, &[(1, WValue::from(7))], false, false);
         assert_eq!(
             refused.map(|_| ()),
             Err(Error::refusal("fixed value outside the alphabet of x"))
@@ -333,10 +330,10 @@ fn numerals_follow_the_profile() {
                       Init == TypeInvariant\nNext == UNCHANGED <<r, x>>\n====\n";
         let mut doc = document(source, &["TypeInvariant"], true);
         doc.profile = Profile::Default;
-        let bound = whole::bind(&doc, layout(&doc), &Limits::default(), &mut Silent);
+        let bound = whole::bind(&doc, layout(&doc), &Limits::default());
         assert!(bound.is_ok(), "{:?}", bound.err());
         doc.profile = Profile::Tlc;
-        let refused = whole::bind(&doc, layout(&doc), &Limits::default(), &mut Silent);
+        let refused = whole::bind(&doc, layout(&doc), &Limits::default());
         assert_eq!(
             refused.map(|_| ()),
             Err(Error::refusal("integer outside the nominal TLC range"))
@@ -370,12 +367,7 @@ fn only_a_plain_record_layout_falls_back() {
     );
     // FiniteValueModel's own configuration check, for a caller that binds
     // without asking whole_record_layout first.
-    let refused = whole::bind(
-        &constrained,
-        doc.invariants[0].expr,
-        &Limits::default(),
-        &mut Silent,
-    );
+    let refused = whole::bind(&constrained, doc.invariants[0].expr, &Limits::default());
     assert_eq!(
         refused.map(|_| ()),
         Err(Error::refusal(

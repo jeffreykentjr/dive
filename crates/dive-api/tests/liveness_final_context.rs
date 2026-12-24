@@ -6,10 +6,8 @@
 //! evaluator host Core does not accept.
 #![allow(clippy::expect_used, clippy::panic, reason = "boundary assertions")]
 
-#[path = "support/core_final.rs"]
-mod core_final;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::core_final;
+use crate::refused;
 
 use core_final::Outcome;
 use dive_runtime::CheckOptions;

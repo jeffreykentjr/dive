@@ -1,9 +1,7 @@
 //! Configured RNG soundness repair reaches the public API before effects.
 #![allow(clippy::expect_used, reason = "test assertions")]
-#[path = "support/memory_observations.rs"]
-mod memory_observations;
-#[path = "support/refused.rs"]
-mod refused;
+use crate::memory_observations;
+use crate::refused;
 
 use dive_api::{CheckRequest, Store};
 #[test]

@@ -1,0 +1,252 @@
+//! The operators of the `TLC` module: `:>`, `@@`, `Assert`, `Print` and
+//! `PrintT`.
+//!
+//! The symbolic strategies print nothing. A printed or asserted message is
+//! still evaluated, component by component for a tuple, so that what TLC
+//! would stop on is not passed over.
+
+use dive_ir::{Arg, Expr, ExprId, StdOp};
+
+use super::Taken;
+use crate::bdd::Bdd;
+use crate::dialect;
+use crate::error::{Error, require};
+use crate::eval::{self, structural};
+use crate::model::{Assigned, Cx, Env};
+use crate::ops;
+use crate::ordered::OrderedMap;
+use crate::pyrepr::{self, Key};
+use crate::value::{Atom, Function, Value};
+
+/// The reason a reached state with a failing `Assert` is refused with.
+const ASSERT_FAILED: &str = "Assert evaluated to FALSE";
+
+/// The reason `@@` is refused with when its domain depends on the state.
+const VARYING_DOMAIN: &str = "@@ of functions whose domain depends on the state";
+
+/// The value of an application of `op`, if it is one of this family's.
+pub(super) fn std_op(
+    cx: &mut Cx<'_>,
+    op: StdOp,
+    args: &[Arg],
+    env: &Env,
+    assigned: &Assigned,
+) -> Taken {
+    let exprs: Option<Vec<ExprId>> = args
+        .iter()
+        .map(|arg| match arg {
+            Arg::Expr { expr, .. } => Some(*expr),
+            Arg::Op { .. } => None,
+        })
+        .collect();
+    match (op, exprs?.as_slice()) {
+        (StdOp::TlcMakeFcn, &[key, value]) => Some(make(cx, key, value, env, assigned)),
+        (StdOp::TlcCombineFcn, &[left, right]) => Some(combine(cx, left, right, env, assigned)),
+        (StdOp::TlcAssert, &[condition, message]) => {
+            Some(assert(cx, condition, message, env, assigned))
+        }
+        (StdOp::TlcPrint, &[message, value]) => Some(
+            read(cx, message, env, assigned).and_then(|()| eval::eval(cx, value, env, assigned)),
+        ),
+        (StdOp::TlcPrintT, &[message]) => {
+            Some(read(cx, message, env, assigned).map(|()| Value::Bool(cx.manager.constant(true))))
+        }
+        _ => None,
+    }
+}
+
+/// Evaluates a message that is not printed.
+fn read(cx: &mut Cx<'_>, message: ExprId, env: &Env, assigned: &Assigned) -> Result<(), Error> {
+    if let Expr::Tuple(items) = &eval::node(cx.ir, message)?.expr {
+        return cx.nested(|cx| {
+            items
+                .iter()
+                .try_for_each(|&item| read(cx, item, env, assigned))
+        });
+    }
+    eval::eval(cx, message, env, assigned).map(drop)
+}
+
+/// `Assert(condition, message)`: the condition, with the states where it is
+/// false recorded as those of a partial operator, where TLC stops.
+fn assert(
+    cx: &mut Cx<'_>,
+    condition: ExprId,
+    message: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let value = eval::eval(cx, condition, env, assigned)?;
+    read(cx, message, env, assigned)?;
+    let holds = dialect::boolean(cx, &value)?;
+    let fails = cx.manager.not(&holds)?;
+    ops::partial(cx, &fails, ASSERT_FAILED)?;
+    Ok(Value::Bool(holds))
+}
+
+/// `key :> value`: the function on `{key}`.
+fn make(
+    cx: &mut Cx<'_>,
+    key: ExprId,
+    value: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let mut key = eval::eval(cx, key, env, assigned)?;
+    if let Value::Bool(truth) = &key {
+        key = ops::boolean_atom(cx, truth)?;
+    }
+    let key = ops::key(cx, &key)?;
+    let value = eval::eval(cx, value, env, assigned)?;
+    let mut function = OrderedMap::new();
+    function.insert(key, value);
+    Ok(Function(function).into())
+}
+
+/// `left @@ right`: the function on both domains, `left` first where they
+/// meet. When an operand is a record held as one scalar and the result can
+/// be, the result is too, so that it can be a member of a set of records.
+fn combine(
+    cx: &mut Cx<'_>,
+    left: ExprId,
+    right: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let left = eval::eval(cx, left, env, assigned)?;
+    let right = eval::eval(cx, right, env, assigned)?;
+    let scalar = matches!(left, Value::Atom(_)) || matches!(right, Value::Atom(_));
+    let mut entries = entries(cx, &left)?;
+    for (key, value) in self::entries(cx, &right)? {
+        if !entries.iter().any(|(seen, _)| *seen == key) {
+            entries.push((key, value));
+        }
+    }
+    let mut function: OrderedMap<Key, Value> = entries.into_iter().collect();
+    ops::comparable([function.keys()])?;
+    let order = pyrepr::sorted(function.keys().cloned())?;
+    function = order
+        .into_iter()
+        .filter_map(|key| {
+            let value = function.get(&key).cloned()?;
+            Some((key, value))
+        })
+        .collect();
+    if scalar
+        && cx.model.doc.symmetry.is_none()
+        && let Some(record) = record(cx, &function)?
+    {
+        return Ok(record);
+    }
+    Ok(Function(function).into())
+}
+
+/// The arguments and values of a function held as a function, a record or
+/// a tuple.
+fn entries(cx: &mut Cx<'_>, value: &Value) -> Result<Vec<(Key, Value)>, Error> {
+    let not_function = || Error::refusal("@@ of a value that is not a function");
+    if let Value::Function(function) = value {
+        return Ok(function
+            .0
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect());
+    }
+    let whole = structural::whole(cx, value)?;
+    let Value::Atom(atom) = &whole else {
+        return Err(not_function());
+    };
+    let mut domain: Option<Vec<Key>> = None;
+    let mut values: Vec<Atom> = Vec::new();
+    for (alternative, when) in atom.0.iter() {
+        if cx.manager.is_false(when) || alternative.is_padding() {
+            continue;
+        }
+        let (keys, items): (Vec<Key>, Vec<&Key>) = match alternative {
+            Key::Record(fields) => fields
+                .iter()
+                .map(|(name, item)| (Key::Str(name.clone()), item))
+                .unzip(),
+            Key::Tuple(items) => (1_i64..).map(Key::Int).zip(items).unzip(),
+            _ => return Err(not_function()),
+        };
+        match &domain {
+            None => {
+                values = vec![Atom::default(); keys.len()];
+                domain = Some(keys);
+            }
+            Some(domain) => require(*domain == keys, VARYING_DOMAIN)?,
+        }
+        for (value, item) in values.iter_mut().zip(items) {
+            add(cx, value, item, when)?;
+        }
+    }
+    let domain = domain.ok_or_else(not_function)?;
+    let mut out = Vec::with_capacity(domain.len());
+    for (key, atom) in domain.into_iter().zip(values) {
+        let only = match atom.0.len() {
+            1 => atom.0.keys().next().cloned(),
+            _ => None,
+        };
+        let value = if let Some(only) = only {
+            ops::atom(cx, &only)?
+        } else {
+            require(
+                !atom.0.keys().any(|key| matches!(key, Key::Subset(_))),
+                "@@ of a record whose set field depends on the state",
+            )?;
+            atom.into()
+        };
+        out.push((key, value));
+    }
+    Ok(out)
+}
+
+/// Adds the alternative `item` under `when` to `atom`.
+fn add(cx: &mut Cx<'_>, atom: &mut Atom, item: &Key, when: &Bdd) -> Result<(), Error> {
+    let merged = match atom.0.get(item) {
+        Some(before) => cx.manager.or(before, when)?,
+        None => when.clone(),
+    };
+    atom.0.insert(item.clone(), merged);
+    Ok(())
+}
+
+/// A function on strings with scalar values as the scalar of its records,
+/// one alternative per combination of the values'; `None` for another.
+fn record(cx: &mut Cx<'_>, function: &OrderedMap<Key, Value>) -> Result<Option<Value>, Error> {
+    let mut records: Vec<(Vec<(String, Key)>, Bdd)> = vec![(Vec::new(), cx.manager.constant(true))];
+    for (key, value) in function.iter() {
+        let Key::Str(name) = key else {
+            return Ok(None);
+        };
+        let value = match value {
+            Value::Bool(truth) => ops::boolean_atom(cx, truth)?,
+            other => other.clone(),
+        };
+        let Value::Atom(atom) = value else {
+            return Ok(None);
+        };
+        let mut longer = Vec::new();
+        for (fields, when) in &records {
+            for (item, also) in atom.0.iter() {
+                let both = cx.manager.and(when, also)?;
+                if cx.manager.is_false(&both) {
+                    continue;
+                }
+                let mut fields = fields.clone();
+                fields.push((name.clone(), item.clone()));
+                longer.push((fields, both));
+            }
+        }
+        require(
+            longer.len() <= 16_384,
+            "record domain exceeds 16384 alternatives",
+        )?;
+        records = longer;
+    }
+    let items = records
+        .into_iter()
+        .map(|(fields, when)| (Key::Record(fields), when));
+    Ok(Some(items.collect::<Atom>().into()))
+}

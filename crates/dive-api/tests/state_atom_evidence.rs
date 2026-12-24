@@ -1,8 +1,7 @@
 //! Source-bound rows require certified demand and fresh finite validation.
 //! State-label diagnostics retain their source without certifying a row error.
 #![allow(clippy::expect_used, reason = "failure transport assertions")]
-#[path = "support/refused.rs"]
-mod refused;
+use crate::refused;
 
 #[test]
 fn ordinary_file_reports_require_certified_error_and_actual_source_row_counts() {

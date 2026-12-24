@@ -1,8 +1,7 @@
 //! ENABLED through set and function constructors never certifies a disabled action that has a successor.
 #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
 
-#[path = "support/core_final.rs"]
-mod core_final;
+use crate::core_final;
 
 use dive_eval::St;
 use dive_model::{BindOptions, Model, Pred};

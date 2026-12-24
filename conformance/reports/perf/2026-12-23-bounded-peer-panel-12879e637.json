@@ -1,0 +1,873 @@
+{
+ "schema": "dive-symbolic-peer-panel-v1",
+ "date": "2026-12-23",
+ "source": "12879e63715d42516d409e17d83a534c8f395671",
+ "host": "one c7i.4xlarge, SMT off (8 CPUs, all available to each checker), Linux, one checker at a time",
+ "method": "the 46 original Examples configurations at five transitions with scripts/perf/scale/bounded-peer-panel.py; three passes of Manyan and Apalache alternating with three of dive symbolic-path; fresh process per cell, 90 s limit",
+ "previous": "2026-12-23-symbolic-baseline-b7b501361.json",
+ "peer_panel": {
+  "pins": {
+   "examples": "ca168055339d5cbcee95b7eefcb97c1ee59f9914",
+   "manyan": "a39816a873a2c2aabc00dbcef50908e996f3d44b",
+   "apalache": "0.63.0",
+   "transition_bound": 5,
+   "java": "openjdk version \"21.0.13.1\" 2026-11-17",
+   "binaries_sha256": {
+    "manyan": "bc103621c666a8c553c747cfc816e7134f4bad5c65bc2b88d99213ed5e547138",
+    "apalache-mc": "f8d4643705369d0642d9345a479e7cc8b7929710dc966e7f9a374bf03e526fe4",
+    "apalache.jar": "f2d43f2e279a657be50b2ecec3a013ba2915266008a2562b38412c3269347dc9"
+   }
+  },
+  "agrees_with_apalache": 46,
+  "agrees_with_manyan": 45,
+  "configurations": 46,
+  "total_wall_s_per_pass": {
+   "manyan": [
+    1.69,
+    1.69,
+    1.7
+   ],
+   "apalache": [
+    262.78,
+    264.61,
+    267.22
+   ],
+   "dive": [
+    5.16,
+    5.11,
+    5.17
+   ]
+  },
+  "cell": "[outcome, median wall s, peak RSS MiB]",
+  "rows": [
+   {
+    "cfg": "CigaretteSmokers/APCigaretteSmokers.cfg",
+    "manyan": [
+     "NoError",
+     0.006,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.22,
+     279
+    ],
+    "dive": [
+     "NoError",
+     0.019,
+     27
+    ]
+   },
+   {
+    "cfg": "CoffeeCan/APCoffeeCan.cfg",
+    "manyan": [
+     "NoError",
+     0.013,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     1.916,
+     233
+    ],
+    "dive": [
+     "NoError",
+     0.015,
+     25
+    ]
+   },
+   {
+    "cfg": "DieHard/APDieHarder.cfg",
+    "manyan": [
+     "NoError",
+     0.046,
+     9
+    ],
+    "apalache": [
+     "NoError",
+     4.479,
+     251
+    ],
+    "dive": [
+     "NoError",
+     0.013,
+     25
+    ]
+   },
+   {
+    "cfg": "DiningPhilosophers/APDiningPhilosophersPCal.cfg",
+    "manyan": [
+     "NoError",
+     0.008,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     8.692,
+     437
+    ],
+    "dive": [
+     "NoError",
+     0.029,
+     31
+    ]
+   },
+   {
+    "cfg": "Disruptor/APDisruptor_MPMC.cfg",
+    "manyan": [
+     "NoError",
+     0.01,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     4.638,
+     318
+    ],
+    "dive": [
+     "NoError",
+     0.043,
+     39
+    ]
+   },
+   {
+    "cfg": "Disruptor/APDisruptor_SPMC.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.706,
+     272
+    ],
+    "dive": [
+     "NoError",
+     0.038,
+     35
+    ]
+   },
+   {
+    "cfg": "EinsteinRiddle/Einstein.cfg",
+    "manyan": [
+     "Error FindSolution 1",
+     0.015,
+     8
+    ],
+    "apalache": [
+     "Error FindSolution 1",
+     2.579,
+     295
+    ],
+    "dive": [
+     "Error FindSolution 1",
+     0.657,
+     32
+    ]
+   },
+   {
+    "cfg": "FiniteMonotonic/APCRDT.cfg",
+    "manyan": [
+     "NoError",
+     0.018,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     17.65,
+     433
+    ],
+    "dive": [
+     "NoError",
+     0.024,
+     27
+    ]
+   },
+   {
+    "cfg": "FiniteMonotonic/APReplicatedLog.cfg",
+    "manyan": [
+     "NoError",
+     0.006,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.068,
+     252
+    ],
+    "dive": [
+     "NoError",
+     0.019,
+     25
+    ]
+   },
+   {
+    "cfg": "FlashProtocol/APFlashWithMutex.cfg",
+    "manyan": [
+     "NoError",
+     0.758,
+     22
+    ],
+    "apalache": [
+     "NoError",
+     64.197,
+     543
+    ],
+    "dive": [
+     "NoError",
+     0.131,
+     77
+    ]
+   },
+   {
+    "cfg": "GermanProtocol/APGermanCMPWithMutex.cfg",
+    "manyan": [
+     "NoError",
+     0.01,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     2.728,
+     283
+    ],
+    "dive": [
+     "NoError",
+     0.021,
+     27
+    ]
+   },
+   {
+    "cfg": "GermanProtocol/APGermanControl.cfg",
+    "manyan": [
+     "NoError",
+     0.011,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.411,
+     271
+    ],
+    "dive": [
+     "NoError",
+     0.018,
+     27
+    ]
+   },
+   {
+    "cfg": "GermanProtocol/APGermanData.cfg",
+    "manyan": [
+     "NoError",
+     0.02,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     3.721,
+     404
+    ],
+    "dive": [
+     "NoError",
+     0.054,
+     69
+    ]
+   },
+   {
+    "cfg": "MisraReachability/APParReach.cfg",
+    "manyan": [
+     "NoError",
+     0.01,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     2.921,
+     323
+    ],
+    "dive": [
+     "NoError",
+     0.044,
+     45
+    ]
+   },
+   {
+    "cfg": "MissionariesAndCannibals/APMissionariesAndCannibals.cfg",
+    "manyan": [
+     "NoError",
+     0.006,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.308,
+     285
+    ],
+    "dive": [
+     "NoError",
+     0.019,
+     25
+    ]
+   },
+   {
+    "cfg": "Moving_Cat_Puzzle/APCat.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     1.895,
+     240
+    ],
+    "dive": [
+     "NoError",
+     0.012,
+     23
+    ]
+   },
+   {
+    "cfg": "ReadersWriters/APReadersWriters.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     2.459,
+     266
+    ],
+    "dive": [
+     "NoError",
+     0.522,
+     69
+    ]
+   },
+   {
+    "cfg": "SpanningTree/APSpanTree.cfg",
+    "manyan": [
+     "ExecutionsTooShort",
+     0.019,
+     8
+    ],
+    "apalache": [
+     "ExecutionsTooShort",
+     2.0,
+     251
+    ],
+    "dive": [
+     "ExecutionsTooShort",
+     0.02,
+     27
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/AsynchronousInterface/APAsynchInterface.cfg",
+    "manyan": [
+     "NoError",
+     0.003,
+     3
+    ],
+    "apalache": [
+     "NoError",
+     1.639,
+     225
+    ],
+    "dive": [
+     "NoError",
+     0.011,
+     23
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/AsynchronousInterface/APChannel.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     3
+    ],
+    "apalache": [
+     "NoError",
+     1.762,
+     234
+    ],
+    "dive": [
+     "NoError",
+     0.011,
+     23
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/Composing/APChannel.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     3
+    ],
+    "apalache": [
+     "NoError",
+     1.745,
+     228
+    ],
+    "dive": [
+     "NoError",
+     0.011,
+     23
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/Composing/APHourClock.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     1.513,
+     218
+    ],
+    "dive": [
+     "NoError",
+     0.009,
+     21
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/FIFO/APChannel.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     3
+    ],
+    "apalache": [
+     "NoError",
+     1.741,
+     229
+    ],
+    "dive": [
+     "NoError",
+     0.011,
+     23
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/FIFO/APInnerFIFO.cfg",
+    "manyan": [
+     "NoError",
+     0.006,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.045,
+     250
+    ],
+    "dive": [
+     "NoError",
+     0.024,
+     29
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/FIFO/APInnerFIFOInstanced.cfg",
+    "manyan": [
+     "NoError",
+     0.006,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.01,
+     235
+    ],
+    "dive": [
+     "NoError",
+     0.018,
+     25
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/FIFO/APMCInnerFIFO.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.093,
+     240
+    ],
+    "dive": [
+     "NoError",
+     0.021,
+     27
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/HourClock/APHourClock.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     1.514,
+     220
+    ],
+    "dive": [
+     "NoError",
+     0.009,
+     21
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/HourClock/APHourClock2.cfg",
+    "manyan": [
+     "NoError",
+     0.012,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     1.543,
+     220
+    ],
+    "dive": [
+     "NoError",
+     0.011,
+     23
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/Liveness/APHourClock.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     1.519,
+     217
+    ],
+    "dive": [
+     "NoError",
+     0.01,
+     21
+    ]
+   },
+   {
+    "cfg": "SpecifyingSystems/Liveness/APLiveHourClock.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     1.564,
+     219
+    ],
+    "dive": [
+     "NoError",
+     0.01,
+     23
+    ]
+   },
+   {
+    "cfg": "acp/APACP_SB.cfg",
+    "manyan": [
+     "NoError",
+     0.011,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     4.038,
+     438
+    ],
+    "dive": [
+     "NoError",
+     0.031,
+     31
+    ]
+   },
+   {
+    "cfg": "barriers/APBarrier.cfg",
+    "manyan": [
+     "NoError",
+     0.004,
+     4
+    ],
+    "apalache": [
+     "NoError",
+     2.1,
+     254
+    ],
+    "dive": [
+     "NoError",
+     0.012,
+     23
+    ]
+   },
+   {
+    "cfg": "bcastFolklore/APbcastFolklore.cfg",
+    "manyan": [
+     "NoError",
+     0.01,
+     6
+    ],
+    "apalache": [
+     "NoError",
+     4.067,
+     417
+    ],
+    "dive": [
+     "NoError",
+     0.081,
+     41
+    ]
+   },
+   {
+    "cfg": "bosco/APbosco.cfg",
+    "manyan": [
+     "NoError",
+     0.067,
+     9
+    ],
+    "apalache": [
+     "NoError",
+     25.368,
+     507
+    ],
+    "dive": [
+     "NoError",
+     1.21,
+     173
+    ]
+   },
+   {
+    "cfg": "c1cs/APc1cs.cfg",
+    "manyan": [
+     "NoError",
+     0.365,
+     27
+    ],
+    "apalache": [
+     "NoError",
+     4.701,
+     438
+    ],
+    "dive": [
+     "NoError",
+     0.19,
+     63
+    ]
+   },
+   {
+    "cfg": "chang_roberts/APChangRoberts.cfg",
+    "manyan": [
+     "NoError",
+     0.008,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     9.105,
+     355
+    ],
+    "dive": [
+     "NoError",
+     0.021,
+     27
+    ]
+   },
+   {
+    "cfg": "ewd426/APTokenRing.cfg",
+    "manyan": [
+     "NoError",
+     0.013,
+     9
+    ],
+    "apalache": [
+     "NoError",
+     4.403,
+     314
+    ],
+    "dive": [
+     "NoError",
+     0.424,
+     37
+    ]
+   },
+   {
+    "cfg": "ewd840/APEWD840.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.948,
+     270
+    ],
+    "dive": [
+     "NoError",
+     0.029,
+     33
+    ]
+   },
+   {
+    "cfg": "ewd840/APSyncTerminationDetection.cfg",
+    "manyan": [
+     "NoError",
+     0.01,
+     7
+    ],
+    "apalache": [
+     "NoError",
+     2.797,
+     302
+    ],
+    "dive": [
+     "NoError",
+     0.015,
+     23
+    ]
+   },
+   {
+    "cfg": "glowingRaccoon/APclean.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     1.782,
+     236
+    ],
+    "dive": [
+     "NoError",
+     0.056,
+     41
+    ]
+   },
+   {
+    "cfg": "glowingRaccoon/APstages.cfg",
+    "manyan": [
+     "NoError",
+     0.005,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     1.894,
+     238
+    ],
+    "dive": [
+     "NoError",
+     0.088,
+     43
+    ]
+   },
+   {
+    "cfg": "lamport_mutex/APLamportMutex.cfg",
+    "manyan": [
+     "NoError",
+     0.013,
+     10
+    ],
+    "apalache": [
+     "NoError",
+     14.961,
+     494
+    ],
+    "dive": [
+     "NoError",
+     0.442,
+     149
+    ]
+   },
+   {
+    "cfg": "nbacg_guer01/APnbacg_guer01.cfg",
+    "manyan": [
+     "NoError",
+     0.111,
+     8
+    ],
+    "apalache": [
+     "NoError",
+     8.283,
+     372
+    ],
+    "dive": [
+     "NoError",
+     0.038,
+     31
+    ]
+   },
+   {
+    "cfg": "spanning/APspanning.cfg",
+    "manyan": [
+     "NoError",
+     0.006,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.339,
+     254
+    ],
+    "dive": [
+     "NoError",
+     0.019,
+     27
+    ]
+   },
+   {
+    "cfg": "tcp/APtcp.cfg",
+    "manyan": [
+     "Refused",
+     0.009,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     20.901,
+     468
+    ],
+    "dive": [
+     "NoError",
+     0.629,
+     87
+    ]
+   },
+   {
+    "cfg": "transaction_commit/APTCommit.cfg",
+    "manyan": [
+     "NoError",
+     0.007,
+     5
+    ],
+    "apalache": [
+     "NoError",
+     2.283,
+     270
+    ],
+    "dive": [
+     "NoError",
+     0.012,
+     23
+    ]
+   }
+  ]
+ }
+}

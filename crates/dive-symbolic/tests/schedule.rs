@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dive_ir::ExprId;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{InputFormat, Json, Limits, NamedExpr, Options, Session, SymbolicInput};
 
 type Checked<T> = Result<T, Box<dyn std::error::Error>>;
@@ -51,6 +50,7 @@ fn input(checked: bool) -> Checked<SymbolicInput> {
         assumptions: Vec::new(),
         check_deadlock: true,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: vec![body("Keep")?],
         explicit_deadlock: false,
         format: InputFormat::Safety,
@@ -70,7 +70,7 @@ fn input(checked: bool) -> Checked<SymbolicInput> {
 fn the_constrained_closure_has_the_same_counts_and_depth() -> Checked<()> {
     let input = input(false)?;
     let mut options = Options::default();
-    let baseline = Session::new(Limits::default()).step(&input, &options, &mut Silent)?;
+    let baseline = Session::new(Limits::default()).step(&input, &options)?;
     assert_eq!(baseline.row.get("verdict"), Some(&Json::from("success")));
     assert_eq!(baseline.row.get("depth"), Some(&Json::from(21_u64)));
     assert!(baseline.finding.is_none());
@@ -79,7 +79,7 @@ fn the_constrained_closure_has_the_same_counts_and_depth() -> Checked<()> {
         options.image_threads = threads;
         options.adaptive_layers = true;
         let limits = Limits::default().with_node_budget(4_096);
-        let got = Session::new(limits).step(&input, &options, &mut Silent)?;
+        let got = Session::new(limits).step(&input, &options)?;
         assert_eq!(got.row, baseline.row);
         assert!(got.finding.is_none());
     }
@@ -90,7 +90,7 @@ fn the_constrained_closure_has_the_same_counts_and_depth() -> Checked<()> {
 fn one_shot_and_retained_search_agree_on_the_shortest_witness() -> Checked<()> {
     let input = input(true)?;
     let mut options = Options::default();
-    let baseline = Session::new(Limits::default()).step(&input, &options, &mut Silent)?;
+    let baseline = Session::new(Limits::default()).step(&input, &options)?;
     assert_eq!(baseline.row.get("depth"), Some(&Json::from(16_u64)));
     let trace = baseline.finding.ok_or("expected a baseline finding")?.trace;
 
@@ -98,7 +98,7 @@ fn one_shot_and_retained_search_agree_on_the_shortest_witness() -> Checked<()> {
         options.image_threads = threads;
         options.adaptive_layers = true;
         let limits = Limits::default().with_node_budget(4_096);
-        let got = Session::new(limits).step(&input, &options, &mut Silent)?;
+        let got = Session::new(limits).step(&input, &options)?;
         assert_eq!(got.row, baseline.row);
         assert_eq!(got.finding.ok_or("expected a finding")?.trace, trace);
     }

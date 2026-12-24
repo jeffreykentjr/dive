@@ -1,6 +1,5 @@
 //! Compiled finite simulation retains check semantics and independent witnesses.
-#[path = "support/agreed.rs"]
-mod agreed;
+use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_simulate.json");
 use dive_api::{SimulateRequest, simulate_file};
 use serde_json::Value;
