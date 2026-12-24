@@ -506,6 +506,13 @@ impl<'a> Binder<'a> {
         for (name, d) in &root_defs {
             if overrides.contains_key(name.as_str()) || table.contains_key(name.as_str()) {
                 self.t.body_obj.remove(d);
+                if ir.def(*d).std.is_none()
+                    || (!name.contains('!') && Arc::make_mut(&mut self.t.ir).split_std_uses(*d))
+                {
+                    // A user operator, or a Java one whose other copies keep
+                    // their own entries.
+                    continue;
+                }
                 // A Java-implemented operator is reached through its `StdOp`,
                 // whichever copy of it names it (each `LOCAL INSTANCE` of
                 // `Naturals` makes one of `Nat`), so none keeps the entry.

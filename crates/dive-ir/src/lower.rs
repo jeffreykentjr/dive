@@ -35,7 +35,7 @@ use dive_sema::Analysis;
 use dive_sema::model::{
     DeclKind, DefKind as SemaDefKind, Key, Model, NodeId, NodeKind, OpApplData, Subst,
 };
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Why lowering failed. Lowering an accepted analysis only fails on an
 /// internal inconsistency, which is a bug.
@@ -153,6 +153,8 @@ struct Lowerer<'a> {
     instance: Option<DefId>,
     in_std_body: bool,
     root: ModuleId,
+    root_node: Option<NodeId>,
+    other_std_uses: BTreeSet<ExprId>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -205,6 +207,8 @@ impl<'a> Lowerer<'a> {
             instance: None,
             in_std_body: false,
             root: ModuleId(0),
+            root_node: None,
+            other_std_uses: BTreeSet::new(),
         }
     }
 
@@ -226,6 +230,7 @@ impl<'a> Lowerer<'a> {
             self.collect_module(mid, None);
         }
         self.root = self.module_ids.get(&root).copied().unwrap_or(ModuleId(0));
+        self.root_node = Some(root);
         // File names: the file-level module each file holds.
         for &mid in &file_level {
             if let (Some(span), NodeKind::Module(d)) =
@@ -481,6 +486,24 @@ impl<'a> Lowerer<'a> {
                 _ => return None,
             }
         }
+    }
+
+    /// Whether `op` is the definition the root module knows by its original
+    /// name, rather than another `INSTANCE` copy of it.
+    fn is_root_symbol(&self, op: NodeId) -> bool {
+        let mut original = op;
+        while let NodeKind::OpDef(od) = &self.m.node(original).kind
+            && let Some(source) = od.source
+        {
+            original = source;
+        }
+        let NodeKind::OpDef(od) = &self.m.node(original).kind else {
+            return true;
+        };
+        let Some(NodeKind::Module(root)) = self.root_node.map(|n| &self.m.node(n).kind) else {
+            return true;
+        };
+        self.m.context(root.ctx).get(Key::Sym(od.name)) == Some(op)
     }
 
     // ---- Definitions -----------------------------------------------------
@@ -1270,6 +1293,9 @@ impl<'a> Lowerer<'a> {
                 node,
             );
             self.refuse(s, e);
+            if !self.is_root_symbol(op) {
+                self.other_std_uses.insert(e);
+            }
             return e;
         }
         let callee = if self.is_inline(op) {
@@ -1786,6 +1812,8 @@ impl<'a> Lowerer<'a> {
             lexical_at: self.lexical_at,
             bound_consts: std::collections::BTreeMap::new(),
             bound_defs: std::collections::BTreeMap::new(),
+            other_std_uses: self.other_std_uses,
+            split_std: Vec::new(),
         };
         crate::analysis::compute_effects(&mut ir);
         crate::analysis::compute_hashes(&mut ir);

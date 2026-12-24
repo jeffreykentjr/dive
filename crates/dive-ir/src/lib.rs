@@ -131,6 +131,13 @@ pub struct Ir {
     /// The definitions a configuration substitutes for definitions.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) bound_defs: std::collections::BTreeMap<DefId, DefId>,
+    /// The applications of a Java-implemented operator that name another
+    /// `INSTANCE` copy of it than the root module's (`I!Len`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) other_std_uses: std::collections::BTreeSet<ExprId>,
+    /// The root definitions [`Ir::split_std_uses`] has set apart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) split_std: Vec<DefId>,
 }
 
 /// An expression node with its annotations.
@@ -768,6 +775,58 @@ impl Ir {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, s)| *s)
+    }
+
+    /// Prepares for a configuration's global entry on `root_def`, a
+    /// Java-implemented definition of the root module. TLC applies it to that
+    /// definition only, not to the other `INSTANCE` copies of the operator.
+    /// Where the specification uses such a copy, the root's uses become
+    /// applications of `root_def`, the copies' stay applications of the
+    /// operator, and this returns `true`.
+    pub fn split_std_uses(&mut self, root_def: DefId) -> bool {
+        let Some(op) = self.defs.get(root_def.index()).and_then(|d| d.std) else {
+            return false;
+        };
+        let applies = |node: &Node| matches!(&node.expr, Expr::Apply { callee: OpRef::Std(s), .. } if *s == op);
+        let written_by_user = |node: &Node| {
+            node.origin
+                .file
+                .and_then(|f| self.files.get(f.index()))
+                .is_some_and(|f| !f.standard)
+        };
+        let used = self.other_std_uses.iter().any(|e| {
+            self.exprs
+                .get(e.index())
+                .is_some_and(|node| applies(node) && written_by_user(node))
+        });
+        if !used {
+            return false;
+        }
+        for (i, node) in self.exprs.iter_mut().enumerate() {
+            #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+            let e = ExprId(i as u32);
+            if let Expr::Apply { callee, args } = &mut node.expr
+                && *callee == OpRef::Std(op)
+                && !self.other_std_uses.contains(&e)
+            {
+                *callee = OpRef::Def(root_def);
+                // A definition's arguments are laziness points.
+                for arg in args.iter_mut() {
+                    if let Arg::Expr { pass, .. } = arg {
+                        *pass = Pass::Lazy;
+                    }
+                }
+            }
+        }
+        self.split_std.push(root_def);
+        true
+    }
+
+    /// Whether an entry on `d` reaches the uses that name its operator: not
+    /// when `d` is the root definition [`Ir::split_std_uses`] set apart.
+    #[must_use]
+    pub fn reaches_std_uses(&self, d: DefId) -> bool {
+        !self.split_std.contains(&d)
     }
 
     /// The definition `name` in the root module's context.

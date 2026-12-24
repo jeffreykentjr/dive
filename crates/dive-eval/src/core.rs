@@ -675,7 +675,7 @@ fn structural_set_operand(value: &Value) -> bool {
 
 /// The redirect of each `StdOp` a configuration replaces.
 fn std_redirects(ir: &Ir, redirects: &HashMap<DefId, DefId>) -> HashMap<dive_ir::StdOp, DefId> {
-    let of = |d: &DefId| ir.def(*d).std;
+    let of = |d: &DefId| ir.def(*d).std.filter(|_| ir.reaches_std_uses(*d));
     let mut out: HashMap<_, _> = redirects
         .iter()
         .filter_map(|(d, t)| of(d).map(|op| (op, *t)))
@@ -703,6 +703,7 @@ fn std_values(ir: &Ir, def_values: &HashMap<DefId, Value>) -> Box<[Option<Value>
     values.sort_unstable_by_key(|(d, _)| d.index());
     for (d, v) in values {
         if let Some(op) = ir.def(*d).std
+            && ir.reaches_std_uses(*d)
             && let Some(slot) = table.get_mut(op as usize)
         {
             *slot = Some(v.clone());
