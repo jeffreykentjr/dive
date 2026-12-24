@@ -6,6 +6,7 @@ are in git history.
 ## Unreleased
 
 - `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively, and so does `--strategy symbolic-path`: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
+- A cfg substitution that makes a definition call itself, such as `Op <- B` with `B(n) == IF n = 0 THEN 2 ELSE Op(n - 1)`, is checked as a recursive operator; `dive check` aborted with a stack overflow. Recursion deeper than Core's limit is refused, as for a `RECURSIVE` operator.
 - The symbolic strategies accept a configuration's operator substitutions, `Op <- Other`, and module-scoped ones, `Op <- [Module] Other`, which they refused. Operator constants with parameters, `Op(a) = v`, are still refused by name.
 - The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. Bound expressions may bind names, as in `CHOOSE`, and operators may be bound to a `LAMBDA`. An instance that binds a name to its own parameter is still refused.
 - A module-scoped cfg substitution such as `Op <- [M] S` also applies to uses of `Op` reached through `LOCAL INSTANCE`, as in TLC; `dive check` ignored it there.
@@ -30,6 +31,7 @@ are in git history.
 - The symbolic strategies read the folds of `FiniteSetsExt`, `Functions` and `SequencesExt`, and `Quantify`, which they refused as `IR standard operator`. See the [symbolic guide](docs/user/symbolic.md). `FoldFunctionOnSet` also reads a tuple.
 - The symbolic strategies decide membership in `Seq(S)`, as in `queue \in Seq(Msg)`. They refused it as `IR standard operator SequencesSeq`.
 - A symbolic counterexample that independent trace validation rejects is an internal error (exit 4) from every strategy, where `symbolic`, `symbolic-path` and `auto` reported it as unsupported (exit 3). `--property-proof` still reports it as unsupported.
+- The symbolic strategies decide membership in `Seq(S)`, as in `queue \in Seq(Msg)`, also through a definition or `LET` (`Msgs == Seq(Msg)`), a union or a set of records. They refused it as `IR standard operator SequencesSeq`.
 - In the default profile, `ToString` and `ToJson` give one text for `""` and `<<>>`, which TLA+ makes one value: `ToString("")` is `"<<>>"`. An assumption such as `"" = <<>> => ToString("") = ToString(<<>>)` failed. `--compat=tlc` is unchanged. See [D-062](docs/tlc-differences.md#d-062-values-tla-leaves-unspecified).
 - The symbolic strategies read `CHOOSE` over records, tuples and sets, in Core's order, instead of refusing it as members of more than one scalar kind.
 - `Contains`, `IsPrefix` and `IsInjective` report `unspecified-value` where the answer depends on an equality TLA+ leaves open, and answer where every way of deciding it agrees; they refused with `undecided-unspecified-dependence`. The trace validator compares `@@` keys as `dive check` does.

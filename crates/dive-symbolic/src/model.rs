@@ -6,7 +6,7 @@
 //! - [`Model`]: the data, field for field what `SourceModel` holds;
 //! - [`Dialect`]: the methods a subclass overrides, as hooks;
 //! - the functions of the other modules, which take a [`Cx`] that lends them
-//!   the manager, the model, the dialect, the limits and the probe.
+//!   the manager, the model, the dialect and the limits.
 //!
 //! A [`Bound`] is a model with the dialect that built it; a session keeps the
 //! previous revision's `Bound` to reuse its layers.
@@ -29,7 +29,6 @@ use crate::error::{Coord, Error};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::ordered::OrderedMap;
-use crate::probe::Probe;
 use crate::pyrepr::Key;
 use crate::value::Value;
 
@@ -791,7 +790,6 @@ pub struct Cx<'a> {
     /// The session's limits.
     pub limits: &'a Limits,
     /// Where stage events go.
-    pub probe: &'a mut dyn Probe,
     pub(crate) image_threads: usize,
     pub(crate) adaptive_layers: bool,
     /// The layers a refinement pass starts from, and on [`Error::Grow`] the
@@ -819,7 +817,6 @@ impl<'a> Cx<'a> {
         model: &'a mut Model,
         dialect: &'a dyn Dialect,
         limits: &'a Limits,
-        probe: &'a mut dyn Probe,
     ) -> Self {
         Self {
             ir,
@@ -827,7 +824,6 @@ impl<'a> Cx<'a> {
             model,
             dialect,
             limits,
-            probe,
             image_threads: 1,
             adaptive_layers: false,
             resume: None,

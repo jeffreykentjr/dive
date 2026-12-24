@@ -22,7 +22,6 @@ use dive_symbolic::model::{Bound, Cx};
 use dive_symbolic::packed::lower;
 use dive_symbolic::packed::program::{Dag, Edge, INVALID, Program};
 use dive_symbolic::packed::rank;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{Error, Limits};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -162,15 +161,7 @@ fn bind(manager: &mut Manager, model: &Value) -> Outcome<Result<Bound, String>> 
 fn lower_bound(manager: &mut Manager, bound: &mut Bound) -> Result<Program, Error> {
     let limits = Limits::default();
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &ir,
-        manager,
-        &mut bound.model,
-        &*bound.dialect,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, &limits);
     lower::lower(&mut cx)
 }
 

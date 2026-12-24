@@ -10,7 +10,6 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::session::DEFAULT_TYPE_INVARIANT;
 use dive_symbolic::whole::value::WValue;
 use dive_symbolic::{Error, Json, Limits, SymbolicInput, pyjson, whole};
@@ -61,7 +60,7 @@ fn check(input: &SymbolicInput, args: &[String]) -> Result<Json, Error> {
         .root_def(DEFAULT_TYPE_INVARIANT)
         .ok_or_else(|| Error::refusal("expected a TypeInvariant layout"))?;
     let limits = Limits::default();
-    let mut model = whole::bind(input, input.ir.def(layout).body, &limits, &mut Silent)?;
+    let mut model = whole::bind(input, input.ir.def(layout).body, &limits)?;
     let mut fixed = Vec::new();
     let mut names = BTreeSet::new();
     let mut trace = false;
@@ -84,7 +83,7 @@ fn check(input: &SymbolicInput, args: &[String]) -> Result<Json, Error> {
         }
         fixed.push((index, fixed_value(value)?));
     }
-    let (result, _) = whole::search::check_values(&mut model, &fixed, trace, false, &mut Silent)?;
+    let (result, _) = whole::search::check_values(&mut model, &fixed, trace, false)?;
     Ok(result.to_json())
 }
 

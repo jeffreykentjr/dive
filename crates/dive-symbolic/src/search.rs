@@ -12,8 +12,7 @@
 //!
 //! Ported from `scripts/symbolic/engine.py` (`violations`, `image`, the
 //! fresh path of `check`, `depth`, `failure`, `success`). Slice K6a fills
-//! the search and its counts; witness decoding and the probe's layer events
-//! are slice K6b's.
+//! the search and its counts; witness decoding is slice K6b's.
 
 use crate::bdd::{Bdd, Manager};
 use crate::dialect;
@@ -521,8 +520,6 @@ pub fn step_observed(
     cx: &mut Cx<'_>,
     observe: &mut dyn FnMut(&Manager, &Expansion<'_>) -> Result<(), Error>,
 ) -> Result<(Row, Option<Trace>), Error> {
-    // A probe sees the layers once the check returns, as the Python probe's
-    // `check` reports them.
     cx.model.complete = None;
     let mut forward = schedule::Forward::default();
     let history_budget = schedule::history_budget(cx);
@@ -539,7 +536,6 @@ pub fn step_observed(
             };
             drop(forward);
             let result = failure(cx, &layers, &target, &ending, false)?;
-            crate::probe::search::layers(cx, &layers)?;
             Ok(result)
         }
         Walk::Closed {
@@ -558,7 +554,6 @@ pub fn step_observed(
                 false,
             )?;
             if let Some(layers) = layers {
-                crate::probe::search::layers(cx, &layers)?;
                 cx.model.complete = Some(Complete {
                     reached,
                     layers,
@@ -599,7 +594,6 @@ mod tests {
     use crate::Limits;
     use crate::bind;
     use crate::input::{InputFormat, NamedExpr, SymbolicInput};
-    use crate::probe::Silent;
 
     use super::{Cx, Manager, Walk, failure, replay_layers, schedule, walk};
 
@@ -646,7 +640,6 @@ mod tests {
         };
         let limits = Limits::default();
         let mut manager = Manager::new(&limits)?;
-        let mut probe = Silent;
         let request = bind::Request {
             input: &input,
             type_invariant: Some("TypeInvariant"),
@@ -656,14 +649,13 @@ mod tests {
             direct_induction: false,
             defer_escapes: false,
         };
-        let mut bound = bind::step(&mut manager, &request, &limits, &mut probe)?;
+        let mut bound = bind::step(&mut manager, &request, &limits)?;
         let mut cx = Cx::new(
             &ir,
             &mut manager,
             &mut bound.model,
             &*bound.dialect,
             &limits,
-            &mut probe,
         );
         let mut forward = schedule::Forward::default();
         let Walk::Violation {

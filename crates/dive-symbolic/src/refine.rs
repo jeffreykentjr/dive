@@ -48,7 +48,6 @@ use crate::error::{Coord, Error, StopReason, require, require_index_permutation}
 use crate::input::SymbolicInput;
 use crate::model::{Bound, Complete, Counts, Cx, Effect, Leaf, Model, Path, Refined, Types};
 use crate::ordered::OrderedMap;
-use crate::probe::Probe;
 use crate::pyjson::Json;
 use crate::pyrepr::{self, Key};
 use crate::recheck;
@@ -315,7 +314,6 @@ pub fn step(
     session: &mut Session,
     input: &SymbolicInput,
     options: &Options,
-    probe: &mut dyn Probe,
 ) -> Result<Step, Error> {
     require(
         options.verify_predicate.is_none()
@@ -333,11 +331,10 @@ pub fn step(
         round += 1;
         if round > 1 {
             // Each pass reads the document again.
-            probe.attempt(round - 1);
         }
         let carried = session.refine.resume.is_some();
         let resident = session.manager.is_some() && !carried;
-        let error = match session.attempt(input, options, Some(&learned), probe) {
+        let error = match session.attempt(input, options, Some(&learned)) {
             Ok(step) => return finish(session, options, step, round, &hints, discarded),
             Err(error) => error,
         };
@@ -463,8 +460,7 @@ fn finish(
 }
 
 /// One refined pass over the model, after `previous` when there is one:
-/// `recheck_refined`. A pass that keeps the admitted closure reports it to
-/// the probe (`closure`).
+/// `engine.py`'s `recheck_refined`.
 ///
 /// # Errors
 ///
@@ -472,28 +468,6 @@ fn finish(
 /// field, [`Error::ChangedRelation`] when `previous` cannot answer for this
 /// relation, a refusal, a stop, or the witness reconstruction's error.
 pub fn recheck(
-    cx: &mut Cx<'_>,
-    previous: Option<&Bound>,
-    keep_layers: bool,
-) -> Result<(Row, Option<Trace>), Error> {
-    cx.probe.stage("layer");
-    let result = recheck_refined(cx, previous, keep_layers);
-    let result = match result {
-        Ok(result) => result,
-        Err(error) => {
-            cx.probe.failed(&error);
-            return Err(error);
-        }
-    };
-    if let Some(refined) = cx.model.refined_result.clone() {
-        crate::probe::refine::closure(cx, &refined.reached, refined.depth)?;
-    }
-    cx.probe.stage("result");
-    Ok(result)
-}
-
-/// The body of [`recheck()`].
-fn recheck_refined(
     cx: &mut Cx<'_>,
     previous: Option<&Bound>,
     keep_layers: bool,
