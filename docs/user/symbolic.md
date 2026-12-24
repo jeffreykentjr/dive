@@ -199,7 +199,8 @@ number of initial states. `Next` may use bounded choices, disjunction,
 `UNCHANGED` of variables and of tuples and definitions of them at any depth,
 such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 (without `OTHER`, a reached state with no true guard is refused), labels,
-conjuncts that
+`RECURSIVE`
+operators, whose recursion must end in the states that reach it, conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,

@@ -81,6 +81,14 @@ path = "conformance/corpus/compiled-constraint"
 license = "MIT"
 layout = "examples-manifest"
 
+# `RECURSIVE` operators in the symbolic strategies, graded against the pinned
+# TLC.
+[[corpus]]
+id = "symbolic-recursion"
+path = "conformance/corpus/symbolic-recursion"
+license = "MIT"
+layout = "examples-manifest"
+
 # `CASE` values and labels in the symbolic strategies, graded against the
 # pinned TLC.
 [[corpus]]

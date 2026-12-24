@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies evaluate `RECURSIVE` operators, also over sets and numbers that depend on the state. They refused them. Recursive functions and recursive `LET` are still refused.
 - The symbolic strategies read `CASE` as a value, and labels. They refused these as `IR expression Case` and `IR expression Label`.
 - The symbolic strategies accept a constant operator replaced by a definition (`Op <- D` for `CONSTANT Op(_)`). They refused it.
 - `--strategy finite-induction` accepts a `SPECIFICATION` and `ASSUME`, and `--strategy occupancy` accepts `ASSUME`. A false or unevaluable assumption ends the check with `assumption-failure`. Both were refused.

@@ -41,6 +41,7 @@ use dive_ir::{
 
 use num_bigint::BigInt;
 
+use crate::branches::legal_codes;
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
@@ -569,7 +570,7 @@ fn open_frame(
             && definition.source.is_none()
             && definition.std.is_none(),
         &format!(
-            "local, instantiated or standard operator: {}",
+            "local, instantiated, recursive or standard operator: {}",
             definition.name
         ),
     )?;
@@ -1612,6 +1613,9 @@ pub(crate) fn decided(cx: &mut Cx<'_>, env: &Env, condition: &Bdd) -> Result<Opt
     let Some(context) = cx.context.clone().filter(|_| env.unrolling) else {
         return Ok(None);
     };
+    // No search reaches a padding code, and no member stands for one.
+    let legal = legal_codes(cx)?;
+    let context = cx.manager.and(&context, &legal)?;
     let holds = cx.manager.and(&context, condition)?;
     if cx.manager.is_false(&holds) {
         return Ok(Some(false));

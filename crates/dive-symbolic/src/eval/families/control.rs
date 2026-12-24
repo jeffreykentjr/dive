@@ -6,7 +6,7 @@ use super::Taken;
 use crate::branches::legal_codes;
 use crate::dialect;
 use crate::error::Error;
-use crate::eval;
+use crate::eval::{self, core};
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::value::Value;
@@ -40,9 +40,15 @@ fn case(
         }
         let guard = ops::narrowed(cx, &rest, |cx| eval::eval(cx, arm.guard, env, assigned))?;
         let holds = dialect::boolean(cx, &guard)?;
-        let here = cx.manager.and(&rest, &holds)?;
+        let mut here = cx.manager.and(&rest, &holds)?;
         let fails = cx.manager.not(&holds)?;
         rest = cx.manager.and(&rest, &fails)?;
+        match core::decided(cx, env, &holds)? {
+            Some(false) => here = cx.manager.constant(false),
+            // No state goes on to a later guard.
+            Some(true) => rest = cx.manager.constant(false),
+            None => {}
+        }
         if !cx.manager.is_false(&here) {
             let value = ops::narrowed(cx, &here, |cx| eval::eval(cx, arm.value, env, assigned))?;
             taken.push((here, value));

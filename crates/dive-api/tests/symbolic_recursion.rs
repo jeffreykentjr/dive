@@ -1,0 +1,112 @@
+//! `RECURSIVE` operators in the symbolic strategies, on the specification of
+//! `conformance/corpus/symbolic-recursion`, against Core's counts.
+
+use std::path::{Path, PathBuf};
+
+use dive_api::symbolic::{self, CheckRequest, Outcome, ProofKey, Row, Status, Strategy};
+use dive_symbolic::Json;
+
+type Checked = Result<(), Box<dyn std::error::Error>>;
+
+const SPEC: &str = include_str!(
+    "../../../conformance/corpus/symbolic-recursion/specifications/Recursion/Recursion.tla"
+);
+const CONFIG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\n";
+
+struct Directory(PathBuf);
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// `spec` with `invariant` configured beside the type invariant.
+fn written(name: &str, spec: &str, invariant: &str) -> std::io::Result<Directory> {
+    let path = std::env::temp_dir().join(format!(
+        "dive-symbolic-recursion-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    let dir = Directory(path);
+    std::fs::write(dir.0.join("Recursion.tla"), spec)?;
+    std::fs::write(
+        dir.0.join("Recursion.cfg"),
+        format!("{CONFIG}INVARIANT {invariant}\n"),
+    )?;
+    Ok(dir)
+}
+
+fn symbolic(dir: &Path) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    let mut request = CheckRequest::new(
+        dir.join("Recursion.tla"),
+        dir.join("Recursion.cfg"),
+        Strategy::Symbolic,
+    );
+    request.proof_key = ProofKey::None;
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    let Outcome::Done(status) = outcome else {
+        return Err(format!("no rows: {outcome:?}").into());
+    };
+    Ok((status, rows.pop().ok_or("no row")?))
+}
+
+/// Core's report on the same files, at one worker.
+fn core(dir: &Path) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let request = dive_api::CheckRequest {
+        file: dir.join("Recursion.tla"),
+        config: Some(dir.join("Recursion.cfg")),
+        workers: Some(1),
+        ..dive_api::CheckRequest::default()
+    };
+    Ok(dive_api::check_file(&request)?.to_json())
+}
+
+fn field<'a>(row: &'a Row, key: &str) -> Result<&'a Json, String> {
+    row.get(key).ok_or_else(|| format!("no {key} in {row:?}"))
+}
+
+fn number(report: &serde_json::Value, key: &str) -> Result<Json, String> {
+    report["statistics"][key]
+        .as_u64()
+        .map(Json::from)
+        .ok_or_else(|| format!("no {key} in {report}"))
+}
+
+#[test]
+fn recursive_operators_agree_with_core() -> Checked {
+    let dir = written("holds", SPEC, "Holds")?;
+    let core = core(&dir.0)?;
+    assert_eq!(core["verdict"], "success", "{core}");
+    let (status, row) = symbolic(&dir.0)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for key in ["distinct", "generated", "depth"] {
+        assert_eq!(field(&row, key)?, &number(&core, key)?, "{key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_false_recursive_invariant_fails_at_core_depth() -> Checked {
+    let dir = written("fails", SPEC, "Fails")?;
+    let core = core(&dir.0)?;
+    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    let (status, row) = symbolic(&dir.0)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+    assert_eq!(field(&row, "depth")?, &number(&core, "depth")?);
+    Ok(())
+}
+
+/// The mutant that sums one too many per member exceeds the bound.
+#[test]
+fn a_changed_recursive_step_is_caught() -> Checked {
+    let changed = SPEC.replace("e + Sum(S \\ {e})", "e + 1 + Sum(S \\ {e})");
+    assert_ne!(changed, SPEC);
+    let dir = written("changed", &changed, "Holds")?;
+    assert_eq!(core(&dir.0)?["verdict"], "invariant-violation");
+    assert_eq!(symbolic(&dir.0)?.0, Status::Violation);
+    Ok(())
+}

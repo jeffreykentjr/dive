@@ -155,6 +155,8 @@ mod symbolic_record_functions;
 mod symbolic_record_init;
 #[path = "../symbolic_rejection_diagnostics.rs"]
 mod symbolic_rejection_diagnostics;
+#[path = "../symbolic_recursion.rs"]
+mod symbolic_recursion;
 #[path = "../symbolic_repeated_assignment.rs"]
 mod symbolic_repeated_assignment;
 #[path = "../symbolic_seq_membership.rs"]

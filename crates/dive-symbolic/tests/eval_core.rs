@@ -601,20 +601,14 @@ Order == \A p \in {"a", "b"}, q \in {1, 2} : {p} = {q}
 #[test]
 fn calls_are_refused_outside_top_level_definitions() -> Outcome<()> {
     let defs = r"
-RECURSIVE R(_)
-R(n) == TRUE
 Id(v) == v
 Twice(F(_), v) == F(F(v))
-Recursive == R(1)
+One == TRUE
 Argument == Twice(Id, TRUE)
 Pair(F(_, _)) == F({1}, {2})
 Builtin == Pair(\cup)
 ";
     with_defs(defs, |cx| {
-        assert_eq!(
-            refusal(value(cx, "Recursive"))?,
-            "local, instantiated, recursive or standard operator: R"
-        );
         // A user definition passed as an operator argument is called by
         // name; a built-in one is refused.
         assert!(truth(cx, "Argument")?);
@@ -650,7 +644,7 @@ Builtin == Pair(\cup)
         // A definition the configuration replaces, applied with arguments.
         let replaced = atom(cx, &[Key::Int(1)]);
         cx.model.overrides.insert(id, replaced);
-        let one = body(cx.ir, "Recursive")?;
+        let one = body(cx.ir, "One")?;
         let args = [Arg::Expr {
             expr: one,
             pass: Pass::Direct,
@@ -749,6 +743,22 @@ Labeled == L:: TRUE
             for name in ["First", "Unread", "Fallback", "Labeled"] {
                 assert!(truth(cx, name)?, "{name}");
             }
+            Ok(())
+        },
+    )
+}
+
+/// A `RECURSIVE` operator unrolls while its base case can fail.
+#[test]
+fn a_recursive_operator_over_a_finite_set_ends() -> Outcome<()> {
+    with_defs(
+        r"
+RECURSIVE Sum(_)
+Sum(S) == IF S = {} THEN 0 ELSE LET e == CHOOSE e \in S : TRUE IN e + Sum(S \ {e})
+Six == Sum({1, 2, 3}) = 6
+",
+        |cx| {
+            assert!(truth(cx, "Six")?);
             Ok(())
         },
     )
@@ -1200,11 +1210,6 @@ fn a_specification_is_init_and_a_stuttering_next() -> Outcome<()> {
             r"Init /\ [][Next]_<<x, {y}>>",
             "",
             "unsupported stuttering subscript",
-        ),
-        (
-            r"Init /\ [][Next]_Rec",
-            "RECURSIVE Rec\nRec == <<x, y>>",
-            "local, instantiated, recursive or standard operator: Rec",
         ),
     ];
     for (spec, extra, reason) in refused {
