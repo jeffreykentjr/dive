@@ -263,9 +263,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "add VIEW models for #1984",
+    "reason": "the corpus gained specifications, which changes its recorded identity",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T19:04:47Z",
-    "elapsed_ms": 367
+    "generated_at": "2026-12-24T13:36:27Z",
+    "elapsed_ms": 431
   }
 }
