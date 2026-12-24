@@ -30,7 +30,7 @@ const MAX_ROLES: usize = 6;
 ///     fixed: 1,
 ///     roles: 2,
 ///     lane: 2,
-///     check_deadlock: true,
+///     check_deadlock: true, constraint: None,
 ///     initial_generated: 1,
 ///     initials: vec![0],
 ///     actions: Vec::new(),

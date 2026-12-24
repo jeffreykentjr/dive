@@ -47,6 +47,7 @@ use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
 use crate::eval::named_sets;
+use crate::input::Profile;
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Scope,
@@ -579,7 +580,7 @@ fn open_frame(
     fill(cx, &mut frame, &mut operators)?;
     // A body written inside an update and applied under another reads the
     // caller's `@` in TLC.
-    let at_hidden = cx.model.doc.profile == crate::input::Profile::Tlc
+    let at_hidden = cx.model.doc.profile == Profile::Tlc
         && parent
             .as_ref()
             .and_then(|parent| parent.at_update())
@@ -1140,7 +1141,11 @@ fn replace(
         // f[x]]`: `f` itself for `k` outside its domain, as Core and TLC
         // give, without reading `e`. Where TLA+ does not say whether `k` is
         // in the domain, as for a string against integers, TLC errors.
-        if !function.0.keys().all(|member| distinct(key, member)) {
+        if !function
+            .0
+            .keys()
+            .all(|member| distinct(key, member, cx.model.doc.profile))
+        {
             let truth = cx.manager.constant(true);
             ops::partial(cx, &truth, "EXCEPT index outside finite function domain")?;
         }
@@ -1152,14 +1157,23 @@ fn replace(
     Ok(copy.into())
 }
 
-/// Whether TLA+ determines that `left` and `right`, unequal keys, are
-/// different values (ADR 0172): values of one kind, an untyped model value
-/// against anything, a string against a tuple of another length, records with
-/// other fields and tuples of other lengths.
-fn distinct(left: &Key, right: &Key) -> bool {
+/// Whether `key` is certainly not the key `member`, a different one: what
+/// TLA+ determines in the default profile ([`differ`]), and what TLC
+/// compares without an error in its profile ([`tlc_differ`]).
+fn distinct(key: &Key, member: &Key, profile: Profile) -> bool {
+    match profile {
+        Profile::Default => differ(key, member),
+        Profile::Tlc => tlc_differ(key, member),
+    }
+}
+
+/// Whether two unequal scalars are different values; `None` for a pair that
+/// holds a compound value.
+fn scalars_differ(left: &Key, right: &Key) -> Option<bool> {
     // A typed model value, `a_x`, compares only within its type.
     let typed = |name: &str| name.chars().nth(1) == Some('_');
-    match (left, right) {
+    let compound = |key: &Key| matches!(key, Key::Tuple(_) | Key::Record(_) | Key::Subset(_));
+    Some(match (left, right) {
         (Key::Str(_), Key::Str(_))
         | (Key::Int(_) | Key::BigInt(_), Key::Int(_) | Key::BigInt(_))
         | (Key::Bool(_), Key::Bool(_)) => left != right,
@@ -1167,16 +1181,68 @@ fn distinct(left: &Key, right: &Key) -> bool {
             a != b && (!typed(a) || !typed(b) || a.chars().next() == b.chars().next())
         }
         (Key::Model(name), _) | (_, Key::Model(name)) => !typed(name),
+        _ if compound(left) || compound(right) => return None,
+        _ => false,
+    })
+}
+
+/// Whether TLA+ determines that `left` and `right` are different (ADR 0172):
+/// scalars of one kind, an untyped model value against anything, functions
+/// with domains of different sizes (a string is a tuple of its characters),
+/// records with other fields, tuples and records with a component that
+/// differs, and sets with a member that differs from every member of the
+/// other.
+fn differ(left: &Key, right: &Key) -> bool {
+    if let Some(answer) = scalars_differ(left, right) {
+        return answer;
+    }
+    let missing = |a: &[Key], b: &[Key]| a.iter().any(|a| b.iter().all(|b| differ(a, b)));
+    match (left, right) {
         (Key::Str(text), Key::Tuple(members)) | (Key::Tuple(members), Key::Str(text)) => {
             text.chars().count() != members.len()
         }
+        (Key::Tuple(members), Key::Record(entries))
+        | (Key::Record(entries), Key::Tuple(members)) => members.len() != entries.len(),
         (Key::Tuple(a), Key::Tuple(b)) => {
-            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| distinct(a, b))
+            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| differ(a, b))
         }
         (Key::Record(a), Key::Record(b)) => {
             a.len() != b.len()
                 || a.iter().zip(b).any(|((f, _), (g, _))| f != g)
-                || a.iter().zip(b).any(|((_, a), (_, b))| distinct(a, b))
+                || a.iter().zip(b).any(|((_, a), (_, b))| differ(a, b))
+        }
+        (Key::Subset(a), Key::Subset(b)) => missing(a, b) || missing(b, a),
+        _ => false,
+    }
+}
+
+/// Whether TLC compares `left` and `right` as unequal without an error: it
+/// orders tuples by length and then by their first unequal components, and
+/// sets by size. Where its order of record fields or set members decides
+/// which components it meets, every pair it could meet has to compare.
+fn tlc_differ(left: &Key, right: &Key) -> bool {
+    if let Some(answer) = scalars_differ(left, right) {
+        return answer;
+    }
+    let compares = |a: &Key, b: &Key| a == b || tlc_differ(a, b);
+    match (left, right) {
+        (Key::Tuple(a), Key::Tuple(b)) => {
+            a.len() != b.len()
+                || a.iter()
+                    .zip(b)
+                    .find(|(a, b)| a != b)
+                    .is_some_and(|(a, b)| tlc_differ(a, b))
+        }
+        (Key::Record(a), Key::Record(b)) => {
+            a.len() != b.len()
+                || (left != right
+                    && a.iter().all(|(field, a)| {
+                        b.iter().all(|(other, b)| field != other || compares(a, b))
+                    }))
+        }
+        (Key::Subset(a), Key::Subset(b)) => {
+            a.len() != b.len()
+                || (left != right && a.iter().all(|a| b.iter().all(|b| compares(a, b))))
         }
         _ => false,
     }
@@ -1187,8 +1253,9 @@ fn distinct(left: &Key, right: &Key) -> bool {
 /// `r.f` or `t[i]` reads it, and each alternative of the new value joins each
 /// alternative under both conditions. An alternative whose domain lacks a
 /// `key` of its own kind, a field name or a position, is unchanged, and `e`
-/// is not read for it; a key of another kind is refused, as TLC errors. Padding alternatives are
-/// skipped, as in `r.f`.
+/// is not read for it, as for a record and a tuple of another length than each
+/// field name (D-068). Another key of another kind is refused, as TLC errors.
+/// Padding alternatives are skipped, as in `r.f`.
 fn replace_component(
     cx: &mut Cx<'_>,
     wholes: &Atom,
@@ -1216,6 +1283,15 @@ fn replace_component(
                 .and_then(|position| position.checked_sub(1))
                 .and_then(|at| components.get(at).map(|member| (at, member))),
             (Key::Tuple(_), Key::BigInt(_)) => None,
+            // A tuple that is no field name, as a string of another length
+            // is not (D-068).
+            (Key::Record(entries), Key::Tuple(_))
+                if entries.iter().all(|(field, _)| {
+                    distinct(key, &Key::Str(field.clone()), cx.model.doc.profile)
+                }) =>
+            {
+                None
+            }
             (Key::Record(_) | Key::Tuple(_), _) => {
                 return Err(Error::refusal(
                     "EXCEPT index outside finite function domain",

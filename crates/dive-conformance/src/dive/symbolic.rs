@@ -512,7 +512,11 @@ impl Implementation for SymbolicImplementation {
         if !Self::own(result) || !matches!(self.profile(), Some(Profile::Dive)) {
             return None;
         }
-        d062(model, golden, result, diffs).or_else(|| d030(golden, result, diffs))
+        // D-062 is registered for the default profile only.
+        matches!(self.profile(), Some(Profile::Dive))
+            .then(|| d062(model, golden, result, diffs))
+            .flatten()
+            .or_else(|| d030(golden, result, diffs))
     }
 
     fn trace_validated(
