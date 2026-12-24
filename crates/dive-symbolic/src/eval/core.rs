@@ -41,8 +41,8 @@ use dive_ir::{
 
 use num_bigint::BigInt;
 
-use crate::branches::legal_codes;
 use crate::bdd::Bdd;
+use crate::branches::legal_codes;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
