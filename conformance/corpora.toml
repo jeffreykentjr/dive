@@ -835,3 +835,10 @@ id = "symbolic-seq-membership"
 path = "conformance/corpus/symbolic-seq-membership"
 license = "MIT"
 layout = "examples-manifest"
+
+# Folds and `Quantify` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-folds"
+path = "conformance/corpus/symbolic-folds"
+license = "MIT"
+layout = "examples-manifest"

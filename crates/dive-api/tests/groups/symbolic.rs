@@ -57,6 +57,8 @@ mod symbolic_except_key_kind;
 mod symbolic_finite_set;
 #[path = "../symbolic_flash_actions.rs"]
 mod symbolic_flash_actions;
+#[path = "../symbolic_folds.rs"]
+mod symbolic_folds;
 #[path = "../symbolic_formats.rs"]
 mod symbolic_formats;
 #[path = "../symbolic_fragment.rs"]

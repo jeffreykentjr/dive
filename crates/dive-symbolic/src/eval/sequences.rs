@@ -117,7 +117,7 @@ pub fn membership<'a>(
 }
 
 /// The live, non-padding alternatives of a sequence operand.
-fn sequences<'a>(
+pub(super) fn sequences<'a>(
     cx: &Cx<'_>,
     value: &'a Value,
     name: &str,
