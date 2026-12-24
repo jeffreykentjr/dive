@@ -1,0 +1,724 @@
+# Construct and configuration rows of the scoreboard. `probe` is a model of the
+# `scoreboard` corpus with a TLC golden; `detect` finds the construct in a spec.
+
+[[row]]
+id = "case"
+title = "CASE"
+source = "release"
+probe = "specifications/Case/Case.cfg"
+detect = "\\bCASE\\b"
+
+[[row]]
+id = "let"
+title = "LET"
+source = "apalache"
+probe = "specifications/Let/Let.cfg"
+detect = "\\bLET\\b"
+
+[[row]]
+id = "union"
+title = "UNION"
+source = "release"
+probe = "specifications/Union/Union.cfg"
+detect = "\\bUNION\\b"
+
+[[row]]
+id = "tuple-binder"
+title = "Tuple binder"
+source = "release"
+probe = "specifications/TupleBinder/TupleBinder.cfg"
+detect = "(\\{|\\\\A|\\\\E|CHOOSE)\\s*<<[^>]*>>\\s*\\\\in|\\{[^{}:]*:\\s*<<[^>]*>>\\s*\\\\in"
+
+[[row]]
+id = "label"
+title = "Label"
+source = "release"
+probe = "specifications/Label/Label.cfg"
+detect = "\\b\\w+\\s*::(?!=)"
+
+[[row]]
+id = "function"
+title = "Function constructor"
+source = "apalache"
+probe = "specifications/Function/Function.cfg"
+detect = "\\|->(?![^\\[]*\\]\\s*\\.)"
+
+[[row]]
+id = "except"
+title = "EXCEPT"
+source = "apalache"
+probe = "specifications/Except/Except.cfg"
+detect = "\\bEXCEPT\\b"
+
+[[row]]
+id = "record"
+title = "Record and EXCEPT path"
+source = "apalache"
+probe = "specifications/Record/Record.cfg"
+detect = "\\[\\s*\\w+\\s*\\|->"
+
+[[row]]
+id = "function-merge"
+title = ":> and @@"
+source = "release"
+probe = "specifications/FunctionMerge/FunctionMerge.cfg"
+detect = ":>|@@"
+
+[[row]]
+id = "assert"
+title = "Assert"
+source = "release"
+probe = "specifications/Assert/Assert.cfg"
+detect = "\\bAssert\\b"
+
+[[row]]
+id = "print"
+title = "Print and PrintT"
+source = "release"
+probe = "specifications/Print/Print.cfg"
+detect = "\\bPrintT?\\b"
+
+[[row]]
+id = "exponent"
+title = "^"
+source = "release"
+probe = "specifications/Exponent/Exponent.cfg"
+detect = "\\^(?![+*#])"
+
+[[row]]
+id = "is-finite-set"
+title = "IsFiniteSet"
+source = "release"
+probe = "specifications/IsFiniteSet/IsFiniteSet.cfg"
+detect = "\\bIsFiniteSet\\b"
+
+[[row]]
+id = "cardinality"
+title = "Cardinality"
+source = "apalache"
+probe = "specifications/Cardinality/Cardinality.cfg"
+detect = "\\bCardinality\\b"
+
+[[row]]
+id = "fold-set"
+title = "FiniteSetsExt folds and sums"
+source = "release"
+probe = "specifications/FoldSet/FoldSet.cfg"
+detect = "\\b(FoldSet|SumSet|ProductSet|ReduceSet|MapThenSumSet|MapThenFoldSet|Max|Min)\\b"
+
+[[row]]
+id = "fold-sequence"
+title = "SequencesExt and Functions folds"
+source = "release"
+probe = "specifications/FoldSequence/FoldSequence.cfg"
+detect = "\\b(FoldLeft|FoldRight|FoldFunction|FoldFunctionOnSet|FoldSequence|SumFunction|SumSeq)\\b"
+
+[[row]]
+id = "apalache-fold"
+title = "Apalache ApaFoldSet"
+source = "apalache"
+probe = "specifications/ApalacheFold/ApalacheFold.cfg"
+detect = "\\bApaFold(Set|SeqLeft)\\b|\\bFunAsSeq\\b|\\bSetAsFun\\b"
+
+[[row]]
+id = "variants"
+title = "Variants"
+source = "apalache"
+probe = "specifications/VariantsProbe/VariantsProbe.cfg"
+detect = "\\bVariant(GetUnsafe|GetOrElse|Tag|Filter|Unwrap)?\\b"
+
+[[row]]
+id = "recursive-operator"
+title = "RECURSIVE operator"
+source = "release"
+probe = "specifications/RecursiveOperator/RecursiveOperator.cfg"
+detect = "\\bRECURSIVE\\b"
+
+[[row]]
+id = "recursive-function"
+title = "Recursive function"
+source = "release"
+probe = "specifications/RecursiveFunction/RecursiveFunction.cfg"
+detect = "(?m)^\\s*(?:LOCAL\\s+)?(\\w+)\\s*\\[[^\\]]*\\\\in[^\\]]*\\]\\s*==(?s:.*?)\\b\\1\\["
+
+[[row]]
+id = "lambda"
+title = "LAMBDA and operator arguments"
+source = "apalache"
+probe = "specifications/Lambda/Lambda.cfg"
+detect = "\\bLAMBDA\\b|\\w\\(\\s*_\\s*[,)]"
+
+[[row]]
+id = "choose"
+title = "Bounded CHOOSE"
+source = "apalache"
+probe = "specifications/Choose/Choose.cfg"
+detect = "\\bCHOOSE\\s+[^:]*\\\\in"
+
+[[row]]
+id = "quantifier"
+title = "Bounded quantifiers"
+source = "apalache"
+probe = "specifications/Quantifier/Quantifier.cfg"
+detect = "\\\\[AE]\\s"
+
+[[row]]
+id = "set-operators"
+title = "Set filter and map"
+source = "apalache"
+probe = "specifications/SetOperators/SetOperators.cfg"
+detect = "\\{[^{}]*\\\\in[^{}]*:"
+
+[[row]]
+id = "subset"
+title = "SUBSET"
+source = "apalache"
+probe = "specifications/Subset/Subset.cfg"
+detect = "\\bSUBSET\\b"
+
+[[row]]
+id = "cartesian"
+title = "Cartesian product"
+source = "apalache"
+probe = "specifications/Cartesian/Cartesian.cfg"
+detect = "\\\\X\\b|\\\\times\\b"
+
+[[row]]
+id = "function-set"
+title = "Function set [S -> T]"
+source = "apalache"
+probe = "specifications/FunctionSet/FunctionSet.cfg"
+detect = "\\[[^\\[\\]|]*[^<|\\[\\]]->[^\\[\\]]*\\]"
+# Membership in a type invariant gives the layout; only other uses enumerate.
+outside_types = true
+
+[[row]]
+id = "record-set"
+title = "Record set"
+source = "apalache"
+probe = "specifications/RecordSet/RecordSet.cfg"
+detect = "\\[\\s*\\w+\\s*:(?!>)"
+
+[[row]]
+id = "domain"
+title = "DOMAIN"
+source = "apalache"
+probe = "specifications/Domain/Domain.cfg"
+detect = "\\bDOMAIN\\b"
+
+[[row]]
+id = "sequence"
+title = "Sequence operators"
+source = "apalache"
+probe = "specifications/Sequence/Sequence.cfg"
+detect = "\\b(Append|Head|Tail|Len|SubSeq)\\b|\\\\o\\b|\\\\circ\\b"
+
+[[row]]
+id = "sequence-dependent-length"
+title = "Sequence with a state-dependent length"
+source = "release"
+probe = "specifications/SequenceDependentLength/SequenceDependentLength.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "select-seq"
+title = "SelectSeq"
+source = "apalache"
+probe = "specifications/SelectSeq/SelectSeq.cfg"
+detect = "\\bSelectSeq\\b"
+
+[[row]]
+id = "seq-of-set"
+title = "Seq(S)"
+source = "release"
+probe = "specifications/SeqOfSet/SeqOfSet.cfg"
+detect = "\\bSeq\\("
+
+[[row]]
+id = "bags"
+title = "Bags"
+source = "manyan"
+probe = "specifications/BagsProbe/BagsProbe.cfg"
+detect = "\\b(Bag\\w+|SetToBag|EmptyBag|CopiesIn)\\b|\\(\\+\\)|\\(-\\)"
+
+[[row]]
+id = "nat-int"
+title = "Nat and Int"
+source = "release"
+probe = "specifications/NatInt/NatInt.cfg"
+detect = "\\b(Nat|Int)\\b"
+
+[[row]]
+id = "arithmetic"
+title = "\\div and %"
+source = "apalache"
+probe = "specifications/Arithmetic/Arithmetic.cfg"
+detect = "\\\\div\\b|%"
+
+[[row]]
+id = "string"
+title = "Strings and STRING"
+source = "manyan"
+probe = "specifications/String/String.cfg"
+detect = "\"[^\"]*\"|\\bSTRING\\b"
+
+[[row]]
+id = "model-values"
+title = "Model values"
+source = "apalache"
+probe = "specifications/ModelValues/ModelValues.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "typed-model-values"
+title = "Typed model values"
+source = "release"
+probe = "specifications/TypedModelValues/TypedModelValues.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "constant-substitution"
+title = "CONSTANT C <- definition"
+source = "release"
+probe = "specifications/ConstantSubstitution/ConstantSubstitution.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "operator-override"
+title = "Op <- Other"
+source = "release"
+probe = "specifications/OperatorOverride/OperatorOverride.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "instance"
+title = "INSTANCE with substitution"
+source = "release"
+probe = "specifications/Instance/Instance.cfg"
+detect = "\\bINSTANCE\\b"
+
+[[row]]
+id = "instance-expression"
+title = "INSTANCE binding a parameter to an expression"
+source = "release"
+probe = "specifications/InstanceExpression/InstanceExpression.cfg"
+detect = "\\bWITH\\b(?:[^\\n]*,)?\\s*\\w+\\s*<-\\s*(?![A-Za-z_]\\w*\\s*(?:,|\\n|$))"
+
+[[row]]
+id = "instance-enabled"
+title = "ENABLED under INSTANCE substitution"
+source = "release"
+probe = "specifications/InstanceEnabled/InstanceEnabled.cfg"
+detect = "\\bENABLED\\b(?s:.*)\\bINSTANCE\\b|\\bINSTANCE\\b(?s:.*)\\bENABLED\\b"
+
+[[row]]
+id = "enabled"
+title = "ENABLED"
+source = "release"
+probe = "specifications/Enabled/Enabled.cfg"
+detect = "\\bENABLED\\b"
+
+[[row]]
+id = "assume"
+title = "ASSUME"
+source = "manyan"
+probe = "specifications/Assume/Assume.cfg"
+detect = "\\bASSUME\\b"
+
+[[row]]
+id = "state-set-growing"
+title = "Set-valued state"
+source = "release"
+probe = "specifications/StateSetGrowing/StateSetGrowing.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "state-records-in-set"
+title = "Records holding sets inside sets"
+source = "release"
+probe = "specifications/StateRecordsInSet/StateRecordsInSet.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "state-functions-in-set"
+title = "Functions inside sets"
+source = "release"
+probe = "specifications/StateFunctionsInSet/StateFunctionsInSet.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "state-sequence-growing"
+title = "Growing sequence"
+source = "release"
+probe = "specifications/StateSequenceGrowing/StateSequenceGrowing.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "state-size-dependent"
+title = "Size depends on the state"
+source = "release"
+probe = "specifications/StateSizeDependent/StateSizeDependent.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "no-type-invariant"
+title = "State layout without a type invariant"
+source = "release"
+probe = "specifications/NoTypeInvariant/NoTypeInvariant.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "no-invariant"
+title = "Deadlock check with no invariant"
+source = "apalache"
+probe = "specifications/NoInvariant/NoInvariant.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "init-set"
+title = "Several initial states"
+source = "apalache"
+probe = "specifications/InitSet/InitSet.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "init-duplicate"
+title = "Init with duplicate disjuncts"
+source = "release"
+probe = "specifications/InitDuplicate/InitDuplicate.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "integers-negative"
+title = "Negative integers"
+source = "apalache"
+probe = "specifications/IntegersNegative/IntegersNegative.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "specification"
+title = "SPECIFICATION"
+source = "apalache"
+probe = "specifications/Specification/Specification.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "fairness-safety"
+title = "Fairness in a safety check"
+source = "release"
+probe = "specifications/FairnessSafety/FairnessSafety.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "property-invariant"
+title = "PROPERTY []P"
+source = "release"
+probe = "specifications/PropertyInvariant/PropertyInvariant.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "property-init"
+title = "PROPERTY state predicate"
+source = "manyan"
+probe = "specifications/PropertyInit/PropertyInit.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "action-property"
+title = "Action property [][A]_v"
+source = "release"
+probe = "specifications/ActionProperty/ActionProperty.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "liveness-violated"
+title = "<>P violated by stuttering"
+source = "release"
+probe = "specifications/LivenessViolated/LivenessViolated.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "liveness-wf"
+title = "<>P under WF"
+source = "release"
+probe = "specifications/LivenessWf/LivenessWf.cfg"
+detect = "\\bWF_"
+
+[[row]]
+id = "liveness-sf"
+title = "<>P under SF"
+source = "release"
+probe = "specifications/LivenessSf/LivenessSf.cfg"
+detect = "\\bSF_"
+
+[[row]]
+id = "leads-to"
+title = "Leads-to"
+source = "release"
+probe = "specifications/LeadsTo/LeadsTo.cfg"
+detect = "~>"
+
+[[row]]
+id = "always-eventually"
+title = "[]<> and <>[]"
+source = "release"
+probe = "specifications/AlwaysEventually/AlwaysEventually.cfg"
+detect = "\\[\\]\\s*<>|<>\\s*\\[\\]"
+
+[[row]]
+id = "symmetry"
+title = "SYMMETRY"
+source = "release"
+probe = "specifications/Symmetry/Symmetry.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "view"
+title = "VIEW"
+source = "release"
+probe = "specifications/View/View.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "alias"
+title = "ALIAS"
+source = "release"
+probe = "specifications/Alias/Alias.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "constraint"
+title = "CONSTRAINT"
+source = "manyan"
+probe = "specifications/Constraint/Constraint.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "action-constraint"
+title = "ACTION_CONSTRAINT"
+source = "manyan"
+probe = "specifications/ActionConstraint/ActionConstraint.cfg"
+detect = "(?!)"
+
+[[row]]
+id = "deadlock"
+title = "Deadlock report"
+source = "apalache"
+probe = "specifications/Deadlock/Deadlock.cfg"
+detect = "(?!)"
+
+# Commands and flags. `status` comes from the pinned `--help` golden: a row is
+# present when the subcommand's help names `flag`. An empty flag means dive has none.
+
+[[command]]
+id = "bounded"
+title = "Bounded check to a path length"
+source = "release"
+subcommand = "check"
+flag = "--path-bound"
+
+[[command]]
+id = "replay-trace"
+title = "Replayable counterexample file"
+source = "release"
+subcommand = "check"
+flag = "--trace"
+
+[[command]]
+id = "itf-trace"
+title = "ITF trace output"
+source = "release"
+subcommand = "check"
+flag = "itf"
+
+[[command]]
+id = "inductive"
+title = "Inductive proof"
+source = "release"
+subcommand = "check"
+flag = "--prove-inductive"
+
+[[command]]
+id = "property-proof"
+title = "Choose the property to prove"
+source = "release"
+subcommand = "check"
+flag = "--property-proof"
+
+[[command]]
+id = "proof-reuse"
+title = "Proof reuse across runs"
+source = "release"
+subcommand = "check"
+flag = "--verify-predicate"
+
+[[command]]
+id = "smt-obligations"
+title = "SMT-LIB obligations for unbounded integers"
+source = "release"
+subcommand = "check"
+flag = "smt"
+
+[[command]]
+id = "open-constants"
+title = "One run over a family of constants"
+source = "release"
+subcommand = "check"
+flag = "--cinit"
+
+[[command]]
+id = "symbolic-simulate"
+title = "Random symbolic simulation"
+source = "release"
+subcommand = "simulate"
+flag = "symbolic"
+
+[[command]]
+id = "json-report"
+title = "JSON report"
+source = "release"
+subcommand = "check"
+flag = "--output human|json"
+
+[[command]]
+id = "init-flag"
+title = "Choose the initial predicate (--init)"
+source = "apalache"
+subcommand = "check"
+flag = "--init"
+
+[[command]]
+id = "next-flag"
+title = "Choose the next-state action (--next)"
+source = "apalache"
+subcommand = "check"
+flag = "--next "
+
+[[command]]
+id = "inv-flag"
+title = "Choose an invariant on the command line (--inv)"
+source = "apalache"
+subcommand = "check"
+flag = "--inv "
+
+[[command]]
+id = "cinit"
+title = "Constant initializer (--cinit)"
+source = "apalache"
+subcommand = "check"
+flag = "--cinit"
+
+[[command]]
+id = "max-error"
+title = "Several counterexamples (--max-error)"
+source = "apalache"
+subcommand = "check"
+flag = "--max-error"
+
+[[command]]
+id = "view-flag"
+title = "View on the command line (--view)"
+source = "apalache"
+subcommand = "check"
+flag = "--view"
+
+[[command]]
+id = "trace-invariant"
+title = "Trace invariants (--trace-inv)"
+source = "apalache"
+subcommand = "check"
+flag = "--trace-inv"
+
+[[command]]
+id = "no-deadlock"
+title = "Turn deadlock checking off"
+source = "apalache"
+subcommand = "check"
+flag = "-deadlock"
+
+[[command]]
+id = "example-traces"
+title = "Enumerate example traces (test, simulate --output-traces)"
+source = "apalache"
+subcommand = "simulate"
+flag = "--trace-dir"
+
+[[command]]
+id = "single-action-test"
+title = "Test one action (test)"
+source = "apalache"
+subcommand = "test"
+flag = ""
+
+[[command]]
+id = "trace-evaluation"
+title = "Evaluate expressions over a trace"
+source = "apalache"
+subcommand = "validate-trace"
+flag = "--trace "
+
+[[command]]
+id = "generate"
+title = "Constructive simulation (-generate)"
+source = "manyan"
+subcommand = "simulate"
+flag = "--generate"
+
+[[command]]
+id = "simulate"
+title = "Random simulation (-simulate)"
+source = "manyan"
+subcommand = "simulate"
+flag = "--traces"
+
+[[command]]
+id = "continue"
+title = "Continue past a violation (-continue)"
+source = "manyan"
+subcommand = "check"
+flag = "--continue"
+
+[[command]]
+id = "difftrace"
+title = "Print changed variables only (-difftrace)"
+source = "manyan"
+subcommand = "check"
+flag = "--difftrace"
+
+[[command]]
+id = "dump"
+title = "Dump the state graph (-dump)"
+source = "manyan"
+subcommand = "check"
+flag = "--dump"
+
+[[command]]
+id = "post-condition"
+title = "POSTCONDITION on the command line (-postCondition)"
+source = "manyan"
+subcommand = "check"
+flag = "--post-condition"
+
+[[command]]
+id = "type-checker"
+title = "Type checking and annotations"
+source = "apalache"
+out = "type-checker"
+
+[[command]]
+id = "server"
+title = "Server mode"
+source = "apalache"
+out = "server-mode"
+
+[[command]]
+id = "converters"
+title = "Format conversion, formatting and linting"
+source = "manyan"
+out = "format-tool"
+
+[[command]]
+id = "checkpoint"
+title = "Checkpoint and recovery"
+source = "manyan"
+out = "frozen"

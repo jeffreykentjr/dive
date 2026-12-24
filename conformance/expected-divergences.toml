@@ -1404,3 +1404,25 @@ error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCE
 fields = ["verdict", "counts.distinct_states", "counts.states_generated", "counts.depth"]
 justification = "D-062: TLA+ determines that the EXCEPT key is outside the domain, so the function is unchanged and the invariant holds; TLC stops comparing a string with an integer at the initial state."
 link = "docs/divergences.md#d-062-values-tla-leaves-unspecified"
+
+[[divergence]]
+id = "d070-except-model-key-record-dive"
+pattern = "specifications/ModelKeyOnRecord/ModelKeyOnRecord.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+fields = ["verdict", "counts.distinct_states", "counts.states_generated", "counts.depth"]
+justification = "D-070: an untyped model value is unequal to every field name (ADR 0172), so the record is unchanged; TLC stops at the initial state."
+link = "docs/divergences.md#d-070-except-at-a-model-value"
+
+[[divergence]]
+id = "d070-except-model-key-record-tlc"
+pattern = "specifications/ModelKeyOnRecord/ModelKeyOnRecord.cfg"
+profile = "tlc"
+expected_verdict = "success"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+fields = ["verdict", "counts.distinct_states", "counts.states_generated", "counts.depth"]
+justification = "D-070: an untyped model value is unequal to every field name (ADR 0172), so the record is unchanged; TLC stops at the initial state."
+link = "docs/tlc-differences.md#d-070-except-at-a-model-value"

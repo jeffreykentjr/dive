@@ -88,6 +88,11 @@ pub enum Ending {
         /// The invariant's configured name.
         name: String,
     },
+    /// The last step breaks this action property.
+    Property {
+        /// The property's configured name.
+        name: String,
+    },
     /// The last state has no successor.
     Deadlock,
 }
@@ -98,6 +103,7 @@ impl Ending {
     pub fn verdict(&self) -> &'static str {
         match self {
             Self::Invariant { .. } => "invariant-violation",
+            Self::Property { .. } => "action-property-violation",
             Self::Deadlock => "deadlock",
         }
     }
@@ -118,6 +124,10 @@ impl Ending {
         match self {
             Self::Invariant { name } => Json::object([
                 ("kind", Json::from("invariant")),
+                ("name", Json::from(name.as_str())),
+            ]),
+            Self::Property { name } => Json::object([
+                ("kind", Json::from("property")),
                 ("name", Json::from(name.as_str())),
             ]),
             Self::Deadlock => Json::object([("kind", Json::from("deadlock"))]),
