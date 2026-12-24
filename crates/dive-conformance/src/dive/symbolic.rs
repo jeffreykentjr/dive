@@ -23,7 +23,8 @@
 //!   compared;
 //! - D-030: a refutation may name another violation than TLC's when it is at
 //!   a depth no greater than TLC's and its word validates. It is reported as
-//!   `expected-divergence`, never as agreement.
+//!   `expected-divergence`, never as agreement, and only in the default
+//!   profile, as is D-062.
 //!
 //! `auto`'s Core fallback takes no `--seed` or `--fp`, so a fallback is run a
 //! second time with the goldens' `--seed 0 --fp 0`. Fallbacks are graded
@@ -506,14 +507,12 @@ impl Implementation for SymbolicImplementation {
         result: &OracleResult,
         diffs: &[FieldDiff],
     ) -> Option<String> {
-        if !Self::own(result) {
+        // Both divergences are authorized for the default profile only: under
+        // the TLC profiles every difference is a finding.
+        if !Self::own(result) || !matches!(self.profile(), Some(Profile::Dive)) {
             return None;
         }
-        // D-062 is registered for the default profile only.
-        matches!(self.profile(), Some(Profile::Dive))
-            .then(|| d062(model, golden, result, diffs))
-            .flatten()
-            .or_else(|| d030(golden, result, diffs))
+        d062(model, golden, result, diffs).or_else(|| d030(golden, result, diffs))
     }
 
     fn trace_validated(
@@ -734,7 +733,7 @@ mod tests {
     }
 
     #[test]
-    fn d062_is_excused_only_in_the_default_profile() {
+    fn divergences_are_excused_only_in_the_default_profile() {
         let mut implementation = SymbolicImplementation {
             dive: DiveImplementation {
                 options: Vec::new(),
@@ -751,6 +750,23 @@ mod tests {
         let golden = bare(Verdict::EvaluationError, Some(75), String::new());
         let good = bare(Verdict::Success, Some(0), String::new());
         let diffs = [diff("verdict", json!("success"))];
+        let unsafe_golden = refuted("Safe", 3, 12);
+        let another = refuted("Other", 3, 12);
+        let renamed = [diff("violated_property", json!("Other"))];
+        implementation.dive.profile = Profile::Dive;
+        assert!(
+            implementation
+                .excuse("M.cfg", &unsafe_golden, &another, &renamed)
+                .is_some()
+        );
+        for profile in [Profile::Tlc, Profile::TlcWithOverrides(Vec::new())] {
+            implementation.dive.profile = profile;
+            assert!(
+                implementation
+                    .excuse("M.cfg", &unsafe_golden, &another, &renamed)
+                    .is_none()
+            );
+        }
         for model in D062_MODELS {
             implementation.dive.profile = Profile::Dive;
             assert!(
