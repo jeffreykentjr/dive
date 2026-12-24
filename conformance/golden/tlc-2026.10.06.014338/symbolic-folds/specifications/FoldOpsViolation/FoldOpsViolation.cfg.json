@@ -291,9 +291,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "add FoldFunctionOnSet over a tuple",
+    "reason": "regenerate after merging main into the FoldFunctionOnSet change",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T21:01:43Z",
-    "elapsed_ms": 580
+    "generated_at": "2026-12-24T11:49:58Z",
+    "elapsed_ms": 576
   }
 }
