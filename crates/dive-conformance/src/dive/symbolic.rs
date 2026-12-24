@@ -740,9 +740,10 @@ mod tests {
     fn d062_covers_the_registered_empty_product_models() -> Result<()> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../conformance/expected-divergences.toml");
-        let text = std::fs::read_to_string(&path).map_err(|e| crate::error::Error::io(&path, &e))?;
-        let registry: toml::Value = toml::from_str(&text)
-            .map_err(|e| crate::error::Error::Config(e.to_string()))?;
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| crate::error::Error::io(&path, &e))?;
+        let registry: toml::Value =
+            toml::from_str(&text).map_err(|e| crate::error::Error::Config(e.to_string()))?;
         let registered: Vec<&str> = registry["divergence"]
             .as_array()
             .into_iter()
