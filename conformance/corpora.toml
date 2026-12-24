@@ -74,6 +74,13 @@ path = "conformance/corpus/bits-override"
 license = "MIT"
 layout = "examples-manifest"
 
+# CONSTRAINT under the compiled search, graded against the pinned TLC.
+[[corpus]]
+id = "compiled-constraint"
+path = "conformance/corpus/compiled-constraint"
+license = "MIT"
+layout = "examples-manifest"
+
 # Symmetry over model values inside set keys, and the neighboring symbolic
 # symmetry and whole-value cases, graded against the pinned TLC.
 [[corpus]]
