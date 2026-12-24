@@ -75,6 +75,7 @@ fn document(source: &str, names: &[&str]) -> Outcome<SymbolicInput> {
         profile: Profile::Default,
         specification: None,
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     })

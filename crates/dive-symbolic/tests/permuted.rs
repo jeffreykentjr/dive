@@ -141,6 +141,7 @@ fn packet(
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
         step_properties: None,
+        temporal: Vec::new(),
         symmetry,
         ir,
     })
@@ -433,6 +434,7 @@ Next == UNCHANGED f
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: Some(symmetry(&["a", "b"], &[&[1, 0]])),
         ir,
     };
@@ -699,6 +701,7 @@ fn refinement_binds_every_image_of_a_learned_member() -> Outcome<()> {
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: Some(one()),
         ir,
     };
@@ -748,6 +751,7 @@ fn leader(step: &str, symmetry: Option<Symmetry>) -> Outcome<SymbolicInput> {
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
         step_properties: None,
+        temporal: Vec::new(),
         symmetry,
         ir,
     })

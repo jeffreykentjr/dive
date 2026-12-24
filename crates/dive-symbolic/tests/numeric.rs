@@ -88,6 +88,7 @@ fn with_defs_in<T>(
         profile,
         specification: None,
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     };

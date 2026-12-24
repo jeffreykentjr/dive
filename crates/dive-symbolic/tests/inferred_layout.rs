@@ -70,6 +70,7 @@ fn document(source: &str) -> Outcome<SymbolicInput> {
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     })

@@ -9,6 +9,11 @@
 //! property has a violating behavior (Emerson-Lei, with a Streett pair for
 //! each strong fairness).
 
+#![allow(
+    clippy::needless_range_loop,
+    reason = "a node and an edge index several parallel tables"
+)]
+
 use dive_ir::{ExprId, Slot};
 
 use crate::bdd::{Bdd, Bit};
@@ -616,27 +621,45 @@ pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Erro
         let whole = vec![states.clone(); component.nodes.len()];
         let all = closure(cx, &product, &start, &whole, &product.label, false)?;
         for alternative in &component.alternatives {
-            if let Some(lasso) = fair(
-                cx, property, &product, component, alternative, &atoms, &start, &all,
-            )? {
-                return Ok(Some(lasso));
+            let found = fair(
+                cx,
+                &property.pairs,
+                &product,
+                component,
+                alternative,
+                &atoms,
+                &all,
+            )?;
+            if let Some(found) = found {
+                return extract(cx, &property.name, &product, found, &start, &all).map(Some);
             }
         }
     }
     Ok(None)
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+/// What the fixed point of one alternative leaves.
+struct Fair {
+    /// The states of a fair cycle and those that reach one.
+    states: Set,
+    /// The edge labels a fair cycle may take.
+    edges: Vec<Vec<Bdd>>,
+    /// The goals every fair cycle meets.
+    recurring: Vec<Vec<Vec<Bdd>>>,
+    /// Each strong fairness pair's persistent and recurring labels.
+    pairs: Vec<(Vec<Vec<Bdd>>, Vec<Vec<Bdd>>)>,
+}
+
+/// The fair states of `alternative`, when there are any.
 fn fair(
     cx: &mut Cx<'_>,
-    property: &Property,
+    pairs: &[(Cond, Cond)],
     product: &Product<'_>,
     component: &Component,
     alternative: &Alternative,
     atoms: &[Truth],
-    start: &Set,
     all: &Set,
-) -> Result<Option<Lasso>, Error> {
+) -> Result<Option<Fair>, Error> {
     let nodes = product.nodes.len();
     let edges = product.edges.len();
     let each = |cx: &mut Cx<'_>, cond: &Cond| -> Result<Vec<Vec<Bdd>>, Error> {
@@ -666,9 +689,9 @@ fn fair(
             .collect();
         recurring.push(goal);
     }
-    let mut pairs = Vec::new();
-    for (persistent, again) in &property.pairs {
-        pairs.push((each(cx, persistent)?, each(cx, again)?));
+    let mut streett = Vec::new();
+    for (persistent, again) in pairs {
+        streett.push((each(cx, persistent)?, each(cx, again)?));
     }
     let mut z = all.clone();
     loop {
@@ -688,7 +711,7 @@ fn fair(
             changed |= next != z;
             z = next;
         }
-        for (persistent, again) in &pairs {
+        for (persistent, again) in &streett {
             let can = product.reaching(cx, &z, &t, again)?;
             for n in 0..nodes {
                 for e in 0..edges {
@@ -706,6 +729,31 @@ fn fair(
             break;
         }
     }
+    Ok(Some(Fair {
+        states: z,
+        edges: t,
+        recurring,
+        pairs: streett,
+    }))
+}
+
+/// A lasso through a terminal strongly connected part of the fair states.
+fn extract(
+    cx: &mut Cx<'_>,
+    name: &str,
+    product: &Product<'_>,
+    fair: Fair,
+    start: &Set,
+    all: &Set,
+) -> Result<Lasso, Error> {
+    let Fair {
+        states: z,
+        edges: t,
+        recurring,
+        pairs,
+    } = fair;
+    let nodes = product.nodes.len();
+    let edges = product.edges.len();
     // A terminal strongly connected part of the fair set.
     let mut entry = pick(cx, &z)?.ok_or_else(|| Error::Bug("an empty fair set".to_owned()))?;
     let part = loop {
@@ -749,7 +797,7 @@ fn fair(
         walk
     };
     let mut cycle = vec![entry.clone()];
-    let mut goals = recurring.clone();
+    let mut goals = recurring;
     for (_, again) in &pairs {
         let mut met = false;
         for n in 0..nodes {
@@ -793,12 +841,12 @@ fn fair(
         .iter()
         .map(|p| dialect::decode(cx, &p.bits))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Some(Lasso {
-        property: property.name.clone(),
+    Ok(Lasso {
+        property: name.to_owned(),
         states,
         back_to,
         stuttering,
-    }))
+    })
 }
 
 /// Searches the closed search of `cx` for a behavior that violates one of

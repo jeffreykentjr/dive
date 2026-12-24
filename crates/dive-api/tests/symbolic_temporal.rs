@@ -84,6 +84,23 @@ fn the_search_agrees_with_tlc() {
                 assert_eq!(row.get(field), Some(&count), "{model}: {row:?}");
             }
         } else {
+            // TLC writes several names as `Second, Every, and Follows`.
+            let mut names: Vec<&str> = expected["violated_property"]
+                .as_str()
+                .unwrap()
+                .split([',', ' '])
+                .filter(|name| !name.is_empty() && *name != "and")
+                .collect();
+            names.sort_unstable();
+            let Some(Json::Object(trace)) = row.get("trace") else {
+                panic!("{model}: no trace in {row:?}");
+            };
+            let Some(Json::Array(claimed)) = trace.get(&"properties".to_owned()) else {
+                panic!("{model}: no names in {row:?}");
+            };
+            let mut claimed: Vec<&str> = claimed.iter().filter_map(Json::as_str).collect();
+            claimed.sort_unstable();
+            assert_eq!(claimed, names, "{model}: {row:?}");
             assert_eq!(
                 row.get("trace_validated"),
                 Some(&Json::from(true)),

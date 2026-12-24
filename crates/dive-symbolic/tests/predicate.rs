@@ -592,6 +592,7 @@ fn document(
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: None,
         ir: Arc::clone(&ir),
     }

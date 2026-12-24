@@ -350,6 +350,7 @@ fn replay_tiny() -> Result<SymbolicInput, String> {
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: Some(Symmetry {
             atoms: procs.iter().map(|&name| name.to_owned()).collect(),
             maps: vec![

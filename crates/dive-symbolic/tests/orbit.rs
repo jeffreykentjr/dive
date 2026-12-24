@@ -63,6 +63,7 @@ fn prove(source: &str) -> Test<Result<Value, Error>> {
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
         step_properties: Some(vec![step]),
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     };

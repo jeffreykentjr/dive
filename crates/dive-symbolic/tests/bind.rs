@@ -119,6 +119,7 @@ fn document(source: &str, config: &Config<'_>) -> Outcome<SymbolicInput> {
         profile: dive_symbolic::input::Profile::Tlc,
         specification: config.specification.map(str::to_owned),
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: config.symmetry.clone(),
         ir,
     })

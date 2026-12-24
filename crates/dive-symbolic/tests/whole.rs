@@ -73,6 +73,7 @@ fn document(source: &str, invariants: &[&str], check_deadlock: bool) -> Symbolic
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     }
