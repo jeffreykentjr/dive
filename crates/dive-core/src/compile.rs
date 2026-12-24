@@ -3330,7 +3330,7 @@ impl Compiler<'_> {
                 }
                 let parent = self.lexical_parent(d, env)?;
                 let inner = self.new_env(d, parent);
-                self.conjuncts(def.body, inner, out)
+                self.expand(inner, |c| c.conjuncts(def.body, inner, out))
             }
             _ => {
                 out.push((e, env));
@@ -6409,7 +6409,7 @@ impl Compiler<'_> {
                 }
                 let parent = self.lexical_parent(d, env)?;
                 let inner = self.new_env(d, parent);
-                self.target(def.body, inner, under_prime)
+                self.expand(inner, |c| c.target(def.body, inner, under_prime))
             }
             _ => Ok(None),
         }
