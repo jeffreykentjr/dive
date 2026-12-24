@@ -135,6 +135,7 @@ Next == \E i \in 0..4 :
             assumptions: Vec::new(),
             check_deadlock: false,
             constants: Vec::new(),
+            action_constraints: Vec::new(),
             constraints: Vec::new(),
             explicit_deadlock: false,
             overrides: BTreeMap::new(),

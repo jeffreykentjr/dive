@@ -23,6 +23,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+pub mod apalache;
 pub mod baseline;
 pub mod behavior;
 pub mod cache;

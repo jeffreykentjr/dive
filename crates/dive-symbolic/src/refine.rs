@@ -10,8 +10,10 @@
 //! - a pass that closes or ends in a counterexample is the revision's row,
 //!   with `refinement_rounds`, `learned_members` and
 //!   `initial_hint_members` after the tail;
-//! - a pass that needs more members starts again in a fresh manager with
-//!   them added (`grow`);
+//! - a pass that needs more members is followed by one with them added
+//!   (`grow`): in the same manager from the layers this one closed, when it
+//!   keeps only admitted states, else in a fresh manager from
+//!   `Init`;
 //! - a pass whose relation changed under a resident manager starts again in
 //!   a fresh manager with the same members (`changed-relation`);
 //! - a pass that is refused or runs out of nodes after it started from the
@@ -44,7 +46,7 @@ use crate::count;
 use crate::dialect;
 use crate::error::{Coord, Error, StopReason, require, require_index_permutation};
 use crate::input::SymbolicInput;
-use crate::model::{Bound, Complete, Counts, Cx, Effect, Model, Refined, Types};
+use crate::model::{Bound, Complete, Counts, Cx, Effect, Leaf, Model, Path, Refined, Types};
 use crate::ordered::OrderedMap;
 use crate::pyjson::Json;
 use crate::pyrepr::{self, Key};
@@ -80,6 +82,82 @@ pub const MEMBER_LIMIT: usize = 512;
 pub struct State {
     /// The members the last successful revision kept: the next one's hints.
     pub hints: Vec<Coord>,
+    /// How many passes of the last revision started from the layers of the
+    /// pass before.
+    pub resumed: usize,
+    /// The layers the last pass closed before it needed more members.
+    pub(crate) resume: Option<Resume>,
+}
+
+/// What [`refined_reachability`] had closed when a layer emitted a member
+/// outside a narrowed field, over the layout of that pass. No state of an
+/// earlier layer emits one, so a wider layout gives those states the same
+/// successors and the same verdicts.
+#[derive(Clone, Debug)]
+pub(crate) struct Resume {
+    reached: Bdd,
+    frontier: Bdd,
+    /// The layers expanded before `frontier`.
+    depth: usize,
+    layout: OrderedMap<Path, Leaf>,
+}
+
+impl Resume {
+    /// `reached` and `frontier` over `cx`'s wider layout: each old bit at its
+    /// new place and each new member absent. `None`, so that the pass starts
+    /// from `Init`, when the new layout is not the old one with members of
+    /// narrowed fields inserted between its bits.
+    fn lift(&self, cx: &mut Cx<'_>) -> Result<Option<(Bdd, Bdd)>, Error> {
+        let mut moved = Vec::new();
+        for (path, old) in self.layout.iter() {
+            match cx.model.layout.get(path) {
+                Some(new) if new.choices == old.choices && new.bits.len() == old.bits.len() => {
+                    moved.extend(old.bits.iter().copied().zip(new.bits.iter().copied()));
+                }
+                _ => return Ok(None),
+            }
+        }
+        moved.sort_unstable_by_key(|&(old, _)| old.0);
+        if !moved
+            .windows(2)
+            .all(|pair| matches!(pair, [a, b] if a.1.0 < b.1.0))
+        {
+            return Ok(None);
+        }
+        let mut added = Vec::new();
+        for (path, leaf) in cx.model.layout.iter() {
+            if self.layout.get(path).is_some() {
+                continue;
+            }
+            let member = leaf.choices.is_none()
+                && path
+                    .split_last()
+                    .is_some_and(|(_, field)| cx.model.whole_domains.contains_key(&field.to_vec()));
+            if !member {
+                return Ok(None);
+            }
+            added.extend(leaf.bits.iter().copied());
+        }
+        // From the last bit up, so that each conjunction only adds a node.
+        added.sort_unstable_by_key(|bit| std::cmp::Reverse(bit.0));
+        let mut absent = cx.manager.constant(true);
+        for bit in added {
+            let present = cx.manager.current(bit)?;
+            let missing = cx.manager.not(&present)?;
+            absent = cx.manager.and(&missing, &absent)?;
+        }
+        let pairs: Vec<_> = moved
+            .iter()
+            .filter(|(old, new)| old != new)
+            .map(|(old, new)| (old.current(), new.current()))
+            .collect();
+        let reached = cx.manager.rename(&self.reached, &pairs)?;
+        let frontier = cx.manager.rename(&self.frontier, &pairs)?;
+        Ok(Some((
+            cx.manager.and(&reached, &absent)?,
+            cx.manager.and(&frontier, &absent)?,
+        )))
+    }
 }
 
 /// The `type(value).__name__` Python's `len()` names when it refuses.
@@ -217,7 +295,7 @@ pub fn kept(model: &Model) -> Result<Vec<Coord>, Error> {
 /// does.
 fn restartable(error: &Error) -> bool {
     match error {
-        Error::Refusal(_) | Error::NeedsValuePermutation(_) => true,
+        Error::Refusal(_) | Error::NeedsValuePermutation(_) | Error::LeavesLayout(_) => true,
         Error::Stopped(reason) => !matches!(reason, StopReason::Canceled),
         _ => false,
     }
@@ -247,18 +325,32 @@ pub fn step(
     let mut learned = hints.clone();
     let mut discarded = false;
     let mut round = 0_usize;
+    session.refine.resume = None;
+    session.refine.resumed = 0;
     loop {
         round += 1;
         if round > 1 {
             // Each pass reads the document again.
         }
-        let resident = session.manager.is_some();
+        let carried = session.refine.resume.is_some();
+        let resident = session.manager.is_some() && !carried;
         let error = match session.attempt(input, options, Some(&learned)) {
             Ok(step) => return finish(session, options, step, round, &hints, discarded),
             Err(error) => error,
         };
-        // Only a completed successful pass keeps its manager.
-        session.reset();
+        // Only a completed successful pass keeps its manager, and one that
+        // grows keeps it for the layers it closed.
+        if matches!(error, Error::Grow(_)) && session.refine.resume.is_some() {
+            session.unbind();
+        } else {
+            session.reset();
+        }
+        // Whatever else stops a pass that started from such layers is
+        // judged again by a pass from `Init`.
+        if carried && !matches!(error, Error::Grow(_) | Error::Stopped(StopReason::Canceled)) {
+            round -= 1;
+            continue;
+        }
         match error {
             Error::ChangedRelation if resident => {}
             Error::ChangedRelation => {
@@ -269,6 +361,7 @@ pub fn step(
             Error::Grow(grown) => {
                 require(absorb(&mut learned, &grown)?, NO_PROGRESS)?;
                 if learned.len() > MEMBER_LIMIT && !hints.is_empty() && !discarded {
+                    session.reset();
                     learned.clear();
                     discarded = true;
                     continue;
@@ -529,10 +622,28 @@ fn refined_reachability(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> 
     let invariant = cx.manager.conjunction(&terms)?;
     let violating = cx.manager.not(&invariant)?;
     let mut depth = 0_usize;
+    if let Some(resume) = cx.resume.take()
+        && let Some((closed, open)) = resume.lift(cx)?
+    {
+        (reached, frontier, depth) = (closed, open, resume.depth);
+        cx.resumed = true;
+    }
     while !cx.manager.is_false(&frontier) {
         depth += 1;
-        if search::first_violation(cx, &frontier)?.is_some() {
-            return search::step(cx);
+        match search::first_violation(cx, &frontier) {
+            Ok(None) => {}
+            Ok(Some(_)) => return search::step(cx),
+            Err(error) => {
+                if matches!(error, Error::Grow(_)) {
+                    cx.resume = Some(Resume {
+                        reached,
+                        frontier,
+                        depth: depth - 1,
+                        layout: cx.model.layout.clone(),
+                    });
+                }
+                return Err(error);
+            }
         }
         let mut successors = cx.manager.constant(false);
         for (guard, parts) in search::actions(cx)? {

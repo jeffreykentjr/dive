@@ -33,7 +33,7 @@ use dive_symbolic::limits::{DEFAULT_MEMORY_ESTIMATE, RECOMMENDED_STACK};
 use dive_symbolic::packed::search::{BITSET_EXHAUSTED, MEMORY_EXHAUSTED};
 use dive_symbolic::{Error, Limits, Row, StopReason};
 
-use super::request::{Budget, CheckRequest, Strategy};
+use super::request::{Budget, CheckRequest};
 
 /// The stop reason of a deadline, as the Python worker words it.
 pub(super) const TIME_LIMIT: &str = "time limit";
@@ -101,7 +101,7 @@ impl Watch {
 
 /// The engine limits of `budget`. The deadline starts now.
 ///
-/// With `max_memory`, the decision diagrams may hold half of it: a node
+/// Without `max_memory`, the budget is [`default_memory`]. With it, the decision diagrams may hold half of it: a node
 /// budget of that many bytes of nodes, and a memory estimate of the same
 /// half (at most the default 512 MiB the Python engine gives CUDD), which
 /// plans the garbage-collection threshold and the computed cache within it.
@@ -115,8 +115,9 @@ impl Watch {
 )]
 pub(super) fn limits(budget: &Budget) -> Result<Watch, Error> {
     let timed_out = Arc::new(AtomicBool::new(false));
+    let max_memory = bounded(budget.max_memory.or_else(default_memory));
     let mut limits = Limits::default();
-    if let Some(bytes) = bounded(budget.max_memory) {
+    if let Some(bytes) = max_memory {
         let share = bytes / 2;
         let nodes = usize::try_from(share / NODE_BYTES).unwrap_or(usize::MAX);
         let estimate = usize::try_from(share)
@@ -151,7 +152,7 @@ pub(super) fn limits(budget: &Budget) -> Result<Watch, Error> {
     Ok(Watch {
         limits,
         timed_out,
-        max_memory: bounded(budget.max_memory),
+        max_memory,
     })
 }
 
@@ -206,10 +207,11 @@ impl Monitor {
     }
 }
 
-/// `check.py`'s default memory budget of `--strategy auto`: half of
-/// physical memory, in whole MiB and at least one.
-pub(super) fn auto_memory() -> Option<u64> {
-    dive_runtime::budget::physical_bytes().map(|bytes| (bytes >> 21).max(1) << 20)
+/// The memory budget of every strategy that is given none: half of the
+/// memory the process may use, which a control group may hold below the
+/// physical memory Core's default halves; in whole MiB and at least one.
+pub(super) fn default_memory() -> Option<u64> {
+    dive_runtime::budget::usable_bytes().map(|bytes| (bytes >> 21).max(1) << 20)
 }
 
 /// Runs `run` on `request` on a thread of its own and watches the budget
@@ -218,9 +220,8 @@ pub(super) fn auto_memory() -> Option<u64> {
 /// The time limit counts from this call, so it covers binding and
 /// validation. The memory budget is the growth of the whole process's
 /// resident size (resident and swapped pages on Linux) over its size at
-/// this call, so other work in the process counts against it. `auto`
-/// without a budget (`None`, not `Some(u64::MAX)`) gets half of physical
-/// memory. The first
+/// this call, so other work in the process counts against it. Without a
+/// budget (`None`, not `Some(u64::MAX)`) it is [`default_memory`]. The first
 /// stop wins: an interrupt (`interrupted`), the deadline (`time limit`) or
 /// memory (`memory exhausted`). The budget is looked at before each row is
 /// delivered, so no row made after the stop is printed, and a check whose
@@ -234,11 +235,7 @@ pub(super) fn supervise<T: Send + 'static>(
     rows: &mut dyn FnMut(&Row),
     run: impl FnOnce(&CheckRequest, &mut dyn FnMut(&Row)) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
-    let mut budget = request.budget.clone();
-    if matches!(request.strategy, Strategy::Auto { .. }) && budget.max_memory.is_none() {
-        budget.max_memory = auto_memory();
-    }
-    supervise_job(budget, rows, || {
+    supervise_job(request.budget.clone(), rows, || {
         let mut request = request.clone();
         Ok(move |budget, rows: &mut dyn FnMut(&Row)| {
             request.budget = budget;
@@ -258,6 +255,7 @@ where
     F: FnOnce(Budget, &mut dyn FnMut(&Row)) -> Result<T, Error> + Send + 'static,
 {
     let started = Instant::now();
+    budget.max_memory = budget.max_memory.or_else(default_memory);
     let monitor = Monitor {
         cancel: budget.cancel.clone(),
         deadline: budget
@@ -322,7 +320,10 @@ mod tests {
 
     #[test]
     fn no_budget_never_stops() -> Result<(), Error> {
-        let watch = limits(&Budget::default())?;
+        let watch = limits(&Budget {
+            max_memory: Some(u64::MAX),
+            ..Budget::default()
+        })?;
         assert!(!watch.limits().canceled() && !watch.timed_out());
         assert_eq!(stop(&watch), None);
         assert_eq!(watch.limits().node_budget, None);
@@ -521,24 +522,31 @@ mod tests {
     }
 
     #[test]
-    fn only_auto_without_a_budget_gets_the_default() -> Result<(), Error> {
-        let Some(half) = super::auto_memory() else {
+    fn every_strategy_without_a_budget_gets_the_default() -> Result<(), Error> {
+        let Some(half) = super::default_memory() else {
             return Ok(());
         };
-        assert_eq!(
-            budget_seen(Strategy::auto(1), None),
-            [format!(r#"{{"max_memory": {half}}}"#)]
-        );
         let unlimited = format!(r#"{{"max_memory": {}}}"#, u64::MAX);
-        assert_eq!(
-            budget_seen(Strategy::auto(1), Some(u64::MAX)),
-            std::slice::from_ref(&unlimited)
-        );
-        assert_eq!(budget_seen(Strategy::Symbolic, Some(u64::MAX)), [unlimited]);
-        assert_eq!(
-            budget_seen(Strategy::Symbolic, None),
-            [r#"{"max_memory": "none"}"#]
-        );
+        for strategy in [
+            Strategy::auto(1),
+            Strategy::Symbolic,
+            Strategy::occupancy(None),
+            Strategy::compiled(1),
+            Strategy::FiniteInduction,
+        ] {
+            assert_eq!(
+                budget_seen(strategy.clone(), None),
+                [format!(r#"{{"max_memory": {half}}}"#)],
+                "{strategy:?}"
+            );
+            assert_eq!(
+                budget_seen(strategy, Some(u64::MAX)),
+                std::slice::from_ref(&unlimited)
+            );
+        }
+        // A route that only asks for the engine limits has the default too.
+        let watch = limits(&Budget::default())?;
+        assert!(watch.limits().node_budget.is_some());
         // `Some(u64::MAX)` is no budget at all.
         let watch = limits(&Budget {
             max_memory: Some(u64::MAX),
@@ -547,14 +555,6 @@ mod tests {
         assert_eq!(watch.limits().node_budget, None);
         assert!(watch.bitset(u64::MAX).is_ok());
         Ok(())
-    }
-
-    #[test]
-    fn auto_gets_half_of_physical_memory() {
-        let half = super::auto_memory();
-        if let Some(physical) = dive_runtime::budget::physical_bytes() {
-            assert_eq!(half, Some((physical >> 21).max(1) << 20));
-        }
     }
 
     /// The supervisor's monitor names each stop it watches, in order: an

@@ -17,7 +17,7 @@ use dive_symbolic::input::{InputFormat, NamedExpr, Profile, SymbolicInput};
 use dive_symbolic::path::{self, Answer, OUTSIDE_LAYOUT, Query};
 use dive_symbolic::pyjson::Json;
 
-use dive_symbolic::{Error, Limits, Options, Session};
+use dive_symbolic::{Error, LayoutExit, Limits, Options, Session};
 
 type Outcome<T> = Result<T, String>;
 
@@ -64,6 +64,7 @@ fn document(source: &str, names: &[&str]) -> Outcome<SymbolicInput> {
         assumptions: Vec::new(),
         check_deadlock: false,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,
@@ -207,7 +208,7 @@ fn a_source_outside_the_chosen_layout_hands_the_check_to_an_inferred_layout() ->
 fn a_named_layout_invariant_is_the_layout_or_the_refusal() -> Outcome<()> {
     let refused = check(TIGHT, &["Small"], Some("Small"), 4)?;
     assert!(
-        matches!(&refused, Err(Error::Refusal(reason)) if reason == OUTSIDE_LAYOUT),
+        matches!(&refused, Err(Error::LeavesLayout(LayoutExit::PathSource))),
         "{refused:?}"
     );
     let answer = check(COUNTER, &["Wide", "TypeOK"], Some("TypeOK"), 4)?.map_err(text)?;

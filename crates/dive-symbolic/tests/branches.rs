@@ -66,6 +66,7 @@ fn document(source: &str, constants: &[serde_json::Value]) -> Outcome<SymbolicIn
         assumptions: Vec::new(),
         check_deadlock: true,
         constants: constants.iter().cloned().map(Constant::Value).collect(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,
@@ -292,6 +293,21 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
     Ok(())
 }
 
+/// A second primed assignment, or `UNCHANGED` of an assigned variable, is a
+/// test of the value assigned, as TLC reads it.
+#[test]
+fn a_repeated_assignment_is_a_test() -> Outcome<()> {
+    for action in [
+        r"x' = A /\ UNCHANGED <<got, <<x>>>>",
+        r"x' = A /\ x' = B /\ UNCHANGED got",
+        r"x' = A /\ UNCHANGED <<got, x>>",
+    ] {
+        let doc = document(&paint(action), &paint_constants())?;
+        bind_with(&doc).map_err(text)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn walk_refusals() -> Outcome<()> {
     let cases = [
@@ -313,23 +329,11 @@ fn walk_refusals() -> Outcome<()> {
             "UNCHANGED of non-variable",
         ),
         (
-            paint(r"x' = A /\ UNCHANGED <<got, <<x>>>>"),
-            "duplicate assignment x",
-        ),
-        (
-            paint(r"x' = A /\ x' = B /\ UNCHANGED got"),
-            "duplicate assignment x",
-        ),
-        (
-            paint(r"x' = A /\ UNCHANGED <<got, x>>"),
-            "duplicate assignment x",
-        ),
-        (
             paint(KEEP).replace(
                 "Init == x = A /\\ got = {}",
                 "Init == x = A /\\ x = B /\\ got = {}",
             ),
-            "duplicate assignment x",
+            "empty Init",
         ),
         (
             paint(r"(\E i \in Colors : x = i) \/ UNCHANGED <<x, got>>"),

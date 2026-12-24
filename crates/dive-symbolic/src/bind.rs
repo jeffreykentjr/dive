@@ -39,6 +39,8 @@ use crate::partition;
 use crate::refine;
 use crate::spec;
 use crate::symmetry;
+use crate::whole;
+use dive_ir::ExprId;
 
 /// State bits a layout may use for a search.
 pub const SEARCH_BIT_LIMIT: u32 = 512;
@@ -162,6 +164,9 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
     }
     cx.model.refining = request.learned.is_some();
     cx.model.defer_escapes = request.defer_escapes && !cx.model.symmetry;
+    for invariant in &doc.invariants {
+        cx.model.record_layout |= whole::whole_record_layout(doc, invariant.expr)?;
+    }
     if let Some(learned) = request.learned {
         refine::narrow(cx, &mut types, learned)?;
     }
@@ -229,6 +234,7 @@ fn formulas(
 
     cx.model.deferring = defers.then_some(Deferred::Actions);
     let mut updates: Vec<(Bdd, Bits)> = Vec::new();
+    let mut excluded: Vec<(Bdd, Bits)> = Vec::new();
     let mut expanded = 0_usize;
     let next = branches::Call {
         expr: doc.next,
@@ -251,12 +257,44 @@ fn formulas(
                 change.insert(*bit, value.clone());
             }
         }
+        let (guard, rejected) = permitted(cx, &doc.action_constraints, env, assigned, guard)?;
+        if rejected != cx.manager.constant(false) {
+            excluded.push((rejected, change.clone()));
+        }
         if guard != cx.manager.constant(false) {
             updates.push((guard, change));
         }
         Ok(())
     })?;
+    partition::exclude(cx, excluded);
     Ok(updates)
+}
+
+/// Splits the steps of `guard` into those every `ACTION_CONSTRAINT`
+/// permits and those one rejects. A step is a state with the successor
+/// `assigned` gives it, so each is a set of current states.
+fn permitted(
+    cx: &mut Cx<'_>,
+    constraints: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+    guard: Bdd,
+) -> Result<(Bdd, Bdd), Error> {
+    if constraints.is_empty() {
+        let none = cx.manager.constant(false);
+        return Ok((guard, none));
+    }
+    let mut terms = Vec::with_capacity(constraints.len());
+    for &constraint in constraints {
+        let value = eval::eval(cx, constraint, env, assigned)?;
+        terms.push(dialect::boolean(cx, &value)?);
+    }
+    let holds = cx.manager.conjunction(&terms)?;
+    let fails = cx.manager.not(&holds)?;
+    Ok((
+        cx.manager.and(&guard, &holds)?,
+        cx.manager.and(&guard, &fails)?,
+    ))
 }
 
 /// Binds `request` with `dialect`: the pipeline of `SourceModel.__init__`.

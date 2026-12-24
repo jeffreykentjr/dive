@@ -19,7 +19,7 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::path::{self as engine, Query};
 use dive_symbolic::predicate;
-use dive_symbolic::{Error, InputFormat, Row, Status, SymbolicInput, pyjson, pyrepr};
+use dive_symbolic::{Error, InputFormat, Json, Row, Status, SymbolicInput, pyjson, pyrepr};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
@@ -28,6 +28,9 @@ use super::super::{ExportError, export_file, files, validate};
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
 const FRONTEND: &str = "Dive frontend: ";
+
+/// The verdict of a k-induction whose step does not close.
+const INCONCLUSIVE: &str = "induction-inconclusive";
 
 /// Refusal: the module or configuration changed while it was exported.
 pub(in crate::symbolic) const CHANGED: &str = "source or CFG changed during binding";
@@ -123,7 +126,7 @@ fn solve(
         if let Err(report) =
             validate::validate_trace(revision, &trace, Replay::of(request.profile()))
         {
-            return Err(Error::refusal(format!(
+            return Err(Error::Bug(format!(
                 "{}{}",
                 validate::FAILED,
                 validate::tail(&report)
@@ -149,8 +152,14 @@ fn solve(
         row.insert(key, value.clone());
     }
     watch.limits().check()?;
+    // A step that does not close proves nothing, so the request for a proof
+    // ends as every unproved one does (ADR 0173). `executions-too-short`
+    // has checked every state there is, as in Core's bounded path.
+    let inconclusive = answer.result.get("verdict").and_then(Json::as_str) == Some(INCONCLUSIVE);
     let status = if answer.trace.is_some() {
         Status::Violation
+    } else if inconclusive {
+        Status::Unsupported
     } else {
         Status::Success
     };
@@ -383,7 +392,7 @@ Admitted == x # 3
         let receipt = folder.file("path-receipt.json");
         let (status, row) =
             folder.run(Some(2), PathReceipt::new(Some(receipt.clone()), None), None);
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(text(&row, "verdict"), "induction-inconclusive");
         let induction = row.get("induction").expect("an induction step");
         assert_eq!(induction.get("base").and_then(Json::as_str), Some("unsat"));
@@ -393,7 +402,7 @@ Admitted == x # 3
         assert!(written.contains(formats::PATH_RECEIPT) && written.ends_with("}\n"));
 
         let (status, row) = folder.run(Some(2), verify(&receipt), None);
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(row.get("receipt_rechecked"), Some(&Json::Bool(true)));
 
         let forged = folder.file("forged-receipt.json");
@@ -506,7 +515,7 @@ TypeOK == x \in 0..4
 ";
         folder.write(source, DEFAULT_CFG);
         let (status, row) = folder.query(vec![3], Some(1));
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(text(&row, "verdict"), "induction-inconclusive");
         assert_eq!(row.get("model_proved"), Some(&Json::Bool(false)));
         let step = row.get("induction").expect("an induction step");

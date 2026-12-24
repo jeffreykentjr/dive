@@ -108,6 +108,7 @@ fn document(source: &str, config: &Config<'_>) -> Outcome<SymbolicInput> {
         assumptions,
         check_deadlock: config.check_deadlock,
         constants: config.constants.clone(),
+        action_constraints: Vec::new(),
         constraints,
         explicit_deadlock: false,
         format: InputFormat::Safety,

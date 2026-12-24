@@ -28,6 +28,7 @@ fn flag() -> Result<SymbolicInput, String> {
         assumptions: Vec::new(),
         check_deadlock: true,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,

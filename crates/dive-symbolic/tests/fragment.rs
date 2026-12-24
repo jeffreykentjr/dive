@@ -336,6 +336,7 @@ fn replay_tiny() -> Result<SymbolicInput, String> {
         constants: vec![Constant::Value(json!({
             "set": procs.iter().map(|name| json!({ "model": name })).collect::<Vec<_>>()
         }))],
+        action_constraints: Vec::new(),
         constraints: vec![body("Bound")?],
         explicit_deadlock: false,
         format: InputFormat::Safety,

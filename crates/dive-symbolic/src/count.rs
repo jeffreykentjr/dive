@@ -84,6 +84,7 @@ pub fn counts(
         .model
         .action_effects
         .iter()
+        .chain(&cx.model.excluded_effects)
         .map(|(guard, _)| guard)
         .collect();
     orbit_counts(
