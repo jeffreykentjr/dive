@@ -9,7 +9,8 @@
 //!
 //! **Outcomes pair exactly.** Against a success of TLC's, `symbolic-path`
 //! agrees only with `bounded-safe` and every other strategy only with
-//! `success`.
+//! `success`. A model with no behavior has no paths, so there every strategy
+//! says `success`.
 //!
 //! **Where the question differs** the comparison is masked:
 //! - a counterexample row reports no state counts or search depth (a strategy
@@ -126,14 +127,16 @@ fn last_row(stdout: &str) -> Option<Value> {
 const INVALID_TRACE: &str = "independent trace validation failed: ";
 
 /// Whether a row ending `verdict` answers the question `strategy` was asked.
-/// `golden` is TLC's verdict, when there is one.
-fn paired(strategy: SymbolicStrategy, verdict: &str, golden: Option<Verdict>) -> bool {
+/// `golden` is TLC's result, when there is one.
+fn paired(strategy: SymbolicStrategy, verdict: &str, golden: Option<&OracleResult>) -> bool {
     let path = strategy == SymbolicStrategy::Path;
+    let succeeded = golden.filter(|g| g.verdict == Verdict::Success);
+    let no_behavior = succeeded.is_some_and(|g| g.counts.distinct_states == Some(0));
     match verdict {
-        "success" => !path,
+        "success" => !path || no_behavior,
         "bounded-safe" => path,
         // No execution is that long. TLC's success reached the bound.
-        "executions-too-short" => path && golden != Some(Verdict::Success),
+        "executions-too-short" => path && succeeded.is_none(),
         _ => true,
     }
 }
@@ -142,7 +145,7 @@ fn paired(strategy: SymbolicStrategy, verdict: &str, golden: Option<Verdict>) ->
 /// one TLC gives the same ending; the rows carry none of their own.
 fn row_result(
     strategy: SymbolicStrategy,
-    golden: Option<Verdict>,
+    golden: Option<&OracleResult>,
     row: &Value,
     exit_code: Option<i32>,
 ) -> ImplResult<OracleResult> {
@@ -199,6 +202,22 @@ fn row_result(
                 );
             }
         }
+        "assumption-failure" => {
+            let reason = reason();
+            let falsified = reason
+                .strip_prefix("Assumption ")
+                .and_then(|rest| rest.strip_suffix(" is false."));
+            result.verdict = Verdict::AssumptionFailure;
+            result.violated_property = falsified.map(str::to_owned);
+            result.error_class = Some(
+                if falsified.is_some() {
+                    "TLC_ASSUMPTION_FALSE"
+                } else {
+                    "TLC_ASSUMPTION_EVALUATION_ERROR"
+                }
+                .to_owned(),
+            );
+        }
         "unsupported" if reason().contains(INVALID_TRACE) => result.note = Some(reason()),
         "unsupported" => return refused(reason()),
         "stopped" => {
@@ -219,7 +238,7 @@ impl SymbolicImplementation {
         &self,
         req: &ModelRequest<'_>,
         bound: Option<u64>,
-        golden: Option<Verdict>,
+        golden: Option<&OracleResult>,
     ) -> Result<ImplResult<OracleResult>> {
         let (time_limit, max_memory) = if req.budgets {
             (
@@ -274,7 +293,7 @@ impl SymbolicImplementation {
         args: &[OsString],
         command: &[String],
         outcome: &ProcessOutcome,
-        golden: Option<Verdict>,
+        golden: Option<&OracleResult>,
     ) -> Result<ImplResult<OracleResult>> {
         let done = |result| ImplResult::Completed {
             result,
@@ -471,7 +490,7 @@ impl Implementation for SymbolicImplementation {
         if req.model.mode != crate::corpus::ModelMode::Exhaustive {
             return Ok(refused("not graded: not an exhaustive model"));
         }
-        self.answer(req, Some(path_bound(golden)), Some(golden.verdict))
+        self.answer(req, Some(path_bound(golden)), Some(golden))
     }
 
     fn mask(&self, result: &OracleResult, diffs: &mut Vec<FieldDiff>) {
@@ -521,7 +540,7 @@ mod tests {
 
     fn asked(
         strategy: SymbolicStrategy,
-        golden: Option<Verdict>,
+        golden: Option<&OracleResult>,
         row: &Value,
     ) -> Option<OracleResult> {
         match row_result(strategy, golden, row, Some(0)) {
@@ -567,8 +586,10 @@ mod tests {
     #[test]
     fn a_success_pairs_only_with_the_strategys_own_word() {
         use SymbolicStrategy::{Auto, Compiled, Path, Symbolic};
+        let mut golden = bare(Verdict::Success, Some(0), String::new());
+        golden.counts.distinct_states = Some(3);
         let verdict = |strategy, word: &str| {
-            asked(strategy, Some(Verdict::Success), &json!({"verdict": word})).map(|r| r.verdict)
+            asked(strategy, Some(&golden), &json!({"verdict": word})).map(|r| r.verdict)
         };
         for strategy in [Symbolic, Compiled, Auto] {
             assert_eq!(verdict(strategy, "success"), Some(Verdict::Success));
@@ -580,6 +601,42 @@ mod tests {
         for wrong in ["success", "executions-too-short"] {
             assert_eq!(verdict(Path, wrong), Some(Verdict::Unclassified));
         }
+    }
+
+    #[test]
+    fn a_model_with_no_behavior_has_no_paths_to_bound() {
+        let mut golden = bare(Verdict::Success, Some(0), String::new());
+        golden.counts.distinct_states = Some(0);
+        let verdict = |word: &str| {
+            let row = json!({"verdict": word});
+            asked(SymbolicStrategy::Path, Some(&golden), &row).map(|r| r.verdict)
+        };
+        assert_eq!(verdict("success"), Some(Verdict::Success));
+        assert_eq!(verdict("executions-too-short"), Some(Verdict::Unclassified));
+    }
+
+    #[test]
+    fn a_failed_assumption_is_named_as_tlc_names_it() {
+        let read = |reason: &str| {
+            result(&json!({"verdict": "assumption-failure", "reason": reason}))
+                .map(|r| (r.verdict, r.error_class, r.violated_property))
+        };
+        assert_eq!(
+            read("Assumption line 4 of module M is false."),
+            Some((
+                Verdict::AssumptionFailure,
+                Some("TLC_ASSUMPTION_FALSE".to_owned()),
+                Some("line 4 of module M".to_owned())
+            ))
+        );
+        assert_eq!(
+            read("Evaluating assumption line 4 of module M failed."),
+            Some((
+                Verdict::AssumptionFailure,
+                Some("TLC_ASSUMPTION_EVALUATION_ERROR".to_owned()),
+                None
+            ))
+        );
     }
 
     #[test]
