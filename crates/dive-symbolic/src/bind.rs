@@ -46,8 +46,8 @@ use crate::probe::{self, Probe};
 use crate::refine;
 use crate::spec;
 use crate::symmetry;
-use dive_ir::ExprId;
 use crate::whole;
+use dive_ir::ExprId;
 
 /// State bits a layout may use for a search.
 pub const SEARCH_BIT_LIMIT: u32 = 512;
