@@ -536,6 +536,24 @@ impl<'a> Binder<'a> {
     /// looks through the substitutions and finds it too.
     fn set_body_obj(&mut self, d: DefId, l: &Look) {
         let ir = self.t.ir.clone();
+        // TLC puts the entry on the body node. A copy made by instancing a
+        // module that declares nothing has no substitutions and shares it with
+        // its original, so the entry holds for the original's uses too.
+        let mut d = d;
+        for _ in 0..64 {
+            let Some(source) = ir.def(d).source else {
+                break;
+            };
+            let declares = ir
+                .module(ir.def(source).module)
+                .context
+                .iter()
+                .any(|(_, symbol)| matches!(symbol, dive_ir::Symbol::Decl(_)));
+            if declares {
+                break;
+            }
+            d = source;
+        }
         // Every copy of a Java-implemented operator shares one body node.
         let op = ir.def(d).std;
         for (i, def) in ir.defs().iter().enumerate() {
