@@ -371,7 +371,11 @@ impl<'a> Binder<'a> {
             for (name, d) in self.t.op_defs(m) {
                 if let Some(v) = mtable.get(name.as_str()) {
                     let v = self.cfg_value(&v.value)?;
-                    self.set_body_obj(d, &Look::Value(v));
+                    // TLC installs its Java override on the same body node
+                    // afterwards, so such a value is never read.
+                    if ir.def(d).std.is_none() {
+                        self.set_body_obj(d, &Look::Value(v));
+                    }
                 }
             }
         }
@@ -532,10 +536,12 @@ impl<'a> Binder<'a> {
     /// looks through the substitutions and finds it too.
     fn set_body_obj(&mut self, d: DefId, l: &Look) {
         let ir = self.t.ir.clone();
+        // Every copy of a Java-implemented operator shares one body node.
+        let op = ir.def(d).std;
         for (i, def) in ir.defs().iter().enumerate() {
             let mut cur = def.source;
             let mut hops = 0;
-            let mut hit = i == d.index();
+            let mut hit = i == d.index() || (op.is_some() && def.std == op);
             while let Some(s) = cur {
                 if s == d {
                     hit = true;

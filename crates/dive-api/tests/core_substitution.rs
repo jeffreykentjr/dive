@@ -18,6 +18,8 @@ fn a_global_entry_wins_over_a_module_scoped_one() {
         ("ScopedSetValue", 2),
         ("InstanceCopyGlobal", 51),
         ("InstanceCopyScoped", 53),
+        ("CopyScopedValue", 55),
+        ("CopyTwoScoped", 22),
     ] {
         let file = corpus.join(name).join(format!("{name}.tla"));
         for compat_tlc in [false, true] {
@@ -32,5 +34,18 @@ fn a_global_entry_wins_over_a_module_scoped_one() {
             assert_eq!(report["verdict"], "success", "{name}");
             assert_eq!(report["statistics"]["distinct"], distinct, "{name}");
         }
+    }
+    // The root reads the global value and the copy its own substitution.
+    let file = corpus.join("CopyOwnSubstitution/CopyOwnSubstitution.tla");
+    for compat_tlc in [false, true] {
+        let report = check_file(&CheckRequest {
+            config: Some(file.with_extension("cfg")),
+            file: file.clone(),
+            compat_tlc,
+            ..CheckRequest::default()
+        })
+        .expect("check")
+        .to_json();
+        assert_eq!(report["verdict"], "safety-violation");
     }
 }
