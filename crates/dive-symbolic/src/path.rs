@@ -34,7 +34,7 @@ use crate::bdd::{Bdd, Manager};
 use crate::bind::{self, SEARCH_BIT_LIMIT};
 use crate::count;
 use crate::dialect::{self, Dialect};
-use crate::error::{Error, require};
+use crate::error::{Error, LayoutExit, require};
 use crate::formats;
 use crate::input::SymbolicInput;
 use crate::layout;
@@ -63,7 +63,7 @@ pub const EXPLICIT_DEADLOCK: &str = "symbolic paths with explicit CHECK_DEADLOCK
 pub const NO_INVARIANT: &str = "symbolic paths require a configured invariant";
 /// Refusal: an admitted state of a layer takes an action whose assignment
 /// leaves the layout.
-pub const OUTSIDE_LAYOUT: &str = "symbolic path source emits outside the finite layout";
+pub const OUTSIDE_LAYOUT: &str = LayoutExit::PathSource.reason();
 /// Refusal: the receipt to verify binds another query.
 pub const BINDING_MISMATCH: &str = "path receipt does not match the bound query";
 /// Refusal: the receipt to verify states another result than the fresh
@@ -527,10 +527,9 @@ fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> 
             .check_action_partials(cx.manager, &admitted)
             .map_err(TrialError::induction_partial)?;
     }
-    require(
-        !cx.model.leaves_layout(cx.manager, &admitted)?,
-        OUTSIDE_LAYOUT,
-    )?;
+    if cx.model.leaves_layout(cx.manager, &admitted)? {
+        return Err(Error::LeavesLayout(LayoutExit::PathSource).into());
+    }
     let next = schedule::forward(cx, &admitted)?;
     match stage {
         Stage::Layer => probe::path::layer(cx, &next)?,
@@ -857,10 +856,12 @@ pub fn check(
             Err(error) => return Err(error),
         };
         match answer(manager, &mut bound, query, limits, probe, clock, started) {
-            Err(TrialError::Other(Error::Refusal(reason))) if reason == OUTSIDE_LAYOUT => break,
-            // The base layers completed. The inferred layout must check
-            // them again and establish its own induction step.
-            Err(TrialError::InductionPartial(_)) => break,
+            // After a partial operator in induction the base layers have
+            // completed. The inferred layout must check them again and
+            // establish its own induction step.
+            Err(TrialError::Other(Error::LeavesLayout(_)) | TrialError::InductionPartial(_)) => {
+                break;
+            }
             done => {
                 return done.map_err(Error::from).map(|answer| {
                     answer.laid_out(format!("{INVARIANT_LAYOUT}{}", invariant.name))
@@ -925,7 +926,7 @@ fn inferred(
         });
         let mut bound = bind_path(manager, input, None, dialect, limits, probe)?;
         match answer(manager, &mut bound, query, limits, probe, clock, started) {
-            Err(TrialError::Other(Error::Refusal(reason))) if reason == OUTSIDE_LAYOUT => {}
+            Err(TrialError::Other(Error::LeavesLayout(_))) => {}
             done => return done.map_err(Error::from),
         }
         escaped = bound
@@ -937,7 +938,7 @@ fn inferred(
             .borrow()
             .clone();
         if escaped.is_empty() {
-            let error = Error::refusal(OUTSIDE_LAYOUT);
+            let error = Error::LeavesLayout(LayoutExit::PathSource);
             probe.failed(&error);
             return Err(error);
         }
@@ -1021,9 +1022,7 @@ fn answer(
         Err(error) => {
             // A source outside an inferred trial's layout opens the next
             // trial ([`inferred`]), which announces it.
-            if !(trial
-                && matches!(error.error(), Error::Refusal(reason) if reason == OUTSIDE_LAYOUT))
-            {
+            if !(trial && matches!(error.error(), Error::LeavesLayout(_))) {
                 cx.probe.failed(error.error());
             }
             return Err(error);

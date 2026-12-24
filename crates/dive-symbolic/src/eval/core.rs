@@ -40,11 +40,13 @@ use dive_ir::{
     Level, LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
 };
 
+use num_bigint::BigInt;
+
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
-use crate::eval::comprehension::read_or_defer;
+use crate::eval::comprehension::{Checkpoint, read_or_defer};
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Scope,
@@ -421,6 +423,31 @@ pub fn apply_call(
     call_frame(cx, bound, args, env, assigned, through)
 }
 
+/// The value of the user operator `op` applied to `values`, already
+/// evaluated, as a fold applies its operator argument.
+///
+/// # Errors
+///
+/// The refusals of [`apply_call`] and of the body.
+pub(super) fn apply_values(
+    cx: &mut Cx<'_>,
+    op: &OpRef,
+    values: Vec<Value>,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let (bound, _) = callee(cx, op, env)?;
+    let count = values.len();
+    // An operator argument, so a `LAMBDA` may be applied.
+    let (body, frame) = open_frame(cx, bound, count, env, true, |_, frame, _| {
+        for (slot, value) in (0_u32..).zip(values) {
+            frame.locals.insert(Slot(slot), value);
+        }
+        Ok(())
+    })?;
+    eval::eval(cx, body, &frame, assigned)
+}
+
 /// The body of a user operator and the environment of its arguments:
 /// the Python engine's `call`. The arguments are evaluated left to right in
 /// the caller's environment; the frame binds slot `i` to argument `i` and
@@ -460,6 +487,57 @@ fn call_frame(
     assigned: &Assigned,
     through: bool,
 ) -> Result<(ExprId, Env), Error> {
+    open_frame(
+        cx,
+        bound,
+        args.len(),
+        env,
+        through,
+        |cx, frame, operators| {
+            for (index, arg) in args.iter().enumerate() {
+                let slot = u32::try_from(index).map_err(|_| {
+                    Error::Bug("an operator with more than 2^32 arguments".to_owned())
+                })?;
+                match arg {
+                    Arg::Expr { expr, .. } => {
+                        let before = cx.model.stale_reads;
+                        let value = read_or_defer(cx, *expr, env, assigned)?;
+                        frame.mark_stale(Slot(slot), stale(cx, *expr, before));
+                        match value {
+                            Some(value) => {
+                                frame.locals.insert(Slot(slot), value);
+                            }
+                            // TLC reads an argument where the body uses it.
+                            None => frame.bind_lazy(Slot(slot), Lazy::new(*expr, env.clone())),
+                        }
+                    }
+                    // A user definition, a `LAMBDA` or a parameter passed on is
+                    // bound with the frame it encloses; any other operator argument
+                    // is refused.
+                    Arg::Op {
+                        op: op @ (OpRef::Def(_) | OpRef::Param(_)),
+                        ..
+                    } => {
+                        let (bound, _) = callee(cx, op, env)?;
+                        operators.insert(Slot(slot), bound);
+                    }
+                    Arg::Op { .. } => return Err(Error::refusal("operator argument")),
+                }
+            }
+            Ok(())
+        },
+    )
+}
+
+/// The frame of a call of `bound` with `count` arguments, which `fill` binds.
+fn open_frame(
+    cx: &mut Cx<'_>,
+    bound: Closure,
+    count: usize,
+    env: &Env,
+    through: bool,
+    fill: impl FnOnce(&mut Cx<'_>, &mut Env, &mut OrderedMap<Slot, Closure>) -> Result<(), Error>,
+) -> Result<(ExprId, Env), Error> {
     let Closure { def, parent } = bound;
     require(
         !cx.model.overrides.contains_key(&def),
@@ -485,38 +563,10 @@ fn call_frame(
             definition.name
         ),
     )?;
-    require(args.len() == definition.params.len(), "operator arity")?;
+    require(count == definition.params.len(), "operator arity")?;
     let mut frame = Env::default();
     let mut operators = OrderedMap::new();
-    for (index, arg) in args.iter().enumerate() {
-        let slot = u32::try_from(index)
-            .map_err(|_| Error::Bug("an operator with more than 2^32 arguments".to_owned()))?;
-        match arg {
-            Arg::Expr { expr, .. } => {
-                let before = cx.model.stale_reads;
-                let value = read_or_defer(cx, *expr, env, assigned)?;
-                frame.mark_stale(Slot(slot), stale(cx, *expr, before));
-                match value {
-                    Some(value) => {
-                        frame.locals.insert(Slot(slot), value);
-                    }
-                    // TLC reads an argument where the body uses it.
-                    None => frame.bind_lazy(Slot(slot), Lazy::new(*expr, env.clone())),
-                }
-            }
-            // A user definition, a `LAMBDA` or a parameter passed on is
-            // bound with the frame it encloses; any other operator argument
-            // is refused.
-            Arg::Op {
-                op: op @ (OpRef::Def(_) | OpRef::Param(_)),
-                ..
-            } => {
-                let (bound, _) = callee(cx, op, env)?;
-                operators.insert(Slot(slot), bound);
-            }
-            Arg::Op { .. } => return Err(Error::refusal("operator argument")),
-        }
-    }
+    fill(cx, &mut frame, &mut operators)?;
     // A body written inside an update and applied under another reads the
     // caller's `@` in TLC.
     let at_hidden = cx.model.doc.profile == crate::input::Profile::Tlc
@@ -666,16 +716,6 @@ pub fn fcn_set(
     Ok(Value::function_space(domain, range))
 }
 
-/// The one key of a binding of a single-variable binder.
-fn single(keys: &[Key]) -> Result<&Key, Error> {
-    match keys {
-        [key] => Ok(key),
-        _ => Err(Error::Bug(
-            "a single-variable binder bound several keys".to_owned(),
-        )),
-    }
-}
-
 /// `[x \in S |-> e]` (`FcnCons`).
 ///
 /// # Errors
@@ -691,13 +731,17 @@ pub fn fcn_cons(
 ) -> Result<Value, Error> {
     let binder = Binder {
         bounds,
-        multiple: false,
+        multiple: true,
         known_domains: None,
     };
     let mut out = OrderedMap::new();
     dialect::bindings(cx, &binder, env, assigned, &mut |cx, keys, guard, scope| {
         require(cx.manager.is_true(&guard), "symbolic function domain")?;
-        let key = single(keys)?.clone();
+        // Several variables make a function of tuples.
+        let key = match keys {
+            [key] => key.clone(),
+            _ => Key::Tuple(keys.to_vec()),
+        };
         let value = eval::eval(cx, body, scope, assigned)?;
         out.insert(key, value);
         Ok(())
@@ -706,7 +750,8 @@ pub fn fcn_cons(
 }
 
 /// `\A` or `\E` over finite domains (`Quant`). The body is evaluated under
-/// every binding, also one whose guard is false.
+/// every binding, also one whose guard is false; its partial operators count
+/// only where TLC reads it.
 ///
 /// # Errors
 ///
@@ -732,30 +777,107 @@ pub fn quant(
         multiple: true,
         known_domains: None,
     };
-    let mut result = cx.manager.constant(forall);
-    dialect::bindings(
-        cx,
-        &binder,
-        env,
-        assigned,
-        &mut |cx, _keys, guard, scope| {
-            let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
-            let value = dialect::boolean(cx, &value)?;
-            let term = if forall {
-                let outside = cx.manager.not(&guard)?;
-                cx.manager.or(&outside, &value)?
-            } else {
-                cx.manager.and(&guard, &value)?
-            };
-            result = if forall {
-                cx.manager.and(&result, &term)?
-            } else {
-                cx.manager.or(&result, &term)?
-            };
-            Ok(())
-        },
-    )?;
+    // TLC stops at the first binding that decides the quantifier, so a
+    // partial operator in a later one is not read there. Only when a reading
+    // meets a partial operator is the walk repeated, each body then read in
+    // TLC's order where the earlier bindings have not decided. Partial-free
+    // walks keep their contexts, and so the readings of lazy values. Where
+    // that order is not known here, the eager reading stands.
+    let checkpoint = Checkpoint::new(cx);
+    let mut ordered = true;
+    let walked = quant_walk(cx, forall, &binder, body, env, assigned, &mut ordered);
+    let result = if ordered && checkpoint.rewind_if_partial(cx, &walked) {
+        stopping_walk(cx, forall, &binder, body, env, assigned)?
+    } else {
+        walked?
+    };
     Ok(Value::Bool(result))
+}
+
+/// Where `key` comes among its kind in TLC's order of a set's members.
+/// `None` for kinds whose order is not known from the key: TLC orders
+/// strings and model values by their first appearance in the module.
+fn order_of(key: &Key) -> Option<(u8, BigInt)> {
+    match key {
+        Key::Bool(value) => Some((0, BigInt::from(u8::from(*value)))),
+        Key::Int(value) => Some((1, BigInt::from(*value))),
+        Key::BigInt(value) => Some((1, value.clone())),
+        _ => None,
+    }
+}
+
+/// The conjunction (`forall`) or disjunction of the body over the bindings,
+/// every body read. `ordered` is cleared by a binding without an
+/// [`order_of`] its keys.
+fn quant_walk(
+    cx: &mut Cx<'_>,
+    forall: bool,
+    binder: &Binder<'_>,
+    body: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+    ordered: &mut bool,
+) -> Result<Bdd, Error> {
+    let mut result = cx.manager.constant(forall);
+    dialect::bindings(cx, binder, env, assigned, &mut |cx, keys, guard, scope| {
+        *ordered &= keys.iter().all(|key| order_of(key).is_some());
+        let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
+        let value = dialect::boolean(cx, &value)?;
+        result = fold(cx, forall, &result, &guard, &value)?;
+        Ok(())
+    })?;
+    Ok(result)
+}
+
+/// [`quant_walk`] with each body read only where no earlier binding has
+/// decided the result, the bindings taken in TLC's order: the members
+/// ascending, the first bound variable varying fastest.
+fn stopping_walk(
+    cx: &mut Cx<'_>,
+    forall: bool,
+    binder: &Binder<'_>,
+    body: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let mut all = Vec::new();
+    dialect::bindings(cx, binder, env, assigned, &mut |_cx, keys, guard, scope| {
+        let order: Vec<_> = keys.iter().rev().map(order_of).collect();
+        all.push((order, guard, scope.clone()));
+        Ok(())
+    })?;
+    all.sort_by(|left, right| left.0.cmp(&right.0));
+    let mut result = cx.manager.constant(forall);
+    for (_, guard, scope) in all {
+        let undecided = if forall {
+            result.clone()
+        } else {
+            cx.manager.not(&result)?
+        };
+        let read = cx.manager.and(&guard, &undecided)?;
+        let value = ops::narrowed(cx, &read, |cx| eval::eval(cx, body, &scope, assigned))?;
+        let value = dialect::boolean(cx, &value)?;
+        result = fold(cx, forall, &result, &guard, &value)?;
+    }
+    Ok(result)
+}
+
+/// `result` with the body `value` of the binding under `guard` taken in.
+fn fold(
+    cx: &mut Cx<'_>,
+    forall: bool,
+    result: &Bdd,
+    guard: &Bdd,
+    value: &Bdd,
+) -> Result<Bdd, Error> {
+    Ok(if forall {
+        let outside = cx.manager.not(guard)?;
+        let term = cx.manager.or(&outside, value)?;
+        cx.manager.and(result, &term)?
+    } else {
+        let term = cx.manager.and(guard, value)?;
+        cx.manager.or(result, &term)?
+    })
 }
 
 /// `f[x]` (`FcnApply`). The function is evaluated and checked before the
@@ -777,27 +899,40 @@ pub fn fcn_apply(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let function = eval::eval(cx, fcn, env, assigned)?;
+    if !matches!(
+        function,
+        Value::Function(_) | Value::Atom(_) | Value::Sequence(_)
+    ) {
+        return Err(Error::refusal("function application"));
+    }
+    let argument = eval::eval(cx, arg, env, assigned)?;
+    apply_value(cx, function, &argument)
+}
+
+/// [`fcn_apply`] of an evaluated function and argument.
+///
+/// # Errors
+///
+/// Those of [`fcn_apply`].
+pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result<Value, Error> {
     let function = match function {
         Value::Function(function) => function,
         Value::Atom(tuples) => {
-            let argument = eval::eval(cx, arg, env, assigned)?;
-            return by_index(cx, &argument, |cx, key| {
+            return by_index(cx, argument, |cx, key| {
                 super::records::component(cx, &tuples, key)
             });
         }
         Value::Sequence(sequence) => {
-            let argument = eval::eval(cx, arg, env, assigned)?;
-            return by_index(cx, &argument, |cx, key| {
+            return by_index(cx, argument, |cx, key| {
                 super::structural::apply(cx, &sequence, key)
             });
         }
         _ => return Err(Error::refusal("function application")),
     };
-    let argument = eval::eval(cx, arg, env, assigned)?;
-    if let Some(value) = state_index(cx, &function, &argument)? {
+    if let Some(value) = state_index(cx, &function, argument)? {
         return Ok(value);
     }
-    let key = ops::key(cx, &argument)?;
+    let key = ops::key(cx, argument)?;
     if let Some(member) = function.0.get(&key) {
         return Ok(member.clone());
     }
@@ -808,7 +943,7 @@ pub fn fcn_apply(
 }
 
 /// The refusal of a function index live on a spare layout code.
-const SPARE_INDEX: &str = "function index on a spare layout code";
+pub(crate) const SPARE_INDEX: &str = "function index on a spare layout code";
 
 /// `read(k)` under the condition of each live alternative `k` of a
 /// state-dependent index, the last one standing for the rest; `read` of
@@ -993,13 +1128,48 @@ fn replace(
     let Some(member) = function.0.get(key) else {
         // `[f EXCEPT ![k] = e]` is `[x \in DOMAIN f |-> IF x = k THEN e ELSE
         // f[x]]`: `f` itself for `k` outside its domain, as Core and TLC
-        // give, without reading `e`.
+        // give, without reading `e`. Where TLA+ does not say whether `k` is
+        // in the domain, as for a string against integers, TLC errors.
+        if !function.0.keys().all(|member| distinct(key, member)) {
+            let truth = cx.manager.constant(true);
+            ops::partial(cx, &truth, "EXCEPT index outside finite function domain")?;
+        }
         return Ok(Value::Function(function));
     };
     let replaced = replace(cx, member.clone(), rest, update, env, assigned)?;
     let mut copy = (*function).clone();
     copy.0.insert(key.clone(), replaced);
     Ok(copy.into())
+}
+
+/// Whether TLA+ determines that `left` and `right`, unequal keys, are
+/// different values (ADR 0172): values of one kind, an untyped model value
+/// against anything, a string against a tuple of another length, records with
+/// other fields and tuples of other lengths.
+fn distinct(left: &Key, right: &Key) -> bool {
+    // A typed model value, `a_x`, compares only within its type.
+    let typed = |name: &str| name.chars().nth(1) == Some('_');
+    match (left, right) {
+        (Key::Str(_), Key::Str(_))
+        | (Key::Int(_) | Key::BigInt(_), Key::Int(_) | Key::BigInt(_))
+        | (Key::Bool(_), Key::Bool(_)) => left != right,
+        (Key::Model(a), Key::Model(b)) => {
+            a != b && (!typed(a) || !typed(b) || a.chars().next() == b.chars().next())
+        }
+        (Key::Model(name), _) | (_, Key::Model(name)) => !typed(name),
+        (Key::Str(text), Key::Tuple(members)) | (Key::Tuple(members), Key::Str(text)) => {
+            text.chars().count() != members.len()
+        }
+        (Key::Tuple(a), Key::Tuple(b)) => {
+            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| distinct(a, b))
+        }
+        (Key::Record(a), Key::Record(b)) => {
+            a.len() != b.len()
+                || a.iter().zip(b).any(|((f, _), (g, _))| f != g)
+                || a.iter().zip(b).any(|((_, a), (_, b))| distinct(a, b))
+        }
+        _ => false,
+    }
 }
 
 /// Records and tuples held as whole values, with the component `key` of each
@@ -1384,7 +1554,7 @@ fn builtin_name(op: BuiltinOp) -> String {
 
 /// Whether `set` is `Nat` (`Some(false)`) or `Int` (`Some(true)`), which
 /// have no finite value but whose membership is decided.
-fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
+pub(super) fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
     // A configuration that gives `Nat` or `Int` a value (`CONSTANT Nat =
     // {0, 1}`) replaces the set; the general path refuses it by name.
     let replaced = cx.model.overrides.keys().any(|def| {
@@ -1456,6 +1626,66 @@ fn integer_membership(
     }))
 }
 
+/// The `S` of `set` when it is `Seq(S)` and the configuration keeps `Seq`
+/// (`Seq <- BoundedSeq` replaces it with a finite set).
+fn seq_range(cx: &Cx<'_>, set: ExprId) -> Result<Option<ExprId>, Error> {
+    let replaced = cx
+        .model
+        .overrides
+        .keys()
+        .any(|def| cx.ir.def(*def).std == Some(StdOp::SequencesSeq));
+    if replaced {
+        return Ok(None);
+    }
+    Ok(match &eval::node(cx.ir, set)?.expr {
+        Expr::Apply {
+            callee: OpRef::Std(StdOp::SequencesSeq),
+            args,
+        } => match &**args {
+            [Arg::Expr { expr, .. }] => Some(*expr),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// Evaluates the operands of `set`, a set that membership reads point by
+/// point, so an operand that fails does so where TLC, which evaluates the
+/// whole set expression first, reports it: also when the value has no
+/// element to test (`<<>> \in Seq(Seq({1 \div 0}))`).
+fn evaluate_operands(
+    cx: &mut Cx<'_>,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<(), Error> {
+    if integer_set(cx, set)?.is_some() {
+        return Ok(());
+    }
+    if let Some(range) = seq_range(cx, set)? {
+        return cx.nested(|cx| evaluate_operands(cx, range, env, assigned));
+    }
+    if !pointwise_set(cx, set)? {
+        eval::eval(cx, set, env, assigned)?;
+        return Ok(());
+    }
+    match &eval::node(cx.ir, set)?.expr {
+        Expr::FcnSet { domain, range } => {
+            let (domain, range) = (*domain, *range);
+            eval::eval(cx, domain, env, assigned)?;
+            cx.nested(|cx| evaluate_operands(cx, range, env, assigned))
+        }
+        Expr::Builtin { args, .. } => {
+            for &operand in &**args {
+                cx.nested(|cx| evaluate_operands(cx, operand, env, assigned))?;
+            }
+            Ok(())
+        }
+        // A filter over `Nat` or `Int` evaluates its predicate by member.
+        _ => Ok(()),
+    }
+}
+
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
@@ -1480,7 +1710,7 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
             Some(&left) => Ok(integer_set(cx, left)?.is_some() || pointwise_set(cx, left)?),
             None => Ok(false),
         },
-        _ => Ok(false),
+        _ => Ok(seq_range(cx, set)?.is_some()),
     }
 }
 
@@ -1506,6 +1736,20 @@ fn pointwise_membership(
 ) -> Result<Bdd, Error> {
     if let Some(signed) = integer_set(cx, set)? {
         return integer_present(cx, value, signed);
+    }
+    if let Some(range) = seq_range(cx, set)? {
+        // `Seq(Nat)` and the like stay point by point; a finite `S` is
+        // evaluated once.
+        let space = if integer_set(cx, range)?.is_some() || pointwise_set(cx, range)? {
+            evaluate_operands(cx, range, env, assigned)?;
+            None
+        } else {
+            Some(eval::eval(cx, range, env, assigned)?)
+        };
+        return super::sequences::membership(cx, value, &mut |cx, item| match &space {
+            None => cx.nested(|cx| pointwise_membership(cx, item, range, env, assigned)),
+            Some(space) => cx.nested(|cx| ops::contains(cx, item, space)),
+        });
     }
     match &eval::node(cx.ir, set)?.expr {
         Expr::FcnSet { domain, range } => {
