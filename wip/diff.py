@@ -1,5 +1,5 @@
 """Differential: how TLC and dive resolve cfg entries across INSTANCE shapes."""
-import collections, concurrent.futures, glob, itertools, os, pathlib, subprocess, tempfile
+import collections, concurrent.futures, glob, itertools, os, pathlib, re, subprocess, tempfile
 
 cache = os.path.expanduser("~/.cache/dive")
 jar = glob.glob(cache + "/sha256/7beec0f0*/tla2tools.jar")[0]
@@ -19,7 +19,7 @@ def modules(rm, ml, target, extra_r, param=False):
     l_const, m_const = ml in K, rm in K
     body_l = ["EXTENDS Naturals"] + (["CONSTANT K"] if l_const else [])
     if target == "D":
-        body_l.append("D(a) == 1" if param else "D == 1")
+        body_l.append("D(a) == a + 1" if param else "D == 1")
     use = f"{target}(0)" if param else target
     body_l.append(f"UL == {use}")
     m_ext = ["Naturals"] + (["L"] if ml == "ext" else [])
@@ -40,8 +40,13 @@ def run(cmd, cwd):
     state = []
     for i, l in enumerate(lines):
         if l.startswith("x = "):
-            end = next((j for j in range(i, len(lines)) if not lines[j].strip()), len(lines))
-            state = ["".join("".join(lines[i:end]).split())]
+            text = "".join("".join(lines[i:]).split())
+            depth = 0
+            for m in re.finditer(r"<<|>>", text):
+                depth += 1 if m[0] == "<<" else -1
+                if depth == 0:
+                    state = [text[: m.end()]]
+                    break
             break
     other = [l for l in lines if "rror" in l or "unsupported" in l]
     return p.returncode, (state[0] if state else (other[0][:100] if other else ""))
@@ -101,7 +106,7 @@ def cases():
                 base = (label, mods, reads, [p[1] for p in pick], [p[2] for p in pick if p[2]])
                 yield base
                 # The same beside another name that takes the target.
-                if len(pick) == 1 and not extra:
+                if len(pick) == 1:
                     for how, decl, read, line in (("const", "CONSTANT C", "C", "C <- Nat"), ("def", "H == 0", "H", "H <- Nat"),
                                                   ("scoped", "H == 0", "H", "H <- [R] Nat")):
                         yield (label + " +" + how, mods, reads + [probe(read)], base[3] + [line], base[4] + [decl])

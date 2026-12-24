@@ -406,10 +406,7 @@ impl<'a> Binder<'a> {
             if overrides.contains_key(rhs) {
                 return Err(BindError::tlc(Ec::TlcConfigRhsIdAppearedAfterLhsId, &[rhs]).into());
             }
-            let Some(val) = self.defns.get(rhs).cloned() else {
-                return Err(BindError::tlc(Ec::TlcConfigWrongSubstitution, &[&d.name, rhs]).into());
-            };
-            let val = self.standard_set(val);
+            let val = self.named(&d.name, rhs)?;
             self.t.consts[c.index()] = Some(val.clone());
             self.defns.insert(d.name.clone(), val);
             overridden.insert(d.name.clone());
@@ -423,9 +420,7 @@ impl<'a> Binder<'a> {
             if overrides.contains_key(rhs) {
                 return Err(BindError::tlc(Ec::TlcConfigRhsIdAppearedAfterLhsId, &[rhs]).into());
             }
-            let Some(val) = self.defns.get(rhs).cloned() else {
-                return Err(BindError::tlc(Ec::TlcConfigWrongSubstitution, &[name, rhs]).into());
-            };
+            let val = self.named(name, rhs)?;
             if let Look::Def(r) = &val
                 && ir.def(*d).params.len() != ir.def(*r).params.len()
             {
@@ -435,7 +430,6 @@ impl<'a> Binder<'a> {
                 )
                 .into());
             }
-            let val = self.standard_set(val);
             self.t.tool_obj.insert(*d, val.clone());
             self.defns.insert(name.clone(), val);
             overridden.insert(name.clone());
@@ -468,11 +462,7 @@ impl<'a> Binder<'a> {
                 if mdefs.contains_key(rhs) {
                     return Err(BindError::tlc(Ec::TlcConfigRhsIdAppearedAfterLhsId, &[rhs]).into());
                 }
-                let Some(val) = self.defns.get(rhs).cloned() else {
-                    return Err(
-                        BindError::tlc(Ec::TlcConfigWrongSubstitution, &[&name, rhs]).into(),
-                    );
-                };
+                let val = self.named(&name, rhs)?;
                 if let Look::Def(r) = &val
                     && ir.def(d).params.len() != ir.def(*r).params.len()
                 {
@@ -534,19 +524,34 @@ impl<'a> Binder<'a> {
         Ok(())
     }
 
-    /// `C <- Nat` names the standard set even where a cfg value replaces
-    /// the uses of `Nat`: TLC's table of names holds the Java operator, and
-    /// the value sits on the definition. Following `Nat`'s definition here
-    /// would read that value, so such a name is bound to the set itself.
-    fn standard_set(&self, val: Look) -> Look {
-        match val {
+    /// What `lhs <- rhs` gives `lhs`: the entry of TLC's table of names for
+    /// `rhs`, used as it is and never looked up again.
+    fn named(&self, lhs: &str, rhs: &str) -> R<Look> {
+        let val = self.defns.get(rhs).cloned();
+        // TLC's table holds the built-in `Any` of its `TLC` module, whatever
+        // the specification or the cfg says of that name.
+        if rhs == "Any"
+            && !matches!(val, Some(Look::Java(StdOp::TlcAny, d)) if !self.t.tool_obj.contains_key(&d))
+        {
+            return Err(BindError::unsupported(format!(
+                "the substitution {lhs} <- Any, which names TLC's built-in Any"
+            ))
+            .into());
+        }
+        let Some(val) = val else {
+            return Err(BindError::tlc(Ec::TlcConfigWrongSubstitution, &[lhs, rhs]).into());
+        };
+        // For `Nat` and `Int` a cfg value sits on the definition, while the
+        // table holds the Java operator. Following the definition would read
+        // the value, so such a name is bound to the set itself.
+        Ok(match val {
             Look::Java(op, d) if self.t.tool_obj.contains_key(&d) => match op {
                 StdOp::NaturalsNat | StdOp::IntegersNat => Look::Value(Value::nat(self.ctx())),
                 StdOp::IntegersInt => Look::Value(Value::int_set(self.ctx())),
                 _ => Look::Java(op, d),
             },
-            _ => val,
-        }
+            val => val,
+        })
     }
 
     /// Sets the tool object of `d`'s body node, and reads every definition
