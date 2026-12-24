@@ -49,7 +49,7 @@ const ROOT: usize = usize::MAX;
 ///     nodes: vec![Node { position: 0, low: Edge::Const(true), high: Edge::Const(false) }],
 /// };
 /// let program = Program {
-///     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true,
+///     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true, constraint: None,
 ///     initial_generated: 1, initials: vec![0], actions: vec![set],
 ///     properties: vec![Property { index: 1, dag: clear, holds: Edge::Node { index: 0, negated: false } }],
 ///     ranks: None, membership_bits: 2, decision_nodes: 1,
@@ -153,6 +153,9 @@ impl Visit<'_> {
                 if self.program.failed_property(row) == Some(self.property) {
                     return Ok(Some((row, parent)));
                 }
+                continue;
+            }
+            if !self.program.admits(row) {
                 continue;
             }
             let Some((_, rank)) = rank::identity(self.program, row) else {

@@ -1903,6 +1903,23 @@ it). dive reports that it reached its recursion depth limit
 
 ---
 
+## D-068: EXCEPT on a record at a tuple
+
+`[[a |-> 1] EXCEPT ![<<1, 2>>] = 2]` is `[a |-> 1]` in TLA+: the record's
+domain is `{"a"}`, a string is the tuple of its characters, and `<<1, 2>>` has
+another length than `"a"`. TLC stops with "Attempted to access record by a
+non-string argument".
+
+| Mode | Behavior |
+|---|---|
+| **Default** | The record is unchanged, in Core and in symbolic checking. |
+| `--compat=tlc` | Core and symbolic checking report `unsupported`. |
+
+A key that TLA+ does not decide, such as `1`, `TRUE` or `<<"a">>`, is an error
+or a refusal in both modes.
+
+---
+
 ## D-066: Symbolic checks print nothing
 
 TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
@@ -2740,3 +2757,19 @@ specification that uses `JavaTime`.
 
 **TLC's behavior in dive.** `--compat=tlc` fixes one value too; reading the
 clock at every evaluation is a [compat gap](#compat-gaps).
+
+## D-067 Symbolic checks do not apply `VIEW`
+
+TLC treats two states with the same `VIEW` value as one, and so does
+`dive check --compat=tlc`. The symbolic strategies check every state, so their
+counts are counts of states, and they report a violation that the view hides
+from TLC, as `dive check` in its default profile does. Each row names `VIEW` in
+`not_applied`.
+
+TLC ends with an error where a view fails. A `symbolic`, `compiled` or `auto`
+check of one revision evaluates the view on every state and does not report
+success where it has no value; `auto` then runs Core, which reports the error.
+Proofs, path queries, occupancy search and checks of several revisions admit
+only a view that cannot fail: state variables and literals, in tuples, records
+and definitions without parameters. With
+`--compat=tlc` the symbolic strategies refuse a configuration that has `VIEW`.
