@@ -419,6 +419,7 @@ fn expression_and_operator_bindings_agree_with_tlc() -> Checked {
         "InstanceGeneral",
         "InstanceGeneralViolated",
         "InstanceBinders",
+        "InstanceLetFrames",
     ] {
         let directory = repository.join(format!(
             "conformance/corpus/symbolic-instance/specifications/{model}"

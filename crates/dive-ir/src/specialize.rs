@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::{
     Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, LocalRef, Node, OpRef, Origin,
-    SlotKind, StdOp, VarId,
+    Slot, SlotKind, StdOp, VarId,
 };
 
 /// The most definitions [`Ir::with_instances_specialized`] clones before it
@@ -330,13 +330,7 @@ impl Specializer<'_> {
         if named.scope == DefScope::TopLevel {
             return Ok(def);
         }
-        let captures = self.any(named.body, |node| {
-            matches!(node, Expr::Local(local) if local.up > 0)
-                || node
-                    .op_refs()
-                    .into_iter()
-                    .any(|r| matches!(r, OpRef::Param(_)))
-        });
+        let captures = self.reads(named.body, named.depth, |out, _| out >= 1);
         if captures {
             return Err(Unspecialized::OperatorBinding(self.decl_name(decl)));
         }
@@ -422,43 +416,63 @@ impl Specializer<'_> {
     }
 
     /// Whether the tree at `e` of the output reads a frame slot or an
-    /// operator parameter.
+    /// operator parameter, also through a definition written inside it.
     fn reads_frame(&self, e: ExprId) -> bool {
-        self.any(e, |node| {
-            matches!(node, Expr::Local(_))
-                || node
-                    .op_refs()
-                    .into_iter()
-                    .any(|r| matches!(r, OpRef::Param(_)))
-        })
+        self.reads(e, 0, |_, _| true)
     }
 
     /// Whether the tree at `e` of the output reads a parameter of `owner`.
     fn reads_parameter(&self, e: ExprId, owner: &Def) -> bool {
-        let parameter = |local: &LocalRef| {
-            local.up == 0
-                && owner
-                    .frame
-                    .get(local.slot.0 as usize)
-                    .is_none_or(|slot| slot.kind == SlotKind::Param)
-        };
-        self.any(e, |node| {
-            matches!(node, Expr::Local(local) if parameter(local))
-                || node
-                    .op_refs()
-                    .into_iter()
-                    .any(|r| matches!(r, OpRef::Param(_)))
+        self.reads(e, owner.depth, |out, slot| {
+            out > 0
+                || slot.is_none_or(|slot| {
+                    owner
+                        .frame
+                        .get(slot.0 as usize)
+                        .is_none_or(|slot| slot.kind == SlotKind::Param)
+                })
         })
     }
 
-    fn any(&self, e: ExprId, found: impl Fn(&Expr) -> bool) -> bool {
-        let mut stack = vec![e];
-        while let Some(e) = stack.pop() {
+    /// Whether the tree at `e`, evaluated in a frame at nesting `depth`, or
+    /// a `LET` definition or `LAMBDA` in it, reads that frame or one around
+    /// it as `found` says. `found` is given how many frames out of `e`'s the
+    /// read goes, and the slot, or `None` for an operator parameter.
+    fn reads(&self, e: ExprId, depth: u32, found: impl Fn(i64, Option<Slot>) -> bool) -> bool {
+        let mut seen = BTreeSet::new();
+        // Each expression with the nesting of its frame below `e`'s.
+        let mut stack = vec![(e, 0_i64)];
+        while let Some((e, level)) = stack.pop() {
             let node = &self.out.exprs[e.index()].expr;
-            if found(node) {
+            let outer = |local: &LocalRef| i64::from(local.up) - level;
+            if let Expr::Local(local) = node
+                && outer(local) >= 0
+                && found(outer(local), Some(local.slot))
+            {
                 return true;
             }
-            node.for_each_child(|child| stack.push(child));
+            let mut defs = Vec::new();
+            match node {
+                Expr::Def(d) => defs.push(*d),
+                Expr::Let { defs: written, .. } => defs.extend(written.iter().copied()),
+                _ => {}
+            }
+            for reference in node.op_refs() {
+                match reference {
+                    OpRef::Param(local) if outer(local) >= 0 && found(outer(local), None) => {
+                        return true;
+                    }
+                    OpRef::Def(d) => defs.push(*d),
+                    _ => {}
+                }
+            }
+            for d in defs {
+                let def = &self.out.defs[d.index()];
+                if def.scope != DefScope::TopLevel && seen.insert(d) {
+                    stack.push((def.body, i64::from(def.depth) - i64::from(depth)));
+                }
+            }
+            node.for_each_child(|child| stack.push((child, level)));
         }
         false
     }
