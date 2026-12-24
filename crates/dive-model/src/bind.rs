@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use dive_config::{ConfigValue, ConstantEntry, ModelConfig, Spanned};
 use dive_eval::{ConstBinding, ErrorClass, Evaluator, Options};
-use dive_ir::{DeclId, DefId, DefScope, Ir, ModuleId, StdOp, Symbol};
+use dive_ir::{DeclId, DefId, DefScope, Expr, Ir, ModuleId, StdOp, Symbol};
 use dive_value::{Ctx, Interner, Value};
 
 use crate::error::{BindError, Ec, ErrorKind, Message};
@@ -1164,6 +1164,20 @@ pub fn local_java_class_digests(ir: &Ir) -> Result<Vec<(String, [u8; 32])>, Stri
     Ok(digests)
 }
 
+/// The SANY nodes of `d`'s body, outermost first: the body, then the body of
+/// each substitution it is wrapped in.
+fn body_nodes(ir: &Ir, d: DefId) -> Vec<usize> {
+    let mut at = ir.def(d).body;
+    let mut nodes = Vec::new();
+    loop {
+        nodes.extend(ir.sema_node(at));
+        match ir.node(at).expr {
+            Expr::Subst { body, .. } => at = body,
+            _ => return nodes,
+        }
+    }
+}
+
 #[cfg(test)]
 mod symmetry_startup_tests {
     use super::*;
@@ -1251,19 +1265,5 @@ Sym == IF FALSE THEN (IF Protected THEN {} ELSE {}) ELSE Shared \cup OnlyForSymm
             binder.startup_precompute(other, 1).unwrap().0.unwrap(),
             Some(Value::Bool(true))
         );
-    }
-}
-
-/// The SANY nodes of `d`'s body, outermost first: the body, then the body of
-/// each substitution it is wrapped in.
-fn body_nodes(ir: &Ir, d: DefId) -> Vec<usize> {
-    let mut at = ir.def(d).body;
-    let mut nodes = Vec::new();
-    loop {
-        nodes.extend(ir.sema_node(at));
-        match ir.node(at).expr {
-            Expr::Subst { body, .. } => at = body,
-            _ => return nodes,
-        }
     }
 }

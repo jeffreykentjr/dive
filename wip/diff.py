@@ -14,17 +14,18 @@ def link(kind, child, const, actual):
     head = ("LOCAL " if kind.startswith("local") else "") + f"INSTANCE {child}"
     return head + (f" WITH {const} <- {actual}" if kind in K else "")
 
-def modules(rm, ml, target, extra_r):
+def modules(rm, ml, target, extra_r, param=False):
     """R over M over L; `target` is read from each of the three."""
     l_const, m_const = ml in K, rm in K
     body_l = ["EXTENDS Naturals"] + (["CONSTANT K"] if l_const else [])
     if target == "D":
-        body_l.append("D == 1")
-    body_l.append(f"UL == {target}")
+        body_l.append("D(a) == 1" if param else "D == 1")
+    use = f"{target}(0)" if param else target
+    body_l.append(f"UL == {use}")
     m_ext = ["Naturals"] + (["L"] if ml == "ext" else [])
     body_m = ["EXTENDS " + ", ".join(m_ext)] + (["CONSTANT J"] if m_const else [])
     body_m += [x for x in [link(ml, "L", "K", "J" if m_const else "0")] if x]
-    body_m += [f"UM == {target}", "VL == UL"]
+    body_m += [f"UM == {use}", "VL == UL"]
     r_ext = ["Naturals"] + (["M"] if rm == "ext" else [])
     body_r = ["EXTENDS " + ", ".join(r_ext + extra_r)]
     body_r += [x for x in [link(rm, "M", "J", "0")] if x]
@@ -36,7 +37,12 @@ def visible(name, rm, ml):
 def run(cmd, cwd):
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=300)
     lines = (p.stdout + p.stderr).splitlines()
-    state = [l for l in lines if l.startswith("x = ")]
+    state = []
+    for i, l in enumerate(lines):
+        if l.startswith("x = "):
+            end = next((j for j in range(i, len(lines)) if not lines[j].strip()), len(lines))
+            state = ["".join("".join(lines[i:end]).split())]
+            break
     other = [l for l in lines if "rror" in l or "unsupported" in l]
     return p.returncode, (state[0] if state else (other[0][:100] if other else ""))
 
@@ -101,11 +107,14 @@ def cases():
                         yield (label + " +" + how, mods, reads + [probe(read)], base[3] + [line], base[4] + [decl])
                     yield (label + " +any", mods, reads + [probe("C")], base[3] + ["C <- Any", "Any = {39}"], base[4] + ["CONSTANT C", "Any == 0"])
     for rm, ml in itertools.product(("ext", "inst", "instk"), ("ext", "inst", "instk")):
-        for pick in combos(entries("D", SCOPES, str)):
-            for how, decl, line in (("const", "CONSTANT C", "C <- D"), ("def", "H == 0", "H <- D"), ("scoped", "H == 0", "H <- [R] D")):
-                read = "C" if how == "const" else "H"
-                yield (f"chain {rm} {ml} {' '.join(p[0] for p in pick) or '-'} +{how}", modules(rm, ml, "D", []),
-                       ["D", "UM", "VL", read], [p[1] for p in pick] + [line], [p[2] for p in pick if p[2]] + [decl])
+        es = []
+        for i, scope in enumerate(SCOPES):
+            es.append((f"{scope.strip()}s", f"D <- {scope}S{i}", f"S{i}(a) == {12 + 2 * i}"))
+        for pick in combos(es):
+            for how, decl, line, read in (("const", "CONSTANT C(_)", "C <- D", "C(0)"), ("def", "H(a) == 0", "H <- D", "H(0)"),
+                                          ("scoped", "H(a) == 0", "H <- [R] D", "H(0)")):
+                yield (f"chain {rm} {ml} {' '.join(p[0] for p in pick) or '-'} +{how}", modules(rm, ml, "D", [], True),
+                       ["D(0)", "UM", "VL", read], [p[1] for p in pick] + [line], [p[2] for p in pick] + [decl])
 
 if __name__ == "__main__":
     todo = list(cases())
