@@ -643,8 +643,7 @@ mod tests {
                 (Auto, "success"),
             ] {
                 let row = json!({"verdict": word});
-                let verdict = Some(golden.result.verdict);
-                let Some(safe) = asked(strategy, verdict, &row) else {
+                let Some(safe) = asked(strategy, Some(&golden.result), &row) else {
                     continue;
                 };
                 let mut diffs = diff_results(&golden.result, &safe, context);
