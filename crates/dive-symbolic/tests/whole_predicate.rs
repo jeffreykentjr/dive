@@ -20,7 +20,6 @@ use std::sync::Arc;
 
 use dive_ir::{ExprId, Ir};
 use dive_symbolic::input::{InputFormat, NamedExpr, SymbolicInput};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyjson::Json;
 use dive_symbolic::whole::predicate as whole_predicate;
 use dive_symbolic::{Error, Limits, Options, Session, Step, limits, predicate};
@@ -58,6 +57,7 @@ fn document(source: &str, invariants: &[&str], check_deadlock: bool) -> Symbolic
         assumptions: Vec::new(),
         check_deadlock,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,
@@ -109,7 +109,7 @@ fn both() -> SymbolicInput {
 }
 
 fn step(input: &SymbolicInput, options: &Options) -> Result<Step, Error> {
-    Session::new(Limits::default()).step(input, options, &mut Silent)
+    Session::new(Limits::default()).step(input, options)
 }
 
 /// `--write-predicate`: the session's predicate bytes.
@@ -336,7 +336,7 @@ fn a_canceled_verification_stops() {
         options.verify_predicate = Some(PYTHON_PREDICATE.as_bytes().to_vec());
         let limits = Limits::default().with_cancel(Arc::new(|| true));
         let error = Session::new(limits)
-            .step(&both(), &options, &mut Silent)
+            .step(&both(), &options)
             .expect_err("a canceled check ran");
         assert!(matches!(error, Error::Stopped(_)), "{error:?}");
     });
@@ -359,7 +359,7 @@ fn session(revisions: &[SymbolicInput]) -> Vec<Result<Step, Error>> {
     let mut session = Session::new(Limits::default());
     let mut steps = Vec::new();
     for input in revisions {
-        let step = session.step(input, &options, &mut Silent);
+        let step = session.step(input, &options);
         let refused = step.is_err();
         steps.push(step);
         if refused {

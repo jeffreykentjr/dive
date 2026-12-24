@@ -74,6 +74,8 @@ mod core_initial_depth;
 mod core_instance_scopes;
 #[path = "../core_invariant_replay_trace.rs"]
 mod core_invariant_replay_trace;
+#[path = "../core_isfinite.rs"]
+mod core_isfinite;
 #[path = "../core_json.rs"]
 mod core_json;
 #[path = "../core_kinds.rs"]
@@ -122,6 +124,8 @@ mod core_rules;
 mod core_sample;
 #[path = "../core_sample_level.rs"]
 mod core_sample_level;
+#[path = "../core_self_substitution.rs"]
+mod core_self_substitution;
 #[path = "../core_sequence_replace.rs"]
 mod core_sequence_replace;
 #[path = "../core_simulate.rs"]

@@ -6,7 +6,7 @@
 //! - [`Model`]: the data, field for field what `SourceModel` holds;
 //! - [`Dialect`]: the methods a subclass overrides, as hooks;
 //! - the functions of the other modules, which take a [`Cx`] that lends them
-//!   the manager, the model, the dialect, the limits and the probe.
+//!   the manager, the model, the dialect and the limits.
 //!
 //! A [`Bound`] is a model with the dialect that built it; a session keeps the
 //! previous revision's `Bound` to reuse its layers.
@@ -29,7 +29,6 @@ use crate::error::{Coord, Error};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::ordered::OrderedMap;
-use crate::probe::Probe;
 use crate::pyrepr::Key;
 use crate::value::Value;
 
@@ -420,6 +419,9 @@ pub struct Model {
     /// Whether `Init` or the layout is being read: state reads must come
     /// from the branch's assignments.
     pub reading_init: bool,
+    /// Whether the set of `x' \in S` is being read, whose members the action
+    /// enumerates one by one, as `Init` does.
+    pub enumerating: bool,
     /// Whether `e'` is being read: every state read is of the successor, as
     /// far as the conjuncts to its left have assigned it.
     pub priming: bool,
@@ -502,6 +504,9 @@ pub struct Model {
     pub properties: Vec<(String, Bdd)>,
     /// One entry per merged action witness: its guard and effect.
     pub action_effects: Vec<(Bdd, Effect)>,
+    /// The steps an `ACTION_CONSTRAINT` rejects: the guard of each with its
+    /// effect. `action_effects` holds the others.
+    pub excluded_effects: Vec<(Bdd, Effect)>,
     /// The multiset of `action_effects`.
     pub effects: OrderedMap<(Bdd, Effect), u64>,
     /// Ablation: one partition per effect.
@@ -538,6 +543,7 @@ impl Model {
             names,
             state: OrderedMap::new(),
             reading_init: true,
+            enumerating: false,
             priming: false,
             stale_reads: 0,
             updates: 0,
@@ -565,6 +571,7 @@ impl Model {
             constraint: manager.constant(true),
             properties: Vec::new(),
             action_effects: Vec::new(),
+            excluded_effects: Vec::new(),
             effects: OrderedMap::new(),
             single_partition: false,
             roles: Vec::new(),
@@ -783,9 +790,13 @@ pub struct Cx<'a> {
     /// The session's limits.
     pub limits: &'a Limits,
     /// Where stage events go.
-    pub probe: &'a mut dyn Probe,
     pub(crate) image_threads: usize,
     pub(crate) adaptive_layers: bool,
+    /// The layers a refinement pass starts from, and on [`Error::Grow`] the
+    /// ones it leaves for the next.
+    pub(crate) resume: Option<crate::refine::Resume>,
+    /// Whether this pass started from those layers.
+    pub(crate) resumed: bool,
     depth: usize,
     /// What TLC has evaluated to TRUE before reaching the expression being
     /// evaluated: the conjuncts to its left, the enclosing `IF` condition,
@@ -806,7 +817,6 @@ impl<'a> Cx<'a> {
         model: &'a mut Model,
         dialect: &'a dyn Dialect,
         limits: &'a Limits,
-        probe: &'a mut dyn Probe,
     ) -> Self {
         Self {
             ir,
@@ -814,9 +824,10 @@ impl<'a> Cx<'a> {
             model,
             dialect,
             limits,
-            probe,
             image_threads: 1,
             adaptive_layers: false,
+            resume: None,
+            resumed: false,
             depth: 0,
             context: None,
             action_formula: false,

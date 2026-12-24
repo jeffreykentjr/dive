@@ -1,5 +1,0 @@
-# Integers comparisons in disjuncts (#1560): both engines agree on the whole
-# stream; a path's receipt keys are masked (normalize/FIX1560i.toml).
-[[gate]]
-entries = ["intguard-*"]
-through = "end"

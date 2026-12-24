@@ -56,9 +56,14 @@ pub(super) fn fairness(
 pub(super) fn check_config(
     cfg: &dive_config::ModelConfig,
     orbits: bool,
+    searches: bool,
 ) -> Result<(), ExportError> {
+    if !cfg.action_constraints.is_empty() && (!searches || cfg.symmetry.is_some()) {
+        return Err(unsupported(
+            "ACTION_CONSTRAINT outside an exhaustive symbolic or symbolic-path search without symmetry",
+        ));
+    }
     if (!orbits && !cfg.properties.is_empty())
-        || !cfg.action_constraints.is_empty()
         || cfg.view.is_some()
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
@@ -69,17 +74,50 @@ pub(super) fn check_config(
             "symbolic checking admits safety invariants and deadlock only",
         ));
     }
+    // A module-scoped entry binds as TLC binds it; the model records what
+    // it redirects or assigns.
     if cfg.constants.iter().any(|entry| {
-        !matches!(entry,
-        dive_config::ConstantEntry::Assignment { args, module: None, .. } if args.is_empty())
-            && !matches!(
-                entry,
-                dive_config::ConstantEntry::Substitution { module: None, .. }
-            )
+        matches!(entry, dive_config::ConstantEntry::Assignment { args, .. } if !args.is_empty())
     }) {
-        return Err(unsupported(
-            "unsupported scoped or operator constant binding",
-        ));
+        return Err(unsupported("unsupported operator constant binding"));
+    }
+    Ok(())
+}
+
+/// TLC gives `H <- B` the definition `B` itself, not what another entry
+/// puts in `B`'s place, and Core follows that entry too. Such a
+/// configuration is refused: under a module-scoped entry for the target,
+/// whatever it replaces, and under a global one unless it replaces a
+/// constant without parameters.
+pub(super) fn check_substitutions(
+    cfg: &dive_config::ModelConfig,
+    ir: &Ir,
+) -> Result<(), ExportError> {
+    use dive_config::ConstantEntry::{Assignment, Substitution};
+    for entry in &cfg.constants {
+        let Substitution { name, target, .. } = entry else {
+            continue;
+        };
+        let constant = ir.consts().iter().any(|&decl| {
+            let declared = ir.decl(decl);
+            declared.name == name.text && declared.arity == 0
+        });
+        let configured = cfg.constants.iter().any(|other| {
+            let (configured, module) = match other {
+                Assignment { name, module, .. } | Substitution { name, module, .. } => {
+                    (name, module)
+                }
+            };
+            !std::ptr::eq(other, entry)
+                && configured.text == target.text
+                && (module.is_some() || !constant && matches!(other, Substitution { .. }))
+        });
+        if configured {
+            return Err(unsupported(format!(
+                "a configuration substitution whose target is itself configured: {} <- {}",
+                name.text, target.text
+            )));
+        }
     }
     Ok(())
 }

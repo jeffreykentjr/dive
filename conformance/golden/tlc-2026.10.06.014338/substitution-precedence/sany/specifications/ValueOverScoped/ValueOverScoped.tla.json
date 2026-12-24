@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:b9c7b34f9a8f402548b6e1b6f22d23f5888f1cbf28fa87c963d293e2ffcf0d89",
+    "corpus_commit": "sha256:852eede322c47f196e6063e56b70701759232de4426978fe73b14daae9bb443b",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "ValueOverScoped.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "Pin TLC on a global cfg entry over a module-scoped one (#2138).",
+    "reason": "corpus files added after generation",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T20:03:07Z",
-    "elapsed_ms": 148
+    "generated_at": "2026-12-24T11:56:16Z",
+    "elapsed_ms": 161
   }
 }

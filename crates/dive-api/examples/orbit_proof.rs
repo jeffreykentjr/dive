@@ -10,7 +10,6 @@ use std::process::ExitCode;
 
 use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{Limits, Row, SymbolicInput, orbit};
 
 const USAGE: &str = "Usage: orbit_proof --identity | --layout NAME [--memory-mib N] ATOM ATOM ...";
@@ -70,7 +69,7 @@ impl Args {
 fn identity() -> io::Result<String> {
     let executable = std::env::current_exe()?;
     let bytes = std::fs::read(executable)?;
-    Ok(format!("[\"{}\"]", dive_symbolic::probe::digest(&bytes)))
+    Ok(format!("[\"{}\"]", dive_symbolic::formats::digest(&bytes)))
 }
 
 fn check(args: &Args) -> Result<Row, String> {
@@ -102,7 +101,6 @@ fn check(args: &Args) -> Result<Row, String> {
         args.layout.as_deref(),
         &args.atoms,
         &limits,
-        &mut Silent,
     )
     .map_err(|error| error.to_string())
 }

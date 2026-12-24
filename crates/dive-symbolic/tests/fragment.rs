@@ -24,7 +24,6 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::bind::{self, Request};
 use dive_symbolic::input::{Constant, InputFormat, NamedExpr, SymbolicInput, Symmetry};
 use dive_symbolic::model::Cx;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyjson::{self, Style};
 use dive_symbolic::{Error, Limits, fixture};
 use serde_json::json;
@@ -337,6 +336,7 @@ fn replay_tiny() -> Result<SymbolicInput, String> {
         constants: vec![Constant::Value(json!({
             "set": procs.iter().map(|name| json!({ "model": name })).collect::<Vec<_>>()
         }))],
+        action_constraints: Vec::new(),
         constraints: vec![body("Bound")?],
         explicit_deadlock: false,
         format: InputFormat::Safety,
@@ -379,16 +379,14 @@ fn replay_tiny_binds_to_the_python_fixture() -> Result<(), String> {
         direct_induction: false,
         defer_escapes: false,
     };
-    let mut bound = bind::step(&mut manager, &request, &limits, &mut Silent).map_err(text)?;
+    let mut bound = bind::step(&mut manager, &request, &limits).map_err(text)?;
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
     let mut cx = Cx::new(
         &ir,
         &mut manager,
         &mut bound.model,
         &*bound.dialect,
         &limits,
-        &mut probe,
     );
     let exported = fixture::export(&mut cx).map_err(text)?;
     let rust = pyjson::dumps_with(&exported, Style::COMPACT).map_err(text)?;

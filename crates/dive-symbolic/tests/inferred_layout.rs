@@ -1,10 +1,10 @@
 //! Inferred layouts of property proofs (slice R3).
 //!
-//! The differential ladder compares the trials of an inferred layout with
-//! the Python engine event by event (`fixtures/probe-corpus/R3.toml`
-//! and the toy-mutex entries of `H1.toml`), and `rows/R3.toml` compares the
-//! checker rows of `test_inferred_layout.py`. These tests pin the layouts
-//! the trials grow to, the number of trials, and the text of every refusal
+//! The behavior records answer these models end to end
+//! (`conformance/symbolic-behavior/corpus/R3.toml` and the toy-mutex entries
+//! of `H1.toml`), and `rows/R3.toml` compares the checker rows of
+//! `test_inferred_layout.py`. These tests pin the layouts the trials grow to
+//! and the text of every refusal
 //! `property_proof.py` raises while it infers a layout.
 
 use std::collections::BTreeMap;
@@ -14,10 +14,8 @@ use dive_ir::{ExprId, Ir};
 use dive_symbolic::bdd::{Bit, Manager};
 use dive_symbolic::input::{InputFormat, NamedExpr, SymbolicInput};
 use dive_symbolic::model::{Bound, Cx, Model};
-use dive_symbolic::probe::{Probe, Silent};
 use dive_symbolic::property::infer;
 use dive_symbolic::property::model::{self, Property};
-use dive_symbolic::pyjson::{self, Json};
 use dive_symbolic::pyrepr::{self, Key};
 use dive_symbolic::value::{Atom, Members, Value};
 use dive_symbolic::{Error, Limits};
@@ -58,6 +56,7 @@ fn document(source: &str) -> Outcome<SymbolicInput> {
         assumptions: Vec::new(),
         check_deadlock: false,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,
@@ -76,22 +75,8 @@ fn document(source: &str) -> Outcome<SymbolicInput> {
     })
 }
 
-/// Counts the trials after the first and keeps their `escapes`.
-#[derive(Default)]
-struct Trials(Vec<String>);
-
-impl Probe for Trials {
-    fn enabled(&self) -> bool {
-        true
-    }
-
-    fn trial(&mut self, escapes: &Json) {
-        self.0.push(pyjson::dumps(escapes).unwrap_or_default());
-    }
-}
-
 /// Binds `source` with an inferred layout for a proof of `Safe`.
-fn bind(source: &str, probe: &mut dyn Probe) -> Outcome<Result<Bound, Error>> {
+fn bind(source: &str) -> Outcome<Result<Bound, Error>> {
     let doc = document(source)?;
     let mut manager = Manager::new(&Limits::default()).map_err(text)?;
     Ok(model::bind_property(
@@ -100,12 +85,11 @@ fn bind(source: &str, probe: &mut dyn Probe) -> Outcome<Result<Bound, Error>> {
         None,
         "Safe",
         &Limits::default(),
-        probe,
     ))
 }
 
 fn refusal(source: &str) -> Outcome<String> {
-    match bind(source, &mut Silent)? {
+    match bind(source)? {
         Ok(_) => Err("the bind did not refuse".to_owned()),
         Err(Error::Refusal(reason)) => Ok(reason),
         Err(other) => Err(text(other)),
@@ -187,9 +171,7 @@ Safe == \A p,q \in Processes : (p \in criticalSection /\ q \in criticalSection) 
 
 #[test]
 fn a_closed_init_layout_binds_in_one_trial() -> Outcome<()> {
-    let mut trials = Trials::default();
-    let bound = bind(GRANT_TABLE, &mut trials)?.map_err(text)?;
-    assert!(trials.0.is_empty(), "{:?}", trials.0);
+    let bound = bind(GRANT_TABLE)?.map_err(text)?;
     assert!(Property::of(&bound).is_some_and(Property::infer_layout));
     assert_eq!(
         layout(&bound)?,
@@ -204,15 +186,7 @@ fn a_closed_init_layout_binds_in_one_trial() -> Outcome<()> {
 
 #[test]
 fn escapes_grow_the_layout_for_the_next_trial() -> Outcome<()> {
-    let mut trials = Trials::default();
-    let bound = bind(TOY_MUTEX, &mut trials)?.map_err(text)?;
-    assert_eq!(
-        trials.0,
-        [
-            r#"[["criticalSection", ["('string', 'p1')", "('string', 'p2')"]]]"#,
-            r#"[["globalVar", ["('int', 1)"]]]"#,
-        ]
-    );
+    let bound = bind(TOY_MUTEX)?.map_err(text)?;
     assert_eq!(
         layout(&bound)?,
         [
@@ -236,15 +210,13 @@ fn escapes_grow_the_layout_for_the_next_trial() -> Outcome<()> {
 #[test]
 fn unbounded_assignments_give_up_after_eight_trials() -> Outcome<()> {
     let source = TOY_MUTEX.replace("    /\\ globalVar < Max\n", "");
-    let mut trials = Trials::default();
-    let Err(Error::Refusal(reason)) = bind(&source, &mut trials)? else {
+    let Err(Error::Refusal(reason)) = bind(&source)? else {
         return Err("the bind did not refuse".to_owned());
     };
     assert_eq!(
         reason,
         "cannot certify inferred finite layout: enabled assignment leaves bounds for globalVar"
     );
-    assert_eq!(trials.0.len(), infer::TRIALS - 1);
     // The names are sorted, whatever order the escapes were found in.
     let two = "---- MODULE Two ----\nEXTENDS Naturals\nVARIABLES y, x\nInit == y = 0 /\\ x = 0\n\
                Next == y' = y + 1 /\\ x' = x + 1\nSafe == TRUE\n====\n";
@@ -314,17 +286,9 @@ fn nonground_values_are_refused() -> Outcome<()> {
     let mut manager = Manager::with_bits(["b0"], &limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
     let dialect = Property::new(&doc, None, None);
-    let mut probe = Silent;
     let bit = manager.current(Bit(0)).map_err(text)?;
     let truth = manager.constant(true);
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        &dialect,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, &dialect, &limits);
     let refused = |result: Result<Value, Error>| match result {
         Err(Error::Refusal(reason)) => Ok(reason),
         other => Err(format!("{other:?}")),

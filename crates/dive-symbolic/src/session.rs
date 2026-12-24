@@ -32,7 +32,6 @@ use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx};
 use crate::predicate;
-use crate::probe::Probe;
 use crate::property;
 use crate::recheck;
 use crate::refine;
@@ -93,6 +92,9 @@ pub struct Options {
     pub order_by_path: bool,
     /// Ablation: compute each action image in one operation.
     pub single_partition: bool,
+    /// Ablation: start every set-domain refinement pass from `Init` instead
+    /// of from the layers the previous pass had closed.
+    pub restart_refinement: bool,
     /// The bytes of the predicate file to check for induction
     /// (`--verify-predicate`). The caller reads at most one byte more than
     /// the file limit, so an oversized file is refused by name.
@@ -129,6 +131,7 @@ impl std::fmt::Debug for Options {
             refine_domains,
             order_by_path,
             single_partition,
+            restart_refinement,
             verify_predicate,
             write_predicate,
             trace_file,
@@ -149,6 +152,7 @@ impl std::fmt::Debug for Options {
             .field("refine_domains", refine_domains)
             .field("order_by_path", order_by_path)
             .field("single_partition", single_partition)
+            .field("restart_refinement", restart_refinement)
             .field("verify_predicate", verify_predicate)
             .field("write_predicate", write_predicate)
             .field("trace_file", trace_file)
@@ -282,10 +286,17 @@ impl Session {
 
     /// Forgets the manager and everything bound in it.
     pub fn reset(&mut self) {
+        self.unbind();
+        self.refine.resume = None;
+        self.manager = None;
+    }
+
+    /// Forgets the bound models, keeping the manager that a refinement
+    /// pass's closed layers live in.
+    pub(crate) fn unbind(&mut self) {
         self.previous = None;
         self.previous_whole = None;
         self.layout_name = None;
-        self.manager = None;
     }
 
     /// Checks the next revision.
@@ -298,23 +309,18 @@ impl Session {
     ///
     /// A refusal, a stop or a bug. The session is over; the caller reports
     /// [`Row::terminal`] as it is, with no tail.
-    pub fn step(
-        &mut self,
-        input: &SymbolicInput,
-        options: &Options,
-        probe: &mut dyn Probe,
-    ) -> Result<Step, Error> {
+    pub fn step(&mut self, input: &SymbolicInput, options: &Options) -> Result<Step, Error> {
         self.limits.check()?;
         if let Mode::PropertyProof { property } = &options.mode {
-            return property::session::step(self, input, options, property, probe);
+            return property::session::step(self, input, options, property);
         }
         if options.refine_domains {
-            return refine::step(self, input, options, probe);
+            return refine::step(self, input, options);
         }
         if options.verify_predicate.is_some() || options.mode == Mode::ProveInductive {
             self.reset();
         }
-        self.attempt(input, options, None, probe)
+        self.attempt(input, options, None)
     }
 
     /// The loop body: binds `input` and checks it once. `learned` narrows
@@ -333,7 +339,6 @@ impl Session {
         input: &SymbolicInput,
         options: &Options,
         learned: Option<&[Coord]>,
-        probe: &mut dyn Probe,
     ) -> Result<Step, Error> {
         // Without a named layout, the bind reads it from TypeInvariant or
         // from the first configured invariant that declares one
@@ -372,8 +377,9 @@ impl Session {
         let eligible = !(options.refine_domains
             || options.order_by_path
             || options.single_partition
-            || inductive);
-        let bits = match bind::step(manager, &request, &self.limits, probe) {
+            || inductive
+            || !input.action_constraints.is_empty());
+        let bits = match bind::step(manager, &request, &self.limits) {
             // A bind that deferred an escape takes the whole-values route
             // where that route took the refused bind before.
             Ok(bound) if !bound.model.refining && bound.model.has_invalid(manager) => {
@@ -407,12 +413,12 @@ impl Session {
                 }
                 self.layout_name = chosen;
                 if let Some(previous) = self.previous_whole.as_mut() {
-                    cached = whole::recheck(previous, input, layout, probe)?;
+                    cached = whole::recheck(previous, input, layout)?;
                 }
                 self.previous = None;
                 let model = match self.previous_whole.take() {
                     Some(previous) if cached.is_some() => previous,
-                    _ => whole::bind(input, layout, &self.limits, probe)?,
+                    _ => whole::bind(input, layout, &self.limits)?,
                 };
                 Current::Whole(model)
             }
@@ -434,7 +440,6 @@ impl Session {
                         &mut bound.model,
                         &*bound.dialect,
                         &self.limits,
-                        probe,
                     );
                     let failed = predicate::step(&mut cx, options.verify_predicate.as_deref())?;
                     (failed, None)
@@ -478,7 +483,7 @@ impl Session {
             Current::Whole(model) => {
                 let (row, trace) = match cached {
                     Some(row) => (row, None),
-                    None => whole::step(model, options.retain, probe)?,
+                    None => whole::step(model, options.retain)?,
                 };
                 let predicate = if options.write_predicate {
                     whole::save(model, proof_key)?
@@ -494,7 +499,6 @@ impl Session {
                     &mut bound.model,
                     &*bound.dialect,
                     &self.limits,
-                    probe,
                 );
                 cx.image_threads = options.image_threads;
                 let previous = self.previous.as_ref();
@@ -504,7 +508,11 @@ impl Session {
                     && !options.write_predicate
                     && !options.refine_domains;
                 let (mut row, trace) = if options.refine_domains {
-                    refine::recheck(&mut cx, previous, options.keep_refined_layers)?
+                    cx.resume = self.refine.resume.take();
+                    let checked = refine::recheck(&mut cx, previous, options.keep_refined_layers);
+                    self.refine.resume = cx.resume.take().filter(|_| !options.restart_refinement);
+                    self.refine.resumed += usize::from(cx.resumed);
+                    checked?
                 } else if let Some(previous) = previous {
                     recheck::step(&mut cx, previous)?
                 } else {

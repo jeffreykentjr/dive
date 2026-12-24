@@ -11,7 +11,6 @@ use crate::limits::Limits;
 use crate::model::{Bound, Cx};
 use crate::occupancy::source::{self, Source};
 use crate::packed::{lower, program::Program};
-use crate::probe::Silent;
 use crate::whole;
 
 /// The representation `auto` chose.
@@ -156,7 +155,7 @@ pub fn admit(
             direct_induction: false,
             defer_escapes: false,
         };
-        match bind::step(&mut manager, &request, limits, &mut Silent) {
+        match bind::step(&mut manager, &request, limits) {
             Ok(mut bound) => {
                 let program = packed(&mut manager, &mut bound, limits, max_memory)?;
                 return Ok(Admitted::Bits {
@@ -174,7 +173,7 @@ pub fn admit(
         if !whole::whole_record_layout(input, invariant.expr)? {
             continue;
         }
-        match whole::bind(input, invariant.expr, limits, &mut Silent) {
+        match whole::bind(input, invariant.expr, limits) {
             Ok(model) => {
                 return Ok(Admitted::WholeValues {
                     invariant: invariant.name.clone(),
@@ -208,15 +207,7 @@ fn packed(
         return Ok(None);
     }
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &ir,
-        manager,
-        &mut bound.model,
-        &*bound.dialect,
-        limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, limits);
     match lower::lower(&mut cx) {
         Ok(program) => Ok(Some(program)),
         Err(error) if error.is_unsupported() => Ok(None),

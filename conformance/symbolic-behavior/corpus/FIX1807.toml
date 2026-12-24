@@ -1,0 +1,122 @@
+# `x' \in S` in an action (#1807): both engines bind a primed variable not
+# yet assigned to each member of S, and word the refusals the same way.
+
+# `y' \in S` over a state-dependent filter, ahead of the assignment of x.
+[[entry]]
+id = "primed-membership-filtered"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..3 /\ y \in 0..3
+Init == x = 0 /\ y = 0
+Next == y' \in {v \in 0..3 : v > x} /\ x' = (x + 1) % 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+# `x' \in S` followed by a guard on x'.
+[[entry]]
+id = "primed-membership-guarded"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..3 /\ y \in 0..3
+Init == x = 0 /\ y = 0
+Next == x' \in 0..3 /\ x' > x /\ y' = y
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+# The same with y moving, so the deadlock is reached before the deepest level.
+[[entry]]
+id = "primed-membership-guarded-moving"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..3 /\ y \in 0..3
+Init == x = 0 /\ y = 0
+Next == x' \in 0..3 /\ x' > x /\ y' = (y + 1) % 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+# `x' \in S` after `x'` is assigned stays a guard.
+[[entry]]
+id = "primed-membership-assigned"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..3 /\ y \in 0..3
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 4 /\ x' \in 0..3 /\ y' \in {y, 3}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''
+
+# A primed read before any assignment is refused by name.
+[[entry]]
+id = "primed-membership-unassigned-read"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+type_invariant = "TypeOK"
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..3 /\ y \in 0..3
+Init == x = 0 /\ y = 0
+Next == x' > x /\ x' = (x + 1) % 4 /\ y' = y
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+'''

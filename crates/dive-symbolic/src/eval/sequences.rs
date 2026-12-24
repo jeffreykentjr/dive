@@ -7,7 +7,8 @@
 //! to is live, whatever guards the expression: `Head` and `Tail` of the
 //! empty sequence, and `SubSeq` outside the sequence. `SequencesExt`'s
 //! `IsPrefix` reads as its definition. `Seq(S)` is an
-//! unbounded set and stays refused as a standard operator.
+//! unbounded set: membership in it is decided element by element
+//! ([`membership`]), and any other use of it is refused.
 //!
 //! Ported in step with `scripts/symbolic/engine.py` (`sequence` and the
 //! `SelectSeq` arm of `eval`).
@@ -46,8 +47,77 @@ pub fn handles(op: StdOp) -> bool {
     )
 }
 
+/// The refusal of a value TLC cannot test for membership in `Seq(S)`.
+const NOT_A_SEQUENCE: &str = "Seq membership of a value that is not a sequence";
+
+/// Whether `value` is in `Seq(S)`, `element` deciding membership of one
+/// element in `S`. As TLC does, the elements are read in order and only
+/// while the earlier ones are in `S`. A model value is no sequence; a typed
+/// model value and any other value that is not a sequence fail as TLC fails.
+///
+/// # Errors
+///
+/// A refusal where TLC reaches such a value, those of `element`,
+/// and a stop.
+pub fn membership<'a>(
+    cx: &mut Cx<'a>,
+    value: &Value,
+    element: &mut dyn FnMut(&mut Cx<'a>, &Value) -> Result<Bdd, Error>,
+) -> Result<Bdd, Error> {
+    let value = super::records::tuple_of(cx, value.clone())?;
+    let mut inside = cx.manager.constant(false);
+    match &value {
+        Value::Atom(atom) => {
+            for (key, guard) in atom.0.iter() {
+                if key.is_padding() || cx.manager.is_false(guard) {
+                    continue;
+                }
+                match key {
+                    Key::Tuple(items) => {
+                        let mut holds = guard.clone();
+                        for item in items {
+                            if cx.manager.is_false(&holds) {
+                                break;
+                            }
+                            let item = ops::bound_value(cx, item)?;
+                            let term = ops::narrowed(cx, &holds, |cx| element(cx, &item))?;
+                            holds = cx.manager.and(&holds, &term)?;
+                        }
+                        inside = cx.manager.or(&inside, &holds)?;
+                    }
+                    Key::Model(name) if name.as_bytes().get(1) != Some(&b'_') => {}
+                    _ => ops::partial(cx, guard, NOT_A_SEQUENCE)?,
+                }
+            }
+        }
+        Value::Sequence(sequence) => {
+            for (length, guard) in sequence.len.0.iter() {
+                let Key::Int(length) = length else {
+                    continue;
+                };
+                let length = usize::try_from(*length)
+                    .map_err(|_| Error::Bug("a negative sequence length".to_owned()))?;
+                let mut holds = guard.clone();
+                for slot in sequence.slots.iter().take(length) {
+                    if cx.manager.is_false(&holds) {
+                        break;
+                    }
+                    let term = ops::narrowed(cx, &holds, |cx| element(cx, slot))?;
+                    holds = cx.manager.and(&holds, &term)?;
+                }
+                inside = cx.manager.or(&inside, &holds)?;
+            }
+        }
+        _ => {
+            let anywhere = cx.manager.constant(true);
+            ops::partial(cx, &anywhere, NOT_A_SEQUENCE)?;
+        }
+    }
+    Ok(inside)
+}
+
 /// The live, non-padding alternatives of a sequence operand.
-fn sequences<'a>(
+pub(super) fn sequences<'a>(
     cx: &Cx<'_>,
     value: &'a Value,
     name: &str,

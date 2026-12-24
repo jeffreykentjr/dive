@@ -277,8 +277,7 @@ fn guard_disjunctions_and_sets_of_functions_in_init_are_refused() -> Checked {
     )
 }
 
-/// `CHOOSE` in `Init` takes Core's witness, and a choice between members
-/// whose order is not ported keeps a named refusal.
+/// `CHOOSE` in `Init` takes Core's witness, among numbers and among tuples.
 #[test]
 fn choose_in_init_agrees_with_core() -> Checked {
     let dir = folder("choose")?;
@@ -286,10 +285,9 @@ fn choose_in_init_agrees_with_core() -> Checked {
         &dir.0,
         "n = (CHOOSE m \\in 0..3 : m > 1) /\\ c \\in [Node -> 0..1]",
     )?;
-    refused(
+    agrees(
         &dir.0,
-        "n = (IF (CHOOSE t \\in {<<1>>, <<2>>} : TRUE) = <<1>> THEN 0 ELSE 1) /\\ c \\in [Node -> 0..1]",
-        "CHOOSE over members of more than one scalar kind",
+        "n = (IF (CHOOSE t \\in {<<2>>, <<1>>} : TRUE) = <<1>> THEN 0 ELSE 1) /\\ c \\in [Node -> 0..1]",
     )
 }
 
