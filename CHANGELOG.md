@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `--strategy symbolic --refine-domains` keeps the layers it has explored when it learns new set members and continues from them, instead of starting again from `Init`. Results are unchanged.
 - The symbolic strategies read `:>`, `@@`, `Assert`, `Print` and `PrintT`, which they refused as `IR standard operator`. A reached state with a failing `Assert` is refused by name, and nothing is printed ([D-066](docs/tlc-differences.md#d-066-symbolic-checks-print-nothing)). See the [symbolic guide](docs/user/symbolic.md).
 - `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
 - The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. An instance that binds a name to its own parameter is still refused.

@@ -790,6 +790,11 @@ pub struct Cx<'a> {
     pub probe: &'a mut dyn Probe,
     pub(crate) image_threads: usize,
     pub(crate) adaptive_layers: bool,
+    /// The layers a refinement pass starts from, and on [`Error::Grow`] the
+    /// ones it leaves for the next.
+    pub(crate) resume: Option<crate::refine::Resume>,
+    /// Whether this pass started from those layers.
+    pub(crate) resumed: bool,
     depth: usize,
     /// What TLC has evaluated to TRUE before reaching the expression being
     /// evaluated: the conjuncts to its left, the enclosing `IF` condition,
@@ -821,6 +826,8 @@ impl<'a> Cx<'a> {
             probe,
             image_threads: 1,
             adaptive_layers: false,
+            resume: None,
+            resumed: false,
             depth: 0,
             context: None,
             action_formula: false,
