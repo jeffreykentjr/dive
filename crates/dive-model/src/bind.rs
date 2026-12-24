@@ -549,51 +549,23 @@ impl<'a> Binder<'a> {
         }
     }
 
-    /// Sets the tool object of `d`'s body. TLC's lookup of an instantiated
-    /// copy (`I!Op`, whose body is `d`'s under the instance's substitutions)
-    /// looks through the substitutions and finds it too.
+    /// Sets the tool object of `d`'s body node, and reads every definition
+    /// again. As TLC's lookup does, a definition takes the first entry on the
+    /// way down its body: its own node, then the node inside each `INSTANCE`
+    /// substitution. Copies that share a node share its entry.
     fn set_body_obj(&mut self, d: DefId, l: &Look) {
         let ir = self.t.ir.clone();
-        // TLC puts the entry on the body node. A copy made by instancing a
-        // module that declares nothing has no substitutions and shares it with
-        // its original, so the entry holds for the original's uses too.
-        let mut d = d;
-        for _ in 0..64 {
-            let Some(source) = ir.def(d).source else {
-                break;
-            };
-            let declares = ir
-                .module(ir.def(source).module)
-                .context
-                .iter()
-                .any(|(_, symbol)| matches!(symbol, dive_ir::Symbol::Decl(_)));
-            if declares {
-                break;
-            }
-            d = source;
-        }
-        // Every copy of a Java-implemented operator shares one body node.
-        let op = ir.def(d).std;
-        for (i, def) in ir.defs().iter().enumerate() {
-            let mut cur = def.source;
-            let mut hops = 0;
-            let mut hit = i == d.index() || (op.is_some() && def.std == op);
-            while !hit && let Some(s) = cur {
-                hops += 1;
-                if hops > 64 {
-                    break;
-                }
-                hit = s == d;
-                cur = ir.def(s).source;
-            }
-            if hit {
-                let id = DefId(u32::try_from(i).unwrap_or(u32::MAX));
-                // A copy's own entry, or a nearer original's, stands: TLC
-                // finds it first on the way down the copy's body.
-                if self.t.body_hops.get(&id).is_none_or(|&held| hops <= held) {
-                    self.t.body_hops.insert(id, hops);
-                    self.t.body_obj.insert(id, l.clone());
-                }
+        let Some(&node) = body_nodes(&ir, d).first() else {
+            return;
+        };
+        self.t.node_obj.insert(node, l.clone());
+        for i in 0..ir.defs().len() {
+            let id = DefId(u32::try_from(i).unwrap_or(u32::MAX));
+            let nodes = body_nodes(&ir, id);
+            if nodes.contains(&node)
+                && let Some(found) = nodes.iter().find_map(|n| self.t.node_obj.get(n))
+            {
+                self.t.body_obj.insert(id, found.clone());
             }
         }
     }
@@ -1279,5 +1251,19 @@ Sym == IF FALSE THEN (IF Protected THEN {} ELSE {}) ELSE Shared \cup OnlyForSymm
             binder.startup_precompute(other, 1).unwrap().0.unwrap(),
             Some(Value::Bool(true))
         );
+    }
+}
+
+/// The SANY nodes of `d`'s body, outermost first: the body, then the body of
+/// each substitution it is wrapped in.
+fn body_nodes(ir: &Ir, d: DefId) -> Vec<usize> {
+    let mut at = ir.def(d).body;
+    let mut nodes = Vec::new();
+    loop {
+        nodes.extend(ir.sema_node(at));
+        match ir.node(at).expr {
+            Expr::Subst { body, .. } => at = body,
+            _ => return nodes,
+        }
     }
 }
