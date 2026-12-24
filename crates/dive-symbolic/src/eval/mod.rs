@@ -36,6 +36,7 @@ pub mod comprehension;
 pub mod core;
 pub mod domain;
 mod families;
+pub mod named_sets;
 pub mod numeric;
 pub mod pair_exclusion;
 pub mod records;

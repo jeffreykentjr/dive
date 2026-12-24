@@ -77,6 +77,22 @@ pub static IMPLEMENTATION: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
+/// The lowercase hex SHA-256 of `bytes`, as receipts name source files.
+///
+/// ```
+/// use dive_symbolic::formats::digest;
+///
+/// assert!(digest(b"").starts_with("e3b0c442"));
+/// ```
+#[must_use]
+pub fn digest(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
+}
+
 /// The digest of named source digests: the SHA-256 of one
 /// `name digest` line per entry, in the order given, as lower-case hex.
 ///
