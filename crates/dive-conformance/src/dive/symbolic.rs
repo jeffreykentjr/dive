@@ -103,21 +103,13 @@ fn path_bound(golden: &OracleResult) -> u64 {
     }
 }
 
-/// The corpus models where D-062 makes a success of TLC's evaluation error:
-/// the registry's `d062-empty-product` entries. Those pin state counts, which
-/// paths do not have.
-const D062_MODELS: [&str; 11] = [
-    "specifications/AppendMember/AppendMember.cfg",
-    "specifications/BaseValidIntervals/BaseValidIntervals.cfg",
+/// The corpus models a strategy answers where D-062 makes a success of TLC's
+/// evaluation error. Their registry entries pin state counts, which paths do
+/// not have.
+const D062_MODELS: [&str; 3] = [
     "specifications/ExceptMember/ExceptMember.cfg",
     "specifications/FunctionMember/FunctionMember.cfg",
     "specifications/MakeFcnMember/MakeFcnMember.cfg",
-    "specifications/RecordMemberAfter/RecordMemberAfter.cfg",
-    "specifications/RecordMemberBefore/RecordMemberBefore.cfg",
-    "specifications/TupleMemberAfter/TupleMemberAfter.cfg",
-    "specifications/TupleMemberBefore/TupleMemberBefore.cfg",
-    "specifications/ReceiverAfterProjection/ReceiverAfterProjection.cfg",
-    "specifications/ReceiverAfterFiniteness/ReceiverAfterFiniteness.cfg",
 ];
 
 fn refused(reason: impl Into<String>) -> ImplResult<OracleResult> {
@@ -517,7 +509,11 @@ impl Implementation for SymbolicImplementation {
         if !Self::own(result) {
             return None;
         }
-        d062(model, golden, result, diffs).or_else(|| d030(golden, result, diffs))
+        // D-062 is registered for the default profile only.
+        matches!(self.profile(), Some(Profile::Dive))
+            .then(|| d062(model, golden, result, diffs))
+            .flatten()
+            .or_else(|| d030(golden, result, diffs))
     }
 
     fn trace_validated(
@@ -542,6 +538,7 @@ impl Implementation for SymbolicImplementation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dive::DiveEngine;
     use serde_json::json;
 
     fn result(row: &Value) -> Option<OracleResult> {
@@ -737,26 +734,31 @@ mod tests {
     }
 
     #[test]
-    fn d062_covers_the_registered_empty_product_models() -> Result<()> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../conformance/expected-divergences.toml");
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| crate::error::Error::io(&path, &e))?;
-        let registry: toml::Value =
-            toml::from_str(&text).map_err(|e| crate::error::Error::Config(e.to_string()))?;
-        let registered: Vec<&str> = registry["divergence"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|d| {
-                d["id"]
-                    .as_str()
-                    .is_some_and(|id| id.starts_with("d062-empty-product"))
-            })
-            .filter_map(|d| d["pattern"].as_str())
-            .collect();
-        assert_eq!(registered, D062_MODELS);
-        Ok(())
+    fn d062_is_excused_only_in_the_default_profile() {
+        let mut implementation = SymbolicImplementation {
+            dive: DiveImplementation {
+                options: Vec::new(),
+                engine: DiveEngine::Core,
+                profile: Profile::Dive,
+                bin: "dive".into(),
+                module_path: Vec::new(),
+                provenance: None,
+                tmp_root: "tmp".into(),
+                cache_root: "cache".into(),
+            },
+            strategy: SymbolicStrategy::Path,
+        };
+        let golden = bare(Verdict::EvaluationError, Some(75), String::new());
+        let good = bare(Verdict::Success, Some(0), String::new());
+        let diffs = [diff("verdict", json!("success"))];
+        for model in D062_MODELS {
+            implementation.dive.profile = Profile::Dive;
+            assert!(implementation.excuse(model, &golden, &good, &diffs).is_some());
+            for profile in [Profile::Tlc, Profile::TlcWithOverrides(Vec::new())] {
+                implementation.dive.profile = profile;
+                assert!(implementation.excuse(model, &golden, &good, &diffs).is_none());
+            }
+        }
     }
 
     #[test]
