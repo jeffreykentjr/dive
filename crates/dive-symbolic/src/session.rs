@@ -26,7 +26,7 @@ use dive_ir::ExprId;
 
 use crate::bdd::Manager;
 use crate::bind;
-use crate::error::{Coord, Error};
+use crate::error::{Coord, Error, require};
 use crate::formats;
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
