@@ -108,9 +108,9 @@
       "$TMP/states"
     ],
     "timeout_seconds": 300,
-    "reason": "computed VIEW cases (#1984)",
+    "reason": "the corpus gained specifications, which changes its recorded identity",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T20:46:37Z",
-    "elapsed_ms": 448
+    "generated_at": "2026-12-24T13:45:00Z",
+    "elapsed_ms": 430
   }
 }

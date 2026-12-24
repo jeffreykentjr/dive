@@ -23,7 +23,7 @@ use dive_symbolic::{Error, InputFormat, Json, Row, Status, SymbolicInput, pyjson
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
-use super::super::{ExportError, export_revision, files, validate};
+use super::super::{Applies, ExportError, files, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
@@ -198,8 +198,17 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
 
 /// The document of `revision`, or the exporter's refusal.
 fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, Error> {
-    export_revision(revision, InputFormat::Safety, request.profile())
-        .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
+    read_and_bind(
+        revision,
+        InputFormat::Safety,
+        request.profile(),
+        // A path query does not visit every state.
+        Applies {
+            failing_views: false,
+            action_constraints: true,
+        },
+    )
+    .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
 
 /// `str(OSError)` for an error on `path`: `[Errno 2] No such file or

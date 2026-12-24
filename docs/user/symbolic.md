@@ -29,8 +29,8 @@ properties, fairness and expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
 without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
-searches one revision exhaustively; the other strategies refuse it, and `auto`
-runs Core.
+searches one revision exhaustively, and so does `--strategy symbolic-path`; the
+other strategies refuse it, and `auto` runs Core.
 
 ## A first check
 
@@ -758,7 +758,7 @@ feature:
 - temporal properties, fairness, `VIEW` under `--compat=tlc`, in proofs and path
   queries a `VIEW` that is more than state variables and literals in tuples and
   records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
-  revision without symmetry, stateful
+  revision or a `symbolic-path` check, both without symmetry, stateful
   operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
