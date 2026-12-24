@@ -409,3 +409,108 @@ fn auto_core_fallback_reports_an_interrupt_as_stopped() -> Result<(), Box<dyn st
     assert_eq!(report["stopped"]["resource"], "canceled", "{report}");
     Ok(())
 }
+
+/// Auto takes the whole-values search over `TypeOK`'s record layout, which
+/// then meets a step that leaves it: auto runs Core, which reports the
+/// violation.
+#[test]
+fn auto_falls_back_to_core_after_a_late_refusal() -> Result<(), Box<dyn std::error::Error>> {
+    let model = Model::new(
+        "late-refusal",
+        "---- MODULE Auto ----\nVARIABLE r\nTypeOK == r \\in [s : {\"a\", \"b\", \"c\"}]\nInit == TypeOK /\\ r = [s |-> \"a\"]\nNext == \\/ r.s = \"a\" /\\ r' = [s |-> \"b\"]\n        \\/ r.s = \"b\" /\\ r' = [s |-> \"d\"]\n====",
+        "INIT Init NEXT Next INVARIANT TypeOK CHECK_DEADLOCK FALSE",
+    )?;
+    let row = same_as_core(&model.0, "Auto.tla", 12)?;
+    assert_eq!(row["verdict"], "invariant-violation", "{row}");
+    assert!(row["counterexample"]["trace"].is_object(), "{row}");
+    Ok(())
+}
+
+/// Spellings of the default profile and of the default budget keep auto's
+/// finite strategies; only the TLC profile sends it to Core.
+#[test]
+fn auto_stays_finite_under_the_default_profile_and_budget() -> io::Result<()> {
+    let model = Model::new(
+        "default-spellings",
+        FLAG,
+        "INIT Init NEXT Next INVARIANT Bounds",
+    )?;
+    let cases: [(Option<&str>, &[&str], bool); 8] = [
+        (None, &[], false),
+        (Some(""), &[], false),
+        (Some("dive"), &[], false),
+        (None, &["--compat=dive"], false),
+        (Some("tlc"), &["--compat", "dive"], false),
+        (None, &["--max-memory", "auto"], false),
+        (Some("tlc"), &[], true),
+        (None, &["--compat=tlc"], true),
+    ];
+    for (environment, options, core) in cases {
+        let mut command = model.command();
+        if let Some(value) = environment {
+            command.env("DIVE_COMPAT", value);
+        }
+        let run = command
+            .args(["--strategy", "auto", "--output", "json"])
+            .args(options)
+            .output()?;
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(run.status.success(), "{environment:?} {options:?}: {run:?}");
+        assert_eq!(
+            stderr.contains("auto selected Core"),
+            core,
+            "{environment:?} {options:?}: {stderr}"
+        );
+    }
+    Ok(())
+}
+
+/// `--max-memory auto` names the default on every finite strategy.
+#[test]
+fn every_strategy_takes_the_automatic_memory_budget() -> io::Result<()> {
+    let model = Model::new("memory-auto", FLAG, "INIT Init NEXT Next INVARIANT Bounds")?;
+    let run = model.check(&["--strategy", "symbolic", "--max-memory", "auto"])?;
+    assert!(run.status.success(), "{run:?}");
+    Ok(())
+}
+
+/// A proof request that proves nothing exits 3; a bounded check whose
+/// executions all end early has checked them all and exits 0 (ADR 0173).
+#[test]
+fn path_induction_exit_codes() -> io::Result<()> {
+    let model = Model::new(
+        "path-induction",
+        "---- MODULE Auto ----\nEXTENDS Naturals\nVARIABLE x\nTypeOK == x \\in 0..3\nInit == x = 0\nNext == x' = IF x = 0 THEN 1 ELSE IF x = 2 THEN 3 ELSE x\nInv == x # 3\n====",
+        "INIT Init NEXT Next INVARIANT TypeOK INVARIANT Inv",
+    )?;
+    let path = [
+        "--strategy",
+        "symbolic-path",
+        "--path-bound",
+        "2",
+        "--type-invariant",
+        "TypeOK",
+    ];
+    for convention in ["tlc", "native"] {
+        let run = model.check(
+            &[
+                &path[..],
+                &["--k-induction", "1", "--exit-codes", convention],
+            ]
+            .concat(),
+        )?;
+        let stdout = String::from_utf8_lossy(&run.stdout);
+        assert!(stdout.contains("\"induction-inconclusive\""), "{run:?}");
+        assert_eq!(run.status.code(), Some(3), "{run:?}");
+    }
+    let short = Model::new(
+        "path-short",
+        "---- MODULE Auto ----\nEXTENDS Naturals\nVARIABLE x\nTypeOK == x \\in 0..1\nInit == x = 0\nNext == x = 0 /\\ x' = 1\n====",
+        "INIT Init NEXT Next INVARIANT TypeOK CHECK_DEADLOCK FALSE",
+    )?;
+    let run = short.check(&["--strategy", "symbolic-path", "--path-bound", "3"])?;
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("\"executions-too-short\""), "{run:?}");
+    assert_eq!(run.status.code(), Some(0), "{run:?}");
+    Ok(())
+}

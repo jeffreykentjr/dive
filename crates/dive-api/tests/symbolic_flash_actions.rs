@@ -208,12 +208,17 @@ fn refusal(name: &str, module: &str) -> Result<String, Box<dyn std::error::Error
     Ok(text(&row, "reason"))
 }
 
+/// A second `UNCHANGED` of a variable is a test that holds.
+#[test]
+fn repeated_unchanged_agrees_with_core() -> Checked {
+    let repeated = MODULE.replace("UNCHANGED rest", "UNCHANGED <<rest, c>>");
+    agrees("repeated", &repeated, "Bad", 2, "Fine", 3)
+}
+
 #[test]
 fn nested_non_variables_still_refuse() -> Checked {
     let constant = MODULE.replace("UNCHANGED <<a, <<c>>>>", "UNCHANGED <<a, <<c, K>>>>");
     assert_eq!(refusal("constant", &constant)?, "UNCHANGED of non-variable");
-    let repeated = MODULE.replace("UNCHANGED rest", "UNCHANGED <<rest, c>>");
-    assert_eq!(refusal("repeated", &repeated)?, "duplicate assignment c");
     Ok(())
 }
 

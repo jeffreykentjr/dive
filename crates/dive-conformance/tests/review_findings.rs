@@ -561,7 +561,11 @@ fn m5_every_golden_command_pins_the_seed() -> TestResult {
         for e in std::fs::read_dir(dir)? {
             let p = e?.path();
             if p.is_dir() {
-                if p.file_name().is_some_and(|n| n != "sany") {
+                // Apalache goldens record no TLC command.
+                if p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n != "sany" && !n.starts_with("apalache-"))
+                {
                     walk(&p, out)?;
                 }
             } else if p.extension().is_some_and(|x| x == "json") {

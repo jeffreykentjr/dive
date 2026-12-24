@@ -207,7 +207,10 @@ refused as `division by zero`, where `dive check` stops with TLC's error.
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
-source set. A primed
+source set. A second
+`x' = e` on a branch, or `UNCHANGED` of a variable already assigned, tests
+the value assigned, as TLC reads it (`--property-proof` still refuses this for
+a projected integer counter). A primed
 variable must be assigned before it is read. A primed expression such as
 `terminated'` reads every variable in it as primed, so each must be assigned
 by a conjunct to its left. A prime over an operator argument or `LET` value
@@ -575,7 +578,8 @@ field names the choice. `--workers` sets the worker count for compiled
 search or Core. If `auto` picks symbolic or occupancy, the search uses one
 thread.
 
-When no finite strategy admits the model, `auto` prints
+When no finite strategy admits the model, or the one it picked then refuses
+it or outgrows its decision-diagram node budget, `auto` prints
 `dive: auto selected Core (REASON)` on standard error and runs ordinary
 `dive check` with the same arguments, store and output format, so the result
 is Core's report and exit code, the same as plain `dive check --output json`.
@@ -583,16 +587,18 @@ A JSON counterexample for a false invariant or property, a deadlock or a
 liveness word is also replayed independently and carries
 `counterexample.validation: "valid"`. Evaluation errors, assertions and
 incomplete states are Core's report unchanged.
-Core gets what is left of `--time-limit` after the finite attempt. `auto`
+Core gets what is left of `--time-limit` after the finite attempt, under the
+same `--max-memory`. A time limit, a memory limit on the whole process or an
+interrupt ends the check without running Core, and so does a counterexample
+that independent validation rejects. `auto`
 checks one configuration exhaustively. `--type-invariant NAME` selects the
 finite layout; Core checks every configured invariant and does not read it.
 `auto` refuses, by name, the options only another strategy reads, such as
 `--trace`, `--recheck`, predicates, `--refine-domains`, `--max-orbits` and
-`--path-bound`. Without
-`--max-memory`, its finite strategies use at most half of physical memory.
-Options owned by Core, such as `--store`, `--compat`, `--seed` and human output,
-route directly to Core. That route prints `dive: auto selected Core` and uses
-the ordinary Core report.
+`--path-bound`. Options owned by Core, such as `--store`, `--seed`, human
+output and the TLC profile (`--compat=tlc` or `DIVE_COMPAT=tlc`), route
+directly to Core. That route prints `dive: auto selected Core` and uses the
+ordinary Core report.
 
 ## Named induction and source obligations
 
@@ -659,6 +665,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
+| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
@@ -682,8 +689,11 @@ The strategies exit with Core's code for the same outcome, under the same
 `--exit-codes native|tlc` convention (default `tlc`); see
 [exit codes](reports-and-errors.md#exit-codes). A validated invariant
 violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A failed
-assumption of a model without a behavior exits 10 (12 native). A
-refusal or an inconclusive proof exits 3, an internal error 4, and a time or
+assumption of a model without a behavior exits 10 (12 native). A path check
+that ends `bounded-safe` or `executions-too-short` exits 0: the latter means
+every execution ends before the bound, so every state was checked. A refusal
+or an inconclusive proof, `induction-inconclusive` among them, exits 3, an
+internal error 4, and a time or
 memory budget that runs out, or an interrupt, 5. An invalid combination of
 options exits 2, and a module SANY rejects exits 150 with Core's report. When
 a `--recheck` session reports several counterexamples, the first decides the
@@ -695,7 +705,9 @@ code. A refused, inconclusive or stopped check proves nothing about the model.
 every `--recheck` revision and counterexample validation. `--max-memory SIZE`
 bounds the check's growth in resident memory and must be at least 1 MiB.
 The decision diagrams or packed bitset get half of that budget. `none`
-removes either limit. A check that runs out ends with
+removes either limit. Without `--max-memory`, or with `auto`, every strategy
+and library call takes half of physical memory, or of the control group's
+limit where that is lower. A check that runs out ends with
 `verdict: "stopped"` and exit 5, and carries no counts. `SIGINT`, `SIGTERM`
 and `SIGHUP` stop a check the same way, with reason `interrupted`.
 
