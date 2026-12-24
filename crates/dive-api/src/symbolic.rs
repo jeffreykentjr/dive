@@ -335,6 +335,15 @@ fn reaches_substitution(ir: &Ir, root: ExprId) -> bool {
     false
 }
 
+/// The expressions of `named` in the exported specification.
+fn predicates(
+    m: &dive_model::Model,
+    exported: &Exported,
+    named: &[dive_model::Named],
+) -> Result<Vec<ExprId>, ExportError> {
+    named.iter().map(|p| role(m, exported, &p.pred)).collect()
+}
+
 /// The specification the engines read, and what each role's expression is
 /// written as in it.
 struct Exported {
@@ -403,11 +412,24 @@ fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, Expor
     // unchanged; the empty set stands in for one, such as `Int`, that has
     // no finite form.
     let inlined = m.ir.inlined_constants();
+    // A constant that only an instantiated module declares is read through
+    // what each instance binds it to, which is written out in its place.
+    let declared: std::collections::HashSet<_> =
+        m.ir.module(m.ir.root())
+            .context
+            .iter()
+            .filter_map(|(_, symbol)| match symbol {
+                dive_ir::Symbol::Decl(decl) => Some(*decl),
+                _ => None,
+            })
+            .collect();
     let mut constants = Vec::new();
     for &decl in m.ir.consts() {
         let c = m.ir.decl(decl);
         let id = c.constant.ok_or_else(|| internal("constant"))?;
-        if m.evaluator.constant_binding(id).is_none() && inlined.contains(&id) {
+        if m.evaluator.constant_binding(id).is_none()
+            && (inlined.contains(&id) || !declared.contains(&decl) && !renamed.contains_key(&id))
+        {
             constants.push(Constant::Value(serde_json::json!({ "set": [] })));
             continue;
         }
@@ -566,6 +588,7 @@ fn exported(
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
     roots.extend(m.constraints.iter().map(|p| p.pred.expr));
+    roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
     if orbits {
         roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
     }
@@ -618,7 +641,7 @@ fn bind(
     config: &str,
     format: InputFormat,
     profile: Profile,
-    searches: bool,
+    applies: Applies,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
     let (reading, binding) = profile_options(profile);
@@ -628,8 +651,8 @@ fn bind(
         |error| format!("invalid configuration: {}", error.message),
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
-    check_config(&cfg, orbits, profile)?;
-    let (m, viewed) = bind_viewing(ir, &cfg, &binding, searches)?;
+    check_config(&cfg, orbits, profile, applies.action_constraints)?;
+    let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies.failing_views)?;
     let symmetry = m
         .prepare_symmetry(
             &cfg,
@@ -687,11 +710,7 @@ fn bind(
             }
         })
         .collect();
-    let constraints = m
-        .constraints
-        .iter()
-        .map(|p| role(&m, &exported, &p.pred))
-        .collect::<Result<Vec<_>, _>>()?;
+    let constraints = predicates(&m, &exported, &m.constraints)?;
     let symmetry = symmetry.and_then(|p| p.reduction).map(|r| Symmetry {
         atoms: r
             .universe()
@@ -700,6 +719,7 @@ fn bind(
             .collect(),
         maps: r.maps().iter().map(|map| map.images().to_vec()).collect(),
     });
+    let action_constraints = predicates(&m, &exported, &m.action_constraints)?;
     let constants = constants(&m, orbits)?;
     let overrides = overrides?;
     let step_properties = if orbits {
@@ -708,6 +728,7 @@ fn bind(
         None
     };
     Ok(SymbolicInput {
+        action_constraints,
         assumptions,
         check_deadlock: m.settings.check_deadlock,
         constants,
@@ -774,8 +795,8 @@ pub fn environment_profile() -> Result<Profile, String> {
 /// properties (outside [`InputFormat::OrbitProof`]), `VIEW`, `ALIAS`, action
 /// constraints, operator or scoped constant bindings, `C <- D` where `D` is
 /// not a pure constant-level zero-arity definition, roles that read an
-/// instance substitution other than a renaming of each declaration to the
-/// same root variable of its name or one root constant, or a `SYMMETRY`
+/// instance substitution that cannot be written out
+/// ([`dive_ir::Unspecialized`]), or a `SYMMETRY`
 /// that starts with a warning.
 ///
 /// ```
@@ -810,7 +831,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile, false))
+    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default()))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -840,23 +861,35 @@ pub fn export_file(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
-    read_and_bind(module, config, format, profile, false)
+    read_and_bind(module, config, format, profile, Applies::default())
 }
 
-/// [`export_file`], for a caller that `searches` every reachable state of one
-/// revision and so can evaluate a `VIEW` that could fail.
+/// What the run that reads an export does with the parts of a configuration
+/// that not every run honors.
+#[derive(Clone, Copy, Default)]
+pub(in crate::symbolic) struct Applies {
+    /// It visits every reachable state of one revision, so it can evaluate a
+    /// `VIEW` that could fail.
+    pub(in crate::symbolic) failing_views: bool,
+    /// It is the exhaustive symbolic search, which alone applies an
+    /// `ACTION_CONSTRAINT`.
+    pub(in crate::symbolic) action_constraints: bool,
+}
+
+/// [`export_file`], for a caller that also [`Applies`] what the engines alone
+/// cannot take from the document.
 pub(in crate::symbolic) fn read_and_bind(
     module: &Path,
     config: &Path,
     format: InputFormat,
     profile: Profile,
-    searches: bool,
+    applies: Applies,
 ) -> Result<SymbolicInput, ExportError> {
     let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
         .map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile, searches))
+    on_binding_stack(|| bind(&ir, &text, format, profile, applies))
 }
 
 /// Runs the binding of an export on a stack that fits the deepest

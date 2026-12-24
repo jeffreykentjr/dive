@@ -36,7 +36,7 @@ use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, pyjson};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{core_search, files, read_and_bind, validate};
+use super::super::{Applies, core_search, files, read_and_bind, validate};
 use super::symbolic::{FRONTEND, python_path};
 
 /// The `strategy` of every row.
@@ -153,7 +153,10 @@ fn check(
         &revision.config,
         InputFormat::Safety,
         request.profile(),
-        true,
+        Applies {
+            failing_views: true,
+            action_constraints: false,
+        },
     )
     .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
     limits.check()?;

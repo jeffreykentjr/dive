@@ -27,8 +27,8 @@ use dive_symbolic::{
 };
 
 use super::super::budget;
-use super::super::request::{CheckRequest, Outcome, Replay, Revision};
-use super::super::{ExportError, files, keyfile, read_and_bind, validate};
+use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
+use super::super::{Applies, ExportError, files, keyfile, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `engine.py` labels its exporter.
 pub(in crate::symbolic) const FRONTEND: &str = "Dive frontend: ";
@@ -203,7 +203,10 @@ pub(super) fn export(
         &revision.config,
         InputFormat::Safety,
         request.profile(),
-        searches,
+        Applies {
+            failing_views: searches,
+            action_constraints: searches && matches!(request.strategy, Strategy::Symbolic),
+        },
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
@@ -253,7 +256,7 @@ fn validated(
 ) -> Result<(), Error> {
     let trace = validate::candidate(revision, finding.trace.to_json());
     if let Err(report) = validate::validate_trace(revision, &trace, Replay::of(request.profile())) {
-        return Err(Error::refusal(format!(
+        return Err(Error::Bug(format!(
             "{}{}",
             validate::FAILED,
             validate::tail(&report)

@@ -57,14 +57,19 @@ pub(super) fn check_config(
     cfg: &dive_config::ModelConfig,
     orbits: bool,
     profile: Profile,
+    searches: bool,
 ) -> Result<(), ExportError> {
     // TLC identifies states by their `VIEW`; the engines identify them by
     // their values, which the TLC profile must not report as TLC's result.
     if cfg.view.is_some() && profile == Profile::Tlc {
         return Err(unsupported("VIEW under --compat=tlc"));
     }
+    if !cfg.action_constraints.is_empty() && (!searches || cfg.symmetry.is_some()) {
+        return Err(unsupported(
+            "ACTION_CONSTRAINT outside an exhaustive symbolic search without symmetry",
+        ));
+    }
     if (!orbits && !cfg.properties.is_empty())
-        || !cfg.action_constraints.is_empty()
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
         || cfg.rl_reward.is_some()

@@ -132,6 +132,7 @@ fn document(model: &Value) -> Outcome<SymbolicInput> {
             .as_bool()
             .ok_or("no check_deadlock")?,
         constants,
+        action_constraints: Vec::new(),
         constraints: named("constraints")?
             .into_iter()
             .map(|named| named.expr)

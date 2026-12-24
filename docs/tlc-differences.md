@@ -1675,12 +1675,16 @@ its value is one TLA+ leaves unspecified, such as `ToString({TRUE, 1})`.
 Because `""` and `<<>>` are one value, `ToString` and `ToJson` give one text
 for both: `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, also inside
 other values, where TLC gives the text of the string. `--compat=tlc` keeps
-TLC's text.
+TLC's text. Likewise `IsFiniteSet("")` is `TRUE`, as for `<<>>`, where TLC
+reports an error.
 
 Canonical enumeration can also reduce generated counts. `NxInLazyCup`
 (`r' \in [a : {1}] \cup [a : {1, 2}]`) generates 10 states in TLC and 7 in
 dive; both find the same 3 distinct states at depth 2. This is separate from
 exploration order ([D-010](#d-010-the-order-in-which-sets-are-explored)).
+The symbolic strategies count the same way in both profiles: with
+`s = [a : {1, 2}]` held in a variable, `x' \in s \cup {[a |-> 1]}` generates
+7 states where TLC generates 10.
 
 This can also change the initial count. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
@@ -1882,6 +1886,22 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 **What dive does.** In TLA+, `h'` may be any value when `B` does not constrain it, so a `B` step that changes `h` exists wherever `B` is enabled. dive decides `ENABLED <<B>>_h` that way wherever it is evaluated, when the subscript is the free variable or a tuple with it as a component, written directly or through a definition (such as `vars`), an operator applied to arguments (such as `Id(h)`), a `LET` or an `INSTANCE` (such as `I!Y`), up to 64 steps deep. It reports that `Weak` is violated, with a counterexample the trace validator checks, and checks invariants, constraints and properties that use such an `ENABLED` to the end. A subscript that only computes from the free variable, such as `<<h % 1>>` or `[a |-> h]`, may not be able to change, and a later conjunct such as `<<B>>_h /\ h' = h` reads the free value, so dive refuses those by name. Under `--compat=tlc` dive reports TLC's error for a literal `ENABLED` in a safety check, and refuses fairness by name, because it does not reproduce the state at which TLC's liveness pass raises it.
 
 **Reproduce.** `enabled-free-primes` `FreePrimes/Weak.cfg` and `EnPred/PD.cfg`.
+
+---
+
+## D-066: Symbolic checks print nothing
+
+TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
+`print`:
+
+```tla
+Next == /\ x < 2
+        /\ PrintT(<<"x", x>>)
+        /\ x' = x + 1
+```
+
+The symbolic strategies work on sets of states and print nothing. The verdict
+and counts are TLC's. `dive check` prints as TLC does.
 
 ---
 
