@@ -228,8 +228,8 @@ fn fairness_in_the_specification_leaves_the_invariant_question() -> Checked {
     }
     // `[](x # 3)` is not fairness: as a premise it makes `Safe` hold on every
     // behavior of the specification, so dropping it would change the
-    // question. Binding refuses it as TLC does, and a configured property
-    // keeps the safety-only refusal.
+    // question. Binding refuses it as TLC does. A configured `Spec` states an
+    // initial predicate as a property, which no symbolic strategy checks.
     for (cfg, reason) in [
         (
             "CONSTANT N = 5\nSPECIFICATION BoxSpec\nINVARIANT TypeOK Safe\n",
@@ -237,7 +237,7 @@ fn fairness_in_the_specification_leaves_the_invariant_question() -> Checked {
         ),
         (
             "CONSTANT N = 5\nSPECIFICATION FairSpec\nINVARIANT TypeOK Safe\nPROPERTY Spec\n",
-            "Dive frontend: symbolic checking admits safety invariants and deadlock only",
+            "Dive frontend: temporal or implied obligations",
         ),
     ] {
         let (status, row) = folder.check(WRAP, cfg)?;

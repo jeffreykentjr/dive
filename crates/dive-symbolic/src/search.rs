@@ -384,14 +384,7 @@ fn walk(
         let unseen = cx.manager.not(&reached)?;
         frontier = cx.manager.and(&successors, &unseen)?;
         reached = cx.manager.or(&reached, &frontier)?;
-        // Earlier layers' steps passed when they were expanded. An invariant
-        // a successor fails comes first, as TLC reads it before the step.
-        if let Some((ending, target)) = step::violation(cx, &expanded)?
-            && !matches!(
-                first_violation(cx, &frontier)?,
-                Some((Ending::Invariant { .. }, _))
-            )
-        {
+        if let Some((ending, target)) = broken_step(cx, &expanded, &frontier)? {
             if let Some(retained) = &mut layers {
                 retained.push(target.clone());
             }
@@ -418,6 +411,22 @@ fn walk(
         depth: admitted_depth,
         reached,
     })
+}
+
+/// The action property a step from `expanded` breaks, with the successors
+/// of those steps, unless a state of `frontier` fails an invariant: TLC
+/// reads that before the step. Earlier layers' steps passed when they were
+/// expanded.
+fn broken_step(
+    cx: &mut Cx<'_>,
+    expanded: &Bdd,
+    frontier: &Bdd,
+) -> Result<Option<(Ending, Bdd)>, Error> {
+    let Some(broken) = step::violation(cx, expanded)? else {
+        return Ok(None);
+    };
+    let first = first_violation(cx, frontier)?;
+    Ok((!matches!(first, Some((Ending::Invariant { .. }, _)))).then_some(broken))
 }
 
 /// TLC checks the invariants of a successor its `ACTION_CONSTRAINT`

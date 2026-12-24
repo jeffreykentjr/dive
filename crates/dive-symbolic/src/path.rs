@@ -695,6 +695,23 @@ fn completed_bound(cx: &mut Cx<'_>, admitted: &Bdd, depth: u32) -> Result<Json, 
     ]))
 }
 
+/// The answer of a path that ends in `bad` of its last layer: the failing
+/// row and its candidate, after the bounds `completed` before it.
+fn found(
+    cx: &mut Cx<'_>,
+    layers: &[Bdd],
+    bad: &Bdd,
+    ending: &Ending,
+    completed: Vec<Json>,
+    timings: Vec<f64>,
+) -> Result<(Row, Option<Trace>, Vec<f64>), TrialError> {
+    let (mut row, trace) = search::failure(cx, layers, bad, ending, false)?;
+    row.insert("path_depth", layers.len() - 1)
+        .insert("completed_bounds", Json::Array(completed))
+        .insert("model_proved", false);
+    Ok((row, trace, timings))
+}
+
 /// The layers, the bounds they answer and the induction step:
 /// `bounded_path`'s `solve`. Returns the row, a counterexample candidate and the seconds of
 /// each completed depth.
@@ -742,11 +759,7 @@ fn layers(
             let bad = cx.manager.and(&layer, &unsafe_states)?;
             if !cx.manager.is_false(&bad) {
                 let ending = Ending::Invariant { name: name.clone() };
-                let (mut row, trace) = search::failure(cx, &layers, &bad, &ending, false)?;
-                row.insert("path_depth", u64::from(depth))
-                    .insert("completed_bounds", Json::Array(completed))
-                    .insert("model_proved", false);
-                return Ok((row, trace, timings));
+                return found(cx, &layers, &bad, &ending, completed, timings);
             }
         }
         // The steps into this layer, after its invariants.
@@ -754,11 +767,7 @@ fn layers(
             let constraint = cx.model.constraint.clone();
             let sources = cx.manager.and(previous, &constraint)?;
             if let Some((ending, target)) = step::violation(cx, &sources)? {
-                let (mut row, trace) = search::failure(cx, &layers, &target, &ending, false)?;
-                row.insert("path_depth", u64::from(depth))
-                    .insert("completed_bounds", Json::Array(completed))
-                    .insert("model_proved", false);
-                return Ok((row, trace, timings));
+                return found(cx, &layers, &target, &ending, completed, timings);
             }
         }
         // Every admitted state of the layer, the last one too, is one whose
@@ -777,12 +786,7 @@ fn layers(
                     let successors = schedule::forward(cx, &admitted)?;
                     cx.model.check_invariant_partials(cx.manager, &successors)?;
                 }
-                let (mut row, trace) =
-                    search::failure(cx, &layers, &bad, &Ending::Deadlock, false)?;
-                row.insert("path_depth", u64::from(depth))
-                    .insert("completed_bounds", Json::Array(completed))
-                    .insert("model_proved", false);
-                return Ok((row, trace, timings));
+                return found(cx, &layers, &bad, &Ending::Deadlock, completed, timings);
             }
         }
         if bounds.binary_search(&depth).is_ok() {
