@@ -50,6 +50,9 @@ pub(crate) struct Tables {
     /// module-scoped values and overrides (`[M]`). Java overrides are the
     /// IR's [`dive_ir::Def::std`].
     pub(crate) body_obj: HashMap<DefId, Look>,
+    /// For a `body_obj` entry, how many instancing steps below the configured
+    /// definition it was installed; the nearer entry wins.
+    pub(crate) body_hops: HashMap<DefId, u8>,
 }
 
 impl Tables {
@@ -72,6 +75,7 @@ impl Tables {
             consts: vec![None; n],
             tool_obj: HashMap::new(),
             body_obj: HashMap::new(),
+            body_hops: HashMap::new(),
         })
     }
 

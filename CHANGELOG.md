@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- When module-scoped cfg entries sit on both an `INSTANCE` copy of an operator and its original, the copy takes the nearer one, as TLC does; `dive check` could use the original's substitution instead.
 - A global cfg substitution for a Java-implemented operator, such as `Len <- M1`, no longer applies to another `INSTANCE` copy of it, such as `I!Len`, as in TLC.
 - A module-scoped value for a Java-implemented operator, such as `Nat = [M] {4}`, is ignored, as TLC ignores it; `dive check` used it. A module-scoped substitution for one reaches every copy, the same way on every run.
 - With a global value such as `Nat = {0, 1}` and a module-scoped entry for the same Java-implemented operator, `dive check --compat=tlc` uses the global value, as TLC does; its state count varied between runs.
