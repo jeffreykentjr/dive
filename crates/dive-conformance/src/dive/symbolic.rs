@@ -753,10 +753,18 @@ mod tests {
         let diffs = [diff("verdict", json!("success"))];
         for model in D062_MODELS {
             implementation.dive.profile = Profile::Dive;
-            assert!(implementation.excuse(model, &golden, &good, &diffs).is_some());
+            assert!(
+                implementation
+                    .excuse(model, &golden, &good, &diffs)
+                    .is_some()
+            );
             for profile in [Profile::Tlc, Profile::TlcWithOverrides(Vec::new())] {
                 implementation.dive.profile = profile;
-                assert!(implementation.excuse(model, &golden, &good, &diffs).is_none());
+                assert!(
+                    implementation
+                        .excuse(model, &golden, &good, &diffs)
+                        .is_none()
+                );
             }
         }
     }
