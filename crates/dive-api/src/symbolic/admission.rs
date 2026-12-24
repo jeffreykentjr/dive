@@ -1,6 +1,6 @@
 //! What a symbolic check admits of a configuration and a model.
 
-use super::{ExportError, unsupported};
+use super::{ExportError, Profile, unsupported};
 use dive_ir::{DefId, ExprId, Ir};
 
 /// Whether `e` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
@@ -65,15 +65,20 @@ pub(in crate::symbolic) struct Steps {
 pub(super) fn check_config(
     cfg: &dive_config::ModelConfig,
     orbits: bool,
+    profile: Profile,
     steps: Steps,
 ) -> Result<(), ExportError> {
+    // TLC identifies states by their `VIEW`; the engines identify them by
+    // their values, which the TLC profile must not report as TLC's result.
+    if cfg.view.is_some() && profile == Profile::Tlc {
+        return Err(unsupported("VIEW under --compat=tlc"));
+    }
     if !cfg.action_constraints.is_empty() && (!steps.constraints || cfg.symmetry.is_some()) {
         return Err(unsupported(
             "ACTION_CONSTRAINT outside an exhaustive symbolic or symbolic-path search without symmetry",
         ));
     }
     if (!orbits && !cfg.properties.is_empty() && (!steps.properties || cfg.symmetry.is_some()))
-        || cfg.view.is_some()
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
         || cfg.rl_reward.is_some()
@@ -129,6 +134,44 @@ pub(super) fn check_substitutions(
         }
     }
     Ok(())
+}
+
+/// TLC evaluates the `VIEW` on every state it generates, and a view that
+/// fails there ends its check in an error. The engines do not evaluate it,
+/// so they admit only a view that cannot fail: state variables and literals,
+/// under tuples, records and definitions without parameters.
+pub(super) fn total_view(m: &dive_model::Model) -> Result<(), ExportError> {
+    match &m.view {
+        Some(view) if !total(m, view.pred.expr, 0) => Err(unsupported(
+            "a VIEW that is more than variables and literals in tuples and records",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether evaluating `e` succeeds in every state.
+fn total(m: &dive_model::Model, e: ExprId, depth: usize) -> bool {
+    use dive_ir::{Expr, OpRef};
+    if depth > 64 {
+        return false;
+    }
+    let definition = |d: DefId| {
+        let d = m.evaluator.redirected(d);
+        let def = m.ir.def(d);
+        m.evaluator.value_override(d).is_some()
+            || (def.std.is_none() && def.params.is_empty() && total(m, def.body, depth + 1))
+    };
+    match m.ir.expr(e) {
+        Expr::Var { primed: false, .. } | Expr::Bool(_) | Expr::Num(_) | Expr::Str(_) => true,
+        Expr::Tuple(items) => items.iter().all(|&item| total(m, item, depth + 1)),
+        Expr::Record(fields) => fields.iter().all(|f| total(m, f.value, depth + 1)),
+        Expr::Def(d) => definition(*d),
+        Expr::Apply {
+            callee: OpRef::Def(d),
+            args,
+        } if args.is_empty() => definition(*d),
+        _ => false,
+    }
 }
 
 /// Fairness in the behavior specification constrains infinite behaviors

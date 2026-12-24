@@ -15,6 +15,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
 | Non-terminating self-referential substitution (D-069) | `Op <- B`, where `B` uses `Op` without ever stopping, overflows the Java stack (`This was a Java StackOverflowError`, exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches it) | Refuses at the recursion depth limit (`unsupported`, exit 3), as for a non-terminating `RECURSIVE` operator | `--compat=tlc` does the same; a documented gap | refusing | default (a resource limit) | `a_self_referential_substitution_is_a_recursive_operator` in `crates/dive-api/tests/core_self_substitution.rs`; D-069 |
+| `VIEW` in symbolic checks (D-067) | Identifies states by their `VIEW`, so it can report success while a skipped state violates an invariant | The symbolic strategies visit every state and name `VIEW` in the row's `not_applied`; a view that could fail is refused | `--compat=tlc` refuses `VIEW` in the symbolic strategies | changing | default (owner may overrule) | `crates/dive-api/tests/symbolic_alias.rs` |
 | `EXCEPT` on a record at a tuple (D-068) | `[[a \|-> 1] EXCEPT ![<<1, 2>>] = 2]` stops with an error, as a record takes string arguments only | The record is unchanged: a tuple of another length than each field name is outside the domain | Core and symbolic checking report `unsupported` under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `except-record-tuple-key` `ExceptRecordTupleKey`; `crates/dive-api/tests/symbolic_except_record_tuple_key.rs`; D-068 |
 | Symbolic checks print nothing (D-066) | `Print` and `PrintT` write a line at each evaluation | The symbolic strategies evaluate the message, give TLC's value and print nothing; `dive check` prints | None | permanent | default | `symbolic-tlc-module` `TlcOps/TlcOps.cfg` |
 | Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
@@ -2066,3 +2067,20 @@ invalid configuration and give the reader's message. The corpus
 `cfg-wide-integers` holds both cases with the pinned TLC's results, and
 `crates/dive-config/tests/wide.rs` tests the reader.
 See [the user explanation](tlc-differences.md#d-052-negative-and-wide-integers-in-cfg-files).
+
+## D-067
+
+**Symbolic checks do not apply `VIEW`.** TLC, and `dive check --compat=tlc`,
+identify states by the value of the `VIEW` expression, so they expand one
+state per view and can report success while a state they skipped violates an
+invariant. The symbolic strategies visit every state, report counts of states
+rather than views, and name `VIEW` in the row's `not_applied`. `dive check` in
+the default profile also reports such a violation
+([D-058](#d-058-liveness-under-an-uncertified-view)). TLC evaluates the view on
+every state and ends with an error where it fails; the strategies do not
+evaluate it, so they admit only state variables and literals in tuples, records
+and definitions without parameters, and refuse any other view. `auto` hands a
+refused model to Core. Under `--compat=tlc` they refuse a configuration with
+`VIEW`. Corpus: `symbolic-alias` `ViewHides`; tests:
+`crates/dive-api/tests/symbolic_alias.rs`. See
+[the user explanation](tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
