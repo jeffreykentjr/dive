@@ -38,9 +38,9 @@ pub fn verify(cx: &mut Cx<'_>, states: &Bdd) -> Result<Option<String>, Error> {
     }
     if let Some((ending, _)) = search::first_violation(cx, states)? {
         return Ok(Some(match ending {
-            Ending::Invariant { name }
-            | Ending::Property { name }
-            | Ending::Initial { name } => name,
+            Ending::Invariant { name } | Ending::Property { name } | Ending::Initial { name } => {
+                name
+            }
             Ending::Deadlock => "deadlock".to_owned(),
         }));
     }
