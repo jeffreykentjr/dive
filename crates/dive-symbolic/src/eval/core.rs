@@ -46,6 +46,7 @@ use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
+use crate::eval::named_sets;
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Scope,
@@ -1668,13 +1669,16 @@ fn evaluate_operands(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<(), Error> {
+    if let Some((body, frame)) = named_sets::follow(cx, set, env, assigned)? {
+        return cx.nested(|cx| evaluate_operands(cx, body, &frame, assigned));
+    }
     if integer_set(cx, set)?.is_some() {
         return Ok(());
     }
     if let Some(range) = seq_range(cx, set)? {
         return cx.nested(|cx| evaluate_operands(cx, range, env, assigned));
     }
-    if !pointwise_set(cx, set)? {
+    if !pointwise_set(cx, set, Some(env))? {
         eval::eval(cx, set, env, assigned)?;
         return Ok(());
     }
@@ -1683,6 +1687,12 @@ fn evaluate_operands(
             let (domain, range) = (*domain, *range);
             eval::eval(cx, domain, env, assigned)?;
             cx.nested(|cx| evaluate_operands(cx, range, env, assigned))
+        }
+        Expr::RecordSet(fields) => {
+            for field in &**fields {
+                cx.nested(|cx| evaluate_operands(cx, field.value, env, assigned))?;
+            }
+            Ok(())
         }
         Expr::Builtin { args, .. } => {
             for &operand in &**args {
@@ -1695,17 +1705,51 @@ fn evaluate_operands(
     }
 }
 
+/// Whether `set` is `Nat`, `Int` or a set read point by point.
+///
+/// # Errors
+///
+/// A malformed specification.
+pub fn by_member(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Error> {
+    Ok(integer_set(cx, set)?.is_some() || pointwise_set(cx, set, env)?)
+}
+
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
 /// `Int` with one bound name (`{n \in Nat : P}`), or a difference whose left
 /// operand is one of these or `Nat` or `Int` (`Nat \ {0}`), alone or as such a
-/// codomain. Bare `Nat` and `Int` are decided by [`integer_membership`].
-fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
+/// codomain; `Seq(S)`; a union or a set of records with such a part; and a
+/// name for any of these ([`named_sets`]). Bare `Nat` and `Int` are decided
+/// by [`integer_membership`].
+fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Error> {
     match &eval::node(cx.ir, set)?.expr {
-        Expr::FcnSet { range, .. } => {
-            Ok(integer_set(cx, *range)?.is_some() || pointwise_set(cx, *range)?)
+        Expr::FcnSet { range, .. } => by_member(cx, *range, env),
+        Expr::Builtin {
+            op: BuiltinOp::Cup,
+            args,
+        } => {
+            for &operand in &**args {
+                if by_member(cx, operand, env)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
         }
+        Expr::RecordSet(fields) => {
+            for field in &**fields {
+                if by_member(cx, field.value, env)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Expr::Def(_)
+        | Expr::Local(_)
+        | Expr::Apply {
+            callee: OpRef::Def(_),
+            ..
+        } => named_sets::named_by_member(cx, set, env),
         Expr::SetFilter { bound, .. } => Ok(!bound.tuple
             && bound.vars.len() == 1
             && match bound.domain {
@@ -1716,11 +1760,60 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
             op: BuiltinOp::SetMinus,
             args,
         } => match args.first() {
-            Some(&left) => Ok(integer_set(cx, left)?.is_some() || pointwise_set(cx, left)?),
+            Some(&left) => by_member(cx, left, env),
             None => Ok(false),
         },
         _ => Ok(seq_range(cx, set)?.is_some()),
     }
+}
+
+/// Whether `value` is in the difference of `args`. The right operand is read
+/// only for a member of the left one; TLC evaluates the operand set first,
+/// so it can fail where this does not (D-062).
+fn difference_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    args: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let &[left, right] = args else {
+        return Err(Error::Bug("a difference without two operands".to_owned()));
+    };
+    let inside = cx.nested(|cx| pointwise_membership(cx, value, left, env, assigned))?;
+    if cx.manager.is_false(&inside) {
+        return Ok(inside);
+    }
+    let removed = ops::narrowed(cx, &inside, |cx| {
+        cx.nested(|cx| pointwise_membership(cx, value, right, env, assigned))
+    })?;
+    let kept = cx.manager.not(&removed)?;
+    cx.manager.and(&inside, &kept)
+}
+
+/// Whether `value` is in the union `set` of `args`. As TLC does, the right
+/// operand is read only for a value that is not in the left one.
+fn union_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    set: ExprId,
+    args: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let &[left, right] = args else {
+        return Err(Error::Bug("a union without two operands".to_owned()));
+    };
+    evaluate_operands(cx, set, env, assigned)?;
+    let first = cx.nested(|cx| pointwise_membership(cx, value, left, env, assigned))?;
+    let rest = cx.manager.not(&first)?;
+    if cx.manager.is_false(&rest) {
+        return Ok(first);
+    }
+    let second = ops::narrowed(cx, &rest, |cx| {
+        cx.nested(|cx| pointwise_membership(cx, value, right, env, assigned))
+    })?;
+    cx.manager.or(&first, &second)
 }
 
 /// Whether `value` is in `set`, decided point by point and never by
@@ -1743,13 +1836,16 @@ fn pointwise_membership(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Bdd, Error> {
+    if let Some((body, frame)) = named_sets::follow(cx, set, env, assigned)? {
+        return cx.nested(|cx| pointwise_membership(cx, value, body, &frame, assigned));
+    }
     if let Some(signed) = integer_set(cx, set)? {
         return integer_present(cx, value, signed);
     }
     if let Some(range) = seq_range(cx, set)? {
         // `Seq(Nat)` and the like stay point by point; a finite `S` is
         // evaluated once.
-        let space = if integer_set(cx, range)?.is_some() || pointwise_set(cx, range)? {
+        let space = if by_member(cx, range, Some(env))? {
             evaluate_operands(cx, range, env, assigned)?;
             None
         } else {
@@ -1774,7 +1870,7 @@ fn pointwise_membership(
                 .map(|key| (key.clone(), truth.clone()))
                 .collect();
             let mut inside = dialect::same(cx, &Value::from(keys), &domain)?;
-            let codomain = if integer_set(cx, range)?.is_some() || pointwise_set(cx, range)? {
+            let codomain = if by_member(cx, range, Some(env))? {
                 None
             } else {
                 Some(eval::eval(cx, range, env, assigned)?)
@@ -1790,7 +1886,7 @@ fn pointwise_membership(
             }
             Ok(inside)
         }
-        Expr::SetFilter { bound, pred } if pointwise_set(cx, set)? => {
+        Expr::SetFilter { bound, pred } if pointwise_set(cx, set, Some(env))? => {
             let (pred, slot) = (*pred, bound.vars[0]);
             let signed = match bound.domain {
                 Some(domain) => integer_set(cx, domain)? == Some(true),
@@ -1816,22 +1912,20 @@ fn pointwise_membership(
         Expr::Builtin {
             op: BuiltinOp::SetMinus,
             args,
-        } if pointwise_set(cx, set)? => {
-            let &[left, right] = &**args else {
-                return Err(Error::Bug("a difference without two operands".to_owned()));
-            };
-            let inside = cx.nested(|cx| pointwise_membership(cx, value, left, env, assigned))?;
-            if cx.manager.is_false(&inside) {
-                return Ok(inside);
-            }
-            // Read the right operand only for a member of the left one. TLC
-            // evaluates the operand set first, so it can fail where this
-            // does not (D-062).
-            let removed = ops::narrowed(cx, &inside, |cx| {
-                cx.nested(|cx| pointwise_membership(cx, value, right, env, assigned))
-            })?;
-            let kept = cx.manager.not(&removed)?;
-            cx.manager.and(&inside, &kept)
+        } if pointwise_set(cx, set, Some(env))? => {
+            difference_membership(cx, value, args, env, assigned)
+        }
+        Expr::Builtin {
+            op: BuiltinOp::Cup,
+            args,
+        } if pointwise_set(cx, set, Some(env))? => {
+            union_membership(cx, value, set, args, env, assigned)
+        }
+        Expr::RecordSet(fields) if pointwise_set(cx, set, Some(env))? => {
+            evaluate_operands(cx, set, env, assigned)?;
+            named_sets::record_membership(cx, value, fields, &mut |cx, item, part| {
+                cx.nested(|cx| pointwise_membership(cx, item, part, env, assigned))
+            })
         }
         _ => {
             let space = eval::eval(cx, set, env, assigned)?;
@@ -1890,7 +1984,7 @@ pub fn builtin(
     {
         return integer_membership(cx, op, &a, signed);
     }
-    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn) && pointwise_set(cx, second)? {
+    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn) && pointwise_set(cx, second, Some(env))? {
         let inside = pointwise_membership(cx, &a, second, env, assigned)?;
         return Ok(Value::Bool(if op == BuiltinOp::NotIn {
             cx.manager.not(&inside)?
