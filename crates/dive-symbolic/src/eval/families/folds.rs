@@ -141,11 +141,12 @@ impl Fold<'_> {
         let function = self.eval(cx, function)?;
         let Value::Function(function) = function else {
             // A tuple's elements from the first, each the first operand.
-            require(
-                indices.is_none(),
-                "fold over a sequence on a set of indices",
-            )?;
-            return self.along(cx, op, &acc, &function, Along::Function);
+            let Some(indices) = indices else {
+                return self.along(cx, op, &acc, &function, Along::Function);
+            };
+            let indices = self.eval(cx, indices)?;
+            let indices = members(cx, &indices)?;
+            return self.tuple_on(cx, op, &acc, &function, &indices);
         };
         let arguments = if let Some(indices) = indices {
             let indices = self.eval(cx, indices)?;
@@ -166,6 +167,49 @@ impl Fold<'_> {
             acc = self.step(cx, op, vec![item.clone(), acc.clone()], &present, &acc)?;
         }
         Ok(acc)
+    }
+
+    /// `FoldFunctionOnSet` over each tuple `value` can be, a function on
+    /// `1..n`: `op(s[i], acc)` for each `i` of `indices`.
+    fn tuple_on(
+        &mut self,
+        cx: &mut Cx<'_>,
+        op: &OpRef,
+        base: &Value,
+        value: &Value,
+        indices: &[(Key, Bdd)],
+    ) -> Result<Value, Error> {
+        let value = structural::whole(cx, value)?;
+        let alternatives: Vec<(Vec<Key>, Bdd)> = sequences::sequences(cx, &value, "a fold")?
+            .into_iter()
+            .map(|(items, guard)| (items.to_vec(), guard.clone()))
+            .collect();
+        let arguments = ordered(cx, op, indices)?;
+        let mut result: Option<Value> = None;
+        for (items, guard) in alternatives {
+            let folded = ops::narrowed(cx, &guard, |cx| {
+                let mut acc = base.clone();
+                for (index, present) in &arguments {
+                    let item = index
+                        .as_integer()
+                        .and_then(|index| usize::try_from(index).ok())
+                        .and_then(|index| index.checked_sub(1))
+                        .and_then(|at| items.get(at));
+                    let Some(item) = item else {
+                        ops::partial(cx, present, "function applied outside its domain")?;
+                        continue;
+                    };
+                    let item = ops::bound_value(cx, item)?;
+                    acc = self.step(cx, op, vec![item, acc.clone()], present, &acc)?;
+                }
+                Ok(acc)
+            })?;
+            result = Some(match result {
+                Some(earlier) => ops::select(cx, &guard, &folded, &earlier)?,
+                None => folded,
+            });
+        }
+        result.ok_or_else(|| Error::refusal("fold over a value that is not a sequence"))
     }
 
     /// `FoldLeft(op, base, s)`, `op(acc, s[i])` from the first element, and
