@@ -84,6 +84,126 @@ fn an_unbounded_self_reference_in_an_action_is_refused() {
     ];
     let dir = std::env::temp_dir().join(format!("dive-selfaction-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    for (number, (body, cfg)) in cases.iter().enumerate() {
+        let file = dir.join(format!("M{number}.tla"));
+        std::fs::write(
+            &file,
+            format!("---- MODULE M{number} ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\n{body}\n====\n"),
+        )
+        .expect("spec");
+        std::fs::write(
+            file.with_extension("cfg"),
+            format!("INIT Init\nNEXT Next\n{cfg}"),
+        )
+        .expect("config");
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                config: Some(file.with_extension("cfg")),
+                file: file.clone(),
+                compat_tlc,
+                ..CheckRequest::default()
+            })
+            .expect("check")
+            .to_json();
+            assert_eq!(report["verdict"], "unsupported", "{body}: {report}");
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}
+
+/// Only a definition inside itself is bounded: a long chain of distinct
+/// actions splits.
+#[test]
+fn a_long_chain_of_actions_is_checked() {
+    let mut chain = String::new();
+    for i in 1..=300 {
+        writeln!(chain, "A{i} == FALSE \\/ A{}", i - 1).expect("write to a string");
+    }
+    let dir = std::env::temp_dir().join(format!("dive-chain-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let file = dir.join("Chain.tla");
+    std::fs::write(
+        &file,
+        format!("---- MODULE Chain ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nA0 == x' = 1 - x\n{chain}====\n"),
+    )
+    .expect("spec");
+    std::fs::write(file.with_extension("cfg"), "INIT Init\nNEXT A300\n").expect("config");
+    let report = check_file(&CheckRequest {
+        config: Some(file.with_extension("cfg")),
+        file: file.clone(),
+        ..CheckRequest::default()
+    })
+    .expect("check")
+    .to_json();
+    assert_eq!(report["verdict"], "success", "{report}");
+    assert_eq!(report["statistics"]["distinct"], 2, "{report}");
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}
+
+/// A `LET RECURSIVE` value whose guard stops it is checked as TLC checks it.
+#[test]
+fn a_guarded_recursive_let_value_is_checked() {
+    let dir = std::env::temp_dir().join(format!("dive-letguard-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let file = dir.join("LetGuard.tla");
+    std::fs::write(
+        &file,
+        "---- MODULE LetGuard ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == LET RECURSIVE R\n R == x < 0 /\\ R\n IN x' = 1 - x \\/ R\n====\n",
+    )
+    .expect("spec");
+    std::fs::write(file.with_extension("cfg"), "INIT Init\nNEXT Next\n").expect("config");
+    let report = check_file(&CheckRequest {
+        config: Some(file.with_extension("cfg")),
+        file: file.clone(),
+        ..CheckRequest::default()
+    })
+    .expect("check")
+    .to_json();
+    assert_eq!(report["verdict"], "success", "{report}");
+    assert_eq!(report["statistics"]["distinct"], 2, "{report}");
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}
+
+/// Checks `body` after `Init == x = 0` and returns the report.
+fn checked(name: &str, body: &str, cfg: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("dive-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let file = dir.join("M.tla");
+    std::fs::write(
+        &file,
+        format!("---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nvars == <<x>>\nInit == x = 0\nNext == x' = 1 - x\n{body}\n====\n"),
+    )
+    .expect("spec");
+    std::fs::write(file.with_extension("cfg"), cfg).expect("config");
+    let report = check_file(&CheckRequest {
+        config: Some(file.with_extension("cfg")),
+        file: file.clone(),
+        ..CheckRequest::default()
+    })
+    .expect("check")
+    .to_json();
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    format!("{} {} {report}", report["verdict"], report["statistics"]["distinct"])
+}
+
+/// Nesting one operator, recursion that stops, and `LET RECURSIVE` names
+/// that do not use themselves are all checked.
+#[test]
+fn bounded_self_nesting_is_checked() {
+    let by_two = "A(n) == x' = n \\/ \\E m \\in {k \\in {n - 1} : k > 0} : A(m)";
+    let mutual = "RECURSIVE A(_), B(_)\nA(n) == x' = n \\/ \\E m \\in {k \\in {n - 1} : k > 0} : B(m)\nB(n) == A(n)\nN == A(200)";
+    let plain_let = "LET RECURSIVE A\n A == x' = 1 - x\n IN";
+    let cases = [
+        ("W(p) == p /\\ TRUE\nSpec == W(W(W(Init))) /\\ [][Next]_vars".to_owned(), "SPECIFICATION Spec\n"),
+        ("W(p) == p /\\ TRUE\nP == W(W(W([]<>(x < 2))))".to_owned(), "INIT Init\nNEXT Next\nPROPERTY P\n"),
+        ("W(p) == p /\\ TRUE\nSpec == Init /\\ [][Next]_vars /\\ W(W(W(WF_vars(Next))))".to_owned(), "SPECIFICATION Spec\n"),
+        ("And2(a, b) == a /\\ b\nSpec == And2(And2(And2(Init, TRUE), TRUE), TRUE) /\\ [][Next]_vars".to_owned(), "SPECIFICATION Spec\n"),
+        (format!("RECURSIVE A(_)\n{by_two}\nN == A(200)"), "INIT Init\nNEXT N\n"),
+        (mutual.to_owned(), "INIT Init\nNEXT N\n"),
+        (format!("I == {plain_let} ENABLED A"), "INIT Init\nNEXT Next\nINVARIANT I\n"),
+        (format!("Spec == Init /\\ [][Next]_vars /\\ {plain_let} WF_vars(A)"), "SPECIFICATION Spec\n"),
+        ("Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)\nP == LET RECURSIVE A\n A == []<>(x = 1)\n IN A".to_owned(), "SPECIFICATION Spec\nPROPERTY P\n"),
+    ];
     for (body, cfg) in cases {
         let report = checked("nesting", &body, cfg);
         assert!(report.starts_with("\"success\""), "{body}: {report}");
