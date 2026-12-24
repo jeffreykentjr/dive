@@ -905,3 +905,10 @@ id = "substitution-standard-target"
 path = "conformance/corpus/substitution-standard-target"
 license = "MIT"
 layout = "examples-manifest"
+
+# Cfg entries resolved across INSTANCE shapes (#2216, #2221).
+[[corpus]]
+id = "substitution-resolution"
+path = "conformance/corpus/substitution-resolution"
+license = "MIT"
+layout = "examples-manifest"

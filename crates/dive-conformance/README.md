@@ -257,6 +257,7 @@ is not reinterpreted by this feature.
   `--corpus random-subset --tier all`, in both profiles.
 - `symbolic-induction` (`conformance/corpus/symbolic-induction/`, `examples-manifest` layout): inductive steps as TLC models, starting from every state that satisfies the candidate. Run it with `--corpus symbolic-induction --tier all`.
 - `substitution-recursion` (`conformance/corpus/substitution-recursion/`, `examples-manifest` layout): a cfg substitution that makes a definition call itself. Run it with `--corpus substitution-recursion --tier all`.
+- `substitution-resolution` (`conformance/corpus/substitution-resolution/`, `examples-manifest` layout): cfg entries resolved through nested `INSTANCE` copies and on substitutions naming standard sets. Run it with `--corpus substitution-resolution --tier all`.
 - `substitution-standard-set` (`conformance/corpus/substitution-standard-set/`, `examples-manifest` layout): a cfg substitution naming a standard set that also has a cfg value. Run it with `--corpus substitution-standard-set --tier all`.
 - `substitution-standard-target` (`conformance/corpus/substitution-standard-target/`, `examples-manifest` layout): a cfg substitution naming a standard operator that has a module-scoped entry. Run it with `--corpus substitution-standard-target --tier all`.
 - `isfinite-nonset` (`conformance/corpus/isfinite-nonset/`, `examples-manifest` layout): `IsFiniteSet` of numbers, Booleans, strings, model values and functions. Run it with `--corpus isfinite-nonset --tier all`.

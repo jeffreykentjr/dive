@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- A module-scoped cfg entry reaches a definition through nested `INSTANCE`s, and `H <- [M] Nat` names the standard set beside a cfg value for `Nat`, as in TLC. `K <- Any` is refused by name where the specification or cfg also defines or values `Any`.
 - When module-scoped cfg entries sit on both an `INSTANCE` copy of an operator and its original, the copy takes the nearer one, as TLC does; `dive check` could use the original's substitution instead.
 - With `H <- Len` beside `Len <- [Sequences] E`, `H` is the built-in `Len`, as in TLC; `dive check` gave it `E`.
 - A global cfg entry on a standard operator also reaches it where it is passed as an operator or named in `WITH`, when another `INSTANCE` copy of the operator is in use.

@@ -34,6 +34,8 @@ mod core_composite_cardinality;
 mod core_composition;
 #[path = "../core_config_instance.rs"]
 mod core_config_instance;
+#[path = "../core_config_resolution.rs"]
+mod core_config_resolution;
 #[path = "../core_constructed_demand.rs"]
 mod core_constructed_demand;
 #[path = "../core_construction_history.rs"]
