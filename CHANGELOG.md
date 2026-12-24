@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check --strategy` accepts `--library-path` and `--module-path`, as `dive check` does. It rejected them, so a specification with modules in another directory could not be checked. `dive_api::symbolic::Revision` carries the directories.
 - `--strategy symbolic` and `symbolic-path` check action properties, `PROPERTY [][A]_v`, and `PROPERTY []P`; they refused every `PROPERTY`. A violation exits 13 with a validated trace ending on the violating step. See the [symbolic guide](docs/user/symbolic.md).
 - The symbolic strategies decide inclusion in `Nat`, `Int` and sets built on them, as in `{x} \subseteq Nat`, and membership in a product such as `Nat \X Nat`. They refused these as `IR standard operator NaturalsNat`.
 - The symbolic strategies accept a constant operator replaced by a definition (`Op <- D` for `CONSTANT Op(_)`). They refused it.
