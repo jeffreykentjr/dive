@@ -526,7 +526,9 @@ impl Binder<'_> {
     /// Records that the split of a specification or property is inside `e`,
     /// refusing a formula that reaches itself: it would split without end.
     fn enter_formula(&mut self, e: ExprId) -> R<()> {
-        if self.formulas.contains(&e) {
+        // Once inside itself is split, so that the error TLC finds there first
+        // (a second `[][Next]_v`) is still reported.
+        if self.formulas.iter().filter(|&&outer| outer == e).count() >= 2 {
             return Err(BindError::unsupported(
                 "a specification or property that uses itself without end",
             )

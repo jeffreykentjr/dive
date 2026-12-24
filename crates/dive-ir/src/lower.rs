@@ -955,12 +955,14 @@ impl<'a> Lowerer<'a> {
     fn let_in(&mut self, node: NodeId, defs: &[NodeId], body: Option<NodeId>) -> ExprId {
         let mark = self.bindings.len();
         // Operators with parameters are visible in every definition of the
-        // LET (RECURSIVE ones even in their own), so they get ids first.
+        // LET (RECURSIVE ones even in their own), so they get ids first. A
+        // RECURSIVE one without parameters is an operator too: as a thunk it
+        // could not name itself.
         let mut local_ids = HashMap::new();
         for &d in defs {
             if let NodeKind::OpDef(od) = &self.m.node(d).kind
                 && od.kind == SemaDefKind::UserDefined
-                && !od.params.is_empty()
+                && (!od.params.is_empty() || od.in_recursive)
             {
                 let id = self.alloc_def(Some(d));
                 local_ids.insert(d, id);

@@ -62,6 +62,30 @@ fn an_unbounded_self_reference_in_an_action_is_refused() {
             "Op == x\nW == Op\nNext == Op' = 1 - x",
             "CONSTANT Op <- W\n",
         ),
+        (
+            "Next == x' = 1 - x\\nRECURSIVE P\\nP == []<>(x = 1) /\\\\ P",
+            "PROPERTY P\n",
+        ),
+        (
+            "Next == x' = 1 - x\\nQ == TRUE\\nP == []<>(x = 1) /\\\\ Q",
+            "PROPERTY P\\nCONSTANT Q <- P\\n",
+        ),
+        (
+            "Next == x' = 1 - x\\nRECURSIVE P, Q\\nQ == []<>(x = 1) /\\\\ P\\nP == Q",
+            "PROPERTY P\n",
+        ),
+        (
+            "Next == LET RECURSIVE R\\n R == x' = 1 - x \\\\/ R\\n IN R",
+            "",
+        ),
+        (
+            "Next == LET RECURSIVE R\\n R == R\\n IN x' = x /\\\\ UNCHANGED R",
+            "",
+        ),
+        (
+            "Next == LET RECURSIVE R\\n R == R\\n IN R' = 1",
+            "",
+        ),
     ];
     let dir = std::env::temp_dir().join(format!("dive-selfaction-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temporary spec directory");
@@ -108,6 +132,30 @@ fn a_long_chain_of_actions_is_checked() {
     )
     .expect("spec");
     std::fs::write(file.with_extension("cfg"), "INIT Init\nNEXT A300\n").expect("config");
+    let report = check_file(&CheckRequest {
+        config: Some(file.with_extension("cfg")),
+        file: file.clone(),
+        ..CheckRequest::default()
+    })
+    .expect("check")
+    .to_json();
+    assert_eq!(report["verdict"], "success", "{report}");
+    assert_eq!(report["statistics"]["distinct"], 2, "{report}");
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+}
+
+/// A `LET RECURSIVE` value whose guard stops it is checked as TLC checks it.
+#[test]
+fn a_guarded_recursive_let_value_is_checked() {
+    let dir = std::env::temp_dir().join(format!("dive-letguard-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let file = dir.join("LetGuard.tla");
+    std::fs::write(
+        &file,
+        "---- MODULE LetGuard ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == LET RECURSIVE R\n R == x < 0 /\\ R\n IN x' = 1 - x \\/ R\n====\n",
+    )
+    .expect("spec");
+    std::fs::write(file.with_extension("cfg"), "INIT Init\nNEXT Next\n").expect("config");
     let report = check_file(&CheckRequest {
         config: Some(file.with_extension("cfg")),
         file: file.clone(),
