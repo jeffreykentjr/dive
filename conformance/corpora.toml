@@ -905,3 +905,10 @@ id = "symbolic-record-store"
 path = "conformance/corpus/symbolic-record-store"
 license = "MIT"
 layout = "examples-manifest"
+
+# A cfg substitution naming a standard set that also has a cfg value (#2188).
+[[corpus]]
+id = "substitution-standard-set"
+path = "conformance/corpus/substitution-standard-set"
+license = "MIT"
+layout = "examples-manifest"

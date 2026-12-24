@@ -6,6 +6,7 @@ are in git history.
 ## Unreleased
 
 - The symbolic strategies store a record chosen as one value, such as `\E r \in S : f' = [f EXCEPT ![c] = r]`, in a function of records; they refused it as a function domain mismatch.
+- With `K <- Nat` or `K <- Int` beside a cfg value for `Nat` or `Int`, `K` is the standard set, as in TLC; `dive check` gave `K` the value and could report success for a model with a violation.
 - The symbolic strategies accept `Op <- TRUE` and `Op <- FALSE` for an operator with parameters, which they refused as `operator or layout body replaced by a value`.
 - The symbolic strategies check a model whose configuration sets `VIEW`, which they refused. They visit every state, so a violation that the view hides from TLC is reported, and the row names `VIEW` in `not_applied`. The view has to be one that cannot fail, state variables and literals in tuples and records, since TLC ends with an error where a view fails; other views and `--compat=tlc` are still refused. See [D-067](docs/tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
 - The symbolic strategies check a model whose configuration sets `ALIAS`, which they refused. An alias changes how TLC prints a counterexample and nothing it checks, so the rows hold the states themselves and name `ALIAS` in `not_applied`.
@@ -211,6 +212,9 @@ are in git history.
 
 ### Fixed
 
+- `dive check` ignores a module-scoped configuration value on an operator TLC
+  implements in Java, such as `Nat = [Naturals] {0, 1}`, as TLC does. It used
+  the value and could report success for a spec that TLC finds violating.
 - `dive check` uses a value the configuration gives a definition of a standard module, such as `CONSTANT Nat = {0, 1}` or `CONSTANT Int = {0, 1}`, wherever the definition is used, as TLC does, in both profiles and through `INSTANCE ... WITH`. It ignored the value and checked against the standard set, so it could report success where TLC reports a violation.
 - Under a temporal property, a successor of a later state that leaves a variable unassigned (2109, exit 75) is now reported by default once `dive validate-trace` confirms the behavior, as a later `Next` error is ([D-053](docs/tlc-differences.md#d-053-a-later-next-error-under-a-temporal-property)); it was refused by name. Under `--compat=tlc` it is reported only when the state it comes from is the only state outside Init and every temporal formula evaluates everywhere, and refused by name otherwise.
 - Simulation validates its violation again when an invariant reads `TLCGet("level")`, as in EWD687a_anim and EWD840_anim. In TLC's simulator the level is the state's position in the behavior, but the validator required a breadth-first level proof and refused once that search passed 100000 states.
