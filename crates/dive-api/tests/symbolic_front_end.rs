@@ -103,3 +103,31 @@ fn replaced_constant_operators_agree_with_tlc() {
         assert_eq!(row.get("depth"), Some(&count("depth")), "{model}: {row:?}");
     }
 }
+
+/// TLC gives `H <- B` the body of `B` although `B` has an entry of its own,
+/// and violates `Safe`. The strategies refuse the configuration and report
+/// no success.
+#[test]
+fn a_substitution_of_a_configured_target_is_refused() {
+    let directory =
+        repository("conformance/corpus/symbolic-front-end/specifications/OverrideChained");
+    let golden = std::fs::read_to_string(repository(
+        "conformance/golden/tlc-2026.10.06.014338/symbolic-front-end/specifications/OverrideChained/OverrideChained.cfg.json",
+    ))
+    .unwrap();
+    let golden = serde_json::from_str::<serde_json::Value>(&golden).unwrap();
+    assert_eq!(golden["result"]["verdict"], "safety-violation");
+    let request = CheckRequest::new(
+        directory.join("OverrideChained.tla"),
+        directory.join("OverrideChained.cfg"),
+        Strategy::Symbolic,
+    );
+    let mut rows: Vec<Row> = Vec::new();
+    symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+    let row = rows.pop().expect("a row");
+    assert_eq!(
+        row.get("verdict"),
+        Some(&Json::from("unsupported")),
+        "{row:?}"
+    );
+}

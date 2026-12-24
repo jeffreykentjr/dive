@@ -46,8 +46,8 @@
 //! ```
 
 mod admission;
-use admission::check_config;
 use admission::safety_only;
+use admission::{check_config, check_substitutions};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -428,13 +428,26 @@ fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, Expor
     // unchanged; the empty set stands in for one, such as `Int`, that has
     // no finite form.
     let inlined = m.ir.inlined_constants();
+    // A constant that only an instantiated module declares is read through
+    // what each instance binds it to, which is written out in its place.
+    let declared: std::collections::HashSet<_> =
+        m.ir.module(m.ir.root())
+            .context
+            .iter()
+            .filter_map(|(_, symbol)| match symbol {
+                dive_ir::Symbol::Decl(decl) => Some(*decl),
+                _ => None,
+            })
+            .collect();
     let mut constants = Vec::new();
     for &decl in m.ir.consts() {
         let c = m.ir.decl(decl);
         let id = c.constant.ok_or_else(|| internal("constant"))?;
         // An operator the export writes out is no longer read.
         if operator_constant(m, decl).is_some()
-            || m.evaluator.constant_binding(id).is_none() && inlined.contains(&id)
+            || m.evaluator.constant_binding(id).is_none()
+                && (inlined.contains(&id)
+                    || !declared.contains(&decl) && !renamed.contains_key(&id))
         {
             constants.push(Constant::Value(serde_json::json!({ "set": [] })));
             continue;
@@ -685,6 +698,7 @@ fn bind(
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
     check_config(&cfg, orbits)?;
+    check_substitutions(&cfg, ir)?;
     let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
     let symmetry = m
@@ -830,8 +844,8 @@ pub fn environment_profile() -> Result<Profile, String> {
 /// properties (outside [`InputFormat::OrbitProof`]), `VIEW`, `ALIAS`, action
 /// constraints, operator or scoped constant bindings, `C <- D` where `D` is
 /// not a pure constant-level zero-arity definition, roles that read an
-/// instance substitution other than a renaming of each declaration to the
-/// same root variable of its name or one root constant, or a `SYMMETRY`
+/// instance substitution that cannot be written out
+/// ([`dive_ir::Unspecialized`]), or a `SYMMETRY`
 /// that starts with a warning.
 ///
 /// ```
