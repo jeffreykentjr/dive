@@ -1280,6 +1280,13 @@ impl Core {
             return match v {
                 Value::Bool(_) => non_set("boolean"),
                 Value::Int(_) | Value::BigInt(_) => non_set("integer"),
+                // TLA+ makes `""` and `<<>>` one value.
+                Value::Str(a)
+                    if a.as_str().is_empty()
+                        && self.opts.comparisons == crate::options::Comparisons::Tla =>
+                {
+                    Ok(true)
+                }
                 Value::Str(_) => non_set("string"),
                 Value::Model(_) => non_set("model value"),
                 _ => Ok(true),
