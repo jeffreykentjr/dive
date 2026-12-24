@@ -63,6 +63,8 @@ mod symbolic_golden;
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
 mod symbolic_implies_equiv;
+#[path = "../symbolic_init_conjunction.rs"]
+mod symbolic_init_conjunction;
 #[path = "../symbolic_init_functions.rs"]
 mod symbolic_init_functions;
 #[path = "../symbolic_init_only_bounds.rs"]
@@ -105,6 +107,8 @@ mod symbolic_prime;
 mod symbolic_primed_membership;
 #[path = "../symbolic_property_others.rs"]
 mod symbolic_property_others;
+#[path = "../symbolic_quantifier_order.rs"]
+mod symbolic_quantifier_order;
 #[path = "../symbolic_random/main.rs"]
 mod symbolic_random;
 #[path = "../symbolic_reachable_escape.rs"]
@@ -129,6 +133,8 @@ mod symbolic_sequence_domain;
 mod symbolic_sequences;
 #[path = "../symbolic_set_map.rs"]
 mod symbolic_set_map;
+#[path = "../symbolic_set_to_seq.rs"]
+mod symbolic_set_to_seq;
 #[path = "../symbolic_sets_of_sets.rs"]
 mod symbolic_sets_of_sets;
 #[path = "../symbolic_state_guards.rs"]
