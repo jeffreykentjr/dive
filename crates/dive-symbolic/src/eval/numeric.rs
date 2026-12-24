@@ -36,6 +36,7 @@ use std::collections::BTreeMap;
 
 use dive_ir::{Arg, Expr, ExprId, OpRef, StdOp};
 use num_bigint::{BigInt, Sign};
+use num_traits::ToPrimitive;
 
 use crate::bdd::Bdd;
 use crate::error::{Error, require};
@@ -163,6 +164,8 @@ enum Arithmetic {
     Plus,
     Minus,
     Times,
+    /// `^`, with a natural exponent other than in `0^0`.
+    Power,
     /// Python's `%`, floor modulo; the divisor is positive here.
     Mod,
     /// `\div`, floor division (Python's `//`); the divisor is not zero here.
@@ -175,8 +178,11 @@ enum Arithmetic {
 }
 
 impl Arithmetic {
-    fn small(self, x: i128, y: i128) -> i128 {
-        match self {
+    /// The result on 64-bit operands, or `None` where it may not fit in
+    /// `i128` and [`Arithmetic::big`] computes it.
+    fn small(self, x: i128, y: i128) -> Option<i128> {
+        Some(match self {
+            Self::Power => return None,
             Self::Plus => x + y,
             Self::Minus => x - y,
             Self::Times => x * y,
@@ -200,7 +206,7 @@ impl Arithmetic {
                 }
                 quotient
             }
-        }
+        })
     }
 
     fn big(self, x: &BigInt, y: &BigInt) -> BigInt {
@@ -208,6 +214,7 @@ impl Arithmetic {
             Self::Plus => x + y,
             Self::Minus => x - y,
             Self::Times => x * y,
+            Self::Power => power(x, y),
             // `%` truncates; with `y > 0` this is the floor remainder.
             Self::Mod => ((x % y) + y) % y,
             // `/` truncates; step down when the quotient is inexact and
@@ -223,6 +230,28 @@ impl Arithmetic {
                 }
             }
         }
+    }
+}
+
+/// `x^y` for a natural `y`. A result of more than [`ops::ENGINE_BITS`] bits
+/// is not computed: one past every profile's range stands for it, which
+/// [`ops::integer`] refuses.
+fn power(x: &BigInt, y: &BigInt) -> BigInt {
+    if x.bits() <= 1 {
+        // -1, 0 or 1.
+        let even = !y.bit(0);
+        return match x.sign() {
+            Sign::Minus if even && y.sign() != Sign::NoSign => BigInt::from(1),
+            _ if y.sign() == Sign::NoSign => BigInt::from(1),
+            _ => x.clone(),
+        };
+    }
+    let exponent = u32::try_from(y)
+        .ok()
+        .filter(|&y| (x.bits() - 1).saturating_mul(u64::from(y)) <= ops::ENGINE_BITS);
+    match exponent {
+        Some(y) => x.pow(y),
+        None => BigInt::from(1) << (ops::ENGINE_BITS + 1),
     }
 }
 
@@ -254,6 +283,26 @@ impl Pair {
         }
     }
 
+    /// Why TLC stops on `x^y` of this pair, if it does.
+    fn power_error(&self) -> Option<&'static str> {
+        let (base_zero, exponent) = match self {
+            Self::Small(x, y) => (*x == 0, y.signum()),
+            Self::Big(x, y) => (
+                x.sign() == Sign::NoSign,
+                match y.sign() {
+                    Sign::Minus => -1,
+                    Sign::NoSign => 0,
+                    Sign::Plus => 1,
+                },
+            ),
+        };
+        match exponent {
+            -1 => Some("negative exponent"),
+            0 if base_zero => Some("0^0 is undefined"),
+            _ => None,
+        }
+    }
+
     fn order(&self) -> Ordering {
         match self {
             Self::Small(x, y) => x.cmp(y),
@@ -263,7 +312,10 @@ impl Pair {
 
     fn apply(&self, op: Arithmetic) -> BigInt {
         match self {
-            Self::Small(x, y) => BigInt::from(op.small(*x, *y)),
+            Self::Small(x, y) => match op.small(*x, *y) {
+                Some(result) => BigInt::from(result),
+                None => op.big(&BigInt::from(*x), &BigInt::from(*y)),
+            },
             Self::Big(x, y) => op.big(x, y),
         }
     }
@@ -271,10 +323,10 @@ impl Pair {
 
 fn binary(op: StdOp, profile: Profile) -> Option<Binary> {
     use StdOp::{
-        IntegersDiv, IntegersDotDot, IntegersGeq, IntegersGt, IntegersLeq, IntegersLt,
-        IntegersMinus, IntegersMod, IntegersPlus, IntegersTimes, NaturalsDiv, NaturalsDotDot,
-        NaturalsGeq, NaturalsGt, NaturalsLeq, NaturalsLt, NaturalsMinus, NaturalsMod, NaturalsPlus,
-        NaturalsTimes,
+        IntegersDiv, IntegersDotDot, IntegersExpt, IntegersGeq, IntegersGt, IntegersLeq,
+        IntegersLt, IntegersMinus, IntegersMod, IntegersPlus, IntegersTimes, NaturalsDiv,
+        NaturalsDotDot, NaturalsExpt, NaturalsGeq, NaturalsGt, NaturalsLeq, NaturalsLt,
+        NaturalsMinus, NaturalsMod, NaturalsPlus, NaturalsTimes,
     };
     Some(match op {
         NaturalsDiv if profile == Profile::Tlc => Binary::Arithmetic(Arithmetic::DivNaturalsTlc),
@@ -283,6 +335,7 @@ fn binary(op: StdOp, profile: Profile) -> Option<Binary> {
         NaturalsMinus | IntegersMinus => Binary::Arithmetic(Arithmetic::Minus),
         NaturalsTimes | IntegersTimes => Binary::Arithmetic(Arithmetic::Times),
         NaturalsMod | IntegersMod => Binary::Arithmetic(Arithmetic::Mod),
+        NaturalsExpt | IntegersExpt => Binary::Arithmetic(Arithmetic::Power),
         NaturalsLeq | IntegersLeq => Binary::Compare(Ordering::is_le),
         NaturalsGeq | IntegersGeq => Binary::Compare(Ordering::is_ge),
         NaturalsLt | IntegersLt => Binary::Compare(Ordering::is_lt),
@@ -318,6 +371,9 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
         return cardinality(cx, members);
     }
     let name = python_name(op);
+    if op == StdOp::BitsAnd {
+        return bits_and(cx, args);
+    }
     if op == StdOp::IntegersNeg {
         let [value] = args else {
             return Err(arity(op));
@@ -364,6 +420,12 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
             if matches!(op, StdOp::NaturalsDiv | StdOp::IntegersDiv) && pair.divisor_zero() {
                 // Core stops with an error where TLC evaluates it.
                 ops::partial(cx, &guard, "division by zero")?;
+                continue;
+            }
+            if matches!(kind, Binary::Arithmetic(Arithmetic::Power))
+                && let Some(reason) = pair.power_error()
+            {
+                ops::partial(cx, &guard, reason)?;
                 continue;
             }
             match kind {
@@ -453,6 +515,54 @@ fn interval_pair(
         "nonconstant or oversized integer interval",
     )?;
     Ok(None)
+}
+
+/// `Bits.And(x, y, n, m)` of the pinned Hanoi class: `x & y` on 32-bit
+/// two's-complement integers. The method takes four integers, so TLC fails
+/// on any other argument, although it reads only the first two.
+fn bits_and(cx: &mut Cx<'_>, args: &[Value]) -> Result<Value, Error> {
+    let [x, y, n, m] = args else {
+        return Err(arity(StdOp::BitsAnd));
+    };
+    let operands = "integer operands for BitsAnd";
+    let mut ints = Vec::with_capacity(4);
+    for value in [x, y, n, m] {
+        let Value::Atom(atom) = value else {
+            return Err(Error::refusal(operands));
+        };
+        let mut alternatives = Vec::with_capacity(atom.0.len());
+        for (key, guard) in atom.0.iter() {
+            if cx.manager.is_false(guard) || key.is_padding() {
+                continue;
+            }
+            let Some(number) = key.as_integer() else {
+                return Err(Error::refusal(operands));
+            };
+            let Some(number) = number.to_i32() else {
+                return Err(Error::refusal(ops::OUTSIDE_TLC));
+            };
+            alternatives.push((number, guard.clone()));
+        }
+        ints.push(alternatives);
+    }
+    let mut result = Atom::default();
+    for (left, lg) in ints.first().into_iter().flatten() {
+        for (right, rg) in ints.get(1).into_iter().flatten() {
+            let guard = cx.manager.and(lg, rg)?;
+            if cx.manager.is_false(&guard) {
+                continue;
+            }
+            let value = BigInt::from(left & right);
+            let key = ops::integer(&value, cx.model.doc.profile)?;
+            let before = match result.0.get(&key) {
+                Some(before) => before.clone(),
+                None => cx.manager.constant(false),
+            };
+            let after = cx.manager.or(&before, &guard)?;
+            result.0.insert(key, after);
+        }
+    }
+    Ok(result.into())
 }
 
 /// `-x` of each alternative of a scalar, spare bit patterns left out.

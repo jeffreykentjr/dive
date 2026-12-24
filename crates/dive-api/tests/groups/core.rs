@@ -74,6 +74,8 @@ mod core_initial_depth;
 mod core_instance_scopes;
 #[path = "../core_invariant_replay_trace.rs"]
 mod core_invariant_replay_trace;
+#[path = "../core_isfinite.rs"]
+mod core_isfinite;
 #[path = "../core_json.rs"]
 mod core_json;
 #[path = "../core_kinds.rs"]
@@ -134,6 +136,8 @@ mod core_startup_constants;
 mod core_storage;
 #[path = "../core_subset_filter.rs"]
 mod core_subset_filter;
+#[path = "../core_substitution.rs"]
+mod core_substitution;
 #[path = "../core_symmetry_random_temporal.rs"]
 mod core_symmetry_random_temporal;
 #[path = "../core_temporal_resources.rs"]

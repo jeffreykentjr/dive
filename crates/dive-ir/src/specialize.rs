@@ -1,5 +1,4 @@
-//! Instance substitutions of plain variables and constants, specialized
-//! away.
+//! Instance substitutions, specialized away.
 //!
 //! `InChan == INSTANCE Channel WITH chan <- in` and `OutChan == INSTANCE
 //! Channel WITH chan <- out` bind one declaration to different variables, so
@@ -11,8 +10,13 @@
 //! definition that body reaches and that reads `chan` is cloned with the
 //! same rewrite.
 //!
-//! Only what is exact is done. A binding must be an unprimed root variable
-//! or a constant once the enclosing bindings are applied, the substituted
+//! A declaration bound to an expression reads that expression, and its
+//! primed reads prime it. A declaration bound to an operator applies that
+//! operator.
+//!
+//! Only what is exact is done. A bound expression must read nothing of the
+//! frame around the instance: an instance with parameters, such as
+//! `I(p) == INSTANCE M WITH x <- p`, stays refused. The substituted
 //! reads must not sit under an `ENABLED` the binding is outside of (TLC cuts
 //! the lookup off there), and a definition is cloned only when it is a
 //! non-recursive top-level one without `LET` or `LAMBDA` definitions. Anything
@@ -22,7 +26,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::{
-    Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, Node, OpRef, Origin, VarId,
+    Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, LocalRef, Node, OpRef, Origin,
+    Slot, SlotKind, StdOp, VarId,
 };
 
 /// The most definitions [`Ir::with_instances_specialized`] clones before it
@@ -32,11 +37,10 @@ pub const MAX_SPECIALIZED_DEFINITIONS: usize = 1024;
 /// Why [`Ir::with_instances_specialized`] left a substitution in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unspecialized {
-    /// A binding substitutes an operator, or a substituted definition is
-    /// passed as an operator argument.
+    /// A binding substitutes an operator of an enclosing frame, or a
+    /// substituted definition is passed as an operator argument.
     OperatorBinding(String),
-    /// A binding is an expression other than an unprimed root variable or a
-    /// constant.
+    /// A binding is an expression that reads the frame around the instance.
     ExpressionBinding(String),
     /// A substituted read sits under an `ENABLED` outside of which it is
     /// bound.
@@ -55,7 +59,7 @@ impl std::fmt::Display for Unspecialized {
         match self {
             Self::OperatorBinding(name) => write!(f, "operator instance binding of {name}"),
             Self::ExpressionBinding(name) => {
-                write!(f, "instance binding of {name} to an expression")
+                write!(f, "instance binding of {name} to a local expression")
             }
             Self::Enabled => f.write_str("instance substitution under ENABLED"),
             Self::Recursive(name) => {
@@ -83,6 +87,12 @@ impl std::error::Error for Unspecialized {}
 enum Target {
     Var(VarId),
     Const(ConstId),
+    /// Another expression, as written out in the output IR.
+    Expr(ExprId),
+    /// The operator a user definition is.
+    Def(DefId),
+    /// A standard operator.
+    Std(StdOp),
 }
 
 /// One binding in force: its target, and whether an `ENABLED` entered since
@@ -178,6 +188,8 @@ struct Specializer<'a> {
     /// Each tree already written out under an environment, so a tree
     /// reached twice under the same bindings is written out once.
     exprs: HashMap<(ExprId, Vec<(DeclId, Bound)>), ExprId>,
+    /// The definition each body is the body of.
+    owners: HashMap<ExprId, DefId>,
     /// The source of each primed variable's prime in `original`, the first
     /// recorded one where a node has several, so a copy keeps its origin
     /// without a scan per node.
@@ -310,6 +322,25 @@ impl Specializer<'_> {
         false
     }
 
+    /// The definition `decl` applies when it is bound to `def`. A `LAMBDA`
+    /// that reads nothing of the frame it is written in is one with a frame
+    /// of its own, as a top-level definition is.
+    fn operator(&mut self, decl: DeclId, def: DefId) -> Result<DefId, Unspecialized> {
+        let mut named = self.out.defs[def.index()].clone();
+        if named.scope == DefScope::TopLevel {
+            return Ok(def);
+        }
+        let captures = self.reads(named.body, named.depth, |out, _| out >= 1);
+        if captures {
+            return Err(Unspecialized::OperatorBinding(self.decl_name(decl)));
+        }
+        named.scope = DefScope::TopLevel;
+        named.depth = 0;
+        let id = DefId::from_index(self.out.defs.len());
+        self.out.defs.push(named);
+        Ok(id)
+    }
+
     fn op(&mut self, op: &OpRef, env: &Env, argument: bool) -> Result<OpRef, Unspecialized> {
         Ok(match op {
             OpRef::Def(d) => {
@@ -320,9 +351,18 @@ impl Specializer<'_> {
                 }
                 OpRef::Def(new)
             }
-            OpRef::Subst(decl) if env.contains_key(decl) => {
-                return Err(Unspecialized::OperatorBinding(self.decl_name(*decl)));
-            }
+            OpRef::Subst(decl) if env.contains_key(decl) => match env[decl] {
+                Bound { cut: true, .. } => return Err(Unspecialized::Enabled),
+                Bound {
+                    target: Target::Def(d),
+                    ..
+                } => OpRef::Def(d),
+                Bound {
+                    target: Target::Std(op),
+                    ..
+                } => OpRef::Std(op),
+                _ => return Err(Unspecialized::OperatorBinding(self.decl_name(*decl))),
+            },
             other => other.clone(),
         })
     }
@@ -338,35 +378,135 @@ impl Specializer<'_> {
         Ok(done)
     }
 
+    /// What `decl` is written as when the instance at `instance` binds it
+    /// to `expr`. A variable or a constant is written in place. Another
+    /// expression is too, unless it binds names: those live in the frame of
+    /// the definition around the instance, so it becomes a definition with
+    /// that frame.
+    fn value(
+        &mut self,
+        instance: ExprId,
+        decl: DeclId,
+        expr: ExprId,
+        env: &Env,
+    ) -> Result<Target, Unspecialized> {
+        let value = self.expr(expr, env)?;
+        Ok(match self.out.exprs[value.index()].expr {
+            Expr::Var { var, primed: false } => Target::Var(var),
+            Expr::Const(c) => Target::Const(c),
+            _ if !self.reads_frame(value) => Target::Expr(value),
+            _ => {
+                // Its binders use slots of the definition around the
+                // instance; a parameter of that definition has no value here.
+                let owner = self
+                    .owners
+                    .get(&instance)
+                    .and_then(|d| self.original.defs.get(d.index()))
+                    .filter(|d| !self.reads_parameter(value, d))
+                    .ok_or_else(|| Unspecialized::ExpressionBinding(self.decl_name(decl)))?;
+                let mut named: Def = owner.clone();
+                named.params.clear();
+                named.body = value;
+                named.source = None;
+                let id = DefId::from_index(self.out.defs.len());
+                self.out.defs.push(named);
+                Target::Expr(self.push(expr, Expr::Def(id)))
+            }
+        })
+    }
+
+    /// Whether the tree at `e` of the output reads a frame slot or an
+    /// operator parameter, also through a definition written inside it.
+    fn reads_frame(&self, e: ExprId) -> bool {
+        self.reads(e, 0, |_, _| true)
+    }
+
+    /// Whether the tree at `e` of the output reads a parameter of `owner`.
+    fn reads_parameter(&self, e: ExprId, owner: &Def) -> bool {
+        self.reads(e, owner.depth, |out, slot| {
+            out > 0
+                || slot.is_none_or(|slot| {
+                    owner
+                        .frame
+                        .get(slot.0 as usize)
+                        .is_none_or(|slot| slot.kind == SlotKind::Param)
+                })
+        })
+    }
+
+    /// Whether the tree at `e`, evaluated in a frame at nesting `depth`, or
+    /// a `LET` definition or `LAMBDA` in it, reads that frame or one around
+    /// it as `found` says. `found` is given how many frames out of `e`'s the
+    /// read goes, and the slot, or `None` for an operator parameter.
+    fn reads(&self, e: ExprId, depth: u32, found: impl Fn(i64, Option<Slot>) -> bool) -> bool {
+        let mut seen = BTreeSet::new();
+        // Each expression with the nesting of its frame below `e`'s.
+        let mut stack = vec![(e, 0_i64)];
+        while let Some((e, level)) = stack.pop() {
+            let node = &self.out.exprs[e.index()].expr;
+            let outer = |local: &LocalRef| i64::from(local.up) - level;
+            if let Expr::Local(local) = node
+                && outer(local) >= 0
+                && found(outer(local), Some(local.slot))
+            {
+                return true;
+            }
+            let mut defs = Vec::new();
+            match node {
+                Expr::Def(d) => defs.push(*d),
+                Expr::Let { defs: written, .. } => defs.extend(written.iter().copied()),
+                _ => {}
+            }
+            for reference in node.op_refs() {
+                match reference {
+                    OpRef::Param(local) if outer(local) >= 0 && found(outer(local), None) => {
+                        return true;
+                    }
+                    OpRef::Def(d) => defs.push(*d),
+                    _ => {}
+                }
+            }
+            for d in defs {
+                let def = &self.out.defs[d.index()];
+                if def.scope != DefScope::TopLevel && seen.insert(d) {
+                    stack.push((def.body, i64::from(def.depth) - i64::from(depth)));
+                }
+            }
+            node.for_each_child(|child| stack.push((child, level)));
+        }
+        false
+    }
+
     fn written(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialized> {
         let node = self.original.exprs[e.index()].expr.clone();
         match node {
             Expr::SubstRef { decl, primed } => match env.get(&decl) {
                 None => Ok(e),
                 Some(bound) if bound.cut => Err(Unspecialized::Enabled),
-                Some(bound) => Ok(self.push(
-                    e,
-                    match bound.target {
-                        Target::Var(var) => Expr::Var { var, primed },
-                        // A constant is the same in either state.
-                        Target::Const(c) => Expr::Const(c),
-                    },
-                )),
+                Some(bound) => match bound.target {
+                    Target::Var(var) => Ok(self.push(e, Expr::Var { var, primed })),
+                    // A constant is the same in either state.
+                    Target::Const(c) => Ok(self.push(e, Expr::Const(c))),
+                    Target::Expr(value) if primed => Ok(self.push(e, Expr::Prime(value))),
+                    Target::Expr(value) => Ok(value),
+                    Target::Def(_) | Target::Std(_) => {
+                        Err(Unspecialized::OperatorBinding(self.decl_name(decl)))
+                    }
+                },
             },
             Expr::Subst { bindings, body } => {
                 let mut inner = env.clone();
                 for b in &bindings {
-                    let Arg::Expr { expr, .. } = &b.value else {
-                        return Err(Unspecialized::OperatorBinding(self.decl_name(b.decl)));
-                    };
                     // The value is evaluated outside the substitution.
-                    let value = self.expr(*expr, env)?;
-                    let target = match self.out.exprs[value.index()].expr {
-                        Expr::Var { var, primed: false } => Target::Var(var),
-                        Expr::Const(c) => Target::Const(c),
-                        _ => {
-                            return Err(Unspecialized::ExpressionBinding(self.decl_name(b.decl)));
-                        }
+                    let target = match &b.value {
+                        Arg::Expr { expr, .. } => self.value(e, b.decl, *expr, env)?,
+                        Arg::Op { op, .. } => match self.op(op, env, false)? {
+                            OpRef::Def(d) => Target::Def(self.operator(b.decl, d)?),
+                            OpRef::Std(op) => Target::Std(op),
+                            _ => {
+                                return Err(Unspecialized::OperatorBinding(self.decl_name(b.decl)));
+                            }
+                        },
                     };
                     inner.insert(b.decl, Bound { target, cut: false });
                 }
@@ -622,6 +762,12 @@ impl Ir {
             fixed,
             defs: HashMap::new(),
             exprs: HashMap::new(),
+            owners: self
+                .defs
+                .iter()
+                .enumerate()
+                .map(|(i, d)| (d.body, DefId::from_index(i)))
+                .collect(),
             prime_origins: HashMap::new(),
             cloned: 0,
         };

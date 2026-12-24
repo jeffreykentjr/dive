@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "kind": "apalache-query",
+  "oracle": "apalache-3fd4af603",
+  "query": {
+    "corpus": "examples",
+    "module": "specifications/FiniteMonotonic/APDistributedReplicatedLog.tla",
+    "name": "bounded",
+    "kind": "bounded",
+    "length": 10,
+    "local_config": "configs/APDistributedReplicatedLog.cfg",
+    "invariants": [
+      "TypeOK",
+      "BoundedLag"
+    ],
+    "temporal": [],
+    "safety": []
+  },
+  "verdict": "refused",
+  "answers": [
+    {
+      "asked": {
+        "name": "bounded",
+        "init": null,
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "TypeOK",
+          "BoundedLag"
+        ],
+        "temporal": [],
+        "length": 10
+      },
+      "verdict": "refused",
+      "refusal": {
+        "exit_code": 75,
+        "message": "DistributedReplicatedLog.tla:19:30-19:40: unsupported expression: Seq(_) produces an infinite set of unbounded sequences. See: https://apalache-mc.org/docs/apalache/known-issues.html#using-seqs"
+      }
+    }
+  ],
+  "provenance": {
+    "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
+    "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
+    "corpus_commit": "6a7b26a31c1a6aeec789b455e9bbfa3b3ad2728f",
+    "config_sha256": "e636c2550f07642051222e5c47a25505a1a96423817308937feda2249d131d1b",
+    "reason": "record the local cfg digest",
+    "generator": "dive-conformance 0.3.0",
+    "generated_at": "2026-12-23T17:41:55Z"
+  }
+}

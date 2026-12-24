@@ -18,7 +18,7 @@ use dive_symbolic::path::{self, Answer, OUTSIDE_LAYOUT, Query};
 use dive_symbolic::probe::{Probe, Silent};
 use dive_symbolic::pyjson::Json;
 
-use dive_symbolic::{Error, Limits, Options, Session};
+use dive_symbolic::{Error, LayoutExit, Limits, Options, Session};
 
 type Outcome<T> = Result<T, String>;
 
@@ -65,6 +65,7 @@ fn document(source: &str, names: &[&str]) -> Outcome<SymbolicInput> {
         assumptions: Vec::new(),
         check_deadlock: false,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,

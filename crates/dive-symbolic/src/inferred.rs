@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use crate::bdd::Manager;
-use crate::error::{Error, require};
+use crate::error::{Error, LayoutExit, require};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx};
@@ -61,7 +61,7 @@ pub fn search(
             search::step(&mut cx)
         };
         match outcome {
-            Err(Error::Refusal(reason)) if reason == search::ESCAPED => {}
+            Err(Error::LeavesLayout(_)) => {}
             done => return done,
         }
         escaped = bound
@@ -70,7 +70,9 @@ pub fn search(
             .downcast_ref::<InferredPathDialect>()
             .ok_or_else(|| Error::Bug("an inferred bind without its dialect".to_owned()))?
             .escapes();
-        require(!escaped.is_empty(), search::ESCAPED)?;
+        if escaped.is_empty() {
+                    return Err(Error::LeavesLayout(LayoutExit::Reached));
+                }
         let Bound { model, dialect } = &mut bound;
         let ir = Arc::clone(&model.doc.ir);
         let mut cx = Cx::new(&ir, &mut manager, model, &**dialect, limits, probe);
