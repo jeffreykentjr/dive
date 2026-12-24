@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `--strategy compiled` checks layouts of 33 to 63 bits without index symmetry, keeping the states it reaches in a hash set bounded by half of `--max-memory`. It refused them with `wide compiled states require proved index symmetry`.
 - `dive check` refuses an action or property that reaches itself without end, instead of overflowing its stack or hanging, and checks a guarded `LET RECURSIVE` value without parameters.
 - A cfg substitution that makes a definition call itself, such as `Op <- B` with `B(n) == IF n = 0 THEN 2 ELSE Op(n - 1)`, is checked as a recursive operator; `dive check` aborted with a stack overflow. Recursion deeper than Core's limit is refused, as for a `RECURSIVE` operator.
 - With `H <- B` beside `B <- [M] E`, `H` has the body of `B`, as in TLC; it was given `E`. The symbolic strategies check such a configuration instead of refusing it. Where `B` is a constant without parameters, TLC also loses the entry on `B` and dive keeps it ([D-071](docs/tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target)).

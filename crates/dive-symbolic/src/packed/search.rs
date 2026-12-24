@@ -8,7 +8,11 @@
 //!
 //! # The search
 //!
-//! The membership bitset has one bit per orbit index
+//! A program of 33 to 63 bits without two symmetric lanes has no dense
+//! index ([`Program::membership_bits`] is 0): its membership is a hash set of
+//! rows, bounded by the caller's row limit ([`search_within`]).
+//!
+//! Otherwise the membership bitset has one bit per orbit index
 //! ([`rank::identity`]): [`Program::membership_bits`] bits, allocated with
 //! `try_reserve_exact`, so a bitset the machine cannot hold stops the run
 //! ([`BITSET_EXHAUSTED`]) instead of aborting it. Each layer expands the
@@ -32,7 +36,9 @@
 //! Ported from `search`, `Search` and `found` of
 //! `scripts/symbolic/packed_worker.rs.in`.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use super::program::Program;
@@ -234,14 +240,75 @@ pub(super) fn push<T>(items: &mut Vec<T>, item: T) -> Result<(), Error> {
     Ok(())
 }
 
-/// Sets the bit of `rank`: whether it was clear (the worker's `mark`).
-fn mark(seen: &[AtomicU64], rank: u64) -> Result<bool, Error> {
-    let word = usize::try_from(rank / 64)
-        .ok()
-        .and_then(|index| seen.get(index))
-        .ok_or_else(outside)?;
-    let mask = 1_u64 << (rank % 64);
-    Ok(word.load(Relaxed) & mask == 0 && word.fetch_or(mask, Relaxed) & mask == 0)
+/// The shards of a sparse membership set.
+const SHARDS: usize = 64;
+
+/// The rows reached so far, shared between the threads of a layer.
+pub(super) enum Seen {
+    /// One bit per orbit index.
+    Dense(Vec<AtomicU64>),
+    /// The rows themselves, at most `limit` of them.
+    Sparse {
+        shards: Vec<Mutex<HashSet<u64>>>,
+        rows: AtomicU64,
+        limit: u64,
+    },
+}
+
+impl Seen {
+    /// The empty membership of `program`; `limit` bounds a sparse one.
+    pub(super) fn new(program: &Program, limit: u64) -> Result<Self, Error> {
+        if program.membership_bits == 0 {
+            return Ok(Self::Sparse {
+                shards: (0..SHARDS).map(|_| Mutex::default()).collect(),
+                rows: AtomicU64::new(0),
+                limit,
+            });
+        }
+        let words = words(program)?;
+        let mut bits = Vec::new();
+        bits.try_reserve_exact(words).map_err(|_| exhausted())?;
+        bits.resize_with(words, || AtomicU64::new(0));
+        Ok(Self::Dense(bits))
+    }
+
+    /// Adds the orbit index `rank`: whether it was absent (the worker's
+    /// `mark`).
+    pub(super) fn mark(&self, rank: u64) -> Result<bool, Error> {
+        match self {
+            Self::Dense(bits) => {
+                let word = usize::try_from(rank / 64)
+                    .ok()
+                    .and_then(|index| bits.get(index))
+                    .ok_or_else(outside)?;
+                let mask = 1_u64 << (rank % 64);
+                Ok(word.load(Relaxed) & mask == 0 && word.fetch_or(mask, Relaxed) & mask == 0)
+            }
+            Self::Sparse {
+                shards,
+                rows,
+                limit,
+            } => {
+                // The high bits of a multiplicative hash spread rows that
+                // differ only in high fields.
+                let hash = rank.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 58;
+                let shard = usize::try_from(hash)
+                    .ok()
+                    .and_then(|index| shards.get(index))
+                    .ok_or_else(outside)?;
+                let mut shard = shard.lock().unwrap_or_else(PoisonError::into_inner);
+                if shard.contains(&rank) {
+                    return Ok(false);
+                }
+                if rows.fetch_add(1, Relaxed) >= *limit {
+                    return Err(exhausted());
+                }
+                shard.try_reserve(1).map_err(|_| out_of_memory())?;
+                shard.insert(rank);
+                Ok(true)
+            }
+        }
+    }
 }
 
 /// Why a part of a layer ended early.
@@ -255,7 +322,7 @@ enum Halt {
 /// One part of a layer: the worker's `Search`.
 struct Wave<'a> {
     program: &'a Program,
-    seen: &'a [AtomicU64],
+    seen: &'a Seen,
     next: Vec<u64>,
     generated: u64,
     invariant: Option<Failed>,
@@ -264,7 +331,7 @@ struct Wave<'a> {
 }
 
 impl<'a> Wave<'a> {
-    fn new(program: &'a Program, seen: &'a [AtomicU64], next: Vec<u64>) -> Self {
+    fn new(program: &'a Program, seen: &'a Seen, next: Vec<u64>) -> Self {
         Self {
             program,
             seen,
@@ -292,7 +359,7 @@ impl<'a> Wave<'a> {
             self.rank_error |= failure.is_none();
             return Ok(());
         };
-        if !mark(self.seen, rank)? {
+        if !self.seen.mark(rank)? {
             return Ok(());
         }
         if let Some(property) = self.program.failed_property(row) {
@@ -373,7 +440,7 @@ fn halted(halts: impl IntoIterator<Item = Halt>) -> Error {
 /// threads; the number of threads used and the combined wave.
 fn parallel<'a>(
     program: &'a Program,
-    seen: &'a [AtomicU64],
+    seen: &'a Seen,
     current: &[u64],
     spare: Vec<u64>,
     workers: usize,
@@ -465,11 +532,39 @@ fn parallel<'a>(
 ///   `compiled.py` writes for the worker's exit 6) when a reached state
 ///   satisfies every invariant and has no orbit rank.
 pub fn search(program: &Program, workers: u8, limits: &Limits) -> Result<Outcome, Error> {
+    search_within(program, workers, u64::MAX, limits)
+}
+
+/// [`search`], stopping with [`BITSET_EXHAUSTED`] when a sparse membership
+/// set would hold more than `rows` rows. A dense bitset is sized before the
+/// search and ignores the limit.
+///
+/// ```
+/// use dive_symbolic::Limits;
+/// use dive_symbolic::packed::program::Program;
+/// use dive_symbolic::packed::search::search_within;
+///
+/// let program = Program {
+///     bits: Vec::new(), word: 64, fixed: 0, roles: 0, lane: 0, check_deadlock: false,
+///     constraint: None, escape: None, initial_generated: 2, initials: vec![0, 1],
+///     actions: Vec::new(), properties: Vec::new(), ranks: None, membership_bits: 0,
+///     decision_nodes: 0,
+/// };
+/// assert!(search_within(&program, 1, 1, &Limits::default()).is_err());
+/// assert!(search_within(&program, 1, 2, &Limits::default()).is_ok());
+/// ```
+///
+/// # Errors
+///
+/// As [`search`].
+pub fn search_within(
+    program: &Program,
+    workers: u8,
+    rows: u64,
+    limits: &Limits,
+) -> Result<Outcome, Error> {
     let workers = usize::from(workers.clamp(1, MAX_WORKERS));
-    let words = words(program)?;
-    let mut seen: Vec<AtomicU64> = Vec::new();
-    seen.try_reserve_exact(words).map_err(|_| exhausted())?;
-    seen.resize_with(words, || AtomicU64::new(0));
+    let seen = Seen::new(program, rows)?;
     limits.check()?;
 
     let mut wave = Wave::new(program, &seen, Vec::new());
