@@ -6,6 +6,8 @@ are in git history.
 ## Unreleased
 
 - The symbolic strategies accept `Op <- TRUE` and `Op <- FALSE` for an operator with parameters, which they refused as `operator or layout body replaced by a value`.
+- The symbolic strategies check a model whose configuration sets `VIEW`, which they refused. They visit every state, so a violation that the view hides from TLC is reported, and the row names `VIEW` in `not_applied`. The view has to be one that cannot fail, state variables and literals in tuples and records, since TLC ends with an error where a view fails; other views and `--compat=tlc` are still refused. See [D-067](docs/tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
+- The symbolic strategies check a model whose configuration sets `ALIAS`, which they refused. An alias changes how TLC prints a counterexample and nothing it checks, so the rows hold the states themselves and name `ALIAS` in `not_applied`.
 - `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively, and so does `--strategy symbolic-path`: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
 - A cfg substitution that makes a definition call itself, such as `Op <- B` with `B(n) == IF n = 0 THEN 2 ELSE Op(n - 1)`, is checked as a recursive operator; `dive check` aborted with a stack overflow. Recursion deeper than Core's limit is refused, as for a `RECURSIVE` operator.
 - The symbolic strategies accept a configuration's operator substitutions, `Op <- Other`, and module-scoped ones, `Op <- [Module] Other`, which they refused. Operator constants with parameters, `Op(a) = v`, are still refused by name.
@@ -23,7 +25,6 @@ are in git history.
 - The symbolic strategies read `SetToSeq` of a set of integers, Booleans, strings or model values. They refused it as `IR standard operator SequencesExtSetToSeq`.
 - The symbolic strategies check a specification with several initial predicates, such as `Init /\ Positive /\ [][Next]_v`, taking their conjunction as TLC does. They refused it. A refusal for a stateful operator now names the operator.
 - When a cfg gives an operator both a global value or substitution and a module-scoped one, such as `Len <- M1` and `Len <- [Sequences] M2`, `dive check` uses the global one, as TLC does; it used the scoped one and reported different states.
-- The symbolic strategies check a model whose configuration sets `ALIAS`, which they refused. An alias changes how TLC prints a counterexample and nothing it checks, so the rows hold the states themselves and name `ALIAS` in `not_applied`.
 - Named induction applies functions, tuples and sequences at indexes that depend on the state, such as `tab[x]`, instead of reporting `symbolic function index or binder element`.
 - The symbolic strategies read `IsFiniteSet`, as TLC answers it. They refused it as `IR standard operator FiniteSetsIsFiniteSet`. See the [symbolic guide](docs/user/symbolic.md).
 - The symbolic strategies read set maps and functions over several bound variables, as in `{e : a \in A, b \in B}` and `[a, b \in S |-> e]`. They refused them as `expected a single bound variable`.

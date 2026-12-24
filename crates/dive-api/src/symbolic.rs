@@ -47,7 +47,7 @@
 
 mod admission;
 use admission::safety_only;
-use admission::{check_config, check_substitutions};
+use admission::{check_config, check_substitutions, total_view};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -146,7 +146,7 @@ pub fn capabilities() -> &'static [&'static str] {
 ///     "---- MODULE Flag ----\nVARIABLE on\nInit == on = FALSE\nNext == on' = ~on\n====\n",
 ///     &dive_api::dive_sema::Options::default(),
 /// );
-/// let refused = symbolic::export(&analysis, "INIT Init\nNEXT Next\nVIEW on\n", InputFormat::Safety, Profile::Default);
+/// let refused = symbolic::export(&analysis, "INIT Init\nNEXT Next\nPOSTCONDITION Next\n", InputFormat::Safety, Profile::Default);
 /// let Err(ExportError::Unsupported { feature }) = refused else {
 ///     return Err("expected a named refusal".into());
 /// };
@@ -692,10 +692,11 @@ fn bind(
         |error| format!("invalid configuration: {}", error.message),
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
-    check_config(&cfg, orbits, searches)?;
+    check_config(&cfg, orbits, profile, searches)?;
     check_substitutions(&cfg, ir)?;
     let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
+    total_view(&m)?;
     let symmetry = m
         .prepare_symmetry(
             &cfg,
