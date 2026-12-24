@@ -24,13 +24,23 @@ independent trace validator before it is reported.
 Named inductive predicates and source obligations are checked from Rust
 ([below](#named-induction-and-source-obligations)).
 
-A symbolic strategy checks safety only: invariants and deadlock. Temporal
+A symbolic strategy checks safety only: invariants, deadlock and, where noted
+below, action properties. Temporal
 properties, fairness and expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
 without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
 searches one revision exhaustively, and so does `--strategy symbolic-path`; the
 other strategies refuse it, and `auto` runs Core.
+
+Action properties, `PROPERTY [][A]_v`, are checked by that exhaustive
+`symbolic` search, without symmetry, and by `symbolic-path` within its bounds
+and in its induction step. As in TLC, every step is checked, also one to a
+state already reached, one that leaves the `CONSTRAINT` and one an
+`ACTION_CONSTRAINT` rejects. A violation is `verdict:
+"action-property-violation"`, exit 13, with a validated trace that ends on the
+violating step. `PROPERTY []P` for a state predicate `P` is checked as an
+invariant. The other strategies refuse action properties, and `auto` runs Core.
 
 ## A first check
 
@@ -767,8 +777,9 @@ feature:
 - temporal properties, fairness, `VIEW` under `--compat=tlc`, in proofs and path
   queries a `VIEW` that is more than state variables and literals in tuples and
   records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
-  revision or a `symbolic-path` check, both without symmetry, stateful
-  operators and expressions outside the supported fragment;
+  revision or a `symbolic-path` check, both without symmetry, action properties
+  outside those checks, a `PROPERTY` that is a state predicate without `[]`,
+  stateful operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
   instantiated. `C` gets the value `dive check` gives it in the same
