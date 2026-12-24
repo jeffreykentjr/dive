@@ -103,11 +103,13 @@ fn path_bound(golden: &OracleResult) -> u64 {
     }
 }
 
-/// The two corpus models where D-062 makes a success of TLC's evaluation
-/// error. Their registry entries pin state counts, which paths do not have.
-const D062_MODELS: [&str; 2] = [
+/// The corpus models a strategy answers where D-062 makes a success of TLC's
+/// evaluation error. Their registry entries pin state counts, which paths do
+/// not have.
+const D062_MODELS: [&str; 3] = [
     "specifications/ExceptMember/ExceptMember.cfg",
     "specifications/FunctionMember/FunctionMember.cfg",
+    "specifications/MakeFcnMember/MakeFcnMember.cfg",
 ];
 
 fn refused(reason: impl Into<String>) -> ImplResult<OracleResult> {
@@ -507,7 +509,11 @@ impl Implementation for SymbolicImplementation {
         if !Self::own(result) {
             return None;
         }
-        d062(model, golden, result, diffs).or_else(|| d030(golden, result, diffs))
+        // D-062 is registered for the default profile only.
+        matches!(self.profile(), Some(Profile::Dive))
+            .then(|| d062(model, golden, result, diffs))
+            .flatten()
+            .or_else(|| d030(golden, result, diffs))
     }
 
     fn trace_validated(
@@ -533,6 +539,7 @@ impl Implementation for SymbolicImplementation {
 mod tests {
     use super::*;
     use crate::compare::{CompareContext, diff_results};
+    use crate::dive::DiveEngine;
     use serde_json::json;
 
     fn result(row: &Value) -> Option<OracleResult> {
@@ -782,6 +789,42 @@ mod tests {
         assert!(d062(model, &golden, &good, &wrong).is_none());
         let property = [diff("violated_property", json!("x"))];
         assert!(d062(model, &golden, &good, &property).is_none());
+    }
+
+    #[test]
+    fn d062_is_excused_only_in_the_default_profile() {
+        let mut implementation = SymbolicImplementation {
+            dive: DiveImplementation {
+                options: Vec::new(),
+                engine: DiveEngine::Core,
+                profile: Profile::Dive,
+                bin: "dive".into(),
+                module_path: Vec::new(),
+                provenance: None,
+                tmp_root: "tmp".into(),
+                cache_root: "cache".into(),
+            },
+            strategy: SymbolicStrategy::Path,
+        };
+        let golden = bare(Verdict::EvaluationError, Some(75), String::new());
+        let good = bare(Verdict::Success, Some(0), String::new());
+        let diffs = [diff("verdict", json!("success"))];
+        for model in D062_MODELS {
+            implementation.dive.profile = Profile::Dive;
+            assert!(
+                implementation
+                    .excuse(model, &golden, &good, &diffs)
+                    .is_some()
+            );
+            for profile in [Profile::Tlc, Profile::TlcWithOverrides(Vec::new())] {
+                implementation.dive.profile = profile;
+                assert!(
+                    implementation
+                        .excuse(model, &golden, &good, &diffs)
+                        .is_none()
+                );
+            }
+        }
     }
 
     #[test]

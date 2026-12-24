@@ -461,6 +461,58 @@ impl Ir {
         Some((out, id))
     }
 
+    /// A copy of this IR with one more expression, the conjunction of
+    /// `e = e` for each `e` of `items`. It holds in every state where they
+    /// all have values and fails to evaluate where one does not. `None` when
+    /// `items` is empty or names an expression this IR does not have.
+    ///
+    /// A consumer that must evaluate expressions it does not use, as TLC
+    /// evaluates a `VIEW`, checks this as one more invariant.
+    #[must_use]
+    pub fn with_self_equalities(&self, items: &[ExprId]) -> Option<(Self, ExprId)> {
+        let mut out = self.clone();
+        let mut equal = Vec::with_capacity(items.len());
+        for &e in items {
+            let args = Box::new([e, e]);
+            equal.push(out.push_like(
+                e,
+                Expr::Builtin {
+                    op: BuiltinOp::Eq,
+                    args,
+                },
+            )?);
+        }
+        let first = *items.first()?;
+        let id = out.push_like(
+            first,
+            Expr::Junction {
+                kind: JunctionKind::And,
+                bulleted: true,
+                items: equal.into(),
+            },
+        )?;
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some((out, id))
+    }
+
+    /// Appends `expr` with the source location and level of `like`.
+    fn push_like(&mut self, like: ExprId, expr: Expr) -> Option<ExprId> {
+        let node = self.exprs.get(like.index())?;
+        let (origin, level, effects) = (node.origin, node.level, node.effects);
+        let id = ExprId::from_index(self.exprs.len());
+        self.exprs.push(Node {
+            expr,
+            origin,
+            level,
+            effects,
+        });
+        if let Some(&sema) = self.sema_nodes.get(like.index()) {
+            self.sema_nodes.push(sema);
+        }
+        Some(id)
+    }
+
     /// Installs an explicitly verified local-class override on a definition.
     ///
     /// Returns false without mutation for a missing id, a non-native operator,
@@ -823,6 +875,36 @@ impl Ir {
     #[must_use]
     pub fn def_hash(&self, id: DefId) -> u64 {
         self.def(id).hash
+    }
+
+    /// A copy of this IR in which each listed definition's body is the
+    /// Boolean beside it, whatever its parameters, as a configuration's
+    /// `Op <- TRUE` or `Op <- FALSE` makes it. `None` when an entry names a
+    /// definition this IR does not have.
+    #[must_use]
+    pub fn with_boolean_bodies(&self, bodies: &[(DefId, bool)]) -> Option<Self> {
+        let mut out = self.clone();
+        for &(id, value) in bodies {
+            let body = out.defs.get(id.index())?.body;
+            let like = self.exprs.get(body.index())?;
+            let new = ExprId::from_index(out.exprs.len());
+            out.exprs.push(Node {
+                expr: Expr::Bool(value),
+                origin: like.origin,
+                level: Level::Constant,
+                effects: like.effects,
+            });
+            if let Some(&sema) = self.sema_nodes.get(body.index()) {
+                out.sema_nodes.push(sema);
+            }
+            let def = out.defs.get_mut(id.index())?;
+            def.body = new;
+            def.level = Level::Constant;
+            def.recursive = false;
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some(out)
     }
 
     /// Points every application of the standard operator `op` at `to`.
