@@ -4,10 +4,11 @@
 //! a strategy fills that file and leaves this one alone. The option rules
 //! are in [`usage`](super::usage).
 
+use super::VIEW_OBLIGATION;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::probe::Silent;
 use dive_symbolic::{
-    Constant, Error, Flow, InputFormat, Json, Options, Row, Session, SymbolicInput,
+    Constant, Error, Flow, InputFormat, Json, Options, Profile, Row, Session, SymbolicInput,
 };
 use serde_json::Value;
 
@@ -60,6 +61,7 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     let rows = &mut |row: &Row| {
         let mut row = row.clone();
         row.insert("profile", profile);
+        hide_view_obligation(&mut row);
         if !not_applied.is_empty() {
             let names = not_applied.iter().map(|name| Json::from(*name));
             row.insert("not_applied", Json::Array(names.collect()));
@@ -76,20 +78,39 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     }))
 }
 
+/// Takes the obligation that evaluates a `VIEW` out of the row's invariants.
+fn hide_view_obligation(row: &mut Row) {
+    if let Some(Json::Array(names)) = row.get("invariants") {
+        let mut names = names.clone();
+        names.retain(|name| *name != Json::from(VIEW_OBLIGATION));
+        row.insert("invariants", Json::Array(names));
+    }
+}
+
 /// The configuration statements a check accepts and does not apply, so
 /// every row can name them. `ALIAS` changes how TLC prints a
 /// counterexample and nothing it checks; the rows hold the states
-/// themselves. A file that cannot be read or parsed is reported by the
+/// themselves. `VIEW` makes TLC identify states by less than their values,
+/// and can hide a violation from it; the check visits every state (D-067).
+/// A file that cannot be read or parsed is reported by the
 /// strategy.
 fn not_applied(request: &CheckRequest) -> Vec<&'static str> {
     let (reading, _) = super::profile_options(request.profile());
-    let alias = request.revisions.iter().any(|revision| {
-        std::fs::read_to_string(&revision.config)
-            .ok()
-            .and_then(|text| dive_config::parse_with(&text, reading).into_config())
-            .is_some_and(|config| config.alias.is_some())
-    });
-    if alias { vec!["ALIAS"] } else { Vec::new() }
+    let configs: Vec<_> = request
+        .revisions
+        .iter()
+        .filter_map(|revision| std::fs::read_to_string(&revision.config).ok())
+        .filter_map(|text| dive_config::parse_with(&text, reading).into_config())
+        .collect();
+    let mut names = Vec::new();
+    if configs.iter().any(|config| config.alias.is_some()) {
+        names.push("ALIAS");
+    }
+    // The TLC profile refuses `VIEW`, so it applies to no row there.
+    if request.profile() != Profile::Tlc && configs.iter().any(|config| config.view.is_some()) {
+        names.push("VIEW");
+    }
+    names
 }
 
 enum Finished {

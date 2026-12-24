@@ -22,12 +22,13 @@ use std::time::Instant;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::probe::Silent;
 use dive_symbolic::{
-    Error, Finding, Flow, InputFormat, Options, Row, Session, StopReason, formats, pyjson, pyrepr,
+    Error, Finding, Flow, InputFormat, Mode, Options, Row, Session, StopReason, formats, pyjson,
+    pyrepr,
 };
 
 use super::super::budget;
-use super::super::request::{CheckRequest, Outcome, Replay, Revision};
-use super::super::{ExportError, export_revision, files, keyfile, validate};
+use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
+use super::super::{Applies, ExportError, files, keyfile, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `engine.py` labels its exporter.
 pub(in crate::symbolic) const FRONTEND: &str = "Dive frontend: ";
@@ -192,8 +193,21 @@ pub(super) fn export(
     request: &CheckRequest,
     revision: &Revision,
 ) -> Result<dive_symbolic::SymbolicInput, Error> {
-    export_revision(revision, InputFormat::Safety, request.profile())
-        .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
+    let searches = request.revisions.len() == 1
+        && request.mode == Mode::Search
+        && !request.refine_domains
+        && request.write_predicate.is_none()
+        && request.verify_predicate.is_none();
+    read_and_bind(
+        revision,
+        InputFormat::Safety,
+        request.profile(),
+        Applies {
+            failing_views: searches,
+            action_constraints: searches && matches!(request.strategy, Strategy::Symbolic),
+        },
+    )
+    .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
 
 /// The first bytes of the predicate file at `path`, one more than the file
@@ -241,7 +255,7 @@ fn validated(
 ) -> Result<(), Error> {
     let trace = validate::candidate(revision, finding.trace.to_json());
     if let Err(report) = validate::validate_trace(revision, &trace, Replay::of(request.profile())) {
-        return Err(Error::refusal(format!(
+        return Err(Error::Bug(format!(
             "{}{}",
             validate::FAILED,
             validate::tail(&report)

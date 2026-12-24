@@ -58,11 +58,34 @@ pub fn validate_trace(revision: &Revision, trace: &Json, replay: Replay) -> Resu
     replay_value(revision, &to_value(trace)?, replay)
 }
 
+/// [`validate_trace`] against `invariant` alone, for the counterexample of
+/// a proof of that one invariant: other configured invariants may fail earlier
+/// on the same behavior.
+pub(super) fn validate_property_trace(
+    revision: &Revision,
+    trace: &Json,
+    replay: Replay,
+    invariant: &str,
+) -> Result<(), String> {
+    replay_checks(revision, &to_value(trace)?, replay, Some(invariant))
+}
+
 /// [`validate_trace`] for a trace Core produced.
 pub(super) fn replay_value(
     revision: &Revision,
     trace: &Value,
     replay: Replay,
+) -> Result<(), String> {
+    replay_checks(revision, trace, replay, None)
+}
+
+/// Replays against every configured check, or with `only` as the sole
+/// invariant.
+fn replay_checks(
+    revision: &Revision,
+    trace: &Value,
+    replay: Replay,
+    only: Option<&str>,
 ) -> Result<(), String> {
     let options = TraceOptions {
         compat_tlc: replay.profile() == Profile::Tlc,
@@ -78,8 +101,12 @@ pub(super) fn replay_value(
     };
     let document = TraceDoc::from_json(trace)?;
     // The cfg is read in the replay's profile, as the route bound it.
-    let model = SpecModel::load(&revision.module, &revision.config, &options)
-        .map_err(|error| error.to_string())?;
+    let (module, config) = (&revision.module, &revision.config);
+    let model = match only {
+        Some(invariant) => SpecModel::load_only(module, config, &options, invariant),
+        None => SpecModel::load(module, config, &options),
+    }
+    .map_err(|error| error.to_string())?;
     let report = model
         .try_validate(&document)
         .map_err(|error| error.to_string())?;
@@ -216,7 +243,7 @@ Safe == x # 2
     }
 
     #[test]
-    fn each_route_refuses_a_candidate_the_validator_rejects() {
+    fn each_route_fails_on_a_candidate_the_validator_rejects() {
         let strategies = || {
             [
                 Strategy::Symbolic,
@@ -235,7 +262,7 @@ Safe == x # 2
         }
         for strategy in strategies() {
             let (status, row) = route(FORGED, strategy);
-            assert_eq!(status, Status::Unsupported, "{row:?}");
+            assert_eq!(status, Status::Error, "{row:?}");
             let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
             assert!(reason.starts_with(FAILED), "{row:?}");
         }
