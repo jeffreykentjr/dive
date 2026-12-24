@@ -70,7 +70,7 @@ fn always_conjunct(ir: &dive_ir::Ir, expr: ExprId, depth: usize) -> Option<ExprI
         kind: JunctionKind::And,
         items,
         ..
-    } = ir.expr(unfolded(ir, expr))
+    } = ir.expr(if depth == 0 { expr } else { unfolded(ir, expr) })
     else {
         return None;
     };
