@@ -115,6 +115,8 @@ mod symbolic_prime;
 mod symbolic_primed_membership;
 #[path = "../symbolic_property_others.rs"]
 mod symbolic_property_others;
+#[path = "../symbolic_property_replay.rs"]
+mod symbolic_property_replay;
 #[path = "../symbolic_quantifier_order.rs"]
 mod symbolic_quantifier_order;
 #[path = "../symbolic_random/main.rs"]

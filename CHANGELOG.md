@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `--property-proof` reports a violation of the proved property when another configured invariant fails earlier on the same behavior. It reported it as unsupported.
 - `--strategy symbolic --workers N` no longer gets slower than one thread on large models. The image threads shared a computed cache sized for one and recomputed each other's results; the cache now grows with the threads, up to four times the size and within the node budget of `--max-memory`. Results are unchanged. A large threaded run holds up to about a gigabyte more memory.
 - `--strategy symbolic --refine-domains` keeps the layers it has explored when it learns new set members and continues from them, instead of starting again from `Init`. Results are unchanged.
 - The symbolic strategies read `:>`, `@@`, `Assert`, `Print` and `PrintT`, which they refused as `IR standard operator`. A reached state with a failing `Assert` is refused by name, and nothing is printed ([D-066](docs/tlc-differences.md#d-066-symbolic-checks-print-nothing)). See the [symbolic guide](docs/user/symbolic.md).
