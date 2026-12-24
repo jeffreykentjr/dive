@@ -1,6 +1,6 @@
 //! What a symbolic check admits of a configuration and a model.
 
-use super::{ExportError, Profile, unsupported};
+use super::{ExportError, NamedExpr, Profile, internal, rejected, unsupported};
 use dive_ir::{DefId, ExprId, Ir};
 
 /// Whether `e` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
@@ -143,16 +143,100 @@ pub(super) fn check_substitutions(
     Ok(())
 }
 
-/// TLC evaluates the `VIEW` on every state it generates, and a view that
-/// fails there ends its check in an error. The engines do not evaluate it,
-/// so they admit only a view that cannot fail: state variables and literals,
-/// under tuples, records and definitions without parameters.
-pub(super) fn total_view(m: &dive_model::Model) -> Result<(), ExportError> {
-    match &m.view {
-        Some(view) if !total(m, view.pred.expr, 0) => Err(unsupported(
-            "a VIEW that is more than variables and literals in tuples and records",
-        )),
-        _ => Ok(()),
+/// The name of the invariant that evaluates a `VIEW`. No definition can
+/// have it, and no report shows it.
+pub(super) const VIEW_OBLIGATION: &str = "the VIEW expression";
+
+/// Binds the model, with a `VIEW` that could fail checked on every state.
+///
+/// TLC evaluates the view on each state it generates, and a view that fails
+/// there ends its check in an error. The strategies do not use the view, so
+/// one that cannot fail needs nothing: state variables and literals, under
+/// tuples, records and definitions without parameters. An exhaustive search
+/// (`searches`) evaluates any other as one more invariant, which refuses
+/// where it has no value; the other strategies do not visit every state, and
+/// refuse it. The flag returned says that the last invariant is the view.
+pub(super) fn bind_viewing(
+    ir: &std::sync::Arc<Ir>,
+    cfg: &dive_config::ModelConfig,
+    binding: &dive_model::BindOptions,
+    searches: bool,
+) -> Result<(dive_model::Model, bool), ExportError> {
+    let bind = |cfg: &dive_config::ModelConfig| {
+        dive_model::bind_reachable(ir.clone(), cfg, binding).map_err(|e| rejected(format!("{e:?}")))
+    };
+    let m = bind(cfg)?;
+    let (Some(view), Some(bound)) = (&cfg.view, &m.view) else {
+        return Ok((m, false));
+    };
+    if total(&m, bound.pred.expr, 0) {
+        return Ok((m, false));
+    }
+    let refused =
+        || unsupported("a VIEW that can fail, outside an exhaustive search of one revision");
+    if !searches {
+        return Err(refused());
+    }
+    // Binding it as an invariant rejects a view with primes or temporal
+    // operators.
+    let mut checked = cfg.clone();
+    checked.invariants.push(view.clone());
+    let m = bind(&checked).map_err(|_| unsupported("a VIEW that is not a state function"))?;
+    if m.invariants.last().is_none_or(|i| i.name != view.text) {
+        return Err(refused());
+    }
+    Ok((m, true))
+}
+
+/// When `viewed`, turns the last invariant, the view as bound, into the
+/// obligation that evaluates it.
+pub(super) fn view_obligation(
+    ir: std::sync::Arc<Ir>,
+    mut invariants: Vec<NamedExpr>,
+    viewed: bool,
+) -> Result<(std::sync::Arc<Ir>, Vec<NamedExpr>), ExportError> {
+    if !viewed {
+        return Ok((ir, invariants));
+    }
+    let view = invariants.pop().ok_or_else(|| internal("view"))?;
+    // The engines compare tuples of scalars only, so each component is
+    // evaluated on its own.
+    let mut items = Vec::new();
+    components(&ir, view.expr, 0, &mut items);
+    let (ir, expr) = ir
+        .with_self_equalities(&items)
+        .ok_or_else(|| internal("view"))?;
+    invariants.push(NamedExpr {
+        name: VIEW_OBLIGATION.into(),
+        expr,
+    });
+    Ok((std::sync::Arc::new(ir), invariants))
+}
+
+/// The expressions that evaluating `e` evaluates, through tuples, records and
+/// definitions without parameters, leaving out variables and literals.
+fn components(ir: &Ir, e: ExprId, depth: usize, out: &mut Vec<ExprId>) {
+    use dive_ir::{Expr, OpRef};
+    match ir.expr(e) {
+        Expr::Var { primed: false, .. } | Expr::Bool(_) | Expr::Num(_) | Expr::Str(_) => {}
+        Expr::Tuple(items) => {
+            for &item in items {
+                components(ir, item, depth + 1, out);
+            }
+        }
+        Expr::Record(fields) => {
+            for field in fields {
+                components(ir, field.value, depth + 1, out);
+            }
+        }
+        Expr::Def(d)
+        | Expr::Apply {
+            callee: OpRef::Def(d),
+            ..
+        } if depth < 64 && ir.def(*d).std.is_none() && ir.def(*d).params.is_empty() => {
+            components(ir, ir.def(*d).body, depth + 1, out);
+        }
+        _ => out.push(e),
     }
 }
 

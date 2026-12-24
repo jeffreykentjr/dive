@@ -1382,3 +1382,25 @@ error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCE
 fields = ["verdict", "counts.distinct_states", "counts.states_generated", "counts.depth"]
 justification = "D-068: `<<1, 2>>` and `<<>>` differ from every field name by length (ADR 0172), so EXCEPT leaves the record unchanged and the invariant holds. TLC stops at the initial state: a record takes string arguments only."
 link = "docs/divergences.md#d-068-except-on-a-record-at-a-tuple"
+
+[[divergence]]
+id = "d062-except-tupleacrosslengths"
+pattern = "specifications/TupleAcrossLengths/TupleAcrossLengths.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+fields = ["verdict", "counts.distinct_states", "counts.states_generated", "counts.depth"]
+justification = "D-062: TLA+ determines that the EXCEPT key is outside the domain, so the function is unchanged and the invariant holds; TLC stops comparing a string with an integer at the initial state."
+link = "docs/divergences.md#d-062-values-tla-leaves-unspecified"
+
+[[divergence]]
+id = "d062-except-tupleinproduct"
+pattern = "specifications/TupleInProduct/TupleInProduct.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+fields = ["verdict", "counts.distinct_states", "counts.states_generated", "counts.depth"]
+justification = "D-062: TLA+ determines that the EXCEPT key is outside the domain, so the function is unchanged and the invariant holds; TLC stops comparing a string with an integer at the initial state."
+link = "docs/divergences.md#d-062-values-tla-leaves-unspecified"
