@@ -777,31 +777,31 @@ impl Ir {
             .map(|(_, s)| *s)
     }
 
-    /// Prepares for a configuration's global entry on `root_def`, a
-    /// Java-implemented definition of the root module. TLC applies it to that
-    /// definition only, not to the other `INSTANCE` copies of the operator.
-    /// Where the specification uses such a copy, the root's uses become
-    /// applications of `root_def`, the copies' stay applications of the
-    /// operator, and this returns `true`.
-    pub fn split_std_uses(&mut self, root_def: DefId) -> bool {
+    /// Whether the specification applies another `INSTANCE` copy of the
+    /// Java-implemented operator that `root_def` defines, so that
+    /// [`Ir::split_std_uses`] has something to tell apart.
+    #[must_use]
+    pub fn uses_other_std_copy(&self, root_def: DefId) -> bool {
         let Some(op) = self.defs.get(root_def.index()).and_then(|d| d.std) else {
             return false;
         };
-        let applies = |node: &Node| matches!(&node.expr, Expr::Apply { callee: OpRef::Std(s), .. } if *s == op);
-        let written_by_user = |node: &Node| {
-            node.origin
-                .file
-                .and_then(|f| self.files.get(f.index()))
-                .is_some_and(|f| !f.standard)
+        self.other_std_uses.iter().any(|e| {
+            matches!(
+                self.exprs.get(e.index()).map(|node| &node.expr),
+                Some(Expr::Apply { callee: OpRef::Std(s), .. }) if *s == op
+            )
+        })
+    }
+
+    /// Prepares for a configuration's global entry on `root_def`, a
+    /// Java-implemented definition of the root module. TLC applies it to that
+    /// definition only, not to the other `INSTANCE` copies of the operator.
+    /// The root's uses become applications of `root_def`; the copies' stay
+    /// applications of the operator.
+    pub fn split_std_uses(&mut self, root_def: DefId) {
+        let Some(op) = self.defs.get(root_def.index()).and_then(|d| d.std) else {
+            return;
         };
-        let used = self.other_std_uses.iter().any(|e| {
-            self.exprs
-                .get(e.index())
-                .is_some_and(|node| applies(node) && written_by_user(node))
-        });
-        if !used {
-            return false;
-        }
         for (i, node) in self.exprs.iter_mut().enumerate() {
             #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
             let e = ExprId(i as u32);
@@ -819,7 +819,6 @@ impl Ir {
             }
         }
         self.split_std.push(root_def);
-        true
     }
 
     /// Whether an entry on `d` reaches the uses that name its operator: not

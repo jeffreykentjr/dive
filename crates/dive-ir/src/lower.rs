@@ -1293,7 +1293,13 @@ impl<'a> Lowerer<'a> {
                 node,
             );
             self.refuse(s, e);
-            if !self.is_root_symbol(op) {
+            // A standard module's own uses are never evaluated.
+            let written_by_user = self
+                .origin_of(node)
+                .file
+                .and_then(|f| self.files.get(f.index()))
+                .is_some_and(|f| !f.standard);
+            if written_by_user && !self.is_root_symbol(op) {
                 self.other_std_uses.insert(e);
             }
             return e;
