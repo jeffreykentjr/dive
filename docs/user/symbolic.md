@@ -146,7 +146,8 @@ Boolean or model value, where TLC stops with an error. A partial operator (`Head
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
-of `=>`, the disjuncts to its left and the binding. Where its error is
+of `=>`, the disjuncts to its left and the binding. A quantifier over integers
+or Booleans stops at the binding that decides it, in TLC's order. Where its error is
 possible there in a state the check reaches, it is refused by name:
 `Head(s) = 1 /\ s # <<>>` is refused when an empty `s` is reached, and
 `s # <<>> /\ Head(s) = 1` is not. A failure only in unreached states does
@@ -206,7 +207,10 @@ refused as `division by zero`, where `dive check` stops with TLC's error.
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
-source set. A primed
+source set. A second
+`x' = e` on a branch, or `UNCHANGED` of a variable already assigned, tests
+the value assigned, as TLC reads it (`--property-proof` still refuses this for
+a projected integer counter). A primed
 variable must be assigned before it is read. A primed expression such as
 `terminated'` reads every variable in it as primed, so each must be assigned
 by a conjunct to its left. A prime over an operator argument or `LET` value
@@ -661,6 +665,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
+| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
