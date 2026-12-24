@@ -905,8 +905,8 @@ pub(in crate::symbolic) struct Applies {
     /// It visits every reachable state of one revision, so it can evaluate a
     /// `VIEW` that could fail.
     pub(in crate::symbolic) failing_views: bool,
-    /// It is the exhaustive symbolic search, which alone applies an
-    /// `ACTION_CONSTRAINT`.
+    /// It is the exhaustive symbolic search or `symbolic-path`, which alone
+    /// apply an `ACTION_CONSTRAINT`.
     pub(in crate::symbolic) action_constraints: bool,
 }
 
