@@ -15,7 +15,5 @@ stage = "result"
 python = "refusal: repeated primed assignment, or repeated frame assignment (whole values); duplicate assignment x (bits)"
 rust = "the second assignment or UNCHANGED tests the value assigned, as TLC reads it"
 
-# The frozen probe record of FIX1560u's `unchanged-nested-duplicate` pinned
-# this refusal, so it is removed from `fixtures/probes/FIX1560u.json`. The
-# same module is `NestedUnchanged` in `conformance/corpus/symbolic-repeated-assignment`,
+# The same module is `NestedUnchanged` in `conformance/corpus/symbolic-repeated-assignment`,
 # graded against its TLC golden.
