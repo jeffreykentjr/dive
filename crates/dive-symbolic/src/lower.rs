@@ -1212,9 +1212,7 @@ impl Lower<'_> {
                 let defined = ir.def(frame.def).frame.get(r.slot.0 as usize);
                 match (binding, defined.map(|slot| &slot.kind)) {
                     (Some(Binding::Thunk(e, at)), _) => self.act(e, &at, path),
-                    (None, Some(SlotKind::LetValue(d))) => {
-                        self.act(ir.def(*d).body, &frame, path)
-                    }
+                    (None, Some(SlotKind::LetValue(d))) => self.act(ir.def(*d).body, &frame, path),
                     _ => self.guard(id, env, path),
                 }
             }
