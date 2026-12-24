@@ -949,3 +949,10 @@ id = "symbolic-constant-invariant"
 path = "conformance/corpus/symbolic-constant-invariant"
 license = "MIT"
 layout = "examples-manifest"
+
+# Action properties, `[][A]_v`, in the symbolic strategies (#1972).
+[[corpus]]
+id = "symbolic-step"
+path = "conformance/corpus/symbolic-step"
+license = "MIT"
+layout = "examples-manifest"

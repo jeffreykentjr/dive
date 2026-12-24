@@ -9,6 +9,8 @@ mod symbolic_action_agreement;
 mod symbolic_action_constraint;
 #[path = "../symbolic_action_position.rs"]
 mod symbolic_action_position;
+#[path = "../symbolic_action_property.rs"]
+mod symbolic_action_property;
 #[path = "../symbolic_action_quantifiers.rs"]
 mod symbolic_action_quantifiers;
 #[path = "../symbolic_action_selection.rs"]
