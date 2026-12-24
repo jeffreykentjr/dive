@@ -170,6 +170,13 @@ impl Lowering {
         })
     }
 
+    /// The function `f` as its own diagram, for a predicate on rows.
+    fn predicate(&mut self, manager: &mut Manager, f: &Bdd) -> Result<(Dag, Edge), Error> {
+        let mut dag = Dag::default();
+        let holds = self.edge(manager, f, &mut OrderedMap::new(), &mut dag)?;
+        Ok((dag, holds))
+    }
+
     /// `Rust.action`: one guarded update. Adjacent destination bits that
     /// copy a contiguous source field move together.
     fn action(
@@ -331,15 +338,11 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
     let constraint = if manager.is_true(&model.constraint) {
         None
     } else {
-        let mut dag = Dag::default();
-        let holds = lowering.edge(manager, &model.constraint, &mut OrderedMap::new(), &mut dag)?;
-        Some((dag, holds))
+        Some(lowering.predicate(manager, &model.constraint)?)
     };
     let escape = if model.has_invalid(manager) {
         let sources = model.invalid_union(manager)?;
-        let mut dag = Dag::default();
-        let holds = lowering.edge(manager, &sources, &mut OrderedMap::new(), &mut dag)?;
-        Some((dag, holds))
+        Some(lowering.predicate(manager, &sources)?)
     } else {
         None
     };

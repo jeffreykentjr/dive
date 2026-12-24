@@ -99,9 +99,10 @@ white = 2` while every reachable can holds at most `MaxBeanCount` beans. It
 records the states the step leaves from and refuses with `reachable source
 emits an assignment outside finite layout` only when it reaches one that its
 `CONSTRAINT` admits. `--prove-inductive` and `--verify-predicate` refuse the
-same way when the predicate holds such a state. The compiled, occupancy and
+same way when the predicate holds such a state. The occupancy and
 property-proof routes, and any check under `SYMMETRY`, still refuse such an
-action with `scalar assignment outside finite layout`.
+action with `scalar assignment outside finite layout`; the compiled strategy
+infers a layout instead.
 
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
