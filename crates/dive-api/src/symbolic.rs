@@ -56,7 +56,7 @@ use std::sync::Arc;
 
 use dive_eval::ConstBinding;
 
-pub use dive_ir::{DefId, ExprId, Ir};
+pub use dive_ir::{ConstId, DeclId, DefId, ExprId, Ir};
 use dive_symbolic::input::sorted_ir;
 pub use dive_symbolic::input::{
     Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry,
@@ -435,6 +435,32 @@ fn named(
         .collect()
 }
 
+/// The constant operator of `decl` and the definition the configuration
+/// replaces it with (`Op <- D`), when the engines can apply `D` wherever
+/// `Op` is applied: `D` is a top-level constant-level pure definition of a
+/// module that is not instantiated, with `Op`'s number of parameters.
+fn operator_constant(m: &dive_model::Model, decl: DeclId) -> Option<(ConstId, DefId)> {
+    let declared = m.ir.decl(decl);
+    let id = declared.constant?;
+    if declared.arity == 0 || declared.substituted {
+        return None;
+    }
+    let Some(ConstBinding::Def(target)) = m.evaluator.constant_binding(id) else {
+        return None;
+    };
+    let target = m.evaluator.redirected(target);
+    let def = m.ir.def(target);
+    let forbidden = dive_ir::Effects::IMPURE.union(dive_ir::Effects::LIVE_TLCGET);
+    let applies = u32::try_from(def.params.len()) == Ok(declared.arity)
+        && def.params.iter().all(|param| param.arity == 0)
+        && def.scope == dive_ir::DefScope::TopLevel
+        && def.std.is_none()
+        && def.level == dive_ir::Level::Constant
+        && !def.effects.intersects(forbidden)
+        && !m.ir.module(def.module).instantiated;
+    applies.then_some((id, target))
+}
+
 fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, ExportError> {
     // A constant of an instantiated module that every instance renames is
     // no longer read; it is written with the value of its target.
@@ -459,8 +485,11 @@ fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, Expor
     for &decl in m.ir.consts() {
         let c = m.ir.decl(decl);
         let id = c.constant.ok_or_else(|| internal("constant"))?;
-        if m.evaluator.constant_binding(id).is_none()
-            && (inlined.contains(&id) || !declared.contains(&decl) && !renamed.contains_key(&id))
+        // An operator the export writes out is no longer read.
+        if operator_constant(m, decl).is_some()
+            || m.evaluator.constant_binding(id).is_none()
+                && (inlined.contains(&id)
+                    || !declared.contains(&decl) && !renamed.contains_key(&id))
         {
             constants.push(Constant::Value(serde_json::json!({ "set": [] })));
             continue;
@@ -654,9 +683,14 @@ fn exported(
     let redirected = ir.with_redirects(&redirects);
     let redirected = redirected.as_ref().unwrap_or(ir);
     let replaced = redirected.with_boolean_bodies(&configured_booleans(m));
+    let replaced = replaced.as_ref().unwrap_or(redirected);
+    let operators: Vec<(ConstId, DefId)> =
+        m.ir.consts()
+            .iter()
+            .filter_map(|&decl| operator_constant(m, decl))
+            .collect();
     let resolved = replaced
-        .as_ref()
-        .unwrap_or(redirected)
+        .with_constant_operators(&operators)
         .with_renamings_resolved();
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));

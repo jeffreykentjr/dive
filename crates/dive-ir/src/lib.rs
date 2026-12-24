@@ -1006,6 +1006,34 @@ impl Ir {
         Some(out)
     }
 
+    /// A copy in which each application of a constant operator `c` names
+    /// the definition `to` the configuration replaces it with (`c <- to`),
+    /// also where the operator is passed as an argument.
+    #[must_use]
+    pub fn with_constant_operators(&self, replacements: &[(ConstId, DefId)]) -> Self {
+        let mut out = self.clone();
+        for &(c, to) in replacements {
+            for node in &mut out.exprs {
+                let Expr::Apply { callee, args } = &mut node.expr else {
+                    continue;
+                };
+                for arg in args.iter_mut() {
+                    if let Arg::Op { op, .. } = arg
+                        && *op == OpRef::Const(c)
+                    {
+                        *op = OpRef::Def(to);
+                    }
+                }
+                if *callee == OpRef::Const(c) {
+                    *callee = OpRef::Def(to);
+                }
+            }
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        out
+    }
+
     /// The definitions reachable from `roots`: through uses, `LET`s and
     /// operator arguments, but not into the TLA+ bodies of Java overrides,
     /// which are never evaluated. Indexed by [`DefId`].
@@ -1043,6 +1071,40 @@ impl Ir {
             }
         }
         seen
+    }
+
+    /// Points every use of `d` at a new definition of the same name, and
+    /// returns it. A configuration entry on the uses of `d` is bound to the
+    /// new one, so that `d` itself keeps its body for an `H <- d`, which TLC
+    /// gives that body. The new definition must be replaced: its own body is
+    /// never to be evaluated.
+    pub fn split_uses(&mut self, d: DefId) -> DefId {
+        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+        let uses = DefId(self.defs.len() as u32);
+        for node in &mut self.exprs {
+            if let Expr::Def(x) = &mut node.expr
+                && *x == d
+            {
+                *x = uses;
+            }
+            for op in node.expr.op_refs_mut() {
+                if *op == OpRef::Def(d) {
+                    *op = OpRef::Def(uses);
+                }
+            }
+        }
+        let mut copy = self.def(d).clone();
+        let mut placeholder = self.node(copy.body).clone();
+        placeholder.expr = Expr::Bool(false);
+        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+        let body = ExprId(self.exprs.len() as u32);
+        self.exprs.push(placeholder);
+        let sema = self.sema_nodes.get(copy.body.index()).copied();
+        self.sema_nodes.extend(sema);
+        copy.body = body;
+        copy.recursive = false;
+        self.defs.push(copy);
+        uses
     }
 
     /// For each expression, the definition whose frame it is evaluated in
