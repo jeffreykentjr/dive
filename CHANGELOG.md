@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies evaluate `UNCHANGED` where an action is read as a value, as in an `ACTION_CONSTRAINT`. They refused it.
 - `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively, and so does `--strategy symbolic-path`: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
 - `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
 - The symbolic strategies read `SetToSeq` of a set of integers, Booleans, strings or model values. They refused it as `IR standard operator SequencesExtSetToSeq`.
