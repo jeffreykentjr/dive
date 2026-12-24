@@ -46,6 +46,6 @@ fn a_global_entry_wins_over_a_module_scoped_one() {
         })
         .expect("check")
         .to_json();
-        assert_eq!(report["verdict"], "safety-violation");
+        assert_eq!(report["verdict"], "invariant-violation");
     }
 }
