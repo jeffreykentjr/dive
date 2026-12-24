@@ -5,12 +5,16 @@
 
 #[path = "../symbolic_action_agreement.rs"]
 mod symbolic_action_agreement;
+#[path = "../symbolic_action_constraint.rs"]
+mod symbolic_action_constraint;
 #[path = "../symbolic_action_position.rs"]
 mod symbolic_action_position;
 #[path = "../symbolic_action_quantifiers.rs"]
 mod symbolic_action_quantifiers;
 #[path = "../symbolic_action_selection.rs"]
 mod symbolic_action_selection;
+#[path = "../symbolic_alias.rs"]
+mod symbolic_alias;
 #[path = "../symbolic_bigint.rs"]
 mod symbolic_bigint;
 #[path = "../symbolic_boolean_cells.rs"]
@@ -47,10 +51,14 @@ mod symbolic_except_clauses;
 mod symbolic_except_domain;
 #[path = "../symbolic_except_index.rs"]
 mod symbolic_except_index;
+#[path = "../symbolic_except_key_kind.rs"]
+mod symbolic_except_key_kind;
 #[path = "../symbolic_finite_set.rs"]
 mod symbolic_finite_set;
 #[path = "../symbolic_flash_actions.rs"]
 mod symbolic_flash_actions;
+#[path = "../symbolic_folds.rs"]
+mod symbolic_folds;
 #[path = "../symbolic_formats.rs"]
 mod symbolic_formats;
 #[path = "../symbolic_fragment.rs"]
@@ -61,6 +69,8 @@ mod symbolic_golden;
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
 mod symbolic_implies_equiv;
+#[path = "../symbolic_init_conjunction.rs"]
+mod symbolic_init_conjunction;
 #[path = "../symbolic_init_functions.rs"]
 mod symbolic_init_functions;
 #[path = "../symbolic_init_only_bounds.rs"]
@@ -85,6 +95,8 @@ mod symbolic_layout_invariant;
 mod symbolic_lazy_arguments;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
+#[path = "../symbolic_multiple_binders.rs"]
+mod symbolic_multiple_binders;
 #[path = "../symbolic_nat_function_space.rs"]
 mod symbolic_nat_function_space;
 #[path = "../symbolic_occupancy.rs"]
@@ -105,6 +117,8 @@ mod symbolic_primed_membership;
 mod symbolic_property_others;
 #[path = "../symbolic_property_replay.rs"]
 mod symbolic_property_replay;
+#[path = "../symbolic_quantifier_order.rs"]
+mod symbolic_quantifier_order;
 #[path = "../symbolic_random/main.rs"]
 mod symbolic_random;
 #[path = "../symbolic_reachable_escape.rs"]
@@ -121,12 +135,18 @@ mod symbolic_record_functions;
 mod symbolic_record_init;
 #[path = "../symbolic_rejection_diagnostics.rs"]
 mod symbolic_rejection_diagnostics;
+#[path = "../symbolic_repeated_assignment.rs"]
+mod symbolic_repeated_assignment;
+#[path = "../symbolic_seq_membership.rs"]
+mod symbolic_seq_membership;
 #[path = "../symbolic_sequence_domain.rs"]
 mod symbolic_sequence_domain;
 #[path = "../symbolic_sequences.rs"]
 mod symbolic_sequences;
 #[path = "../symbolic_set_map.rs"]
 mod symbolic_set_map;
+#[path = "../symbolic_set_to_seq.rs"]
+mod symbolic_set_to_seq;
 #[path = "../symbolic_sets_of_sets.rs"]
 mod symbolic_sets_of_sets;
 #[path = "../symbolic_state_guards.rs"]
@@ -139,6 +159,8 @@ mod symbolic_std_guards;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
+#[path = "../symbolic_tlc_module.rs"]
+mod symbolic_tlc_module;
 #[path = "../symbolic_tuple_equality.rs"]
 mod symbolic_tuple_equality;
 #[path = "../symbolic_tuples.rs"]

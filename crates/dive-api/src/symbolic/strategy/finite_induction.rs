@@ -218,7 +218,8 @@ fn certify(
     }
     let result = match &request.verify_predicate {
         Some(path) => match job.verify(path) {
-            Err(Error::Refusal(reason)) => {
+            Err(error) if error.refusal_reason().is_some() => {
+                let reason = error.to_string();
                 let mut row = job.row();
                 row.insert("proof", "inconclusive")
                     .insert("failed_obligation", reason);
@@ -234,7 +235,8 @@ fn certify(
             row.insert("verdict", "stopped").insert("reason", reason);
             job.report(row, Status::Stopped)
         }
-        Err(Error::Refusal(reason)) => {
+        Err(error) if error.refusal_reason().is_some() => {
+            let reason = error.to_string();
             let mut row = job.row();
             row.insert("verdict", "unsupported")
                 .insert("reason", reason);
