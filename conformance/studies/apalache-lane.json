@@ -1,19 +1,19 @@
 {
   "oracle": "apalache-3fd4af603",
-  "queries": 69,
+  "queries": 113,
   "totals": {
     "symbolic": {
-      "agree": 28,
+      "agree": 40,
       "masked": 1,
-      "oracle-refused": 7,
+      "oracle-refused": 8,
       "dive-inconclusive": 1,
-      "dive-unsupported": 32
+      "dive-unsupported": 63
     },
     "symbolic-path": {
-      "agree": 50,
+      "agree": 86,
       "masked": 1,
-      "oracle-refused": 7,
-      "dive-unsupported": 11
+      "oracle-refused": 8,
+      "dive-unsupported": 18
     }
   },
   "rows": [
@@ -1385,6 +1385,1012 @@
       "dive": {
         "verdict": "unsupported",
         "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/FlashProtocol/APFlashWithMutex@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "MemDataProp",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/FlashProtocol/APFlashWithMutex@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "MemDataProp",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Composing/APHourClock@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "HCini",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Composing/APHourClock@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/HourClock/APHourClock2@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "HCini",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/HourClock/APHourClock2@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/acp/APACP_SB@seeded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a Boolean expression"
+      }
+    },
+    {
+      "query": "examples/specifications/acp/APACP_SB@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/bosco/APbosco@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Lemma4_0",
+        "length": 4
+      }
+    },
+    {
+      "query": "examples/specifications/bosco/APbosco@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Lemma4_0",
+        "length": 4
+      }
+    },
+    {
+      "query": "examples/specifications/glowingRaccoon/APclean@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "preservationInvariant",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/glowingRaccoon/APclean@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/nbacg_guer01/APnbacg_guer01@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TypeOK",
+        "length": 2
+      }
+    },
+    {
+      "query": "examples/specifications/nbacg_guer01/APnbacg_guer01@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TypeOK",
+        "length": 2
+      }
+    },
+    {
+      "query": "examples/specifications/CoffeeCan/APCoffeeCan@seeded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "symbolic path source emits outside the finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/CoffeeCan/APCoffeeCan@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanCMPWithMutex@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Lemma_1",
+        "length": 6
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanCMPWithMutex@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Lemma_1",
+        "length": 6
+      }
+    },
+    {
+      "query": "examples/specifications/MisraReachability/APParReach@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Inv",
+        "length": 3
+      }
+    },
+    {
+      "query": "examples/specifications/MisraReachability/APParReach@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APMCInnerFIFO@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "ChannelTypeInvariants",
+        "length": 8
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APMCInnerFIFO@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/ReadersWriters/APReadersWriters@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Safety",
+        "length": 4
+      }
+    },
+    {
+      "query": "examples/specifications/ReadersWriters/APReadersWriters@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Liveness/APHourClock@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "HCini",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Liveness/APHourClock@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/ewd840/APEWD840@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TerminationDetection",
+        "length": 2
+      }
+    },
+    {
+      "query": "examples/specifications/ewd840/APEWD840@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TerminationDetection",
+        "length": 2
+      }
+    },
+    {
+      "query": "examples/specifications/c1cs/APc1cs@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Validity",
+        "length": 2
+      }
+    },
+    {
+      "query": "examples/specifications/c1cs/APc1cs@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Validity",
+        "length": 2
+      }
+    },
+    {
+      "query": "examples/specifications/glowingRaccoon/APstages@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TypeOK",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/glowingRaccoon/APstages@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/MissionariesAndCannibals/APMissionariesAndCannibals@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Solution",
+        "length": 9
+      }
+    },
+    {
+      "query": "examples/specifications/MissionariesAndCannibals/APMissionariesAndCannibals@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Solution",
+        "length": 9
+      }
+    },
+    {
+      "query": "examples/specifications/FiniteMonotonic/APReplicatedLog@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Safety",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/FiniteMonotonic/APReplicatedLog@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/HourClock/APHourClock@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "HCini",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/HourClock/APHourClock@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Liveness/APLiveHourClock@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "HCini",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Liveness/APLiveHourClock@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/chang_roberts/APChangRoberts@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Correctness",
+        "length": 4
+      }
+    },
+    {
+      "query": "examples/specifications/chang_roberts/APChangRoberts@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Correctness",
+        "length": 4
+      }
+    },
+    {
+      "query": "examples/specifications/ewd840/APSyncTerminationDetection@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TDCorrect",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/ewd840/APSyncTerminationDetection@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TDCorrect",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/lamport_mutex/APLamportMutex@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Mutex",
+        "length": 2
+      }
+    },
+    {
+      "query": "examples/specifications/lamport_mutex/APLamportMutex@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/tcp/APtcp@seeded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "sequence operator exceeds 16384 alternatives"
+      }
+    },
+    {
+      "query": "examples/specifications/tcp/APtcp@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/CigaretteSmokers/APCigaretteSmokers@seeded",
+      "strategy": "symbolic-path",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/CigaretteSmokers/APCigaretteSmokers@seeded",
+      "strategy": "symbolic",
+      "grade": "oracle-refused",
+      "apalache": "refused"
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/AsynchronousInterface/APAsynchInterface@seeded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "symbolic path source emits outside the finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/AsynchronousInterface/APAsynchInterface@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/AsynchronousInterface/APChannel@seeded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "symbolic path source emits outside the finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/AsynchronousInterface/APChannel@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/bcastFolklore/APbcastFolklore@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TypeOK",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/bcastFolklore/APbcastFolklore@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/Moving_Cat_Puzzle/APCat@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TypeOK",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/Moving_Cat_Puzzle/APCat@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/Disruptor/APDisruptor_MPMC@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "NoDataRaces",
+        "length": 6
+      }
+    },
+    {
+      "query": "examples/specifications/Disruptor/APDisruptor_MPMC@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APInnerFIFOInstanced@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "ChannelTypeInvariants",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APInnerFIFOInstanced@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APChannel@seeded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "symbolic path source emits outside the finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APChannel@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/spanning/APspanning@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TypeOK",
+        "length": 2
+      }
+    },
+    {
+      "query": "examples/specifications/spanning/APspanning@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/Disruptor/APDisruptor_SPMC@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "NoDataRaces",
+        "length": 10
+      }
+    },
+    {
+      "query": "examples/specifications/Disruptor/APDisruptor_SPMC@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/DieHard/APDieHarder@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TypeOK",
+        "length": 4
+      }
+    },
+    {
+      "query": "examples/specifications/DieHard/APDieHarder@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpanningTree/APSpanTree@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TypeOK",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/SpanningTree/APSpanTree@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Composing/APChannel@seeded",
+      "strategy": "symbolic-path",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "symbolic path source emits outside the finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/Composing/APChannel@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APInnerFIFO@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "ChannelTypeInvariants",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/SpecifyingSystems/FIFO/APInnerFIFO@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/transaction_commit/APTCommit@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TCConsistent",
+        "length": 3
+      }
+    },
+    {
+      "query": "examples/specifications/transaction_commit/APTCommit@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TCConsistent",
+        "length": 3
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanControl@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Coherence",
+        "length": 10
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanControl@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Coherence",
+        "length": 10
+      }
+    },
+    {
+      "query": "examples/specifications/FiniteMonotonic/APCRDT@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "Safety",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/FiniteMonotonic/APCRDT@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "expected a configured finite layout invariant named TypeInvariant"
+      }
+    },
+    {
+      "query": "examples/specifications/barriers/APBarrier@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TypeOK",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/barriers/APBarrier@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/ewd426/APTokenRing@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "TypeOK",
+        "length": 1
+      }
+    },
+    {
+      "query": "examples/specifications/ewd426/APTokenRing@seeded",
+      "strategy": "symbolic",
+      "grade": "dive-unsupported",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "unsupported",
+        "reason": "reachable source emits an assignment outside finite layout"
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanData@seeded",
+      "strategy": "symbolic-path",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "DataProp",
+        "length": 10
+      }
+    },
+    {
+      "query": "examples/specifications/GermanProtocol/APGermanData@seeded",
+      "strategy": "symbolic",
+      "grade": "agree",
+      "apalache": "violation",
+      "obligation": "bounded",
+      "dive": {
+        "verdict": "invariant-violation",
+        "property": "DataProp",
+        "length": 10
       }
     }
   ]

@@ -173,7 +173,10 @@ pub(super) fn primed_choice(
     if call.assigned.contains_key(&var) {
         return Ok(false);
     }
-    let domain = member_domain(cx, call, *right)?;
+    let before = std::mem::replace(&mut cx.model.enumerating, true);
+    let domain = member_domain(cx, call, *right);
+    cx.model.enumerating = before;
+    let domain = domain?;
     next_choices(cx, &domain, &mut |cx, included, value| {
         let active = cx.manager.and(&call.guard, &included)?;
         // A member of a state-dependent set under a false guard is no
@@ -203,6 +206,18 @@ pub(super) fn next_choices(
     domain: &Value,
     emit: &mut EmitChoice<'_>,
 ) -> Result<(), Error> {
+    let subsets;
+    let domain = match domain {
+        // Every function or record once, as in `Init`.
+        Value::FunctionSpace(_) | Value::RecordSpace(_) => {
+            return initial_choices(cx, domain, emit);
+        }
+        Value::PowerSet(power) => {
+            subsets = ops::subset_choices(cx, &power.domain)?;
+            &subsets
+        }
+        other => other,
+    };
     let Value::Members(members) = domain else {
         return Err(Error::refusal("Next choice over a non-atomic set"));
     };

@@ -15,6 +15,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
 | Non-terminating self-referential substitution (D-069) | `Op <- B`, where `B` uses `Op` without ever stopping, overflows the Java stack (`This was a Java StackOverflowError`, exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches it) | Refuses at the recursion depth limit (`unsupported`, exit 3), as for a non-terminating `RECURSIVE` operator | `--compat=tlc` does the same; a documented gap | refusing | default (a resource limit) | `a_self_referential_substitution_is_a_recursive_operator` in `crates/dive-api/tests/core_self_substitution.rs`; D-069 |
+| Symbolic checks print nothing (D-066) | `Print` and `PrintT` write a line at each evaluation | The symbolic strategies evaluate the message, give TLC's value and print nothing; `dive check` prints | None | permanent | default | `symbolic-tlc-module` `TlcOps/TlcOps.cfg` |
 | Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
 | Apalache's `Gen` and `Guess` (D-064) | Evaluates the placeholder body in `Apalache.tla` (`Gen(n) == {}`, `Guess(S) == CHOOSE x \in S: TRUE`), so a spec that Apalache finds a violation in can report success | Refuses by name (`unsupported`, exit 3) when a checked definition reaches either; a cfg that replaces the name is honored | `--compat=tlc` evaluates the body, as TLC does | changing | default (owner may overrule, see open questions) | `apalache_placeholders_are_refused_by_default_and_kept_under_compat` in `crates/dive-api/tests/core_default.rs` |
 | Lexical binding of `@` in EXCEPT (D-063) | A local operator applied from another EXCEPT update reads the caller's `@` | The operator reads the `@` of its enclosing update | Core and trace replay use the update at the call site under `--compat=tlc`. Symbolic checking refuses that case by name. | changing | default | `except-lexical-at` `AtLet/AtLet.cfg`; `closure-at-other`; D-063 |
@@ -29,7 +30,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | One `JavaTime` per run (`--java-time`; D-054) | `JavaTime` reads the clock (milliseconds, masked to 31 bits) on every evaluation, so two evaluations in one run can differ and no seed reproduces a run that uses it | One value for the whole run, as `JavaTime == CHOOSE n \in Nat` in `TLC.tla` means: the clock read once at start-up, or `--java-time`; reported as `options.java_time` and recorded in trace documents, so `--seed` with `--java-time` replays the run | the same under `--compat=tlc`, a documented gap | changing | default in both profiles | `crates/dive-api/tests/java_time.rs`, `crates/dive-cli/tests/java_time_replay.rs` |
 | Negative and wide cfg integers (default; D-052) | `N = -1` in a `.cfg` is not an integer: `-` is a model value and `1` starts an entry with no `=`, so TLC rejects the file (5006, exit 151). A numeral beyond 2^31 - 1 fails with `GENERAL` (1000, exit 255) | `-` directly followed by decimal digits is the TLA+ integer, in values and in sets; a `-` followed by a space stays a model value. Decimal numerals of any size are exact integers | `--compat=tlc` keeps TLC's 5006 and `GENERAL` rejections | changing | default (owner, 2026-12-11) | `crates/dive-config/tests/negative.rs`, `crates/dive-config/tests/wide.rs`, `negative_cfg_integers_follow_the_profile` in `crates/dive-cli/tests/cli.rs`; corpus `cfg-wide-integers`; Examples `Disruptor/APDisruptor_MPMC.cfg` and `APDisruptor_SPMC.cfg` (`NULL = -1`) |
 | One value per LET-bound draw (Core; D-050) | A `LET` that `Init` or an action binds around the expression using it is evaluated again at every use, so `LET s == RandomElement({1, 2}) IN x' = s + s` can assign 3 | One value per evaluation of the `LET`, its TLA+ meaning | `--compat=tlc` refuses by name a second use in one conjunct, a use under a quantifier and a use after a conjunct with several successors; a single earlier use runs with TLC's draws; a use in two conjuncts refuses in both profiles | changing | default on Core | `let-random-reuse` corpus; `a_reused_let_draw_is_one_value_by_default_and_refused_under_compat` in `crates/dive-api/tests/core_random.rs`; fixture `RndLetRedraw` |
-| Inductive-safety proofs (`--prove-inductive`, `--verify-predicate`, `--property-proof`, `--strategy finite-induction`, `--strategy symbolic-path --k-induction`; D-049) | No proof verdict: safety is established only by exhausting the reachable states, and the report carries their counts | Core BFS; no proof verdict | The symbolic strategies report `proof: "inductive-safety"` (path rows: `verdict: "inductive-safety"`, `model_proved: true`), exit 0 and no state counts, after proving initial inclusion, preservation and the requested safety obligations; an undischarged obligation is `inconclusive`, exit 2, never a violation; `DIVE_COMPAT=tlc` does not change it and finite induction refuses that profile | changing (opt-in) | implemented in the in-process symbolic strategies | Symbolic regression suite: the predicate cases of `check_source.py`, `check_property_proof.py`, `test_finite_certificate.py`, `test_bounded_path.py`; frozen probe digests in `crates/dive-symbolic/tests/fixtures/probes/` |
+| Inductive-safety proofs (`--prove-inductive`, `--verify-predicate`, `--property-proof`, `--strategy finite-induction`, `--strategy symbolic-path --k-induction`; D-049) | No proof verdict: safety is established only by exhausting the reachable states, and the report carries their counts | Core BFS; no proof verdict | The symbolic strategies report `proof: "inductive-safety"` (path rows: `verdict: "inductive-safety"`, `model_proved: true`), exit 0 and no state counts, after proving initial inclusion, preservation and the requested safety obligations; an undischarged obligation is `inconclusive` (path rows: `induction-inconclusive`), exit 3, never a violation; `DIVE_COMPAT=tlc` does not change it and finite induction refuses that profile | changing (opt-in) | implemented in the in-process symbolic strategies | Symbolic regression suite: the predicate cases of `check_source.py`, `check_property_proof.py`, `test_finite_certificate.py`, `test_bounded_path.py`; frozen probe digests in `crates/dive-symbolic/tests/fixtures/probes/` |
 | Later `Next` error under a temporal property (D-053) | TLC reports the first of several evaluation errors in its own search order, so a temporal error can be named before a `Next` error on a later state | Report the `Next` error Core reaches once `dive-trace` validates it; refuse by name otherwise | `--compat=tlc` reports it only when the erroring state is the only state outside Init and every temporal formula evaluates there and on each initial state; refuses by name otherwise (documented gap) | changing | default on Core | `LaterTableauNextError` (`next-error-temporal`); `crates/dive-api/tests/temporal_next_certification.rs` |
 | Temporal formulas TLC refuses at start-up (D-048) | TLC stops before computing a state on a temporal-level `<=>` (2213) and on an action in a temporal formula outside `[]<>A` and `<>[]A` (2214), such as `<><<A>>_v` | Check the formula with its TLA+ meaning | `--compat=tlc` reports TLC's error, code and exit 255 | changing | default on Core | `temporal-startup-shapes` corpus; `crates/dive-api/tests/temporal_startup_shapes.rs` |
 | Finite predecessor function equation (D-046) | TLC reports an unbounded CHOOSE on the published LuPastry+ routing table | Construct the unique solution over the finite integer domain in predecessor order | The TLC comparison profile reports the named unbounded CHOOSE refusal | changing | default on Core | ADR 0165 and `crates/dive-api/tests/core_prefix_function.rs` |
@@ -105,6 +106,11 @@ The existing pinned `NxInLazyCup` control generates 10 states in TLC and 7
 in default Core, with 3 distinct states, depth 2 and no queued states in both:
 canonical enumeration removes the repeated `[a |-> 1]` from the lazy union.
 `core_rules` asserts that exact generated-count difference without an oracle edit.
+
+The symbolic strategies count the same way in both profiles. A union that
+`x' \in` enumerates over a set held in a variable yields each member once: with
+`s = [a : {1, 2}]`, `x' \in s \cup {[a |-> 1]}` generates 7 states where TLC
+generates 10.
 
 The same difference applies to initial membership. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
@@ -1233,7 +1239,8 @@ and ADR 0099.
 ADR 0107. `dive check --time-limit DURATION|none` and `--max-memory
 BYTES|auto|none` bound a whole check. Neither profile has a default time limit, as TLC has none
 (its `-Dtlc2.TLC.stopAfter` is a developer property); both profiles default to
-half of physical memory. An exhausted budget reports
+half of physical memory. A symbolic strategy takes half of the control
+group's limit where that is lower. An exhausted budget reports
 `verdict: "stopped"`, a `stopped` block and exit status 5 in both exit
 conventions; it never reports a verdict about the model. TLC's counterpart of
 an exhausted memory budget is `SYSTEM_OUT_OF_MEMORY` (1001–1003, exit 1 or
@@ -1578,6 +1585,13 @@ both profiles. A self-reference that stops, such as
 (`substitution-recursion` `GuardedSelfReference`). See
 [the user explanation](tlc-differences.md#d-069-a-self-referential-substitution-that-never-stops).
 
+## D-066: Symbolic checks print nothing
+
+The symbolic strategies work on sets of states, so `Print` and `PrintT` have no
+single evaluation to print from. They evaluate the message, return TLC's value
+and print nothing, in both profiles. Verdicts and counts are unchanged. See
+[the user explanation](tlc-differences.md#d-066-symbolic-checks-print-nothing).
+
 ## D-065: The violating successor of a wide next-state choice
 
 `WideIntervalNext` of the `interval-streaming` corpus starts at `x = -1` and
@@ -1665,8 +1679,9 @@ is `unsupported: undecided-unspecified-dependence`.
   `Cardinality({"", <<>>}) = 1` is TRUE; dive previously answered FALSE.
   `ToString` and `ToJson` read both as the empty sequence, at any depth:
   `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, where TLC gives
-  `"\"\""` twice. `Print`, `PrintT`, traces and files written keep the value
-  as written.
+  `"\"\""` twice. `IsFiniteSet("")` is TRUE, as for `<<>>`, where TLC reports
+  an error. `Print`, `PrintT`, traces and files written keep the value as
+  written.
 - *Functions over an open domain.* `=` refuses when an operand is a set of
   functions over an unbuilt domain such as `{TRUE, 1}`, and `\in` refuses
   for a function over that domain in such a set: the trace validator cannot
