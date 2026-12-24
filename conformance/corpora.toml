@@ -919,3 +919,11 @@ id = "substitution-standard-set"
 path = "conformance/corpus/substitution-standard-set"
 license = "MIT"
 layout = "examples-manifest"
+
+# `Bits` reached only through INSTANCE, where TLC keeps the TLA+ body beside
+# Bits.class.
+[[corpus]]
+id = "bits-instance"
+path = "conformance/corpus/bits-instance"
+license = "MIT"
+layout = "examples-manifest"
