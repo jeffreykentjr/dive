@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "kind": "apalache-query",
+  "oracle": "apalache-3fd4af603",
+  "query": {
+    "corpus": "examples",
+    "module": "specifications/glowingRaccoon/APstages.tla",
+    "name": "seeded",
+    "kind": "bounded",
+    "length": 10,
+    "config": "specifications/glowingRaccoon/APstages.cfg",
+    "invariants": [
+      "TypeOK"
+    ],
+    "temporal": [],
+    "safety": [],
+    "mutation": {
+      "file": "specifications/glowingRaccoon/stages.tla",
+      "old": "/\\ tee' = \"TooHot\"",
+      "new": "/\\ tee' = \"annealed\"",
+      "line": 30
+    }
+  },
+  "verdict": "violation",
+  "answers": [
+    {
+      "asked": {
+        "name": "bounded",
+        "init": null,
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "TypeOK"
+        ],
+        "temporal": [],
+        "length": 10
+      },
+      "verdict": "violation",
+      "violation_length": 1,
+      "violated": [
+        "TypeOK"
+      ]
+    }
+  ],
+  "provenance": {
+    "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
+    "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
+    "corpus_commit": "6a7b26a31c1a6aeec789b455e9bbfa3b3ad2728f",
+    "reason": "seeded peer-panel bugs",
+    "generator": "dive-conformance 0.3.0",
+    "generated_at": "2026-12-23T23:32:43Z"
+  }
+}

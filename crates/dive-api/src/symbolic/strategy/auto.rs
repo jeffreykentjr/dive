@@ -8,7 +8,7 @@ use dive_symbolic::model::Cx;
 use dive_symbolic::probe::Silent;
 use dive_symbolic::select::{self, Admitted, Bits};
 use dive_symbolic::witness::Trace;
-use dive_symbolic::{Error, Row, Status, formats, search, whole};
+use dive_symbolic::{Error, Row, Status, StopReason, formats, search, whole};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
@@ -32,7 +32,16 @@ pub(in crate::symbolic) fn run(
     let checked =
         on_engine_stack(|| check(request, revision, workers, &watch)).and_then(|checked| checked);
     watch.limits().check().map_err(|stop| watch.reason(stop))?;
-    let (strategy, mut row, status) = match checked.map_err(|error| watch.reason(error))? {
+    // A finite strategy that admitted the model and then could not finish it
+    // leaves the answer to Core, which has the rest of the budget.
+    let checked = match checked {
+        Ok(checked) => checked,
+        Err(error) => match fallback(&error) {
+            Some(reason) => Checked::Core(reason),
+            None => return Err(watch.reason(error)),
+        },
+    };
+    let (strategy, mut row, status) = match checked {
         Checked::Core(reason) => return Ok(Outcome::UseCore { reason }),
         Checked::Finite(strategy, row, status) => (strategy, row, status),
     };
@@ -46,6 +55,23 @@ pub(in crate::symbolic) fn run(
         .seconds(started.elapsed().as_secs_f64());
     rows(&row);
     Ok(Outcome::Done(status))
+}
+
+/// Why Core answers instead of a finite strategy that ended in `error`: a
+/// refusal or a size budget of its representation. `None` for a
+/// cancellation or a bug, which a counterexample the independent validator
+/// rejects is: a fault of the search to report and not to hide.
+fn fallback(error: &Error) -> Option<String> {
+    match error {
+        Error::Refusal(reason)
+        | Error::NeedsValuePermutation(reason)
+        | Error::Stopped(StopReason::Budget(reason)) => Some(reason.clone()),
+        Error::LeavesLayout(exit) => Some(exit.reason().to_owned()),
+        Error::Stopped(StopReason::NodeBudget { .. }) => {
+            Some("symbolic node budget exhausted".to_owned())
+        }
+        _ => None,
+    }
 }
 
 enum Checked {
@@ -105,13 +131,7 @@ fn check(
                 )?;
                 return Ok(Checked::Finite("compiled", row, status));
             }
-            // A recorded partial operator that a reached state meets is
-            // Core's evaluation error, which Core reports.
-            let deferred = !cx.model.no_partials(cx.manager);
-            let (row, trace) = match search::step(&mut cx) {
-                Err(Error::Refusal(reason)) if deferred => return Ok(Checked::Core(reason)),
-                checked => checked?,
-            };
+            let (row, trace) = search::step(&mut cx)?;
             symbolic_finding(revision, replay, row, trace)
         }
         _ => Err(Error::Bug("unknown automatic representation".to_owned())),
@@ -127,7 +147,7 @@ fn symbolic_finding(
     let status = if let Some(trace) = trace {
         let trace = validate::candidate(revision, trace.to_json());
         if let Err(report) = validate::validate_trace(revision, &trace, replay) {
-            return Err(Error::refusal(format!(
+            return Err(Error::Bug(format!(
                 "{}{}",
                 validate::FAILED,
                 validate::tail(&report)
@@ -139,4 +159,34 @@ fn symbolic_finding(
         Status::Success
     };
     Ok(Checked::Finite("symbolic", row, status))
+}
+
+#[cfg(test)]
+mod tests {
+    use dive_symbolic::{Error, LayoutExit, StopReason};
+
+    use super::fallback;
+
+    #[test]
+    fn a_representation_limit_falls_back_and_a_cancellation_does_not() {
+        let named = |error| fallback(&error);
+        assert_eq!(
+            named(Error::refusal("emits outside")).as_deref(),
+            Some("emits outside")
+        );
+        assert_eq!(
+            named(Error::Stopped(StopReason::NodeBudget { budget: 8 })).as_deref(),
+            Some("symbolic node budget exhausted")
+        );
+        assert_eq!(
+            named(Error::Stopped(StopReason::Budget("too large".to_owned()))).as_deref(),
+            Some("too large")
+        );
+        assert_eq!(named(Error::Stopped(StopReason::Canceled)), None);
+        assert_eq!(
+            named(Error::LeavesLayout(LayoutExit::Reached)).as_deref(),
+            Some(LayoutExit::Reached.reason())
+        );
+        assert_eq!(named(Error::Bug("broken".to_owned())), None);
+    }
 }

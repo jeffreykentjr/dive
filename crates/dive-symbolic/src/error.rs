@@ -53,6 +53,27 @@ impl fmt::Display for StopReason {
     }
 }
 
+/// Where a reached state's action leaves the finite layout. A caller that can
+/// answer over another layout matches this, not the reason's text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutExit {
+    /// The search reached a source of the step.
+    Reached,
+    /// A source in a layer of the bounded path takes the step.
+    PathSource,
+}
+
+impl LayoutExit {
+    /// The reason the row carries.
+    #[must_use]
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::Reached => "reachable source emits an assignment outside finite layout",
+            Self::PathSource => "symbolic path source emits outside the finite layout",
+        }
+    }
+}
+
 /// Why the engine did not produce a result.
 ///
 /// ```
@@ -72,6 +93,8 @@ pub enum Error {
     /// symmetry: a scalar value or a group action cannot be represented by
     /// swapping simple indices.
     NeedsValuePermutation(String),
+    /// A refusal because the layout does not hold a successor.
+    LeavesLayout(LayoutExit),
     /// The current coordinate system misses these reachable set members.
     Grow(Vec<Coord>),
     /// The edited model must be bound again in a fresh manager.
@@ -106,14 +129,38 @@ impl Error {
     /// ```
     #[must_use]
     pub fn is_unsupported(&self) -> bool {
-        matches!(self, Self::Refusal(_) | Self::NeedsValuePermutation(_))
+        matches!(
+            self,
+            Self::Refusal(_) | Self::NeedsValuePermutation(_) | Self::LeavesLayout(_)
+        )
+    }
+
+    /// The reason of a refusal, other than a request for value-permutation
+    /// symmetry.
+    ///
+    /// ```
+    /// use dive_symbolic::{Error, LayoutExit};
+    ///
+    /// let exit = Error::LeavesLayout(LayoutExit::Reached);
+    /// assert_eq!(exit.refusal_reason(), Some(exit.to_string()));
+    /// assert_eq!(Error::ChangedRelation.refusal_reason(), None);
+    /// ```
+    #[must_use]
+    pub fn refusal_reason(&self) -> Option<String> {
+        match self {
+            Self::Refusal(reason) => Some(reason.clone()),
+            Self::LeavesLayout(exit) => Some(exit.reason().to_owned()),
+            _ => None,
+        }
     }
 
     /// The status of a run that ends with this error.
     #[must_use]
     pub fn status(&self) -> Status {
         match self {
-            Self::Refusal(_) | Self::NeedsValuePermutation(_) => Status::Unsupported,
+            Self::Refusal(_) | Self::NeedsValuePermutation(_) | Self::LeavesLayout(_) => {
+                Status::Unsupported
+            }
             Self::Stopped(_) => Status::Stopped,
             Self::Grow(_) | Self::ChangedRelation | Self::Bug(_) => Status::Error,
         }
@@ -126,6 +173,7 @@ impl fmt::Display for Error {
             Self::Refusal(reason) | Self::NeedsValuePermutation(reason) | Self::Bug(reason) => {
                 f.write_str(reason)
             }
+            Self::LeavesLayout(exit) => f.write_str(exit.reason()),
             Self::Grow(_) => f.write_str("set-domain growth outside refinement"),
             Self::ChangedRelation => f.write_str("changed relation outside refinement"),
             Self::Stopped(reason) => reason.fmt(f),
