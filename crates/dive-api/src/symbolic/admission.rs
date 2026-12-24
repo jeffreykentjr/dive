@@ -85,10 +85,11 @@ pub(super) fn check_config(
 }
 
 /// TLC gives `H <- B` the definition `B` itself, not what another entry
-/// puts in `B`'s place, and Core follows that entry too. Such a
-/// configuration is refused: under a module-scoped entry for the target,
-/// whatever it replaces, and under a global one unless it replaces a
-/// constant without parameters.
+/// puts in `B`'s place. Core does the same for a module-scoped substitution
+/// of a specification's own operator. Elsewhere it follows the other entry,
+/// so such a configuration is refused: a module-scoped value for the target
+/// or a module-scoped entry on a standard operator, and a global substitution
+/// unless it replaces a constant without parameters.
 pub(super) fn check_substitutions(
     cfg: &dive_config::ModelConfig,
     ir: &Ir,
@@ -102,7 +103,22 @@ pub(super) fn check_substitutions(
             let declared = ir.decl(decl);
             declared.name == name.text && declared.arity == 0
         });
+        // A module-scoped substitution of such a target is bound to its uses.
+        let separated = ir
+            .root_def(&target.text)
+            .is_some_and(|d| ir.def(d).std.is_none());
         let configured = cfg.constants.iter().any(|other| {
+            if separated
+                && matches!(
+                    other,
+                    Substitution {
+                        module: Some(_),
+                        ..
+                    }
+                )
+            {
+                return false;
+            }
             let (configured, module) = match other {
                 Assignment { name, module, .. } | Substitution { name, module, .. } => {
                     (name, module)
