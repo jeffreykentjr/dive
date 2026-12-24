@@ -18,6 +18,10 @@ the source text and may miss or over-count a use.
 A specification with no golden, or one TLC cannot finish, stays in scope and is
 marked `ungraded`; it counts as neither answered nor blocked.
 
+A row passes only on `agree`. A model also counts as answered when it differs
+from TLC in a registered divergence (`expected`). `symbolic-path` asks about
+paths of a bounded length, so its agreement is bounded and verdict-only.
+
 It reads the reports of a symbolic lane run (any split by corpus) and the pinned
 corpus checkouts:
 
@@ -40,6 +44,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STRATEGIES = ("symbolic", "symbolic-path", "compiled", "auto")
 PASSED = ("agree", "expected")
+# A row is one tiny construct: only full agreement passes it.
+ROW_PASSED = "agree"
+AGREEMENT = {"symbolic-path": "bounded and verdict-only: paths up to the golden's depth or "
+             "counterexample length, no state counts"}
 # The closed list of reasons a specification is out of scope.
 OUT_OF_SCOPE = {
     "reals": "uses the Reals or RealTime module",
@@ -244,14 +252,15 @@ def unbounded_choose(text: str, cfg: str) -> bool:
     return False
 
 
-def scope(external: set[str], text: str, cfg: str, evaluated: bool = True) -> str:
-    """`in`, or a reason of the closed list. TLC cannot evaluate an unbounded
-    `CHOOSE`, so one in a model it `evaluated` to a verdict is never run."""
+def scope(external: set[str], text: str, cfg: str, verdict: str = "") -> str:
+    """`in`, or a reason of the closed list. `unbounded-choose` means TLC cannot
+    evaluate the `CHOOSE`: its `verdict` is an evaluation error and the model
+    reaches one. Goldens keep no message text, so that is the test."""
     if external & {"Reals", "RealTime"}:
         return "reals"
     if re.search(r"\b(IOEnv|IOExec)\w*", text):
         return "host-io"
-    if not evaluated and unbounded_choose(text, cfg):
+    if verdict == "evaluation-error" and unbounded_choose(text, cfg):
         return "unbounded-choose"
     return "in"
 
@@ -323,7 +332,7 @@ def blockers(outcome: str, needed: set[str], rows: dict[str, dict], strategy: st
     if outcome in PASSED:
         return []
     found = [] if outcome == "ungraded" else [outcome.removeprefix("refused: ")]
-    found += sorted(r for r in needed if rows[r][strategy] not in PASSED)
+    found += sorted(r for r in needed if rows[r][strategy] != ROW_PASSED)
     return found
 
 
@@ -341,7 +350,6 @@ def build(reports: dict[str, dict], table: dict, checkouts: dict[str, Path], gol
     for corpus, name in real:
         graded = not ungraded(outcomes["auto"][corpus, name], lane)
         verdict = outcomes["auto"][corpus, name].get("golden_verdict") or ""
-        evaluated = verdict in ("success", "deadlock") or verdict.endswith("-violation")
         checkout = checkouts[corpus]
         module = outcomes["auto"][corpus, name]["module"]
         cfg_path = checkout / name
@@ -352,7 +360,7 @@ def build(reports: dict[str, dict], table: dict, checkouts: dict[str, Path], gol
         needed &= set(rows)
         if not cfg_names(cfg, "PROPERTY"):
             needed -= TEMPORAL
-        entry = {"model": f"{corpus}/{name}", "scope": scope(external, text, cfg, evaluated), "blockers": {}}
+        entry = {"model": f"{corpus}/{name}", "scope": scope(external, text, cfg, verdict), "blockers": {}}
         for strategy in STRATEGIES:
             model = outcomes[strategy][corpus, name]
             entry[strategy] = status(model, lane) if graded else "ungraded"
@@ -371,9 +379,10 @@ def build(reports: dict[str, dict], table: dict, checkouts: dict[str, Path], gol
             "out_of_scope": dict(Counter(m["scope"] for m in models if m["scope"] != "in")),
             "answered": {s: sum(m[s] in PASSED for m in in_scope) for s in STRATEGIES},
             "rows": len(rows),
-            "rows_passing": {s: sum(r[s] in PASSED for r in rows.values()) for s in STRATEGIES},
+            "rows_passing": {s: sum(r[s] == ROW_PASSED for r in rows.values()) for s in STRATEGIES},
         },
         "out_of_scope_reasons": OUT_OF_SCOPE,
+        "agreement_is": AGREEMENT,
         "queue": {s: queue(models, s) for s in STRATEGIES},
         "rows": rows,
         "commands": {c["id"]: command_status(c, help_text) for c in table["command"]},
@@ -402,7 +411,7 @@ def encode(record: dict) -> str:
     queues = {s: {"rows": q["rows"], "refusals": [[ref(t), n] for t, n in q["refusals"]]}
               for s, q in record["queue"].items()}
     rows = {name: [ref(v[s]) for s in STRATEGIES] for name, v in record["rows"].items()}
-    head = {k: record[k] for k in ("schema", "head", "summary", "out_of_scope_reasons", "commands")}
+    head = {k: record[k] for k in ("schema", "head", "summary", "out_of_scope_reasons", "agreement_is", "commands")}
     if "apalache" in record:
         head["apalache"] = record["apalache"]
     head["strategies"] = list(STRATEGIES)

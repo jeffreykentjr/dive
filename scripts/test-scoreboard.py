@@ -41,7 +41,9 @@ class Census(unittest.TestCase):
         text = board.reachable([board.strip_comments(MODULE)], CFG)
         self.assertEqual(board.scope(set(), text, CFG), "in")
         self.assertEqual(board.scope(set(), text, "INIT Init"), "in")
-        self.assertEqual(board.scope(set(), text, "INIT Init", False), "unbounded-choose")
+        self.assertEqual(board.scope(set(), text, "INIT Init", "evaluation-error"), "unbounded-choose")
+        for verdict in ("", "success", "safety-violation", "assumption-failure"):
+            self.assertEqual(board.scope(set(), text, "INIT Init", verdict), "in")
         self.assertEqual(board.scope({"Reals"}, "", ""), "reals")
 
     def test_configuration_forms(self):
@@ -71,6 +73,37 @@ class Census(unittest.TestCase):
             (root / "b/Naturals.tla").write_text("---- MODULE Naturals ----\n====\n")
             sources, external = board.closure(root / "a/M.tla", root)
         self.assertEqual((len(sources), external), (2, {"Naturals"}))
+
+
+class WrongEngine(unittest.TestCase):
+    """What a wrong dive's report may not earn."""
+
+    def record(self, outcome):
+        lane = board.load_lane()
+        model = {"corpus": "examples", "model": "M.cfg", "module": "M.tla", "outcome": outcome,
+                 "golden_verdict": "safety-violation", "detail": "", "runs": []}
+        probe = {**model, "corpus": "scoreboard", "model": "P.cfg"}
+        reports = {s: {"models": [probe, model]} for s in board.STRATEGIES}
+        table = {"row": [{"id": "union", "probe": "P.cfg", "detect": "UNION"}], "command": []}
+        with tempfile.TemporaryDirectory() as temp:
+            (Path(temp) / "M.tla").write_text("---- MODULE M ----\nNext == UNION {}\n====\n")
+            return board.build(reports, table, {"examples": Path(temp)}, Path(temp), "", "h", lane)
+
+    def test_a_disagreement_passes_nothing(self):
+        for outcome in ("disagree", "timeout", "implementation-error"):
+            summary = self.record(outcome)["summary"]
+            self.assertEqual(set(summary["rows_passing"].values()), {0}, outcome)
+            self.assertEqual(set(summary["answered"].values()), {0}, outcome)
+
+    def test_a_registered_divergence_answers_a_model_but_passes_no_row(self):
+        record = self.record("expected-divergence")
+        self.assertEqual(set(record["summary"]["rows_passing"].values()), {0})
+        self.assertEqual(set(record["summary"]["answered"].values()), {1})
+
+    def test_agreement_passes_both(self):
+        summary = self.record("agree")["summary"]
+        self.assertEqual(set(summary["rows_passing"].values()), {1})
+        self.assertEqual(set(summary["answered"].values()), {1})
 
 
 class Queue(unittest.TestCase):
@@ -118,6 +151,7 @@ class Queue(unittest.TestCase):
 
     def test_encoding_is_json(self):
         record = {"schema": 1, "head": "h", "summary": {}, "out_of_scope_reasons": {},
+                  "agreement_is": board.AGREEMENT,
                   "commands": {}, "rows": {}, "queue": {}, "models": [
                       {"model": "a", "scope": "in", "blockers": {}, **dict.fromkeys(board.STRATEGIES, "agree")}]}
         self.assertEqual(json.loads(board.encode(record))["texts"], ["agree"])
