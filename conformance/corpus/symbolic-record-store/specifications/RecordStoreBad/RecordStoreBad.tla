@@ -8,5 +8,5 @@ Choose(c) == \E r \in [a : 0..1, s : {{}}] : f' = [f EXCEPT ![c] = r]
 Flip(c) == f' = [f EXCEPT ![c] = IF f[c].a = 1 THEN [a |-> 0, s |-> {}]
                                                 ELSE [a |-> 1, s |-> {1}]]
 Next == \E c \in Cells : Choose(c) \/ Flip(c)
-Holds == f[1].s # {1, 2} \/ f[2].s # {1}
+Holds == f[1].s # {1} \/ f[2].s # {1}
 ====
