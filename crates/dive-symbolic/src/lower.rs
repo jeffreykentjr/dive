@@ -67,6 +67,8 @@ struct Lower<'a> {
     mode: Mode,
     /// Reading under a prime (`e'`).
     primed: bool,
+    /// The values `@` names, innermost `EXCEPT` clause last.
+    old_values: Vec<TermId>,
     at: ExprId,
     /// Path condition of the value being lowered.
     cond: Vec<TermId>,
@@ -566,6 +568,19 @@ impl Lower<'_> {
                 self.primed = was;
                 out?
             }
+            Expr::ExceptAt => *self.old_values.last().ok_or("`@` outside EXCEPT")?,
+            Expr::Cartesian(sets) => {
+                let mut binds = Vec::new();
+                let mut body = Vec::new();
+                for set in sets {
+                    let domain = self.value(*set, env)?;
+                    let bind = self.fresh();
+                    binds.push((bind, domain));
+                    body.push(self.t(Term::Bound(bind)));
+                }
+                let body = self.t(Term::Tuple(body));
+                self.t(Term::Map { binds, body })
+            }
             other => return Err(format!("construct {}", other.tag())),
         })
     }
@@ -589,7 +604,10 @@ impl Lower<'_> {
                 Some(s) => Self::bind_slot(env, s, old),
                 None => env.clone(),
             };
-            self.value(value, &env)?
+            self.old_values.push(old);
+            let new = self.value(value, &env);
+            self.old_values.pop();
+            new?
         } else {
             self.except(old, rest, value, at, env)?
         };
@@ -1100,6 +1118,7 @@ fn build(input: &SymbolicInput) -> R<System> {
         depth: 0,
         mode: Mode::State,
         primed: false,
+        old_values: Vec::new(),
         at: input.init,
         cond: Vec::new(),
         faults: Vec::new(),

@@ -77,6 +77,22 @@ Inv == x < 3
 }
 
 #[test]
+fn except_at_and_cartesian_products_are_lowered() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE f
+Init == f = [p \in {1, 2} \X {3} |-> 0]
+Next == f' = [f EXCEPT ![<<1, 3>>] = @ + 1]
+Inv == f[<<1, 3>>] < 3
+====
+",
+        CFG,
+    );
+    assert!(system.is_ok(), "{:?}", system.err());
+}
+
+#[test]
 fn a_construct_outside_the_fragment_is_refused_by_name() {
     let refused = lower(
         r"---- MODULE Lowered ----
