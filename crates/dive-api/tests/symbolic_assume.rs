@@ -105,11 +105,7 @@ fn an_assumption_over_a_module_on_the_search_path_is_checked() -> Checked {
             rows.push(row.dumps().unwrap_or_default());
         });
         let _ = std::fs::remove_dir_all(&folder);
-        assert_eq!(
-            outcome?,
-            Outcome::Done(Status::Success),
-            "{name}: {rows:?}"
-        );
+        assert_eq!(outcome?, Outcome::Done(Status::Success), "{name}: {rows:?}");
     }
     Ok(())
 }
