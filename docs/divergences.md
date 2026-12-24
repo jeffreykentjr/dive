@@ -14,6 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| A constant both substituted and a target (D-071) | With `H <- B` and `B <- [M] E` on zero-arity `B`, precomputing `H` stores the body of `B` over the module-scoped entry, so `B` no longer means `E`; with a literal body it stops with an evaluation error | `H` has the body of `B` and `B` means `E`, as for operators with parameters | None; `--compat=tlc` does the same, a documented gap | permanent | default (standing correct-by-default ruling) | `substitution-precedence` `ChainedConstant/ChainedConstant.cfg`; D-071 |
 | Symbolic checks print nothing (D-066) | `Print` and `PrintT` write a line at each evaluation | The symbolic strategies evaluate the message, give TLC's value and print nothing; `dive check` prints | None | permanent | default | `symbolic-tlc-module` `TlcOps/TlcOps.cfg` |
 | Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
 | Apalache's `Gen` and `Guess` (D-064) | Evaluates the placeholder body in `Apalache.tla` (`Gen(n) == {}`, `Guess(S) == CHOOSE x \in S: TRUE`), so a spec that Apalache finds a violation in can report success | Refuses by name (`unsupported`, exit 3) when a checked definition reaches either; a cfg that replaces the name is honored | `--compat=tlc` evaluates the body, as TLC does | changing | default (owner may overrule, see open questions) | `apalache_placeholders_are_refused_by_default_and_kept_under_compat` in `crates/dive-api/tests/core_default.rs` |
@@ -1571,6 +1572,16 @@ shapes are checked in `crates/dive-api/tests/core_free_primes.rs`, because
 the harness records no golden for TLC's exit 75.
 See
 [the user explanation](tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free).
+
+## D-071: A constant that is both substituted and a target
+
+`ChainedConstant` of the `substitution-precedence` corpus has `H <- B` and
+`B <- [ChainedZero] E`, with `B == 0 + 1`. TLC looks a substituted name up
+once, so `H` has the body of `B` and `B` means `E`: dive reads `H = 1` and
+`B = 4`. TLC precomputes zero-arity constant definitions, and precomputing `H`
+stores the value 1 over the entry on `B`. With a parameter on `B` there is no
+precomputation and TLC agrees. See
+[the user explanation](tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target).
 
 ## D-066: Symbolic checks print nothing
 

@@ -1889,6 +1889,31 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-071: A constant that is both substituted and a target
+
+```tla
+---- MODULE M ----
+EXTENDS Naturals
+B == 0 + 1
+====
+---- MODULE Spec ----
+EXTENDS Naturals, M
+E == 4
+H == 0
+```
+
+```
+CONSTANTS
+    H <- B
+    B <- [M] E
+```
+
+dive reads `H` as the body of `B`, which is 1, and `B` as `E`, which is 4.
+TLC reads 1 for both, because computing the constant `H` overwrites the entry
+on `B`. This holds under `--compat=tlc` too.
+
+---
+
 ## D-066: Symbolic checks print nothing
 
 TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal

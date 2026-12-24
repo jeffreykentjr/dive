@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- With `H <- B` beside `B <- [M] E`, `H` has the body of `B`, as in TLC; it was given `E`. The symbolic strategies check such a configuration instead of refusing it. Where `B` is a constant without parameters, TLC also loses the entry on `B` and dive keeps it ([D-071](docs/tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target)).
 - The symbolic strategies accept a configuration's operator substitutions, `Op <- Other`, and module-scoped ones, `Op <- [Module] Other`, which they refused. Operator constants with parameters, `Op(a) = v`, are still refused by name.
 - The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. Bound expressions may bind names, as in `CHOOSE`, and operators may be bound to a `LAMBDA`. An instance that binds a name to its own parameter is still refused.
 - A module-scoped cfg substitution such as `Op <- [M] S` also applies to uses of `Op` reached through `LOCAL INSTANCE`, as in TLC; `dive check` ignored it there.
