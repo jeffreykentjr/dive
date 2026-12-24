@@ -70,6 +70,12 @@ SPECIAL = (
     '({x} \\cap {"a"} # {}) => FALSE',
     '{<<x, "a">>, <<"a", x>>} # {}',
     '{<<x, "a">>, <<2, "b">>} # {}',
+    '<<"a">> # <<(x = 1)>>',
+    'Append(<<>>, 0 - x) # <<(x = 1)>>',
+    '{<<x + 1>>} # {0 - x}',
+    '[p |-> "a", q |-> (x = 1)] \\notin [p : 0..3, q : BOOLEAN]',
+    '<<x>> \\notin {m2, <<2>>}',
+    '{x} # {"a"}',
 )
 
 #: TLC exit codes: no error, a false invariant, and an evaluation error.
@@ -89,7 +95,8 @@ def module(predicate: str) -> tuple[str, str]:
     """The module and configuration of one case."""
     text = (
         "---- MODULE Case ----\n"
-        "EXTENDS Naturals, FiniteSets\n"
+        "EXTENDS Integers, Sequences, FiniteSets\n"
+        "CONSTANT m2\n"
         "VARIABLE x\n"
         "TypeOK == x \\in {1}\n"
         f"Inv == {predicate}\n"
@@ -97,7 +104,7 @@ def module(predicate: str) -> tuple[str, str]:
         "Next == x' = x\n"
         "====\n"
     )
-    return text, "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"
+    return text, "CONSTANT m2 = m2\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"
 
 
 def judge(tlc: int, bounded: str | None, induction: str | None) -> str:
