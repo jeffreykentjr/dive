@@ -544,8 +544,15 @@ impl<'a> Binder<'a> {
         // For `Nat` and `Int` a cfg value sits on the definition, while the
         // table holds the Java operator. Following the definition would read
         // the value, so such a name is bound to the set itself.
+        // A cfg value may sit on another copy than the one the table holds,
+        // as with `LOCAL INSTANCE Naturals`.
+        let valued = |op| {
+            self.t.tool_obj.iter().any(|(&other, entry)| {
+                matches!(entry, Look::Value(_)) && self.t.ir.def(other).std == Some(op)
+            })
+        };
         Ok(match val {
-            Look::Java(op, d) if self.t.tool_obj.contains_key(&d) => match op {
+            Look::Java(op, d) if valued(op) => match op {
                 StdOp::NaturalsNat | StdOp::IntegersNat => Look::Value(Value::nat(self.ctx())),
                 StdOp::IntegersInt => Look::Value(Value::int_set(self.ctx())),
                 _ => Look::Java(op, d),
