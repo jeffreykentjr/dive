@@ -218,3 +218,53 @@ fn init_assigns_through_a_lambda_passed_to_an_operator() -> TestResult {
     }
     Ok(())
 }
+
+/// Two assignments to `x`, one of them after an error.
+const PRUNED: &str = "Init == \\/ /\\ x = 1\n           /\\ y = x \\div 0\n        \\/ /\\ x = 0\n           /\\ y = 0\nNext == UNCHANGED <<x, y>>\nBad == x # x";
+
+/// A first state the generator reaches is a member whatever the branches it
+/// does not follow raise; one it does not reach is judged by the whole
+/// enumeration, errors and all. The TLC profile always enumerates.
+#[test]
+fn membership_follows_only_the_branches_of_the_claimed_state() -> TestResult {
+    for tlc in [false, true] {
+        let model = session(PRUNED, "x, y", "INVARIANT Bad", tlc)?;
+        let claim = |x: u8| -> Result<TraceDoc, Box<dyn std::error::Error>> {
+            Ok(behavior(json!({"x": x, "y": 0}))?.with_ending(Ending::Invariant("Bad".into())))
+        };
+        let member = model.try_read(&claim(0)?)?.0.validation;
+        assert_eq!(
+            matches!(member, Validation::Valid),
+            !tlc,
+            "{tlc}: {member:?}"
+        );
+        let other = model.try_read(&claim(2)?)?.0.validation;
+        assert!(
+            matches!(other, Validation::Unsupported(_)),
+            "{tlc}: {other:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_wrong_first_state_is_outside_init() -> TestResult {
+    let model = session(
+        "Init == \\E n \\in 0..2 : /\\ x = n\n                       /\\ y = n\nNext == UNCHANGED <<x, y>>\nBad == x # x",
+        "x, y",
+        "INVARIANT Bad",
+        false,
+    )?;
+    let claim = |x: u8, y: u8| -> Result<TraceDoc, Box<dyn std::error::Error>> {
+        Ok(behavior(json!({"x": x, "y": y}))?.with_ending(Ending::Invariant("Bad".into())))
+    };
+    assert_eq!(model.try_read(&claim(2, 2)?)?.0.validation, Validation::Valid);
+    for (x, y) in [(2, 1), (3, 3)] {
+        let outside = model.try_read(&claim(x, y)?)?.0.validation;
+        assert!(
+            matches!(outside, Validation::Invalid(ref failure) if failure.check == Check::Init),
+            "{x} {y}: {outside:?}"
+        );
+    }
+    Ok(())
+}

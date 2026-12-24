@@ -458,7 +458,28 @@ impl Evaluator {
         inits: &[Action],
         sink: &mut dyn FnMut(&Successor<'_>) -> Flow,
     ) -> std::result::Result<Outcome, NextError> {
-        self.init_states_mode(inits, sink, false)
+        self.init_states_mode(inits, sink, false, None)
+    }
+
+    /// The initial generator of [`Self::init_states`], leaving a branch as
+    /// soon as it gives a variable a value that differs from `wanted`'s. A
+    /// branch is left only when the two values compare unequal: one whose
+    /// comparison fails goes on.
+    ///
+    /// Every state it emits is one that [`Self::init_states`] emits. It can
+    /// only be used to show that `wanted` is an initial state: finding none
+    /// proves nothing, and the errors of the branches it leaves are not
+    /// raised.
+    ///
+    /// # Errors
+    /// As [`Self::init_states`], for the branches it follows.
+    pub fn init_states_matching(
+        &self,
+        inits: &[Action],
+        wanted: &[Option<Value>],
+        sink: &mut dyn FnMut(&Successor<'_>) -> Flow,
+    ) -> std::result::Result<Outcome, NextError> {
+        self.init_states_mode(inits, sink, false, Some(wanted))
     }
 
     /// Runs the same initial generator with the diagnostic tool's source hook.
@@ -472,7 +493,7 @@ impl Evaluator {
         inits: &[Action],
         sink: &mut dyn FnMut(&Successor<'_>) -> Flow,
     ) -> std::result::Result<Outcome, NextError> {
-        self.init_states_mode(inits, sink, true)
+        self.init_states_mode(inits, sink, true, None)
     }
 
     fn init_states_mode(
@@ -480,6 +501,7 @@ impl Evaluator {
         inits: &[Action],
         sink: &mut dyn FnMut(&Successor<'_>) -> Flow,
         diagnostic: bool,
+        wanted: Option<&[Option<Value>]>,
     ) -> std::result::Result<Outcome, NextError> {
         for action in inits {
             self.validate_scope(&action.scope())
@@ -514,6 +536,7 @@ impl Evaluator {
             intermediate: 0,
             sink,
             choices: None,
+            wanted,
         };
         let r = g.step(first.expr, &acts, &first.env);
         g.finish(r, None)
@@ -612,6 +635,7 @@ impl Evaluator {
             intermediate: 0,
             sink,
             choices,
+            wanted: None,
         };
         let r = g.step(action.expr, &None, &action.env);
         g.finish(r, Some(action.id))
@@ -731,6 +755,8 @@ struct Gen<'a, 's, 'c> {
     /// Only this actual Next generator may draw; ordinary evaluator calls
     /// and separately constructed ENABLED generators never inherit it.
     choices: Option<&'c mut dyn FnMut(u64) -> u64>,
+    /// The only initial state sought ([`Evaluator::init_states_matching`]).
+    wanted: Option<&'a [Option<Value>]>,
 }
 
 impl Gen<'_, '_, '_> {
@@ -807,6 +833,15 @@ impl Gen<'_, '_, '_> {
         if let Some(slot) = Arc::make_mut(&mut self.s1).get_mut(var) {
             *slot = Some(v);
         }
+    }
+
+    /// Whether a branch that gives `var` the value `v` can still reach the
+    /// wanted state.
+    fn seeks(&self, var: usize, v: &Value) -> bool {
+        let Some(Some(Some(wanted))) = self.wanted.map(|state| state.get(var)) else {
+            return true;
+        };
+        !matches!(self.core.equals(v, wanted), Ok(false))
     }
 
     fn unbind(&mut self, var: usize) {
@@ -1688,6 +1723,7 @@ impl Gen<'_, '_, '_> {
                     r => core.embed_component(r?)?,
                 };
                 match lval {
+                    None if !self.seeks(var, &rval) => Ok(Flow::Continue),
                     None => {
                         self.bind(var, rval);
                         let flow = self.cont(acts);
@@ -1792,6 +1828,9 @@ impl Gen<'_, '_, '_> {
         // A candidate is real work even when its continuation rejects it and
         // no successor reaches the sink, including private composition sinks.
         self.core.loop_work()?;
+        if !self.seeks(var, &value) {
+            return Ok(Flow::Continue);
+        }
         self.bind(var, value);
         let flow = self.cont(acts);
         self.unbind(var);

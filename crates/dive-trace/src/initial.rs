@@ -263,6 +263,14 @@ fn ordered_check(
         .collect::<Result<Vec<_>, _>>()?;
     let poll = || control.map_or(Ok(()), |c| c.check().map_err(EvalError::interrupted));
     poll()?;
+    // Enumerating only towards the witness can prove membership and nothing
+    // else. Whatever it does not find, errors included, the whole enumeration
+    // decides.
+    if model.evaluator.options().ctx == dive_value::Ctx::dive() && found(model, &actions, witness)
+    {
+        return Ok(Some(true));
+    }
+    poll()?;
     let mut matched = false;
     let mut failure = None;
     let outcome = model.evaluator.init_states(&actions, &mut |candidate| {
@@ -301,6 +309,30 @@ fn ordered_check(
     }
     outcome.map_err(|error| error.error)?;
     Ok(Some(matched))
+}
+
+/// Whether the initial generator, following only the branches that agree with
+/// `witness`, emits it.
+fn found(model: &Model, actions: &[dive_eval::next::Action], witness: &State) -> bool {
+    let mut found = false;
+    // An error here is left to the whole enumeration.
+    let _ = model
+        .evaluator
+        .init_states_matching(actions, witness, &mut |candidate| {
+            found = candidate.complete()
+                && candidate
+                    .state
+                    .iter()
+                    .zip(witness.iter())
+                    .all(|(actual, expected)| match (actual, expected) {
+                        (Some(actual), Some(expected)) => {
+                            matches!(model.evaluator.equal_values(actual, expected), Ok(true))
+                        }
+                        _ => false,
+                    });
+            if found { Flow::Stop } else { Flow::Continue }
+        });
+    found
 }
 
 /// `None` is a structural decline before any source evaluation. Its caller may
