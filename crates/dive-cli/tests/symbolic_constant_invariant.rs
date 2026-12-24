@@ -58,7 +58,10 @@ fn a_true_constant_invariant_warns_and_keeps_the_verdict() -> std::io::Result<()
 
 #[test]
 fn a_false_constant_invariant_is_the_error_dive_check_reports() -> std::io::Result<()> {
-    let core = check("ConstantFalse", &[])?.status.code().unwrap_or_default();
+    let core = check("ConstantFalse", &[])?
+        .status
+        .code()
+        .unwrap_or_default();
     assert_ne!(core, 0);
     for options in STRATEGIES {
         exits("ConstantFalse", options, core)?;
