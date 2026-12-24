@@ -249,7 +249,7 @@ pub fn set_map(
 ) -> Result<Value, Error> {
     let binder = Binder {
         bounds,
-        multiple: false,
+        multiple: true,
         known_domains: None,
     };
     let mut items: OrderedMap<Key, Bdd> = OrderedMap::new();

@@ -58,6 +58,7 @@ fn document(source: &str, invariants: &[&str], check_deadlock: bool) -> Symbolic
         assumptions: Vec::new(),
         check_deadlock,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,

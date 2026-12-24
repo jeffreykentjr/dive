@@ -26,7 +26,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::{
-    Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, Node, OpRef, Origin, StdOp, VarId,
+    Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, LocalRef, Node, OpRef, Origin,
+    Slot, SlotKind, StdOp, VarId,
 };
 
 /// The most definitions [`Ir::with_instances_specialized`] clones before it
@@ -321,6 +322,25 @@ impl Specializer<'_> {
         false
     }
 
+    /// The definition `decl` applies when it is bound to `def`. A `LAMBDA`
+    /// that reads nothing of the frame it is written in is one with a frame
+    /// of its own, as a top-level definition is.
+    fn operator(&mut self, decl: DeclId, def: DefId) -> Result<DefId, Unspecialized> {
+        let mut named = self.out.defs[def.index()].clone();
+        if named.scope == DefScope::TopLevel {
+            return Ok(def);
+        }
+        let captures = self.reads(named.body, named.depth, |out, _| out >= 1);
+        if captures {
+            return Err(Unspecialized::OperatorBinding(self.decl_name(decl)));
+        }
+        named.scope = DefScope::TopLevel;
+        named.depth = 0;
+        let id = DefId::from_index(self.out.defs.len());
+        self.out.defs.push(named);
+        Ok(id)
+    }
+
     fn op(&mut self, op: &OpRef, env: &Env, argument: bool) -> Result<OpRef, Unspecialized> {
         Ok(match op {
             OpRef::Def(d) => {
@@ -376,13 +396,16 @@ impl Specializer<'_> {
             Expr::Const(c) => Target::Const(c),
             _ if !self.reads_frame(value) => Target::Expr(value),
             _ => {
+                // Its binders use slots of the definition around the
+                // instance; a parameter of that definition has no value here.
                 let owner = self
                     .owners
                     .get(&instance)
                     .and_then(|d| self.original.defs.get(d.index()))
-                    .filter(|d| d.params.is_empty())
+                    .filter(|d| !self.reads_parameter(value, d))
                     .ok_or_else(|| Unspecialized::ExpressionBinding(self.decl_name(decl)))?;
                 let mut named: Def = owner.clone();
+                named.params.clear();
                 named.body = value;
                 named.source = None;
                 let id = DefId::from_index(self.out.defs.len());
@@ -393,20 +416,63 @@ impl Specializer<'_> {
     }
 
     /// Whether the tree at `e` of the output reads a frame slot or an
-    /// operator parameter.
+    /// operator parameter, also through a definition written inside it.
     fn reads_frame(&self, e: ExprId) -> bool {
-        let mut stack = vec![e];
-        while let Some(e) = stack.pop() {
+        self.reads(e, 0, |_, _| true)
+    }
+
+    /// Whether the tree at `e` of the output reads a parameter of `owner`.
+    fn reads_parameter(&self, e: ExprId, owner: &Def) -> bool {
+        self.reads(e, owner.depth, |out, slot| {
+            out > 0
+                || slot.is_none_or(|slot| {
+                    owner
+                        .frame
+                        .get(slot.0 as usize)
+                        .is_none_or(|slot| slot.kind == SlotKind::Param)
+                })
+        })
+    }
+
+    /// Whether the tree at `e`, evaluated in a frame at nesting `depth`, or
+    /// a `LET` definition or `LAMBDA` in it, reads that frame or one around
+    /// it as `found` says. `found` is given how many frames out of `e`'s the
+    /// read goes, and the slot, or `None` for an operator parameter.
+    fn reads(&self, e: ExprId, depth: u32, found: impl Fn(i64, Option<Slot>) -> bool) -> bool {
+        let mut seen = BTreeSet::new();
+        // Each expression with the nesting of its frame below `e`'s.
+        let mut stack = vec![(e, 0_i64)];
+        while let Some((e, level)) = stack.pop() {
             let node = &self.out.exprs[e.index()].expr;
-            if matches!(node, Expr::Local(_))
-                || node
-                    .op_refs()
-                    .into_iter()
-                    .any(|r| matches!(r, OpRef::Param(_)))
+            let outer = |local: &LocalRef| i64::from(local.up) - level;
+            if let Expr::Local(local) = node
+                && outer(local) >= 0
+                && found(outer(local), Some(local.slot))
             {
                 return true;
             }
-            node.for_each_child(|child| stack.push(child));
+            let mut defs = Vec::new();
+            match node {
+                Expr::Def(d) => defs.push(*d),
+                Expr::Let { defs: written, .. } => defs.extend(written.iter().copied()),
+                _ => {}
+            }
+            for reference in node.op_refs() {
+                match reference {
+                    OpRef::Param(local) if outer(local) >= 0 && found(outer(local), None) => {
+                        return true;
+                    }
+                    OpRef::Def(d) => defs.push(*d),
+                    _ => {}
+                }
+            }
+            for d in defs {
+                let def = &self.out.defs[d.index()];
+                if def.scope != DefScope::TopLevel && seen.insert(d) {
+                    stack.push((def.body, i64::from(def.depth) - i64::from(depth)));
+                }
+            }
+            node.for_each_child(|child| stack.push((child, level)));
         }
         false
     }
@@ -435,7 +501,7 @@ impl Specializer<'_> {
                     let target = match &b.value {
                         Arg::Expr { expr, .. } => self.value(e, b.decl, *expr, env)?,
                         Arg::Op { op, .. } => match self.op(op, env, false)? {
-                            OpRef::Def(d) => Target::Def(d),
+                            OpRef::Def(d) => Target::Def(self.operator(b.decl, d)?),
                             OpRef::Std(op) => Target::Std(op),
                             _ => {
                                 return Err(Unspecialized::OperatorBinding(self.decl_name(b.decl)));
