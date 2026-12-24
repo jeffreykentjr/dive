@@ -62,10 +62,7 @@ impl Solver {
                 run(command, script, limits)?
             }
         };
-        if let Some(line) = text
-            .lines()
-            .find(|line| line.trim_start().starts_with("(error"))
-        {
+        if let Some(line) = rejection(&text) {
             return Err(Error::Bug(format!(
                 "the solver rejected a transcript: {line}"
             )));
@@ -73,6 +70,12 @@ impl Solver {
         let answers = text.lines().filter_map(answer).collect();
         Ok(Reply { answers, text })
     }
+}
+
+/// The first line on which the solver reports an error.
+fn rejection(text: &str) -> Option<&str> {
+    text.lines()
+        .find(|line| line.trim_start().starts_with("(error"))
 }
 
 fn answer(line: &str) -> Option<Answer> {
@@ -219,7 +222,13 @@ fn fresh_directory(parent: &Path) -> std::io::Result<PathBuf> {
 mod tests {
     use dive_smt::Answer;
 
-    use super::{answer, sail_output};
+    use super::{answer, rejection, sail_output};
+
+    #[test]
+    fn an_indented_error_is_a_rejection() {
+        assert!(rejection("unsat\n  (error \"line 1\")\n").is_some());
+        assert!(rejection("unsat\n").is_none());
+    }
 
     #[test]
     fn only_answer_lines_count() {

@@ -261,3 +261,18 @@ fn value(datum: &Datum) -> Json {
         ),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use dive_symbolic::datum::Datum;
+
+    use super::beyond_64_bits;
+
+    #[test]
+    fn a_nested_wide_integer_is_found() {
+        let narrow = Datum::Int(i64::MIN.into());
+        let wide = Datum::Int((i128::from(i64::MAX) + 1).into());
+        assert!(!beyond_64_bits(&Datum::Tuple(vec![narrow])));
+        assert!(beyond_64_bits(&Datum::Set(vec![Datum::Tuple(vec![wide])])));
+    }
+}
