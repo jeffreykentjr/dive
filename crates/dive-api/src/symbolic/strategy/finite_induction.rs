@@ -26,7 +26,7 @@ use dive_symbolic::{
     CancelHook, Error, Json, Limits, Row, Status, StopReason, formats, pyjson, pyrepr, seal,
 };
 
-use super::super::finite::FiniteQuestion;
+use super::super::finite::{self, FiniteQuestion};
 use super::super::request::{CheckRequest, Outcome, Revision};
 use super::super::{ExportError, budget, core_search, files, keyfile};
 
@@ -392,6 +392,11 @@ impl<'a> Job<'a> {
         let oversized = handed_over(&table)?;
         let question = self.load();
         self.checkpoint()?;
+        if let Err(ExportError::Failed { message }) = &question
+            && let Some(reason) = message.strip_prefix(finite::ASSUMPTION)
+        {
+            return self.assumption_failed(reason);
+        }
         if signed && !oversized && self.request.write_predicate.is_none() {
             // The digest and exact property results come from the same
             // bound model. A changed relation may no longer generate the
@@ -489,6 +494,10 @@ impl<'a> Job<'a> {
         self.checkpoint()?;
         let result = match produced {
             Ok(result) => result,
+            Err(ExportError::Failed { message }) if message.starts_with(finite::ASSUMPTION) => {
+                let reason = message.trim_start_matches(finite::ASSUMPTION);
+                return self.assumption_failed(reason);
+            }
             Err(ExportError::Failed { message }) if message.contains("false predicate ") => {
                 return self.reachable_failure();
             }
@@ -502,6 +511,14 @@ impl<'a> Job<'a> {
             self.save(&result)?;
         }
         self.proved(result.get("binding").unwrap_or(&NULL), false)
+    }
+
+    /// The row of an `ASSUME` that is not `TRUE`, which ends every check.
+    fn assumption_failed(&self, reason: &str) -> Result<Status, Error> {
+        let mut row = self.row();
+        row.insert("verdict", "assumption-failure")
+            .insert("reason", reason);
+        self.report(row, Status::Violation)
     }
 
     /// `reachable_failure`: a candidate failure alone can be a
