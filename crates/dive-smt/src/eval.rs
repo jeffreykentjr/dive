@@ -180,6 +180,17 @@ impl<'a> Eval<'a> {
                 }
             }
         }
+        // Nor do functions whose domains are of different kinds, such as a
+        // record and a tuple.
+        if let (Some((g, m)), Some((h, n))) = (&x.fun, &y.fun) {
+            let strings = |e: &Entries| e.keys().any(|k| matches!(k, Datum::Str(_)));
+            let integers = |e: &Entries| e.keys().any(|k| matches!(k, Datum::Int(_)));
+            if strings(m) && integers(n) || integers(m) && strings(n) {
+                let both = self.script.and(g, h);
+                let not = self.script.not(&both);
+                self.require(&not);
+            }
+        }
         self.same(x, y)
     }
 
@@ -711,9 +722,15 @@ impl<'a> Eval<'a> {
                     terms.push(self.integer(&value));
                 }
                 if let (ArithOp::Div | ArithOp::Mod, Some(divisor)) = (op, terms.get(1)) {
+                    // TLC divides by a negative number but takes no remainder.
                     let zero = self.script.int(&BigInt::from(0));
-                    let positive = self.script.compare(Some(CmpOp::Gt), divisor, &zero);
-                    self.require(&positive);
+                    let allowed = if *op == ArithOp::Div {
+                        let is_zero = self.script.compare(None, divisor, &zero);
+                        self.script.not(&is_zero)
+                    } else {
+                        self.script.compare(Some(CmpOp::Gt), divisor, &zero)
+                    };
+                    self.require(&allowed);
                 }
                 let out = self.script.arith(*op, &terms)?;
                 self.combine_ranges(*op, &terms, &out);
@@ -789,6 +806,11 @@ impl<'a> Eval<'a> {
                     let guard = self.truth(*guard)?;
                     let value = self.under(&guard, |e| e.eval(*item))?;
                     let datum = value.datum(&self.script);
+                    // TLC sorts a set's members, so they must compare.
+                    for earlier in &elems {
+                        let both = self.script.and(&guard, &earlier.guard);
+                        self.under(&both, |e| Ok(e.equal(&value, &earlier.value)))?;
+                    }
                     self.push(
                         &mut elems,
                         Elem {
@@ -929,17 +951,24 @@ impl<'a> Eval<'a> {
     fn except(&mut self, function: TermId, key: TermId, x: TermId) -> Outcome<Value> {
         let function = self.eval(function)?;
         let key = self.eval(key)?;
-        let x = Rc::new(self.eval(x)?);
         let entries = self.entries(&function);
-        let constant = key.datum(&self.script);
+        let mut inside = Script::truth(false);
+        let mut same_as = Vec::new();
+        for (at, (present, _)) in entries.iter() {
+            let at = Value::constant(&mut self.script, at);
+            // A key that does not compare with the domain is an error.
+            let same = self.under(present, |e| Ok(e.equal(&key, &at)))?;
+            let here = self.script.and(present, &same);
+            inside = self.script.or(&inside, &here);
+            same_as.push(same);
+        }
+        // TLC does not evaluate the value of an update outside the domain.
+        if Script::known(&inside) == Some(false) {
+            return Ok(Value::fun((*entries).clone()));
+        }
+        let x = Rc::new(self.under(&inside, |e| e.eval(x))?);
         let mut out = Entries::new();
-        for (at, (present, old)) in entries.iter() {
-            let same = if let Some(datum) = &constant {
-                Script::truth(datum == at)
-            } else {
-                let at = Value::constant(&mut self.script, at);
-                self.same(&key, &at)
-            };
+        for ((at, (present, old)), same) in entries.iter().zip(same_as) {
             let value = match Script::known(&same) {
                 Some(true) => x.clone(),
                 Some(false) => old.clone(),

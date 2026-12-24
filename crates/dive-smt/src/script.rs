@@ -110,8 +110,9 @@ impl Script {
         self.literals.get(name)
     }
 
-    /// `op` applied to `args`, folding literals. Division and remainder are
-    /// SMT-LIB's, which agree with TLA+ for a positive divisor only.
+    /// `op` applied to `args`, folding literals. Division rounds down, as
+    /// TLA+'s does. The remainder is SMT-LIB's, which agrees with TLA+ for a
+    /// positive divisor only.
     pub(crate) fn arith(&mut self, op: ArithOp, args: &[Name]) -> Result<Name, String> {
         let known: Option<Vec<BigInt>> = args.iter().map(|a| self.literal(a).cloned()).collect();
         if let Some(values) = known {
@@ -130,7 +131,19 @@ impl Script {
             ArithOp::Add => "+",
             ArithOp::Sub | ArithOp::Neg => "-",
             ArithOp::Mul => "*",
-            ArithOp::Div => "div",
+            ArithOp::Div => {
+                let [a, b] = args else {
+                    return Err("division without two operands".to_owned());
+                };
+                // SMT-LIB's `div` rounds up for a negative divisor.
+                let positive = self.literal(b).is_some_and(|b| *b > BigInt::from(0));
+                let text = if positive {
+                    format!("(div {a} {b})")
+                } else {
+                    format!("(ite (> {b} 0) (div {a} {b}) (div (- {a}) (- {b})))")
+                };
+                return Ok(self.node("Int", text));
+            }
             ArithOp::Mod => "mod",
             ArithOp::Pow => return Err("exponentiation".to_owned()),
         };

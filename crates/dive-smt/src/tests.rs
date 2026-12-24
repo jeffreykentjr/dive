@@ -181,3 +181,28 @@ fn a_set_of_symbolic_members_does_not_double_at_each_step() {
     // Quadratic in the bound at worst; doubling would give a factor near 256.
     assert!(script_bytes(12) < 30 * script_bytes(4));
 }
+
+/// TLC's errors that no fault records must reach the solver: a set whose
+/// members do not compare, and a record compared with a tuple.
+#[test]
+fn values_that_do_not_compare_are_asked_as_faults() {
+    for mixed in [true, false] {
+        let mut system = counter(2, 3, false);
+        let terms = &mut system.terms;
+        let x = terms.intern(Term::Read {
+            var: VarId(0),
+            frame: Frame::Current,
+        });
+        let yes = terms.intern(Term::Const(Datum::Bool(true)));
+        let other = if mixed { yes } else { x };
+        let set = terms.intern(Term::Enumerate(vec![(yes, x), (yes, other)]));
+        let holds = terms.intern(Term::Member(x, set));
+        system.invariants[0].holds = holds;
+        let obligations = bounded(&system, 1).unwrap_or_else(|error| panic!("{error}"));
+        let asks = obligations
+            .checks
+            .iter()
+            .any(|check| matches!(check.question, Question::Fault));
+        assert_eq!(asks, mixed, "{mixed}");
+    }
+}

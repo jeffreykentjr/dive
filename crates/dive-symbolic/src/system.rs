@@ -6,6 +6,12 @@
 //! (source state, branch, choice tuple) triples whose guard is true, and for
 //! `Init` of (branch, choice tuple) pairs. At a reached state the order is:
 //! invariant faults, invariants, action faults, deadlock.
+//!
+//! Terms carry no sort, and a backend types them as TLC does: comparing values
+//! of two different kinds (neither a model value), arithmetic on a
+//! non-integer, a Boolean connective on a non-Boolean and applying a
+//! non-function are evaluation errors that no [`Fault`] records. A backend
+//! that cannot rule them out reports no verdict.
 
 use dive_ir::{ExprId, VarId};
 
@@ -45,6 +51,11 @@ pub enum Update {
 /// flag, and in a state where a fault holds the run ends. It is checked for
 /// every tuple of the first `after` choices, also when a later domain is
 /// empty.
+///
+/// Under a quantifier, set map or function constructor a fault holds when any
+/// element would fail, although TLC may have stopped at an earlier element. A
+/// backend therefore reports a fault that can hold as no verdict, never as
+/// TLC's error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fault {
     /// The number of choices bound where it is evaluated; 0 in a predicate.
@@ -58,6 +69,9 @@ pub struct Fault {
 }
 
 /// One deterministic way to take a step.
+///
+/// The choice domains are evaluated before the guard, so a domain may have no
+/// value where the guard is false; it then has no members.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch {
     /// The choices, in order.
@@ -100,8 +114,10 @@ pub struct System {
     pub terms: Terms,
     /// The state variables.
     pub vars: Vec<VarDecl>,
-    /// The strings and model values, in value order: TLC's order of names in
-    /// the TLC profile, byte order otherwise.
+    /// The strings and model values of the terms, in byte order. TLC's order
+    /// of names is not modeled; the lowering emits no [`Term::Before`].
+    ///
+    /// [`Term::Before`]: crate::term::Term::Before
     pub atom_order: Vec<Datum>,
     /// The branches of `Init`.
     pub init: Vec<Branch>,

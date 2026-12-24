@@ -36,7 +36,7 @@ pub enum ArithOp {
     Neg,
     /// `a * b`.
     Mul,
-    /// `a \div b`.
+    /// `a \div b`, rounded down, also for a negative `b`.
     Div,
     /// `a % b`.
     Mod,

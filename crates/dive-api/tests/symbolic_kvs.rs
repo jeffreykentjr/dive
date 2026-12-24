@@ -304,8 +304,8 @@ fn from_serde(value: &serde_json::Value) -> Json {
 }
 
 #[test]
-fn a_view_config_is_refused_by_the_frontend() -> Checked {
-    let view = SMALL.replace("INVARIANTS", "VIEW store\n\nINVARIANTS");
+fn a_postcondition_config_is_refused_by_the_frontend() -> Checked {
+    let view = SMALL.replace("INVARIANTS", "POSTCONDITION store\n\nINVARIANTS");
     let folder = kvs("view", &[("view.cfg", view)])?;
     let (outcome, rows) = run(&request(&folder.0, "MCKVS.tla", "view.cfg"))?;
     assert_eq!(outcome, Outcome::Done(Status::Unsupported));
@@ -396,7 +396,7 @@ fn nesting_to_the_depth_limit_runs_on_the_engine_stack() -> Checked {
 /// and an exporter refusal carries the fields of a refinement pass.
 #[test]
 fn set_domain_refinement_refuses_before_exporting() -> Checked {
-    let view = SMALL.replace("INVARIANTS", "VIEW store\n\nINVARIANTS");
+    let view = SMALL.replace("INVARIANTS", "POSTCONDITION store\n\nINVARIANTS");
     let folder = kvs("refined", &[("view.cfg", view)])?;
     let refined = |edit: &dyn Fn(&mut CheckRequest)| {
         let mut request = request(&folder.0, "MCKVS.tla", "view.cfg");
@@ -456,7 +456,7 @@ fn set_domain_refinement_refuses_before_exporting() -> Checked {
 /// time limit, as Python's supervisor reports it.
 #[test]
 fn a_refusal_after_the_deadline_is_the_time_limit() -> Checked {
-    let view = SMALL.replace("INVARIANTS", "VIEW store\n\nINVARIANTS");
+    let view = SMALL.replace("INVARIANTS", "POSTCONDITION store\n\nINVARIANTS");
     let folder = kvs("deadline", &[("view.cfg", view)])?;
     let mut request = request(&folder.0, "MCKVS.tla", "view.cfg");
     request.budget.time_limit = Some(std::time::Duration::ZERO);
