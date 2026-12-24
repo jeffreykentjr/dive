@@ -1053,14 +1053,14 @@ fn consecutive<'a>(keys: impl Iterator<Item = &'a Key>) -> bool {
             _ => None,
         })
         .collect();
-    integers.is_some_and(|integers| {
-        match (integers.iter().min(), integers.iter().max()) {
+    integers.is_some_and(
+        |integers| match (integers.iter().min(), integers.iter().max()) {
             (Some(&low), Some(&high)) => {
                 u128::from(high.abs_diff(low)) + 1 == integers.len() as u128
             }
             _ => true,
-        }
-    })
+        },
+    )
 }
 
 /// A model value with no type, which is unequal to every other value.
