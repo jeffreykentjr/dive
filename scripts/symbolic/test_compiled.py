@@ -153,8 +153,10 @@ Restricted == got = {}
     assert row["trace_validated"] and row["verdict"] == "deadlock" and row["depth"] == 4
     assert row["witness_strategy"] == "core"
     cfg.write_text(base + 'NEXT Next\nCONSTRAINT Restricted\n')
-    row = check(compiled, REFUSED)
-    assert row["verdict"] == "unsupported" and "state constraints" in row["reason"]
+    ordinary = check(core)["statistics"]
+    row = check(compiled)
+    assert row["verdict"] == "success"
+    assert tuple(row[key] for key in keys) == tuple(ordinary[key] for key in keys) == (1, 1, 8, 1, 0)
     # A powerset of 28 values exceeds the packed membership budget. The
     # same question cannot finish before the short wall limit.
     domain = ", ".join(f"p{index}" for index in range(28))
