@@ -6,6 +6,7 @@ use num_bigint::BigInt;
 use num_traits::{One, ToPrimitive, Zero};
 
 use super::Machine;
+use crate::handle::Tag;
 use crate::node::Kind;
 use crate::{Error, Handle};
 
@@ -58,8 +59,38 @@ impl Machine {
             self.factor_finiteness(h, 0)
         } else {
             self.charge(1)?;
+            self.require_set_or_function(h)?;
             Ok(self.heap.is_finite(h))
         }
+    }
+
+    /// TLC's `Value.isFinite` raises for a number, Boolean, string or model
+    /// value; [`crate::heap::Heap::is_finite`] is asked about sets and answers
+    /// yes for them.
+    fn require_set_or_function(&mut self, h: Handle) -> Result<(), Error> {
+        let what = match h.tag() {
+            Tag::Int => "integer",
+            Tag::Bool => "boolean",
+            Tag::Model => "model value",
+            Tag::Str => {
+                let semantics = self.heap.store().semantics();
+                // TLA+ makes `""` and `<<>>` one value.
+                let empty = h
+                    .as_str_id()
+                    .and_then(|id| self.heap.store().strings().text(id))
+                    .is_some_and(|text| text.is_empty());
+                if empty && !semantics.tlc_comparisons {
+                    return Ok(());
+                }
+                "string"
+            }
+            _ if self.heap.kind(h) == Some(Kind::BigInt) => "integer",
+            _ => return Ok(()),
+        };
+        let shown = crate::print::tlc_string(&mut self.heap, h)?;
+        Err(super::general(&format!(
+            "Attempted to check if the {what} {shown} is a finite set."
+        )))
     }
 
     /// Mathematical Boolean finiteness, distinct from complete finite size admission.
