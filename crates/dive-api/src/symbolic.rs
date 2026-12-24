@@ -612,6 +612,12 @@ fn initial(m: &dive_model::Model, exported: &Exported) -> Result<(Arc<Ir>, ExprI
         .ok_or_else(|| internal("initial predicates"))
 }
 
+/// Whether the configuration itself asks for deadlock checking, which
+/// `-deadlock` overrides.
+fn explicit_deadlock(cfg: &dive_config::ModelConfig, no_deadlock: bool) -> bool {
+    !no_deadlock && cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value)
+}
+
 fn bind(
     ir: &Arc<Ir>,
     config: &str,
@@ -712,8 +718,7 @@ fn bind(
         check_deadlock: m.settings.check_deadlock,
         constants,
         constraints,
-        explicit_deadlock: !no_deadlock
-            && cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value),
+        explicit_deadlock: explicit_deadlock(&cfg, no_deadlock),
         format,
         init,
         invariants,
