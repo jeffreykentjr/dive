@@ -1666,8 +1666,9 @@ is `unsupported: undecided-unspecified-dependence`.
   `Cardinality({"", <<>>}) = 1` is TRUE; dive previously answered FALSE.
   `ToString` and `ToJson` read both as the empty sequence, at any depth:
   `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, where TLC gives
-  `"\"\""` twice. `Print`, `PrintT`, traces and files written keep the value
-  as written.
+  `"\"\""` twice. `IsFiniteSet("")` is TRUE, as for `<<>>`, where TLC reports
+  an error. `Print`, `PrintT`, traces and files written keep the value as
+  written.
 - *Functions over an open domain.* `=` refuses when an operand is a set of
   functions over an unbuilt domain such as `{TRUE, 1}`, and `\in` refuses
   for a function over that domain in such a set: the trace validator cannot

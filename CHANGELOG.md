@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` reports TLC's evaluation error for `IsFiniteSet` of a number, Boolean, non-empty string or model value; it reported success. In the default profile `""` is `<<>>`, so `IsFiniteSet("")` is `TRUE`.
 - The symbolic strategies read `^`, which they refused as `IR standard operator NaturalsExpt`. A reached state with a negative exponent or `0^0` is refused by name. See the [symbolic guide](docs/user/symbolic.md).
 - The symbolic strategies enumerate `x' \in` a union, intersection or difference of sets of the state, `SUBSET S` and a function set. They refused these.
 - `--property-proof` reports a violation of the proved property when another configured invariant fails earlier on the same behavior. It reported it as unsupported.

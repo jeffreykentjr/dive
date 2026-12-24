@@ -1675,7 +1675,8 @@ its value is one TLA+ leaves unspecified, such as `ToString({TRUE, 1})`.
 Because `""` and `<<>>` are one value, `ToString` and `ToJson` give one text
 for both: `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, also inside
 other values, where TLC gives the text of the string. `--compat=tlc` keeps
-TLC's text.
+TLC's text. Likewise `IsFiniteSet("")` is `TRUE`, as for `<<>>`, where TLC
+reports an error.
 
 Canonical enumeration can also reduce generated counts. `NxInLazyCup`
 (`r' \in [a : {1}] \cup [a : {1, 2}]`) generates 10 states in TLC and 7 in
