@@ -146,7 +146,9 @@ def judge(tlc: int, bounded: tuple[int, str | None], induction: tuple[int, str |
     if tlc not in (HOLDS, DEADLOCK, VIOLATED, *ERRORS):
         return f"broken: TLC exit {tlc}"
     for mode, (code, verdict) in (("bounded", bounded), ("induction", induction)):
-        if code not in (0, 3, 11, 12):
+        # dive reports a constant invariant that cannot be evaluated as TLC does.
+        same_error = tlc in (150, 151) and code == tlc
+        if code not in (0, 3, 11, 12) and not same_error:
             return f"wrong: {mode} exits {code} ({verdict})"
         if code == 0 and tlc != HOLDS:
             return f"wrong: {mode} succeeds, TLC exit {tlc}"

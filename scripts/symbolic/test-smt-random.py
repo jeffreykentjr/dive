@@ -30,6 +30,8 @@ class Judgment(unittest.TestCase):
 
     def test_an_internal_failure_is_wrong(self) -> None:
         self.assertIn("exits 4", MODULE.judge(12, (4, "error"), NONE))
+        self.assertIn("exits 150", MODULE.judge(0, (150, None), NONE))
+        self.assertEqual(MODULE.judge(150, (150, None), (150, None)), "conservative")
 
     def test_a_seed_gives_one_model(self) -> None:
         self.assertEqual(MODULE.model(7), MODULE.model(7))
