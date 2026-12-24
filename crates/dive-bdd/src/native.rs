@@ -78,6 +78,11 @@ const DEFAULT_MAX_CACHE_LOG2: u8 = 22;
 /// Collections a manager with a node budget runs before each further one
 /// doubles its collection threshold ([`grown_threshold`]).
 const PATIENCE: u64 = 8;
+}
+
+/// Most threads that each add the planned computed cache to the largest size
+/// of the shared one.
+const MAX_CACHE_SHARES: usize = 4;
 /// Tasks between two polls of the cancellation hook.
 const POLL_MASK: u32 = (1 << 12) - 1;
 /// Nodes per arena segment.
@@ -666,7 +671,11 @@ impl<R: Reach> Home for R {
 struct Alone {
     store: Store,
     cache: Vec<Slot>,
+    /// Largest size of the cache: `planned_cache`, or more once images have
+    /// run on several threads.
     max_cache: usize,
+    /// Largest size of the cache that the configuration plans for one thread.
+    planned_cache: usize,
 }
 
 impl Reach for Alone {
@@ -935,6 +944,23 @@ fn grown_threshold(threshold: usize, runs: u64, budget: usize) -> usize {
         .saturating_mul(2)
         .min(budget / 8 * 5)
         .max(threshold)
+}
+
+/// The largest computed cache for images on `threads` threads of a manager
+/// that plans `planned` slots for one thread and holds `budget` nodes.
+///
+/// The threads work on different actions at once, so the results they want to
+/// find again are live together. In a cache sized for one of them they push
+/// each other's out and compute them again, which on a large image costs far
+/// more than the threads save. The cache only grows with the nodes in use, so
+/// a small model pays nothing. Under a node budget the cache takes at most
+/// three eighths of the bytes of the budget's nodes, unless one thread's plan
+/// is larger.
+fn threaded_cache_slots(planned: usize, threads: usize, budget: usize) -> usize {
+    planned
+        .saturating_mul(threads.clamp(1, MAX_CACHE_SHARES))
+        .min((budget / 8 * 3).min(1 << 30))
+        .max(planned)
 }
 
 /// Double `cache`, up to `max_cache` slots, as `grow_cache` does.
@@ -2055,6 +2081,7 @@ impl Engine<Single> {
                     store,
                     cache,
                     max_cache,
+                    planned_cache: max_cache,
                 },
                 st: local,
             },
@@ -3056,6 +3083,9 @@ impl NativeManager {
         let var_count = self.names.len();
         let engine = self.shared()?;
         let cancel = engine.run.st.cancel.clone();
+        let home = &mut engine.run.home;
+        let wanted = threaded_cache_slots(home.planned_cache, threads, home.store.budget);
+        home.max_cache = home.max_cache.max(wanted);
         engine
             .workers
             .resize_with(threads, || Local::new(var_count, cancel.clone()));
@@ -3863,6 +3893,36 @@ mod tests {
         let expected = one.image(&same, &same_actions, 1)?;
         let expected = one.image(&expected, &same_actions, 1)?;
         assert_eq!(exported(&m, &second)?, exported(&one, &expected)?);
+        Ok(())
+    }
+
+    /// Each image thread adds the planned cache to the largest size, up to
+    /// a limit and to what the node budget pays for.
+    #[test]
+    fn threads_raise_the_largest_cache() -> Result<(), BddError> {
+        assert_eq!(threaded_cache_slots(1 << 20, 1, MAX_NODES), 1 << 20);
+        assert_eq!(threaded_cache_slots(1 << 20, 2, MAX_NODES), 2 << 20);
+        assert_eq!(
+            threaded_cache_slots(1 << 20, 64, MAX_NODES),
+            MAX_CACHE_SHARES << 20
+        );
+        assert_eq!(threaded_cache_slots(1 << 20, 4, 8 << 20), 3 << 20);
+        assert_eq!(threaded_cache_slots(1 << 20, 4, 1 << 10), 1 << 20);
+
+        let config = Config::default()
+            .with_image_thread_steps(0)
+            .with_cache_log2(16);
+        let (mut m, states, actions) = flips(config, 4)?;
+        m.image(&states, &actions, 4)?;
+        let Engines::Shared(engine) = &m.engine else {
+            return Err(BddError::Internal("the image ran on one thread"));
+        };
+        let home = &engine.run.home;
+        assert_eq!(
+            home.max_cache,
+            threaded_cache_slots(home.planned_cache, 4, MAX_NODES)
+        );
+        assert!(home.max_cache > home.planned_cache);
         Ok(())
     }
 
