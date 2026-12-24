@@ -1004,6 +1004,40 @@ impl Ir {
         seen
     }
 
+    /// Points every use of `d` at a new definition of the same name, and
+    /// returns it. A configuration entry on the uses of `d` is bound to the
+    /// new one, so that `d` itself keeps its body for an `H <- d`, which TLC
+    /// gives that body. The new definition must be replaced: its own body is
+    /// never to be evaluated.
+    pub fn split_uses(&mut self, d: DefId) -> DefId {
+        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+        let uses = DefId(self.defs.len() as u32);
+        for node in &mut self.exprs {
+            if let Expr::Def(x) = &mut node.expr
+                && *x == d
+            {
+                *x = uses;
+            }
+            for op in node.expr.op_refs_mut() {
+                if *op == OpRef::Def(d) {
+                    *op = OpRef::Def(uses);
+                }
+            }
+        }
+        let mut copy = self.def(d).clone();
+        let mut placeholder = self.node(copy.body).clone();
+        placeholder.expr = Expr::Bool(false);
+        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+        let body = ExprId(self.exprs.len() as u32);
+        self.exprs.push(placeholder);
+        let sema = self.sema_nodes.get(copy.body.index()).copied();
+        self.sema_nodes.extend(sema);
+        copy.body = body;
+        copy.recursive = false;
+        self.defs.push(copy);
+        uses
+    }
+
     /// For each expression, the definition whose frame it is evaluated in
     /// (the innermost one, for nodes inside `LET` operators and `LAMBDA`s).
     /// Indexed by [`ExprId`]; `None` for a node no definition reaches.
