@@ -703,6 +703,13 @@ path = "conformance/corpus/function-state-invariant-errors"
 license = "MIT"
 layout = "examples-manifest"
 
+# Quantifiers that stop before a partial operator in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-quantifiers"
+path = "conformance/corpus/symbolic-quantifiers"
+license = "MIT"
+layout = "examples-manifest"
+
 # A successor invariant error whose TLC diagnostic replay decides
 # TLC_FINGERPRINT_EXCEPTION, pinned from TLC (#1781).
 [[corpus]]
@@ -793,5 +800,18 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-front-end"
 path = "conformance/corpus/symbolic-front-end"
+license = "MIT"
+layout = "examples-manifest"
+
+# `SetToSeq` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-set-to-seq"
+path = "conformance/corpus/symbolic-set-to-seq"
+license = "MIT"
+layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-instance"
+path = "conformance/corpus/symbolic-instance"
 license = "MIT"
 layout = "examples-manifest"
