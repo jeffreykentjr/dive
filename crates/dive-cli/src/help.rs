@@ -52,7 +52,8 @@ Finite strategies:\n\
     --max-orbits N               limit occupancy representations\n\
     --workers N                  1..8 workers for symbolic, compiled and auto (default 1)\n\
     --compat tlc|dive            profile, as for Core (finite-induction refuses tlc)\n\
-    --time-limit DURATION|none --max-memory BYTES|none (at least 1 MiB)\n\
+    --time-limit DURATION|none --max-memory BYTES|auto|none (at least 1 MiB;\n\
+    auto, the default, is half of physical memory or of a lower cgroup limit)\n\
     --exit-codes native|tlc      process statuses, as for Core (default tlc)\n\
     Finite checks print JSON lines and exit as Core does: 0 success, 12 invariant\n\
     violation (10 native), 11 deadlock, 3 refused or inconclusive, 4 internal error,\n\

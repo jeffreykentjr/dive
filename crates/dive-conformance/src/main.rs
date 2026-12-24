@@ -6,6 +6,7 @@ use dive_conformance::baseline::{Baseline, Part};
 use dive_conformance::cache::Cache;
 use dive_conformance::compare::Outcome;
 use dive_conformance::config::Config;
+use dive_conformance::dive::{SymbolicImplementation, SymbolicStrategy};
 use dive_conformance::divergence::Profile;
 use dive_conformance::error::{Error, Result};
 use dive_conformance::implementation::{
@@ -869,6 +870,7 @@ fn sany_phase(o: &Opts) -> Result<SanyPhase> {
 }
 
 /// `run`: returns whether there were findings.
+#[allow(clippy::too_many_lines, reason = "one arm per implementation kind")]
 fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool> {
     let imp_spec = o
         .imp
@@ -878,8 +880,14 @@ fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool
         Some(id) => id.clone(),
         None => config.oracles.default_oracle()?.id.clone(),
     };
-    let dive_engine = dive_engine(&imp_spec)?;
-    if o.dive_bin.is_some() && dive_engine.is_none() {
+    let strategy = imp_spec
+        .strip_prefix("dive:")
+        .and_then(SymbolicStrategy::parse);
+    let dive_engine = match strategy {
+        Some(_) => None,
+        None => dive_engine(&imp_spec)?,
+    };
+    if o.dive_bin.is_some() && dive_engine.is_none() && strategy.is_none() {
         return Err(Error::Usage(
             "--dive-bin applies to --impl dive only".to_owned(),
         ));
@@ -945,6 +953,20 @@ fn cmd_run(config: &Config, cache: &Cache, root: &Path, o: &Opts) -> Result<bool
             None => Profile::from_env()?.unwrap_or_default(),
         };
         imp.options = parse_impl_options(&o.impl_options, &imp)?;
+        pipeline::run(config, cache, &imp, None, &opts)?
+    } else if let Some(strategy) = strategy {
+        let bin = o.dive_bin.clone().unwrap_or_else(|| default_dive_bin(root));
+        let mut dive = DiveImplementation::prepare(config, cache, &golden_oracle, &bin)?;
+        dive.profile = match &o.impl_profile {
+            Some(p) => Profile::parse(p)?,
+            None => Profile::from_env()?.unwrap_or_default(),
+        };
+        if !o.impl_options.is_empty() {
+            return Err(Error::Usage(
+                "the symbolic strategies take no --impl-option".to_owned(),
+            ));
+        }
+        let imp = SymbolicImplementation { dive, strategy };
         pipeline::run(config, cache, &imp, None, &opts)?
     } else if let Some(path) = imp_spec.strip_prefix("adapter:") {
         if o.impl_profile.is_some() {
