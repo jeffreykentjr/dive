@@ -29,9 +29,12 @@ use dive_symbolic::packed::lower;
 use dive_symbolic::packed::program::Program;
 use dive_symbolic::packed::search::{self, Failed, Outcome as Found, Violation};
 use dive_symbolic::packed::witness;
+use dive_symbolic::path::INFERRED_LAYOUT;
 use dive_symbolic::report::Ending;
 use dive_symbolic::witness::Trace;
-use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, pyjson};
+use dive_symbolic::{
+    Error, InputFormat, Json, Row, Status, SymbolicInput, formats, over_layouts, pyjson,
+};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
@@ -162,17 +165,56 @@ fn check(
     // Without a named layout the bind reads TypeInvariant, or else the
     // first configured invariant that declares one.
     let mut manager = Manager::new(limits)?;
-    let mut bound = lower::bind(
+    let mut bound = match lower::bind(
         &mut manager,
         &input,
         request.type_invariant.as_deref(),
         limits,
-    )?;
+    ) {
+        Err(refusal) if refusal.is_unsupported() => {
+            return inferred(request, revision, workers, watch, &input, refusal);
+        }
+        bound => bound?,
+    };
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
     let program = lower::lower(&mut cx)?;
 
     search_bound(request, revision, workers, watch, &mut cx, &program)
+}
+
+/// The search over a layout inferred from `Init`, for a model whose
+/// configured layout `refusal` says is unusable, as `--strategy symbolic`
+/// does. The refusal stands when the inferred layout does not answer either,
+/// and when the request names an invariant that is not configured.
+fn inferred(
+    request: &CheckRequest,
+    revision: &Revision,
+    workers: u8,
+    watch: &Watch,
+    input: &SymbolicInput,
+    refusal: Error,
+) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
+    let named = request.type_invariant.as_ref().is_none_or(|name| {
+        input
+            .invariants
+            .iter()
+            .any(|invariant| invariant.name == *name)
+    });
+    if !named {
+        return Err(refusal);
+    }
+    let answered = over_layouts(input, watch.limits(), |cx| {
+        let program = lower::lower(cx)?;
+        search_bound(request, revision, workers, watch, cx, &program)
+    });
+    match answered {
+        Err(error) if error.is_unsupported() => Err(refusal),
+        done => done.map(|(mut row, status, trace)| {
+            row.insert("layout", INFERRED_LAYOUT);
+            (row, status, trace)
+        }),
+    }
 }
 
 /// Searches an already lowered program with its bound source for witness

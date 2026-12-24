@@ -335,6 +335,14 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
         let holds = lowering.edge(manager, &model.constraint, &mut OrderedMap::new(), &mut dag)?;
         Some((dag, holds))
     };
+    let escape = if model.has_invalid(manager) {
+        let sources = model.invalid_union(manager)?;
+        let mut dag = Dag::default();
+        let holds = lowering.edge(manager, &sources, &mut OrderedMap::new(), &mut dag)?;
+        Some((dag, holds))
+    } else {
+        None
+    };
     let lane = model
         .roles
         .first()
@@ -355,6 +363,7 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
         lane,
         check_deadlock: model.doc.check_deadlock,
         constraint,
+        escape,
         initial_generated: u64::try_from(&model.initial_generated)
             .map_err(|_| Error::Bug("more than 2^64 Init witnesses".to_owned()))?,
         initials,

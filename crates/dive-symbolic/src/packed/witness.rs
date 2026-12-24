@@ -49,7 +49,7 @@ const ROOT: usize = usize::MAX;
 ///     nodes: vec![Node { position: 0, low: Edge::Const(true), high: Edge::Const(false) }],
 /// };
 /// let program = Program {
-///     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true, constraint: None,
+///     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true, constraint: None, escape: None,
 ///     initial_generated: 1, initials: vec![0], actions: vec![set],
 ///     properties: vec![Property { index: 1, dag: clear, holds: Edge::Node { index: 0, negated: false } }],
 ///     ranks: None, membership_bits: 2, decision_nodes: 1,

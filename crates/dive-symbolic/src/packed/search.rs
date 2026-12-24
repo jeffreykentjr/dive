@@ -37,7 +37,7 @@ use std::thread;
 
 use super::program::Program;
 use super::rank::{self, RANK_MISSING};
-use crate::error::{Error, StopReason};
+use crate::error::{Error, LayoutExit, StopReason};
 use crate::limits::Limits;
 use crate::pyjson::Json;
 use crate::report::Row;
@@ -188,7 +188,7 @@ impl Outcome {
 /// use dive_symbolic::packed::search::bitset_bytes;
 ///
 /// # let program = Program {
-/// #     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true, constraint: None,
+/// #     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true, constraint: None, escape: None,
 /// #     initial_generated: 1, initials: vec![0], actions: Vec::new(),
 /// #     properties: Vec::new(), ranks: None, membership_bits: 65, decision_nodes: 0,
 /// # };
@@ -261,6 +261,8 @@ struct Wave<'a> {
     invariant: Option<Failed>,
     deadlock: bool,
     rank_error: bool,
+    /// Whether an expanded row leaves the layout.
+    left: bool,
 }
 
 impl<'a> Wave<'a> {
@@ -273,6 +275,7 @@ impl<'a> Wave<'a> {
             invariant: None,
             deadlock: false,
             rank_error: false,
+            left: false,
         }
     }
 
@@ -302,6 +305,10 @@ impl<'a> Wave<'a> {
     }
 
     fn expand(&mut self, row: u64) -> Result<(), Error> {
+        if self.program.leaves(row) {
+            self.left = true;
+            return Ok(());
+        }
         let before = self.generated;
         let mut failure = Ok(());
         self.program.successors(row, |next| {
@@ -340,6 +347,7 @@ impl<'a> Wave<'a> {
         self.invariant = Failed::merge(self.invariant, other.invariant);
         self.deadlock |= other.deadlock;
         self.rank_error |= other.rank_error;
+        self.left |= other.left;
         if self.next.is_empty() {
             self.next = other.next;
         } else {
@@ -440,7 +448,7 @@ fn parallel<'a>(
 ///
 /// // One state, no actions: a deadlock at depth 1 unless deadlock is off.
 /// let mut program = Program {
-///     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true, constraint: None,
+///     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true, constraint: None, escape: None,
 ///     initial_generated: 1, initials: vec![0], actions: Vec::new(),
 ///     properties: Vec::new(), ranks: None, membership_bits: 1, decision_nodes: 0,
 /// };
@@ -464,6 +472,8 @@ fn parallel<'a>(
 /// - [`Error::Bug`] with `RuntimeError: ` and [`RANK_MISSING`] (the row
 ///   `compiled.py` writes for the worker's exit 6) when a reached state
 ///   satisfies every invariant and has no orbit rank.
+/// - [`Error::LeavesLayout`] when an expanded row takes an assignment
+///   outside the layout ([`Program::leaves`]).
 pub fn search(program: &Program, workers: u8, limits: &Limits) -> Result<Outcome, Error> {
     let workers = usize::from(workers.clamp(1, MAX_WORKERS));
     let words = words(program)?;
@@ -504,6 +514,11 @@ pub fn search(program: &Program, workers: u8, limits: &Limits) -> Result<Outcome
                 .map_err(|halt| halted([halt]))?;
             wave
         };
+        // A row that leaves the layout has successors this layer lacks, so
+        // nothing found after it is taken.
+        if wave.left {
+            return Err(Error::LeavesLayout(LayoutExit::Reached));
+        }
         if wave.rank_error {
             return Err(rank_missing());
         }

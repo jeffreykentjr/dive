@@ -110,8 +110,10 @@ variable it does not declare, or no type invariant at all,
 `--strategy symbolic`, `symbolic-path` and a property proof infer the layout
 from Init and grow it by the values reached states assign (`layout:
 "inferred"`). `symbolic` does not do this under `SYMMETRY`, `--prove-inductive`
-or a predicate file, and the other strategies refuse. A symbolic path also
-checks again over an inferred layout when a state leaves the chosen one.
+or a predicate file. `--strategy compiled` infers the layout the same way, also
+not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
+occupancy strategy does not infer one. A symbolic path also checks again over
+an inferred layout when a state leaves the chosen one.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
