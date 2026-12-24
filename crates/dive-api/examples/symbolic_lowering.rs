@@ -106,10 +106,11 @@ fn equal(a: &Datum, b: &Datum) -> R<bool> {
         (D::Bool(x), D::Bool(y)) => x == y,
         (D::Int(x), D::Int(y)) => x == y,
         (D::Str(x), D::Str(y)) => x == y,
-        (D::Set(x), D::Set(y)) => {
-            x.len() == y.len() && included(x, y)? && included(y, x)?
-        }
-        (D::Tuple(_) | D::Record(_) | D::Function(_), D::Tuple(_) | D::Record(_) | D::Function(_)) => {
+        (D::Set(x), D::Set(y)) => x.len() == y.len() && included(x, y)? && included(y, x)?,
+        (
+            D::Tuple(_) | D::Record(_) | D::Function(_),
+            D::Tuple(_) | D::Record(_) | D::Function(_),
+        ) => {
             let (x, y) = (graph(a)?, graph(b)?);
             if x.len() != y.len() {
                 return Ok(false);
@@ -489,6 +490,7 @@ impl Run<'_> {
                 }
                 return Err(Stop::Error);
             }
+            Term::Infinite(_) => return Err(Stop::Term("infinite set as a value")),
             Term::Before(..) | Term::Fold { .. } => return Err(Stop::Term("order or fold")),
         })
     }

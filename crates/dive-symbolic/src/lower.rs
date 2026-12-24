@@ -346,7 +346,9 @@ impl Lower<'_> {
                 var,
                 frame: Frame::Current,
             })),
-            Mode::Next | Mode::Init => Err("a variable is read before the action assigns it".into()),
+            Mode::Next | Mode::Init => {
+                Err("a variable is read before the action assigns it".into())
+            }
         }
     }
 
