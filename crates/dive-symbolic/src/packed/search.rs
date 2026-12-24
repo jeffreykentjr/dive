@@ -546,7 +546,7 @@ pub fn search(program: &Program, workers: u8, limits: &Limits) -> Result<Outcome
 ///
 /// let program = Program {
 ///     bits: Vec::new(), word: 64, fixed: 0, roles: 0, lane: 0, check_deadlock: false,
-///     constraint: None, escape: None, initial_generated: 2, initials: vec![0, 1],
+///     constraint: None, initial_generated: 2, initials: vec![0, 1],
 ///     actions: Vec::new(), properties: Vec::new(), ranks: None, membership_bits: 0,
 ///     decision_nodes: 0,
 /// };

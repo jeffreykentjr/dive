@@ -76,7 +76,7 @@ pub fn witness(
 ) -> Result<Vec<u64>, Error> {
     // The pass visits no row the search did not, so the search's row limit
     // already bounds it.
-    let seen = Seen::new(program, u64::MAX)?;
+    let seen = Seen::new(program, u64::MAX).map_err(|_| out_of_memory())?;
     let mut nodes: Vec<(u64, usize)> = Vec::new();
     let (mut start, mut end) = (0, 0);
     for layer in 1..=depth {
