@@ -103,11 +103,21 @@ fn path_bound(golden: &OracleResult) -> u64 {
     }
 }
 
-/// The two corpus models where D-062 makes a success of TLC's evaluation
-/// error. Their registry entries pin state counts, which paths do not have.
-const D062_MODELS: [&str; 2] = [
+/// The corpus models where D-062 makes a success of TLC's evaluation error:
+/// the registry's `d062-empty-product` entries. Those pin state counts, which
+/// paths do not have.
+const D062_MODELS: [&str; 11] = [
+    "specifications/AppendMember/AppendMember.cfg",
+    "specifications/BaseValidIntervals/BaseValidIntervals.cfg",
     "specifications/ExceptMember/ExceptMember.cfg",
     "specifications/FunctionMember/FunctionMember.cfg",
+    "specifications/MakeFcnMember/MakeFcnMember.cfg",
+    "specifications/RecordMemberAfter/RecordMemberAfter.cfg",
+    "specifications/RecordMemberBefore/RecordMemberBefore.cfg",
+    "specifications/TupleMemberAfter/TupleMemberAfter.cfg",
+    "specifications/TupleMemberBefore/TupleMemberBefore.cfg",
+    "specifications/ReceiverAfterProjection/ReceiverAfterProjection.cfg",
+    "specifications/ReceiverAfterFiniteness/ReceiverAfterFiniteness.cfg",
 ];
 
 fn refused(reason: impl Into<String>) -> ImplResult<OracleResult> {
@@ -724,6 +734,28 @@ mod tests {
         assert!(d062(model, &golden, &good, &wrong).is_none());
         let property = [diff("violated_property", json!("x"))];
         assert!(d062(model, &golden, &good, &property).is_none());
+    }
+
+    #[test]
+    fn d062_covers_the_registered_empty_product_models() -> Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../conformance/expected-divergences.toml");
+        let text = std::fs::read_to_string(&path).map_err(|e| crate::error::Error::io(&path, &e))?;
+        let registry: toml::Value = toml::from_str(&text)
+            .map_err(|e| crate::error::Error::Config(e.to_string()))?;
+        let registered: Vec<&str> = registry["divergence"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|d| {
+                d["id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("d062-empty-product"))
+            })
+            .filter_map(|d| d["pattern"].as_str())
+            .collect();
+        assert_eq!(registered, D062_MODELS);
+        Ok(())
     }
 
     #[test]
