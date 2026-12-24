@@ -1,0 +1,2231 @@
+{
+ "head": "3f69ef92de42c0677a75b98dfc9937d8c25adc7c",
+ "strategies": {
+  "symbolic": {
+   "ungraded": {
+    "no golden": 62,
+    "not an exhaustive model": 16
+   },
+   "models": 704,
+   "totals": {
+    "agree": 33,
+    "expected-divergence": 1,
+    "unsupported": 670
+   },
+   "examples_totals": {
+    "agree": 19,
+    "unsupported": 154
+   },
+   "agreed_non_success": 4,
+   "disagreements": [],
+   "expected_divergences": [
+    {
+     "model": "probes:specifications/Order/Order.cfg",
+     "why": "expected divergence D-030: Deadlock at length Some(2), TLC SafetyViolation Safe at length Some(3)"
+    }
+   ],
+   "timeouts": [],
+   "refusals": [
+    {
+     "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only",
+     "models": 313,
+     "in_examples_corpus": 97,
+     "such_as": [
+      "examples:specifications/CoffeeCan/CoffeeCan1000Beans.cfg",
+      "examples:specifications/CoffeeCan/CoffeeCan100Beans.cfg",
+      "examples:specifications/CoffeeCan/CoffeeCan3000Beans.cfg"
+     ]
+    },
+    {
+     "reason": "expected a configured finite layout invariant named TypeInvariant",
+     "models": 210,
+     "in_examples_corpus": 9,
+     "such_as": [
+      "examples:specifications/DieHard/MCDieHarder.cfg",
+      "examples:specifications/GameOfLife/GameOfLife.cfg",
+      "examples:specifications/Paxos/MCConsensus.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance substitution under ENABLED",
+     "models": 33,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "lazy-enabled-cache:specifications/hidden_inline_remove_two/CallbackEnabled.cfg",
+      "lazy-enabled-cache:specifications/hidden_remove_one/CallbackEnabled.cfg",
+      "lazy-enabled-cache:specifications/hidden_remove_two/CallbackEnabled.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported initial-role multiplicity or stateful operator",
+     "models": 31,
+     "in_examples_corpus": 13,
+     "such_as": [
+      "examples:specifications/CarTalkPuzzle/CarTalkPuzzle.toolbox/Model_1/MC.cfg",
+      "examples:specifications/CarTalkPuzzle/CarTalkPuzzle.toolbox/Model_2/MC.cfg",
+      "examples:specifications/DieHard/MCDieHardest.cfg"
+     ]
+    },
+    {
+     "reason": "typed model values",
+     "models": 11,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "construction-set-history:specifications/ExcludedRawState/ExcludedRawState.cfg",
+      "holdout-ccf:tla/consistency/MCMultiNode.cfg",
+      "holdout-ccf:tla/consistency/MCMultiNodeCommitReachability.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported startup diagnostic [Warning { code: TlcInvariantConstantLevel, message: _ }]",
+     "models": 10,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "comparison-receiver-primary:specifications/InitGeneration/InitGeneration.cfg",
+      "comparison-receiver-primary:specifications/NextDivZero/NextDivZero.cfg",
+      "comparison-receiver-primary:specifications/NextLiteral/NextLiteral.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator NaturalsNat",
+     "models": 9,
+     "in_examples_corpus": 5,
+     "such_as": [
+      "examples:specifications/Chameneos/Chameneos.cfg",
+      "examples:specifications/Disruptor/MCDisruptor_MPMC.cfg",
+      "examples:specifications/N-Queens/Queens.toolbox/FourQueens/MC.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported operator substitution",
+     "models": 4,
+     "in_examples_corpus": 4,
+     "such_as": [
+      "examples:specifications/Bakery-Boulangerie/MCBakery.cfg",
+      "examples:specifications/Bakery-Boulangerie/MCBoulanger.cfg",
+      "examples:specifications/LearnProofs/MCFindHighest.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator FiniteSetsIsFiniteSet",
+     "models": 3,
+     "in_examples_corpus": 3,
+     "such_as": [
+      "examples:specifications/FlashProtocol/MCFlashWithMutex.cfg",
+      "examples:specifications/MultiPaxos-SMR/MultiPaxos_MC.cfg",
+      "examples:specifications/MultiPaxos-SMR/MultiPaxos_MC_small.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0611: _ is applied to an action that is not of the form _; the formula would not be invariant under stuttering",
+     "models": 3,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "liveness-atom-error-timing:specifications/ActionStateErrorPriority/ActionStateErrorPriority.cfg",
+      "temporal-startup-shapes:specifications/BareEventuallyAction/BareEventuallyAction.cfg",
+      "temporal-startup-shapes:specifications/EventuallySquareAction/EventuallySquareAction.cfg"
+     ]
+    },
+    {
+     "reason": "function domain mismatch",
+     "models": 3,
+     "in_examples_corpus": 3,
+     "such_as": [
+      "examples:specifications/MultiCarElevator/ElevatorSafetyLarge.cfg",
+      "examples:specifications/MultiCarElevator/ElevatorSafetyMedium.cfg",
+      "examples:specifications/MultiCarElevator/ElevatorSafetySmall.cfg"
+     ]
+    },
+    {
+     "reason": "need one finite bound for every state variable",
+     "models": 3,
+     "in_examples_corpus": 3,
+     "such_as": [
+      "examples:specifications/SlushProtocol/SlushLarge.cfg",
+      "examples:specifications/SlushProtocol/SlushMedium.cfg",
+      "examples:specifications/SlushProtocol/SlushSmall.cfg"
+     ]
+    },
+    {
+     "reason": "ASSUME N did not evaluate to TRUE",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "assumption-reporting:specifications/Assumptions/FalsePlain.cfg",
+      "assumption-reporting:specifications/Assumptions/LaterFalse.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of v to an expression",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "core-instance-scopes:specifications/ScopeHolding/ScopeHolding.cfg",
+      "core-instance-scopes:specifications/ScopeViolation/ScopeViolation.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported scoped or operator constant binding",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/LeastCircularSubstring/MCLeastCircularSubstringMedium.cfg",
+      "examples:specifications/LeastCircularSubstring/MCLeastCircularSubstringSmall.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported startup diagnostic [Warning { code: TlcSubscriptContainNoStateVar, message: _ }, Warning { code: TlcSubscriptContainNoStateVar, messa",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/CheckpointCoordination/MCCheckpointCoordination.cfg",
+      "examples:specifications/CheckpointCoordination/MCCheckpointCoordinationFailure.cfg"
+     ]
+    },
+    {
+     "reason": "EXCEPT index outside finite function domain",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-except:specifications/ExceptRecordIntKey/ExceptRecordIntKey.cfg",
+      "symbolic-except:specifications/ExceptTupleStringKey/ExceptTupleStringKey.cfg"
+     ]
+    },
+    {
+     "reason": "expected Init and a stuttering Next action",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/dijkstra-mutex/DijkstraMutex.toolbox/Safety-4-processors/MC.cfg",
+      "examples:specifications/tower_of_hanoi/Hanoi.toolbox/Model_1/MC.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0610: _ is applied to an action that is not of the form _; the formula would not be invariant under stuttering",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-startup-shapes:specifications/AlwaysAngleAction/AlwaysAngleAction.cfg",
+      "temporal-startup-shapes:specifications/BareAlwaysAction/BareAlwaysAction.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0612: an action is used as an argument of _, where only temporal formulas or state predicates are allowed",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-startup-shapes:specifications/LeadsFromAction/LeadsFromAction.cfg",
+      "temporal-startup-shapes:specifications/LeadsToAction/LeadsToAction.cfg"
+     ]
+    },
+    {
+     "reason": "unsupported action guard: Local",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "forced-boolean-formal:specifications/ForcedFormal/ForcedFormal.cfg",
+      "forced-boolean-formal:specifications/ForcedFormal/UnforcedFormal.cfg"
+     ]
+    },
+    {
+     "reason": "ASSUME TooSmall did not evaluate to TRUE",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "assumption-reporting:specifications/Assumptions/FalseNamed.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: CSV!CSVWrite (an operator that performs file, process or environment I_)",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/ewd998/SmokeEWD998_SC.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigIdHasValue), message: _ }, output: [] }",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "interval-streaming:specifications/ConstantInvariantBeforeInterval/ConstantInvariantBeforeInterval.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of N to an expression",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/dag-consensus/TLCSailfish1.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of Value to an expression",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/Majority/MCMajority.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of votes to an expression",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/byzpaxos/PConProof.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: operator instance binding of XInit",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/TwoPhase/MCTwoPhase.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: the start-up evaluation of RandomSuccSet: TLC!RandomElement without a random stream (the evaluator runs outside a model checker that seeds one)",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/MisraReachability/MCReachabilityTestRandomGraphs.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported constant binding MISSING",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/btree/MCbtree.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported constant substitution Send <- MCSend: not a zero-arity top-level definition",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/SpecifyingSystems/CachingMemory/MCInternalMemory.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator SequencesSeq",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/SpecifyingSystems/FIFO/MCInnerFIFO.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator TlcTLCGet",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "tlcget-config:specifications/CfgCheck/CfgCheck.cfg"
+     ]
+    },
+    {
+     "reason": "division by zero",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "assumption-reporting:specifications/Assumptions/AssumeError.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0100: unknown operator _",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "probes:specifications/M2Undefined/M2Undefined.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-S0010: expected _, found the start of a definition",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "probes:specifications/M1Syntax/M1Syntax.cfg"
+     ]
+    },
+    {
+     "reason": "index outside finite function domain",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "function-state-invariant-errors:specifications/FcnStateIndex/FcnStateIndex.cfg"
+     ]
+    },
+    {
+     "reason": "nonconstant domain",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/SlidingPuzzles/SlidingPuzzles.cfg"
+     ]
+    },
+    {
+     "reason": "subset of non-set",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/CigaretteSmokers/CigaretteSmokers.cfg"
+     ]
+    },
+    {
+     "reason": "tuple domain exceeds N alternatives",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "enumeration-cap:specifications/EnumerationCapAssume/EnumerationCapAssume.cfg"
+     ]
+    }
+   ]
+  },
+  "symbolic-path": {
+   "agreement_is": "bounded: paths up to the golden's depth or counterexample length",
+   "ungraded": {
+    "no golden": 62,
+    "not an exhaustive model": 16
+   },
+   "models": 704,
+   "totals": {
+    "agree": 48,
+    "disagree": 1,
+    "expected-divergence": 8,
+    "unsupported": 647
+   },
+   "examples_totals": {
+    "agree": 19,
+    "unsupported": 154
+   },
+   "agreed_non_success": 14,
+   "disagreements": [
+    {
+     "model": "bits-override:specifications/BitsState/BitsState.cfg",
+     "outcome": "disagree",
+     "golden": "success",
+     "diffs": {
+      "verdict": [
+       "success",
+       "unclassified"
+      ],
+      "error_class": [
+       "TLC_SUCCESS",
+       null
+      ],
+      "exit_code": [
+       0,
+       3
+      ]
+     },
+     "why": "independent trace validation failed: {\"command\":\"validate-trace\",\"failure\":{\"check\":\"ending\",\"detail\":\"invariant Inv holds at the end of the trace, so the trace does not violate it\",\"state\":0},\"length\":1,\"notes\":[],\"result\":\"invalid\",\"sc..."
+    }
+   ],
+   "expected_divergences": [
+    {
+     "model": "cfg-signed-integer:specifications/CfgSignedInteger/CfgSignedInteger.cfg",
+     "why": "expected divergence `d052-signed-cfg-default` (docs/divergences.md#d-052-negative-and-wide-cfg-integers)"
+    },
+    {
+     "model": "cfg-wide-integers:specifications/CfgWideInt/CfgWideInt.cfg",
+     "why": "expected divergence `d052-cfg-wide-int` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "cfg-wide-integers:specifications/CfgWideNegInt/CfgWideNegInt.cfg",
+     "why": "expected divergence `d052-cfg-wide-negative-int` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "except-lexical-at:specifications/AtLet/AtLet.cfg",
+     "why": "expected divergence `d063-except-at-lexical` (docs/divergences.md#d-063-lexical-except-binding)"
+    },
+    {
+     "model": "naturals-division:specifications/NatDivPinned/NatDivPinned.cfg",
+     "why": "expected divergence `d004-naturals-division-pinned` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "probes:specifications/Order/Order.cfg",
+     "why": "expected divergence D-030: Deadlock at length Some(2), TLC SafetyViolation Safe at length Some(3)"
+    },
+    {
+     "model": "probes:specifications/P1Overflow/P1Overflow.cfg",
+     "why": "expected divergence `d004-p1-overflow` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "product-receivers:specifications/ExceptMember/ExceptMember.cfg",
+     "why": "expected divergence D-062: the invariant holds"
+    }
+   ],
+   "timeouts": [],
+   "refusals": [
+    {
+     "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only",
+     "models": 313,
+     "in_examples_corpus": 97,
+     "such_as": [
+      "examples:specifications/CoffeeCan/CoffeeCan1000Beans.cfg",
+      "examples:specifications/CoffeeCan/CoffeeCan100Beans.cfg",
+      "examples:specifications/CoffeeCan/CoffeeCan3000Beans.cfg"
+     ]
+    },
+    {
+     "reason": "incomparable finite values",
+     "models": 47,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "comparison-receiver-primary:specifications/InitialLiteral/InitialLiteral.cfg",
+      "comparison-receiver-primary:specifications/InitialStateRight/InitialStateRight.cfg",
+      "comparison-receiver-primary:specifications/InitialTupleNested/InitialTupleNested.cfg"
+     ]
+    },
+    {
+     "reason": "symbolic paths require a configured invariant",
+     "models": 42,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/acp/ACP_SB_TLC.cfg",
+      "action-disjunct-order:specifications/DisjunctOrder/DisjunctAfterAssign.cfg",
+      "action-disjunct-order:specifications/DisjunctOrder/DisjunctBeforeAssign.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance substitution under ENABLED",
+     "models": 33,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "lazy-enabled-cache:specifications/hidden_inline_remove_two/CallbackEnabled.cfg",
+      "lazy-enabled-cache:specifications/hidden_remove_one/CallbackEnabled.cfg",
+      "lazy-enabled-cache:specifications/hidden_remove_two/CallbackEnabled.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported initial-role multiplicity or stateful operator",
+     "models": 31,
+     "in_examples_corpus": 13,
+     "such_as": [
+      "examples:specifications/CarTalkPuzzle/CarTalkPuzzle.toolbox/Model_1/MC.cfg",
+      "examples:specifications/CarTalkPuzzle/CarTalkPuzzle.toolbox/Model_2/MC.cfg",
+      "examples:specifications/DieHard/MCDieHardest.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator NaturalsNat",
+     "models": 16,
+     "in_examples_corpus": 5,
+     "such_as": [
+      "examples:specifications/Chameneos/Chameneos.cfg",
+      "examples:specifications/Disruptor/MCDisruptor_MPMC.cfg",
+      "examples:specifications/N-Queens/Queens.toolbox/FourQueens/MC.cfg"
+     ]
+    },
+    {
+     "reason": "symbolic paths with SYMMETRY",
+     "models": 15,
+     "in_examples_corpus": 5,
+     "such_as": [
+      "examples:specifications/FlashProtocol/MCFlashWithMutex.cfg",
+      "examples:specifications/GermanProtocol/MCGermanCMPWithMutex.cfg",
+      "examples:specifications/KeyValueStore/MCKVSSafetyMedium.cfg"
+     ]
+    },
+    {
+     "reason": "Cartesian product of a non-set",
+     "models": 12,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "graph-empty-product:specifications/LazyEmptyProductScalar/LazyEmptyProductScalar.cfg",
+      "graph-empty-product:specifications/LazyIntervalEmptyProduct/LazyIntervalEmptyProduct.cfg",
+      "graph-empty-product:specifications/LazyTupleIntervalEmptyProduct/LazyTupleIntervalEmptyProduct.cfg"
+     ]
+    },
+    {
+     "reason": "index outside finite function domain",
+     "models": 11,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "function-state-invariant-errors:specifications/FcnStateIndex/FcnStateIndex.cfg",
+      "function-state-invariant-errors:specifications/NestedFcnState/NestedFcnState.cfg",
+      "function-state-invariant-errors:specifications/RecordOfFcnState/RecordOfFcnState.cfg"
+     ]
+    },
+    {
+     "reason": "typed model values",
+     "models": 11,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "construction-set-history:specifications/ExcludedRawState/ExcludedRawState.cfg",
+      "holdout-ccf:tla/consistency/MCMultiNode.cfg",
+      "holdout-ccf:tla/consistency/MCMultiNodeCommitReachability.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported startup diagnostic [Warning { code: TlcInvariantConstantLevel, message: _ }]",
+     "models": 10,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "comparison-receiver-primary:specifications/InitGeneration/InitGeneration.cfg",
+      "comparison-receiver-primary:specifications/NextDivZero/NextDivZero.cfg",
+      "comparison-receiver-primary:specifications/NextLiteral/NextLiteral.cfg"
+     ]
+    },
+    {
+     "reason": "nonconstant or oversized integer interval",
+     "models": 7,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "compound-domain-streaming:specifications/WideFunctionSetInit/WideFunctionSetInit.cfg",
+      "compound-domain-streaming:specifications/WideProductInit/WideProductInit.cfg",
+      "compound-domain-streaming:specifications/WideRecordSetInit/WideRecordSetInit.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported operator substitution",
+     "models": 4,
+     "in_examples_corpus": 4,
+     "such_as": [
+      "examples:specifications/Bakery-Boulangerie/MCBakery.cfg",
+      "examples:specifications/Bakery-Boulangerie/MCBoulanger.cfg",
+      "examples:specifications/LearnProofs/MCFindHighest.cfg"
+     ]
+    },
+    {
+     "reason": "IR expression Enabled",
+     "models": 4,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "enabled-free-primes:specifications/EnInv/InvMod.cfg",
+      "enabled-free-primes:specifications/EnInv/InvPend.cfg",
+      "interval-streaming:specifications/EnabledIntervalWitness/EnabledIntervalWitness.cfg"
+     ]
+    },
+    {
+     "reason": "division by zero",
+     "models": 4,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "constant-retry-lazy:specifications/WholeFunctionError/WholeFunctionError.cfg",
+      "constraint-error-endings:specifications/ConstraintInvError/ConstraintInvError.cfg",
+      "constraint-error-endings:specifications/FirstErrorConstraint/FirstErrorConstraint.cfg"
+     ]
+    },
+    {
+     "reason": "CHOOSE over members of more than one scalar kind",
+     "models": 3,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "probes:specifications/P2Choose/P2Choose_seq.cfg",
+      "probes:specifications/P2Choose/P2Choose_set.cfg",
+      "probes:specifications/P2Choose/P2Choose_str.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator FiniteSetsIsFiniteSet",
+     "models": 3,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/PaxosHowToWinATuringAward/MCConsensus.cfg",
+      "product-operations:specifications/OrdinaryProductFinite/OrdinaryProductFinite.cfg",
+      "product-operations:specifications/SizedProductReceiver/SizedProductReceiver.cfg"
+     ]
+    },
+    {
+     "reason": "Init choice over a non-atomic set",
+     "models": 3,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/Paxos/MCConsensus.cfg",
+      "compound-domain-streaming:specifications/WideSubsetInit/WideSubsetInit.cfg",
+      "empty-subset-base-primary:specifications/DirectEmptyBase/DirectEmptyBase.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0611: _ is applied to an action that is not of the form _; the formula would not be invariant under stuttering",
+     "models": 3,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "liveness-atom-error-timing:specifications/ActionStateErrorPriority/ActionStateErrorPriority.cfg",
+      "temporal-startup-shapes:specifications/BareEventuallyAction/BareEventuallyAction.cfg",
+      "temporal-startup-shapes:specifications/EventuallySquareAction/EventuallySquareAction.cfg"
+     ]
+    },
+    {
+     "reason": "function domain mismatch",
+     "models": 3,
+     "in_examples_corpus": 3,
+     "such_as": [
+      "examples:specifications/MultiCarElevator/ElevatorSafetyLarge.cfg",
+      "examples:specifications/MultiCarElevator/ElevatorSafetyMedium.cfg",
+      "examples:specifications/MultiCarElevator/ElevatorSafetySmall.cfg"
+     ]
+    },
+    {
+     "reason": "need one finite bound for every state variable",
+     "models": 3,
+     "in_examples_corpus": 3,
+     "such_as": [
+      "examples:specifications/SlushProtocol/SlushLarge.cfg",
+      "examples:specifications/SlushProtocol/SlushMedium.cfg",
+      "examples:specifications/SlushProtocol/SlushSmall.cfg"
+     ]
+    },
+    {
+     "reason": "record fields must have finite scalar values",
+     "models": 3,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "reference-finiteness-demand:specifications/EmptyRecordBeforeScalar/EmptyRecordBeforeScalar.cfg",
+      "reference-finiteness-demand:specifications/OrderedRecordEmpty/OrderedRecordEmpty.cfg",
+      "reference-finiteness-token-order:specifications/EncounterTokenEmptyFirst/EncounterTokenEmptyFirst.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of v to an expression",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "core-instance-scopes:specifications/ScopeHolding/ScopeHolding.cfg",
+      "core-instance-scopes:specifications/ScopeViolation/ScopeViolation.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported scoped or operator constant binding",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/LeastCircularSubstring/MCLeastCircularSubstringMedium.cfg",
+      "examples:specifications/LeastCircularSubstring/MCLeastCircularSubstringSmall.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported startup diagnostic [Warning { code: TlcSubscriptContainNoStateVar, message: _ }, Warning { code: TlcSubscriptContainNoStateVar, messa",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/CheckpointCoordination/MCCheckpointCoordination.cfg",
+      "examples:specifications/CheckpointCoordination/MCCheckpointCoordinationFailure.cfg"
+     ]
+    },
+    {
+     "reason": "EXCEPT index outside finite function domain",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-except:specifications/ExceptRecordIntKey/ExceptRecordIntKey.cfg",
+      "symbolic-except:specifications/ExceptTupleStringKey/ExceptTupleStringKey.cfg"
+     ]
+    },
+    {
+     "reason": "IR expression RecFcn",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "predicate-witness-counts:specifications/ActionCount/ActionCount.cfg",
+      "predicate-witness-counts:specifications/ActionCount/ActionCountOpposite.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator GraphsIsStronglyConnected",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "graph-empty-product:specifications/LazyNonemptyProduct/LazyNonemptyProduct.cfg",
+      "product-receivers:specifications/BaseValidIntervals/BaseValidIntervals.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator JsonToJson",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "json-runtime-names:specifications/JsonRuntimeNames/JsonRuntimeNames.cfg",
+      "probes:specifications/P3JavaOverride/P3JavaOverride.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator NaturalsExpt",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "interval-ends:specifications/IntervalEnds/IntervalEnds.cfg",
+      "interval-ends:specifications/IntervalEndsBad/IntervalEndsBad.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator NaturalsInt",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "product-operations:specifications/InfiniteNestedFiniteAnswer/InfiniteNestedFiniteAnswer.cfg",
+      "std-definition-override:specifications/StdOverride/StdOverrideInt.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator SequencesSeq",
+     "models": 2,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/SpecifyingSystems/FIFO/MCInnerFIFO.cfg",
+      "set-conversion-demand:specifications/ProviderProjectionRefusal/ProviderProjectionRefusal.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator TlcTLCGet",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "level-constraint-check:specifications/LevelBound/LevelBound.cfg",
+      "tlcget-config:specifications/CfgCheck/CfgCheck.cfg"
+     ]
+    },
+    {
+     "reason": "expected Init and a stuttering Next action",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/dijkstra-mutex/DijkstraMutex.toolbox/Safety-4-processors/MC.cfg",
+      "examples:specifications/tower_of_hanoi/Hanoi.toolbox/Model_1/MC.cfg"
+     ]
+    },
+    {
+     "reason": "expected a single bound variable",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/GameOfLife/GameOfLife.cfg",
+      "examples:specifications/btree/kvstore.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0610: _ is applied to an action that is not of the form _; the formula would not be invariant under stuttering",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-startup-shapes:specifications/AlwaysAngleAction/AlwaysAngleAction.cfg",
+      "temporal-startup-shapes:specifications/BareAlwaysAction/BareAlwaysAction.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0612: an action is used as an argument of _, where only temporal formulas or state predicates are allowed",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-startup-shapes:specifications/LeadsFromAction/LeadsFromAction.cfg",
+      "temporal-startup-shapes:specifications/LeadsToAction/LeadsToAction.cfg"
+     ]
+    },
+    {
+     "reason": "nonconstant domain",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "nested-powerset-primary:specifications/NestedOuterFirstEmpty/NestedOuterFirstEmpty.cfg",
+      "nested-powerset-primary:specifications/RequiredInnerComponentOverflow/RequiredInnerComponentOverflow.cfg"
+     ]
+    },
+    {
+     "reason": "subset of non-set",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/CigaretteSmokers/CigaretteSmokers.cfg",
+      "examples:specifications/SlidingPuzzles/SlidingPuzzles.cfg"
+     ]
+    },
+    {
+     "reason": "symbolic paths with explicit CHECK_DEADLOCK TRUE",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "predicate-witness-counts:specifications/ActionCount/ActionCountFalse.cfg",
+      "predicate-witness-counts:specifications/ActionCount/OrError.cfg"
+     ]
+    },
+    {
+     "reason": "unsupported action guard: Local",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "forced-boolean-formal:specifications/ForcedFormal/ForcedFormal.cfg",
+      "forced-boolean-formal:specifications/ForcedFormal/UnforcedFormal.cfg"
+     ]
+    },
+    {
+     "reason": "CHOOSE with no element satisfying its predicate",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "function-state-invariant-errors:specifications/SetStateIndex/SetStateIndex.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: CSV!CSVWrite (an operator that performs file, process or environment I_)",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/ewd998/SmokeEWD998_SC.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigIdHasValue), message: _ }, output: [] }",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "interval-streaming:specifications/ConstantInvariantBeforeInterval/ConstantInvariantBeforeInterval.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of N to an expression",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/dag-consensus/TLCSailfish1.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of Value to an expression",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/Majority/MCMajority.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of votes to an expression",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/byzpaxos/PConProof.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: operator instance binding of XInit",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/TwoPhase/MCTwoPhase.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: the start-up evaluation of RandomSuccSet: TLC!RandomElement without a random stream (the evaluator runs outside a model checker that seeds one)",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/MisraReachability/MCReachabilityTestRandomGraphs.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported constant binding MISSING",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/btree/MCbtree.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported constant substitution Send <- MCSend: not a zero-arity top-level definition",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/SpecifyingSystems/CachingMemory/MCInternalMemory.cfg"
+     ]
+    },
+    {
+     "reason": "IR expression Case",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/transaction_commit/2PCwithBTM.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator GraphsAreConnectedIn",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "graph-demand:specifications/SkippedMalformed/SkippedMalformed.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator SequencesExtLongestCommonPrefix",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "set-diagnostic-demand:specifications/PrefixOrdinary/PrefixOrdinary.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator SequencesExtSetToSeq",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "set-conversion-demand:specifications/NonemptyProjection/NonemptyProjection.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator TlcMakeFcn",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "product-receivers:specifications/MakeFcnMember/MakeFcnMember.cfg"
+     ]
+    },
+    {
+     "reason": "cannot certify inferred finite layout: enabled assignment leaves bounds for a, b, c",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "probes:specifications/P8ParallelDet/P8ParallelDet.cfg"
+     ]
+    },
+    {
+     "reason": "choice without assignment in action guard",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-induction:specifications/OneOnInductionStep/OneOnInductionStep.cfg"
+     ]
+    },
+    {
+     "reason": "expected a finite powerset alphabet",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "nested-powerset-primary:specifications/NestedFilterFirstEmptyBeforeError/NestedFilterFirstEmptyBeforeError.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0100: unknown operator _",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "probes:specifications/M2Undefined/M2Undefined.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-S0010: expected _, found the start of a definition",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "probes:specifications/M1Syntax/M1Syntax.cfg"
+     ]
+    },
+    {
+     "reason": "inferred sequence layout exceeds N elements",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "naturals-division:specifications/NatDivTrace/NatDivTrace.cfg"
+     ]
+    },
+    {
+     "reason": "membership kind",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "product-operations:specifications/OrdinaryProductFunctionMember/OrdinaryProductFunctionMember.cfg"
+     ]
+    },
+    {
+     "reason": "mixed-type equality",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "comparison-receiver-primary:specifications/InitialStateLeft/InitialStateLeft.cfg"
+     ]
+    },
+    {
+     "reason": "operator or layout body replaced by a value",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "configured-boolean-action:specifications/ConfiguredBooleanAction/ConfiguredBooleanAction.cfg"
+     ]
+    },
+    {
+     "reason": "scalar operand for SequencesAppend",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "product-receivers:specifications/AppendMember/AppendMember.cfg"
+     ]
+    },
+    {
+     "reason": "set operation kind",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/TeachingConcurrency/SimpleRegular.cfg"
+     ]
+    },
+    {
+     "reason": "symbolic function domain",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "product-receivers:specifications/FunctionMember/FunctionMember.cfg"
+     ]
+    },
+    {
+     "reason": "tuple components must have finite scalar values",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "product-operations:specifications/OrdinaryTupleProductCardinality/OrdinaryTupleProductCardinality.cfg"
+     ]
+    }
+   ]
+  },
+  "compiled": {
+   "ungraded": {
+    "no golden": 62,
+    "not an exhaustive model": 16
+   },
+   "models": 704,
+   "totals": {
+    "agree": 22,
+    "unsupported": 682
+   },
+   "examples_totals": {
+    "agree": 14,
+    "unsupported": 159
+   },
+   "agreed_non_success": 5,
+   "disagreements": [],
+   "expected_divergences": [],
+   "timeouts": [],
+   "refusals": [
+    {
+     "reason": "Dive frontend: symbolic checking admits safety invariants and deadlock only",
+     "models": 313,
+     "in_examples_corpus": 97,
+     "such_as": [
+      "examples:specifications/CoffeeCan/CoffeeCan1000Beans.cfg",
+      "examples:specifications/CoffeeCan/CoffeeCan100Beans.cfg",
+      "examples:specifications/CoffeeCan/CoffeeCan3000Beans.cfg"
+     ]
+    },
+    {
+     "reason": "expected a configured finite layout invariant named TypeInvariant",
+     "models": 210,
+     "in_examples_corpus": 9,
+     "such_as": [
+      "examples:specifications/DieHard/MCDieHarder.cfg",
+      "examples:specifications/GameOfLife/GameOfLife.cfg",
+      "examples:specifications/Paxos/MCConsensus.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance substitution under ENABLED",
+     "models": 33,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "lazy-enabled-cache:specifications/hidden_inline_remove_two/CallbackEnabled.cfg",
+      "lazy-enabled-cache:specifications/hidden_remove_one/CallbackEnabled.cfg",
+      "lazy-enabled-cache:specifications/hidden_remove_two/CallbackEnabled.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported initial-role multiplicity or stateful operator",
+     "models": 31,
+     "in_examples_corpus": 13,
+     "such_as": [
+      "examples:specifications/CarTalkPuzzle/CarTalkPuzzle.toolbox/Model_1/MC.cfg",
+      "examples:specifications/CarTalkPuzzle/CarTalkPuzzle.toolbox/Model_2/MC.cfg",
+      "examples:specifications/DieHard/MCDieHardest.cfg"
+     ]
+    },
+    {
+     "reason": "typed model values",
+     "models": 11,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "construction-set-history:specifications/ExcludedRawState/ExcludedRawState.cfg",
+      "holdout-ccf:tla/consistency/MCMultiNode.cfg",
+      "holdout-ccf:tla/consistency/MCMultiNodeCommitReachability.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported startup diagnostic [Warning { code: TlcInvariantConstantLevel, message: _ }]",
+     "models": 10,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "comparison-receiver-primary:specifications/InitGeneration/InitGeneration.cfg",
+      "comparison-receiver-primary:specifications/NextDivZero/NextDivZero.cfg",
+      "comparison-receiver-primary:specifications/NextLiteral/NextLiteral.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator NaturalsNat",
+     "models": 9,
+     "in_examples_corpus": 5,
+     "such_as": [
+      "examples:specifications/Chameneos/Chameneos.cfg",
+      "examples:specifications/Disruptor/MCDisruptor_MPMC.cfg",
+      "examples:specifications/N-Queens/Queens.toolbox/FourQueens/MC.cfg"
+     ]
+    },
+    {
+     "reason": "permuted atoms inside an index key",
+     "models": 5,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-symmetry:specifications/SetKeyDomain/SetKeyDomain.cfg",
+      "symbolic-symmetry:specifications/SetKeyLanes/SetKeyLanes.cfg",
+      "symbolic-symmetry:specifications/SetKeyLanesInvariant/SetKeyLanesInvariant.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported operator substitution",
+     "models": 4,
+     "in_examples_corpus": 4,
+     "such_as": [
+      "examples:specifications/Bakery-Boulangerie/MCBakery.cfg",
+      "examples:specifications/Bakery-Boulangerie/MCBoulanger.cfg",
+      "examples:specifications/LearnProofs/MCFindHighest.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator FiniteSetsIsFiniteSet",
+     "models": 3,
+     "in_examples_corpus": 3,
+     "such_as": [
+      "examples:specifications/FlashProtocol/MCFlashWithMutex.cfg",
+      "examples:specifications/MultiPaxos-SMR/MultiPaxos_MC.cfg",
+      "examples:specifications/MultiPaxos-SMR/MultiPaxos_MC_small.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0611: _ is applied to an action that is not of the form _; the formula would not be invariant under stuttering",
+     "models": 3,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "liveness-atom-error-timing:specifications/ActionStateErrorPriority/ActionStateErrorPriority.cfg",
+      "temporal-startup-shapes:specifications/BareEventuallyAction/BareEventuallyAction.cfg",
+      "temporal-startup-shapes:specifications/EventuallySquareAction/EventuallySquareAction.cfg"
+     ]
+    },
+    {
+     "reason": "function domain mismatch",
+     "models": 3,
+     "in_examples_corpus": 3,
+     "such_as": [
+      "examples:specifications/MultiCarElevator/ElevatorSafetyLarge.cfg",
+      "examples:specifications/MultiCarElevator/ElevatorSafetyMedium.cfg",
+      "examples:specifications/MultiCarElevator/ElevatorSafetySmall.cfg"
+     ]
+    },
+    {
+     "reason": "need one finite bound for every state variable",
+     "models": 3,
+     "in_examples_corpus": 3,
+     "such_as": [
+      "examples:specifications/SlushProtocol/SlushLarge.cfg",
+      "examples:specifications/SlushProtocol/SlushMedium.cfg",
+      "examples:specifications/SlushProtocol/SlushSmall.cfg"
+     ]
+    },
+    {
+     "reason": "permuted atoms in a scalar field",
+     "models": 3,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/GermanProtocol/MCGermanCMPWithMutex.cfg",
+      "symbolic-symmetry:specifications/EmptyEffectWitnesses/EmptyEffectWitnesses.cfg",
+      "symbolic-symmetry:specifications/ExceptAtVariable/ExceptAtVariable.cfg"
+     ]
+    },
+    {
+     "reason": "wide compiled states require proved index symmetry",
+     "models": 3,
+     "in_examples_corpus": 3,
+     "such_as": [
+      "examples:specifications/byihive/VoucherCancel.cfg",
+      "examples:specifications/byihive/VoucherRedeem.cfg",
+      "examples:specifications/byihive/VoucherTransfer.cfg"
+     ]
+    },
+    {
+     "reason": "ASSUME N did not evaluate to TRUE",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "assumption-reporting:specifications/Assumptions/FalsePlain.cfg",
+      "assumption-reporting:specifications/Assumptions/LaterFalse.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of v to an expression",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "core-instance-scopes:specifications/ScopeHolding/ScopeHolding.cfg",
+      "core-instance-scopes:specifications/ScopeViolation/ScopeViolation.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported scoped or operator constant binding",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/LeastCircularSubstring/MCLeastCircularSubstringMedium.cfg",
+      "examples:specifications/LeastCircularSubstring/MCLeastCircularSubstringSmall.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported startup diagnostic [Warning { code: TlcSubscriptContainNoStateVar, message: _ }, Warning { code: TlcSubscriptContainNoStateVar, messa",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/CheckpointCoordination/MCCheckpointCoordination.cfg",
+      "examples:specifications/CheckpointCoordination/MCCheckpointCoordinationFailure.cfg"
+     ]
+    },
+    {
+     "reason": "EXCEPT index outside finite function domain",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-except:specifications/ExceptRecordIntKey/ExceptRecordIntKey.cfg",
+      "symbolic-except:specifications/ExceptTupleStringKey/ExceptTupleStringKey.cfg"
+     ]
+    },
+    {
+     "reason": "expected Init and a stuttering Next action",
+     "models": 2,
+     "in_examples_corpus": 2,
+     "such_as": [
+      "examples:specifications/dijkstra-mutex/DijkstraMutex.toolbox/Safety-4-processors/MC.cfg",
+      "examples:specifications/tower_of_hanoi/Hanoi.toolbox/Model_1/MC.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0610: _ is applied to an action that is not of the form _; the formula would not be invariant under stuttering",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-startup-shapes:specifications/AlwaysAngleAction/AlwaysAngleAction.cfg",
+      "temporal-startup-shapes:specifications/BareAlwaysAction/BareAlwaysAction.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0612: an action is used as an argument of _, where only temporal formulas or state predicates are allowed",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-startup-shapes:specifications/LeadsFromAction/LeadsFromAction.cfg",
+      "temporal-startup-shapes:specifications/LeadsToAction/LeadsToAction.cfg"
+     ]
+    },
+    {
+     "reason": "unsupported action guard: Local",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "forced-boolean-formal:specifications/ForcedFormal/ForcedFormal.cfg",
+      "forced-boolean-formal:specifications/ForcedFormal/UnforcedFormal.cfg"
+     ]
+    },
+    {
+     "reason": "ASSUME TooSmall did not evaluate to TRUE",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "assumption-reporting:specifications/Assumptions/FalseNamed.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: CSV!CSVWrite (an operator that performs file, process or environment I_)",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/ewd998/SmokeEWD998_SC.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: Failure { error: BindError { kind: Tlc(TlcConfigIdHasValue), message: _ }, output: [] }",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "interval-streaming:specifications/ConstantInvariantBeforeInterval/ConstantInvariantBeforeInterval.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of N to an expression",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/dag-consensus/TLCSailfish1.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of Value to an expression",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/Majority/MCMajority.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: instance binding of votes to an expression",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/byzpaxos/PConProof.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: operator instance binding of XInit",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/TwoPhase/MCTwoPhase.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: the start-up evaluation of RandomSuccSet: TLC!RandomElement without a random stream (the evaluator runs outside a model checker that seeds one)",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/MisraReachability/MCReachabilityTestRandomGraphs.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported constant binding MISSING",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/btree/MCbtree.cfg"
+     ]
+    },
+    {
+     "reason": "Dive frontend: unsupported constant substitution Send <- MCSend: not a zero-arity top-level definition",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/SpecifyingSystems/CachingMemory/MCInternalMemory.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator SequencesSeq",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/SpecifyingSystems/FIFO/MCInnerFIFO.cfg"
+     ]
+    },
+    {
+     "reason": "IR standard operator TlcTLCGet",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "tlcget-config:specifications/CfgCheck/CfgCheck.cfg"
+     ]
+    },
+    {
+     "reason": "compiled search with a partial operator that can fail: index outside finite function domain",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "function-state-invariant-errors:specifications/FcnStateIndex/FcnStateIndex.cfg"
+     ]
+    },
+    {
+     "reason": "division by zero",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "assumption-reporting:specifications/Assumptions/AssumeError.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-E0100: unknown operator _",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "probes:specifications/M2Undefined/M2Undefined.cfg"
+     ]
+    },
+    {
+     "reason": "frontend: DIVE-S0010: expected _, found the start of a definition",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "probes:specifications/M1Syntax/M1Syntax.cfg"
+     ]
+    },
+    {
+     "reason": "generated worker exceeds N action witnesses",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/bosco/bosco.cfg"
+     ]
+    },
+    {
+     "reason": "nonconstant domain",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/SlidingPuzzles/SlidingPuzzles.cfg"
+     ]
+    },
+    {
+     "reason": "subset of non-set",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/CigaretteSmokers/CigaretteSmokers.cfg"
+     ]
+    },
+    {
+     "reason": "tuple domain exceeds N alternatives",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "enumeration-cap:specifications/EnumerationCapAssume/EnumerationCapAssume.cfg"
+     ]
+    }
+   ]
+  },
+  "auto": {
+   "agree_answered_by": {
+    "compiled": 2,
+    "core fallback": 544,
+    "finite strategy": 10,
+    "occupancy": 1,
+    "symbolic": 31
+   },
+   "core_fallbacks_are_graded": "from a second run with --seed 0 --fp 0",
+   "ungraded": {
+    "no golden": 62,
+    "not an exhaustive model": 16
+   },
+   "models": 704,
+   "totals": {
+    "agree": 506,
+    "expected-divergence": 82,
+    "timeout": 9,
+    "unsupported": 107
+   },
+   "examples_totals": {
+    "agree": 154,
+    "expected-divergence": 7,
+    "timeout": 9,
+    "unsupported": 3
+   },
+   "agreed_non_success": 195,
+   "disagreements": [],
+   "expected_divergences": [
+    {
+     "model": "examples:specifications/FiniteMonotonic/MCCRDT.cfg",
+     "why": "expected divergence `d022-finitemonotonic-mccrdt` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "examples:specifications/FiniteMonotonic/MCReplicatedLog.cfg",
+     "why": "expected divergence `d022-finitemonotonic-mcreplicatedlog` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "examples:specifications/KeyValueStore/MCKVsnap.cfg",
+     "why": "expected divergence `symmetry-liveness-unreduced-mckvsnap` (docs/divergences.md#symmetry-with-liveness)"
+    },
+    {
+     "model": "examples:specifications/NanoBlockchain/MCNanoMedium.cfg",
+     "why": "expected divergence `d058-mcnanomedium-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
+    },
+    {
+     "model": "examples:specifications/SpanningTree/SpanTreeRandom.cfg",
+     "why": "expected divergence `d002-spantreerandom-default-streams` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "examples:specifications/acp/ACP_NB_WRONG_TLC.cfg",
+     "why": "expected divergence `d010-acp-nb-wrong-tlc` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "examples:specifications/byzpaxos/VoteProof.cfg",
+     "why": "expected divergence `d029-voteproof` (docs/divergences.md#d-029-predicate-witness-counts)"
+    },
+    {
+     "model": "cfg-signed-integer:specifications/CfgSignedInteger/CfgSignedInteger.cfg",
+     "why": "expected divergence `d052-signed-cfg-default` (docs/divergences.md#d-052-negative-and-wide-cfg-integers)"
+    },
+    {
+     "model": "cfg-wide-integers:specifications/CfgWideInt/CfgWideInt.cfg",
+     "why": "expected divergence `d052-cfg-wide-int` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "cfg-wide-integers:specifications/CfgWideNegInt/CfgWideNegInt.cfg",
+     "why": "expected divergence `d052-cfg-wide-negative-int` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "comparison-receiver-primary:specifications/InitGeneration/InitGeneration.cfg",
+     "why": "expected divergence `d062-unspecified-initgeneration` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "comparison-receiver-primary:specifications/InitialLiteral/InitialLiteral.cfg",
+     "why": "expected divergence `d062-unspecified-initialliteral` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "comparison-receiver-primary:specifications/InitialStateLeft/InitialStateLeft.cfg",
+     "why": "expected divergence `d062-unspecified-initialstateleft` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "comparison-receiver-primary:specifications/InitialStateRight/InitialStateRight.cfg",
+     "why": "expected divergence `d062-unspecified-initialstateright` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "comparison-receiver-primary:specifications/InitialTupleNested/InitialTupleNested.cfg",
+     "why": "expected divergence `d062-unspecified-initialtuplenested` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "comparison-receiver-primary:specifications/InstanceTuple/InstanceTuple.cfg",
+     "why": "expected divergence `d062-unspecified-instancetuple` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "comparison-receiver-primary:specifications/Issue620/Issue620.cfg",
+     "why": "expected divergence `d062-unspecified-issue620` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "comparison-receiver-primary:specifications/LetTuple/LetTuple.cfg",
+     "why": "expected divergence `d062-unspecified-lettuple` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "comparison-receiver-primary:specifications/NextLiteral/NextLiteral.cfg",
+     "why": "expected divergence `d062-unspecified-nextliteral` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "comparison-receiver-primary:specifications/RecordLiteral/RecordLiteral.cfg",
+     "why": "expected divergence `d062-unspecified-recordliteral` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "construction-set-history:specifications/ModelBadPrefix/ModelBadPrefix.cfg",
+     "why": "expected divergence `d009-modelbadprefix-reflexive-membership` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "enabled-free-primes:specifications/EnPred/PD.cfg",
+     "why": "expected divergence `d060-enpred-pd-dive` (docs/divergences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free)"
+    },
+    {
+     "model": "enabled-free-primes:specifications/FreePrimes/Weak.cfg",
+     "why": "expected divergence `d060-freeprimes-weak-dive` (docs/divergences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free)"
+    },
+    {
+     "model": "except-lexical-at:specifications/AtLet/AtLet.cfg",
+     "why": "expected divergence `d063-except-at-lexical` (docs/divergences.md#d-063-lexical-except-binding)"
+    },
+    {
+     "model": "forced-boolean-formal:specifications/ForcedFormal/ForcedFormal.cfg",
+     "why": "expected divergence `d047-forced-formal` (docs/divergences.md#d-047-forced-boolean-formals)"
+    },
+    {
+     "model": "init-error-order:specifications/IeoScalarApply/IeoScalarApply.cfg",
+     "why": "expected divergence `d061-ieo-scalar-apply` (docs/divergences.md#d-061-general-class-at-an-initial-invariant-error)"
+    },
+    {
+     "model": "init-error-order:specifications/IeoTupleErr/IeoTupleErr.cfg",
+     "why": "expected divergence `d061-ieo-tuple-err` (docs/divergences.md#d-061-general-class-at-an-initial-invariant-error)"
+    },
+    {
+     "model": "init-error-order:specifications/IeoTupleErr3/IeoTupleErr3.cfg",
+     "why": "expected divergence `d061-ieo-tuple-err3` (docs/divergences.md#d-061-general-class-at-an-initial-invariant-error)"
+    },
+    {
+     "model": "interval-streaming:specifications/WideIntervalNext/WideIntervalNext.cfg",
+     "why": "expected divergence `d065-wide-successor-trace` (docs/divergences.md#d-065-the-violating-successor-of-a-wide-next-state-choice)"
+    },
+    {
+     "model": "let-random-reuse:specifications/LetRandomReuse/LetRandomReuse.cfg",
+     "why": "expected divergence `d050-let-draw-default` (docs/divergences.md#d-050-one-value-per-let-bound-draw)"
+    },
+    {
+     "model": "literal-set-history-primary:specifications/RawScalarPrefixError/RawScalarPrefixError.cfg",
+     "why": "expected divergence `d062-literal-member-raw-scalar-prefix-error` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "literal-set-history-primary:specifications/RawTuplePrefixError/RawTuplePrefixError.cfg",
+     "why": "expected divergence `d062-literal-member-raw-tuple-prefix-error` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "liveness-quotient-primary:specifications/ViewTwinTargets/Forward.cfg",
+     "why": "expected divergence `d059-viewtwintargets-forward-dive` (docs/divergences.md#d-059-liveness-under-a-view-whose-steps-into-one-class-differ)"
+    },
+    {
+     "model": "naturals-division:specifications/NatDivPinned/NatDivPinned.cfg",
+     "why": "expected divergence `d004-naturals-division-pinned` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "nested-powerset-primary:specifications/ExplicitOuterPowersetCardinality/ExplicitOuterPowersetCardinality.cfg",
+     "why": "expected divergence `d004-nested-powerset-cardinality` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "next-error-temporal:specifications/LaterTableauNextError/LaterTableauNextError.cfg",
+     "why": "expected divergence `d053-later-tableau-next-error` (docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property)"
+    },
+    {
+     "model": "predicate-witness-counts:specifications/ActionCount/ActionCount.cfg",
+     "why": "expected divergence `d029-actioncount` (docs/divergences.md#d-029-predicate-witness-counts)"
+    },
+    {
+     "model": "predicate-witness-counts:specifications/ActionCount/OrError.cfg",
+     "why": "expected divergence `d029-or-error` (docs/divergences.md#d-029-predicate-witness-counts)"
+    },
+    {
+     "model": "probes:specifications/Order/Order.cfg",
+     "why": "expected divergence D-030: Deadlock at length Some(2), TLC SafetyViolation Safe at length Some(3)"
+    },
+    {
+     "model": "probes:specifications/P1Overflow/P1Overflow.cfg",
+     "why": "expected divergence `d004-p1-overflow` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "probes:specifications/P2Choose/P2Choose_str.cfg",
+     "why": "expected divergence `d006-p2-choose-str` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "probes:specifications/P4SymLive/P4SymLive.cfg",
+     "why": "expected divergence `symmetry-liveness-unreduced-p4` (docs/divergences.md#symmetry-with-liveness)"
+    },
+    {
+     "model": "product-operations:specifications/SizedProductReceiver/SizedProductReceiver.cfg",
+     "why": "expected divergence `d062-unspecified-sizedproductreceiver` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "product-receivers:specifications/AppendMember/AppendMember.cfg",
+     "why": "expected divergence `d062-empty-product-append-member` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "product-receivers:specifications/BaseValidIntervals/BaseValidIntervals.cfg",
+     "why": "expected divergence `d062-empty-product-base-valid-intervals` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "product-receivers:specifications/ExceptMember/ExceptMember.cfg",
+     "why": "expected divergence `d062-empty-product-except-member` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "product-receivers:specifications/FunctionMember/FunctionMember.cfg",
+     "why": "expected divergence `d062-empty-product-function-member` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "product-receivers:specifications/MakeFcnMember/MakeFcnMember.cfg",
+     "why": "expected divergence `d062-empty-product-make-fcn-member` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "product-receivers:specifications/RecordMemberAfter/RecordMemberAfter.cfg",
+     "why": "expected divergence `d062-empty-product-record-member-after` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "product-receivers:specifications/RecordMemberBefore/RecordMemberBefore.cfg",
+     "why": "expected divergence `d062-empty-product-record-member-before` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "product-receivers:specifications/TupleMemberAfter/TupleMemberAfter.cfg",
+     "why": "expected divergence `d062-empty-product-tuple-member-after` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "product-receivers:specifications/TupleMemberBefore/TupleMemberBefore.cfg",
+     "why": "expected divergence `d062-empty-product-tuple-member-before` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "random-subset:specifications/RsActions/RsActions.cfg",
+     "why": "expected divergence `d002-random-subset-rsactions` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "random-subset:specifications/RsEqual/RsEqual.cfg",
+     "why": "expected divergence `d002-random-subset-rsequal` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "random-subset:specifications/RsExists/RsExists.cfg",
+     "why": "expected divergence `d002-random-subset-rsexists` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "random-subset:specifications/RsFunctions/RsFunctions.cfg",
+     "why": "expected divergence `d002-random-subset-rsfunctions` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "random-subset:specifications/RsInit/RsInit.cfg",
+     "why": "expected divergence `d002-random-subset-rsinit` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "random-subset:specifications/RsNext/RsNext.cfg",
+     "why": "expected divergence `d002-random-subset-rsnext` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "random-subset:specifications/RsSetForms/RsSetForms.cfg",
+     "why": "expected divergence `d002-random-subset-rssetforms` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "random-subset:specifications/RsSetOfSubsets/RsSetOfSubsets.cfg",
+     "why": "expected divergence `d002-random-subset-rssetofsubsets` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "reference-finiteness-demand:specifications/ReceiverAfterFiniteness/ReceiverAfterFiniteness.cfg",
+     "why": "expected divergence `d062-empty-product-receiver-after-finiteness` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "set-conversion-demand:specifications/ReceiverAfterProjection/ReceiverAfterProjection.cfg",
+     "why": "expected divergence `d062-empty-product-receiver-after-projection` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "string-domain-order:specifications/SdoNoTlc/SdoNoTlc.cfg",
+     "why": "expected divergence `d010-string-domain-order` (docs/divergences.md#registry)"
+    },
+    {
+     "model": "temporal-finite-prefix:specifications/TfpNotEmptyForall/TfpNotEmptyForall.cfg",
+     "why": "expected divergence `d048-negated-empty-forall` (docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)"
+    },
+    {
+     "model": "temporal-finite-prefix:specifications/TfpSafetyTableau/TfpSafetyTableau.cfg",
+     "why": "expected divergence `d055-safety-tableau` (docs/divergences.md#d-055-early-stop-on-a-safety-only-property)"
+    },
+    {
+     "model": "temporal-startup-shapes:specifications/FalseAssume/Equivalence.cfg",
+     "why": "expected divergence `d048-false-assume` (docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)"
+    },
+    {
+     "model": "temporal-startup-shapes:specifications/FalseAssume/EventuallyAction.cfg",
+     "why": "expected divergence `d048-false-assume` (docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)"
+    },
+    {
+     "model": "temporal-startup-shapes:specifications/TemporalShapes/ActionThenEquivalence.cfg",
+     "why": "expected divergence `d048-action-then-equivalence` (docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)"
+    },
+    {
+     "model": "temporal-startup-shapes:specifications/TemporalShapes/EventuallyActionFails.cfg",
+     "why": "expected divergence `d048-eventually-action-fails` (docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)"
+    },
+    {
+     "model": "temporal-startup-shapes:specifications/TemporalShapes/EventuallyActionHolds.cfg",
+     "why": "expected divergence `d048-eventually-action-holds` (docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)"
+    },
+    {
+     "model": "temporal-startup-shapes:specifications/TemporalShapes/IffStateLeftHolds.cfg",
+     "why": "expected divergence `d048-temporal-equivalence-holds` (docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)"
+    },
+    {
+     "model": "temporal-startup-shapes:specifications/TemporalShapes/IffStateRightFails.cfg",
+     "why": "expected divergence `d048-temporal-equivalence-fails` (docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)"
+    },
+    {
+     "model": "temporal-startup-shapes:specifications/TemporalShapes/IffTemporalFails.cfg",
+     "why": "expected divergence `d048-temporal-equivalence-fails` (docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)"
+    },
+    {
+     "model": "temporal-startup-shapes:specifications/TemporalShapes/IffTemporalHolds.cfg",
+     "why": "expected divergence `d048-temporal-equivalence-holds` (docs/divergences.md#d-048-temporal-formulas-tlc-refuses-at-start-up)"
+    },
+    {
+     "model": "view-liveness-certificate:specifications/ActionReadsDropped/Unsound.cfg",
+     "why": "expected divergence `d058-actionreadsdropped-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
+    },
+    {
+     "model": "view-liveness-certificate:specifications/AtomReadsDropped/Unsound.cfg",
+     "why": "expected divergence `d058-atomreadsdropped-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
+    },
+    {
+     "model": "view-liveness-certificate:specifications/BoxReadsDropped/Unsound.cfg",
+     "why": "expected divergence `d058-boxreadsdropped-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
+    },
+    {
+     "model": "view-liveness-certificate:specifications/CounterSomeMembers/Unsound.cfg",
+     "why": "expected divergence `d058-countersomemembers-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
+    },
+    {
+     "model": "view-liveness-certificate:specifications/EnabledReadsDropped/Unsound.cfg",
+     "why": "expected divergence `d058-enabledreadsdropped-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
+    },
+    {
+     "model": "view-liveness-certificate:specifications/GuardReadsDropped/Unsound.cfg",
+     "why": "expected divergence `d058-guardreadsdropped-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
+    },
+    {
+     "model": "view-liveness-certificate:specifications/InvariantReadsDropped/Unsound.cfg",
+     "why": "expected divergence `d058-invariantreadsdropped-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
+    },
+    {
+     "model": "view-liveness-certificate:specifications/SuccessorDepends/Unsound.cfg",
+     "why": "expected divergence `d058-successordepends-dive` (docs/divergences.md#d-058-liveness-under-an-uncertified-view)"
+    }
+   ],
+   "timeouts": [
+    "examples:specifications/MultiCarElevator/ElevatorSafetyLarge.cfg",
+    "examples:specifications/MultiCarElevator/ElevatorSafetyMedium.cfg",
+    "examples:specifications/MultiPaxos-SMR/MultiPaxos_MC.cfg",
+    "examples:specifications/NanoBlockchain/MCNanoLarge.cfg",
+    "examples:specifications/SlushProtocol/SlushLarge.cfg",
+    "examples:specifications/aba-asyn-byz/aba_asyn_byz.cfg",
+    "examples:specifications/bcastFolklore/bcastFolklore.cfg",
+    "examples:specifications/byzpaxos/PConProof.cfg",
+    "examples:specifications/ewd998/EWD998Chan.cfg"
+   ],
+   "refusals": [
+    {
+     "reason": "auto to Core: unsupported: ENABLED with a nonidentity INSTANCE variable substitution (B3; M1 core)",
+     "models": 35,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "instance-temporal:specifications/conflict_decoy_exported/Probe.cfg",
+      "instance-temporal:specifications/guard_decoy_exported/Probe.cfg",
+      "lazy-enabled-cache:specifications/hidden_inline_remove_two/CallbackEnabled.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: a temporal property's state predicate that fails on an initial state outside a property _ with a Boolean _",
+     "models": 7,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "fairness-primary:specifications/TableauInitNextError/TableauInitNextError.cfg",
+      "fairness-primary:specifications/TableauNonBooleanNext/TableauNonBooleanNext.cfg",
+      "temporal-init-error-order:specifications/Inst/Inst.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: ENABLED with a hidden INSTANCE variable (B2, B3, B4; M1 core)",
+     "models": 6,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "instance-temporal:specifications/conflict_no_root_exported/Probe.cfg",
+      "instance-temporal:specifications/conflict_no_root_nested/Probe.cfg",
+      "instance-temporal:specifications/conflict_same_exported/Probe.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: a temporal validation failure (core): its report is not implemented on Core",
+     "models": 6,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "selectseq-captures:specifications/configured_action_capture_holds/CallbackCapture.cfg",
+      "selectseq-captures:specifications/empty_effect_capture_holds/CallbackCapture.cfg",
+      "selectseq-captures:specifications/unused_effect_actual_holds/CallbackCapture.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: enumerating SUBSET of a set of more than N elements",
+     "models": 4,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "compound-domain-streaming:specifications/WideSubsetInit/WideSubsetInit.cfg",
+      "nested-powerset-primary:specifications/NestedFilterFirstEmptyBeforeError/NestedFilterFirstEmptyBeforeError.cfg",
+      "nested-powerset-primary:specifications/NestedOuterFirstEmpty/NestedOuterFirstEmpty.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: Cardinality_ of a Product with an unproved factor shape or size",
+     "models": 3,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "reference-finiteness-demand:specifications/EmptyRecordBeforeScalar/EmptyRecordBeforeScalar.cfg",
+      "reference-finiteness-demand:specifications/OrderedRecordEmpty/OrderedRecordEmpty.cfg",
+      "reference-finiteness-token-order:specifications/EncounterTokenEmptyFirst/EncounterTokenEmptyFirst.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: ENABLED <<A>>_v where A leaves a primed variable that v reads unspecified, and v is not that variable or a tuple containing it (line ",
+     "models": 3,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "enabled-free-primes:specifications/EnInv/InvMod.cfg",
+      "enabled-free-primes:specifications/EnInv/InvPend.cfg",
+      "enabled-free-primes:specifications/FreePrimes/Constant.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: a Next error on an initial state that is not the first one, or where the state predicates of the temporal properties are not proved t",
+     "models": 3,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "fairness-primary:specifications/LaterInitFairnessError/LaterInitFairnessError.cfg",
+      "fairness-primary:specifications/LaterInitFiftyStates/LaterInitFiftyStates.cfg",
+      "fairness-primary:specifications/LaterInitSuccessorError/LaterInitSuccessorError.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: TLC's error class for this result at invariant is not reproduced yet (WP-C4); dive found evaluation-error (N): Evaluating invariant Inv failed. At",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "invariant-replay-errors:specifications/InvReplaySetState/InvReplaySetState.cfg",
+      "invariant-replay-errors:specifications/InvReplayTupleIndex/InvReplayTupleIndex.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: Print or PrintT with temporal properties (core)",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-demand-primary-probes:specifications/EventuallyAlwaysTrueNotSyntacticZero/EventuallyAlwaysTrueNotSyntacticZero.cfg",
+      "temporal-demand-primary-probes:specifications/EventuallyTrueNotSyntacticZero/EventuallyTrueNotSyntacticZero.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: a temporal property's error on an initial state at or before one that violates an invariant (TLC prints the violation, then reports t",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-init-error-order:specifications/InvLater/InvLater.cfg",
+      "temporal-init-error-order:specifications/InvSame/InvSame.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: difference of an infinite set",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "holdout-tidb:DistributedTransaction/Test3.cfg",
+      "reference-finiteness-demand:specifications/ProviderBeforeEmpty/ProviderBeforeEmpty.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: printing a set of consecutive integers, which TLC may hold as an interval and print as _ (M1 core)",
+     "models": 2,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "nested-powerset-primary:specifications/NestedAcceptedSubsetOrder/NestedAcceptedSubsetOrder.cfg",
+      "nested-powerset-primary:specifications/NestedOuterAndStateDependent/NestedOuterAndStateDependent.cfg"
+     ]
+    },
+    {
+     "reason": "TLC's error class for this result at initial-states is not reproduced yet (WP-C4); dive found evaluation-error (N): unspecified-value: a set holding TRUE and N ",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "empty-subset-base-primary:specifications/BaseSizeBeforeConversion/BaseSizeBeforeConversion.cfg"
+     ]
+    },
+    {
+     "reason": "TLC's error class for this result at invariant is not reproduced yet (WP-C4); dive found evaluation-error (N): Attempted to access record by a non-string argume",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-except:specifications/ExceptRecordIntKey/ExceptRecordIntKey.cfg"
+     ]
+    },
+    {
+     "reason": "TLC's error class for this result at invariant is not reproduced yet (WP-C4); dive found evaluation-error (N): Attempted to access tuple at a non integral index",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "symbolic-except:specifications/ExceptTupleStringKey/ExceptTupleStringKey.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: TLC's error class for this result at next-state is not reproduced yet (WP-C4); dive found evaluation-error (N): Attempted to apply Head to the emp",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "action-disjunct-order:specifications/DisjunctOrder/DisjunctBeforeAssign.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: CSV!CSVWrite (an operator that performs file, process or environment I_)",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/ewd998/SmokeEWD998_SC.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: DIVE-L0033: liveness atom for P at line N, col N to line N, col N of module ActionStateErrorPriorityAngle: TLC_MODULE_EVALUATING (N):",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "liveness-atom-action-error-order:specifications/ActionStateErrorPriorityAngle/ActionStateErrorPriorityAngle.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: DIVE-L0033: liveness atom for P at line N, col N to line N, col N of module ConcatFirstTypeError: TLC_MODULE_EVALUATING (N): Evaluati",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "selectseq-concat-type-capability:specifications/ConcatFirstTypeError/ConcatFirstTypeError.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: DIVE-L0033: liveness atom for P at line N, col N to line N, col N of module ConcatSecondTypeError: TLC_MODULE_EVALUATING (N): Evaluat",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "selectseq-concat-type-capability:specifications/ConcatSecondTypeError/ConcatSecondTypeError.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: DIVE-L0033: liveness atom for P at line N, col N to line N, col N of module CurrentStateBinPriority: TLC_MODULE_EVALUATING (N): Evalu",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-demand-primary-probes:specifications/CurrentStateBinPriority/CurrentStateBinPriority.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: DIVE-L0033: liveness atom for P at line N, col N to line N, col N of module DelayedSiblingStateError: TLC_MODULE_DIVISION_BY_ZERO (N)",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "liveness-atom-error-timing:specifications/DelayedSiblingStateError/DelayedSiblingStateError.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: DIVE-L0033: liveness atom for P at line N, col N to line N, col N of module NontrivialThenTautologyClaim: TLC_MODULE_DIVISION_BY_ZERO",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-demand-primary-probes:specifications/NontrivialThenTautologyClaim/NontrivialThenTautologyClaim.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: DIVE-L0033: liveness atom for P at line N, col N to line N, col N of module RightChildErrorBeforeKernel: TLC_MODULE_DIVISION_BY_ZERO ",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "selectseq-concat-type-capability:specifications/RightChildErrorBeforeKernel/RightChildErrorBeforeKernel.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: DIVE-L0033: liveness atom for P at line N, col N to line N, col N of module RowRoleSplitInitialOnly: TLC_MODULE_DIVISION_BY_ZERO (N):",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-demand-primary-probes:specifications/RowRoleSplitInitialOnly/RowRoleSplitInitialOnly.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: DIVE-L0033: liveness atom for P at line N, col N to line N, col N of module TableauInitAtomError: TLC_MODULE_DIVISION_BY_ZERO (N): Th",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "liveness-atom-error-timing:specifications/TableauInitAtomError/TableauInitAtomError.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: DIVE-L0033: liveness atom for P at line N, col N to line N, col N of module TautologyThenNontrivialClaim: TLC_MODULE_DIVISION_BY_ZERO",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-demand-primary-probes:specifications/TautologyThenNontrivialClaim/TautologyThenNontrivialClaim.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: Print or PrintT in a run that does not end in success, or that warns (M1 core)",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "nested-powerset-primary:specifications/NestedNonBooleanAfterEmpty/NestedNonBooleanAfterEmpty.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: Print, PrintT, RandomElement, TLCSet or TLCGet inside a function constructor, set filter, set map or operator argument, which TLC may",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "nested-powerset-primary:specifications/NestedEffectfulPredicateOrder/NestedEffectfulPredicateOrder.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: SequencesExt!SetToSeq (a value that is not an enumerable set (TLC fails with a NullPointerException))",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "set-conversion-demand:specifications/ProviderProjectionRefusal/ProviderProjectionRefusal.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: a LET-bound definition or operator argument with an effect (Print, PrintT, RandomElement) used in more than one conjunct, which TLC e",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "tlc-coverage-primary:specifications/Coverage/LazyEffects.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: a set larger than dive's enumeration limit of N elements: The set [N..N -> N..N] has N elements, more than dive enumerates (N).",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "enumeration-cap:specifications/EnumerationCapAssume/EnumerationCapAssume.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: a temporal failure (core): its report is not implemented on Core",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "liveness-atom-error-timing:specifications/CombinedUnusedAtom/CombinedUnusedAtom.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: a temporal property_s enumeration of Init (a constraint or invariant that does not evaluate, or more initial states than it walks)",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-init-error-order:specifications/BigDead/BigDead.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: candidate primary_ lifecycle is unproved: invariant diagnostic identity is unproved: Unsupported(_)",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "function-state-invariant-errors:specifications/SetStateIndex/SetStateIndex.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: materializing a set of more than N^N elements",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "empty-subset-base-primary:specifications/BaseSizeOverflow/BaseSizeOverflow.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: recursive Boolean action predicates in a compiled plan with effects or unproved calls",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "predicate-witness-counts:specifications/ActionCount/RegisterWitness.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: splitting the next-state relation: Json!ndJsonDeserialize requires explicit --allow-io=files",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/ewd998/EWD998ChanTrace.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: temporal properties: graph capture with random operators (core)",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "startup-stored-read-primary:specifications/StartupStoredRead/Redirect.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: temporal property errors on several initial states, or in several properties",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "temporal-init-error-order:specifications/TwoPropsSame/TwoPropsSame.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: the standard operator TLCExt!PickSuccessor (M0 core)",
+     "models": 1,
+     "in_examples_corpus": 0,
+     "such_as": [
+      "holdout-blocking-queue:BlockingQueueDebug.cfg"
+     ]
+    },
+    {
+     "reason": "auto to Core: unsupported: the start-up evaluation of GraphName: IOUtils!IOEnv requires explicit --allow-io=env",
+     "models": 1,
+     "in_examples_corpus": 1,
+     "such_as": [
+      "examples:specifications/TLC/TestGraphs.cfg"
+     ]
+    }
+   ]
+  }
+ },
+ "golden_oracle": "tlc-2026.10.06.014338",
+ "dive": "dive 0.3.0 (unknown)",
+ "corpora": 88,
+ "settings": "workers 1, default profile"
+}

@@ -62,6 +62,42 @@ pub enum Verdict {
     Refused,
 }
 
+/// A seeded bug: one textual change to the scratch copy of a module, so a
+/// question has a violation for Apalache and dive to find.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mutation {
+    /// Corpus-relative file the change is made in.
+    pub file: String,
+    /// The text replaced, which must occur exactly once, or be the code of
+    /// `line`.
+    pub old: String,
+    /// What replaces it.
+    pub new: String,
+    /// The one-based line whose code, comment and indent aside, is `old`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+}
+
+impl Mutation {
+    /// `text` with the change made, or nothing if it does not apply.
+    fn apply(&self, text: &str) -> Option<String> {
+        let Some(number) = self.line else {
+            return (text.matches(&self.old).count() == 1)
+                .then(|| text.replacen(&self.old, &self.new, 1));
+        };
+        let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+        let line = lines.get_mut(number.checked_sub(1)?)?;
+        let code = line.split("\\*").next().unwrap_or_default().trim_end();
+        if code.trim_start() != self.old {
+            return None;
+        }
+        let indent = &code[..code.len() - code.trim_start().len()];
+        *line = format!("{indent}{}{}", self.new, &line[code.len()..]);
+        Some(lines.join("\n"))
+    }
+}
+
 /// One question (`[[query]]`).
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -114,6 +150,9 @@ pub struct Query {
     /// The verdict a probe must produce; a different one is not written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expect: Option<Verdict>,
+    /// The seeded bug the question is asked about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mutation: Option<Mutation>,
 }
 
 impl Query {
@@ -153,6 +192,9 @@ impl Query {
             .all(|p| p.as_deref().is_none_or(safe))
         {
             return fail("bad config path");
+        }
+        if self.mutation.as_ref().is_some_and(|m| !safe(&m.file)) {
+            return fail("bad mutation path");
         }
         match self.kind {
             Kind::Bounded if self.invariants.is_empty() => fail("needs invariants"),
@@ -610,6 +652,14 @@ pub(crate) fn config_digest(config: &Config, q: &Query) -> Result<Option<String>
 pub(crate) fn workspace(config: &Config, q: &Query, corpus: &CorpusRoot) -> Result<Workspace> {
     let scratch = TempDir::new("apalache")?;
     let work = crate::oracle::isolate(&corpus.0, &q.module, scratch.path())?;
+    if let Some(mutation) = &q.mutation {
+        let path = work.join(&mutation.file);
+        let text = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, &e))?;
+        let mutated = mutation.apply(&text).ok_or_else(|| {
+            Error::Config(format!("query {}: its mutation does not apply", q.id()))
+        })?;
+        std::fs::write(&path, mutated).map_err(|e| Error::io(&path, &e))?;
+    }
     let cfg = match (&q.config, &q.local_config) {
         (Some(c), _) => Some(work.join(c)),
         (None, Some(c)) => {
@@ -847,6 +897,26 @@ mod tests {
     use super::*;
 
     type Test = std::result::Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn a_mutation_applies_only_where_its_text_is() {
+        let mutation = |old: &str, line| Mutation {
+            file: "M.tla".to_owned(),
+            old: old.to_owned(),
+            new: "TRUE".to_owned(),
+            line,
+        };
+        let text = "A ==\n  /\\ x = 1  \\* guard\n  /\\ y\n";
+        assert_eq!(
+            mutation("/\\ x = 1", Some(2)).apply(text).as_deref(),
+            Some("A ==\n  TRUE  \\* guard\n  /\\ y\n")
+        );
+        assert_eq!(mutation("/\\ x = 1", Some(3)).apply(text), None);
+        assert_eq!(mutation("/\\ x = 1", Some(0)).apply(text), None);
+        assert_eq!(mutation("/\\", None).apply(text), None);
+        assert_eq!(mutation("absent", None).apply(text), None);
+        assert!(mutation("x = 1", None).apply(text).is_some());
+    }
 
     #[test]
     fn classifies_runs() {

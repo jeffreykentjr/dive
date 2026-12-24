@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "kind": "apalache-query",
+  "oracle": "apalache-3fd4af603",
+  "query": {
+    "corpus": "examples",
+    "module": "specifications/CigaretteSmokers/APCigaretteSmokers.tla",
+    "name": "seeded",
+    "kind": "bounded",
+    "length": 10,
+    "config": "specifications/CigaretteSmokers/APCigaretteSmokers.cfg",
+    "invariants": [
+      "TypeOK",
+      "AtMostOne"
+    ],
+    "temporal": [],
+    "safety": [],
+    "mutation": {
+      "file": "specifications/CigaretteSmokers/CigaretteSmokers.tla",
+      "old": "/\\ dealer' = {}",
+      "new": "/\\ dealer' = {{}}",
+      "line": 40
+    }
+  },
+  "verdict": "refused",
+  "answers": [
+    {
+      "asked": {
+        "name": "bounded",
+        "init": null,
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "TypeOK",
+          "AtMostOne"
+        ],
+        "temporal": [],
+        "length": 10
+      },
+      "verdict": "refused",
+      "refusal": {
+        "exit_code": 120,
+        "message": "[CigaretteSmokers.tla:40:20-40:33]: Arguments to = should have the same type. For arguments dealer', {{}} with types Set(INGREDIENT), Set(Set(a39)), in expression dealer' = {{}}"
+      }
+    }
+  ],
+  "provenance": {
+    "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
+    "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
+    "corpus_commit": "6a7b26a31c1a6aeec789b455e9bbfa3b3ad2728f",
+    "reason": "seeded peer-panel bugs",
+    "generator": "dive-conformance 0.3.0",
+    "generated_at": "2026-12-23T23:33:10Z"
+  }
+}

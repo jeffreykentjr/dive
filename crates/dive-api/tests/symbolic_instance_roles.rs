@@ -170,7 +170,7 @@ fn a_named_renaming_instance_is_read_through() -> Checked {
 }
 
 #[test]
-fn instances_with_different_captures_are_refused_or_written_out() -> Checked {
+fn instances_with_different_captures_are_written_out() -> Checked {
     let folder = Folder::new("captures")?;
     // Conflating the two values of N would change the answer: with N = 2 the
     // counter stays below 3, with N = 5 it reaches 3.
@@ -181,11 +181,8 @@ fn instances_with_different_captures_are_refused_or_written_out() -> Checked {
     let renamed = "---- MODULE Wrap ----\nEXTENDS Naturals\nCONSTANT N\nVARIABLE y\n\
                    INSTANCE Counter WITH x <- y\n====\n";
     let (status, row) = folder.check(pair, "INIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n")?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        text(&row, "reason"),
-        "Dive frontend: instance binding of N to an expression"
-    );
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe");
     // Renaming `x` to `y` is written out: Core reaches y = 3 after three
     // steps with N = 5.
     let (status, row) = folder.check(renamed, CFG)?;

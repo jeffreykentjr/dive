@@ -24,7 +24,7 @@ use dive_ir::{BuiltinOp, Expr, ExprId, JunctionKind, Level, QuantKind};
 
 use super::eval::{self, Choices, Env};
 use super::search::State;
-use super::value::as_set;
+use super::value::{self, as_set};
 use crate::bdd::{Bdd, Bit};
 use crate::error::{Error, require};
 use crate::ordered::OrderedMap;
@@ -181,15 +181,25 @@ pub fn branches(
                 for &item in items {
                     indices.push(eval::variable(&ir, item)?);
                 }
-                require(
-                    indices.iter().all(|index| !assigned.contains_key(index)),
-                    "repeated frame assignment",
-                )?;
+                // A variable already assigned is tested for its current
+                // value instead.
                 let mut updated = assigned.clone();
+                let mut enabled = guard.clone();
                 for index in indices {
-                    updated.insert(index, None);
+                    match updated.get(&index) {
+                        None => {
+                            updated.insert(index, None);
+                        }
+                        Some(None) => {}
+                        Some(Some(choices)) => {
+                            let choices = Rc::clone(choices);
+                            let current = current(model, index)?;
+                            let same = same(model, &choices, &current)?;
+                            enabled = model.manager.and(&enabled, &same)?;
+                        }
+                    }
                 }
-                sink(model, guard.clone(), updated)
+                sink(model, enabled, updated)
             }
             Expr::Builtin {
                 op: BuiltinOp::Eq,
@@ -199,7 +209,17 @@ pub fn branches(
                     Error::Bug("a primed assignment without its variable".to_owned())
                 })?;
                 let (_, right) = eval::two(args)?;
-                require(!assigned.contains_key(&index), "repeated primed assignment")?;
+                if let Some(prior) = assigned.get(&index) {
+                    // A test of the value assigned on this branch.
+                    let left = match prior {
+                        Some(choices) => Rc::clone(choices),
+                        None => current(model, index)?,
+                    };
+                    let right = eval::total_value(model, right, env)?;
+                    let same = same(model, &left, &right)?;
+                    let enabled = model.manager.and(guard, &same)?;
+                    return sink(model, enabled, assigned.clone());
+                }
                 let choices = eval::value(model, right, env)?;
                 let defined = model.manager.any(choices.values())?;
                 let undefined = model.manager.not(&defined)?;
@@ -216,6 +236,23 @@ pub fn branches(
             }
         }
     })
+}
+
+/// The choices of variable `index` in the current state.
+fn current(model: &State, index: usize) -> Result<Rc<Choices>, Error> {
+    model
+        .values
+        .get(&index)
+        .cloned()
+        .ok_or_else(|| Error::Bug("a state variable without a layout value".to_owned()))
+}
+
+/// The states in which `left` and `right` are equal values.
+fn same(model: &mut State, left: &Choices, right: &Choices) -> Result<Bdd, Error> {
+    let mut kinds = value::Comparison::default();
+    kinds.admit(left.keys())?;
+    kinds.admit(right.keys())?;
+    eval::equal_values(model, left, right)
 }
 
 /// The variable of `x' = e`: the first operand when it is a primed

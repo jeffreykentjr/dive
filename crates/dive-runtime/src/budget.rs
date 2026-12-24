@@ -35,6 +35,7 @@
 //! assert!(Budget::unlimited().start().expect("unlimited").is_none());
 //! ```
 
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
@@ -1000,6 +1001,57 @@ pub fn physical_bytes() -> Option<u64> {
     })
 }
 
+/// The memory this process may use: physical memory, or the smallest limit
+/// of its control group or of a group above it where that is lower; read
+/// once per process. `None` where physical memory is unknown.
+#[must_use]
+pub fn usable_bytes() -> Option<u64> {
+    static USABLE: OnceLock<Option<u64>> = OnceLock::new();
+    *USABLE.get_or_init(|| {
+        let limit = cfg!(target_os = "linux")
+            .then(|| std::fs::read_to_string("/proc/self/cgroup").ok())
+            .flatten()
+            .and_then(|membership| {
+                cgroup_limit(&membership, Path::new("/sys/fs/cgroup"), &|file| {
+                    std::fs::read_to_string(file).ok()
+                })
+            });
+        physical_bytes().map(|physical| limit.map_or(physical, |limit| physical.min(limit)))
+    })
+}
+
+/// The smallest memory limit of the control groups `membership`
+/// (`/proc/self/cgroup`) names and of their ancestors, with the hierarchies
+/// mounted under `root`: `memory.max` of version 2 and
+/// `memory/memory.limit_in_bytes` of version 1. `read` gives a file's text.
+/// `None` where no limit is set.
+fn cgroup_limit(
+    membership: &str,
+    root: &Path,
+    read: &dyn Fn(&Path) -> Option<String>,
+) -> Option<u64> {
+    membership
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, ':');
+            let (id, controllers, group) = (fields.next()?, fields.next()?, fields.next()?);
+            let (mount, file) = if id == "0" && controllers.is_empty() {
+                (root.to_path_buf(), "memory.max")
+            } else if controllers.split(',').any(|name| name == "memory") {
+                (root.join("memory"), "memory.limit_in_bytes")
+            } else {
+                return None;
+            };
+            // In a container the group's path may be absent under the mount,
+            // whose root then holds the container's limit.
+            Path::new(group.trim_start_matches('/'))
+                .ancestors()
+                .filter_map(|group| read(&mount.join(group).join(file))?.trim().parse().ok())
+                .min()
+        })
+        .min()
+}
+
 /// The default memory ceiling, `--max-memory auto`: half of physical memory.
 /// TLC's default footprint is its JVM heap (a quarter of physical memory)
 /// plus off-heap fingerprint storage and its disk queue; dive keeps all of
@@ -1048,6 +1100,35 @@ fn command_number(command: &mut Command) -> Option<u64> {
 mod tests {
     #![allow(clippy::expect_used, reason = "watchdog controls")]
     use super::*;
+
+    #[test]
+    fn the_smallest_control_group_limit_is_read_in_both_versions() {
+        let limit = |membership: &str, files: &[(&str, &str)]| {
+            cgroup_limit(membership, Path::new("/cg"), &|file| {
+                files
+                    .iter()
+                    .find(|(name, _)| Path::new(name) == file)
+                    .map(|(_, text)| (*text).to_owned())
+            })
+        };
+        let unified = [
+            ("/cg/a/b/memory.max", "max\n"),
+            ("/cg/a/memory.max", "4096\n"),
+            ("/cg/memory.max", "8192\n"),
+        ];
+        assert_eq!(limit("0::/a/b\n", &unified), Some(4096));
+        assert_eq!(limit("0::/\n", &unified), Some(8192));
+        assert_eq!(limit("0::/other\n", &[]), None);
+        let first = [
+            ("/cg/memory/memory.limit_in_bytes", "1024\n"),
+            ("/cg/memory.max", "1\n"),
+        ];
+        assert_eq!(
+            limit("5:cpu:/x\n4:memory:/docker/abc\n", &first),
+            Some(1024)
+        );
+        assert_eq!(limit("5:cpu:/x\n", &first), None);
+    }
 
     fn wait_for(budget: &Budget) -> Option<Exhausted> {
         let started = Instant::now();
