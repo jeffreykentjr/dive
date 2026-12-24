@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:26b1cf158dcd88fd4b314ea03e3d1b8806d6f764bdbe9893321c2cf8f46d59b4",
+    "corpus_commit": "sha256:163441e09bf9f1b4b4dc7b0b0a8d0e649849617ac130eb679de1d41907218716",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "RefineRejectedStep.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "TLC results for specifications used as properties",
+    "reason": "TLC results for UNCHANGED under substitution",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T19:07:05Z",
-    "elapsed_ms": 187
+    "generated_at": "2026-12-24T20:16:58Z",
+    "elapsed_ms": 186
   }
 }

@@ -15,7 +15,9 @@ use dive_api::symbolic::{
     self, CheckRequest, ExitStatus, Json, Outcome, PathReceipt, Row, Strategy,
 };
 
-const MODELS: [&str; 11] = [
+const MODELS: [&str; 13] = [
+    "RefineStutter",
+    "RefineStutterBad",
     "RefineHolds",
     "RefineInitBad",
     "RefineStepBad",
