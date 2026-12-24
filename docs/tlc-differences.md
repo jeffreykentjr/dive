@@ -1885,6 +1885,22 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-066: Symbolic checks print nothing
+
+TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
+`print`:
+
+```tla
+Next == /\ x < 2
+        /\ PrintT(<<"x", x>>)
+        /\ x' = x + 1
+```
+
+The symbolic strategies work on sets of states and print nothing. The verdict
+and counts are TLC's. `dive check` prints as TLC does.
+
+---
+
 ## D-065: The violating successor of a wide next-state choice
 
 ```tla
