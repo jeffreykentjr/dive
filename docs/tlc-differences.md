@@ -1675,12 +1675,16 @@ its value is one TLA+ leaves unspecified, such as `ToString({TRUE, 1})`.
 Because `""` and `<<>>` are one value, `ToString` and `ToJson` give one text
 for both: `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, also inside
 other values, where TLC gives the text of the string. `--compat=tlc` keeps
-TLC's text.
+TLC's text. Likewise `IsFiniteSet("")` is `TRUE`, as for `<<>>`, where TLC
+reports an error.
 
 Canonical enumeration can also reduce generated counts. `NxInLazyCup`
 (`r' \in [a : {1}] \cup [a : {1, 2}]`) generates 10 states in TLC and 7 in
 dive; both find the same 3 distinct states at depth 2. This is separate from
 exploration order ([D-010](#d-010-the-order-in-which-sets-are-explored)).
+The symbolic strategies count the same way in both profiles: with
+`s = [a : {1, 2}]` held in a variable, `x' \in s \cup {[a |-> 1]}` generates
+7 states where TLC generates 10.
 
 This can also change the initial count. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
@@ -1899,6 +1903,24 @@ non-string argument".
 
 A key that TLA+ does not decide, such as `1`, `TRUE` or `<<"a">>`, is an error
 or a refusal in both modes.
+
+---
+
+## D-066: Symbolic checks print nothing
+
+TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
+`print`:
+
+```tla
+Next == /\ x < 2
+        /\ PrintT(<<"x", x>>)
+        /\ x' = x + 1
+```
+
+The symbolic strategies work on sets of states and print nothing. The verdict
+and counts are TLC's. `dive check` prints as TLC does.
+
+---
 
 ## D-065: The violating successor of a wide next-state choice
 
@@ -2273,7 +2295,7 @@ models whose reachable set no search could enumerate. The result holds for
 the configured constants.
 
 If an obligation fails, the report says `proof: "inconclusive"` and names it,
-with exit 2. The state that breaks the obligation may be unreachable, so this
+with exit 3. The state that breaks the obligation may be unreachable, so this
 is not a violation; run a search with the same strategy, or `dive check`, for
 a concrete counterexample.
 
