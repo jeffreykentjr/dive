@@ -169,6 +169,7 @@ pub struct Symmetry {
 ///     assumptions: Vec::new(),
 ///     check_deadlock: true,
 ///     constants: Vec::new(),
+///     action_constraints: Vec::new(),
 ///     constraints: Vec::new(),
 ///     explicit_deadlock: false,
 ///     format: InputFormat::Safety,
@@ -189,6 +190,11 @@ pub struct Symmetry {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SymbolicInput {
+    /// The `ACTION_CONSTRAINT`s. A step one of them rejects is generated
+    /// and its successor is checked, and the search does not go on from it.
+    /// Only the exhaustive search over a bit-level layout applies them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub action_constraints: Vec<ExprId>,
     /// The `ASSUME`s of the bound model, in declaration order.
     pub assumptions: Vec<NamedExpr>,
     /// Whether deadlock is checked, after defaults.

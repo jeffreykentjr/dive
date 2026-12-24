@@ -56,9 +56,14 @@ pub(super) fn fairness(
 pub(super) fn check_config(
     cfg: &dive_config::ModelConfig,
     orbits: bool,
+    searches: bool,
 ) -> Result<(), ExportError> {
+    if !cfg.action_constraints.is_empty() && (!searches || cfg.symmetry.is_some()) {
+        return Err(unsupported(
+            "ACTION_CONSTRAINT outside an exhaustive symbolic search without symmetry",
+        ));
+    }
     if (!orbits && !cfg.properties.is_empty())
-        || !cfg.action_constraints.is_empty()
         || cfg.view.is_some()
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
