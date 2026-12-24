@@ -107,6 +107,27 @@ def update(rng: random.Random, name: str) -> str:
     )
 
 
+def stored(rng: random.Random) -> str:
+    """The new value of a variable that only carries structured values."""
+    return rng.choice(
+        [
+            "w' = w",
+            "w' = <<x, y>>",
+            "w' = {x, y}",
+            "w' = {{x}, {}}",
+            "w' = [p |-> x, q |-> {y}]",
+            "w' = [i \\in {x} |-> y]",
+            "w' = <<>>",
+            "w' = {}",
+            'w\' = "a"',
+            "w' = m1",
+            "w' = (x = y)",
+            "w' = <<m2, \"b\", 0 - x>>",
+            "w' = [i \\in 0..x |-> <<i>>]",
+        ]
+    )
+
+
 def model(seed: int) -> tuple[str, str]:
     """The module and configuration of one seed."""
     rng = random.Random(seed)
@@ -119,17 +140,24 @@ def model(seed: int) -> tuple[str, str]:
         invariant = comparison(rng)
     elif place < 0.4:
         rng.choice(actions)[0] += f" /\\ ({comparison(rng)})"
+    # Half the models carry a third variable, so counterexamples hold
+    # structured values.
+    carries = rng.random() < 0.5
+    if carries:
+        for action in actions:
+            action.append(stored(rng))
     constraint = f"x + y < {rng.randrange(1, 6)}" if rng.random() < 0.15 else None
     next_state = " \\/ ".join("(" + " /\\ ".join(f"({part})" for part in action) + ")" for action in actions)
     text = (
         "---- MODULE Case ----\n"
         "EXTENDS Integers, Sequences, FiniteSets\n"
         "CONSTANTS m1, m2\n"
-        "VARIABLES x, y\n"
+        f"VARIABLES x, y{', w' if carries else ''}\n"
         "TypeOK == x \\in 0..3 /\\ y \\in 0..3\n"
         f"Inv == {invariant}\n"
-        f"Init == x = {rng.randrange(3)} /\\ y \\in {{0, {rng.randrange(3)}}}\n"
-        f"Next == {next_state}\n"
+        f"Init == x = {rng.randrange(3)} /\\ y \\in {{0, {rng.randrange(3)}}}"
+        + (" /\\ w = <<>>\n" if carries else "\n")
+        + f"Next == {next_state}\n"
         + (f"Con == {constraint}\n" if constraint else "")
         + "====\n"
     )

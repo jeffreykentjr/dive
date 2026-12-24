@@ -405,6 +405,23 @@ impl<'a> Eval<'a> {
     }
 
     /// `x \in set`, structurally where `set` is large or infinite.
+    /// Records the faults of building the set `set`. TLC builds a set it is
+    /// given even when nothing is looked up in it.
+    fn build(&mut self, set: TermId) -> Outcome<()> {
+        match self.term(set)? {
+            Term::Infinite(_) => {}
+            Term::PowerSet(base) => self.build(*base)?,
+            Term::FunctionSet(a, b) | Term::SetOp(_, a, b) => {
+                self.build(*a)?;
+                self.build(*b)?;
+            }
+            _ => {
+                self.eval(set)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn member(&mut self, x: &Value, set: TermId) -> Outcome<Name> {
         Ok(match self.term(set)? {
             Term::Infinite(infinite @ (Infinite::Nat | Infinite::Int)) => {
@@ -440,6 +457,7 @@ impl<'a> Eval<'a> {
             }
             Term::FunctionSet(domain, range) => {
                 let keys = self.members(*domain)?;
+                self.build(*range)?;
                 let Some((guard, entries)) = &x.fun else {
                     self.require("false");
                     return Ok(Script::truth(false));
@@ -476,6 +494,7 @@ impl<'a> Eval<'a> {
                     SetOp::Union => self.script.not(&left),
                     SetOp::Intersect | SetOp::Difference => left.clone(),
                 };
+                self.build(*b)?;
                 let right = self.under(&reached, |e| e.member(x, *b))?;
                 match op {
                     SetOp::Union => self.script.or(&left, &right),
@@ -1006,6 +1025,7 @@ impl<'a> Eval<'a> {
                 Value::boolean(self.member(&x, *set)?)
             }
             Term::Subset(x, set) => {
+                self.build(*set)?;
                 let mut out = Script::truth(true);
                 for elem in self.members(*x)? {
                     let present = elem.guard.clone();

@@ -241,11 +241,17 @@ fn nested_values_that_do_not_compare_are_asked_as_faults() {
     let set_a = terms.intern(Term::Enumerate(vec![(yes, a)]));
     let set_tuple = terms.intern(Term::Enumerate(vec![(yes, tuple_x)]));
     let functions = terms.intern(Term::FunctionSet(ones, ones));
+    let none = terms.intern(Term::Const(Datum::set(Vec::new())));
+    let unbuilt = terms.intern(Term::Interval(x, a));
+    let either = terms.intern(Term::SetOp(SetOp::Union, ones, unbuilt));
     let cases = [
         (terms.intern(Term::Eq(tuple_a, tuple_flag)), true),
         (terms.intern(Term::Eq(set_tuple, set_x)), true),
         (terms.intern(Term::Eq(set_x, set_a)), true),
         (terms.intern(Term::Member(x, functions)), true),
+        // Nothing is looked up in the right side, which TLC still builds.
+        (terms.intern(Term::Subset(none, unbuilt)), true),
+        (terms.intern(Term::Member(x, either)), true),
         (terms.intern(Term::Eq(tuple_x, tuple_x)), false),
     ];
     for (holds, faults) in cases {
