@@ -1,4 +1,4 @@
-//! `CHOOSE x \in S : P` over a finite set of scalars.
+//! `CHOOSE x \in S : P` over a finite set.
 //!
 //! Core walks `S` in the run's value order and takes the first member that
 //! satisfies `P` (`eval_choose` in `dive-eval`), so in each state the result
@@ -7,10 +7,12 @@
 //! earlier candidate's `m_j /\ P_j`, where `m_k` is the states in which `k`
 //! is a member of `S` and `P_k` is `P` with `x` bound to `k`.
 //!
-//! The order is ported for one kind of member at a time: integers
-//! numerically, `FALSE` before `TRUE`, and strings or model values by their
-//! UTF-8 bytes. Under the TLC profile names follow TLC's intern order, which
-//! is not ported, so a choice between two names is refused.
+//! The order is Core's, among members of one kind: integers numerically,
+//! `FALSE` before `TRUE`, strings or model values by their UTF-8 bytes, sets
+//! by size and then members, tuples by length and then components, and
+//! records by size, field names and then values. Under the TLC profile names
+//! follow TLC's intern order, which is not ported, so a choice whose order
+//! depends on it is refused.
 //!
 //! A spare code of a layout field is a member of `S` only in states outside
 //! the layout's valid codes, which no search reaches, so it is no candidate.
@@ -55,6 +57,25 @@ pub const SPARE: &str = "CHOOSE over a spare layout code";
 /// The refusal of a choice between names under the TLC profile.
 pub const INTERN_ORDER: &str = "CHOOSE over names in TLC's intern order";
 
+/// The kinds of scalar, for the operators that order scalars only.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Integer,
+    Boolean,
+    String,
+    Model,
+}
+
+pub(super) fn kind(key: &Key) -> Option<Kind> {
+    match key {
+        Key::Int(_) | Key::BigInt(_) => Some(Kind::Integer),
+        Key::Bool(_) => Some(Kind::Boolean),
+        Key::Str(_) => Some(Kind::String),
+        Key::Model(_) => Some(Kind::Model),
+        Key::Record(_) | Key::Tuple(_) | Key::Subset(_) | Key::Padding(_) => None,
+    }
+}
+
 fn integer(key: &Key) -> Option<BigInt> {
     match key {
         Key::Int(value) => Some(BigInt::from(*value)),
@@ -85,18 +106,23 @@ fn rank(key: &Key) -> u8 {
     }
 }
 
-/// Lexicographic [`order`] of two equally long lists.
+/// Lexicographic [`compare`] of two equally long lists.
 fn each<'a>(pairs: impl Iterator<Item = (&'a Key, &'a Key)>, met: &mut Met) -> Ordering {
     pairs
-        .map(|(left, right)| order(left, right, met))
+        .map(|(left, right)| compare(left, right, met))
         .find(|&ordering| ordering != Ordering::Equal)
         .unwrap_or(Ordering::Equal)
+}
+
+/// Core's order on two members.
+pub(super) fn order(left: &Key, right: &Key) -> Ordering {
+    compare(left, right, &mut Met::default())
 }
 
 /// Core's canonical order: sets by size and then by their members in order,
 /// tuples by length and then by components, records by size, then field
 /// names, then values.
-fn order(left: &Key, right: &Key, met: &mut Met) -> Ordering {
+fn compare(left: &Key, right: &Key, met: &mut Met) -> Ordering {
     match (left, right) {
         (Key::Bool(a), Key::Bool(b)) => a.cmp(b),
         (Key::Str(a), Key::Str(b)) | (Key::Model(a), Key::Model(b)) => {
@@ -122,8 +148,8 @@ fn order(left: &Key, right: &Key, met: &mut Met) -> Ordering {
         (Key::Subset(a), Key::Subset(b)) => a.len().cmp(&b.len()).then_with(|| {
             let mut a: Vec<&Key> = a.iter().collect();
             let mut b: Vec<&Key> = b.iter().collect();
-            a.sort_by(|left, right| order(left, right, met));
-            b.sort_by(|left, right| order(left, right, met));
+            a.sort_by(|left, right| compare(left, right, met));
+            b.sort_by(|left, right| compare(left, right, met));
             each(a.into_iter().zip(b), met)
         }),
         _ => {
@@ -187,7 +213,7 @@ pub fn choose(
         },
     )?;
     let mut met = Met::default();
-    candidates.sort_by(|(left, _), (right, _)| order(left, right, &mut met));
+    candidates.sort_by(|(left, _), (right, _)| compare(left, right, &mut met));
     require(!met.kinds, KINDS)?;
     require(
         cx.model.doc.profile != Profile::Tlc || !met.names,
