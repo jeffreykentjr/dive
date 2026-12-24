@@ -238,7 +238,11 @@ fn fairness_in_the_specification_leaves_the_invariant_question() -> Checked {
     let cfg = "CONSTANT N = 5\nSPECIFICATION FairSpec\nINVARIANT TypeOK Safe\nPROPERTY Spec\n";
     let (status, row) = folder.check(WRAP, cfg)?;
     assert_eq!(status, Status::Violation, "{cfg}: {row:?}");
-    assert_eq!(text(&row, "verdict"), "invariant-violation", "{cfg}: {row:?}");
+    assert_eq!(
+        text(&row, "verdict"),
+        "invariant-violation",
+        "{cfg}: {row:?}"
+    );
     Ok(())
 }
 

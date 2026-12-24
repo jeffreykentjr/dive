@@ -147,6 +147,8 @@ mod symbolic_record_apply;
 mod symbolic_record_functions;
 #[path = "../symbolic_record_init.rs"]
 mod symbolic_record_init;
+#[path = "../symbolic_refinement.rs"]
+mod symbolic_refinement;
 #[path = "../symbolic_rejection_diagnostics.rs"]
 mod symbolic_rejection_diagnostics;
 #[path = "../symbolic_repeated_assignment.rs"]
@@ -173,8 +175,6 @@ mod symbolic_std_guards;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
-#[path = "../symbolic_refinement.rs"]
-mod symbolic_refinement;
 #[path = "../symbolic_tlc_module.rs"]
 mod symbolic_tlc_module;
 #[path = "../symbolic_tuple_equality.rs"]

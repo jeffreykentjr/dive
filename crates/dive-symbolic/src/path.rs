@@ -584,11 +584,7 @@ fn with_rejected(cx: &mut Cx<'_>, layer: &Bdd, beyond: Option<&Bdd>) -> Result<B
 }
 
 /// The property the initial layer breaks, at the first depth only.
-fn initially(
-    cx: &mut Cx<'_>,
-    layers: &[Bdd],
-    layer: &Bdd,
-) -> Result<Option<(Ending, Bdd)>, Error> {
+fn initially(cx: &mut Cx<'_>, layers: &[Bdd], layer: &Bdd) -> Result<Option<(Ending, Bdd)>, Error> {
     if layers.len() > 1 {
         return Ok(None);
     }

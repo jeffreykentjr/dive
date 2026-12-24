@@ -871,7 +871,8 @@ impl<'a> Run<'a> {
             match (&goal, &step, is_last) {
                 (Goal::Invariant(_), _, true) => {}
                 (Goal::ImpliedInit(i), None, _) => {
-                    let i = self.first_failing(&m.implied_inits, *i, &here, k, Check::ImpliedInit)?;
+                    let i =
+                        self.first_failing(&m.implied_inits, *i, &here, k, Check::ImpliedInit)?;
                     self.claimed(
                         &m.implied_inits,
                         i,
