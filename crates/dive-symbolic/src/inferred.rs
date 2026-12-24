@@ -71,8 +71,8 @@ pub fn search(
             .ok_or_else(|| Error::Bug("an inferred bind without its dialect".to_owned()))?
             .escapes();
         if escaped.is_empty() {
-                    return Err(Error::LeavesLayout(LayoutExit::Reached));
-                }
+            return Err(Error::LeavesLayout(LayoutExit::Reached));
+        }
         let Bound { model, dialect } = &mut bound;
         let ir = Arc::clone(&model.doc.ir);
         let mut cx = Cx::new(&ir, &mut manager, model, &**dialect, limits, probe);
