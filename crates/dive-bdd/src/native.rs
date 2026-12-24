@@ -78,8 +78,6 @@ const DEFAULT_MAX_CACHE_LOG2: u8 = 22;
 /// Collections a manager with a node budget runs before each further one
 /// doubles its collection threshold ([`grown_threshold`]).
 const PATIENCE: u64 = 8;
-}
-
 /// Most threads that each add the planned computed cache to the largest size
 /// of the shared one.
 const MAX_CACHE_SHARES: usize = 4;
