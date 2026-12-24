@@ -203,9 +203,10 @@ fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, 
         &revision.config,
         InputFormat::Safety,
         request.profile(),
-        // The path engine checks action properties.
+        // The path engine applies an `ACTION_CONSTRAINT` and checks action
+        // properties.
         Steps {
-            constraints: false,
+            constraints: true,
             properties: true,
             temporal: false,
         },
