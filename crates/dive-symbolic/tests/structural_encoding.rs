@@ -20,8 +20,8 @@
 //! - `Tail` and `Append`, written through `encode`, land on the one
 //!   encoding of the expected sequence from every state the rule keeps.
 //!
-//! The frozen probe records check the same layouts end to end against the
-//! Python engine's streams (`fixtures/probe-corpus/T2.toml`,
+//! The behavior records check the same layouts end to end
+//! (`conformance/symbolic-behavior/corpus/T2.toml`,
 //! `path-seq-two-ways`) and `dive-api/tests/symbolic_path_sequences.rs`
 //! against Core.
 
@@ -36,7 +36,6 @@ use dive_symbolic::encode;
 use dive_symbolic::eval::structural;
 use dive_symbolic::input::{InputFormat, SymbolicInput};
 use dive_symbolic::model::{Assigned, Cx, Model, Types};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::value::{Atom, Members, Sequence, Value};
 use dive_symbolic::{Error, Limits};
@@ -183,15 +182,7 @@ fn read(capacity: usize, elements: &[Key]) -> Outcome<Read> {
     let limits = Limits::default();
     let mut manager = Manager::new(&limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        &Base,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, &Base, &limits);
     let truth = cx.manager.constant(true);
     let element: Members = elements
         .iter()
@@ -427,15 +418,7 @@ fn a_guarded_value_without_an_alternative_is_a_bug() -> Outcome<()> {
     let limits = Limits::default();
     let mut manager = Manager::new(&limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &doc.ir,
-        &mut manager,
-        &mut model,
-        &Base,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, &Base, &limits);
     let truth = cx.manager.constant(true);
     let element: Members = alphabet(2)
         .into_iter()
