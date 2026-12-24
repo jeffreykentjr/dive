@@ -181,6 +181,8 @@ mod symbolic_std_guards;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
+#[path = "../symbolic_quantified_guard.rs"]
+mod symbolic_quantified_guard;
 #[path = "../symbolic_tlc_module.rs"]
 mod symbolic_tlc_module;
 #[path = "../symbolic_tuple_equality.rs"]

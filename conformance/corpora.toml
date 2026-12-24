@@ -949,3 +949,10 @@ id = "symbolic-step"
 path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
+
+# Guards that TLC walks along several paths.
+[[corpus]]
+id = "symbolic-quantified-guard"
+path = "conformance/corpus/symbolic-quantified-guard"
+license = "MIT"
+layout = "examples-manifest"
