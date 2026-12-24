@@ -46,8 +46,8 @@
 //! ```
 
 mod admission;
-use admission::{check_config, check_substitutions};
 use admission::safety_only;
+use admission::{check_config, check_substitutions};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
