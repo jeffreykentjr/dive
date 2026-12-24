@@ -325,10 +325,7 @@ impl Session {
             return property::session::step(self, input, options, property);
         }
         if options.refine_domains {
-            return match refine::step(self, input, options) {
-                Err(error) if escaped(&error) => self.inferred(input, options, error),
-                done => done,
-            };
+            return refine::step(self, input, options);
         }
         if options.verify_predicate.is_some() || options.mode == Mode::ProveInductive {
             self.reset();
@@ -347,7 +344,7 @@ impl Session {
     /// configured layout `refusal` says is unusable. The refusal stands when
     /// the inferred layout does not answer either, and when the options need
     /// the declared layout or name no configured invariant.
-    fn inferred(
+    pub(crate) fn inferred(
         &mut self,
         input: &SymbolicInput,
         options: &Options,
