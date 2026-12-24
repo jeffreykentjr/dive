@@ -140,6 +140,8 @@ mod core_storage;
 mod core_subset_filter;
 #[path = "../core_substitution.rs"]
 mod core_substitution;
+#[path = "../core_standard_target.rs"]
+mod core_standard_target;
 #[path = "../core_symmetry_random_temporal.rs"]
 mod core_symmetry_random_temporal;
 #[path = "../core_temporal_resources.rs"]
