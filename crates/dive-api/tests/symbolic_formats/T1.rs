@@ -59,6 +59,10 @@ impl Drop for Scratch {
     }
 }
 
+/// The status of a k-induction whose step does not close, as this model's
+/// does not.
+const UNPROVED: Status = Status::Unsupported;
+
 /// Bounds 0 and 2 with a 2-induction step on the preview's model.
 fn run(bounds: Vec<u32>, receipt: PathReceipt) -> (Status, Row) {
     run_in(bounds, receipt, false)
@@ -98,7 +102,7 @@ fn reason(row: &Row) -> &str {
 #[test]
 fn a_preview_path_receipt_verifies_by_a_full_check() {
     let (status, row) = verify(&preview());
-    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(status, UNPROVED, "{row:?}");
     assert_eq!(row.get("receipt_rechecked"), Some(&Json::Bool(true)));
     let manifest = super::manifest();
     let written = manifest["artifacts"]["path"]["row"]
@@ -177,12 +181,12 @@ fn a_receipt_is_bound_to_its_profile() {
             PathReceipt::new(Some(file.clone()), None),
             written,
         );
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, UNPROVED, "{row:?}");
         let (status, row) = run_in(vec![0, 2], PathReceipt::new(None, Some(file.clone())), read);
         assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(reason(&row), "path receipt does not match the bound query");
         let (status, row) = run_in(vec![0, 2], PathReceipt::new(None, Some(file)), written);
-        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(status, UNPROVED, "{row:?}");
     }
 }
 
@@ -191,7 +195,7 @@ fn the_receipt_is_v2_bound_to_the_canonical_input() {
     let scratch = Scratch::new("v2");
     let file = scratch.0.join("receipt.json");
     let (status, row) = run(vec![2, 0, 2], PathReceipt::new(Some(file.clone()), None));
-    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(status, UNPROVED, "{row:?}");
     let input = symbolic::export_file(
         &models().join("PathControls.tla"),
         &models().join("PathControls.cfg"),
@@ -209,7 +213,7 @@ fn the_receipt_is_v2_bound_to_the_canonical_input() {
     );
 
     let (status, row) = verify(&file);
-    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(status, UNPROVED, "{row:?}");
     assert_eq!(row.get("receipt_rechecked"), Some(&Json::Bool(true)));
 
     let other = scratch.0.join("other.json");

@@ -185,10 +185,10 @@ pub struct Budget {
     /// The growth is the whole process's resident size: the budget is meant
     /// for one check per process, as the command line runs it. A caller that
     /// does other work in the same process, or runs several checks at once,
-    /// should leave it unset or allow for that work in the figure.
+    /// should pass `Some(u64::MAX)` or allow for that work in the figure.
     ///
-    /// `None` is no budget, except that `auto` then takes half of physical
-    /// memory; `Some(u64::MAX)` is no budget for every strategy
+    /// `None` is the default, half of physical memory or of the cgroup
+    /// limit where that is lower; `Some(u64::MAX)` is no budget
     /// (`--max-memory none`).
     pub max_memory: Option<u64>,
     /// Set to stop the check; it then ends as [`Status::Stopped`].

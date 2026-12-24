@@ -38,9 +38,7 @@ use super::request::{Budget, SelectError};
 /// deciding; its status says which.
 pub fn select(input: &SymbolicInput, budget: &Budget) -> Result<Selection, SelectError> {
     let mut budget = budget.clone();
-    if budget.max_memory.is_none() {
-        budget.max_memory = budget::auto_memory();
-    }
+    budget.max_memory = budget.max_memory.or_else(budget::default_memory);
     let choose = || {
         let watch = budget::limits(&budget)?;
         let selected = on_engine_stack(|| {
