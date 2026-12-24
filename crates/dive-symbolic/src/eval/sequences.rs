@@ -7,7 +7,8 @@
 //! to is live, whatever guards the expression: `Head` and `Tail` of the
 //! empty sequence, and `SubSeq` outside the sequence. `SequencesExt`'s
 //! `IsPrefix` reads as its definition. `Seq(S)` is an
-//! unbounded set and stays refused as a standard operator.
+//! unbounded set: membership in it is decided element by element
+//! ([`membership`]), and any other use of it is refused.
 //!
 //! Ported in step with `scripts/symbolic/engine.py` (`sequence` and the
 //! `SelectSeq` arm of `eval`).
@@ -18,6 +19,8 @@ use num_bigint::BigInt;
 use crate::bdd::Bdd;
 use crate::error::{Error, require};
 use crate::eval;
+use crate::eval::choose::{self, Kind};
+use crate::input::Profile;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -40,11 +43,81 @@ pub fn handles(op: StdOp) -> bool {
             | StdOp::SequencesAppend
             | StdOp::SequencesConcat
             | StdOp::SequencesSubSeq
+            | StdOp::SequencesExtSetToSeq
     )
 }
 
+/// The refusal of a value TLC cannot test for membership in `Seq(S)`.
+const NOT_A_SEQUENCE: &str = "Seq membership of a value that is not a sequence";
+
+/// Whether `value` is in `Seq(S)`, `element` deciding membership of one
+/// element in `S`. As TLC does, the elements are read in order and only
+/// while the earlier ones are in `S`. A model value is no sequence; a typed
+/// model value and any other value that is not a sequence fail as TLC fails.
+///
+/// # Errors
+///
+/// A refusal where TLC reaches such a value, those of `element`,
+/// and a stop.
+pub fn membership<'a>(
+    cx: &mut Cx<'a>,
+    value: &Value,
+    element: &mut dyn FnMut(&mut Cx<'a>, &Value) -> Result<Bdd, Error>,
+) -> Result<Bdd, Error> {
+    let value = super::records::tuple_of(cx, value.clone())?;
+    let mut inside = cx.manager.constant(false);
+    match &value {
+        Value::Atom(atom) => {
+            for (key, guard) in atom.0.iter() {
+                if key.is_padding() || cx.manager.is_false(guard) {
+                    continue;
+                }
+                match key {
+                    Key::Tuple(items) => {
+                        let mut holds = guard.clone();
+                        for item in items {
+                            if cx.manager.is_false(&holds) {
+                                break;
+                            }
+                            let item = ops::bound_value(cx, item)?;
+                            let term = ops::narrowed(cx, &holds, |cx| element(cx, &item))?;
+                            holds = cx.manager.and(&holds, &term)?;
+                        }
+                        inside = cx.manager.or(&inside, &holds)?;
+                    }
+                    Key::Model(name) if name.as_bytes().get(1) != Some(&b'_') => {}
+                    _ => ops::partial(cx, guard, NOT_A_SEQUENCE)?,
+                }
+            }
+        }
+        Value::Sequence(sequence) => {
+            for (length, guard) in sequence.len.0.iter() {
+                let Key::Int(length) = length else {
+                    continue;
+                };
+                let length = usize::try_from(*length)
+                    .map_err(|_| Error::Bug("a negative sequence length".to_owned()))?;
+                let mut holds = guard.clone();
+                for slot in sequence.slots.iter().take(length) {
+                    if cx.manager.is_false(&holds) {
+                        break;
+                    }
+                    let term = ops::narrowed(cx, &holds, |cx| element(cx, slot))?;
+                    holds = cx.manager.and(&holds, &term)?;
+                }
+                inside = cx.manager.or(&inside, &holds)?;
+            }
+        }
+        _ => {
+            let anywhere = cx.manager.constant(true);
+            ops::partial(cx, &anywhere, NOT_A_SEQUENCE)?;
+        }
+    }
+    Ok(inside)
+}
+
 /// The live, non-padding alternatives of a sequence operand.
-fn sequences<'a>(
+pub(super) fn sequences<'a>(
     cx: &Cx<'_>,
     value: &'a Value,
     name: &str,
@@ -101,6 +174,68 @@ fn join(
     )
 }
 
+/// `SetToSeq(S)`: the members of `S` in Core's value order, the order
+/// `CHOOSE` takes them in ([`choose`](super::choose)). Each candidate member
+/// splits every alternative by whether it is in `S`.
+///
+/// # Errors
+///
+/// A refusal of a set without finite scalar members, of members of more than
+/// one kind, of names under the TLC profile (their order there is TLC's
+/// intern order) and of more than [`SEQUENCE_LIMIT`] alternatives; a stop.
+fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
+    let Value::Members(members) = set else {
+        return Err(Error::refusal(
+            "SetToSeq of a set without finite scalar members",
+        ));
+    };
+    let mut candidates: Vec<(&Key, &Bdd)> = members
+        .items
+        .iter()
+        .filter(|(key, present)| !key.is_padding() && !cx.manager.is_false(present))
+        .collect();
+    let mut kinds = candidates.iter().map(|(key, _)| choose::kind(key));
+    let first = kinds.next().flatten();
+    require(
+        candidates.is_empty() || (first.is_some() && kinds.all(|other| other == first)),
+        "SetToSeq of members of more than one scalar kind",
+    )?;
+    require(
+        cx.model.doc.profile != Profile::Tlc
+            || !matches!(first, Some(Kind::String | Kind::Model))
+            || candidates.len() <= 1,
+        "SetToSeq over names in TLC's intern order",
+    )?;
+    candidates.sort_by(|(left, _), (right, _)| choose::order(left, right));
+    let mut partial: Vec<(Vec<Key>, Bdd)> = vec![(Vec::new(), cx.manager.constant(true))];
+    for (key, present) in candidates {
+        let absent = cx.manager.not(present)?;
+        let mut next = Vec::with_capacity(partial.len());
+        for (items, guard) in partial {
+            let without = cx.manager.and(&guard, &absent)?;
+            let with = cx.manager.and(&guard, present)?;
+            if !cx.manager.is_false(&without) {
+                next.push((items.clone(), without));
+            }
+            if !cx.manager.is_false(&with) {
+                let mut items = items;
+                items.push(key.clone());
+                next.push((items, with));
+            }
+        }
+        require(
+            next.len() <= SEQUENCE_LIMIT,
+            "sequence operator exceeds 16384 alternatives",
+        )?;
+        partial = next;
+    }
+    let out: OrderedMap<Key, Bdd> = partial
+        .into_iter()
+        .map(|(items, guard)| (Key::Tuple(items), guard))
+        .collect();
+    Ok(Atom(out).into())
+}
+
 /// `Len`, `Head`, `Tail`, `Append`, `\o` and `SubSeq` on evaluated
 /// operands, a function on `1..n` read as its tuples
 /// ([`records::tuple_of`](super::records::tuple_of)).
@@ -122,6 +257,7 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
     }
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     match (op, args) {
+        (StdOp::SequencesExtSetToSeq, [set]) => return set_to_seq(cx, set),
         (StdOp::SequencesLen, [s]) => {
             for (items, guard) in sequences(cx, s, name)? {
                 let length = ops::integer(&BigInt::from(items.len()), cx.model.doc.profile)?;

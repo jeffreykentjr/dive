@@ -415,9 +415,16 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         Ok(request) => request,
         Err(message) => return refuse(err, &message),
     };
-    let outcome = symbolic::check(&request, &mut |row| print(out, row));
+    let mut inconclusive = false;
+    let outcome = symbolic::check(&request, &mut |row| {
+        inconclusive |= row.get("verdict").and_then(Json::as_str) == Some("induction-inconclusive");
+        print(out, row);
+    });
     match outcome {
         Err(error) => refuse(err, error.message()),
+        // `check.py` exits 0 for an induction step that does not close;
+        // the library calls it unsupported, as `dive check` does.
+        Ok(Outcome::Done(_)) if inconclusive => 0,
         Ok(Outcome::Done(status)) => status.exit_code(),
         Ok(Outcome::UseCore { reason, .. }) => core(&parsed, &request, &reason, out, err),
         Ok(_) => 3,

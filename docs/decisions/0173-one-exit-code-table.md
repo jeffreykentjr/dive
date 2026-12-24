@@ -25,7 +25,7 @@ shipped in a release, so changing it now breaks no user (#1821).
 
 | Outcome | TLC convention | Native |
 | --- | ---: | ---: |
-| Success, or safety proved | 0 | 0 |
+| Success, safety proved, or a bounded check (`bounded-safe`, `executions-too-short`) | 0 | 0 |
 | Invariant violation | 12 | 10 |
 | Deadlock | 11 | 11 |
 | Usage error | 2 | 2 |
@@ -34,7 +34,10 @@ shipped in a release, so changing it now breaks no user (#1821).
 | Budget stop or interrupt | 5 | 5 |
 
 An inconclusive proof makes no claim about the model, so it shares the
-refusal code. When a `--recheck` session reports several counterexamples, the
+refusal code. That includes `symbolic-path`'s `induction-inconclusive`, whose
+bounded answers stand in the row. `executions-too-short` exits 0, as Core's
+bounded path does: every execution ended before the bound, so every state was
+checked. When a `--recheck` session reports several counterexamples, the
 first in row order decides between the violation codes.
 `dive_api::symbolic::ExitStatus` holds the mapping for library callers.
 

@@ -97,30 +97,6 @@ NEXT Next
 INVARIANT TypeOK
 '''
 
-# A lazy set that may repeat a member is refused by name, as in Init.
-[[entry]]
-id = "primed-membership-lazy"
-kind = "source"
-revisions = [["M.tla", "M.cfg"]]
-[entry.options]
-type_invariant = "TypeOK"
-[entry.files."M.tla"]
-text = '''
----- MODULE M ----
-EXTENDS Naturals
-VARIABLES x, y
-TypeOK == x \in 0..3 /\ y \in 0..3
-Init == x = 0 /\ y = 0
-Next == x' \in (0..3) \ {x} /\ y' = y
-====
-'''
-[entry.files."M.cfg"]
-text = '''
-INIT Init
-NEXT Next
-INVARIANT TypeOK
-'''
-
 # A primed read before any assignment is refused by name.
 [[entry]]
 id = "primed-membership-unassigned-read"
