@@ -425,6 +425,42 @@ impl Ir {
         &self.defs[id.index()]
     }
 
+    /// A copy of this IR with one new expression: the conjunction of
+    /// `items`, in order. It takes the first item's source location and the
+    /// highest of their levels. `None` when `items` is empty or names an
+    /// expression this IR does not have.
+    ///
+    /// A behavior specification can have several initial predicates, as in
+    /// `Init /\\ Positive /\\ [][Next]_v`, and a consumer that reads one
+    /// takes their conjunction.
+    #[must_use]
+    pub fn with_conjunction(&self, items: &[ExprId]) -> Option<(Self, ExprId)> {
+        let first = *items.first()?;
+        let mut level = self.exprs.get(first.index())?.level;
+        for item in items {
+            level = level.max(self.exprs.get(item.index())?.level);
+        }
+        let mut out = self.clone();
+        let id = ExprId::from_index(out.exprs.len());
+        let node = &self.exprs[first.index()];
+        out.exprs.push(Node {
+            expr: Expr::Junction {
+                kind: JunctionKind::And,
+                bulleted: true,
+                items: items.into(),
+            },
+            origin: node.origin,
+            level,
+            effects: node.effects,
+        });
+        if let Some(&sema) = self.sema_nodes.get(first.index()) {
+            out.sema_nodes.push(sema);
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some((out, id))
+    }
+
     /// A copy of this IR with one more expression, the conjunction of
     /// `e = e` for each `e` of `items`. It holds in every state where they
     /// all have values and fails to evaluate where one does not. `None` when
