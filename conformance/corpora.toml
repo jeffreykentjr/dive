@@ -898,3 +898,10 @@ id = "symbolic-power"
 path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
+
+# A record chosen as one value, stored in a function of records.
+[[corpus]]
+id = "symbolic-record-store"
+path = "conformance/corpus/symbolic-record-store"
+license = "MIT"
+layout = "examples-manifest"

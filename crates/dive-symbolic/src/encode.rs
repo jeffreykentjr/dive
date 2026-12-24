@@ -22,6 +22,7 @@
 
 mod initial;
 mod scalar;
+mod record;
 mod sequence;
 mod set;
 pub use initial::Choice;
@@ -100,6 +101,8 @@ fn visit(
     }
     match schema {
         Value::Function(fields) => {
+            let split = record::split(cx, fields, value)?;
+            let value = split.as_ref().unwrap_or(value);
             let Value::Function(values) = value else {
                 return Err(Error::refusal("function domain mismatch"));
             };

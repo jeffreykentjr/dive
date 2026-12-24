@@ -1,0 +1,65 @@
+//! A record chosen as one value, stored field by field.
+
+use std::rc::Rc;
+
+use crate::bdd::Bdd;
+use crate::error::Error;
+use crate::model::Cx;
+use crate::ordered::OrderedMap;
+use crate::pyrepr::Key;
+use crate::value::{Atom, Enumeration, Function, Members, Value};
+
+/// A scalar choice among records, as the function on the fields that the
+/// record layout `fields` expects. `None` when `value` is not such a choice:
+/// another kind of value, or a record whose fields are not exactly those of
+/// the layout.
+pub(super) fn split(
+    cx: &mut Cx<'_>,
+    fields: &Function,
+    value: &Value,
+) -> Result<Option<Value>, Error> {
+    let Value::Atom(atom) = value else {
+        return Ok(None);
+    };
+    let mut out = OrderedMap::new();
+    for (name, schema) in fields.0.iter() {
+        let Key::Str(wanted) = name else {
+            return Ok(None);
+        };
+        let set = matches!(schema, Value::Members(_));
+        let mut choices: OrderedMap<Key, Bdd> = OrderedMap::new();
+        for (key, condition) in atom.0.iter() {
+            let Key::Record(record) = key else {
+                return Ok(None);
+            };
+            if record.len() != fields.0.len() {
+                return Ok(None);
+            }
+            let Some((_, item)) = record.iter().find(|(field, _)| field == wanted) else {
+                return Ok(None);
+            };
+            let items: Vec<&Key> = match item {
+                Key::Subset(members) if set => members.iter().collect(),
+                _ if set => return Ok(None),
+                _ => vec![item],
+            };
+            for item in items {
+                let joined = match choices.get(item) {
+                    Some(before) => cx.manager.or(before, condition)?,
+                    None => condition.clone(),
+                };
+                choices.insert(item.clone(), joined);
+            }
+        }
+        let item = if set {
+            Value::Members(Rc::new(Members::new(
+                choices.iter().map(|(key, held)| (key.clone(), held.clone())),
+                Enumeration::Unproved,
+            )))
+        } else {
+            Value::Atom(Rc::new(Atom(choices)))
+        };
+        out.insert(name.clone(), item);
+    }
+    Ok(Some(Value::Function(Rc::new(Function(out)))))
+}
