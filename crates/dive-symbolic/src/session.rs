@@ -28,9 +28,11 @@ use crate::bdd::Manager;
 use crate::bind;
 use crate::error::{Coord, Error};
 use crate::formats;
+use crate::inferred;
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx};
+use crate::path;
 use crate::predicate;
 use crate::property;
 use crate::recheck;
@@ -230,6 +232,8 @@ pub struct Session {
     /// The invariant the last revision chose as its layout, when none was
     /// named and no `TypeInvariant` is configured.
     pub(crate) layout_name: Option<String>,
+    /// Whether the last revision was refused while binding its layout.
+    unbound: bool,
     pub(crate) property: property::session::State,
     pub(crate) refine: refine::State,
 }
@@ -246,6 +250,7 @@ impl Session {
             previous_whole: None,
             violated: false,
             layout_name: None,
+            unbound: false,
             property: property::session::State::default(),
             refine: refine::State::default(),
         }
@@ -320,7 +325,54 @@ impl Session {
         if options.verify_predicate.is_some() || options.mode == Mode::ProveInductive {
             self.reset();
         }
-        self.attempt(input, options, None)
+        match self.attempt(input, options, None) {
+            Err(error) if self.unbound && error.is_unsupported() => {
+                self.inferred(input, options, error)
+            }
+            done => done,
+        }
+    }
+
+    /// A search over a layout inferred from `Init`, for a plain search whose
+    /// configured layout `refusal` says is unusable. The refusal stands when
+    /// the inferred layout does not answer either, and when the options need
+    /// the declared layout or name no configured invariant.
+    fn inferred(
+        &mut self,
+        input: &SymbolicInput,
+        options: &Options,
+        refusal: Error,
+    ) -> Result<Step, Error> {
+        let named = options.type_invariant.as_ref().is_none_or(|name| {
+            input
+                .invariants
+                .iter()
+                .any(|invariant| invariant.name == *name)
+        });
+        let plain = options.mode == Mode::Search
+            && options.verify_predicate.is_none()
+            && !(options.write_predicate || options.order_by_path || options.single_partition);
+        if !(named && plain) {
+            return Err(refusal);
+        }
+        self.previous = None;
+        self.previous_whole = None;
+        self.layout_name = None;
+        let (mut row, trace) = match inferred::search(input, options.image_threads, &self.limits) {
+            Err(error) if error.is_unsupported() => return Err(refusal),
+            done => done?,
+        };
+        row.insert("layout", path::INFERRED_LAYOUT);
+        let finding = trace.map(|trace| Finding {
+            trace,
+            first: !std::mem::replace(&mut self.violated, true),
+        });
+        Ok(Step {
+            row,
+            finding,
+            predicate: None,
+            flow: Flow::Continue,
+        })
     }
 
     /// The loop body: binds `input` and checks it once. `learned` narrows
@@ -340,6 +392,7 @@ impl Session {
         options: &Options,
         learned: Option<&[Coord]>,
     ) -> Result<Step, Error> {
+        self.unbound = false;
         // Without a named layout, the bind reads it from TypeInvariant or
         // from the first configured invariant that declares one
         // (`layout::layout_types`).
@@ -390,9 +443,11 @@ impl Session {
             }
             Ok(bound) => Ok(bound),
             Err(error) if error.is_unsupported() => {
-                match whole_layout(input, type_invariant, eligible)? {
-                    Some(layout) => Err(layout),
-                    None => return Err(error),
+                if let Some(layout) = whole_layout(input, type_invariant, eligible)? {
+                    Err(layout)
+                } else {
+                    self.unbound = true;
+                    return Err(error);
                 }
             }
             Err(error) => return Err(error),
@@ -418,7 +473,8 @@ impl Session {
                 self.previous = None;
                 let model = match self.previous_whole.take() {
                     Some(previous) if cached.is_some() => previous,
-                    _ => whole::bind(input, layout, &self.limits)?,
+                    _ => whole::bind(input, layout, &self.limits)
+                        .inspect_err(|_| self.unbound = true)?,
                 };
                 Current::Whole(model)
             }

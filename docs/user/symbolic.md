@@ -105,10 +105,13 @@ action with `scalar assignment outside finite layout`.
 
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
-refusal. Without one, `--strategy symbolic-path` and a property proof infer
-the layout from Init, and the other strategies refuse. A symbolic path also
-checks again over an inferred layout when a state leaves the chosen one
-(`layout: "inferred"`).
+refusal. When no invariant gives a finite layout, as with `x \in Nat`, a
+variable it does not declare, or no type invariant at all,
+`--strategy symbolic`, `symbolic-path` and a property proof infer the layout
+from Init and grow it by the values reached states assign (`layout:
+"inferred"`). `symbolic` does not do this under `SYMMETRY`, `--prove-inductive`
+or a predicate file, and the other strategies refuse. A symbolic path also
+checks again over an inferred layout when a state leaves the chosen one.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -445,9 +448,9 @@ deadlock unchecked. With `CHECK_DEADLOCK FALSE`, `deadlock` is `disabled`.
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of
 finite functions such as `table \in [Node -> SUBSET Key]`. Without
-`--type-invariant` and without a `TypeInvariant` operator, the checker infers a
-layout from Init and the actions and certifies it before use
-(`layout: "inferred"`).
+`--type-invariant` and without a `TypeInvariant` operator, or when the one
+named gives no finite layout, the checker infers a layout from Init and the
+actions and certifies it before use (`layout: "inferred"`).
 
 Passing both `--verify-predicate OLD --write-predicate NEW` repairs a
 candidate: if the old predicate still proves, it is reused
