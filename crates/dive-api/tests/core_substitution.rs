@@ -70,3 +70,24 @@ fn a_scoped_entry_reaches_uses_through_a_local_instance() {
         }
     }
 }
+
+/// A global entry reaches the root's definition however it is referred to:
+/// applied, passed as an operator, or named in `WITH` (#2178). The invariant
+/// holds the values pinned TLC computes.
+#[test]
+fn a_global_entry_reaches_passed_operators() {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+        "../../conformance/corpus/substitution-precedence/specifications/ArgumentCopyGlobal/ArgumentCopyGlobal.tla",
+    );
+    for compat_tlc in [false, true] {
+        let report = check_file(&CheckRequest {
+            config: Some(file.with_extension("cfg")),
+            file: file.clone(),
+            compat_tlc,
+            ..CheckRequest::default()
+        })
+        .expect("check")
+        .to_json();
+        assert_eq!(report["verdict"], "success");
+    }
+}
