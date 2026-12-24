@@ -950,3 +950,10 @@ id = "scoreboard"
 path = "conformance/corpus/scoreboard"
 license = "MIT"
 layout = "examples-manifest"
+
+# Action properties, `[][A]_v`, in the symbolic strategies (#1972).
+[[corpus]]
+id = "symbolic-step"
+path = "conformance/corpus/symbolic-step"
+license = "MIT"
+layout = "examples-manifest"

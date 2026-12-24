@@ -5,8 +5,8 @@
 //! configured invariant it implies is proved; one it does not imply, or
 //! whose reading refuses, is unchecked, and the run is unsupported instead
 //! of reporting `inductive-safety`. With deadlock checking on, a state of
-//! the set that satisfies the constraint and enables no action leaves
-//! deadlock unchecked the same way (#1873).
+//! the set that satisfies the constraint and enables no action is a
+//! deadlock when a behavior reaches it (#1873, #2029).
 
 use std::path::{Path, PathBuf};
 
@@ -199,25 +199,26 @@ fn an_invariant_failing_on_an_excluded_successor_is_unchecked() -> Checked {
 
 const STOPS: &str = r"x < 2 /\ x' = x + 1";
 
-/// #1873: Core finds `x = 2` deadlocked. The set proved for `Safe` holds
-/// states that enable no action, so deadlock is unchecked; with
+/// #1873, #2029: Core finds `x = 2` deadlocked, and so does the proof; with
 /// `CHECK_DEADLOCK FALSE` the proof succeeds as Core does.
 #[test]
-fn a_possible_deadlock_is_unchecked() -> Checked {
+fn a_reachable_deadlock_is_reported() -> Checked {
     let dir = folder("deadlock")?;
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n";
     write(&dir.0, &module(STOPS, ""), cfg)?;
     let found = core(&dir.0)?;
     assert_eq!(found["verdict"], "deadlock", "{found}");
     let (status, row) = proof(&dir.0, "Safe")?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(text(&row, "proof"), Some("inconclusive"), "{row:?}");
-    assert_eq!(text(&row, "deadlock"), Some("unchecked"), "{row:?}");
-    assert!(names(&row, "unchecked_invariants").is_empty(), "{row:?}");
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(text(&row, "verdict"), Some("deadlock"), "{row:?}");
+    assert_eq!(text(&row, "deadlock"), Some("reachable"), "{row:?}");
+    assert_eq!(row.get("depth"), Some(&Json::from(3_usize)), "{row:?}");
     assert_eq!(
-        text(&row, "reason"),
-        Some("deadlock not proved: a state of the proved set of Safe enables no action")
+        row.get("trace_validated"),
+        Some(&Json::from(true)),
+        "{row:?}"
     );
+    assert!(names(&row, "unchecked_invariants").is_empty(), "{row:?}");
     let off = format!("{cfg}CHECK_DEADLOCK FALSE\n");
     write(&dir.0, &module(STOPS, ""), &off)?;
     assert_eq!(core(&dir.0)?["verdict"], "success");
@@ -255,11 +256,10 @@ fn a_state_outside_the_constraint_does_not_deadlock() -> Checked {
     Ok(())
 }
 
-/// The check is conservative: `x = 3` is never reached but enables no
-/// action, and the set proved for `Safe` holds it. The set proved for
-/// `Low`, `0..2`, does not, so proving `Low` proves deadlock freedom.
+/// `x = 3` enables no action and the set proved for `Safe` holds it, but no
+/// behavior reaches it, so there is no deadlock.
 #[test]
-fn an_unreachable_stuck_state_in_the_proved_set_leaves_deadlock_unchecked() -> Checked {
+fn an_unreachable_stuck_state_in_the_proved_set_is_no_deadlock() -> Checked {
     let dir = folder("deadlock-coarse")?;
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\nINVARIANT Low\n";
     write(
@@ -269,8 +269,10 @@ fn an_unreachable_stuck_state_in_the_proved_set_leaves_deadlock_unchecked() -> C
     )?;
     assert_eq!(core(&dir.0)?["verdict"], "success");
     let (status, row) = proof(&dir.0, "Safe")?;
+    // `Low` is not implied by the set proved for `Safe`; deadlock is decided.
     assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(text(&row, "deadlock"), Some("unchecked"), "{row:?}");
+    assert_eq!(names(&row, "unchecked_invariants"), ["Low"]);
+    assert_eq!(text(&row, "deadlock"), Some("proved"), "{row:?}");
     let (status, row) = proof(&dir.0, "Low")?;
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(text(&row, "deadlock"), Some("proved"), "{row:?}");
@@ -414,6 +416,77 @@ fn a_reader_meets_a_partial_operator_only_where_it_reads() -> Checked {
         assert_eq!(
             names(&row, "implied_invariants"),
             ["TypeInvariant", invariant]
+        );
+    }
+    Ok(())
+}
+
+/// #2225: an invariant the proof leaves unchecked fails or errors before the
+/// deadlock, or on a shorter behavior. Core's verdict and exit status are
+/// reported, with a validated trace.
+#[test]
+fn an_unproved_invariant_that_fails_first_wins_over_the_deadlock() -> Checked {
+    const FORK: &str = r"(x < 2 /\ x' = x + 1) \/ (x = 0 /\ x' = 3)";
+    for (name, next, extra, verdict, depth, status) in [
+        (
+            "fails",
+            STOPS,
+            "Other == x < 1",
+            "invariant-violation",
+            2_usize,
+            12,
+        ),
+        (
+            "last",
+            STOPS,
+            "Other == x < 2",
+            "invariant-violation",
+            3,
+            12,
+        ),
+        (
+            "branch",
+            FORK,
+            "Other == x # 3",
+            "invariant-violation",
+            2,
+            12,
+        ),
+        (
+            "errors",
+            STOPS,
+            "Other == (x = 1) => (1 \\div 0 = 0)",
+            "evaluation-error",
+            2,
+            76,
+        ),
+    ] {
+        let dir = folder(name)?;
+        let body = module(next, extra);
+        let cfg =
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\nINVARIANT Other\n";
+        write(&dir.0, &body, cfg)?;
+        let found = core(&dir.0)?;
+        assert_eq!(found["verdict"], verdict, "{name}: {found}");
+        let (ended, row) = proof(&dir.0, "Safe")?;
+        assert_eq!(ended, Status::Violation, "{name}: {row:?}");
+        assert_eq!(text(&row, "verdict"), Some(verdict), "{name}: {row:?}");
+        assert_eq!(
+            row.get("depth"),
+            Some(&Json::from(depth)),
+            "{name}: {row:?}"
+        );
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::from(true)),
+            "{name}: {row:?}"
+        );
+        let mut exit = symbolic::ExitStatus::default();
+        exit.observe(&row);
+        assert_eq!(
+            exit.code(ended, dive_api::ExitConvention::Tlc),
+            status,
+            "{name}: {row:?}"
         );
     }
     Ok(())

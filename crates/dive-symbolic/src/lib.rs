@@ -62,6 +62,7 @@ pub mod search;
 pub mod select;
 pub mod session;
 pub mod spec;
+pub mod step_box;
 pub mod symmetry;
 pub mod system;
 pub mod term;

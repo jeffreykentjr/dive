@@ -99,6 +99,8 @@ fn search_within(
     let request = CheckRequest {
         file: revision.module.clone(),
         config: Some(revision.config.clone()),
+        library_paths: revision.library_paths.clone(),
+        module_paths: revision.module_paths.clone(),
         compat_tlc: profile == Profile::Tlc,
         store: Store::Exact,
         seed: Some(0),
@@ -191,6 +193,50 @@ pub(super) fn core_witness(
         }
         _ => Err(Error::Bug(format!(
             "RuntimeError: Core did not reproduce the compiled finding at its layer ({verdict})"
+        ))),
+    }
+}
+
+/// The first failure Core finds in `profile`, for a finding a symbolic search
+/// made without reading every configured check: the verdict, the trace and
+/// Core's exit status under the TLC convention.
+///
+/// # Errors
+///
+/// A stop when Core stopped, and a refusal when Core reports no trace.
+pub(super) fn first_failure(
+    revision: &Revision,
+    profile: Profile,
+    cancel: Option<Arc<AtomicBool>>,
+) -> Result<(Finding, u64), Error> {
+    let checked = search_within(
+        revision,
+        profile,
+        CoreBudget::Lifted,
+        SearchLimits {
+            cancel,
+            ..SearchLimits::default()
+        },
+    )?;
+    let (verdict, trace) = counterexample(&checked.report);
+    if matches!(verdict, "stopped" | "resource-limit") {
+        return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
+    }
+    let status = checked
+        .report
+        .get("tlc")
+        .and_then(|tlc| tlc.get("exit_status"))
+        .and_then(Value::as_u64);
+    match (trace, status) {
+        (Some(trace), Some(status)) if status != 0 => Ok((
+            Finding {
+                verdict: verdict.to_owned(),
+                trace: trace.clone(),
+            },
+            status,
+        )),
+        _ => Err(Error::refusal(format!(
+            "Core found no trace for a reachable deadlock ({verdict})"
         ))),
     }
 }
