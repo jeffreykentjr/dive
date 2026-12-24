@@ -469,7 +469,7 @@ pub(super) fn apply_values(
 /// # Errors
 ///
 /// A refusal of a definition the configuration replaces by a value, of an
-/// instantiated, recursive or standard operator or a local one other than a
+/// instantiated or standard operator or a local one other than a
 /// `LET` operator with parameters, of a wrong number of arguments, of a
 /// built-in, standard, constant or substituted operator passed as an
 /// argument, and the arguments' refusals.
@@ -567,15 +567,17 @@ fn open_frame(
             DefScope::TopLevel | DefScope::Local { .. }
         ) || (through && matches!(definition.scope, DefScope::Inline { .. })))
             && definition.source.is_none()
-            && !definition.recursive
             && definition.std.is_none(),
         &format!(
-            "local, instantiated, recursive or standard operator: {}",
+            "local, instantiated or standard operator: {}",
             definition.name
         ),
     )?;
     require(count == definition.params.len(), "operator arity")?;
-    let mut frame = Env::default();
+    let mut frame = Env {
+        unrolling: definition.recursive,
+        ..Env::default()
+    };
     let mut operators = OrderedMap::new();
     fill(cx, &mut frame, &mut operators)?;
     // A body written inside an update and applied under another reads the
@@ -1598,6 +1600,27 @@ pub fn equiv(
     Ok(Value::Bool(cx.manager.equiv(&left, &right)?))
 }
 
+/// Inside a `RECURSIVE` operator, the value `condition` has wherever the
+/// evaluation context holds, if it has one. The branch it rules out is not
+/// read, so a recursion over a finite set ends once the context leaves no
+/// member.
+///
+/// # Errors
+///
+/// A stop.
+pub(crate) fn decided(cx: &mut Cx<'_>, env: &Env, condition: &Bdd) -> Result<Option<bool>, Error> {
+    let Some(context) = cx.context.clone().filter(|_| env.unrolling) else {
+        return Ok(None);
+    };
+    let holds = cx.manager.and(&context, condition)?;
+    if cx.manager.is_false(&holds) {
+        return Ok(Some(false));
+    }
+    let not = cx.manager.not(condition)?;
+    let fails = cx.manager.and(&context, &not)?;
+    Ok(cx.manager.is_false(&fails).then_some(true))
+}
+
 /// `IF c THEN a ELSE b` (`If`). A constant condition evaluates one branch;
 /// any other evaluates both and selects between them.
 ///
@@ -1619,6 +1642,11 @@ pub fn if_then_else(
     }
     if cx.manager.is_false(&condition) {
         return eval::eval(cx, other, env, assigned);
+    }
+    match decided(cx, env, &condition)? {
+        Some(true) => return eval::eval(cx, then, env, assigned),
+        Some(false) => return eval::eval(cx, other, env, assigned),
+        None => {}
     }
     let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
     let otherwise = cx.manager.not(&condition)?;

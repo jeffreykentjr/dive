@@ -77,6 +77,10 @@ pub struct Env {
     /// The bindings `e'` must not read ([`Stale`]); absent when there are
     /// none, behind one pointer for the same reason.
     stale: Option<Rc<Stale>>,
+    /// Whether this is the frame of a `RECURSIVE` operator, or a scope
+    /// inside one. There a branch no state takes is not read, which ends the
+    /// recursion ([`crate::eval::core::decided`]).
+    pub unrolling: bool,
 }
 
 /// The value `@` stands for inside an `EXCEPT` update, and which update
