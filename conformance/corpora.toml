@@ -927,3 +927,10 @@ id = "bits-instance"
 path = "conformance/corpus/bits-instance"
 license = "MIT"
 layout = "examples-manifest"
+
+# A SPECIFICATION that reaches its box through definition names.
+[[corpus]]
+id = "symbolic-nested-specification"
+path = "conformance/corpus/symbolic-nested-specification"
+license = "MIT"
+layout = "examples-manifest"

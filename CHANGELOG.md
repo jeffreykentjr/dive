@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `--strategy symbolic` reads a `SPECIFICATION` that reaches `Init /\ [][Next]_v` through definition names, such as `LiveSpec == Spec /\ WF_v(Next)`. It refused it.
 - The symbolic strategies accept a constant operator replaced by a definition (`Op <- D` for `CONSTANT Op(_)`). They refused it.
 - `--strategy finite-induction` accepts a `SPECIFICATION` and `ASSUME`, and `--strategy occupancy` accepts `ASSUME`. A false or unevaluable assumption ends the check with `assumption-failure`. Both were refused.
 - `dive check` refuses an action or property that reaches itself without end, instead of overflowing its stack or hanging, and checks a guarded `LET RECURSIVE` value without parameters.

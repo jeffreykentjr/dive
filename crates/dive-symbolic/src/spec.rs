@@ -63,12 +63,14 @@ pub fn check_specification(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
 /// The second conjunct of `Init /\ [][Next]_v`, once the fairness
 /// conditions after it are set aside: those of a bulleted list, or of
 /// nested binary conjunctions such as `Init /\ [][Next]_v /\ WF_v(Next)`.
+/// A conjunct that names a definition is read as its body, as in
+/// `LiveSpec == Spec /\ WF_v(Next)`.
 fn always_conjunct(ir: &dive_ir::Ir, expr: ExprId, depth: usize) -> Option<ExprId> {
     let Expr::Junction {
         kind: JunctionKind::And,
         items,
         ..
-    } = ir.expr(expr)
+    } = ir.expr(unfolded(ir, expr))
     else {
         return None;
     };
@@ -81,11 +83,26 @@ fn always_conjunct(ir: &dive_ir::Ir, expr: ExprId, depth: usize) -> Option<ExprI
     }
     match *items {
         [first, second] if depth < 64 && fairness(ir, second, 0, &mut HashMap::new()) => {
-            always_conjunct(ir, first, depth + 1).or(Some(second))
+            always_conjunct(ir, first, depth + 1).or(Some(unfolded(ir, second)))
         }
-        [_, second] => Some(second),
+        [_, second] => Some(unfolded(ir, second)),
         _ => None,
     }
+}
+
+/// The expression a chain of top-level definition names stands for.
+fn unfolded(ir: &dive_ir::Ir, mut expr: ExprId) -> ExprId {
+    for _ in 0..64 {
+        let Expr::Def(def) = ir.expr(expr) else {
+            break;
+        };
+        let definition = ir.def(*def);
+        if definition.std.is_some() || !matches!(definition.scope, DefScope::TopLevel) {
+            break;
+        }
+        expr = definition.body;
+    }
+    expr
 }
 
 /// Whether `expr` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
