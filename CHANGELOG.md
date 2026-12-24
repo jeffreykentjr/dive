@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
 - The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. An instance that binds a name to its own parameter is still refused.
 - The symbolic strategies read `SetToSeq` of a set of integers, Booleans, strings or model values. They refused it as `IR standard operator SequencesExtSetToSeq`.
 - The symbolic strategies check a specification with several initial predicates, such as `Init /\ Positive /\ [][Next]_v`, taking their conjunction as TLC does. They refused it. A refusal for a stateful operator now names the operator.

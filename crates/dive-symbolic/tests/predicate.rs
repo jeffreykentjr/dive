@@ -576,6 +576,7 @@ fn document(
         assumptions: Vec::new(),
         check_deadlock,
         constants,
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,

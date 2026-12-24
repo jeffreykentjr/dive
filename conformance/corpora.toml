@@ -815,3 +815,9 @@ id = "symbolic-instance"
 path = "conformance/corpus/symbolic-instance"
 license = "MIT"
 layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-action"
+path = "conformance/corpus/symbolic-action"
+license = "MIT"
+layout = "examples-manifest"
