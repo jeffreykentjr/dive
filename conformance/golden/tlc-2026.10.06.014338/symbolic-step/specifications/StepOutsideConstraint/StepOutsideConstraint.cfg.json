@@ -189,7 +189,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:d21326b150018fac42083f420501183a53678ea2eda6666f2c5c0664d00abb3d",
+    "corpus_commit": "sha256:7138717859b5275263e032dfc64caab5fd32a322e0aac5a4c71d80b1eafe7a93",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -252,9 +252,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "TLC results for action properties in the symbolic strategies (#1972)",
+    "reason": "action order between an invariant and an action property (#1972)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T12:28:27Z",
-    "elapsed_ms": 431
+    "generated_at": "2026-12-24T15:01:30Z",
+    "elapsed_ms": 438
   }
 }
