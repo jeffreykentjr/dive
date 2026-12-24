@@ -169,8 +169,11 @@ fn rejected(
     err: &mut impl std::io::Write,
 ) -> Option<ExitCode> {
     let revision = request.revisions.iter().find(|revision| {
-        dive_api::analyze_file(&revision.module, &dive_api::AnalyzeOptions::default())
-            .is_ok_and(|report| !report.accepted())
+        let search = dive_api::AnalyzeOptions {
+            library_paths: revision.library_paths.clone(),
+            after_standard: revision.module_paths.clone(),
+        };
+        dive_api::analyze_file(&revision.module, &search).is_ok_and(|report| !report.accepted())
     })?;
     let mut core = vec![
         revision.module.to_string_lossy().into_owned(),
@@ -179,6 +182,14 @@ fn rejected(
     ];
     if auto::json_output(args) {
         core.extend(["--output".to_owned(), "json".to_owned()]);
+    }
+    for (flag, directories) in [
+        ("--library-path", &revision.library_paths),
+        ("--module-path", &revision.module_paths),
+    ] {
+        for directory in directories {
+            core.extend([flag.to_owned(), directory.to_string_lossy().into_owned()]);
+        }
     }
     core.push(format!(
         "--compat={}",

@@ -44,6 +44,8 @@ pub(super) fn run(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Option<
     }
     let check = crate::CheckRequest {
         file: revision.module.clone(),
+        library_paths: revision.library_paths.clone(),
+        module_paths: revision.module_paths.clone(),
         config: Some(revision.config.clone()),
         compat_tlc: request.compat_tlc,
         ..crate::CheckRequest::default()
