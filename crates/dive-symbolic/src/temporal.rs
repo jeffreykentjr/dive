@@ -14,6 +14,8 @@
     reason = "a node and an edge index several parallel tables"
 )]
 
+use std::cell::{Cell, RefCell};
+
 use dive_ir::{ExprId, Slot};
 
 use crate::bdd::{Bdd, Bit};
@@ -170,8 +172,8 @@ fn environment(cx: &mut Cx<'_>, slots: &[(u32, Binding)]) -> Result<Env, Error> 
                     Lazy {
                         body: *body,
                         env: scope,
-                        memo: Default::default(),
-                        readings: Default::default(),
+                        memo: RefCell::default(),
+                        readings: Cell::default(),
                     },
                 );
             }
@@ -254,7 +256,7 @@ fn atom(cx: &mut Cx<'_>, atom: &Atom, edges: &[Edge]) -> Result<Truth, Error> {
                 let changed = cx.manager.not(&same)?;
                 let guard = cx.manager.and(&guard, &changed)?;
                 if !cx.manager.is_false(&guard) {
-                    witnesses.push(witness(cx, guard, values)?);
+                    witnesses.push(witness(cx, &guard, values)?);
                 }
                 Ok(())
             })?;
@@ -278,16 +280,16 @@ fn atom(cx: &mut Cx<'_>, atom: &Atom, edges: &[Edge]) -> Result<Truth, Error> {
 /// states are all inside, is that step.
 fn witness(
     cx: &mut Cx<'_>,
-    guard: Bdd,
+    guard: &Bdd,
     values: &Assigned,
 ) -> Result<(Bdd, Effect), Error> {
     let none = cx.manager.constant(false);
     let recorded = cx.model.swap_invalid(none);
-    let change = dialect::encode(cx, values, Some(&guard));
+    let change = dialect::encode(cx, values, Some(guard));
     let outside = cx.model.swap_invalid(recorded);
     let change = change?;
     let inside = cx.manager.not(&outside)?;
-    let guard = cx.manager.and(&guard, &inside)?;
+    let guard = cx.manager.and(guard, &inside)?;
     Ok((guard, partition::effect(&change)))
 }
 
@@ -638,6 +640,9 @@ pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Erro
     Ok(None)
 }
 
+/// A set of sources per tableau node and edge.
+type Labels = Vec<Vec<Bdd>>;
+
 /// What the fixed point of one alternative leaves.
 struct Fair {
     /// The states of a fair cycle and those that reach one.
@@ -647,7 +652,7 @@ struct Fair {
     /// The goals every fair cycle meets.
     recurring: Vec<Vec<Vec<Bdd>>>,
     /// Each strong fairness pair's persistent and recurring labels.
-    pairs: Vec<(Vec<Vec<Bdd>>, Vec<Vec<Bdd>>)>,
+    pairs: Vec<(Labels, Labels)>,
 }
 
 /// The fair states of `alternative`, when there are any.
