@@ -1889,13 +1889,13 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 With `m1` an untyped model value, `[<<0, 1>> EXCEPT ![m1] = 2]` is `<<0, 1>>`
 in TLA+: `m1` differs from every value, so it is not in the domain. TLC stops
-with an error on a tuple, a function on `1..n` or a record, and leaves other
-functions unchanged.
+with an error on a tuple, a record or a function on an interval such as `0..1`,
+and leaves functions on the other sets we tried, such as `{1, 3}`, unchanged.
 
 | Mode | Behavior |
 |---|---|
-| **Default** | Symbolic checking leaves the value unchanged. `dive check` does so for a record, and still stops on a tuple or a function on `1..n`. |
-| `--compat=tlc` | Symbolic checking reports `unsupported` where TLC stops. `dive check` accepts the record. |
+| **Default** | Symbolic checking leaves the value unchanged. `dive check` does so for a record, and stops on a tuple or a function on an interval. |
+| `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. `dive check` accepts the record. |
 
 ## D-068: EXCEPT on a record at a tuple
 

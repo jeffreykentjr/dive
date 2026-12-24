@@ -1012,16 +1012,13 @@ fn replace(
         // f[x]]`: `f` itself for `k` outside its domain, as Core and TLC
         // give, without reading `e`. Where TLA+ does not say whether `k` is
         // in the domain, as for a string against integers, TLC errors.
-        // TLC reads a function on `1..n` as a tuple, which takes no model
-        // value (D-070).
+        // TLC takes no model value on an interval domain (D-070), and a
+        // function value does not say how its domain was written.
         let profile = cx.model.doc.profile;
-        let as_tuple = profile == Profile::Tlc
+        let as_interval = profile == Profile::Tlc
             && matches!(key, Key::Model(_))
-            && (1..=function.0.len()).all(|position| {
-                i64::try_from(position)
-                    .is_ok_and(|position| function.0.get(&Key::Int(position)).is_some())
-            });
-        if as_tuple
+            && consecutive(function.0.keys());
+        if as_interval
             || !function
                 .0
                 .keys()
@@ -1046,6 +1043,24 @@ fn distinct(key: &Key, member: &Key, profile: Profile) -> bool {
         Profile::Default => differ(key, member),
         Profile::Tlc => tlc_differ(key, member),
     }
+}
+
+/// Whether `keys`, distinct, are the integers of an interval, as of `a..b`.
+fn consecutive<'a>(keys: impl Iterator<Item = &'a Key>) -> bool {
+    let integers: Option<Vec<i64>> = keys
+        .map(|key| match key {
+            Key::Int(value) => Some(*value),
+            _ => None,
+        })
+        .collect();
+    integers.is_some_and(|integers| {
+        match (integers.iter().min(), integers.iter().max()) {
+            (Some(&low), Some(&high)) => {
+                u128::from(high.abs_diff(low)) + 1 == integers.len() as u128
+            }
+            _ => true,
+        }
+    })
 }
 
 /// A model value with no type, which is unequal to every other value.

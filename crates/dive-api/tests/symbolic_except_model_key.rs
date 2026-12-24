@@ -1,6 +1,6 @@
 //! `EXCEPT` at an untyped model value (D-070, #2167): it is outside the
 //! domain, so the default profile leaves the value unchanged. TLC stops with
-//! an error where the function is a tuple or a record.
+//! an error where the function is a tuple, a record or a function on an interval.
 
 use std::path::{Path, PathBuf};
 
@@ -46,10 +46,10 @@ fn a_record_or_a_tuple_is_unchanged_except_in_the_tlc_profile() -> Checked {
     Ok(())
 }
 
-/// The harness cannot classify TLC's error on a function over `1..n`, so there
-/// is no golden. A function over other integers is one TLC accepts.
+/// The harness cannot classify TLC's error on a function over an interval, so
+/// there is no golden. A function over `{1, 3}` is one TLC accepts.
 #[test]
-fn a_function_on_one_to_n_is_refused_in_the_tlc_profile_only() -> Checked {
+fn a_function_on_an_interval_is_refused_in_the_tlc_profile_only() -> Checked {
     let folder = std::env::temp_dir().join(format!("dive-model-key-{}", std::process::id()));
     std::fs::create_dir_all(&folder)?;
     let module = folder.join("Model.tla");
@@ -58,7 +58,12 @@ fn a_function_on_one_to_n_is_refused_in_the_tlc_profile_only() -> Checked {
         &config,
         "CONSTANT m1 = m1\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n",
     )?;
-    for (domain, compat) in [("1..2", Status::Unsupported), ("{1, 3}", Status::Success)] {
+    for (domain, compat) in [
+        ("1..2", Status::Unsupported),
+        ("0..1", Status::Unsupported),
+        ("2..3", Status::Unsupported),
+        ("{1, 3}", Status::Success),
+    ] {
         std::fs::write(
             &module,
             format!(
