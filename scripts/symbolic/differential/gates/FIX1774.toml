@@ -1,5 +1,0 @@
-# Symmetric reads through a padded model-value index: both engines agree on
-# the whole stream, the asymmetric control's refusal included.
-[[gate]]
-entries = ["symmetric-padded-index-*"]
-through = "end"

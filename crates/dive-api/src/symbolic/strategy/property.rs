@@ -12,7 +12,6 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::report::Ending;
 use dive_symbolic::{Error, Finding, Flow, Row, Session, StopReason, formats, pyjson};
 
@@ -76,7 +75,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                 });
                 options.verify_predicate = Some(bytes);
             }
-            engine.step(&input, &options, &mut Silent)
+            engine.step(&input, &options)
         })()
         .map_err(|error| settle(&watch, error))?;
         let mut row = step.row;

@@ -27,8 +27,8 @@ xtask protect-main`:
   name `engine: core`, the fast tier of the symbolic regression suite
   (`scripts/symbolic/run-differential.py --tier fast --impl native`; see
   [Run the differential tests](symbolic-preview.md#run-the-differential-tests)),
-  and the frozen probe digests (`scripts/symbolic/probe_documents.py`, then
-  `cargo test -p dive-symbolic --test probes`). The suite runs on plain
+  and the symbolic behavior records (`dive-conformance behavior check`; see
+  [Behavior records](symbolic-preview.md#behavior-records)). The suite runs on plain
   Python 3.11 against `target/release/dive` and the `symbolic_input`,
   `symbolic_worker` and `named_induction` examples, with the cached
   Recomp-Verify inputs. A test that takes more than a couple of minutes on a
@@ -360,9 +360,8 @@ from `target/release` for the CLI drivers and the `symbolic_worker` and
 `named_induction` examples for the direct worker drivers, on a fresh Python
 3.11 virtual environment with only the standard library. Its slow tier
 includes the declared-orbit and certified-orbit controls, which use the
-`orbit_graph` and `orbit_proof` examples. The job also checks the frozen Rust
-probe digests at four image threads (`DIVE_PROBE_WIDTHS=4`); the pull-request
-gate checks them at one. It then runs the ignored KVS growth control of
+`orbit_graph` and `orbit_proof` examples. The job also checks the behavior records
+with four image threads; the pull-request gate checks them with one. It then runs the ignored KVS growth control of
 `crates/dive-api/tests/symbolic_kvs.rs`. To repeat the suite with the release
 binaries and pinned corpora already built and fetched:
 
