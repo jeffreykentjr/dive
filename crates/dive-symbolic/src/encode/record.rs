@@ -53,7 +53,9 @@ pub(super) fn split(
         }
         let item = if set {
             Value::Members(Rc::new(Members::new(
-                choices.iter().map(|(key, held)| (key.clone(), held.clone())),
+                choices
+                    .iter()
+                    .map(|(key, held)| (key.clone(), held.clone())),
                 Enumeration::Unproved,
             )))
         } else {

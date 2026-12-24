@@ -21,8 +21,8 @@
 //! `build_initial`, `record_initial`).
 
 mod initial;
-mod scalar;
 mod record;
+mod scalar;
 mod sequence;
 mod set;
 pub use initial::Choice;
