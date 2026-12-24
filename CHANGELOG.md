@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies accept `Op <- TRUE` and `Op <- FALSE` for an operator with parameters, which they refused as `operator or layout body replaced by a value`.
 - The symbolic strategies check a model whose configuration sets `VIEW`, which they refused. They visit every state, so a violation that the view hides from TLC is reported, and the row names `VIEW` in `not_applied`. The view has to be one that cannot fail, state variables and literals in tuples and records, since TLC ends with an error where a view fails; other views and `--compat=tlc` are still refused. See [D-067](docs/tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
 - The symbolic strategies check a model whose configuration sets `ALIAS`, which they refused. An alias changes how TLC prints a counterexample and nothing it checks, so the rows hold the states themselves and name `ALIAS` in `not_applied`.
 - `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively, and so does `--strategy symbolic-path`: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
