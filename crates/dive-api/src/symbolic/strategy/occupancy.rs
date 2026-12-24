@@ -103,9 +103,8 @@ fn check(request: &CheckRequest, watch: &budget::Watch) -> Result<(Row, Status),
     separate_from_sources(request, &input)?;
     // The population engine reads no `ASSUME`; Core decides them first.
     if !input.assumptions.is_empty() {
-        let failed =
-            finite::failed_assumption(revision, request.profile())
-                .map_err(|error| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
+        let failed = finite::failed_assumption(revision, request.profile())
+            .map_err(|error| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
         if let Some(reason) = failed {
             let mut row = Row::new();
             row.insert("verdict", "assumption-failure")
