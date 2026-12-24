@@ -57,6 +57,8 @@ mod symbolic_except_domain;
 mod symbolic_except_index;
 #[path = "../symbolic_except_key_kind.rs"]
 mod symbolic_except_key_kind;
+#[path = "../symbolic_except_record_tuple_key.rs"]
+mod symbolic_except_record_tuple_key;
 #[path = "../symbolic_finite_set.rs"]
 mod symbolic_finite_set;
 #[path = "../symbolic_flash_actions.rs"]
