@@ -79,7 +79,7 @@ pub struct Env {
     stale: Option<Rc<Stale>>,
     /// Whether this is the frame of a `RECURSIVE` operator, or a scope
     /// inside one. There a branch no state takes is not read, which ends the
-    /// recursion ([`crate::eval::core::decided`]).
+    /// recursion.
     pub unrolling: bool,
 }
 
