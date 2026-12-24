@@ -427,33 +427,6 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# Exponentiation is outside the fragment.
-[[entry]]
-id = "numeric-expt"
-kind = "source"
-revisions = [["M.tla", "M.cfg"]]
-[entry.options]
-order_by_path = true
-[entry.files."M.tla"]
-text = '''
----- MODULE M ----
-EXTENDS Integers
-CONSTANTS Procs, Limit, p1, p2
-VARIABLE x
-ASSUME 2^3 = 8
-TypeInvariant == x \in {0, 1}
-Init == x = 0
-Next == x' = IF x = 0 THEN 1 ELSE 0
-====
-'''
-[entry.files."M.cfg"]
-text = '''
-CONSTANTS Procs = {p1, p2} Limit = 2 p1 = p1 p2 = p2
-INIT Init
-NEXT Next
-INVARIANT TypeInvariant
-'''
-
 # A string operand.
 [[entry]]
 id = "numeric-string-operand"

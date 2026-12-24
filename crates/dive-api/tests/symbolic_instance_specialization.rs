@@ -343,6 +343,10 @@ fn what_cannot_be_written_out_is_refused_by_name() -> Checked {
             "instance substitution under ENABLED",
         ),
         (
+            "C(k) == INSTANCE Cell WITH c <- k\nSmall == C(a)!Done\nINVARIANT_ROLE == Small",
+            "instance binding of c to a local expression",
+        ),
+        (
             "Small == A!Below(2) < 3\nINVARIANT_ROLE == Small",
             "recursive definition ",
         ),
@@ -403,5 +407,48 @@ fn a_wide_instance_full_of_primes_is_written_out_in_linear_time() -> Checked {
         took < std::time::Duration::from_secs(60),
         "export took {took:?}"
     );
+    Ok(())
+}
+
+/// Instances that bind a variable to an expression, a constant to another,
+/// and operators to operators, against the pinned TLC's goldens.
+#[test]
+fn expression_and_operator_bindings_agree_with_tlc() -> Checked {
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for model in [
+        "InstanceGeneral",
+        "InstanceGeneralViolated",
+        "InstanceBinders",
+        "InstanceLetFrames",
+    ] {
+        let directory = repository.join(format!(
+            "conformance/corpus/symbolic-instance/specifications/{model}"
+        ));
+        let golden = std::fs::read_to_string(repository.join(format!(
+            "conformance/golden/tlc-2026.10.06.014338/symbolic-instance/specifications/{model}/{model}.cfg.json"
+        )))?;
+        let golden = serde_json::from_str::<serde_json::Value>(&golden)?;
+        let expected = &golden["result"];
+        let request = CheckRequest::new(
+            directory.join(format!("{model}.tla")),
+            directory.join(format!("{model}.cfg")),
+            Strategy::Symbolic,
+        );
+        let mut rows = Vec::new();
+        symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        let row = rows.pop().ok_or("no row")?;
+        if model == "InstanceGeneralViolated" {
+            assert_eq!(expected["verdict"], "safety-violation");
+            assert_eq!(text(&row, "verdict"), "invariant-violation", "{row:?}");
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        } else {
+            assert_eq!(expected["verdict"], "success");
+            assert_eq!(text(&row, "verdict"), "success", "{row:?}");
+            let states = expected["counts"]["distinct_states"]
+                .as_i64()
+                .ok_or("count")?;
+            assert_eq!(row.get("distinct"), Some(&Json::from(states)), "{row:?}");
+        }
+    }
     Ok(())
 }

@@ -242,6 +242,39 @@ fn a_pass_grows_the_domain_until_the_closure_holds() -> Outcome<()> {
     Ok(())
 }
 
+/// The row of one revision, whether it found a counterexample, and how many
+/// passes started from the layers of the pass before.
+fn passes(revision: &Revision<'_>, restart: bool) -> Outcome<(String, bool, usize)> {
+    let mut options = Options::default();
+    options.refine_domains = true;
+    options.restart_refinement = restart;
+    let started = Instant::now();
+    let limits = Limits::default().with_cancel(Arc::new(move || started.elapsed() > PASS_LIMIT));
+    let mut session = Session::new(limits);
+    let step = session
+        .step(&document(revision)?, &options, &mut Silent)
+        .map_err(text)?;
+    let row = step.row.dumps().map_err(text)?;
+    let resumed = session.refine_state().resumed;
+    Ok((row, step.finding.is_some(), resumed))
+}
+
+/// A pass that starts from the closed layers of the pass before gives the row
+/// of one that starts from `Init`: the states it keeps hold none of the new
+/// members, and the fields after `mail` move up to make room for them.
+#[test]
+fn a_resumed_pass_gives_the_row_of_a_restarted_one() -> Outcome<()> {
+    for invariants in [TYPE, SAFE] {
+        let revision = mail("Next", invariants);
+        let (row, found, resumed) = passes(&revision, false)?;
+        let (expected, violated, restarted) = passes(&revision, true)?;
+        assert_eq!((row, found), (expected, violated));
+        assert!(resumed > 0, "no pass resumed");
+        assert_eq!(restarted, 0);
+    }
+    Ok(())
+}
+
 #[test]
 fn a_warm_revision_reuses_the_closure_and_a_witness_ends_the_worker() -> Outcome<()> {
     let base = mail("Next", TYPE);

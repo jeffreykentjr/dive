@@ -59,14 +59,14 @@ pub(in crate::symbolic) fn run(
 
 /// Why Core answers instead of a finite strategy that ended in `error`: a
 /// refusal or a size budget of its representation. `None` for a
-/// cancellation, a bug, or a counterexample the independent validator
-/// rejects, which is a fault of the search to report and not to hide.
+/// cancellation or a bug, which a counterexample the independent validator
+/// rejects is: a fault of the search to report and not to hide.
 fn fallback(error: &Error) -> Option<String> {
     match error {
-        Error::Refusal(reason) if reason.starts_with(validate::FAILED) => None,
         Error::Refusal(reason)
         | Error::NeedsValuePermutation(reason)
         | Error::Stopped(StopReason::Budget(reason)) => Some(reason.clone()),
+        Error::LeavesLayout(exit) => Some(exit.reason().to_owned()),
         Error::Stopped(StopReason::NodeBudget { .. }) => {
             Some("symbolic node budget exhausted".to_owned())
         }
@@ -147,7 +147,7 @@ fn symbolic_finding(
     let status = if let Some(trace) = trace {
         let trace = validate::candidate(revision, trace.to_json());
         if let Err(report) = validate::validate_trace(revision, &trace, replay) {
-            return Err(Error::refusal(format!(
+            return Err(Error::Bug(format!(
                 "{}{}",
                 validate::FAILED,
                 validate::tail(&report)
@@ -163,7 +163,7 @@ fn symbolic_finding(
 
 #[cfg(test)]
 mod tests {
-    use dive_symbolic::{Error, StopReason};
+    use dive_symbolic::{Error, LayoutExit, StopReason};
 
     use super::fallback;
 
@@ -183,8 +183,10 @@ mod tests {
             Some("too large")
         );
         assert_eq!(named(Error::Stopped(StopReason::Canceled)), None);
-        let rejected = format!("{}a trace", super::validate::FAILED);
-        assert_eq!(named(Error::refusal(rejected)), None);
+        assert_eq!(
+            named(Error::LeavesLayout(LayoutExit::Reached)).as_deref(),
+            Some(LayoutExit::Reached.reason())
+        );
         assert_eq!(named(Error::Bug("broken".to_owned())), None);
     }
 }
