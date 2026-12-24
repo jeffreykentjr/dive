@@ -842,3 +842,10 @@ id = "symbolic-folds"
 path = "conformance/corpus/symbolic-folds"
 license = "MIT"
 layout = "examples-manifest"
+
+# Set maps and functions over several bound variables (#1960).
+[[corpus]]
+id = "symbolic-multiple-binders"
+path = "conformance/corpus/symbolic-multiple-binders"
+license = "MIT"
+layout = "examples-manifest"

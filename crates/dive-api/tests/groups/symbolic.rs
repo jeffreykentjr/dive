@@ -95,6 +95,8 @@ mod symbolic_layout_invariant;
 mod symbolic_lazy_arguments;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
+#[path = "../symbolic_multiple_binders.rs"]
+mod symbolic_multiple_binders;
 #[path = "../symbolic_nat_function_space.rs"]
 mod symbolic_nat_function_space;
 #[path = "../symbolic_occupancy.rs"]

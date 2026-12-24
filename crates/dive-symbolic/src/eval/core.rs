@@ -716,16 +716,6 @@ pub fn fcn_set(
     Ok(Value::function_space(domain, range))
 }
 
-/// The one key of a binding of a single-variable binder.
-fn single(keys: &[Key]) -> Result<&Key, Error> {
-    match keys {
-        [key] => Ok(key),
-        _ => Err(Error::Bug(
-            "a single-variable binder bound several keys".to_owned(),
-        )),
-    }
-}
-
 /// `[x \in S |-> e]` (`FcnCons`).
 ///
 /// # Errors
@@ -741,13 +731,17 @@ pub fn fcn_cons(
 ) -> Result<Value, Error> {
     let binder = Binder {
         bounds,
-        multiple: false,
+        multiple: true,
         known_domains: None,
     };
     let mut out = OrderedMap::new();
     dialect::bindings(cx, &binder, env, assigned, &mut |cx, keys, guard, scope| {
         require(cx.manager.is_true(&guard), "symbolic function domain")?;
-        let key = single(keys)?.clone();
+        // Several variables make a function of tuples.
+        let key = match keys {
+            [key] => key.clone(),
+            _ => Key::Tuple(keys.to_vec()),
+        };
         let value = eval::eval(cx, body, scope, assigned)?;
         out.insert(key, value);
         Ok(())
