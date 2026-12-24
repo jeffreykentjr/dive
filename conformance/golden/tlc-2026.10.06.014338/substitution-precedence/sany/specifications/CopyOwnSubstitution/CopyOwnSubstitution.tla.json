@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:a25cf13f13597a1897394243a21aff73a860fffd9582da191f6d1ec7c10e2b81",
+    "corpus_commit": "sha256:18441011aad30a9ca07b3a0188e95b43b63b9846314d15cc46ca2030d4db7fb8",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "CopyOwnSubstitution.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "Pin TLC on cfg entries and INSTANCE copies of Java operators (#2152, #2153, #2177).",
+    "reason": "regenerate after merging main into the INSTANCE copy cases (#2178)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T01:29:22Z",
-    "elapsed_ms": 172
+    "generated_at": "2026-12-24T13:34:50Z",
+    "elapsed_ms": 167
   }
 }
