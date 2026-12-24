@@ -1943,13 +1943,7 @@ fn pointwise_membership(
             Ok(found)
         }
         Expr::Cartesian(items) if pointwise_set(cx, set, Some(env))? => {
-            evaluate_operands(cx, set, env, assigned)?;
-            super::sequences::membership(cx, value, Some(items.len()), &mut |cx, index, item| {
-                let Some(&factor) = items.get(index) else {
-                    return Err(Error::Bug("a component past the product".to_owned()));
-                };
-                cx.nested(|cx| pointwise_membership(cx, item, factor, env, assigned))
-            })
+            product_membership(cx, value, set, items, env, assigned)
         }
         Expr::Builtin {
             op: BuiltinOp::SetMinus,
@@ -1974,6 +1968,25 @@ fn pointwise_membership(
             ops::contains(cx, value, &space)
         }
     }
+}
+
+/// Whether `value` is a tuple of one component from each of `factors`, the
+/// operands of the product `set`.
+fn product_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    set: ExprId,
+    factors: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    evaluate_operands(cx, set, env, assigned)?;
+    super::sequences::membership(cx, value, Some(factors.len()), &mut |cx, index, item| {
+        let Some(&factor) = factors.get(index) else {
+            return Err(Error::Bug("a component past the product".to_owned()));
+        };
+        cx.nested(|cx| pointwise_membership(cx, item, factor, env, assigned))
+    })
 }
 
 /// `value \subseteq set` for a `set` decided point by point: every member of
