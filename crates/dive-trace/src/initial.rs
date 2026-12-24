@@ -266,8 +266,7 @@ fn ordered_check(
     // Enumerating only towards the witness can prove membership and nothing
     // else. Whatever it does not find, errors included, the whole enumeration
     // decides.
-    if model.evaluator.options().ctx == dive_value::Ctx::dive() && found(model, &actions, witness)
-    {
+    if model.evaluator.options().ctx == dive_value::Ctx::dive() && found(model, &actions, witness) {
         return Ok(Some(true));
     }
     poll()?;

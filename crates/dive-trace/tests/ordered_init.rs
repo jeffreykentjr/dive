@@ -268,7 +268,10 @@ fn a_wrong_first_state_is_outside_init() -> TestResult {
     let claim = |x: u8, y: u8| -> Result<TraceDoc, Box<dyn std::error::Error>> {
         Ok(behavior(json!({"x": x, "y": y}))?.with_ending(Ending::Invariant("Bad".into())))
     };
-    assert_eq!(model.try_read(&claim(2, 2)?)?.0.validation, Validation::Valid);
+    assert_eq!(
+        model.try_read(&claim(2, 2)?)?.0.validation,
+        Validation::Valid
+    );
     for (x, y) in [(2, 1), (3, 3)] {
         let outside = model.try_read(&claim(x, y)?)?.0.validation;
         assert!(
