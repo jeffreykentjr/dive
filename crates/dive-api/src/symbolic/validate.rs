@@ -213,7 +213,7 @@ Safe == x # 2
     }
 
     #[test]
-    fn each_route_refuses_a_candidate_the_validator_rejects() {
+    fn each_route_fails_on_a_candidate_the_validator_rejects() {
         let strategies = || {
             [
                 Strategy::Symbolic,
@@ -232,7 +232,7 @@ Safe == x # 2
         }
         for strategy in strategies() {
             let (status, row) = route(FORGED, strategy);
-            assert_eq!(status, Status::Unsupported, "{row:?}");
+            assert_eq!(status, Status::Error, "{row:?}");
             let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
             assert!(reason.starts_with(FAILED), "{row:?}");
         }

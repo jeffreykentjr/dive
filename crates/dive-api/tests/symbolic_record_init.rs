@@ -304,7 +304,7 @@ fn a_boolean_with_a_spare_code_compares_as_core_does() -> Checked {
         &format!("{CFG}INVARIANT Back\n"),
     )?;
     let (status, row) = typed.induction(1, 1)?;
-    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(row.get("model_proved"), Some(&Json::Bool(false)), "{row:?}");
     assert_eq!(text(&row, "verdict"), "induction-inconclusive", "{row:?}");
     assert_eq!(

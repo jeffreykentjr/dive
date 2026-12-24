@@ -53,6 +53,7 @@ fn prove(source: &str) -> Test<Result<Value, Error>> {
             },
             Constant::Value(json!({"model": "A"})),
         ],
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: true,
         format: InputFormat::OrbitProof,
