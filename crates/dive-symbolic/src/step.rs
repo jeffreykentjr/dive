@@ -60,9 +60,8 @@ pub fn read(
         if cx.manager.is_false(&bad) {
             continue;
         }
-        let steps = found.get_or_insert_with((index, effect.clone()), || {
-            cx.manager.constant(false)
-        });
+        let steps =
+            found.get_or_insert_with((index, effect.clone()), || cx.manager.constant(false));
         *steps = cx.manager.or(steps, &bad)?;
     }
     Ok(())
@@ -76,8 +75,7 @@ pub fn read(
 pub fn unchanged(cx: &mut Cx<'_>, sub: ExprId, assigned: &Assigned) -> Result<Bdd, Error> {
     cx.nested(|cx| match &eval::node(cx.ir, sub)?.expr {
         Expr::Def(def) => {
-            let (body, env) =
-                eval::core::call(cx, *def, &[], &Env::default(), &Assigned::new())?;
+            let (body, env) = eval::core::call(cx, *def, &[], &Env::default(), &Assigned::new())?;
             require(env.locals.is_empty(), "parameterized step subscript")?;
             unchanged(cx, body, assigned)
         }

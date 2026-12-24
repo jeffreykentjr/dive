@@ -397,7 +397,10 @@ impl Session {
             || options.single_partition
             || inductive
             || !input.action_constraints.is_empty()
-            || input.step_properties.as_ref().is_some_and(|p| !p.is_empty()));
+            || input
+                .step_properties
+                .as_ref()
+                .is_some_and(|p| !p.is_empty()));
         let bits = match bind::step(manager, &request, &self.limits, probe) {
             // A bind that deferred an escape takes the whole-values route
             // where that route took the refused bind before.
