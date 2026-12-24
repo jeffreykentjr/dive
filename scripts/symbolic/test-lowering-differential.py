@@ -53,7 +53,13 @@ class Differential(unittest.TestCase):
 
     def test_a_refusal_is_counted_outside_the_strict_corpus_only(self):
         self.assertEqual(run("refused construct"), 0)
-        self.assertEqual(differential.judge("x", differential.STRICT, "refused"), "differ")
+        self.assertEqual(differential.judge("x", differential.STRICT, "refused", "refused y"), "differ")
+
+    def test_an_expected_difference_is_pinned_to_its_answer(self):
+        name, (answer, _) = next(iter(differential.EXPECTED.items()))
+        self.assertEqual(differential.judge(name, "c", "differ", answer), "expected")
+        for other in ("crash exit 1", answer + " x"):
+            self.assertEqual(differential.judge(name, "c", "differ", other), "differ")
 
     def test_a_violation_is_compared_by_verdict(self):
         golden = {"result": {"verdict": "safety-violation"}}

@@ -89,7 +89,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:15db0a06bc3634dd6a6886b0fc27219f696d45d1281d060824056735c1d78d5a",
+    "corpus_commit": "sha256:3b69149ce18fb6fa67769bacc9e97008e5bb3ef463dc9adfe3dd2e9d09600acd",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -152,9 +152,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "Add a case of a state-dependent domain",
+    "reason": "add LET definitions used as actions to symbolic-lowering",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T19:25:22Z",
-    "elapsed_ms": 422
+    "generated_at": "2026-12-24T22:33:37Z",
+    "elapsed_ms": 425
   }
 }

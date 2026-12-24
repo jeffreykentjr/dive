@@ -46,17 +46,25 @@ def _named(reason: str, *names: str) -> dict[str, str]:
     }
 
 
-# Differences that stay, each with its reason. A backend reports the first two
-# groups as no verdict or as its profile's answer, never as TLC's success.
+def _pinned(reason: str, answer: str, *names: str) -> dict[str, tuple[str, str]]:
+    return {name: (answer, reason) for name in _named(reason, *names)}
+
+
+# Differences that stay, each pinned to the interpreter's exact answer with its
+# reason; any other answer, even TLC's, fails until the entry changes. A backend
+# reports the first two groups as no verdict or as its profile's answer, never
+# as TLC's success.
 EXPECTED = {
-    **_named(
+    **_pinned(
         "a fault under a quantifier or function is over-approximated",
+        "eval-error",
         f"{STRICT}:ShortExists/ShortExists",
         f"{STRICT}:LazyFcn/LazyFcn",
         "symbolic-quantifiers:QuantifierStops/QuantifierStops",
     ),
-    **_named(
+    **_pinned(
         "a set whose members do not compare is an error here; TLC sorts it lazily",
+        "eval-error",
         "literal-set-history-primary:RawScalarEarlyHit/RawScalarEarlyHit",
         "literal-set-history-primary:RawTupleEarlyHit/RawTupleEarlyHit",
         "product-operations:SingletonFunctionDomainHistory/SingletonFunctionDomainHistory",
@@ -64,24 +72,48 @@ EXPECTED = {
         "compound-domain-emptiness:EmptyRecordSkipsMixedInit/EmptyRecordSkipsMixedInit",
         "empty-subset-base-primary:EmptyBase/EmptyBase",
     ),
-    **_named(
+    **_pinned(
         "TLC refuses a non-tuple asked into an empty product; the terms keep no product",
+        "ok distinct=3 generated=3 depth=3",
         "product-receivers:AppendMember/AppendMember",
         "product-receivers:ExceptMember/ExceptMember",
         "product-receivers:FunctionMember/FunctionMember",
     ),
-    **_named(
+    **_pinned(
         "the symbolic strategies check every state of a model with VIEW",
+        "invariant Small",
         "symbolic-alias:ViewHides/ViewHides",
+    ),
+    **_pinned(
+        "the symbolic strategies check every state of a model with VIEW",
+        "invariant Inv",
         "view-liveness-certificate:InvariantReadsDropped/Unsound",
     ),
-    **_named("D-047: dive splits a forced argument as written",
-             "forced-boolean-formal:ForcedFormal/ForcedFormal"),
-    **_named("D-071: a constant both substituted and a target",
-             "substitution-precedence:ChainedConstant/ChainedConstant"),
-    **_named("D-052: dive reads a wide cfg integer", "cfg-signed-integer:CfgSignedInteger/CfgSignedInteger"),
-    **_named("dive's integers are unbounded", "probes:P1Overflow/P1Overflow",
-             "naturals-division:NatDivPinned/NatDivPinned"),
+    **_pinned(
+        "D-047: dive splits a forced argument as written",
+        "ok distinct=1 generated=3 depth=1",
+        "forced-boolean-formal:ForcedFormal/ForcedFormal",
+    ),
+    **_pinned(
+        "D-071: a constant both substituted and a target",
+        "ok distinct=41 generated=82 depth=1",
+        "substitution-precedence:ChainedConstant/ChainedConstant",
+    ),
+    **_pinned(
+        "D-052: dive reads a wide cfg integer",
+        "ok distinct=1 generated=2 depth=1",
+        "cfg-signed-integer:CfgSignedInteger/CfgSignedInteger",
+    ),
+    **_pinned(
+        "dive's integers are unbounded",
+        "ok distinct=3 generated=3 depth=3",
+        "probes:P1Overflow/P1Overflow",
+    ),
+    **_pinned(
+        "dive's integers are unbounded",
+        "invariant ConstantValues",
+        "naturals-division:NatDivPinned/NatDivPinned",
+    ),
 }
 # Models of the strict corpus that are refused, each with its reason.
 REFUSED = _named(
@@ -119,10 +151,10 @@ def compare(golden: dict, answer: str) -> str:
     return "agree" if same else "differ"
 
 
-def judge(name: str, corpus: str, outcome: str) -> str:
+def judge(name: str, corpus: str, outcome: str, answer: str) -> str:
     """The outcome after the registered differences and the strict corpus."""
-    if outcome == "differ" and name in EXPECTED:
-        return "expected"
+    if name in EXPECTED and outcome != "skipped":
+        return "expected" if answer == EXPECTED[name][0] else "differ"
     if outcome in ("refused", "budget") and corpus == STRICT and name not in REFUSED:
         return "differ"
     return outcome
@@ -198,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     def one(model):
         name, corpus, golden, module, cfg = model
         answer = interpret(interpreter, module, cfg, args.timeout)
-        return name, golden, answer, judge(name, corpus, compare(golden, answer))
+        return name, golden, answer, judge(name, corpus, compare(golden, answer), answer)
 
     totals: Counter = Counter()
     refusals: Counter = Counter()
