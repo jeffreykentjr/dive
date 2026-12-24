@@ -87,13 +87,51 @@ SPECIAL = (
 HOLDS, VIOLATED, ERRORS = 0, 12, (75, 76)
 
 
+#: Operands whose elements may not compare with one another's.
+OPERANDS = ("{x}", "{x = 0}", '{"a"}', "{2}", "{}", "{<<x>>}", "(x .. \"a\")", "Nat")
+
+#: The set operators, which compare across their operands.
+SET_OPERATORS = ("\\cup", "\\cap", "\\")
+
+#: Places that build a set without looking much into it.
+CONTEXTS = (
+    "{{}} \\subseteq ({0})",
+    "x \\notin ({{}} \\cap ({0}))",
+    "x \\in {{1}} \\cup ({0})",
+    "{{}} \\subseteq SUBSET ({0})",
+)
+
+#: Products and bounds with an empty domain before one that fails.
+PRODUCTS = (
+    "[a |-> x] \\notin [a : {{}}, b : ({0})]",
+    "<<x, x>> \\notin (({{}}) \\X ({0}))",
+    "\\A a \\in {{}}, b \\in ({0}) : a = b",
+    "{{a : a \\in {{}}, b \\in ({0})}} = {{}}",
+)
+
+
+def cross() -> list[str]:
+    """Set operators over operands of mixed kinds, where little is asked."""
+    sets = [
+        f"{left} {operator} {right}"
+        for left, operator, right in itertools.product(OPERANDS, SET_OPERATORS, OPERANDS)
+    ]
+    built = (context.format(one) for context, one in itertools.product(CONTEXTS, sets))
+    products = (
+        product.format(one)
+        for product, one in itertools.product(PRODUCTS, ('x .. "a"', '{x} \\cup {"a"}', "{x}"))
+    )
+    # Reading x keeps TLC from deciding the invariant before the first state.
+    return [f"x = 1 /\\ ({case})" for case in (*built, *products)]
+
+
 def cases() -> list[str]:
     """Every predicate, in a fixed order."""
     generated = (
         operator.format(wrapper.format("x"), wrapper.format(atom))
         for wrapper, atom, operator in itertools.product(WRAPPERS, ATOMS, OPERATORS)
     )
-    return [*SPECIAL, *generated]
+    return list(dict.fromkeys([*SPECIAL, *generated, *cross()]))
 
 
 def module(predicate: str) -> tuple[str, str]:

@@ -244,6 +244,22 @@ fn nested_values_that_do_not_compare_are_asked_as_faults() {
     let none = terms.intern(Term::Const(Datum::set(Vec::new())));
     let unbuilt = terms.intern(Term::Interval(x, a));
     let either = terms.intern(Term::SetOp(SetOp::Union, ones, unbuilt));
+    let flags = terms.intern(Term::Enumerate(vec![(yes, is_one)]));
+    let mixed_union = terms.intern(Term::SetOp(SetOp::Union, flags, ones));
+    let mixed_difference = terms.intern(Term::SetOp(SetOp::Difference, set_x, set_a));
+    let inner = terms.intern(Term::SetOp(SetOp::Union, set_x, set_a));
+    let mixed_intersection = terms.intern(Term::SetOp(SetOp::Intersect, none, inner));
+    // `[a : {}, b : x .. "a"]`, as the lowering writes a record set.
+    let first = terms.intern(Term::Bound(BindId(0)));
+    let second = terms.intern(Term::Bound(BindId(1)));
+    let record = terms.intern(Term::Record(vec![
+        ("a".to_owned(), first),
+        ("b".to_owned(), second),
+    ]));
+    let product = terms.intern(Term::Map {
+        binds: vec![(BindId(0), none), (BindId(1), unbuilt)],
+        body: record,
+    });
     let cases = [
         (terms.intern(Term::Eq(tuple_a, tuple_flag)), true),
         (terms.intern(Term::Eq(set_tuple, set_x)), true),
@@ -252,6 +268,12 @@ fn nested_values_that_do_not_compare_are_asked_as_faults() {
         // Nothing is looked up in the right side, which TLC still builds.
         (terms.intern(Term::Subset(none, unbuilt)), true),
         (terms.intern(Term::Member(x, either)), true),
+        // The operator compares across its operands, though neither the
+        // empty left side nor the empty intersection is looked into.
+        (terms.intern(Term::Subset(none, mixed_union)), true),
+        (terms.intern(Term::Subset(none, mixed_difference)), true),
+        (terms.intern(Term::Member(x, mixed_intersection)), true),
+        (terms.intern(Term::Member(x, product)), true),
         (terms.intern(Term::Eq(tuple_x, tuple_x)), false),
     ];
     for (holds, faults) in cases {
