@@ -278,12 +278,9 @@ fn spare(name: &str, invariant: &str) -> std::io::Result<Folder> {
 
 #[test]
 fn a_boolean_with_a_spare_code_compares_as_core_does() -> Checked {
-    // A path with no configured invariant is refused by name.
-    let bare = Folder::new("spare", SPARE, CFG)?.with_path_cfg(SPARE_CFG)?;
-    let (status, row) = bare.path(1)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    let reason = text(&row, "reason");
-    assert_eq!(reason, "symbolic paths require a configured invariant");
+    Folder::new("spare", SPARE, CFG)?
+        .with_path_cfg(SPARE_CFG)?
+        .agrees_with_core(1)?;
     spare("spare-violation", "One")?.agrees_with_core(1)?;
     spare("spare-back", "Back")?.agrees_with_core(1)?;
     // Induction reasons about states that are not reachable; it starts from
