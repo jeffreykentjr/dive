@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- A cfg substitution that makes a definition call itself, such as `Op <- B` with `B(n) == IF n = 0 THEN 2 ELSE Op(n - 1)`, is checked as a recursive operator; `dive check` aborted with a stack overflow. Recursion deeper than Core's limit is refused, as for a `RECURSIVE` operator.
+- The symbolic strategies accept a configuration's operator substitutions, `Op <- Other`, and module-scoped ones, `Op <- [Module] Other`, which they refused. Operator constants with parameters, `Op(a) = v`, are still refused by name.
 - The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. Bound expressions may bind names, as in `CHOOSE`, and operators may be bound to a `LAMBDA`. An instance that binds a name to its own parameter is still refused.
 - A module-scoped cfg substitution such as `Op <- [M] S` also applies to uses of `Op` reached through `LOCAL INSTANCE`, as in TLC; `dive check` ignored it there.
 - `dive check` reports TLC's evaluation error for `IsFiniteSet` of a number, Boolean, non-empty string or model value; it reported success. In the default profile `""` is `<<>>`, so `IsFiniteSet("")` is `TRUE`.
@@ -25,7 +27,7 @@ are in git history.
 - The symbolic strategies read set maps and functions over several bound variables, as in `{e : a \in A, b \in B}` and `[a, b \in S |-> e]`. They refused them as `expected a single bound variable`.
 - The `symbolic`, `symbolic-path` and `auto` strategies check a model with no behavior, whose configuration names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or property: they evaluate its assumptions and report no states, or `assumption-failure` with exit code 10, as TLC does. They refused such models.
 - The symbolic strategies decide membership in a difference from `Nat` or `Int`, as in `ASSUME N \in Nat \ {0}`. They refused it as `IR standard operator NaturalsNat`.
-- The symbolic strategies read the folds of `FiniteSetsExt`, `Functions` and `SequencesExt`, and `Quantify`, which they refused as `IR standard operator`. See the [symbolic guide](docs/user/symbolic.md).
+- The symbolic strategies read the folds of `FiniteSetsExt`, `Functions` and `SequencesExt`, and `Quantify`, which they refused as `IR standard operator`. See the [symbolic guide](docs/user/symbolic.md). `FoldFunctionOnSet` also reads a tuple.
 - The symbolic strategies decide membership in `Seq(S)`, as in `queue \in Seq(Msg)`. They refused it as `IR standard operator SequencesSeq`.
 - A symbolic counterexample that independent trace validation rejects is an internal error (exit 4) from every strategy, where `symbolic`, `symbolic-path` and `auto` reported it as unsupported (exit 3). `--property-proof` still reports it as unsupported.
 - The symbolic strategies decide membership in `Seq(S)`, as in `queue \in Seq(Msg)`, also through a definition or `LET` (`Msgs == Seq(Msg)`), a union or a set of records. They refused it as `IR standard operator SequencesSeq`.

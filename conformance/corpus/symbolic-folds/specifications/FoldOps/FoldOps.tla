@@ -24,5 +24,8 @@ Inv == /\ SumSet(vSet) = (IF vCount = 0 THEN 0 ELSE IF vCount = 1 THEN 1 ELSE 3)
        /\ FoldLeft(LAMBDA vAcc, vElem : vAcc * 10 + vElem, 0, vQueue) = FoldSet(Add, 0, vSet)
        /\ FoldRight(Add, vQueue, 0) = (IF vCount = 0 THEN 0 ELSE IF vCount = 1 THEN 1 ELSE 21)
        /\ FoldSeq(+, 0, vQueue) = SumSet(vSet)
+       /\ FoldFunctionOnSet(+, 0, <<4, 5, 6>>, {1, 3}) = 10
+       /\ FoldFunctionOnSet(+, 0, vQueue, DOMAIN vQueue) = SumSet(vSet)
+       /\ FoldFunctionOnSet(+, 0, vQueue, vSet) = SumSet(vSet)
        /\ Quantify(Nodes, LAMBDA vNode : vFun[vNode] = 0) = (IF vCount = 0 THEN 2 ELSE 1)
 ====

@@ -170,7 +170,7 @@ fn substituted_constants_agree_with_core() -> Checked {
 }
 
 #[test]
-fn unfixed_or_scoped_substitutions_are_refused_by_name() -> Checked {
+fn unfixed_substitutions_are_refused_by_name() -> Checked {
     let scoped = BOUND.replace("Peers <- PeersVal", "Peers <- [Bound] PeersVal");
     let drawn = BOUND.replace("Peers <- PeersVal", "Peers <- Drawn");
     let operator = BOUND.replace("Peers <- PeersVal", "Peers <- Pair");
@@ -193,12 +193,6 @@ fn unfixed_or_scoped_substitutions_are_refused_by_name() -> Checked {
         )
         .map(|_| ())
     };
-    assert_eq!(
-        export("Scoped.cfg"),
-        Err(ExportError::Unsupported {
-            feature: "unsupported scoped or operator constant binding".into()
-        })
-    );
     // A drawn target has no fixed value. The binder already refuses a
     // model with an unseeded draw.
     std::fs::write(
@@ -222,8 +216,9 @@ fn unfixed_or_scoped_substitutions_are_refused_by_name() -> Checked {
         ),
         "{drawn:?}"
     );
-    // TLC's start-up errors for a state-level target and a wrong arity.
-    for config in ["State.cfg", "Operator.cfg"] {
+    // TLC's start-up errors: a state-level target, a wrong arity, and a
+    // module-scoped substitution, which assigns a constant nothing.
+    for config in ["State.cfg", "Operator.cfg", "Scoped.cfg"] {
         let refused = export(config);
         assert!(
             matches!(refused, Err(ExportError::Rejected { .. })),
