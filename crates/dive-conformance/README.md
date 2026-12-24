@@ -255,6 +255,7 @@ is not reinterpreted by this feature.
   `RandomSetOfSubsets` drawn in `Init` and `Next` of a check, thirteen models
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
+- `symbolic-let-field` (`conformance/corpus/symbolic-let-field/`, `examples-manifest` layout): a field of a `LET` value as an action guard. Run it with `--corpus symbolic-let-field --tier all`.
 - `symbolic-induction` (`conformance/corpus/symbolic-induction/`, `examples-manifest` layout): inductive steps as TLC models, starting from every state that satisfies the candidate. Run it with `--corpus symbolic-induction --tier all`.
 - `substitution-recursion` (`conformance/corpus/substitution-recursion/`, `examples-manifest` layout): a cfg substitution that makes a definition call itself. Run it with `--corpus substitution-recursion --tier all`.
 - `substitution-standard-set` (`conformance/corpus/substitution-standard-set/`, `examples-manifest` layout): a cfg substitution naming a standard set that also has a cfg value. Run it with `--corpus substitution-standard-set --tier all`.

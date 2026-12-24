@@ -905,3 +905,10 @@ id = "substitution-standard-set"
 path = "conformance/corpus/substitution-standard-set"
 license = "MIT"
 layout = "examples-manifest"
+
+# A field of a LET value as an action guard.
+[[corpus]]
+id = "symbolic-let-field"
+path = "conformance/corpus/symbolic-let-field"
+license = "MIT"
+layout = "examples-manifest"

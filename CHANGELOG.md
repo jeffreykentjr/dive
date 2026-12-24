@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies accept a field of a `LET` or bound value as an action guard; they refused it as `unsupported action guard: RecordSelect`.
 - With `K <- Nat` or `K <- Int` beside a cfg value for `Nat` or `Int`, `K` is the standard set, as in TLC; `dive check` gave `K` the value and could report success for a model with a violation.
 - The symbolic strategies accept `Op <- TRUE` and `Op <- FALSE` for an operator with parameters, which they refused as `operator or layout body replaced by a value`.
 - The symbolic strategies check a model whose configuration sets `VIEW`, which they refused. They visit every state, so a violation that the view hides from TLC is reported, and the row names `VIEW` in `not_applied`. The view has to be one that cannot fail, state variables and literals in tuples and records, since TLC ends with an error where a view fails; other views and `--compat=tlc` are still refused. See [D-067](docs/tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
