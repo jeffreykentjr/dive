@@ -31,6 +31,9 @@ pub struct Revision {
     /// Module directories searched after the standard modules
     /// (`--module-path`).
     pub module_paths: Vec<PathBuf>,
+    /// Do not check for deadlock, whatever the configuration says (TLC's
+    /// `-deadlock`).
+    pub no_deadlock: bool,
 }
 
 impl Revision {
@@ -41,6 +44,7 @@ impl Revision {
             config: config.into(),
             library_paths: Vec::new(),
             module_paths: Vec::new(),
+            no_deadlock: false,
         }
     }
 }

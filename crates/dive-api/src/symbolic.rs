@@ -617,9 +617,11 @@ fn bind(
     config: &str,
     format: InputFormat,
     profile: Profile,
+    no_deadlock: bool,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
-    let (reading, binding) = profile_options(profile);
+    let (reading, mut binding) = profile_options(profile);
+    binding.no_deadlock = no_deadlock;
     let parsed = dive_config::parse_with(config, reading);
     let reason = parsed.error().map_or_else(
         || "invalid configuration".to_owned(),
@@ -710,7 +712,8 @@ fn bind(
         check_deadlock: m.settings.check_deadlock,
         constants,
         constraints,
-        explicit_deadlock: cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value),
+        explicit_deadlock: !no_deadlock
+            && cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value),
         format,
         init,
         invariants,
@@ -856,7 +859,7 @@ pub fn export_revision(
         dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile))
+    on_binding_stack(|| bind(&ir, &text, format, profile, revision.no_deadlock))
 }
 
 /// Where the modules of `revision` are searched for.

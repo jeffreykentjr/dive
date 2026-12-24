@@ -599,6 +599,11 @@ output and the TLC profile (`--compat=tlc` or `DIVE_COMPAT=tlc`), route
 directly to Core. That route prints `dive: auto selected Core` and uses the
 ordinary Core report.
 
+Every strategy takes `--library-path`, `--module-path` and `-deadlock` as
+`dive check` does. Other `dive check` options, such as `--seed`,
+`--max-states` and `--store`, are rejected by the named strategies: they
+search deterministically and have no state limit.
+
 ## Named induction and source obligations
 
 A named induction check proves that a candidate inductive invariant, a source
