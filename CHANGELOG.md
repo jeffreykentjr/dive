@@ -5,7 +5,7 @@ are in git history.
 
 ## Unreleased
 
-- A large symbolic check that collected garbage over and over now keeps more of it, within `--max-memory`, instead of computing the discarded results again. TransactionCommit with 256 resource managers runs about eight times faster and holds about 800 MB more. A check with fewer than eight collections is unchanged.
+- A large symbolic check that collected garbage over and over now keeps more of it and of the computed results, within `--max-memory`, instead of computing them again. TransactionCommit with 256 resource managers runs about eight times faster and MCKVS with 6 keys about three times faster, and they hold up to several gigabytes more. A check with fewer than eight collections is unchanged.
 - The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. Bound expressions may bind names, as in `CHOOSE`, and operators may be bound to a `LAMBDA`. An instance that binds a name to its own parameter is still refused.
 - A module-scoped cfg substitution such as `Op <- [M] S` also applies to uses of `Op` reached through `LOCAL INSTANCE`, as in TLC; `dive check` ignored it there.
 - `dive check` reports TLC's evaluation error for `IsFiniteSet` of a number, Boolean, non-empty string or model value; it reported success. In the default profile `""` is `<<>>`, so `IsFiniteSet("")` is `TRUE`.
