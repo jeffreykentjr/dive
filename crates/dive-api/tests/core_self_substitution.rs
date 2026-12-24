@@ -55,6 +55,7 @@ fn an_unbounded_self_reference_in_an_action_is_refused() {
             "Op == x\nW == <<Op>>\nNext == x' = 1 - x /\\ UNCHANGED Op",
             "CONSTANT Op <- W\n",
         ),
+        ("Op == x\nW == Op\nNext == Op' = 1 - x", "CONSTANT Op <- W\n"),
     ];
     let dir = std::env::temp_dir().join(format!("dive-selfaction-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temporary spec directory");

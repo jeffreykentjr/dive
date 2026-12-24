@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` refuses an action that reaches itself without end, through a disjunct, `UNCHANGED` or a primed operator, instead of overflowing its stack.
 - A cfg substitution that makes a definition call itself, such as `Op <- B` with `B(n) == IF n = 0 THEN 2 ELSE Op(n - 1)`, is checked as a recursive operator; `dive check` aborted with a stack overflow. Recursion deeper than Core's limit is refused, as for a `RECURSIVE` operator.
 - The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. An instance that binds a name to its own parameter is still refused.
 - The symbolic strategies read `SetToSeq` of a set of integers, Booleans, strings or model values. They refused it as `IR standard operator SequencesExtSetToSeq`.
