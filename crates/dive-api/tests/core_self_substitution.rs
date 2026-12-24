@@ -228,9 +228,8 @@ fn a_self_referential_subscript_is_refused() {
 /// its body: checked where a guard stops it, refused where nothing does.
 #[test]
 fn self_use_inside_a_nested_definition_is_seen() {
-    let spec = |value: &str| {
-        format!("Ap(F(_)) == F(1)\nN == LET RECURSIVE v\n v == {value}\n IN x' = v")
-    };
+    let spec =
+        |value: &str| format!("Ap(F(_)) == F(1)\nN == LET RECURSIVE v\n v == {value}\n IN x' = v");
     let guarded = [
         "IF x = 9 THEN LET w == v IN w ELSE 1 - x",
         "IF x = 9 THEN Ap(LAMBDA z : v) ELSE 1 - x",
