@@ -849,3 +849,10 @@ id = "symbolic-multiple-binders"
 path = "conformance/corpus/symbolic-multiple-binders"
 license = "MIT"
 layout = "examples-manifest"
+
+# `x' \in` a computed set in the symbolic strategies (#1960).
+[[corpus]]
+id = "symbolic-next-sets"
+path = "conformance/corpus/symbolic-next-sets"
+license = "MIT"
+layout = "examples-manifest"

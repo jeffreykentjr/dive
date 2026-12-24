@@ -106,6 +106,11 @@ in default Core, with 3 distinct states, depth 2 and no queued states in both:
 canonical enumeration removes the repeated `[a |-> 1]` from the lazy union.
 `core_rules` asserts that exact generated-count difference without an oracle edit.
 
+The symbolic strategies count the same way in both profiles. A union that
+`x' \in` enumerates over a set held in a variable yields each member once: with
+`s = [a : {1, 2}]`, `x' \in s \cup {[a |-> 1]}` generates 7 states where TLC
+generates 10.
+
 The same difference applies to initial membership. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
 TLC emits three initial witnesses and five states overall. Default Core emits

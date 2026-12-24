@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies enumerate `x' \in` a union, intersection or difference of sets of the state, `SUBSET S` and a function set. They refused these.
 - `--property-proof` reports a violation of the proved property when another configured invariant fails earlier on the same behavior. It reported it as unsupported.
 - `--strategy symbolic --workers N` no longer gets slower than one thread on large models. The image threads shared a computed cache sized for one and recomputed each other's results; the cache now grows with the threads, up to four times the size and within the node budget of `--max-memory`. Results are unchanged. A large threaded run holds up to about a gigabyte more memory.
 - `--strategy symbolic --refine-domains` keeps the layers it has explored when it learns new set members and continues from them, instead of starting again from `Init`. Results are unchanged.

@@ -132,11 +132,21 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
             .cloned()
             .ok_or_else(|| Error::refusal(format!("primed state read before assignment: {name}")))
     } else {
-        cx.model
+        let mut value = cx
+            .model
             .state
             .get(&var)
             .cloned()
-            .ok_or_else(|| Error::refusal(format!("state read outside the layout: {name}")))
+            .ok_or_else(|| Error::refusal(format!("state read outside the layout: {name}")))?;
+        // A set operation that the action enumerates yields each member of a
+        // state's set once. TLC can hold such a set unnormalized and count a
+        // repeated successor, which dive does not (D-028).
+        if cx.model.enumerating
+            && let Value::Members(members) = &mut value
+        {
+            std::rc::Rc::make_mut(members).enumeration = Enumeration::Reducible;
+        }
+        Ok(value)
     }
 }
 
@@ -1928,7 +1938,7 @@ pub fn builtin(
                 };
                 items.insert(key.clone(), when);
             }
-            let enumeration = if cx.model.reading_init {
+            let enumeration = if cx.model.reading_init || cx.model.enumerating {
                 set_enumeration(cx, op, left, right)?
             } else {
                 Enumeration::Unproved

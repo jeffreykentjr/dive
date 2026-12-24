@@ -1681,6 +1681,9 @@ Canonical enumeration can also reduce generated counts. `NxInLazyCup`
 (`r' \in [a : {1}] \cup [a : {1, 2}]`) generates 10 states in TLC and 7 in
 dive; both find the same 3 distinct states at depth 2. This is separate from
 exploration order ([D-010](#d-010-the-order-in-which-sets-are-explored)).
+The symbolic strategies count the same way in both profiles: with
+`s = [a : {1, 2}]` held in a variable, `x' \in s \cup {[a |-> 1]}` generates
+7 states where TLC generates 10.
 
 This can also change the initial count. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
