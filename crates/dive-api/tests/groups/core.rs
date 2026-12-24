@@ -132,6 +132,8 @@ mod core_sequence_replace;
 mod core_simulate;
 #[path = "../core_split_operators.rs"]
 mod core_split_operators;
+#[path = "../core_standard_set.rs"]
+mod core_standard_set;
 #[path = "../core_startup_constants.rs"]
 mod core_startup_constants;
 #[path = "../core_storage.rs"]
@@ -140,8 +142,6 @@ mod core_storage;
 mod core_subset_filter;
 #[path = "../core_substitution.rs"]
 mod core_substitution;
-#[path = "../core_standard_set.rs"]
-mod core_standard_set;
 #[path = "../core_symmetry_random_temporal.rs"]
 mod core_symmetry_random_temporal;
 #[path = "../core_temporal_resources.rs"]
