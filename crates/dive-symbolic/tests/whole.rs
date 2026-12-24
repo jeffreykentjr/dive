@@ -142,10 +142,11 @@ fn on_stack<T: Send>(body: impl FnOnce() -> T + Send) -> T {
 }
 
 /// Cases the search answers over an inferred layout.
-const INFERRED: [(&str, u64, u64); 5] = [
+const INFERRED: [(&str, u64, u64); 6] = [
     ("init-disjunction", 4, 12),
     ("layout-disjunction", 4, 8),
     ("layout-not-equality", 4, 8),
+    ("layout-not-ground", 2, 4),
     ("layout-unresolved", 2, 4),
     ("reserved-name", 4, 8),
 ];
