@@ -2199,13 +2199,13 @@ impl<H: Owner> Engine<H> {
             worker.forget_slots();
         }
         self.gc_runs += 1;
-        let threshold =
-            grown_threshold(self.gc_threshold, self.gc_runs, self.highest_threshold);
+        let threshold = grown_threshold(self.gc_threshold, self.gc_runs, self.highest_threshold);
         // Kept garbage saves work only where its results stay in the cache.
         if threshold > self.gc_threshold {
             self.run.home.widen_cache(self.widest_cache);
         }
         self.gc_threshold = threshold;
+        let budget = self.run.home.arena().budget();
         self.gc_trigger = (live * 2).max(self.gc_threshold);
         if self.gc_trigger > budget {
             // Collect before the budget does it the expensive way, by
