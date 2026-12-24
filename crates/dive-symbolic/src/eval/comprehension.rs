@@ -126,6 +126,13 @@ pub fn let_scope(
             }
             _ => return Err(Error::refusal("non-value or recursive LET")),
         };
+        // A set that membership reads point by point has no value to bind.
+        if core::by_member(cx, definition.body, Some(&local))? {
+            local.mark_stale(slot, core::stale(cx, definition.body, cx.model.stale_reads));
+            let lazy = Lazy::new(definition.body, local.clone());
+            local.bind_lazy(slot, lazy);
+            continue;
+        }
         let before = cx.model.stale_reads;
         let value = read_or_defer(cx, definition.body, &local, assigned)?;
         // Eager or lazy, a value bound here outside `e'` to a current-state

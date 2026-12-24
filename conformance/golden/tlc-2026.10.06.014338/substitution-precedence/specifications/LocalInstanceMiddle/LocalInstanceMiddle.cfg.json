@@ -108,9 +108,9 @@
       "$TMP/states"
     ],
     "timeout_seconds": 300,
-    "reason": "Pin TLC on a scoped substitution reached through LOCAL INSTANCE (#2154).",
+    "reason": "corpus files added after generation",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T00:24:46Z",
-    "elapsed_ms": 475
+    "generated_at": "2026-12-24T11:56:15Z",
+    "elapsed_ms": 392
   }
 }
