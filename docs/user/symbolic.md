@@ -447,13 +447,17 @@ naming the first. The check is conservative: an invariant that holds on every
 reachable state but not on the whole proved set is unchecked. Run
 `--property-proof` for it, or a search, to decide it.
 
-With deadlock checking on (the default), the proved set is also checked for
-deadlock: `deadlock` is `proved` when every state of the set that satisfies
-the `CONSTRAINT` enables an action, and `unchecked` when one does not; the
-proof is then `inconclusive` and the run ends `unsupported` (exit code 3),
-naming the deadlock when no invariant is unchecked. This is conservative in
-the same way: a stuck state the set holds but no behavior reaches leaves
-deadlock unchecked. With `CHECK_DEADLOCK FALSE`, `deadlock` is `disabled`.
+With deadlock checking on (the default), deadlock is checked too. When every
+state of the proved set that satisfies the `CONSTRAINT` enables an action,
+`deadlock` is `proved`. Otherwise the proof searches the reachable states: a
+reachable deadlock reports `deadlock: "reachable"` with `verdict: "deadlock"`
+and a validated trace and exits 11, and a stuck state no behavior reaches
+leaves `deadlock` `proved`. When a configured invariant is left unchecked, it
+may fail or error before that deadlock, so Core's exact search decides: the row
+reports the failure Core finds first, such as `verdict: "invariant-violation"`
+or `"evaluation-error"` (with `tlc_exit_status`, TLC's exit status for it, and
+exit 13 with `--exit-codes native`). With `CHECK_DEADLOCK FALSE`, `deadlock` is
+`disabled`.
 
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of
@@ -698,7 +702,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
-| `deadlock` | On property-proof rows: `proved` when every state of the proved set inside `CONSTRAINT` enables an action, `unchecked` when one does not, `disabled` under `CHECK_DEADLOCK FALSE` |
+| `deadlock` | On property-proof rows: `proved` when no reachable state inside `CONSTRAINT` is stuck, `reachable` with the trace to one that is, `disabled` under `CHECK_DEADLOCK FALSE` |
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
