@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"K1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a reached step that leaves the declared layout is searched over an inferred layout (#2024)","slice":"K1","entries":[
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"literal-kinds","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"typed model values","verdict":"unsupported"}],"exit":3,"id":"literal-typed-model"},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"literal-nested-set","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
