@@ -461,6 +461,58 @@ impl Ir {
         Some((out, id))
     }
 
+    /// A copy of this IR with one more expression: the instance substitution
+    /// `wrapper` around `body`, an expression `wrapper` already reaches
+    /// without passing a second substitution. `None` when `wrapper` is no
+    /// substitution or does not reach `body` that way.
+    ///
+    /// A consumer that takes apart a formula found under an instance, as TLC
+    /// takes apart a property `Spec` of an instance, gives each part its
+    /// substitution this way.
+    #[must_use]
+    pub fn with_substitution(&self, wrapper: ExprId, body: ExprId) -> Option<(Self, ExprId)> {
+        let node = self.exprs.get(wrapper.index())?;
+        let Expr::Subst {
+            bindings,
+            body: whole,
+        } = &node.expr
+        else {
+            return None;
+        };
+        let mut pending = vec![*whole];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(e) = pending.pop() {
+            if e == body {
+                let mut out = self.clone();
+                let id = ExprId::from_index(out.exprs.len());
+                out.exprs.push(Node {
+                    expr: Expr::Subst {
+                        bindings: bindings.clone(),
+                        body,
+                    },
+                    origin: node.origin,
+                    level: node.level,
+                    effects: node.effects,
+                });
+                if let Some(&sema) = self.sema_nodes.get(wrapper.index()) {
+                    out.sema_nodes.push(sema);
+                }
+                analysis::compute_effects(&mut out);
+                analysis::compute_hashes(&mut out);
+                return Some((out, id));
+            }
+            if !seen.insert(e) {
+                continue;
+            }
+            match self.expr(e) {
+                Expr::Subst { .. } => {}
+                Expr::Def(d) => pending.push(self.def(*d).body),
+                other => other.for_each_child(|child| pending.push(child)),
+            }
+        }
+        None
+    }
+
     /// A copy of this IR with one more expression, the conjunction of
     /// `e = e` for each `e` of `items`. It holds in every state where they
     /// all have values and fails to evaluate where one does not. `None` when

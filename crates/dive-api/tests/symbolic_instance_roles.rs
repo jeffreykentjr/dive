@@ -228,22 +228,17 @@ fn fairness_in_the_specification_leaves_the_invariant_question() -> Checked {
     }
     // `[](x # 3)` is not fairness: as a premise it makes `Safe` hold on every
     // behavior of the specification, so dropping it would change the
-    // question. Binding refuses it as TLC does. A configured `Spec` states an
-    // initial predicate as a property, which no symbolic strategy checks.
-    for (cfg, reason) in [
-        (
-            "CONSTANT N = 5\nSPECIFICATION BoxSpec\nINVARIANT TypeOK Safe\n",
-            "TLC cannot handle the temporal formula",
-        ),
-        (
-            "CONSTANT N = 5\nSPECIFICATION FairSpec\nINVARIANT TypeOK Safe\nPROPERTY Spec\n",
-            "Dive frontend: temporal or implied obligations",
-        ),
-    ] {
-        let (status, row) = folder.check(WRAP, cfg)?;
-        assert_eq!(status, Status::Unsupported, "{cfg}: {row:?}");
-        assert!(text(&row, "reason").contains(reason), "{cfg}: {row:?}");
-    }
+    // question. Binding refuses it as TLC does. A configured `Spec` is
+    // checked as a property, so `Safe` is still found violated.
+    let cfg = "CONSTANT N = 5\nSPECIFICATION BoxSpec\nINVARIANT TypeOK Safe\n";
+    let (status, row) = folder.check(WRAP, cfg)?;
+    assert_eq!(status, Status::Unsupported, "{cfg}: {row:?}");
+    let reason = "TLC cannot handle the temporal formula";
+    assert!(text(&row, "reason").contains(reason), "{cfg}: {row:?}");
+    let cfg = "CONSTANT N = 5\nSPECIFICATION FairSpec\nINVARIANT TypeOK Safe\nPROPERTY Spec\n";
+    let (status, row) = folder.check(WRAP, cfg)?;
+    assert_eq!(status, Status::Violation, "{cfg}: {row:?}");
+    assert_eq!(text(&row, "verdict"), "invariant-violation", "{cfg}: {row:?}");
     Ok(())
 }
 

@@ -583,6 +583,18 @@ fn with_rejected(cx: &mut Cx<'_>, layer: &Bdd, beyond: Option<&Bdd>) -> Result<B
     }
 }
 
+/// The property the initial layer breaks, at the first depth only.
+fn initially(
+    cx: &mut Cx<'_>,
+    layers: &[Bdd],
+    layer: &Bdd,
+) -> Result<Option<(Ending, Bdd)>, Error> {
+    if layers.len() > 1 {
+        return Ok(None);
+    }
+    search::broken_initially(cx, layer)
+}
+
 /// The row and path of the first invariant that fails in `seen`, the states
 /// read at the depth of the last of `layers`.
 fn violated(
@@ -810,9 +822,7 @@ fn layers(
                 .insert("model_proved", false);
             return Ok((row, trace, timings));
         }
-        if layers.len() == 1
-            && let Some((ending, target)) = search::broken_initially(cx, &layer)?
-        {
+        if let Some((ending, target)) = initially(cx, &layers, &layer)? {
             return found(cx, &layers, &target, &ending, completed, timings);
         }
         // The steps into this layer, after its invariants.

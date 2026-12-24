@@ -357,6 +357,38 @@ struct Exported {
     unspecialized: Option<dive_ir::Unspecialized>,
 }
 
+/// The initial predicates and step formulas of the configured properties,
+/// each with the instance substitution it was found under written around it.
+struct Refined {
+    ir: Ir,
+    inits: Vec<dive_model::Named>,
+    actions: Vec<dive_model::Named>,
+}
+
+/// TLC takes a property `Spec` of an instance apart and reads each part
+/// under the instance's substitution. A part under a second, nested
+/// substitution is refused.
+fn refined(m: &dive_model::Model) -> Result<Refined, ExportError> {
+    let mut ir = (*m.ir).clone();
+    let mut wrap = |roles: &[dive_model::Named]| {
+        let mut out = roles.to_vec();
+        for role in &mut out {
+            if role.pred.location == role.pred.expr {
+                continue;
+            }
+            let (next, expr) = ir
+                .with_substitution(role.pred.location, role.pred.expr)
+                .ok_or_else(|| unsupported("a property found under nested instances"))?;
+            ir = next;
+            role.pred.expr = expr;
+        }
+        Ok::<_, ExportError>(out)
+    };
+    let inits = wrap(&m.implied_inits)?;
+    let actions = wrap(&m.implied_actions)?;
+    Ok(Refined { ir, inits, actions })
+}
+
 /// The expression of a role, evaluated in the exported specification.
 fn role(
     m: &dive_model::Model,
@@ -592,6 +624,7 @@ fn profile_options(profile: Profile) -> (dive_config::Options, dive_model::BindO
 /// as values.
 fn exported(
     ir: &Ir,
+    refined: &Refined,
     m: &dive_model::Model,
     cfg: &dive_config::ModelConfig,
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
@@ -630,8 +663,8 @@ fn exported(
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
     roots.extend(m.constraints.iter().map(|p| p.pred.expr));
     roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
-    roots.extend(m.implied_inits.iter().map(|x| x.pred.expr));
-    roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
+    roots.extend(refined.inits.iter().map(|x| x.pred.expr));
+    roots.extend(refined.actions.iter().map(|x| x.pred.expr));
     let fixed = overrides
         .map(|o| o.keys().copied().collect())
         .unwrap_or_default();
@@ -731,7 +764,8 @@ fn bind(
     // The engines read the bound IR, which carries the Java overrides TLC
     // loads (the pinned Hanoi `Bits.class`) in place of the module's TLA+
     // bodies.
-    let exported = exported(&m.ir, &m, &cfg, overrides.as_ref().ok());
+    let refined = refined(&m)?;
+    let exported = exported(&refined.ir, &refined, &m, &cfg, overrides.as_ref().ok());
     let (ir, init) = initial(&m, &exported)?;
     let next = role(
         &m,
@@ -764,7 +798,7 @@ fn bind(
     let constants = constants(&m, orbits)?;
     let overrides = overrides?;
     let step_properties = if orbits || !m.implied_actions.is_empty() {
-        Some(named(&m, &exported, &m.implied_actions)?)
+        Some(named(&m, &exported, &refined.actions)?)
     } else {
         None
     };
@@ -783,7 +817,7 @@ fn bind(
         overrides,
         profile,
         specification: cfg.specification.as_ref().map(|n| n.text.clone()),
-        init_properties: named(&m, &exported, &m.implied_inits)?,
+        init_properties: named(&m, &exported, &refined.inits)?,
         step_properties,
         symmetry,
     })
