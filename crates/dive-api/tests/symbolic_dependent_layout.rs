@@ -193,24 +193,17 @@ fn a_state_outside_the_type_invariant_is_a_violation() -> Checked {
 }
 
 /// A bound that reads a variable bounded later, or one bounded by a set
-/// that is not a constant set of scalars, is refused by name.
+/// that is not a constant set of scalars, gives no layout: the search infers
+/// one and agrees with Core.
 #[test]
-fn unsupported_dependent_bounds_are_refused() -> Checked {
+fn unsupported_dependent_bounds_are_checked_over_an_inferred_layout() -> Checked {
     let dir = folder("refused")?;
-    for (type_ok, reason) in [
-        (
-            "m \\in 0..n /\\ n \\in 0..2 /\\ f \\in [P -> 0..4]",
-            "unbound state read in Init or layout: n",
-        ),
-        (
-            "f \\in [P -> 0..4] /\\ n \\in 0..2 /\\ m \\in 0..f[1]",
-            "layout bound reads f outside a constant set of scalars",
-        ),
+    for type_ok in [
+        "m \\in 0..n /\\ n \\in 0..2 /\\ f \\in [P -> 0..4]",
+        "f \\in [P -> 0..4] /\\ n \\in 0..2 /\\ m \\in 0..f[1]",
     ] {
         write(&dir.0, &module(type_ok, NEXT), CONFIG)?;
-        let (status, row) = symbolic(&dir.0)?;
-        assert_eq!(status, Status::Unsupported, "{type_ok}: {row:?}");
-        assert_eq!(field(&row, "reason")?, &Json::from(reason), "{type_ok}");
+        agrees(&dir.0, type_ok)?;
     }
     Ok(())
 }

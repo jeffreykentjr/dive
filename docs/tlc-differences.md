@@ -1900,6 +1900,28 @@ and leaves functions on the other sets we tried, such as `{1, 3}`, unchanged.
 |---|---|
 | **Default** | Symbolic checking leaves the value unchanged. `dive check` does so for a record, and stops on a tuple or a function on an interval. |
 | `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. `dive check` accepts the record. |
+## D-071: A constant that is both substituted and a target
+
+```tla
+---- MODULE M ----
+EXTENDS Naturals
+B == 0 + 1
+====
+---- MODULE Spec ----
+EXTENDS Naturals, M
+E == 4
+H == 0
+```
+
+```
+CONSTANTS
+    H <- B
+    B <- [M] E
+```
+
+dive reads `H` as the body of `B`, which is 1, and `B` as `E`, which is 4.
+TLC reads 1 for both, because computing the constant `H` overwrites the entry
+on `B`. This holds under `--compat=tlc` too.
 
 ---
 
