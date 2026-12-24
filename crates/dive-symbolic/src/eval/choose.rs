@@ -57,14 +57,14 @@ pub const INTERN_ORDER: &str = "CHOOSE over names in TLC's intern order";
 
 /// The kinds of member whose order is ported.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     Integer,
     Boolean,
     String,
     Model,
 }
 
-fn kind(key: &Key) -> Option<Kind> {
+pub(super) fn kind(key: &Key) -> Option<Kind> {
     match key {
         Key::Int(_) | Key::BigInt(_) => Some(Kind::Integer),
         Key::Bool(_) => Some(Kind::Boolean),
@@ -83,7 +83,7 @@ fn integer(key: &Key) -> Option<BigInt> {
 }
 
 /// Core's order on two members of one kind.
-fn order(left: &Key, right: &Key) -> Ordering {
+pub(super) fn order(left: &Key, right: &Key) -> Ordering {
     match (left, right) {
         (Key::Bool(a), Key::Bool(b)) => a.cmp(b),
         (Key::Str(a), Key::Str(b)) | (Key::Model(a), Key::Model(b)) => {

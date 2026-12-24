@@ -93,6 +93,7 @@ impl Move {
 ///     assumptions: Vec::new(),
 ///     check_deadlock: true,
 ///     constants: vec![Constant::Value(ids)],
+///     action_constraints: Vec::new(),
 ///     constraints: Vec::new(),
 ///     explicit_deadlock: false,
 ///     format: InputFormat::Safety,

@@ -382,7 +382,6 @@ path = "conformance/corpus/constant-retry-lazy"
 license = "MIT"
 layout = "examples-manifest"
 
-
 # Finite generator errors before completed-row temporal analysis (#737).
 [[corpus]]
 id = "next-error-temporal"
@@ -653,6 +652,13 @@ path = "conformance/corpus/symbolic-finite-set"
 license = "MIT"
 layout = "examples-manifest"
 
+# The `TLC` module's operators in the symbolic strategies (#1977).
+[[corpus]]
+id = "symbolic-tlc-module"
+path = "conformance/corpus/symbolic-tlc-module"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"
@@ -704,6 +710,13 @@ path = "conformance/corpus/function-state-invariant-errors"
 license = "MIT"
 layout = "examples-manifest"
 
+# Quantifiers that stop before a partial operator in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-quantifiers"
+path = "conformance/corpus/symbolic-quantifiers"
+license = "MIT"
+layout = "examples-manifest"
+
 # A successor invariant error whose TLC diagnostic replay decides
 # TLC_FINGERPRINT_EXCEPTION, pinned from TLC (#1781).
 [[corpus]]
@@ -735,6 +748,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "init-operator-arguments"
 path = "conformance/corpus/init-operator-arguments"
+license = "MIT"
+layout = "examples-manifest"
+
+# A repeated primed assignment in the symbolic strategies (#1959).
+[[corpus]]
+id = "symbolic-repeated-assignment"
+path = "conformance/corpus/symbolic-repeated-assignment"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -773,5 +793,38 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-alias"
 path = "conformance/corpus/symbolic-alias"
+license = "MIT"
+layout = "examples-manifest"
+
+# A global cfg value or substitution over a module-scoped one (#2138).
+[[corpus]]
+id = "substitution-precedence"
+path = "conformance/corpus/substitution-precedence"
+license = "MIT"
+layout = "examples-manifest"
+
+# Specification and configuration forms the symbolic front end admits (#2068).
+[[corpus]]
+id = "symbolic-front-end"
+path = "conformance/corpus/symbolic-front-end"
+license = "MIT"
+layout = "examples-manifest"
+
+# `SetToSeq` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-set-to-seq"
+path = "conformance/corpus/symbolic-set-to-seq"
+license = "MIT"
+layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-instance"
+path = "conformance/corpus/symbolic-instance"
+license = "MIT"
+layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-action"
+path = "conformance/corpus/symbolic-action"
 license = "MIT"
 layout = "examples-manifest"
