@@ -143,9 +143,7 @@ pub(super) fn check_substitutions(
     Ok(())
 }
 
-/// The name of the invariant that evaluates a `VIEW`. No definition can
-/// have it, and no report shows it.
-pub(super) const VIEW_OBLIGATION: &str = "the VIEW expression";
+pub(super) use dive_symbolic::VIEW_OBLIGATION;
 
 /// Binds the model, with a `VIEW` that could fail checked on every state.
 ///
