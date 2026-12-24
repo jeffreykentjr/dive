@@ -16,7 +16,7 @@ use num_bigint::BigInt;
 
 use crate::datum::Datum;
 use crate::finding::{FaultClass, Feature, Unsupported};
-use crate::input::{Constant, SymbolicInput};
+use crate::input::{Constant, Profile, SymbolicInput};
 use crate::system::{Action, Branch, Choice, Fault, Predicate, System, Update, VarDecl};
 use crate::term::{
     ArithOp, BindId, CmpOp, Frame, Infinite, QuantKind, SeqOp, SetOp, Term, TermId, Terms,
@@ -1205,11 +1205,19 @@ impl Lower<'_> {
                 let arms: Vec<_> = arms.iter().map(|arm| (arm.guard, arm.value)).collect();
                 self.act_case(&arms, *other, env, path)
             }
-            // An argument used as an action splits as it would written here.
-            Expr::Local(r) => match Self::local(env, r.up, r.slot.0)?.1 {
-                Some(Binding::Thunk(e, at)) => self.act(e, &at, path),
-                _ => self.guard(id, env, path),
-            },
+            // An argument or a `LET` definition without parameters used as
+            // an action splits as it would written here.
+            Expr::Local(r) => {
+                let (frame, binding) = Self::local(env, r.up, r.slot.0)?;
+                let defined = ir.def(frame.def).frame.get(r.slot.0 as usize);
+                match (binding, defined.map(|slot| &slot.kind)) {
+                    (Some(Binding::Thunk(e, at)), _) => self.act(e, &at, path),
+                    (None, Some(SlotKind::LetValue(d))) => {
+                        self.act(ir.def(*d).body, &frame, path)
+                    }
+                    _ => self.guard(id, env, path),
+                }
+            }
             Expr::Def(d) if ir.def(*d).std.is_none() && !input.overrides.contains_key(d) => {
                 if ir.def(*d).recursive {
                     return Err("recursive action".into());
@@ -1384,6 +1392,11 @@ pub fn lower(input: &SymbolicInput) -> Result<System, Unsupported> {
 }
 
 fn build(input: &SymbolicInput) -> R<System> {
+    // The terms follow dive's own profile, which differs from TLC where the
+    // TLC profile reproduces an error or a bounded integer.
+    if input.profile == Profile::Tlc {
+        return Err("the TLC-compatible profile".into());
+    }
     if !input.action_constraints.is_empty() {
         return Err("ACTION_CONSTRAINT".into());
     }
