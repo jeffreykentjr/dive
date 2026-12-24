@@ -1,5 +1,5 @@
 ---- MODULE ConstantTrueDeadlock ----
-\* Only a constant invariant, and a deadlock.
+\* A constant invariant and a deadlock.
 EXTENDS Naturals
 VARIABLE x
 TypeOK == x \in 0..1
