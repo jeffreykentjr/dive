@@ -47,9 +47,9 @@
 
 mod admission;
 pub(in crate::symbolic) use admission::VIEW_OBLIGATION;
+use admission::check_features;
 use admission::safety_only;
 use admission::{bind_viewing, check_config, check_substitutions, view_obligation};
-use admission::check_features;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
