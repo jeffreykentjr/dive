@@ -910,6 +910,8 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-standard-sets"
 path = "conformance/corpus/symbolic-standard-sets"
+license = "MIT"
+layout = "examples-manifest"
 
 # A cfg substitution naming a standard set that also has a cfg value (#2188).
 [[corpus]]
