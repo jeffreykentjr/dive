@@ -134,7 +134,7 @@ pub struct Ir {
     /// The applications of a Java-implemented operator that name another
     /// `INSTANCE` copy of it than the root module's (`I!Len`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
-    pub(crate) other_std_uses: std::collections::BTreeSet<ExprId>,
+    pub(crate) other_std_uses: std::collections::BTreeSet<(ExprId, u32)>,
     /// The root definitions [`Ir::split_std_uses`] has set apart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) split_std: Vec<DefId>,
@@ -785,19 +785,20 @@ impl Ir {
         let Some(op) = self.defs.get(root_def.index()).and_then(|d| d.std) else {
             return false;
         };
-        self.other_std_uses.iter().any(|e| {
-            matches!(
-                self.exprs.get(e.index()).map(|node| &node.expr),
-                Some(Expr::Apply { callee: OpRef::Std(s), .. }) if *s == op
-            )
+        self.other_std_uses.iter().any(|&(e, slot)| {
+            let named = self.exprs.get(e.index()).and_then(|node| {
+                let refs = node.expr.op_refs();
+                refs.into_iter().nth(slot as usize)
+            });
+            named == Some(&OpRef::Std(op))
         })
     }
 
     /// Prepares for a configuration's global entry on `root_def`, a
     /// Java-implemented definition of the root module. TLC applies it to that
     /// definition only, not to the other `INSTANCE` copies of the operator.
-    /// The root's uses become applications of `root_def`; the copies' stay
-    /// applications of the operator.
+    /// The root's uses, applied or passed on, come to name `root_def`; the
+    /// copies' go on naming the operator.
     pub fn split_std_uses(&mut self, root_def: DefId) {
         let Some(op) = self.defs.get(root_def.index()).and_then(|d| d.std) else {
             return;
@@ -805,12 +806,16 @@ impl Ir {
         for (i, node) in self.exprs.iter_mut().enumerate() {
             #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
             let e = ExprId(i as u32);
-            if let Expr::Apply { callee, args } = &mut node.expr
-                && *callee == OpRef::Std(op)
-                && !self.other_std_uses.contains(&e)
-            {
-                *callee = OpRef::Def(root_def);
-                // A definition's arguments are laziness points.
+            let mut applied = false;
+            // Callees, operator arguments and operator substitutions.
+            for (slot, named) in (0u32..).zip(node.expr.op_refs_mut()) {
+                if *named == OpRef::Std(op) && !self.other_std_uses.contains(&(e, slot)) {
+                    *named = OpRef::Def(root_def);
+                    applied |= slot == 0;
+                }
+            }
+            // A definition's arguments are laziness points.
+            if applied && let Expr::Apply { args, .. } = &mut node.expr {
                 for arg in args.iter_mut() {
                     if let Arg::Expr { pass, .. } = arg {
                         *pass = Pass::Lazy;

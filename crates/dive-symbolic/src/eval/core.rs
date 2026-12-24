@@ -47,6 +47,7 @@ use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
 use crate::eval::named_sets;
+use crate::input::Profile;
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Scope,
@@ -579,7 +580,7 @@ fn open_frame(
     fill(cx, &mut frame, &mut operators)?;
     // A body written inside an update and applied under another reads the
     // caller's `@` in TLC.
-    let at_hidden = cx.model.doc.profile == crate::input::Profile::Tlc
+    let at_hidden = cx.model.doc.profile == Profile::Tlc
         && parent
             .as_ref()
             .and_then(|parent| parent.at_update())
@@ -1140,7 +1141,11 @@ fn replace(
         // f[x]]`: `f` itself for `k` outside its domain, as Core and TLC
         // give, without reading `e`. Where TLA+ does not say whether `k` is
         // in the domain, as for a string against integers, TLC errors.
-        if !function.0.keys().all(|member| distinct(key, member)) {
+        if !function
+            .0
+            .keys()
+            .all(|member| distinct(key, member, cx.model.doc.profile))
+        {
             let truth = cx.manager.constant(true);
             ops::partial(cx, &truth, "EXCEPT index outside finite function domain")?;
         }
@@ -1155,8 +1160,9 @@ fn replace(
 /// Whether TLA+ determines that `left` and `right`, unequal keys, are
 /// different values (ADR 0172): values of one kind, an untyped model value
 /// against anything, a string against a tuple of another length, records with
-/// other fields and tuples of other lengths.
-fn distinct(left: &Key, right: &Key) -> bool {
+/// other fields and tuples of other lengths. TLC errors comparing a string
+/// with a tuple, so its profile does not take that case as decided (D-068).
+fn distinct(left: &Key, right: &Key, profile: Profile) -> bool {
     // A typed model value, `a_x`, compares only within its type.
     let typed = |name: &str| name.chars().nth(1) == Some('_');
     match (left, right) {
@@ -1168,15 +1174,17 @@ fn distinct(left: &Key, right: &Key) -> bool {
         }
         (Key::Model(name), _) | (_, Key::Model(name)) => !typed(name),
         (Key::Str(text), Key::Tuple(members)) | (Key::Tuple(members), Key::Str(text)) => {
-            text.chars().count() != members.len()
+            profile == Profile::Default && text.chars().count() != members.len()
         }
         (Key::Tuple(a), Key::Tuple(b)) => {
-            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| distinct(a, b))
+            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| distinct(a, b, profile))
         }
         (Key::Record(a), Key::Record(b)) => {
             a.len() != b.len()
                 || a.iter().zip(b).any(|((f, _), (g, _))| f != g)
-                || a.iter().zip(b).any(|((_, a), (_, b))| distinct(a, b))
+                || a.iter()
+                    .zip(b)
+                    .any(|((_, a), (_, b))| distinct(a, b, profile))
         }
         _ => false,
     }
@@ -1187,8 +1195,9 @@ fn distinct(left: &Key, right: &Key) -> bool {
 /// `r.f` or `t[i]` reads it, and each alternative of the new value joins each
 /// alternative under both conditions. An alternative whose domain lacks a
 /// `key` of its own kind, a field name or a position, is unchanged, and `e`
-/// is not read for it; a key of another kind is refused, as TLC errors. Padding alternatives are
-/// skipped, as in `r.f`.
+/// is not read for it, as for a record and a tuple of another length than each
+/// field name (D-068). Another key of another kind is refused, as TLC errors.
+/// Padding alternatives are skipped, as in `r.f`.
 fn replace_component(
     cx: &mut Cx<'_>,
     wholes: &Atom,
@@ -1216,6 +1225,15 @@ fn replace_component(
                 .and_then(|position| position.checked_sub(1))
                 .and_then(|at| components.get(at).map(|member| (at, member))),
             (Key::Tuple(_), Key::BigInt(_)) => None,
+            // A tuple that is no field name, as a string of another length
+            // is not (D-068).
+            (Key::Record(entries), Key::Tuple(_))
+                if entries.iter().all(|(field, _)| {
+                    distinct(key, &Key::Str(field.clone()), cx.model.doc.profile)
+                }) =>
+            {
+                None
+            }
             (Key::Record(_) | Key::Tuple(_), _) => {
                 return Err(Error::refusal(
                     "EXCEPT index outside finite function domain",

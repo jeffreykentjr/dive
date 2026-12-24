@@ -782,6 +782,13 @@ path = "conformance/corpus/simulation-stops"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT on a record at a tuple, which TLC refuses and TLA+ answers (#2058).
+[[corpus]]
+id = "except-record-tuple-key"
+path = "conformance/corpus/except-record-tuple-key"
+license = "MIT"
+layout = "examples-manifest"
+
 # CHOOSE over records, tuples and sets in the symbolic strategies (#2150).
 [[corpus]]
 id = "symbolic-choose-compound"
