@@ -65,6 +65,8 @@ mod symbolic_golden;
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
 mod symbolic_implies_equiv;
+#[path = "../symbolic_init_conjunction.rs"]
+mod symbolic_init_conjunction;
 #[path = "../symbolic_init_functions.rs"]
 mod symbolic_init_functions;
 #[path = "../symbolic_init_only_bounds.rs"]
@@ -123,12 +125,16 @@ mod symbolic_record_functions;
 mod symbolic_record_init;
 #[path = "../symbolic_rejection_diagnostics.rs"]
 mod symbolic_rejection_diagnostics;
+#[path = "../symbolic_repeated_assignment.rs"]
+mod symbolic_repeated_assignment;
 #[path = "../symbolic_sequence_domain.rs"]
 mod symbolic_sequence_domain;
 #[path = "../symbolic_sequences.rs"]
 mod symbolic_sequences;
 #[path = "../symbolic_set_map.rs"]
 mod symbolic_set_map;
+#[path = "../symbolic_set_to_seq.rs"]
+mod symbolic_set_to_seq;
 #[path = "../symbolic_sets_of_sets.rs"]
 mod symbolic_sets_of_sets;
 #[path = "../symbolic_state_guards.rs"]
