@@ -47,7 +47,7 @@
 
 mod admission;
 use admission::Steps;
-use admission::safety_only;
+use admission::{check_features, safety_only};
 use admission::{check_config, check_substitutions};
 
 use std::collections::BTreeMap;
@@ -683,13 +683,7 @@ fn bind(
     if symmetry.as_ref().is_some_and(|p| !p.warnings.is_empty()) {
         return Err(unsupported("symmetry startup warning"));
     }
-    let symmetry_flag = m.symmetry.as_ref().map(|name| format!("SYMMETRY {name}"));
-    if let Some(reason) = m.unsupported.iter().find(|reason| {
-        Some(&reason.feature) != symmetry_flag.as_ref()
-            && !(steps.temporal && reason.kind == dive_model::UnsupportedKind::TemporalProperty)
-    }) {
-        return Err(unsupported(reason.feature.clone()));
-    }
+    check_features(&m, steps.temporal)?;
     if !m.output.is_empty() {
         return Err(unsupported(format!(
             "unsupported startup diagnostic {:?}",

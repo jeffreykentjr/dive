@@ -155,3 +155,16 @@ pub(super) fn safety_only(
     }
     Ok(())
 }
+
+/// Refuses what the binder says it cannot check, except the symmetry the
+/// engines read and, for a search with `temporal`, temporal properties.
+pub(super) fn check_features(m: &dive_model::Model, temporal: bool) -> Result<(), ExportError> {
+    let symmetry_flag = m.symmetry.as_ref().map(|name| format!("SYMMETRY {name}"));
+    if let Some(reason) = m.unsupported.iter().find(|reason| {
+        Some(&reason.feature) != symmetry_flag.as_ref()
+            && !(temporal && reason.kind == dive_model::UnsupportedKind::TemporalProperty)
+    }) {
+        return Err(unsupported(reason.feature.clone()));
+    }
+    Ok(())
+}
