@@ -505,7 +505,8 @@ the reachable ones, and only when that set is inductive; otherwise the row
 names the failing obligation in `predicate_not_written` and no file is
 written. `--verify-predicate` proves an edited model safe with the file, even
 when process names, their number or the order of statuses change.
-`--prove-inductive` proves the support directly.
+`--prove-inductive` proves the support directly. Core evaluates any `ASSUME`
+first; a false one ends the check with `assumption-failure`.
 
 ## Finite-induction certificates
 
@@ -521,6 +522,11 @@ configured invariants against the certificate, including successors that
 leave a state constraint. Passing `--verify-predicate IN --write-predicate OUT`
 transfers a candidate from another proof and writes a certificate for the
 current model.
+
+The configuration names `INIT` and `NEXT`, or a `SPECIFICATION`, of which the
+safety part is checked. A false `ASSUME` ends the check with
+`assumption-failure`. `SYMMETRY`, `VIEW`, `ACTION_CONSTRAINT` and properties
+are refused.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and
