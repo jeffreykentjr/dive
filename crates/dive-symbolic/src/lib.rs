@@ -34,6 +34,7 @@ pub mod finding;
 pub mod fixture;
 pub mod formats;
 pub mod induction;
+mod inferred;
 pub mod input;
 pub mod layout;
 pub mod limits;
