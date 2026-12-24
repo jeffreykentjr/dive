@@ -701,12 +701,11 @@ impl<'a> Binder<'a> {
             .chain(self.t.body_obj.values())
             .chain(self.t.consts.iter().flatten())
             .filter_map(|l| match l {
-                Look::Def(r) => Some(*r),
+                Look::Def(r) | Look::Java(_, r) => Some(*r),
                 _ => None,
             })
             .filter(|&r| {
-                ir.def(r).std.is_none()
-                    && !self.t.tool_obj.contains_key(&r)
+                !self.t.tool_obj.contains_key(&r)
                     && match self.t.body_obj.get(&r) {
                         Some(Look::Def(x) | Look::Java(_, x)) => *x != r,
                         Some(Look::Value(_) | Look::Literal(_)) | None => false,
@@ -716,8 +715,21 @@ impl<'a> Binder<'a> {
         targets.sort_unstable_by_key(|d| d.index());
         targets.dedup();
         for target in targets {
-            let uses = Arc::make_mut(&mut self.t.ir).split_uses(target);
-            if let Some(entry) = self.t.body_obj.remove(&target) {
+            let Some(entry) = self.t.body_obj.remove(&target) else {
+                continue;
+            };
+            let std = ir.def(target).std;
+            let uses = if let Some(op) = std {
+                // Every copy shares the body node the entry is on.
+                let tables = &mut self.t;
+                tables
+                    .body_obj
+                    .retain(|&other, _| tables.ir.def(other).std != Some(op));
+                Arc::make_mut(&mut tables.ir).split_std_target(target)
+            } else {
+                Some(Arc::make_mut(&mut self.t.ir).split_uses(target))
+            };
+            if let Some(uses) = uses {
                 self.t.body_obj.insert(uses, entry);
             }
         }

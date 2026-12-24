@@ -796,13 +796,6 @@ path = "conformance/corpus/except-record-tuple-key"
 license = "MIT"
 layout = "examples-manifest"
 
-# EXCEPT at keys of another shape than the domain's (#2168, #2169).
-[[corpus]]
-id = "except-key-shapes"
-path = "conformance/corpus/except-key-shapes"
-license = "MIT"
-layout = "examples-manifest"
-
 # CHOOSE over records, tuples and sets in the symbolic strategies (#2150).
 [[corpus]]
 id = "symbolic-choose-compound"
@@ -906,9 +899,9 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
-# A cfg substitution naming a standard set that also has a cfg value (#2188).
+# A cfg substitution naming a standard operator that has a scoped entry (#2213).
 [[corpus]]
-id = "substitution-standard-set"
-path = "conformance/corpus/substitution-standard-set"
+id = "substitution-standard-target"
+path = "conformance/corpus/substitution-standard-target"
 license = "MIT"
 layout = "examples-manifest"

@@ -1038,6 +1038,33 @@ impl Ir {
         uses
     }
 
+    /// [`Ir::split_uses`] for a Java-implemented definition whose uses have a
+    /// module-scoped substitution: every copy's uses name the new, ordinary
+    /// definition, and `d` and its operator keep the built-in meaning, which
+    /// is what TLC gives an `H <- d`.
+    pub fn split_std_target(&mut self, d: DefId) -> Option<DefId> {
+        let op = self.defs.get(d.index())?.std?;
+        let uses = self.split_uses(d);
+        for node in &mut self.exprs {
+            let mut applied = false;
+            for (slot, named) in (0u32..).zip(node.expr.op_refs_mut()) {
+                if *named == OpRef::Std(op) {
+                    *named = OpRef::Def(uses);
+                    applied |= slot == 0;
+                }
+            }
+            if applied && let Expr::Apply { args, .. } = &mut node.expr {
+                for arg in args.iter_mut() {
+                    if let Arg::Expr { pass, .. } = arg {
+                        *pass = Pass::Lazy;
+                    }
+                }
+            }
+        }
+        self.defs.get_mut(uses.index())?.std = None;
+        Some(uses)
+    }
+
     /// For each expression, the definition whose frame it is evaluated in
     /// (the innermost one, for nodes inside `LET` operators and `LAMBDA`s).
     /// Indexed by [`ExprId`]; `None` for a node no definition reaches.
