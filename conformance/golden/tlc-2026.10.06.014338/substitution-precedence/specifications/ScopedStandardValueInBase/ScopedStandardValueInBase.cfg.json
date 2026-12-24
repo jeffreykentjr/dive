@@ -110,7 +110,7 @@
     "timeout_seconds": 300,
     "reason": "Add module-scoped values on Java-backed standard operators (#2177)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T14:37:13Z",
-    "elapsed_ms": 431
+    "generated_at": "2026-12-24T14:50:58Z",
+    "elapsed_ms": 405
   }
 }
