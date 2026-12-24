@@ -20,7 +20,6 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{
     Error, Finding, Flow, InputFormat, Mode, Options, Row, Session, StopReason, formats, pyjson,
     pyrepr,
@@ -28,7 +27,7 @@ use dive_symbolic::{
 
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{ExportError, files, keyfile, read_and_bind, validate};
+use super::super::{Applies, ExportError, files, keyfile, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `engine.py` labels its exporter.
 pub(in crate::symbolic) const FRONTEND: &str = "Dive frontend: ";
@@ -115,7 +114,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             if let Some(path) = &request.verify_predicate {
                 options.verify_predicate = Some(read_predicate(path)?);
             }
-            engine.step(&input, &options, &mut Silent)
+            engine.step(&input, &options)
         })()
         .map_err(|error| settle(&watch, error))?;
         let mut row = step.row;
@@ -193,8 +192,7 @@ pub(super) fn export(
     request: &CheckRequest,
     revision: &Revision,
 ) -> Result<dive_symbolic::SymbolicInput, Error> {
-    let searches = matches!(request.strategy, Strategy::Symbolic)
-        && request.revisions.len() == 1
+    let searches = request.revisions.len() == 1
         && request.mode == Mode::Search
         && !request.refine_domains
         && request.write_predicate.is_none()
@@ -204,7 +202,10 @@ pub(super) fn export(
         &revision.config,
         InputFormat::Safety,
         request.profile(),
-        searches,
+        Applies {
+            failing_views: searches,
+            action_constraints: searches && matches!(request.strategy, Strategy::Symbolic),
+        },
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }

@@ -461,6 +461,58 @@ impl Ir {
         Some((out, id))
     }
 
+    /// A copy of this IR with one more expression, the conjunction of
+    /// `e = e` for each `e` of `items`. It holds in every state where they
+    /// all have values and fails to evaluate where one does not. `None` when
+    /// `items` is empty or names an expression this IR does not have.
+    ///
+    /// A consumer that must evaluate expressions it does not use, as TLC
+    /// evaluates a `VIEW`, checks this as one more invariant.
+    #[must_use]
+    pub fn with_self_equalities(&self, items: &[ExprId]) -> Option<(Self, ExprId)> {
+        let mut out = self.clone();
+        let mut equal = Vec::with_capacity(items.len());
+        for &e in items {
+            let args = Box::new([e, e]);
+            equal.push(out.push_like(
+                e,
+                Expr::Builtin {
+                    op: BuiltinOp::Eq,
+                    args,
+                },
+            )?);
+        }
+        let first = *items.first()?;
+        let id = out.push_like(
+            first,
+            Expr::Junction {
+                kind: JunctionKind::And,
+                bulleted: true,
+                items: equal.into(),
+            },
+        )?;
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some((out, id))
+    }
+
+    /// Appends `expr` with the source location and level of `like`.
+    fn push_like(&mut self, like: ExprId, expr: Expr) -> Option<ExprId> {
+        let node = self.exprs.get(like.index())?;
+        let (origin, level, effects) = (node.origin, node.level, node.effects);
+        let id = ExprId::from_index(self.exprs.len());
+        self.exprs.push(Node {
+            expr,
+            origin,
+            level,
+            effects,
+        });
+        if let Some(&sema) = self.sema_nodes.get(like.index()) {
+            self.sema_nodes.push(sema);
+        }
+        Some(id)
+    }
+
     /// Installs an explicitly verified local-class override on a definition.
     ///
     /// Returns false without mutation for a missing id, a non-native operator,
@@ -770,6 +822,14 @@ impl Ir {
             .map(|(_, s)| *s)
     }
 
+    /// Marks `d` recursive. A configuration's `Op <- B`, where `B` uses `Op`,
+    /// makes `B` call itself although no `RECURSIVE` declares it.
+    pub fn set_recursive(&mut self, d: DefId) {
+        if let Some(def) = self.defs.get_mut(d.index()) {
+            def.recursive = true;
+        }
+    }
+
     /// The definition `name` in the root module's context.
     #[must_use]
     pub fn root_def(&self, name: &str) -> Option<DefId> {
@@ -817,6 +877,111 @@ impl Ir {
         self.def(id).hash
     }
 
+    /// A copy of this IR in which each listed definition's body is the
+    /// Boolean beside it, whatever its parameters, as a configuration's
+    /// `Op <- TRUE` or `Op <- FALSE` makes it. `None` when an entry names a
+    /// definition this IR does not have.
+    #[must_use]
+    pub fn with_boolean_bodies(&self, bodies: &[(DefId, bool)]) -> Option<Self> {
+        let mut out = self.clone();
+        for &(id, value) in bodies {
+            let body = out.defs.get(id.index())?.body;
+            let like = self.exprs.get(body.index())?;
+            let new = ExprId::from_index(out.exprs.len());
+            out.exprs.push(Node {
+                expr: Expr::Bool(value),
+                origin: like.origin,
+                level: Level::Constant,
+                effects: like.effects,
+            });
+            if let Some(&sema) = self.sema_nodes.get(body.index()) {
+                out.sema_nodes.push(sema);
+            }
+            let def = out.defs.get_mut(id.index())?;
+            def.body = new;
+            def.level = Level::Constant;
+            def.recursive = false;
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some(out)
+    }
+
+    /// Points every application of the standard operator `op` at `to`.
+    fn redirect_std(&mut self, op: StdOp, to: DefId) {
+        for node in &mut self.exprs {
+            let Expr::Apply { callee, args } = &mut node.expr else {
+                continue;
+            };
+            for arg in args.iter_mut() {
+                if let Arg::Op { op: named, .. } = arg
+                    && *named == OpRef::Std(op)
+                {
+                    *named = OpRef::Def(to);
+                }
+            }
+            if *callee == OpRef::Std(op) {
+                if args.is_empty() {
+                    node.expr = Expr::Def(to);
+                } else {
+                    *callee = OpRef::Def(to);
+                }
+            }
+        }
+    }
+
+    /// A copy of this IR in which each `(from, to)` pair of `redirects` is
+    /// written out: `from` is defined as `to` is, under its own name, as a
+    /// configuration's `from <- to` makes it. A consumer that reads
+    /// definitions then needs no redirection table. Where `from` is a
+    /// standard operator, such as `Nat`, its applications name `to`
+    /// instead. `None` when a pair names a definition this IR does not have.
+    #[must_use]
+    pub fn with_redirects(&self, redirects: &[(DefId, DefId)]) -> Option<Self> {
+        let mut out = self.clone();
+        for &(from, to) in redirects {
+            let mut def = self.defs.get(to.index())?.clone();
+            let slot = out.defs.get_mut(from.index())?;
+            def.name.clone_from(&slot.name);
+            let replaced = slot.std;
+            *slot = def;
+            if let Some(op) = replaced {
+                out.redirect_std(op, to);
+            }
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some(out)
+    }
+
+    /// A copy in which each application of a constant operator `c` names
+    /// the definition `to` the configuration replaces it with (`c <- to`),
+    /// also where the operator is passed as an argument.
+    #[must_use]
+    pub fn with_constant_operators(&self, replacements: &[(ConstId, DefId)]) -> Self {
+        let mut out = self.clone();
+        for &(c, to) in replacements {
+            for node in &mut out.exprs {
+                let Expr::Apply { callee, args } = &mut node.expr else {
+                    continue;
+                };
+                for arg in args.iter_mut() {
+                    if let Arg::Op { op, .. } = arg
+                        && *op == OpRef::Const(c)
+                    {
+                        *op = OpRef::Def(to);
+                    }
+                }
+                if *callee == OpRef::Const(c) {
+                    *callee = OpRef::Def(to);
+                }
+            }
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        out
+    }
+
     /// The definitions reachable from `roots`: through uses, `LET`s and
     /// operator arguments, but not into the TLA+ bodies of Java overrides,
     /// which are never evaluated. Indexed by [`DefId`].
@@ -854,6 +1019,40 @@ impl Ir {
             }
         }
         seen
+    }
+
+    /// Points every use of `d` at a new definition of the same name, and
+    /// returns it. A configuration entry on the uses of `d` is bound to the
+    /// new one, so that `d` itself keeps its body for an `H <- d`, which TLC
+    /// gives that body. The new definition must be replaced: its own body is
+    /// never to be evaluated.
+    pub fn split_uses(&mut self, d: DefId) -> DefId {
+        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+        let uses = DefId(self.defs.len() as u32);
+        for node in &mut self.exprs {
+            if let Expr::Def(x) = &mut node.expr
+                && *x == d
+            {
+                *x = uses;
+            }
+            for op in node.expr.op_refs_mut() {
+                if *op == OpRef::Def(d) {
+                    *op = OpRef::Def(uses);
+                }
+            }
+        }
+        let mut copy = self.def(d).clone();
+        let mut placeholder = self.node(copy.body).clone();
+        placeholder.expr = Expr::Bool(false);
+        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+        let body = ExprId(self.exprs.len() as u32);
+        self.exprs.push(placeholder);
+        let sema = self.sema_nodes.get(copy.body.index()).copied();
+        self.sema_nodes.extend(sema);
+        copy.body = body;
+        copy.recursive = false;
+        self.defs.push(copy);
+        uses
     }
 
     /// For each expression, the definition whose frame it is evaluated in

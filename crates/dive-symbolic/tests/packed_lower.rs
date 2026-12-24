@@ -8,6 +8,8 @@
 //! same modules, lower them with [`packed::lower`], render the program as
 //! the generator would and compare every field.
 //!
+//! The generator refused state constraints; the port lowers them.
+//!
 //! Three refusals cannot be reached through a document the bind accepts;
 //! they are checked on a bound model with its lanes or invariants altered.
 
@@ -22,7 +24,6 @@ use dive_symbolic::model::{Bound, Cx};
 use dive_symbolic::packed::lower;
 use dive_symbolic::packed::program::{Dag, Edge, INVALID, Program};
 use dive_symbolic::packed::rank;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{Error, Limits};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -162,15 +163,7 @@ fn bind(manager: &mut Manager, model: &Value) -> Outcome<Result<Bound, String>> 
 fn lower_bound(manager: &mut Manager, bound: &mut Bound) -> Result<Program, Error> {
     let limits = Limits::default();
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &ir,
-        manager,
-        &mut bound.model,
-        &*bound.dialect,
-        &limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, &limits);
     lower::lower(&mut cx)
 }
 
@@ -334,6 +327,20 @@ fn every_model_lowers_as_the_python_generator_does() -> Outcome<()> {
         let id = model["id"].as_str().ok_or("no id")?;
         let mut manager = Manager::new(&Limits::default()).map_err(text)?;
         match (program(&mut manager, model)?, model.get("refusal")) {
+            // The port lowers the constraints the generator refused.
+            // The wide one then meets the next refusal.
+            (lowered, Some(expected)) if *expected == "state constraints in compiled checking" => {
+                match lowered {
+                    Ok(program) => assert!(program.constraint.is_some(), "{id}: constraint"),
+                    Err(reason) => assert_eq!(
+                        (id, reason.as_str()),
+                        (
+                            "refuse-constraint-before-ranks",
+                            "wide compiled states require proved index symmetry"
+                        )
+                    ),
+                }
+            }
             (Err(reason), Some(expected)) => assert_eq!(reason, *expected, "{id}"),
             (Ok(program), None) => {
                 let bits: Vec<String> = program

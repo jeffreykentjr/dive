@@ -6,7 +6,7 @@
 //! - [`Model`]: the data, field for field what `SourceModel` holds;
 //! - [`Dialect`]: the methods a subclass overrides, as hooks;
 //! - the functions of the other modules, which take a [`Cx`] that lends them
-//!   the manager, the model, the dialect, the limits and the probe.
+//!   the manager, the model, the dialect and the limits.
 //!
 //! A [`Bound`] is a model with the dialect that built it; a session keeps the
 //! previous revision's `Bound` to reuse its layers.
@@ -29,7 +29,6 @@ use crate::error::{Coord, Error};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::ordered::OrderedMap;
-use crate::probe::Probe;
 use crate::pyrepr::Key;
 use crate::value::Value;
 
@@ -482,6 +481,10 @@ pub struct Model {
     /// operator's failing alternative, by refusal: each reached state is
     /// checked against them before its invariants are.
     pub invariant_partials: OrderedMap<String, Bdd>,
+    /// [`Model::invariant_partials`] without those of a `VIEW`, when the
+    /// model has one to check: TLC evaluates it only on the states it
+    /// fingerprints, so not on one a constraint excludes.
+    pub unviewed_partials: Option<OrderedMap<String, Bdd>>,
     /// How many times a partial operator's failing alternative was met
     /// ([`crate::ops::reached`]), refused or recorded: a `LET` value whose
     /// eager reading moves it is read where it is used instead.
@@ -564,6 +567,7 @@ impl Model {
             deferring: None,
             action_partials: OrderedMap::new(),
             invariant_partials: OrderedMap::new(),
+            unviewed_partials: None,
             partials_met: 0,
             record_layout: false,
             partial_logs: Vec::new(),
@@ -596,6 +600,43 @@ impl Model {
         states: &Bdd,
     ) -> Result<(), Error> {
         refuse_met(manager, states, &self.invariant_partials)
+    }
+
+    /// [`Model::check_invariant_partials`] on `states`, leaving the `VIEW`'s
+    /// out: for states TLC does not fingerprint.
+    ///
+    /// # Errors
+    ///
+    /// The partial operator's refusal; a stop.
+    pub fn check_unviewed_partials(
+        &self,
+        manager: &mut Manager,
+        states: &Bdd,
+    ) -> Result<(), Error> {
+        let partials = self
+            .unviewed_partials
+            .as_ref()
+            .unwrap_or(&self.invariant_partials);
+        refuse_met(manager, states, partials)
+    }
+
+    /// The invariant partials of reached `states`, the `VIEW`'s on the
+    /// `admitted` ones only.
+    ///
+    /// # Errors
+    ///
+    /// The partial operator's refusal; a stop.
+    pub fn check_state_partials(
+        &self,
+        manager: &mut Manager,
+        states: &Bdd,
+        admitted: &Bdd,
+    ) -> Result<(), Error> {
+        self.check_unviewed_partials(manager, states)?;
+        if self.unviewed_partials.is_some() {
+            self.check_invariant_partials(manager, admitted)?;
+        }
+        Ok(())
     }
 
     /// Joins `sources` into the invalid sources.
@@ -791,7 +832,6 @@ pub struct Cx<'a> {
     /// The session's limits.
     pub limits: &'a Limits,
     /// Where stage events go.
-    pub probe: &'a mut dyn Probe,
     pub(crate) image_threads: usize,
     pub(crate) adaptive_layers: bool,
     /// The layers a refinement pass starts from, and on [`Error::Grow`] the
@@ -819,7 +859,6 @@ impl<'a> Cx<'a> {
         model: &'a mut Model,
         dialect: &'a dyn Dialect,
         limits: &'a Limits,
-        probe: &'a mut dyn Probe,
     ) -> Self {
         Self {
             ir,
@@ -827,7 +866,6 @@ impl<'a> Cx<'a> {
             model,
             dialect,
             limits,
-            probe,
             image_threads: 1,
             adaptive_layers: false,
             resume: None,

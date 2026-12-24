@@ -34,6 +34,7 @@ pub mod finding;
 pub mod fixture;
 pub mod formats;
 pub mod induction;
+mod inferred;
 pub mod input;
 pub mod layout;
 pub mod limits;
@@ -47,7 +48,6 @@ pub mod packed;
 pub mod partition;
 pub mod path;
 pub mod predicate;
-pub mod probe;
 pub mod property;
 pub mod pyjson;
 pub mod pyrepr;
@@ -66,10 +66,11 @@ pub mod whole;
 pub mod witness;
 
 pub use error::{Error, LayoutExit, StopReason};
-pub use input::{Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry};
+pub use input::{
+    Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry, VIEW_OBLIGATION,
+};
 pub use limits::{CancelHook, Config, Limits};
 pub use ordered::OrderedMap;
-pub use probe::Probe;
 pub use pyjson::Json;
 pub use report::{Row, Status};
 pub use session::{Finding, Flow, Mode, Options, Session, Step};

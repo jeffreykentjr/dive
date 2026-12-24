@@ -46,8 +46,9 @@
 //! ```
 
 mod admission;
-use admission::check_config;
+pub(in crate::symbolic) use admission::VIEW_OBLIGATION;
 use admission::safety_only;
+use admission::{bind_viewing, check_config, check_substitutions, view_obligation};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -55,7 +56,7 @@ use std::sync::Arc;
 
 use dive_eval::ConstBinding;
 
-pub use dive_ir::{DefId, ExprId, Ir};
+pub use dive_ir::{ConstId, DeclId, DefId, ExprId, Ir};
 use dive_symbolic::input::sorted_ir;
 pub use dive_symbolic::input::{
     Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry,
@@ -146,7 +147,7 @@ pub fn capabilities() -> &'static [&'static str] {
 ///     "---- MODULE Flag ----\nVARIABLE on\nInit == on = FALSE\nNext == on' = ~on\n====\n",
 ///     &dive_api::dive_sema::Options::default(),
 /// );
-/// let refused = symbolic::export(&analysis, "INIT Init\nNEXT Next\nVIEW on\n", InputFormat::Safety, Profile::Default);
+/// let refused = symbolic::export(&analysis, "INIT Init\nNEXT Next\nPOSTCONDITION Next\n", InputFormat::Safety, Profile::Default);
 /// let Err(ExportError::Unsupported { feature }) = refused else {
 ///     return Err("expected a named refusal".into());
 /// };
@@ -402,6 +403,32 @@ fn named(
         .collect()
 }
 
+/// The constant operator of `decl` and the definition the configuration
+/// replaces it with (`Op <- D`), when the engines can apply `D` wherever
+/// `Op` is applied: `D` is a top-level constant-level pure definition of a
+/// module that is not instantiated, with `Op`'s number of parameters.
+fn operator_constant(m: &dive_model::Model, decl: DeclId) -> Option<(ConstId, DefId)> {
+    let declared = m.ir.decl(decl);
+    let id = declared.constant?;
+    if declared.arity == 0 || declared.substituted {
+        return None;
+    }
+    let Some(ConstBinding::Def(target)) = m.evaluator.constant_binding(id) else {
+        return None;
+    };
+    let target = m.evaluator.redirected(target);
+    let def = m.ir.def(target);
+    let forbidden = dive_ir::Effects::IMPURE.union(dive_ir::Effects::LIVE_TLCGET);
+    let applies = u32::try_from(def.params.len()) == Ok(declared.arity)
+        && def.params.iter().all(|param| param.arity == 0)
+        && def.scope == dive_ir::DefScope::TopLevel
+        && def.std.is_none()
+        && def.level == dive_ir::Level::Constant
+        && !def.effects.intersects(forbidden)
+        && !m.ir.module(def.module).instantiated;
+    applies.then_some((id, target))
+}
+
 fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, ExportError> {
     // A constant of an instantiated module that every instance renames is
     // no longer read; it is written with the value of its target.
@@ -426,8 +453,11 @@ fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, Expor
     for &decl in m.ir.consts() {
         let c = m.ir.decl(decl);
         let id = c.constant.ok_or_else(|| internal("constant"))?;
-        if m.evaluator.constant_binding(id).is_none()
-            && (inlined.contains(&id) || !declared.contains(&decl) && !renamed.contains_key(&id))
+        // An operator the export writes out is no longer read.
+        if operator_constant(m, decl).is_some()
+            || m.evaluator.constant_binding(id).is_none()
+                && (inlined.contains(&id)
+                    || !declared.contains(&decl) && !renamed.contains_key(&id))
         {
             constants.push(Constant::Value(serde_json::json!({ "set": [] })));
             continue;
@@ -540,6 +570,19 @@ fn substituted(
     dive_trace::value_json::to_json(&value, m.evaluator.options().ctx).map_err(unsupported)
 }
 
+/// The operators with parameters that the configuration replaces by `TRUE`
+/// or `FALSE`, which TLC admits for no other value.
+fn configured_booleans(m: &dive_model::Model) -> Vec<(DefId, bool)> {
+    (0..m.ir.defs().len())
+        .filter_map(|i| u32::try_from(i).ok().map(DefId))
+        .filter(|id| !m.ir.def(*id).params.is_empty())
+        .filter_map(|id| match m.evaluator.value_override(id)? {
+            dive_value::Value::Bool(value) => Some((id, value)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn value_overrides(
     m: &dive_model::Model,
 ) -> Result<BTreeMap<DefId, serde_json::Value>, ExportError> {
@@ -547,10 +590,11 @@ fn value_overrides(
     let mut overrides = BTreeMap::new();
     for (i, _) in m.ir.defs().iter().enumerate() {
         let id = DefId(u32::try_from(i).map_err(|e| internal(e.to_string()))?);
-        if m.evaluator.redirected(id) != id {
-            return Err(unsupported("unsupported operator substitution"));
-        }
-        if let Some(v) = m.evaluator.value_override(id) {
+        // `Op <- FALSE` for an operator with parameters is written into the
+        // specification instead ([`configured_booleans`]).
+        if let Some(v) = m.evaluator.value_override(id)
+            && m.ir.def(id).params.is_empty()
+        {
             overrides.insert(
                 id,
                 dive_trace::value_json::to_json(&v, ctx).map_err(unsupported)?,
@@ -582,7 +626,40 @@ fn exported(
     orbits: bool,
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
 ) -> Exported {
-    let resolved = ir.with_renamings_resolved();
+    // `Op <- Other` defines `Op` as `Other` for every reader.
+    let others: Vec<(DefId, DefId)> = (0..ir.defs().len())
+        .filter_map(|i| u32::try_from(i).ok().map(DefId))
+        .map(|id| (id, m.evaluator.redirected(id)))
+        .filter(|(from, to)| from != to)
+        .collect();
+    // A use of a standard operator means the definition the root module
+    // sees, so what the configuration says of that one comes first: it takes
+    // the applications, and a module-scoped entry on a copy does not. A
+    // value takes them only from such a competing entry.
+    let root_standard = ir.module(ir.root()).context.iter().filter_map(|(name, s)| {
+        let dive_ir::Symbol::Def(d) = *s else {
+            return None;
+        };
+        let std = ir.def(d).std;
+        let to = m.evaluator.redirected(d);
+        let configured = to != d
+            || (m.evaluator.value_override(d).is_some()
+                && others.iter().any(|(from, _)| ir.def(*from).std == std));
+        (!name.contains('!') && std.is_some() && configured).then_some((d, to))
+    });
+    let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
+    let redirected = ir.with_redirects(&redirects);
+    let redirected = redirected.as_ref().unwrap_or(ir);
+    let replaced = redirected.with_boolean_bodies(&configured_booleans(m));
+    let replaced = replaced.as_ref().unwrap_or(redirected);
+    let operators: Vec<(ConstId, DefId)> =
+        m.ir.consts()
+            .iter()
+            .filter_map(|&decl| operator_constant(m, decl))
+            .collect();
+    let resolved = replaced
+        .with_constant_operators(&operators)
+        .with_renamings_resolved();
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
@@ -640,7 +717,7 @@ fn bind(
     config: &str,
     format: InputFormat,
     profile: Profile,
-    searches: bool,
+    applies: Applies,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
     let (reading, binding) = profile_options(profile);
@@ -650,9 +727,9 @@ fn bind(
         |error| format!("invalid configuration: {}", error.message),
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
-    check_config(&cfg, orbits, searches)?;
-    let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
-        .map_err(|e| rejected(format!("{e:?}")))?;
+    check_config(&cfg, orbits, profile, applies.action_constraints)?;
+    check_substitutions(&cfg, ir)?;
+    let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies.failing_views)?;
     let symmetry = m
         .prepare_symmetry(
             &cfg,
@@ -698,6 +775,7 @@ fn bind(
         m.next.as_ref().ok_or_else(|| rejected("missing NEXT"))?,
     )?;
     let invariants = named(&m, &exported, &m.invariants)?;
+    let (read, invariants) = view_obligation(ir.clone(), invariants, viewed)?;
     let assumptions = m
         .assumptions
         .iter()
@@ -736,7 +814,7 @@ fn bind(
         format,
         init,
         invariants,
-        ir,
+        ir: read,
         next,
         overrides,
         profile,
@@ -830,7 +908,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile, false))
+    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default()))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -860,23 +938,35 @@ pub fn export_file(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
-    read_and_bind(module, config, format, profile, false)
+    read_and_bind(module, config, format, profile, Applies::default())
 }
 
-/// [`export_file`], for the exhaustive search of one revision (`searches`),
-/// which alone applies an `ACTION_CONSTRAINT`.
+/// What the run that reads an export does with the parts of a configuration
+/// that not every run honors.
+#[derive(Clone, Copy, Default)]
+pub(in crate::symbolic) struct Applies {
+    /// It visits every reachable state of one revision, so it can evaluate a
+    /// `VIEW` that could fail.
+    pub(in crate::symbolic) failing_views: bool,
+    /// It is the exhaustive symbolic search or `symbolic-path`, which alone
+    /// apply an `ACTION_CONSTRAINT`.
+    pub(in crate::symbolic) action_constraints: bool,
+}
+
+/// [`export_file`], for a caller that also [`Applies`] what the engines alone
+/// cannot take from the document.
 pub(in crate::symbolic) fn read_and_bind(
     module: &Path,
     config: &Path,
     format: InputFormat,
     profile: Profile,
-    searches: bool,
+    applies: Applies,
 ) -> Result<SymbolicInput, ExportError> {
     let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
         .map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile, searches))
+    on_binding_stack(|| bind(&ir, &text, format, profile, applies))
 }
 
 /// Runs the binding of an export on a stack that fits the deepest

@@ -124,12 +124,16 @@ mod core_rules;
 mod core_sample;
 #[path = "../core_sample_level.rs"]
 mod core_sample_level;
+#[path = "../core_self_substitution.rs"]
+mod core_self_substitution;
 #[path = "../core_sequence_replace.rs"]
 mod core_sequence_replace;
 #[path = "../core_simulate.rs"]
 mod core_simulate;
 #[path = "../core_split_operators.rs"]
 mod core_split_operators;
+#[path = "../core_standard_set.rs"]
+mod core_standard_set;
 #[path = "../core_startup_constants.rs"]
 mod core_startup_constants;
 #[path = "../core_storage.rs"]

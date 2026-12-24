@@ -1,0 +1,8 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a layout is inferred when the type invariant gives none (issues 2025-2027)","slice":"I3","entries":[
+{"answers":[{"depth":3,"distinct":22,"generated":29,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"dependent-bound","tlc":[{"depth":3,"distinct":22,"generated":29,"verdict":"success"}]},
+{"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Small"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"dependent-bound-violation","tlc":[{"depth":3,"distinct":10,"generated":10,"length":3,"property":"Small","verdict":"safety-violation"}]},
+{"answers":[{"depth":2,"ending":{"kind":"invariant","name":"TypeInvariant"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"dependent-bound-outside","tlc":[{"depth":2,"distinct":2,"generated":2,"length":2,"property":"TypeInvariant","verdict":"safety-violation"}]},
+{"answers":[{"depth":3,"distinct":8,"generated":9,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"dependent-bound-subset","tlc":[{"depth":3,"distinct":8,"generated":9,"verdict":"success"}]},
+{"answers":[{"depth":3,"distinct":22,"generated":29,"invariants":["TypeInvariant"],"layout":"inferred","reused":false,"verdict":"success"}],"exit":0,"id":"dependent-bound-later","tlc":[{"depth":3,"distinct":22,"generated":29,"verdict":"success"}]},
+{"answers":[{"depth":2,"ending":{"kind":"invariant","name":"TypeInvariant"},"layout":"inferred","length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"dependent-bound-function","tlc":[{"depth":2,"distinct":5,"generated":5,"length":2,"property":"TypeInvariant","verdict":"safety-violation"}]}
+]}

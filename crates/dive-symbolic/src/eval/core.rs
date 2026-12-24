@@ -26,8 +26,7 @@
 //! | `int(x)` of a decimal numeral over 4300 digits (`sys.int_max_str_digits`) | none: the exact value is used, and only a value outside the profile's range is refused |
 //! | `RecursionError` past the interpreter's recursion limit | none below [`EVAL_DEPTH_LIMIT`] levels, then `expression nesting exceeds the depth limit` |
 //!
-//! The probe compares such a refusal with the oracle's accidental one by
-//! stage and verdict only. The last two rows are declared differences
+//! The last two rows are declared differences
 //! (`tests/fixtures/declared/K2.toml`): Rust answers where
 //! Python fails by accident, and never refuses what Python accepts.
 //!
@@ -47,6 +46,8 @@ use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
+use crate::eval::named_sets;
+use crate::input::Profile;
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Scope,
@@ -579,7 +580,7 @@ fn open_frame(
     fill(cx, &mut frame, &mut operators)?;
     // A body written inside an update and applied under another reads the
     // caller's `@` in TLC.
-    let at_hidden = cx.model.doc.profile == crate::input::Profile::Tlc
+    let at_hidden = cx.model.doc.profile == Profile::Tlc
         && parent
             .as_ref()
             .and_then(|parent| parent.at_update())
@@ -1105,7 +1106,10 @@ fn replace(
     if let Value::Sequence(sequence) = &value {
         // A key that is no integer is refused, as `s[key]` is.
         if !matches!(key, Key::Int(_) | Key::BigInt(_)) {
-            super::structural::position(cx, sequence, key)?;
+            // An untyped model value is no position (ADR 0172; D-070).
+            if !(cx.model.doc.profile == Profile::Default && untyped_model(key)) {
+                super::structural::position(cx, sequence, key)?;
+            }
             return Ok(value);
         }
         // `s` itself where the index is past its length, without reading
@@ -1140,7 +1144,18 @@ fn replace(
         // f[x]]`: `f` itself for `k` outside its domain, as Core and TLC
         // give, without reading `e`. Where TLA+ does not say whether `k` is
         // in the domain, as for a string against integers, TLC errors.
-        if !function.0.keys().all(|member| distinct(key, member)) {
+        // TLC takes no model value on an interval domain (D-070), and a
+        // function value does not say how its domain was written.
+        let profile = cx.model.doc.profile;
+        let as_interval = profile == Profile::Tlc
+            && matches!(key, Key::Model(_))
+            && consecutive(function.0.keys());
+        if as_interval
+            || !function
+                .0
+                .keys()
+                .all(|member| distinct(key, member, profile))
+        {
             let truth = cx.manager.constant(true);
             ops::partial(cx, &truth, "EXCEPT index outside finite function domain")?;
         }
@@ -1152,14 +1167,46 @@ fn replace(
     Ok(copy.into())
 }
 
-/// Whether TLA+ determines that `left` and `right`, unequal keys, are
-/// different values (ADR 0172): values of one kind, an untyped model value
-/// against anything, a string against a tuple of another length, records with
-/// other fields and tuples of other lengths.
-fn distinct(left: &Key, right: &Key) -> bool {
+/// Whether `key` is certainly not the key `member`, a different one: what
+/// TLA+ determines in the default profile ([`differ`]), and what TLC
+/// compares without an error in its profile ([`tlc_differ`]).
+fn distinct(key: &Key, member: &Key, profile: Profile) -> bool {
+    match profile {
+        Profile::Default => differ(key, member),
+        Profile::Tlc => tlc_differ(key, member),
+    }
+}
+
+/// Whether `keys`, distinct, are the integers of an interval, as of `a..b`.
+fn consecutive<'a>(keys: impl Iterator<Item = &'a Key>) -> bool {
+    let integers: Option<Vec<i64>> = keys
+        .map(|key| match key {
+            Key::Int(value) => Some(*value),
+            _ => None,
+        })
+        .collect();
+    integers.is_some_and(
+        |integers| match (integers.iter().min(), integers.iter().max()) {
+            (Some(&low), Some(&high)) => {
+                u128::from(high.abs_diff(low)) + 1 == integers.len() as u128
+            }
+            _ => true,
+        },
+    )
+}
+
+/// A model value with no type, which is unequal to every other value.
+fn untyped_model(key: &Key) -> bool {
+    matches!(key, Key::Model(name) if name.chars().nth(1) != Some('_'))
+}
+
+/// Whether two unequal scalars are different values; `None` for a pair that
+/// holds a compound value.
+fn scalars_differ(left: &Key, right: &Key) -> Option<bool> {
     // A typed model value, `a_x`, compares only within its type.
     let typed = |name: &str| name.chars().nth(1) == Some('_');
-    match (left, right) {
+    let compound = |key: &Key| matches!(key, Key::Tuple(_) | Key::Record(_) | Key::Subset(_));
+    Some(match (left, right) {
         (Key::Str(_), Key::Str(_))
         | (Key::Int(_) | Key::BigInt(_), Key::Int(_) | Key::BigInt(_))
         | (Key::Bool(_), Key::Bool(_)) => left != right,
@@ -1167,16 +1214,68 @@ fn distinct(left: &Key, right: &Key) -> bool {
             a != b && (!typed(a) || !typed(b) || a.chars().next() == b.chars().next())
         }
         (Key::Model(name), _) | (_, Key::Model(name)) => !typed(name),
+        _ if compound(left) || compound(right) => return None,
+        _ => false,
+    })
+}
+
+/// Whether TLA+ determines that `left` and `right` are different (ADR 0172):
+/// scalars of one kind, an untyped model value against anything, functions
+/// with domains of different sizes (a string is a tuple of its characters),
+/// records with other fields, tuples and records with a component that
+/// differs, and sets with a member that differs from every member of the
+/// other.
+fn differ(left: &Key, right: &Key) -> bool {
+    if let Some(answer) = scalars_differ(left, right) {
+        return answer;
+    }
+    let missing = |a: &[Key], b: &[Key]| a.iter().any(|a| b.iter().all(|b| differ(a, b)));
+    match (left, right) {
         (Key::Str(text), Key::Tuple(members)) | (Key::Tuple(members), Key::Str(text)) => {
             text.chars().count() != members.len()
         }
+        (Key::Tuple(members), Key::Record(entries))
+        | (Key::Record(entries), Key::Tuple(members)) => members.len() != entries.len(),
         (Key::Tuple(a), Key::Tuple(b)) => {
-            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| distinct(a, b))
+            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| differ(a, b))
         }
         (Key::Record(a), Key::Record(b)) => {
             a.len() != b.len()
                 || a.iter().zip(b).any(|((f, _), (g, _))| f != g)
-                || a.iter().zip(b).any(|((_, a), (_, b))| distinct(a, b))
+                || a.iter().zip(b).any(|((_, a), (_, b))| differ(a, b))
+        }
+        (Key::Subset(a), Key::Subset(b)) => missing(a, b) || missing(b, a),
+        _ => false,
+    }
+}
+
+/// Whether TLC compares `left` and `right` as unequal without an error: it
+/// orders tuples by length and then by their first unequal components, and
+/// sets by size. Where its order of record fields or set members decides
+/// which components it meets, every pair it could meet has to compare.
+fn tlc_differ(left: &Key, right: &Key) -> bool {
+    if let Some(answer) = scalars_differ(left, right) {
+        return answer;
+    }
+    let compares = |a: &Key, b: &Key| a == b || tlc_differ(a, b);
+    match (left, right) {
+        (Key::Tuple(a), Key::Tuple(b)) => {
+            a.len() != b.len()
+                || a.iter()
+                    .zip(b)
+                    .find(|(a, b)| a != b)
+                    .is_some_and(|(a, b)| tlc_differ(a, b))
+        }
+        (Key::Record(a), Key::Record(b)) => {
+            a.len() != b.len()
+                || (left != right
+                    && a.iter().all(|(field, a)| {
+                        b.iter().all(|(other, b)| field != other || compares(a, b))
+                    }))
+        }
+        (Key::Subset(a), Key::Subset(b)) => {
+            a.len() != b.len()
+                || (left != right && a.iter().all(|a| b.iter().all(|b| compares(a, b))))
         }
         _ => false,
     }
@@ -1187,8 +1286,9 @@ fn distinct(left: &Key, right: &Key) -> bool {
 /// `r.f` or `t[i]` reads it, and each alternative of the new value joins each
 /// alternative under both conditions. An alternative whose domain lacks a
 /// `key` of its own kind, a field name or a position, is unchanged, and `e`
-/// is not read for it; a key of another kind is refused, as TLC errors. Padding alternatives are
-/// skipped, as in `r.f`.
+/// is not read for it, as for a record and a tuple of another length than each
+/// field name (D-068). Another key of another kind is refused, as TLC errors.
+/// Padding alternatives are skipped, as in `r.f`.
 fn replace_component(
     cx: &mut Cx<'_>,
     wholes: &Atom,
@@ -1216,6 +1316,21 @@ fn replace_component(
                 .and_then(|position| position.checked_sub(1))
                 .and_then(|at| components.get(at).map(|member| (at, member))),
             (Key::Tuple(_), Key::BigInt(_)) => None,
+            // A tuple that is no field name, as a string of another length
+            // is not (D-068).
+            (Key::Record(entries), Key::Tuple(_))
+                if entries.iter().all(|(field, _)| {
+                    distinct(key, &Key::Str(field.clone()), cx.model.doc.profile)
+                }) =>
+            {
+                None
+            }
+            // An untyped model value is no field name or position (D-070).
+            (Key::Record(_) | Key::Tuple(_), _)
+                if cx.model.doc.profile == Profile::Default && untyped_model(key) =>
+            {
+                None
+            }
             (Key::Record(_) | Key::Tuple(_), _) => {
                 return Err(Error::refusal(
                     "EXCEPT index outside finite function domain",
@@ -1669,13 +1784,16 @@ fn evaluate_operands(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<(), Error> {
+    if let Some((body, frame)) = named_sets::follow(cx, set, env, assigned)? {
+        return cx.nested(|cx| evaluate_operands(cx, body, &frame, assigned));
+    }
     if integer_set(cx, set)?.is_some() {
         return Ok(());
     }
     if let Some(range) = seq_range(cx, set)? {
         return cx.nested(|cx| evaluate_operands(cx, range, env, assigned));
     }
-    if !pointwise_set(cx, set)? {
+    if !pointwise_set(cx, set, Some(env))? {
         eval::eval(cx, set, env, assigned)?;
         return Ok(());
     }
@@ -1684,6 +1802,12 @@ fn evaluate_operands(
             let (domain, range) = (*domain, *range);
             eval::eval(cx, domain, env, assigned)?;
             cx.nested(|cx| evaluate_operands(cx, range, env, assigned))
+        }
+        Expr::RecordSet(fields) => {
+            for field in &**fields {
+                cx.nested(|cx| evaluate_operands(cx, field.value, env, assigned))?;
+            }
+            Ok(())
         }
         Expr::Builtin { args, .. } => {
             for &operand in &**args {
@@ -1696,17 +1820,51 @@ fn evaluate_operands(
     }
 }
 
+/// Whether `set` is `Nat`, `Int` or a set read point by point.
+///
+/// # Errors
+///
+/// A malformed specification.
+pub fn by_member(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Error> {
+    Ok(integer_set(cx, set)?.is_some() || pointwise_set(cx, set, env)?)
+}
+
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
 /// `Int` with one bound name (`{n \in Nat : P}`), or a difference whose left
 /// operand is one of these or `Nat` or `Int` (`Nat \ {0}`), alone or as such a
-/// codomain. Bare `Nat` and `Int` are decided by [`integer_membership`].
-fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
+/// codomain; `Seq(S)`; a union or a set of records with such a part; and a
+/// name for any of these ([`named_sets`]). Bare `Nat` and `Int` are decided
+/// by [`integer_membership`].
+fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Error> {
     match &eval::node(cx.ir, set)?.expr {
-        Expr::FcnSet { range, .. } => {
-            Ok(integer_set(cx, *range)?.is_some() || pointwise_set(cx, *range)?)
+        Expr::FcnSet { range, .. } => by_member(cx, *range, env),
+        Expr::Builtin {
+            op: BuiltinOp::Cup,
+            args,
+        } => {
+            for &operand in &**args {
+                if by_member(cx, operand, env)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
         }
+        Expr::RecordSet(fields) => {
+            for field in &**fields {
+                if by_member(cx, field.value, env)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Expr::Def(_)
+        | Expr::Local(_)
+        | Expr::Apply {
+            callee: OpRef::Def(_),
+            ..
+        } => named_sets::named_by_member(cx, set, env),
         Expr::SetFilter { bound, .. } => Ok(!bound.tuple
             && bound.vars.len() == 1
             && match bound.domain {
@@ -1717,11 +1875,60 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
             op: BuiltinOp::SetMinus,
             args,
         } => match args.first() {
-            Some(&left) => Ok(integer_set(cx, left)?.is_some() || pointwise_set(cx, left)?),
+            Some(&left) => by_member(cx, left, env),
             None => Ok(false),
         },
         _ => Ok(seq_range(cx, set)?.is_some()),
     }
+}
+
+/// Whether `value` is in the difference of `args`. The right operand is read
+/// only for a member of the left one; TLC evaluates the operand set first,
+/// so it can fail where this does not (D-062).
+fn difference_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    args: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let &[left, right] = args else {
+        return Err(Error::Bug("a difference without two operands".to_owned()));
+    };
+    let inside = cx.nested(|cx| pointwise_membership(cx, value, left, env, assigned))?;
+    if cx.manager.is_false(&inside) {
+        return Ok(inside);
+    }
+    let removed = ops::narrowed(cx, &inside, |cx| {
+        cx.nested(|cx| pointwise_membership(cx, value, right, env, assigned))
+    })?;
+    let kept = cx.manager.not(&removed)?;
+    cx.manager.and(&inside, &kept)
+}
+
+/// Whether `value` is in the union `set` of `args`. As TLC does, the right
+/// operand is read only for a value that is not in the left one.
+fn union_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    set: ExprId,
+    args: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let &[left, right] = args else {
+        return Err(Error::Bug("a union without two operands".to_owned()));
+    };
+    evaluate_operands(cx, set, env, assigned)?;
+    let first = cx.nested(|cx| pointwise_membership(cx, value, left, env, assigned))?;
+    let rest = cx.manager.not(&first)?;
+    if cx.manager.is_false(&rest) {
+        return Ok(first);
+    }
+    let second = ops::narrowed(cx, &rest, |cx| {
+        cx.nested(|cx| pointwise_membership(cx, value, right, env, assigned))
+    })?;
+    cx.manager.or(&first, &second)
 }
 
 /// Whether `value` is in `set`, decided point by point and never by
@@ -1744,13 +1951,16 @@ fn pointwise_membership(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Bdd, Error> {
+    if let Some((body, frame)) = named_sets::follow(cx, set, env, assigned)? {
+        return cx.nested(|cx| pointwise_membership(cx, value, body, &frame, assigned));
+    }
     if let Some(signed) = integer_set(cx, set)? {
         return integer_present(cx, value, signed);
     }
     if let Some(range) = seq_range(cx, set)? {
         // `Seq(Nat)` and the like stay point by point; a finite `S` is
         // evaluated once.
-        let space = if integer_set(cx, range)?.is_some() || pointwise_set(cx, range)? {
+        let space = if by_member(cx, range, Some(env))? {
             evaluate_operands(cx, range, env, assigned)?;
             None
         } else {
@@ -1775,7 +1985,7 @@ fn pointwise_membership(
                 .map(|key| (key.clone(), truth.clone()))
                 .collect();
             let mut inside = dialect::same(cx, &Value::from(keys), &domain)?;
-            let codomain = if integer_set(cx, range)?.is_some() || pointwise_set(cx, range)? {
+            let codomain = if by_member(cx, range, Some(env))? {
                 None
             } else {
                 Some(eval::eval(cx, range, env, assigned)?)
@@ -1791,7 +2001,7 @@ fn pointwise_membership(
             }
             Ok(inside)
         }
-        Expr::SetFilter { bound, pred } if pointwise_set(cx, set)? => {
+        Expr::SetFilter { bound, pred } if pointwise_set(cx, set, Some(env))? => {
             let (pred, slot) = (*pred, bound.vars[0]);
             let signed = match bound.domain {
                 Some(domain) => integer_set(cx, domain)? == Some(true),
@@ -1817,22 +2027,20 @@ fn pointwise_membership(
         Expr::Builtin {
             op: BuiltinOp::SetMinus,
             args,
-        } if pointwise_set(cx, set)? => {
-            let &[left, right] = &**args else {
-                return Err(Error::Bug("a difference without two operands".to_owned()));
-            };
-            let inside = cx.nested(|cx| pointwise_membership(cx, value, left, env, assigned))?;
-            if cx.manager.is_false(&inside) {
-                return Ok(inside);
-            }
-            // Read the right operand only for a member of the left one. TLC
-            // evaluates the operand set first, so it can fail where this
-            // does not (D-062).
-            let removed = ops::narrowed(cx, &inside, |cx| {
-                cx.nested(|cx| pointwise_membership(cx, value, right, env, assigned))
-            })?;
-            let kept = cx.manager.not(&removed)?;
-            cx.manager.and(&inside, &kept)
+        } if pointwise_set(cx, set, Some(env))? => {
+            difference_membership(cx, value, args, env, assigned)
+        }
+        Expr::Builtin {
+            op: BuiltinOp::Cup,
+            args,
+        } if pointwise_set(cx, set, Some(env))? => {
+            union_membership(cx, value, set, args, env, assigned)
+        }
+        Expr::RecordSet(fields) if pointwise_set(cx, set, Some(env))? => {
+            evaluate_operands(cx, set, env, assigned)?;
+            named_sets::record_membership(cx, value, fields, &mut |cx, item, part| {
+                cx.nested(|cx| pointwise_membership(cx, item, part, env, assigned))
+            })
         }
         _ => {
             let space = eval::eval(cx, set, env, assigned)?;
@@ -1891,7 +2099,7 @@ pub fn builtin(
     {
         return integer_membership(cx, op, &a, signed);
     }
-    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn) && pointwise_set(cx, second)? {
+    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn) && pointwise_set(cx, second, Some(env))? {
         let inside = pointwise_membership(cx, &a, second, env, assigned)?;
         return Ok(Value::Bool(if op == BuiltinOp::NotIn {
             cx.manager.not(&inside)?
