@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a reached step that leaves the declared layout is searched over an inferred layout (#2024)","slice":"N1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a refined pass that leaves the declared layout is searched over an inferred layout (#2024)","slice":"N1","entries":[
 {"answers":[{"layout":"Layout","property":"Safety","result":"proved"}],"exit":0,"id":"named-ring","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
 {"answers":[{"reason":"undischarged Inc preservation clause 1; symbolic source valuation {'pc': 'a', 'n': 1, 'pair': {'seq': [0, 1]}}","result":"inconclusive"}],"exit":3,"id":"named-ring-weak"},
 {"answers":[{"reason":"undischarged safety implication; symbolic source valuation {'pc': 'a', 'n': 2, 'pair': {'seq': [0, 1]}}","result":"inconclusive"}],"exit":3,"id":"named-ring-unsafe"},
