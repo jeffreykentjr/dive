@@ -74,11 +74,10 @@ path = "conformance/corpus/bits-override"
 license = "MIT"
 layout = "examples-manifest"
 
-# `Bits` reached only through INSTANCE, where TLC keeps the TLA+ body beside
-# Bits.class.
+# CONSTRAINT under the compiled search, graded against the pinned TLC.
 [[corpus]]
-id = "bits-instance"
-path = "conformance/corpus/bits-instance"
+id = "compiled-constraint"
+path = "conformance/corpus/compiled-constraint"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -797,6 +796,13 @@ path = "conformance/corpus/except-record-tuple-key"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT at keys of another shape than the domain's (#2168, #2169).
+[[corpus]]
+id = "except-key-shapes"
+path = "conformance/corpus/except-key-shapes"
+license = "MIT"
+layout = "examples-manifest"
+
 # CHOOSE over records, tuples and sets in the symbolic strategies (#2150).
 [[corpus]]
 id = "symbolic-choose-compound"
@@ -897,5 +903,20 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-power"
 path = "conformance/corpus/symbolic-power"
+license = "MIT"
+layout = "examples-manifest"
+
+# A cfg substitution naming a standard set that also has a cfg value (#2188).
+[[corpus]]
+id = "substitution-standard-set"
+path = "conformance/corpus/substitution-standard-set"
+license = "MIT"
+layout = "examples-manifest"
+
+# `Bits` reached only through INSTANCE, where TLC keeps the TLA+ body beside
+# Bits.class.
+[[corpus]]
+id = "bits-instance"
+path = "conformance/corpus/bits-instance"
 license = "MIT"
 layout = "examples-manifest"
