@@ -507,7 +507,8 @@ the reachable ones, and only when that set is inductive; otherwise the row
 names the failing obligation in `predicate_not_written` and no file is
 written. `--verify-predicate` proves an edited model safe with the file, even
 when process names, their number or the order of statuses change.
-`--prove-inductive` proves the support directly.
+`--prove-inductive` proves the support directly. Core evaluates any `ASSUME`
+first; a false one ends the check with `assumption-failure`.
 
 ## Finite-induction certificates
 
@@ -523,6 +524,11 @@ configured invariants against the certificate, including successors that
 leave a state constraint. Passing `--verify-predicate IN --write-predicate OUT`
 transfers a candidate from another proof and writes a certificate for the
 current model.
+
+The configuration names `INIT` and `NEXT`, or a `SPECIFICATION`, of which the
+safety part is checked. A false `ASSUME` ends the check with
+`assumption-failure`. `SYMMETRY`, `VIEW`, `ACTION_CONSTRAINT` and properties
+are refused.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and
@@ -751,10 +757,10 @@ the number of states.
 These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
-- temporal properties, fairness, `VIEW` under `--compat=tlc` or one that is more
-  than state variables and literals in tuples and records, `ACTION_CONSTRAINT`
-  outside an exhaustive `symbolic` check of one revision or a `symbolic-path`
-  check, both without symmetry, stateful
+- temporal properties, fairness, `VIEW` under `--compat=tlc`, in proofs and path
+  queries a `VIEW` that is more than state variables and literals in tuples and
+  records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
+  revision or a `symbolic-path` check, both without symmetry, stateful
   operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
@@ -763,10 +769,10 @@ feature:
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
   Operator substitutions (`Op <- Other`) and module-scoped bindings
-  (`Op <- [M] Other`) are read as `dive check` reads them. A substitution
-  whose target is itself configured, such as `H <- B` beside
-  `B <- [M] E`, and operator constants with parameters (`Op(a) = v`) are
-  refused;
+  (`Op <- [M] Other`) are read as `dive check` reads them, including
+  `H <- B` beside `B <- [M] E`. A substitution whose target is otherwise
+  configured, such as by `B = [M] 7`, and operator constants with parameters
+  (`Op(a) = v`) are refused;
 - any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and

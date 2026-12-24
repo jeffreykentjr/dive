@@ -106,10 +106,9 @@ fn replaced_constant_operators_agree_with_tlc() {
 }
 
 /// TLC gives `H <- B` the body of `B` although `B` has an entry of its own,
-/// and violates `Safe`. The strategies refuse the configuration and report
-/// no success.
+/// and violates `Safe`, as the strategies must.
 #[test]
-fn a_substitution_of_a_configured_target_is_refused() {
+fn a_substitution_takes_the_body_of_a_configured_target() {
     let directory =
         repository("conformance/corpus/symbolic-front-end/specifications/OverrideChained");
     let golden = std::fs::read_to_string(repository(
@@ -128,7 +127,7 @@ fn a_substitution_of_a_configured_target_is_refused() {
     let row = rows.pop().expect("a row");
     assert_eq!(
         row.get("verdict"),
-        Some(&Json::from("unsupported")),
+        Some(&Json::from("invariant-violation")),
         "{row:?}"
     );
 }

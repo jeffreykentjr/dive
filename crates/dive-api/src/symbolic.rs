@@ -46,8 +46,9 @@
 //! ```
 
 mod admission;
+pub(in crate::symbolic) use admission::VIEW_OBLIGATION;
 use admission::safety_only;
-use admission::{check_config, check_substitutions, total_view};
+use admission::{bind_viewing, check_config, check_substitutions, view_obligation};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -716,7 +717,7 @@ fn bind(
     config: &str,
     format: InputFormat,
     profile: Profile,
-    searches: bool,
+    applies: Applies,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
     let (reading, binding) = profile_options(profile);
@@ -726,11 +727,9 @@ fn bind(
         |error| format!("invalid configuration: {}", error.message),
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
-    check_config(&cfg, orbits, profile, searches)?;
+    check_config(&cfg, orbits, profile, applies.action_constraints)?;
     check_substitutions(&cfg, ir)?;
-    let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
-        .map_err(|e| rejected(format!("{e:?}")))?;
-    total_view(&m)?;
+    let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies.failing_views)?;
     let symmetry = m
         .prepare_symmetry(
             &cfg,
@@ -776,6 +775,7 @@ fn bind(
         m.next.as_ref().ok_or_else(|| rejected("missing NEXT"))?,
     )?;
     let invariants = named(&m, &exported, &m.invariants)?;
+    let (read, invariants) = view_obligation(ir.clone(), invariants, viewed)?;
     let assumptions = m
         .assumptions
         .iter()
@@ -814,7 +814,7 @@ fn bind(
         format,
         init,
         invariants,
-        ir,
+        ir: read,
         next,
         overrides,
         profile,
@@ -908,7 +908,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile, false))
+    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default()))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -938,23 +938,35 @@ pub fn export_file(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
-    read_and_bind(module, config, format, profile, false)
+    read_and_bind(module, config, format, profile, Applies::default())
 }
 
-/// [`export_file`], for a search that applies an `ACTION_CONSTRAINT`
-/// (`searches`): the exhaustive search of one revision and `symbolic-path`.
+/// What the run that reads an export does with the parts of a configuration
+/// that not every run honors.
+#[derive(Clone, Copy, Default)]
+pub(in crate::symbolic) struct Applies {
+    /// It visits every reachable state of one revision, so it can evaluate a
+    /// `VIEW` that could fail.
+    pub(in crate::symbolic) failing_views: bool,
+    /// It is the exhaustive symbolic search or `symbolic-path`, which alone
+    /// apply an `ACTION_CONSTRAINT`.
+    pub(in crate::symbolic) action_constraints: bool,
+}
+
+/// [`export_file`], for a caller that also [`Applies`] what the engines alone
+/// cannot take from the document.
 pub(in crate::symbolic) fn read_and_bind(
     module: &Path,
     config: &Path,
     format: InputFormat,
     profile: Profile,
-    searches: bool,
+    applies: Applies,
 ) -> Result<SymbolicInput, ExportError> {
     let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
         .map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile, searches))
+    on_binding_stack(|| bind(&ir, &text, format, profile, applies))
 }
 
 /// Runs the binding of an export on a stack that fits the deepest

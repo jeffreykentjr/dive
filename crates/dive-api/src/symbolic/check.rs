@@ -4,6 +4,7 @@
 //! a strategy fills that file and leaves this one alone. The option rules
 //! are in [`usage`](super::usage).
 
+use super::VIEW_OBLIGATION;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::{
     Constant, Error, Flow, InputFormat, Json, Options, Profile, Row, Session, SymbolicInput,
@@ -59,6 +60,7 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     let rows = &mut |row: &Row| {
         let mut row = row.clone();
         row.insert("profile", profile);
+        hide_view_obligation(&mut row);
         if !not_applied.is_empty() {
             let names = not_applied.iter().map(|name| Json::from(*name));
             row.insert("not_applied", Json::Array(names.collect()));
@@ -73,6 +75,15 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
         rows(&Row::terminal(&error));
         Outcome::Done(error.status())
     }))
+}
+
+/// Takes the obligation that evaluates a `VIEW` out of the row's invariants.
+fn hide_view_obligation(row: &mut Row) {
+    if let Some(Json::Array(names)) = row.get("invariants") {
+        let mut names = names.clone();
+        names.retain(|name| *name != Json::from(VIEW_OBLIGATION));
+        row.insert("invariants", Json::Array(names));
+    }
 }
 
 /// The configuration statements a check accepts and does not apply, so
