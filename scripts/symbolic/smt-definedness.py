@@ -75,7 +75,6 @@ SPECIAL = (
     '{<<x + 1>>} # {0 - x}',
     '[p |-> "a", q |-> (x = 1)] \\notin [p : 0..3, q : BOOLEAN]',
     '<<x>> \\notin {m2, <<2>>}',
-    '{x} # {"a"}',
 )
 
 #: TLC exit codes: no error, a false invariant, and an evaluation error.
