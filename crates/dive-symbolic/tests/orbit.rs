@@ -7,7 +7,6 @@ use std::sync::Arc;
 use dive_symbolic::bdd::Manager;
 use dive_symbolic::input::{Constant, InputFormat, NamedExpr, SymbolicInput};
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::{Error, Limits, orbit};
 use serde_json::{Value, json};
 
@@ -71,15 +70,7 @@ fn prove(source: &str) -> Test<Result<Value, Error>> {
         let limits = Limits::default();
         let mut manager = Manager::new(&limits)?;
         let atoms = ["A", "B", "C"].map(str::to_owned);
-        orbit::prove(
-            &mut manager,
-            &input,
-            Some("TypeOK"),
-            &atoms,
-            &limits,
-            &mut Silent,
-        )?
-        .dumps()
+        orbit::prove(&mut manager, &input, Some("TypeOK"), &atoms, &limits)?.dumps()
     })?;
     Ok(match row {
         Ok(row) => Ok(serde_json::from_str(&row)?),

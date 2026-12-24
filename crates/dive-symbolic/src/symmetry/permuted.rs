@@ -32,7 +32,6 @@ use crate::limits::Limits;
 use crate::model::{Bits, Bound, Counts, Cx, Effect};
 use crate::ordered::OrderedMap;
 use crate::partition;
-use crate::probe::{self, Probe};
 use crate::recheck;
 use crate::symmetry::group::{self, Group, rename_value};
 use crate::value::Value;
@@ -156,15 +155,11 @@ fn orbit_counts(
 }
 
 /// Binds `request` under value-permutation symmetry: the retry of
-/// [`bind::step`]. As the outermost binder it frames the
-/// bind for the probe: [`Probe::begin`] with `permuted` first, the source
-/// pipeline through [`bind::source_model`] on
-/// the document without its symmetry, its own proof of each generator,
-/// [`bind::bound`], then the `permutations` events.
+/// [`bind::step`]: the source pipeline through [`bind::source_model`] on the
+/// document without its symmetry, then its own proof of each generator.
 ///
 /// The group is verified first ([`group::finite_group`]). Under refinement
-/// every learned member brings all its images. The proofs run at the stage
-/// the source pipeline ends in, `effects`: every generator maps each
+/// every learned member brings all its images. In the proofs, every generator maps each
 /// variable's finite domain and every scalar alphabet onto itself, and
 /// preserves `Init`, the constraint, the invariants and the multiset of
 /// merged action witnesses.
@@ -177,27 +172,7 @@ fn orbit_counts(
 /// `finite scalar alphabet is not closed under symmetry`, `unequal permuted
 /// field types`, `asymmetric Init, constraint or invariant`, `asymmetric
 /// action witnesses`), a stop, or [`Error::Grow`] under refinement.
-pub fn bind(
-    manager: &mut Manager,
-    request: &Request<'_>,
-    limits: &Limits,
-    probe: &mut dyn Probe,
-) -> Result<Bound, Error> {
-    probe.begin("permuted");
-    let result = bind_permuted(manager, request, limits, probe);
-    if let Err(error) = &result {
-        probe.failed(error);
-    }
-    result
-}
-
-/// The body of [`bind()`], inside its probe framing.
-fn bind_permuted(
-    manager: &mut Manager,
-    request: &Request<'_>,
-    limits: &Limits,
-    probe: &mut dyn Probe,
-) -> Result<Bound, Error> {
+pub fn bind(manager: &mut Manager, request: &Request<'_>, limits: &Limits) -> Result<Bound, Error> {
     let Some(declaration) = &request.input.symmetry else {
         return Err(Error::Bug(
             "value-permutation symmetry without a configured symmetry".to_owned(),
@@ -252,17 +227,13 @@ fn bind_permuted(
         Box::new(Permuted::default()),
         &plan,
         limits,
-        probe,
     )?;
     bound.model.symmetry = true;
     bound.model.doc = request.input.clone();
-    let permutations = prove(manager, &mut bound, &group, &mappings, limits, probe)?;
+    let permutations = prove(manager, &mut bound, &group, &mappings, limits)?;
     bound.dialect = Box::new(Permuted {
         permutations: permutations.clone(),
     });
-    bind::bound(manager, &mut bound, limits, probe)?;
-    probe::permuted::permutations(manager, probe, &permutations)?;
-    probe.stage("layer");
     Ok(bound)
 }
 
@@ -275,17 +246,9 @@ pub(crate) fn prove(
     group: &Group,
     mappings: &[(Vec<usize>, OrderedMap<String, String>)],
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Permutations, Error> {
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut cx = Cx::new(
-        &ir,
-        manager,
-        &mut bound.model,
-        &*bound.dialect,
-        limits,
-        probe,
-    );
+    let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, limits);
     let mapping_of = |perm: &[usize]| {
         mappings
             .iter()
