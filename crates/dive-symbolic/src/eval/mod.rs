@@ -35,7 +35,7 @@ pub mod choose;
 pub mod comprehension;
 pub mod core;
 pub mod domain;
-mod families;
+pub(crate) mod families;
 pub mod named_sets;
 pub mod numeric;
 pub mod pair_exclusion;

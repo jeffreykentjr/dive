@@ -277,9 +277,9 @@ fn witness(
     values: &Assigned,
 ) -> Result<(Bdd, Effect), Error> {
     let none = cx.manager.constant(false);
-    let recorded = std::mem::replace(&mut cx.model.invalid_sources, none);
+    let recorded = cx.model.swap_invalid(none);
     let change = dialect::encode(cx, values, Some(&guard));
-    let outside = std::mem::replace(&mut cx.model.invalid_sources, recorded);
+    let outside = cx.model.swap_invalid(recorded);
     let change = change?;
     let inside = cx.manager.not(&outside)?;
     let guard = cx.manager.and(&guard, &inside)?;

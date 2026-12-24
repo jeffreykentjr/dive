@@ -610,6 +610,12 @@ impl Model {
         Ok(())
     }
 
+    /// Puts `sources` in place of the invalid sources and returns what was
+    /// there: for an encoding whose escapes the caller reads by itself.
+    pub(crate) fn swap_invalid(&mut self, sources: Bdd) -> Bdd {
+        std::mem::replace(&mut self.invalid_sources, sources)
+    }
+
     /// Whether any invalid source is recorded.
     #[must_use]
     pub fn has_invalid(&self, manager: &Manager) -> bool {
