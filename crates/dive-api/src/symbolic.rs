@@ -45,6 +45,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod admission;
+use admission::check_config;
+use admission::safety_only;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -92,6 +96,7 @@ pub static IMPLEMENTATION: std::sync::LazyLock<String> = std::sync::LazyLock::ne
 
 mod budget;
 mod check;
+mod constants;
 mod core_search;
 mod exit;
 mod files;
@@ -329,54 +334,13 @@ fn reaches_substitution(ir: &Ir, root: ExprId) -> bool {
     false
 }
 
-/// Whether `e` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
-/// conjunctions, universal quantifiers, labels, instance substitutions and
-/// definitions.
-///
-/// `seen` holds the definitions already decided, so a definition shared by
-/// several conjuncts is walked once.
-fn fairness(
-    ir: &Ir,
-    e: ExprId,
-    depth: usize,
-    seen: &mut std::collections::HashMap<DefId, bool>,
-) -> bool {
-    use dive_ir::{Expr, JunctionKind, OpRef, QuantKind};
-    if depth > 64 {
-        return false;
-    }
-    let mut def_body = |d: DefId| {
-        if let Some(&known) = seen.get(&d) {
-            return known;
-        }
-        let def = ir.def(d);
-        let fair = def.std.is_none() && fairness(ir, def.body, depth + 1, seen);
-        seen.insert(d, fair);
-        fair
-    };
-    match ir.expr(e) {
-        Expr::Wf { .. } | Expr::Sf { .. } => true,
-        Expr::Quant {
-            kind: QuantKind::Forall,
-            body,
-            ..
-        }
-        | Expr::Label { body, .. }
-        | Expr::Subst { body, .. } => fairness(ir, *body, depth + 1, seen),
-        Expr::Junction {
-            kind: JunctionKind::And,
-            items,
-            ..
-        } => items
-            .iter()
-            .all(|&item| fairness(ir, item, depth + 1, seen)),
-        Expr::Def(d)
-        | Expr::Apply {
-            callee: OpRef::Def(d),
-            ..
-        } => def_body(*d),
-        _ => false,
-    }
+/// The expressions of `named` in the exported specification.
+fn predicates(
+    m: &dive_model::Model,
+    exported: &Exported,
+    named: &[dive_model::Named],
+) -> Result<Vec<ExprId>, ExportError> {
+    named.iter().map(|p| role(m, exported, &p.pred)).collect()
 }
 
 /// The specification the engines read, and what each role's expression is
@@ -438,35 +402,6 @@ fn named(
         .collect()
 }
 
-fn check_config(cfg: &dive_config::ModelConfig, orbits: bool) -> Result<(), ExportError> {
-    if (!orbits && !cfg.properties.is_empty())
-        || !cfg.action_constraints.is_empty()
-        || cfg.view.is_some()
-        || cfg.alias.is_some()
-        || !cfg.postconditions.is_empty()
-        || cfg.periodic.is_some()
-        || cfg.rl_reward.is_some()
-        || !cfg.possible.is_empty()
-    {
-        return Err(unsupported(
-            "symbolic checking admits safety invariants and deadlock only",
-        ));
-    }
-    if cfg.constants.iter().any(|entry| {
-        !matches!(entry,
-        dive_config::ConstantEntry::Assignment { args, module: None, .. } if args.is_empty())
-            && !matches!(
-                entry,
-                dive_config::ConstantEntry::Substitution { module: None, .. }
-            )
-    }) {
-        return Err(unsupported(
-            "unsupported scoped or operator constant binding",
-        ));
-    }
-    Ok(())
-}
-
 fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, ExportError> {
     // A constant of an instantiated module that every instance renames is
     // no longer read; it is written with the value of its target.
@@ -476,11 +411,24 @@ fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, Expor
     // unchanged; the empty set stands in for one, such as `Int`, that has
     // no finite form.
     let inlined = m.ir.inlined_constants();
+    // A constant that only an instantiated module declares is read through
+    // what each instance binds it to, which is written out in its place.
+    let declared: std::collections::HashSet<_> =
+        m.ir.module(m.ir.root())
+            .context
+            .iter()
+            .filter_map(|(_, symbol)| match symbol {
+                dive_ir::Symbol::Decl(decl) => Some(*decl),
+                _ => None,
+            })
+            .collect();
     let mut constants = Vec::new();
     for &decl in m.ir.consts() {
         let c = m.ir.decl(decl);
         let id = c.constant.ok_or_else(|| internal("constant"))?;
-        if m.evaluator.constant_binding(id).is_none() && inlined.contains(&id) {
+        if m.evaluator.constant_binding(id).is_none()
+            && (inlined.contains(&id) || !declared.contains(&decl) && !renamed.contains_key(&id))
+        {
             constants.push(Constant::Value(serde_json::json!({ "set": [] })));
             continue;
         }
@@ -612,24 +560,6 @@ fn value_overrides(
     Ok(overrides)
 }
 
-/// Fairness in the behavior specification constrains infinite behaviors
-/// only; Core and TLC check invariants and deadlock on the reachable states
-/// without it. Any other temporal premise keeps the refusal.
-fn safety_only(ir: &Ir, m: &dive_model::Model, orbits: bool) -> Result<(), ExportError> {
-    let mut seen = std::collections::HashMap::new();
-    if !m
-        .temporals
-        .iter()
-        .all(|t| fairness(ir, t.pred.expr, 0, &mut seen))
-        || (!orbits && !m.implied_actions.is_empty())
-        || !m.implied_inits.is_empty()
-        || !m.implied_temporals.is_empty()
-    {
-        return Err(unsupported("temporal or implied obligations"));
-    }
-    Ok(())
-}
-
 /// How `profile` reads a cfg file and binds a model.
 fn profile_options(profile: Profile) -> (dive_config::Options, dive_model::BindOptions) {
     match profile {
@@ -653,10 +583,11 @@ fn exported(
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
 ) -> Exported {
     let resolved = ir.with_renamings_resolved();
-    let mut roots = vec![m.init[0].pred.expr];
+    let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
     roots.extend(m.constraints.iter().map(|p| p.pred.expr));
+    roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
     if orbits {
         roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
     }
@@ -685,11 +616,31 @@ fn exported(
     }
 }
 
+/// The specification with the one initial predicate the engines read: TLC
+/// takes an initial state to satisfy every one the specification states, in
+/// that order.
+fn initial(m: &dive_model::Model, exported: &Exported) -> Result<(Arc<Ir>, ExprId), ExportError> {
+    let inits = m
+        .init
+        .iter()
+        .map(|init| role(m, exported, &init.pred))
+        .collect::<Result<Vec<_>, _>>()?;
+    if let [one] = inits.as_slice() {
+        return Ok((exported.ir.clone(), *one));
+    }
+    exported
+        .ir
+        .with_conjunction(&inits)
+        .map(|(ir, id)| (Arc::new(ir), id))
+        .ok_or_else(|| internal("initial predicates"))
+}
+
 fn bind(
     ir: &Arc<Ir>,
     config: &str,
     format: InputFormat,
     profile: Profile,
+    searches: bool,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
     let (reading, binding) = profile_options(profile);
@@ -699,7 +650,7 @@ fn bind(
         |error| format!("invalid configuration: {}", error.message),
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
-    check_config(&cfg, orbits)?;
+    check_config(&cfg, orbits, searches)?;
     let m = dive_model::bind_reachable(ir.clone(), &cfg, &binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
     let symmetry = m
@@ -727,16 +678,20 @@ fn bind(
         )));
     }
     safety_only(ir, &m, orbits)?;
-    if m.init.len() != 1 || m.stateful_checking().is_some() {
-        return Err(unsupported(
-            "unsupported initial-role multiplicity or stateful operator",
-        ));
+    if m.init.is_empty() {
+        return Err(unsupported("no initial predicate"));
+    }
+    if let Some(stateful) = m.stateful_checking() {
+        return Err(unsupported(format!("stateful operator: {stateful}")));
     }
     // Refused, if at all, where it always was; the engines read each value
     // override in place of its definition.
     let overrides = value_overrides(&m);
-    let exported = exported(ir, &m, &cfg, orbits, overrides.as_ref().ok());
-    let init = role(&m, &exported, &m.init[0].pred)?;
+    // The engines read the bound IR, which carries the Java overrides TLC
+    // loads (the pinned Hanoi `Bits.class`) in place of the module's TLA+
+    // bodies.
+    let exported = exported(&m.ir, &m, &cfg, orbits, overrides.as_ref().ok());
+    let (ir, init) = initial(&m, &exported)?;
     let next = role(
         &m,
         &exported,
@@ -754,11 +709,7 @@ fn bind(
             }
         })
         .collect();
-    let constraints = m
-        .constraints
-        .iter()
-        .map(|p| role(&m, &exported, &p.pred))
-        .collect::<Result<Vec<_>, _>>()?;
+    let constraints = predicates(&m, &exported, &m.constraints)?;
     let symmetry = symmetry.and_then(|p| p.reduction).map(|r| Symmetry {
         atoms: r
             .universe()
@@ -767,6 +718,7 @@ fn bind(
             .collect(),
         maps: r.maps().iter().map(|map| map.images().to_vec()).collect(),
     });
+    let action_constraints = predicates(&m, &exported, &m.action_constraints)?;
     let constants = constants(&m, orbits)?;
     let overrides = overrides?;
     let step_properties = if orbits {
@@ -775,6 +727,7 @@ fn bind(
         None
     };
     Ok(SymbolicInput {
+        action_constraints,
         assumptions,
         check_deadlock: m.settings.check_deadlock,
         constants,
@@ -783,7 +736,7 @@ fn bind(
         format,
         init,
         invariants,
-        ir: exported.ir,
+        ir,
         next,
         overrides,
         profile,
@@ -841,8 +794,8 @@ pub fn environment_profile() -> Result<Profile, String> {
 /// properties (outside [`InputFormat::OrbitProof`]), `VIEW`, `ALIAS`, action
 /// constraints, operator or scoped constant bindings, `C <- D` where `D` is
 /// not a pure constant-level zero-arity definition, roles that read an
-/// instance substitution other than a renaming of each declaration to the
-/// same root variable of its name or one root constant, or a `SYMMETRY`
+/// instance substitution that cannot be written out
+/// ([`dive_ir::Unspecialized`]), or a `SYMMETRY`
 /// that starts with a warning.
 ///
 /// ```
@@ -877,7 +830,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile))
+    on_binding_stack(|| bind(&ir, config, format, profile, false))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -907,11 +860,23 @@ pub fn export_file(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
+    read_and_bind(module, config, format, profile, false)
+}
+
+/// [`export_file`], for the exhaustive search of one revision (`searches`),
+/// which alone applies an `ACTION_CONSTRAINT`.
+pub(in crate::symbolic) fn read_and_bind(
+    module: &Path,
+    config: &Path,
+    format: InputFormat,
+    profile: Profile,
+    searches: bool,
+) -> Result<SymbolicInput, ExportError> {
     let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
         .map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile))
+    on_binding_stack(|| bind(&ir, &text, format, profile, searches))
 }
 
 /// Runs the binding of an export on a stack that fits the deepest

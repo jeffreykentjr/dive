@@ -1,0 +1,13 @@
+# Slice FIX2150: `CHOOSE` over compound values, which the Python engine
+# refused and the Rust engine answers (#2150).
+
+[[probe]]
+id = "choose-compound"
+stage = "result"
+python = "refusal: CHOOSE over members of more than one scalar kind, for records, tuples and sets of any kind"
+rust = "the least witness in Core's canonical order"
+
+# The frozen probe record of FIX1799's `choose-tuples` pinned this refusal, so
+# it is removed from `fixtures/probes/FIX1799.json`. The same module is
+# `ChooseTuples` in `conformance/corpus/symbolic-choose-compound`, graded
+# against its TLC golden.

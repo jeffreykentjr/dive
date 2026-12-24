@@ -42,6 +42,7 @@ use crate::seal;
 /// let body = |name: &str| ir.root_def(name).map(|def| ir.def(def).body).ok_or("a definition");
 /// let mut input = SymbolicInput {
 ///     assumptions: Vec::new(), check_deadlock: true, constants: Vec::new(),
+///     action_constraints: Vec::new(),
 ///     constraints: Vec::new(), explicit_deadlock: false, format: InputFormat::Safety,
 ///     init: body("Init")?, invariants: Vec::new(), next: body("Next")?,
 ///     overrides: Default::default(), profile: Profile::Tlc, specification: None,

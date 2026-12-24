@@ -51,6 +51,7 @@ fn input(checked: bool) -> Checked<SymbolicInput> {
         assumptions: Vec::new(),
         check_deadlock: true,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: vec![body("Keep")?],
         explicit_deadlock: false,
         format: InputFormat::Safety,

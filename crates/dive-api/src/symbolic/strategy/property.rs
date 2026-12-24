@@ -13,10 +13,11 @@ use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::probe::Silent;
+use dive_symbolic::report::Ending;
 use dive_symbolic::{Error, Finding, Flow, Row, Session, StopReason, formats, pyjson};
 
 use super::super::budget;
-use super::super::request::{CheckRequest, Outcome, Replay, Revision};
+use super::super::request::{CheckRequest, Mode, Outcome, Replay, Revision};
 use super::super::{files, validate};
 use super::symbolic::{deliver, export, options, printed, python_path, read_predicate, settle};
 
@@ -110,7 +111,14 @@ fn validated(
     finding: &Finding,
 ) -> Result<(), Error> {
     let trace = finding.trace.to_json();
-    if validate::validate_trace(revision, &trace, Replay::of(request.profile())).is_err() {
+    let replay = Replay::of(request.profile());
+    let checked = match (&request.mode, &finding.trace.ending) {
+        (Mode::PropertyProof { property }, Ending::Invariant { .. }) => {
+            validate::validate_property_trace(revision, &trace, replay, property)
+        }
+        _ => validate::validate_trace(revision, &trace, replay),
+    };
+    if checked.is_err() {
         return Err(Error::refusal(UNVALIDATED));
     }
     match request.trace.as_deref() {

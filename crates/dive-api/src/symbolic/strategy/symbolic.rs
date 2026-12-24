@@ -22,12 +22,13 @@ use std::time::Instant;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::probe::Silent;
 use dive_symbolic::{
-    Error, Finding, Flow, InputFormat, Options, Row, Session, StopReason, formats, pyjson, pyrepr,
+    Error, Finding, Flow, InputFormat, Mode, Options, Row, Session, StopReason, formats, pyjson,
+    pyrepr,
 };
 
 use super::super::budget;
-use super::super::request::{CheckRequest, Outcome, Replay, Revision};
-use super::super::{ExportError, export_file, files, keyfile, validate};
+use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
+use super::super::{ExportError, files, keyfile, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `engine.py` labels its exporter.
 pub(in crate::symbolic) const FRONTEND: &str = "Dive frontend: ";
@@ -158,7 +159,7 @@ pub(super) fn settle(watch: &budget::Watch, error: Error) -> Error {
 /// A revision's path as the rows print it. `check.py` reads the checked
 /// module and configuration as `Path`s, and the `--recheck` pairs as the
 /// strings given.
-pub(super) fn printed(index: usize, path: &Path) -> String {
+pub(in crate::symbolic) fn printed(index: usize, path: &Path) -> String {
     if index == 0 {
         python_path(path)
     } else {
@@ -192,11 +193,18 @@ pub(super) fn export(
     request: &CheckRequest,
     revision: &Revision,
 ) -> Result<dive_symbolic::SymbolicInput, Error> {
-    export_file(
+    let searches = matches!(request.strategy, Strategy::Symbolic)
+        && request.revisions.len() == 1
+        && request.mode == Mode::Search
+        && !request.refine_domains
+        && request.write_predicate.is_none()
+        && request.verify_predicate.is_none();
+    read_and_bind(
         &revision.module,
         &revision.config,
         InputFormat::Safety,
         request.profile(),
+        searches,
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
@@ -246,7 +254,7 @@ fn validated(
 ) -> Result<(), Error> {
     let trace = validate::candidate(revision, finding.trace.to_json());
     if let Err(report) = validate::validate_trace(revision, &trace, Replay::of(request.profile())) {
-        return Err(Error::refusal(format!(
+        return Err(Error::Bug(format!(
             "{}{}",
             validate::FAILED,
             validate::tail(&report)

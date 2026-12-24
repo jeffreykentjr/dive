@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "kind": "apalache-query",
+  "oracle": "apalache-3fd4af603",
+  "query": {
+    "corpus": "examples",
+    "module": "specifications/KeyValueStore/APKeyValueStore.tla",
+    "name": "bounded",
+    "kind": "bounded",
+    "length": 5,
+    "local_config": "configs/APKeyValueStore.cfg",
+    "invariants": [
+      "TypeInvariant",
+      "TxLifecycle"
+    ],
+    "temporal": [],
+    "safety": []
+  },
+  "verdict": "no-error",
+  "answers": [
+    {
+      "asked": {
+        "name": "bounded",
+        "init": null,
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "TypeInvariant",
+          "TxLifecycle"
+        ],
+        "temporal": [],
+        "length": 5
+      },
+      "verdict": "no-error"
+    }
+  ],
+  "provenance": {
+    "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
+    "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
+    "corpus_commit": "6a7b26a31c1a6aeec789b455e9bbfa3b3ad2728f",
+    "config_sha256": "628cfda35de668ead9ba7dd17f3b234bb1eff1ec21309e227ef83ca62912b5d5",
+    "reason": "record the local cfg digest",
+    "generator": "dive-conformance 0.3.0",
+    "generated_at": "2026-12-23T17:42:02Z"
+  }
+}
