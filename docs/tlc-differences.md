@@ -1889,6 +1889,31 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-071: A constant that is both substituted and a target
+
+```tla
+---- MODULE M ----
+EXTENDS Naturals
+B == 0 + 1
+====
+---- MODULE Spec ----
+EXTENDS Naturals, M
+E == 4
+H == 0
+```
+
+```
+CONSTANTS
+    H <- B
+    B <- [M] E
+```
+
+dive reads `H` as the body of `B`, which is 1, and `B` as `E`, which is 4.
+TLC reads 1 for both, because computing the constant `H` overwrites the entry
+on `B`. This holds under `--compat=tlc` too.
+
+---
+
 ## D-069: A self-referential substitution that never stops
 
 ```tla
@@ -2766,7 +2791,10 @@ counts are counts of states, and they report a violation that the view hides
 from TLC, as `dive check` in its default profile does. Each row names `VIEW` in
 `not_applied`.
 
-The view must be one that cannot fail: state variables and literals, in tuples,
-records and definitions without parameters. TLC ends with an error where a
-view fails, so any other view is refused, and `auto` runs Core for it. With
+TLC ends with an error where a view fails. A `symbolic`, `compiled` or `auto`
+check of one revision evaluates the view on every state and does not report
+success where it has no value; `auto` then runs Core, which reports the error.
+Proofs, path queries, occupancy search and checks of several revisions admit
+only a view that cannot fail: state variables and literals, in tuples, records
+and definitions without parameters. With
 `--compat=tlc` the symbolic strategies refuse a configuration that has `VIEW`.

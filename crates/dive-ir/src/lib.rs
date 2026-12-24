@@ -461,6 +461,58 @@ impl Ir {
         Some((out, id))
     }
 
+    /// A copy of this IR with one more expression, the conjunction of
+    /// `e = e` for each `e` of `items`. It holds in every state where they
+    /// all have values and fails to evaluate where one does not. `None` when
+    /// `items` is empty or names an expression this IR does not have.
+    ///
+    /// A consumer that must evaluate expressions it does not use, as TLC
+    /// evaluates a `VIEW`, checks this as one more invariant.
+    #[must_use]
+    pub fn with_self_equalities(&self, items: &[ExprId]) -> Option<(Self, ExprId)> {
+        let mut out = self.clone();
+        let mut equal = Vec::with_capacity(items.len());
+        for &e in items {
+            let args = Box::new([e, e]);
+            equal.push(out.push_like(
+                e,
+                Expr::Builtin {
+                    op: BuiltinOp::Eq,
+                    args,
+                },
+            )?);
+        }
+        let first = *items.first()?;
+        let id = out.push_like(
+            first,
+            Expr::Junction {
+                kind: JunctionKind::And,
+                bulleted: true,
+                items: equal.into(),
+            },
+        )?;
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        Some((out, id))
+    }
+
+    /// Appends `expr` with the source location and level of `like`.
+    fn push_like(&mut self, like: ExprId, expr: Expr) -> Option<ExprId> {
+        let node = self.exprs.get(like.index())?;
+        let (origin, level, effects) = (node.origin, node.level, node.effects);
+        let id = ExprId::from_index(self.exprs.len());
+        self.exprs.push(Node {
+            expr,
+            origin,
+            level,
+            effects,
+        });
+        if let Some(&sema) = self.sema_nodes.get(like.index()) {
+            self.sema_nodes.push(sema);
+        }
+        Some(id)
+    }
+
     /// Installs an explicitly verified local-class override on a definition.
     ///
     /// Returns false without mutation for a missing id, a non-native operator,
@@ -939,6 +991,40 @@ impl Ir {
             }
         }
         seen
+    }
+
+    /// Points every use of `d` at a new definition of the same name, and
+    /// returns it. A configuration entry on the uses of `d` is bound to the
+    /// new one, so that `d` itself keeps its body for an `H <- d`, which TLC
+    /// gives that body. The new definition must be replaced: its own body is
+    /// never to be evaluated.
+    pub fn split_uses(&mut self, d: DefId) -> DefId {
+        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+        let uses = DefId(self.defs.len() as u32);
+        for node in &mut self.exprs {
+            if let Expr::Def(x) = &mut node.expr
+                && *x == d
+            {
+                *x = uses;
+            }
+            for op in node.expr.op_refs_mut() {
+                if *op == OpRef::Def(d) {
+                    *op = OpRef::Def(uses);
+                }
+            }
+        }
+        let mut copy = self.def(d).clone();
+        let mut placeholder = self.node(copy.body).clone();
+        placeholder.expr = Expr::Bool(false);
+        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+        let body = ExprId(self.exprs.len() as u32);
+        self.exprs.push(placeholder);
+        let sema = self.sema_nodes.get(copy.body.index()).copied();
+        self.sema_nodes.extend(sema);
+        copy.body = body;
+        copy.recursive = false;
+        self.defs.push(copy);
+        uses
     }
 
     /// For each expression, the definition whose frame it is evaluated in
