@@ -25,6 +25,7 @@ use crate::error::{Error, require};
 use crate::formats;
 use crate::model::{Cx, Path, Point};
 use crate::ordered::OrderedMap;
+use crate::partition;
 use crate::pyjson::{self, Json};
 use crate::pyrepr::Key;
 use crate::report::Ending;
@@ -292,6 +293,8 @@ pub fn witness(
 ) -> Result<Trace, Error> {
     let bits: Vec<Bit> = cx.model.variables().collect();
     let actions = search::actions(cx)?;
+    // Only the last step of a path can be one an `ACTION_CONSTRAINT` rejects.
+    let rejected = partition::excluded(cx)?;
     let mut target = target.clone();
     let mut path = Vec::with_capacity(layers.len());
     for depth in (0..layers.len()).rev() {
@@ -306,7 +309,12 @@ pub fn witness(
         let literals: Vec<(Bit, bool)> = bits.iter().copied().zip(point).collect();
         let cube = cx.manager.cube(&literals)?;
         let admitted = cx.manager.and(previous, &cx.model.constraint)?;
-        for (guard, parts) in &actions {
+        let last: &[_] = if depth + 1 == layers.len() {
+            &rejected
+        } else {
+            &[]
+        };
+        for (guard, parts) in actions.iter().chain(last) {
             let mut pred = cube.clone();
             for part in parts.iter().rev() {
                 let back: Vec<(Var, Var)> =
