@@ -1352,6 +1352,25 @@ fields = ["trace.length"]
 justification = "D-065, a compat gap (ADR 0153): the invariant holds in the initial state, so the counterexample needs the violating successor. TLC recovers it by generating all 1000000001 successors again and prints State 1 alone; with 0..3 in place of 0..1000000000 the same TLC prints both states."
 link = "docs/tlc-differences.md#d-065-the-violating-successor-of-a-wide-next-state-choice"
 
+# D-071: TLC loses a module-scoped entry on a constant that another name takes.
+[[divergence]]
+id = "d071-chained-constant"
+pattern = "specifications/ChainedConstant/ChainedConstant.cfg"
+profile = "dive"
+expected_verdict = "success"
+fields = ["counts.distinct_states", "counts.states_generated"]
+justification = "D-071: B <- [ChainedZero] E replaces B where it is used, and H <- B gives H the body of B, so H + 10 * B is 41. TLC precomputes the constant through H and stores its value over the scoped entry, giving 11. With B taking a parameter the same TLC agrees with dive."
+link = "docs/divergences.md#d-071-a-constant-that-is-both-substituted-and-a-target"
+
+[[divergence]]
+id = "d071-chained-constant-tlc"
+pattern = "specifications/ChainedConstant/ChainedConstant.cfg"
+profile = "tlc"
+expected_verdict = "success"
+fields = ["counts.distinct_states", "counts.states_generated"]
+justification = "D-071, a compat gap (ADR 0153): TLC precomputes the constant through H and stores its value over the module-scoped entry on B."
+link = "docs/tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target"
+
 # D-068: TLC refuses a non-string key on a record that TLA+ answers.
 [[divergence]]
 id = "d068-except-record-tuple-key"
