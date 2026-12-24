@@ -114,6 +114,12 @@ EXPECTED = {
         "invariant ConstantValues",
         "naturals-division:NatDivPinned/NatDivPinned",
     ),
+    **_pinned(
+        "D-070: a model value is outside the domain of a tuple or record",
+        "ok distinct=2 generated=3 depth=2",
+        "except-model-key:ModelKeyOnRecord/ModelKeyOnRecord",
+        "except-model-key:ModelKeyOnSequence/ModelKeyOnSequence",
+    ),
 }
 # Models of the strict corpus that are refused, each with its reason.
 REFUSED = _named(
