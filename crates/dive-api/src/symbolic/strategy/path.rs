@@ -199,8 +199,7 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
 /// The document of `revision`, or the exporter's refusal.
 fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, Error> {
     read_and_bind(
-        &revision.module,
-        &revision.config,
+        revision,
         InputFormat::Safety,
         request.profile(),
         // A path query does not visit every state.

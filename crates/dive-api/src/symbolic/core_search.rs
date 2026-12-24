@@ -99,6 +99,8 @@ fn search_within(
     let request = CheckRequest {
         file: revision.module.clone(),
         config: Some(revision.config.clone()),
+        library_paths: revision.library_paths.clone(),
+        module_paths: revision.module_paths.clone(),
         compat_tlc: profile == Profile::Tlc,
         store: Store::Exact,
         seed: Some(0),

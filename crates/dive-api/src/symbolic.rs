@@ -938,7 +938,20 @@ pub fn export_file(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
-    read_and_bind(module, config, format, profile, Applies::default())
+    export_revision(&Revision::new(module, config), format, profile)
+}
+
+/// [`export_file`] for a [`Revision`], with its module search directories.
+///
+/// # Errors
+///
+/// As [`export_file`].
+pub fn export_revision(
+    revision: &Revision,
+    format: InputFormat,
+    profile: Profile,
+) -> Result<SymbolicInput, ExportError> {
+    read_and_bind(revision, format, profile, Applies::default())
 }
 
 /// What the run that reads an export does with the parts of a configuration
@@ -962,20 +975,31 @@ pub(in crate::symbolic) struct Applies {
     pub(in crate::symbolic) temporal: bool,
 }
 
-/// [`export_file`], for a caller that also [`Applies`] what the engines alone
-/// cannot take from the document.
+/// [`export_revision`], for a caller that also [`Applies`] what the engines
+/// alone cannot take from the document.
 pub(in crate::symbolic) fn read_and_bind(
-    module: &Path,
-    config: &Path,
+    revision: &Revision,
     format: InputFormat,
     profile: Profile,
     applies: Applies,
 ) -> Result<SymbolicInput, ExportError> {
-    let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
-        .map_err(|e| io(module, &e))?;
+    let (module, config) = (&revision.module, &revision.config);
+    let analysis =
+        dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
     on_binding_stack(|| bind(&ir, &text, format, profile, applies))
+}
+
+/// Where the modules of `revision` are searched for.
+fn search_options(revision: &Revision) -> dive_sema::Options {
+    dive_sema::Options {
+        search: dive_sema::SearchPath {
+            library_paths: revision.library_paths.clone(),
+            after_standard: revision.module_paths.clone(),
+        },
+        ..dive_sema::Options::default()
+    }
 }
 
 /// Runs the binding of an export on a stack that fits the deepest

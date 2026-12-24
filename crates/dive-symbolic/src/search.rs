@@ -17,6 +17,7 @@
 use crate::bdd::{Bdd, Manager};
 use crate::dialect;
 use crate::error::{Coord, Error, LayoutExit};
+use crate::input::VIEW_OBLIGATION;
 use crate::model::{Complete, Counts, Cx, Parts};
 use crate::partition;
 use crate::pyjson::Json;
@@ -126,7 +127,8 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
 
     // TLC reads the invariants of a state as it adds it, and fails on a
     // partial operator there before any of them is judged.
-    cx.model.check_invariant_partials(cx.manager, states)?;
+    cx.model
+        .check_state_partials(cx.manager, states, &admitted)?;
     let mut found = Vec::new();
     for (name, property) in &cx.model.properties {
         let bad = cx.manager.not(property)?;
@@ -158,7 +160,9 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
             // come in its search order, which is not ported.
             if !cx.model.invariant_partials.is_empty() {
                 let successors = crate::schedule::forward(cx, &admitted)?;
-                cx.model.check_invariant_partials(cx.manager, &successors)?;
+                let inside = cx.manager.and(&successors, &constraint)?;
+                cx.model
+                    .check_state_partials(cx.manager, &successors, &inside)?;
             }
             found.push((Ending::Deadlock, bad));
         }
@@ -457,8 +461,11 @@ fn rejected_violation(
     // A state already reached has passed.
     let unseen = cx.manager.not(reached)?;
     let beyond = cx.manager.and(&beyond, &unseen)?;
-    cx.model.check_invariant_partials(cx.manager, &beyond)?;
+    cx.model.check_unviewed_partials(cx.manager, &beyond)?;
     for (name, property) in &cx.model.properties {
+        if name == VIEW_OBLIGATION {
+            continue;
+        }
         let bad = cx.manager.not(property)?;
         let target = cx.manager.and(&beyond, &bad)?;
         if !cx.manager.is_false(&target) {

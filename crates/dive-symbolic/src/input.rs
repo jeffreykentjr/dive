@@ -102,6 +102,10 @@ impl From<NamedExpr> for (String, ExprId) {
     }
 }
 
+/// The name of the invariant that evaluates a `VIEW`. No definition can
+/// have it, and no report shows it.
+pub const VIEW_OBLIGATION: &str = "the VIEW expression";
+
 /// The value of one declared constant.
 ///
 /// ```

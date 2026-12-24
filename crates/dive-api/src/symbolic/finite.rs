@@ -49,7 +49,7 @@ use serde_json::Value;
 use dive_symbolic::CancelHook;
 
 use super::{
-    ExportError, candidate, failed, internal, io, limit, rejected, sorted_ir, unsupported,
+    ExportError, Revision, candidate, failed, internal, io, limit, rejected, sorted_ir, unsupported,
 };
 
 const MAX_STATES: usize = 100_000;
@@ -164,11 +164,11 @@ fn assumption_failure(model: &Model) -> Option<String> {
 /// bind to in `profile`, for a route whose own engine does not evaluate
 /// `ASSUME`.
 pub(super) fn failed_assumption(
-    module: &Path,
-    config: &Path,
+    revision: &Revision,
     profile: dive_symbolic::Profile,
 ) -> Result<Option<String>, ExportError> {
-    let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
+    let (module, config) = (&revision.module, &revision.config);
+    let analysis = dive_sema::analyze_file(module, &super::search_options(revision))
         .map_err(|error| io(module, &error))?;
     let text = std::fs::read_to_string(config).map_err(|error| io(config, &error))?;
     let (reading, binding) = super::profile_options(profile);
@@ -1089,7 +1089,18 @@ impl FiniteQuestion {
     ///
     /// A file cannot be read, or [`FiniteQuestion::bind`] refuses the model.
     pub fn load(module: &Path, config: &Path) -> Result<Self, ExportError> {
-        let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
+        Self::load_revision(&Revision::new(module, config))
+    }
+
+    /// [`load`](Self::load) for a [`Revision`], with its module search
+    /// directories.
+    ///
+    /// # Errors
+    ///
+    /// As [`load`](Self::load).
+    pub fn load_revision(revision: &Revision) -> Result<Self, ExportError> {
+        let (module, config) = (&revision.module, &revision.config);
+        let analysis = dive_sema::analyze_file(module, &super::search_options(revision))
             .map_err(|error| io(module, &error))?;
         let ir = lower(&analysis)?;
         let text = std::fs::read_to_string(config).map_err(|error| io(config, &error))?;
