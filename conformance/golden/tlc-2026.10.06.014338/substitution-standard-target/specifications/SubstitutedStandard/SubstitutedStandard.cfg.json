@@ -108,9 +108,9 @@
       "$TMP/states"
     ],
     "timeout_seconds": 300,
-    "reason": "cover substitutions naming a configured standard operator (#2213)",
+    "reason": "one config resolution rule (#2216, #2221)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T17:00:42Z",
-    "elapsed_ms": 363
+    "generated_at": "2026-12-24T19:02:11Z",
+    "elapsed_ms": 368
   }
 }
