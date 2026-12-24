@@ -795,10 +795,10 @@ feature:
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
   Operator substitutions (`Op <- Other`) and module-scoped bindings
-  (`Op <- [M] Other`) are read as `dive check` reads them. A substitution
-  whose target is itself configured, such as `H <- B` beside
-  `B <- [M] E`, and operator constants with parameters (`Op(a) = v`) are
-  refused;
+  (`Op <- [M] Other`) are read as `dive check` reads them, including
+  `H <- B` beside `B <- [M] E`. A substitution whose target is otherwise
+  configured, such as by `B = [M] 7`, and operator constants with parameters
+  (`Op(a) = v`) are refused;
 - any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and

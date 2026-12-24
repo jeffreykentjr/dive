@@ -1,0 +1,30 @@
+{
+  "sources": [
+    "docs/user/modules.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/BitsNamedToo/BitsNamedToo.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/BitsNamedToo/BitsNamedToo.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/BitsNamedToo/Bits.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}

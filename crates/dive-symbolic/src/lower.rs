@@ -950,10 +950,11 @@ impl Lower<'_> {
         }
     }
 
-    /// The members of a set term that the configuration fixes.
-    fn fixed_members(&self, set: TermId) -> Option<Vec<Datum>> {
-        match self.terms.get(set)? {
-            Term::Const(Datum::Set(items)) => Some(items.clone()),
+    /// The members a set term can have, where the configuration fixes a set
+    /// that bounds them, and whether it has all of them.
+    fn members_of(&self, set: TermId) -> Option<(Vec<Datum>, bool)> {
+        Some(match self.terms.get(set)? {
+            Term::Const(Datum::Set(items)) => (items.clone(), true),
             // `{1, 2}` written out, when every member is a constant.
             Term::Enumerate(items) => {
                 let mut members = Vec::new();
@@ -965,26 +966,39 @@ impl Lower<'_> {
                 }
                 members.sort();
                 members.dedup();
-                Some(members)
+                (members, true)
             }
             Term::Interval(a, b) => match (self.terms.get(*a)?, self.terms.get(*b)?) {
                 (Term::Const(Datum::Int(a)), Term::Const(Datum::Int(b))) => {
                     let count = usize::try_from(b - a + 1u32).unwrap_or(0);
-                    (count <= 1024).then(|| {
-                        std::iter::successors(Some(a.clone()), |x| Some(x + 1u32))
-                            .take(count)
-                            .map(Datum::Int)
-                            .collect()
-                    })
+                    if count > 1024 {
+                        return None;
+                    }
+                    let members = std::iter::successors(Some(a.clone()), |x| Some(x + 1u32));
+                    (members.take(count).map(Datum::Int).collect(), true)
                 }
-                _ => None,
+                _ => return None,
             },
-            _ => None,
-        }
+            Term::SetOp(SetOp::Difference | SetOp::Intersect, a, _) => {
+                (self.members_of(*a)?.0, false)
+            }
+            Term::SetOp(SetOp::Union, a, b) => {
+                let (mut members, left) = self.members_of(*a)?;
+                let (more, right) = self.members_of(*b)?;
+                members.extend(more);
+                members.sort();
+                members.dedup();
+                (members, left && right)
+            }
+            Term::Filter { domain, .. } => (self.members_of(*domain)?.0, false),
+            _ => return None,
+        })
     }
 
     /// `\A` in action position. TLC takes the conjunction of the body over
-    /// the members, so a disjunction in the body splits once per member.
+    /// the members, so a disjunction in the body splits once per member. Over
+    /// a set that depends on the state, each possible member is one `\in` that
+    /// guards the body.
     fn act_forall(
         &mut self,
         id: ExprId,
@@ -997,16 +1011,20 @@ impl Lower<'_> {
         for &(slot, d) in bounds {
             domains.push((slot, self.on_path(d, env, &mut path)?));
         }
-        let mut envs = vec![env.clone()];
+        let mut envs = vec![(env.clone(), Vec::new())];
         for (slot, domain) in domains {
-            let Some(members) = self.fixed_members(domain) else {
+            let Some((members, exact)) = self.members_of(domain) else {
                 return self.pure_guard(id, env, path);
             };
             let mut next = Vec::new();
-            for outer in &envs {
+            for (outer, conditions) in &envs {
                 for member in &members {
                     let x = self.konst(member.clone());
-                    next.push(Self::bind_slot(outer, slot, x));
+                    let mut conditions = conditions.clone();
+                    if !exact {
+                        conditions.push(self.t(Term::Member(x, domain)));
+                    }
+                    next.push((Self::bind_slot(outer, slot, x), conditions));
                 }
                 if next.len() > 1024 {
                     return Err("\\A over too large a set in an action".into());
@@ -1015,17 +1033,31 @@ impl Lower<'_> {
             envs = next;
         }
         let mut paths = vec![path];
-        for inner in envs {
+        for (inner, conditions) in envs {
             let mut next = Vec::new();
             for p in paths {
-                next.extend(self.act(body, &inner, p)?);
+                if conditions.is_empty() {
+                    next.extend(self.act(body, &inner, p)?);
+                    continue;
+                }
+                let is_member = self.and(conditions.clone());
+                let mut absent = p.clone();
+                let not = self.not(is_member);
+                absent.guard.push(not);
+                next.push(absent);
+                let mut present = p;
+                present.guard.push(is_member);
+                next.extend(self.act(body, &inner, present)?);
             }
             paths = next;
+            if paths.len() > 4096 {
+                return Err("too many action instances in one step".into());
+            }
         }
         Ok(paths)
     }
 
-    /// A `\A` over a set that depends on the state is a guard when its body
+    /// A `\A` over a set without a fixed bound is a guard when its body
     /// neither splits nor assigns.
     fn pure_guard(&mut self, id: ExprId, env: &Rc<Env>, path: Path) -> R<Vec<Path>> {
         let input = self.input;
@@ -1043,7 +1075,7 @@ impl Lower<'_> {
             [one] if one.assigned == path.assigned && one.choices == path.choices => {
                 self.guard(id, env, path)
             }
-            _ => Err("an action under \\A over a set that depends on the state".into()),
+            _ => Err("an action under \\A over a set without a fixed bound".into()),
         }
     }
 

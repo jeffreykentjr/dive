@@ -77,7 +77,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:3c1c251a87553737b7b8c79cbacdc01cfc3803392797dbb71854462137139aa5",
+    "corpus_commit": "sha256:15db0a06bc3634dd6a6886b0fc27219f696d45d1281d060824056735c1d78d5a",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -108,9 +108,9 @@
       "$TMP/states"
     ],
     "timeout_seconds": 300,
-    "reason": "Initial goldens for the lowering differential",
+    "reason": "Add a case of a state-dependent domain",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T18:30:54Z",
-    "elapsed_ms": 447
+    "generated_at": "2026-12-24T19:25:22Z",
+    "elapsed_ms": 412
   }
 }
