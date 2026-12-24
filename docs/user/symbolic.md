@@ -471,8 +471,10 @@ searches it breadth first over a membership bitset, with `--workers` from 1 to
 when the model has proved index symmetry with two to six interchangeable
 lanes. Under `SYMMETRY` it takes only model values that index functions or sets
 directly; model values in scalar fields, records, or set members used as indexes
-are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next`, supports configured invariants and
-deadlock, and refuses state constraints. No compiler or toolchain is used.
+are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next` and supports configured invariants,
+deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
+is generated and has its invariants checked, and is neither counted as distinct
+nor expanded. No compiler or toolchain is used.
 
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
@@ -752,10 +754,10 @@ the number of states.
 These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
-- temporal properties, fairness, `VIEW` under `--compat=tlc` or one that is more
-  than state variables and literals in tuples and records, `ACTION_CONSTRAINT`
-  outside an exhaustive `symbolic` check of one revision or a `symbolic-path`
-  check, both without symmetry, stateful
+- temporal properties, fairness, `VIEW` under `--compat=tlc`, in proofs and path
+  queries a `VIEW` that is more than state variables and literals in tuples and
+  records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
+  revision or a `symbolic-path` check, both without symmetry, stateful
   operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
