@@ -28,6 +28,7 @@ fn admitted_forms_agree_with_tlc() {
         "InitConjunction",
         "OverrideOperator",
         "OverrideScoped",
+        "OverrideBoolean",
         "OverrideStdValue",
     ] {
         let directory = repository(&format!(

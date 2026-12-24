@@ -74,6 +74,13 @@ path = "conformance/corpus/bits-override"
 license = "MIT"
 layout = "examples-manifest"
 
+# CONSTRAINT under the compiled search, graded against the pinned TLC.
+[[corpus]]
+id = "compiled-constraint"
+path = "conformance/corpus/compiled-constraint"
+license = "MIT"
+layout = "examples-manifest"
+
 # Symmetry over model values inside set keys, and the neighboring symbolic
 # symmetry and whole-value cases, graded against the pinned TLC.
 [[corpus]]
@@ -779,6 +786,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "simulation-stops"
 path = "conformance/corpus/simulation-stops"
+license = "MIT"
+layout = "examples-manifest"
+
+# EXCEPT on a record at a tuple, which TLC refuses and TLA+ answers (#2058).
+[[corpus]]
+id = "except-record-tuple-key"
+path = "conformance/corpus/except-record-tuple-key"
 license = "MIT"
 layout = "examples-manifest"
 
