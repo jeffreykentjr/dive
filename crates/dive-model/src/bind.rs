@@ -578,21 +578,22 @@ impl<'a> Binder<'a> {
             let mut cur = def.source;
             let mut hops = 0;
             let mut hit = i == d.index() || (op.is_some() && def.std == op);
-            while let Some(s) = cur {
-                if s == d {
-                    hit = true;
-                    break;
-                }
+            while !hit && let Some(s) = cur {
                 hops += 1;
                 if hops > 64 {
                     break;
                 }
+                hit = s == d;
                 cur = ir.def(s).source;
             }
             if hit {
-                self.t
-                    .body_obj
-                    .insert(DefId(u32::try_from(i).unwrap_or(u32::MAX)), l.clone());
+                let id = DefId(u32::try_from(i).unwrap_or(u32::MAX));
+                // A copy's own entry, or a nearer original's, stands: TLC
+                // finds it first on the way down the copy's body.
+                if self.t.body_hops.get(&id).is_none_or(|&held| hops <= held) {
+                    self.t.body_hops.insert(id, hops);
+                    self.t.body_obj.insert(id, l.clone());
+                }
             }
         }
     }

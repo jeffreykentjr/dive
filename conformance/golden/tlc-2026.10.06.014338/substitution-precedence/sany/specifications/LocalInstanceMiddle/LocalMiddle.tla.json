@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:e08b735dd1bb90a90d091af64e4ebc4a656f156d14289da11cb26f38d9020d69",
+    "corpus_commit": "sha256:d5e4145a2b226f0fd8fb3f1904c99c602b156d87961a30a0652db7fef9cdc1d2",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "LocalMiddle.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "regenerate with the chained substitution cases (#2178)",
+    "reason": "regenerate after stacking on the passed-operator case (#2187)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T17:53:46Z",
-    "elapsed_ms": 161
+    "generated_at": "2026-12-24T15:39:42Z",
+    "elapsed_ms": 172
   }
 }
