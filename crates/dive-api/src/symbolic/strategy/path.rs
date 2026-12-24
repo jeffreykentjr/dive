@@ -23,7 +23,7 @@ use dive_symbolic::{Error, InputFormat, Json, Row, Status, SymbolicInput, pyjson
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
-use super::super::{ExportError, files, read_and_bind, validate};
+use super::super::{Applies, ExportError, files, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
@@ -203,8 +203,11 @@ fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, 
         &revision.config,
         InputFormat::Safety,
         request.profile(),
-        // The path engine applies an `ACTION_CONSTRAINT`.
-        true,
+        // A path query does not visit every state.
+        Applies {
+            failing_views: false,
+            action_constraints: true,
+        },
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
