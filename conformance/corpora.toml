@@ -891,3 +891,10 @@ id = "symbolic-power"
 path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
+
+# A configured value for `Nat` or `Int` in the symbolic strategies.
+[[corpus]]
+id = "symbolic-standard-sets"
+path = "conformance/corpus/symbolic-standard-sets"
+license = "MIT"
+layout = "examples-manifest"

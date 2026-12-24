@@ -226,6 +226,15 @@ impl Property {
             } if args.is_empty() => *set,
             _ => return Ok(None),
         };
+        // A configured value replaces the set; the general path reads it.
+        if cx
+            .model
+            .overrides
+            .keys()
+            .any(|def| cx.ir.def(*def).std == Some(set))
+        {
+            return Ok(None);
+        }
         let value = eval::eval(cx, left, env, assigned)?;
         let message = "integer membership requires finite integer alternatives";
         let Value::Atom(atom) = value else {

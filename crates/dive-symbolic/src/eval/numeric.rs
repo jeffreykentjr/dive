@@ -89,6 +89,20 @@ pub fn apply_std(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
+    // A configuration's value for `Nat` or `Int`, as in `Nat = {0, 1}`, is an
+    // override of the definition; the expression names the operator.
+    if matches!(
+        op,
+        StdOp::NaturalsNat | StdOp::IntegersNat | StdOp::IntegersInt
+    ) && args.is_empty()
+        && let Some((_, value)) = cx
+            .model
+            .overrides
+            .iter()
+            .find(|(def, _)| cx.ir.def(**def).std == Some(op))
+    {
+        return Ok(value.clone());
+    }
     if op == StdOp::SequencesSelectSeq {
         return super::sequences::select_seq(cx, args, env, assigned);
     }

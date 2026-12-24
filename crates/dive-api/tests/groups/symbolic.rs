@@ -165,6 +165,8 @@ mod symbolic_state_guards;
 mod symbolic_state_index;
 #[path = "../symbolic_std_guards.rs"]
 mod symbolic_std_guards;
+#[path = "../symbolic_standard_sets.rs"]
+mod symbolic_standard_sets;
 #[path = "../symbolic_subset_binders.rs"]
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
