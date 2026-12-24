@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies check a model whose configuration sets `VIEW`, which they refused. They visit every state, so a violation that the view hides from TLC is reported, and the row names `VIEW` in `not_applied`. TLC ends with an error where a view fails, so `symbolic`, `compiled` and `auto` checks of one revision evaluate a view that can fail on every state and do not report success where it has no value. Proofs and path queries admit only state variables and literals in tuples and records. `--compat=tlc` is still refused. See [D-067](docs/tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
 - With `K <- Nat` or `K <- Int` beside a cfg value for `Nat` or `Int`, `K` is the standard set, as in TLC; `dive check` gave `K` the value and could report success for a model with a violation.
 - The symbolic strategies accept `Op <- TRUE` and `Op <- FALSE` for an operator with parameters, which they refused as `operator or layout body replaced by a value`.
 - The symbolic strategies check a model whose configuration sets `VIEW`, which they refused. They visit every state, so a violation that the view hides from TLC is reported, and the row names `VIEW` in `not_applied`. The view has to be one that cannot fail, state variables and literals in tuples and records, since TLC ends with an error where a view fails; other views and `--compat=tlc` are still refused. See [D-067](docs/tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
@@ -28,6 +29,7 @@ are in git history.
 - When a cfg gives an operator both a global value or substitution and a module-scoped one, such as `Len <- M1` and `Len <- [Sequences] M2`, `dive check` uses the global one, as TLC does; it used the scoped one and reported different states.
 - Named induction applies functions, tuples and sequences at indexes that depend on the state, such as `tab[x]`, instead of reporting `symbolic function index or binder element`.
 - The symbolic strategies read `IsFiniteSet`, as TLC answers it. They refused it as `IR standard operator FiniteSetsIsFiniteSet`. See the [symbolic guide](docs/user/symbolic.md).
+- The symbolic strategies accept `EXCEPT` at a set, record or `<<>>` key outside a function's domain that they refused, and under `--compat=tlc` no longer report success for a tuple key that TLC cannot compare with the domain.
 - The symbolic strategies read set maps and functions over several bound variables, as in `{e : a \in A, b \in B}` and `[a, b \in S |-> e]`. They refused them as `expected a single bound variable`.
 - The `symbolic`, `symbolic-path` and `auto` strategies check a model with no behavior, whose configuration names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or property: they evaluate its assumptions and report no states, or `assumption-failure` with exit code 10, as TLC does. They refused such models.
 - The symbolic strategies decide membership in a difference from `Nat` or `Int`, as in `ASSUME N \in Nat \ {0}`. They refused it as `IR standard operator NaturalsNat`.

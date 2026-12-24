@@ -796,6 +796,13 @@ path = "conformance/corpus/except-record-tuple-key"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT at keys of another shape than the domain's (#2168, #2169).
+[[corpus]]
+id = "except-key-shapes"
+path = "conformance/corpus/except-key-shapes"
+license = "MIT"
+layout = "examples-manifest"
+
 # CHOOSE over records, tuples and sets in the symbolic strategies (#2150).
 [[corpus]]
 id = "symbolic-choose-compound"
