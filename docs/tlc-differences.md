@@ -2782,3 +2782,16 @@ specification that uses `JavaTime`.
 
 **TLC's behavior in dive.** `--compat=tlc` fixes one value too; reading the
 clock at every evaluation is a [compat gap](#compat-gaps).
+
+## D-067 Symbolic checks do not apply `VIEW`
+
+TLC treats two states with the same `VIEW` value as one, and so does
+`dive check --compat=tlc`. The symbolic strategies check every state, so their
+counts are counts of states, and they report a violation that the view hides
+from TLC, as `dive check` in its default profile does. Each row names `VIEW` in
+`not_applied`.
+
+The view must be one that cannot fail: state variables and literals, in tuples,
+records and definitions without parameters. TLC ends with an error where a
+view fails, so any other view is refused, and `auto` runs Core for it. With
+`--compat=tlc` the symbolic strategies refuse a configuration that has `VIEW`.

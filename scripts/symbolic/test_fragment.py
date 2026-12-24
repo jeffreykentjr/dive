@@ -82,7 +82,7 @@ Outside == x \notin Colors
     (bounded,) = run(module, config, "--max-memory", "2048")
     compare(bounded, explicit(module, config))
     for cfg, reason in [
-        (base + "ACTION_CONSTRAINT NeverBlue\n", "safety invariants and deadlock"),
+        (base + "ACTION_CONSTRAINT NeverBlue\n", "ACTION_CONSTRAINT outside an exhaustive symbolic"),
         (base + "VIEW NeverBlue\n", "safety invariants and deadlock"),
         (base + "PROPERTY NeverBlue\n", "safety invariants and deadlock"),
     ]:

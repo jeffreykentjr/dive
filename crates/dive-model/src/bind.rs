@@ -404,6 +404,7 @@ impl<'a> Binder<'a> {
             let Some(val) = self.defns.get(rhs).cloned() else {
                 return Err(BindError::tlc(Ec::TlcConfigWrongSubstitution, &[&d.name, rhs]).into());
             };
+            let val = self.standard_set(val);
             self.t.consts[c.index()] = Some(val.clone());
             self.defns.insert(d.name.clone(), val);
             overridden.insert(d.name.clone());
@@ -429,6 +430,7 @@ impl<'a> Binder<'a> {
                 )
                 .into());
             }
+            let val = self.standard_set(val);
             self.t.tool_obj.insert(*d, val.clone());
             self.defns.insert(name.clone(), val);
             overridden.insert(name.clone());
@@ -509,6 +511,21 @@ impl<'a> Binder<'a> {
             }
         }
         Ok(())
+    }
+
+    /// `C <- Nat` names the standard set even where a cfg value replaces
+    /// the uses of `Nat`: TLC's table of names holds the Java operator, and
+    /// the value sits on the definition. Following `Nat`'s definition here
+    /// would read that value, so such a name is bound to the set itself.
+    fn standard_set(&self, val: Look) -> Look {
+        match val {
+            Look::Java(op, d) if self.t.tool_obj.contains_key(&d) => match op {
+                StdOp::NaturalsNat | StdOp::IntegersNat => Look::Value(Value::nat(self.ctx())),
+                StdOp::IntegersInt => Look::Value(Value::int_set(self.ctx())),
+                _ => Look::Java(op, d),
+            },
+            _ => val,
+        }
     }
 
     /// Sets the tool object of `d`'s body. TLC's lookup of an instantiated
