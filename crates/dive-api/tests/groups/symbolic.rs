@@ -113,6 +113,8 @@ mod symbolic_let_operators;
 mod symbolic_multiple_binders;
 #[path = "../symbolic_nat_function_space.rs"]
 mod symbolic_nat_function_space;
+#[path = "../symbolic_nested_specification.rs"]
+mod symbolic_nested_specification;
 #[path = "../symbolic_next_sets.rs"]
 mod symbolic_next_sets;
 #[path = "../symbolic_occupancy.rs"]
@@ -177,8 +179,6 @@ mod symbolic_std_guards;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
-#[path = "../symbolic_nested_specification.rs"]
-mod symbolic_nested_specification;
 #[path = "../symbolic_tlc_module.rs"]
 mod symbolic_tlc_module;
 #[path = "../symbolic_tuple_equality.rs"]
