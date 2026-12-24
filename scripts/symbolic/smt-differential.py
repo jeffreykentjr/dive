@@ -33,6 +33,8 @@ INDUCTION = {
     "Chooser": UNTYPED,
     "Counter": PROVED,
     "DieHard": UNTYPED,
+    "ExceptAtProduct": PROVED,
+    "ExceptAtProductMutant": NOT_PROVED,
     "InitExists": UNTYPED,
     "Mutex": UNTYPED,
     "Queue": UNTYPED,
