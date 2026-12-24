@@ -1889,6 +1889,42 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-070: EXCEPT at a model value
+
+With `m1` an untyped model value, `[<<0, 1>> EXCEPT ![m1] = 2]` is `<<0, 1>>`
+in TLA+: `m1` differs from every value, so it is not in the domain. TLC stops
+with an error on a tuple, a record or a function on an interval such as `0..1`,
+and leaves functions on the other sets we tried, such as `{1, 3}`, unchanged.
+
+| Mode | Behavior |
+|---|---|
+| **Default** | Symbolic checking leaves the value unchanged. `dive check` does so for a record, and stops on a tuple or a function on an interval. |
+| `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. `dive check` accepts the record. |
+## D-071: A constant that is both substituted and a target
+
+```tla
+---- MODULE M ----
+EXTENDS Naturals
+B == 0 + 1
+====
+---- MODULE Spec ----
+EXTENDS Naturals, M
+E == 4
+H == 0
+```
+
+```
+CONSTANTS
+    H <- B
+    B <- [M] E
+```
+
+dive reads `H` as the body of `B`, which is 1, and `B` as `E`, which is 4.
+TLC reads 1 for both, because computing the constant `H` overwrites the entry
+on `B`. This holds under `--compat=tlc` too.
+
+---
+
 ## D-069: A self-referential substitution that never stops
 
 ```tla
