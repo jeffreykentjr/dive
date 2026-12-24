@@ -47,7 +47,7 @@ use dive_symbolic::report::{Ending, Row};
 use dive_symbolic::search::{self, Outcome};
 use dive_symbolic::value::{Atom, Function, Members, Value as EngineValue};
 use dive_symbolic::witness::{self, StateValues, Trace};
-use dive_symbolic::{Error, Limits};
+use dive_symbolic::{Error, LayoutExit, Limits};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -158,6 +158,7 @@ fn document(check_deadlock: bool) -> SymbolicInput {
         assumptions: Vec::new(),
         check_deadlock,
         constants: Vec::new(),
+        action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
         format: InputFormat::Safety,
@@ -655,6 +656,30 @@ fn a_member_outside_a_narrowed_field_grows_the_domain() -> Result<(), Error> {
     Ok(())
 }
 
+/// Of several members, `Grow` reports exactly those a state of the layer
+/// emits, in the order the model learned them.
+#[test]
+fn growth_reports_the_emitted_members_in_order() -> Result<(), Error> {
+    let coord = |name: &str| Coord {
+        path: vec![Key::Model("done".to_owned())],
+        key: Key::Model(name.to_owned()),
+    };
+    // Learned out of name order, five of them so that one union is odd.
+    let learned = ["e", "b", "d", "a", "c"].map(coord);
+    let wanted = ["e", "d", "c"].map(coord).to_vec();
+    let run = search_edited(TINY, Some(tiny_roles()), move |model, manager| {
+        let emitted = model.initial.clone();
+        let other = manager.not(&emitted).expect("a complement");
+        let sources = [&emitted, &other, &emitted, &other, &emitted];
+        for (coord, source) in learned.into_iter().zip(sources) {
+            model.missing.insert(coord, source.clone());
+        }
+    })?;
+    assert_eq!(run.outcome, Err(Error::Grow(wanted.clone())));
+    assert_eq!(run.stepped.map(|_| ()), Err(Error::Grow(wanted)));
+    Ok(())
+}
+
 /// `require(admitted & self.invalid_sources == self.b.false, ...)`, for a
 /// source kept as a separate term.
 #[test]
@@ -662,7 +687,7 @@ fn a_reachable_invalid_source_is_refused() -> Result<(), Error> {
     let run = search_edited(TCOMMIT_3, None, |model, manager| {
         model.record_escaped(manager, model.initial.clone());
     })?;
-    let refusal = Error::refusal("reachable source emits an assignment outside finite layout");
+    let refusal = Error::LeavesLayout(LayoutExit::Reached);
     assert_eq!(run.outcome, Err(refusal.clone()));
     assert_eq!(
         refusal.to_string(),

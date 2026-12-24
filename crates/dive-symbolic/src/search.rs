@@ -17,7 +17,7 @@
 
 use crate::bdd::{Bdd, Manager};
 use crate::dialect;
-use crate::error::{Coord, Error, require};
+use crate::error::{Coord, Error, LayoutExit};
 use crate::model::{Complete, Counts, Cx, Parts};
 use crate::partition;
 use crate::pyjson::Json;
@@ -120,10 +120,9 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
     if !missing.is_empty() {
         return Err(Error::Grow(missing));
     }
-    require(
-        !cx.model.leaves_layout(cx.manager, &admitted)?,
-        "reachable source emits an assignment outside finite layout",
-    )?;
+    if cx.model.leaves_layout(cx.manager, &admitted)? {
+        return Err(Error::LeavesLayout(LayoutExit::Reached));
+    }
 
     // TLC reads the invariants of a state as it adds it, and fails on a
     // partial operator there before any of them is judged.
@@ -145,7 +144,10 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
         cx.model.check_action_partials(cx.manager, &admitted)?;
     }
     if cx.model.doc.check_deadlock {
-        let guards = actions(cx)?;
+        // A state whose every step an `ACTION_CONSTRAINT` rejects has
+        // successors, as TLC counts them.
+        let mut guards = actions(cx)?;
+        guards.extend(partition::excluded(cx)?);
         let enabled = cx.manager.any(guards.iter().map(|(guard, _)| guard))?;
         let disabled = cx.manager.not(&enabled)?;
         let bad = cx.manager.and(&constraint, &disabled)?;
@@ -170,16 +172,19 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
 /// the search goes down a tree of their unions instead of walking `admitted`
 /// once for each member.
 fn emitted_members(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<Vec<Coord>, Error> {
-    let unions = &mut cx.model.missing_unions;
     // The tree is kept for the next layer while its leaves are still the
     // members' sources.
-    if !unions
+    if !cx
+        .model
+        .missing_unions
         .first()
         .map_or(cx.model.missing.is_empty(), |leaves| {
             leaves.iter().eq(cx.model.missing.values())
         })
     {
-        unions.clear();
+        // A failed `or` must leave no partial tree behind: its leaves would
+        // still match, and only the subtree under its first node be read.
+        let mut tree = Vec::new();
         let mut level: Vec<Bdd> = cx.model.missing.values().cloned().collect();
         while level.len() > 1 {
             let mut joined = Vec::with_capacity(level.len().div_ceil(2));
@@ -189,12 +194,14 @@ fn emitted_members(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<Vec<Coord>, Error>
                     _ => pair[0].clone(),
                 });
             }
-            unions.push(std::mem::replace(&mut level, joined));
+            tree.push(std::mem::replace(&mut level, joined));
         }
         if !level.is_empty() {
-            unions.push(level);
+            tree.push(level);
         }
+        cx.model.missing_unions = tree;
     }
+    let unions = &cx.model.missing_unions;
     let mut emitted = Vec::new();
     // Nodes of the tree still to test, as level and index, leftmost last.
     let mut pending = Vec::new();
@@ -360,6 +367,17 @@ fn walk(
                 source_nodes,
             },
         )?;
+        if let Some((ending, target, beyond)) = rejected_violation(cx, &sources, &reached)? {
+            if let Some(retained) = &mut layers {
+                retained.push(beyond);
+            }
+            return Ok(Walk::Violation {
+                layers,
+                depth: depth + 1,
+                target,
+                ending,
+            });
+        }
         let successors = forward.image(cx, &sources)?;
         let unseen = cx.manager.not(&reached)?;
         frontier = cx.manager.and(&successors, &unseen)?;
@@ -380,6 +398,38 @@ fn walk(
         depth: admitted_depth,
         reached,
     })
+}
+
+/// TLC checks the invariants of a successor its `ACTION_CONSTRAINT`
+/// rejects, without going on from it. The first invariant such a successor
+/// of `sources` fails, the failing states, and every state looked at.
+fn rejected_violation(
+    cx: &mut Cx<'_>,
+    sources: &Bdd,
+    reached: &Bdd,
+) -> Result<Option<(Ending, Bdd, Bdd)>, Error> {
+    let rejected = partition::excluded(cx)?;
+    if rejected.is_empty() {
+        return Ok(None);
+    }
+    let mut beyond = cx.manager.constant(false);
+    for (guard, parts) in rejected {
+        let emitted = image(cx, sources, &guard, &parts)?;
+        beyond = cx.manager.or(&beyond, &emitted)?;
+    }
+    // A state already reached has passed.
+    let unseen = cx.manager.not(reached)?;
+    let beyond = cx.manager.and(&beyond, &unseen)?;
+    cx.model.check_invariant_partials(cx.manager, &beyond)?;
+    for (name, property) in &cx.model.properties {
+        let bad = cx.manager.not(property)?;
+        let target = cx.manager.and(&beyond, &bad)?;
+        if !cx.manager.is_false(&target) {
+            let ending = Ending::Invariant { name: name.clone() };
+            return Ok(Some((ending, target, beyond)));
+        }
+    }
+    Ok(None)
 }
 
 fn closure_counts(cx: &mut Cx<'_>, reached: &Bdd) -> Result<(Bdd, Counts), Error> {
@@ -576,6 +626,7 @@ mod tests {
             assumptions: Vec::new(),
             check_deadlock: true,
             constants: Vec::new(),
+            action_constraints: Vec::new(),
             constraints: Vec::new(),
             explicit_deadlock: false,
             overrides: BTreeMap::new(),

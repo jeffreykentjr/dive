@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "kind": "apalache-query",
+  "oracle": "apalache-3fd4af603",
+  "query": {
+    "corpus": "apalache-probes",
+    "module": "specs/Inductive.tla",
+    "name": "proved",
+    "kind": "inductive",
+    "length": 0,
+    "invariants": [
+      "IndInv"
+    ],
+    "temporal": [],
+    "step_init": "IndInit",
+    "safety": [
+      "Safe"
+    ],
+    "expect": "no-error"
+  },
+  "verdict": "no-error",
+  "answers": [
+    {
+      "asked": {
+        "name": "base",
+        "init": null,
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "IndInv"
+        ],
+        "temporal": [],
+        "length": 0
+      },
+      "verdict": "no-error"
+    },
+    {
+      "asked": {
+        "name": "step",
+        "init": "IndInit",
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "IndInv"
+        ],
+        "temporal": [],
+        "length": 1
+      },
+      "verdict": "no-error"
+    },
+    {
+      "asked": {
+        "name": "implies",
+        "init": "IndInit",
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "Safe"
+        ],
+        "temporal": [],
+        "length": 0
+      },
+      "verdict": "no-error"
+    }
+  ],
+  "provenance": {
+    "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
+    "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
+    "corpus_commit": "sha256:ed0e8fa86e4ebd31af1faab578d7f14a4ebbcde1deccacaf131c016781ff2cf6",
+    "reason": null,
+    "generator": "dive-conformance 0.3.0",
+    "generated_at": "2026-12-23T02:44:37Z"
+  }
+}

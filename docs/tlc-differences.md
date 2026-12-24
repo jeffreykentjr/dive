@@ -1885,6 +1885,22 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-066: Symbolic checks print nothing
+
+TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
+`print`:
+
+```tla
+Next == /\ x < 2
+        /\ PrintT(<<"x", x>>)
+        /\ x' = x + 1
+```
+
+The symbolic strategies work on sets of states and print nothing. The verdict
+and counts are TLC's. `dive check` prints as TLC does.
+
+---
+
 ## D-065: The violating successor of a wide next-state choice
 
 ```tla
@@ -2047,6 +2063,12 @@ When an open comparison decides one of them, as in
 `unsupported: undecided-unspecified-dependence`.
 
 `--compat=tlc` keeps TLC's comparisons and errors.
+
+Membership in a difference from `Nat` or `Int` is decided without building
+the set. When `x` is outside the left operand, the right one is not
+evaluated, so `x \notin Nat \ {1 \div 0}` with `x = -1` is `TRUE`. TLC
+evaluates the operand first and stops with the division error. The symbolic
+strategies answer this in either profile.
 
 ## D-059: Liveness under a VIEW whose steps into one class differ
 
@@ -2252,7 +2274,7 @@ models whose reachable set no search could enumerate. The result holds for
 the configured constants.
 
 If an obligation fails, the report says `proof: "inconclusive"` and names it,
-with exit 2. The state that breaks the obligation may be unreachable, so this
+with exit 3. The state that breaks the obligation may be unreachable, so this
 is not a violation; run a search with the same strategy, or `dive check`, for
 a concrete counterexample.
 

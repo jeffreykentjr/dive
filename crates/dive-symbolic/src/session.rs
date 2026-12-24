@@ -384,7 +384,8 @@ impl Session {
         let eligible = !(options.refine_domains
             || options.order_by_path
             || options.single_partition
-            || inductive);
+            || inductive
+            || !input.action_constraints.is_empty());
         let bits = match bind::step(manager, &request, &self.limits, probe) {
             // A bind that deferred an escape takes the whole-values route
             // where that route took the refused bind before.
