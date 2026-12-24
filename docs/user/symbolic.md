@@ -106,10 +106,13 @@ action with `scalar assignment outside finite layout`.
 
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
-refusal. Without one, `--strategy symbolic-path` and a property proof infer
-the layout from Init, and the other strategies refuse. A symbolic path also
-checks again over an inferred layout when a state leaves the chosen one
-(`layout: "inferred"`).
+refusal. When no invariant gives a finite layout, as with `x \in Nat`, a
+variable it does not declare, or no type invariant at all,
+`--strategy symbolic`, `symbolic-path` and a property proof infer the layout
+from Init and grow it by the values reached states assign (`layout:
+"inferred"`). `symbolic` does not do this under `SYMMETRY`, `--prove-inductive`
+or a predicate file, and the other strategies refuse. A symbolic path also
+checks again over an inferred layout when a state leaves the chosen one.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -446,9 +449,9 @@ deadlock unchecked. With `CHECK_DEADLOCK FALSE`, `deadlock` is `disabled`.
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of
 finite functions such as `table \in [Node -> SUBSET Key]`. Without
-`--type-invariant` and without a `TypeInvariant` operator, the checker infers a
-layout from Init and the actions and certifies it before use
-(`layout: "inferred"`).
+`--type-invariant` and without a `TypeInvariant` operator, or when the one
+named gives no finite layout, the checker infers a layout from Init and the
+actions and certifies it before use (`layout: "inferred"`).
 
 Passing both `--verify-predicate OLD --write-predicate NEW` repairs a
 candidate: if the old predicate still proves, it is reused
@@ -508,7 +511,8 @@ the reachable ones, and only when that set is inductive; otherwise the row
 names the failing obligation in `predicate_not_written` and no file is
 written. `--verify-predicate` proves an edited model safe with the file, even
 when process names, their number or the order of statuses change.
-`--prove-inductive` proves the support directly.
+`--prove-inductive` proves the support directly. Core evaluates any `ASSUME`
+first; a false one ends the check with `assumption-failure`.
 
 ## Finite-induction certificates
 
@@ -524,6 +528,11 @@ configured invariants against the certificate, including successors that
 leave a state constraint. Passing `--verify-predicate IN --write-predicate OUT`
 transfers a candidate from another proof and writes a certificate for the
 current model.
+
+The configuration names `INIT` and `NEXT`, or a `SPECIFICATION`, of which the
+safety part is checked. A false `ASSUME` ends the check with
+`assumption-failure`. `SYMMETRY`, `VIEW`, `ACTION_CONSTRAINT` and properties
+are refused.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and

@@ -131,3 +131,41 @@ Inv == Sum(x) = 0
         "{refused:?}"
     );
 }
+
+#[test]
+fn a_let_definition_used_as_an_action_splits_the_step() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == LET I == x = 0 \/ x = 1 IN I
+Next == LET A == x = 0 \/ x >= 0
+            E == \E i \in {1, 2} : x' = i
+        IN x < 2 /\ A /\ E
+Inv == x < 3
+====
+",
+        CFG,
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert_eq!(system.init.len(), 2);
+    let branches = &system.actions[0].branches;
+    assert_eq!(branches.len(), 2);
+    assert!(branches.iter().all(|branch| branch.choices.len() == 1));
+}
+
+#[test]
+fn the_tlc_profile_is_refused() {
+    let analysis = dive_api::dive_sema::analyze_source(
+        "Lowered.tla",
+        "---- MODULE Lowered ----\nVARIABLE x\nInit == x = 0\nNext == x' = x\nInv == x = 0\n====\n",
+        &dive_api::dive_sema::Options::default(),
+    );
+    let input = symbolic::export(&analysis, CFG, InputFormat::Safety, Profile::Tlc)
+        .unwrap_or_else(|error| panic!("{}", error.message()));
+    let refused = dive_symbolic::lower::lower(&input).map_err(|unsupported| unsupported.detail);
+    assert!(
+        refused.as_ref().is_err_and(|detail| detail.contains("TLC")),
+        "{refused:?}"
+    );
+}

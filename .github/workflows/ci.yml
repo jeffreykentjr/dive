@@ -139,6 +139,10 @@ jobs:
         run: python3 -I scripts/perf/release/test-campaign-tools.py
       - name: Scale recipe tests
         run: python3 -I scripts/perf/scale/test_scale_recipes.py
+      - name: Scoreboard tests
+        run: |
+          python3 -I scripts/test-symbolic-lane.py
+          python3 -I scripts/test-scoreboard.py
       - name: Symbolic regression runner tests
         run: |
           python3 -I scripts/symbolic/test-regression-runner.py
