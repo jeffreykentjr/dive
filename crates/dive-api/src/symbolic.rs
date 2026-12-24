@@ -107,6 +107,7 @@ mod obligations;
 mod request;
 mod select;
 mod strategy;
+mod temporal;
 mod usage;
 mod validate;
 
@@ -686,7 +687,10 @@ fn bind(
     if let Some(reason) = m
         .unsupported
         .iter()
-        .find(|reason| Some(&reason.feature) != symmetry_flag.as_ref())
+        .find(|reason| {
+            Some(&reason.feature) != symmetry_flag.as_ref()
+                && !(steps.temporal && reason.kind == dive_model::UnsupportedKind::TemporalProperty)
+        })
     {
         return Err(unsupported(reason.feature.clone()));
     }
@@ -696,7 +700,7 @@ fn bind(
             m.output
         )));
     }
-    safety_only(ir, &m, orbits || steps.properties)?;
+    safety_only(ir, &m, orbits || steps.properties, steps.temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
@@ -745,7 +749,13 @@ fn bind(
     } else {
         None
     };
+    let temporal = if m.implied_temporals.is_empty() {
+        Vec::new()
+    } else {
+        temporal::plan(&exported.ir, &cfg, &binding)?
+    };
     Ok(SymbolicInput {
+        temporal,
         action_constraints,
         assumptions,
         check_deadlock: m.settings.check_deadlock,

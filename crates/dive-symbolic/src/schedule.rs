@@ -142,6 +142,7 @@ Next == \E i \in 0..4 :
             profile: crate::input::Profile::Tlc,
             specification: None,
             step_properties: None,
+            temporal: Vec::new(),
             symmetry: None,
         })
     }

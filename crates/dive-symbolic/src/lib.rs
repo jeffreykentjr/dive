@@ -61,6 +61,7 @@ pub mod session;
 pub mod spec;
 pub mod step_box;
 pub mod symmetry;
+pub mod temporal;
 pub mod value;
 pub mod whole;
 pub mod witness;

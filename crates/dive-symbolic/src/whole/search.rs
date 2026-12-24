@@ -751,6 +751,7 @@ fn same_relation(kept: &SymbolicInput, input: &SymbolicInput) -> bool {
         specification,
         step_properties,
         symmetry,
+        temporal: _,
     } = input;
     *assumptions == kept.assumptions
         && *check_deadlock == kept.check_deadlock

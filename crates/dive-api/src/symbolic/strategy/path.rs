@@ -207,6 +207,7 @@ fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, 
         Steps {
             constraints: false,
             properties: true,
+            temporal: false,
         },
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))

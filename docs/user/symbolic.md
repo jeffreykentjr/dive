@@ -24,9 +24,8 @@ independent trace validator before it is reported.
 Named inductive predicates and source obligations are checked from Rust
 ([below](#named-induction-and-source-obligations)).
 
-A symbolic strategy checks safety only: invariants, deadlock and, where noted
-below, action properties. Temporal
-properties, fairness, `VIEW` and expressions outside the
+A symbolic strategy checks invariants, deadlock and, where noted below,
+action and temporal properties. `VIEW` and expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
 without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
@@ -41,6 +40,16 @@ state already reached, one that leaves the `CONSTRAINT` and one an
 "action-property-violation"`, exit 13, with a validated trace that ends on the
 violating step. `PROPERTY []P` for a state predicate `P` is checked as an
 invariant. The other strategies refuse action properties, and `auto` runs Core.
+
+Temporal properties, with `WF`, `SF` and `ENABLED`, are checked by the
+exhaustive `symbolic` search of one revision without symmetry, once it has
+found no invariant, action-property or deadlock violation. A violation is
+`verdict: "liveness-violation"`, exit 13, with a validated trace that ends in
+a lasso or in stuttering and names every property its word violates. A
+successful row lists the checked names in `temporal_properties`. The other
+strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
+runs Core. The search keeps every layer and repeats images until it reaches a
+fixed point, so it can take much longer than the reachability search.
 
 ## A first check
 
@@ -759,7 +768,8 @@ the number of states.
 These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
-- temporal properties, fairness, `VIEW`, `ACTION_CONSTRAINT` outside an
+- temporal properties outside an exhaustive `symbolic` check of one revision
+  without symmetry, `VIEW`, `ACTION_CONSTRAINT` outside an
   exhaustive `symbolic` check of one revision without symmetry, action
   properties outside that check and `symbolic-path`, a `PROPERTY` that is a
   state predicate without `[]`, stateful operators and expressions outside the supported fragment;

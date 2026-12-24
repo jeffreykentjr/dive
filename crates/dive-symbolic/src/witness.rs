@@ -74,7 +74,7 @@ impl Trace {
             .iter()
             .map(|values| Json::object([("values", Json::Object(values.clone()))]))
             .collect();
-        Json::object([
+        let mut document = Json::object([
             ("format", Json::from(formats::TRACE)),
             ("version", Json::from(u64::from(formats::TRACE_VERSION))),
             (
@@ -88,7 +88,16 @@ impl Trace {
             ),
             ("states", Json::Array(states)),
             ("ending", self.ending.to_json()),
-        ])
+        ]);
+        if let (Ending::Lasso { property, .. } | Ending::Stuttering { property }, Json::Object(members)) =
+            (&self.ending, &mut document)
+        {
+            members.insert(
+                "properties".to_owned(),
+                Json::Array(vec![Json::from(property.as_str())]),
+            );
+        }
+        document
     }
 }
 

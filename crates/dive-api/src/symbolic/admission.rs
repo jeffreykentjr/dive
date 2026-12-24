@@ -60,6 +60,8 @@ pub(in crate::symbolic) struct Steps {
     pub constraints: bool,
     /// Action properties, `[][A]_v`.
     pub properties: bool,
+    /// Temporal properties.
+    pub temporal: bool,
 }
 
 pub(super) fn check_config(
@@ -138,6 +140,7 @@ pub(super) fn safety_only(
     ir: &Ir,
     m: &dive_model::Model,
     actions: bool,
+    temporal: bool,
 ) -> Result<(), ExportError> {
     let mut seen = std::collections::HashMap::new();
     if !m
@@ -146,7 +149,7 @@ pub(super) fn safety_only(
         .all(|t| fairness(ir, t.pred.expr, 0, &mut seen))
         || (!actions && !m.implied_actions.is_empty())
         || !m.implied_inits.is_empty()
-        || !m.implied_temporals.is_empty()
+        || (!temporal && !m.implied_temporals.is_empty())
     {
         return Err(unsupported("temporal or implied obligations"));
     }

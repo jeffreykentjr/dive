@@ -21,7 +21,7 @@ use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::{
-    Error, Finding, Flow, InputFormat, Mode, Options, Row, Session, StopReason, formats, pyjson,
+    Error, Finding, Flow, InputFormat, Json, Mode, Options, Row, Session, StopReason, formats, pyjson,
     pyrepr,
 };
 
@@ -206,6 +206,7 @@ pub(super) fn export(
         Steps {
             constraints: searches,
             properties: searches,
+            temporal: searches,
         },
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
@@ -254,13 +255,17 @@ fn validated(
     row: &mut Row,
     finding: &Finding,
 ) -> Result<(), Error> {
-    let trace = validate::candidate(revision, finding.trace.to_json());
-    if let Err(report) = validate::validate_trace(revision, &trace, Replay::of(request.profile())) {
-        return Err(Error::Bug(format!(
-            "{}{}",
-            validate::FAILED,
-            validate::tail(&report)
-        )));
+    let mut trace = validate::candidate(revision, finding.trace.to_json());
+    while let Err(report) =
+        validate::validate_trace(revision, &trace, Replay::of(request.profile()))
+    {
+        if !named(&mut trace, &report) {
+            return Err(Error::Bug(format!(
+                "{}{}",
+                validate::FAILED,
+                validate::tail(&report)
+            )));
+        }
     }
     match request.trace.as_deref() {
         Some(path) if finding.first => {
@@ -275,6 +280,28 @@ fn validated(
         }
     }
     Ok(())
+}
+
+/// Adds to a lasso's `properties` the one the validator's `report` says the
+/// word also violates, so that the trace names every one (ADR 0126).
+fn named(trace: &mut Json, report: &str) -> bool {
+    let Some(name) = report
+        .split_once("violated temporal property ")
+        .and_then(|(_, rest)| rest.split_once(" was omitted"))
+        .map(|(name, _)| Json::from(name))
+    else {
+        return false;
+    };
+    let Json::Object(members) = trace else {
+        return false;
+    };
+    match members.get_mut(&"properties".to_owned()) {
+        Some(Json::Array(names)) if !names.contains(&name) => {
+            names.push(name);
+            true
+        }
+        _ => false,
+    }
 }
 
 /// `str(Path(path))`: empty and `.` names dropped, separators collapsed, a

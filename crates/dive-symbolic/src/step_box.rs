@@ -53,7 +53,7 @@ pub fn read(
         let (action, sub) = (action, sub);
         let value = eval::eval(cx, action, env, assigned)?;
         let taken = dialect::boolean(cx, &value)?;
-        let stutters = unchanged(cx, sub, assigned)?;
+        let stutters = unchanged(cx, sub, env, assigned)?;
         let holds = cx.manager.or(&taken, &stutters)?;
         let fails = cx.manager.not(&holds)?;
         let bad = cx.manager.and(guard, &fails)?;
@@ -72,24 +72,30 @@ pub fn read(
 /// # Errors
 ///
 /// The refusals of reading `sub`, and a stop.
-pub fn unchanged(cx: &mut Cx<'_>, sub: ExprId, assigned: &Assigned) -> Result<Bdd, Error> {
+pub fn unchanged(
+    cx: &mut Cx<'_>,
+    sub: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
     cx.nested(|cx| match &eval::node(cx.ir, sub)?.expr {
         Expr::Def(def) => {
-            let (body, env) = eval::core::call(cx, *def, &[], &Env::default(), &Assigned::new())?;
-            require(env.locals.is_empty(), "parameterized step subscript")?;
-            unchanged(cx, body, assigned)
+            let (body, inner) =
+                eval::core::call(cx, *def, &[], &Env::default(), &Assigned::new())?;
+            require(inner.locals.is_empty(), "parameterized step subscript")?;
+            unchanged(cx, body, &inner, assigned)
         }
         Expr::Tuple(terms) => {
             let mut same = cx.manager.constant(true);
             for term in terms {
-                let equal = unchanged(cx, *term, assigned)?;
+                let equal = unchanged(cx, *term, env, assigned)?;
                 same = cx.manager.and(&same, &equal)?;
             }
             Ok(same)
         }
         _ => {
-            let current = eval::eval(cx, sub, &Env::default(), &Assigned::new())?;
-            let next = eval::core::prime(cx, sub, &Env::default(), assigned)?;
+            let current = eval::eval(cx, sub, env, &Assigned::new())?;
+            let next = eval::core::prime(cx, sub, env, assigned)?;
             dialect::same(cx, &current, &next)
         }
     })

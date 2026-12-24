@@ -187,6 +187,7 @@ pub fn verify(source: &Source, masks: &[u128]) -> Result<Option<String>, Error> 
                 crate::report::Ending::Invariant { name }
                 | crate::report::Ending::Property { name } => name.clone(),
                 crate::report::Ending::Deadlock => "deadlock".to_owned(),
+                _ => "temporal".to_owned(),
             }));
         }
         if !successors(owners, *mask, table).is_subset(&masks) {
