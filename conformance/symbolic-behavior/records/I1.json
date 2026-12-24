@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"I1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"I1","entries":[
 {"answers":[{"reason":"expected a configured finite layout invariant named TypeInvariant","verdict":"unsupported"}],"exit":3,"id":"finite-bounded"},
 {"answers":[{"reason":"expected a configured finite layout invariant named TypeInvariant","verdict":"unsupported"}],"exit":3,"id":"finite-preview"}
 ]}

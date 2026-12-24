@@ -333,7 +333,7 @@ fn a_configured_value_of_nat_or_int_replaces_the_set() -> Checked {
     for (module, cfg) in cases {
         let (status, row) = folder.check(&module, cfg)?;
         assert_eq!(status, Status::Violation, "{module}{cfg}{row:?}");
-        assert_eq!(depth(&row), Some(3), "{module}{cfg}{row:?}");
+        assert_eq!(depth(&row), Some(2), "{module}{cfg}{row:?}");
     }
     Ok(())
 }
