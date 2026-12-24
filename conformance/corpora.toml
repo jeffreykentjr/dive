@@ -821,3 +821,5 @@ layout = "examples-manifest"
 [[corpus]]
 id = "scoreboard"
 path = "conformance/corpus/scoreboard"
+license = "MIT"
+layout = "examples-manifest"
