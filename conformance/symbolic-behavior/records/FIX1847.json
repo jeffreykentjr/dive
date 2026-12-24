@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"FIX1847","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"FIX1847","entries":[
 {"answers":[{"depth":3,"distinct":3,"generated":3,"invariants":["TypeOK"],"layout":"invariant:TypeOK","reused":false,"verdict":"success"}],"exit":0,"id":"deferred-escape-unreached","tlc":[{"depth":3,"distinct":3,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"reachable source emits an assignment outside finite layout","verdict":"unsupported"}],"exit":3,"id":"deferred-escape-reached"},
 {"answers":[{"depth":3,"distinct":3,"generated":4,"invariants":["TypeOK"],"layout":"invariant:TypeOK","reused":false,"verdict":"success"}],"exit":0,"id":"deferred-escape-constraint","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},

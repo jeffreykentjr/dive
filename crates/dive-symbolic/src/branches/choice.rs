@@ -6,7 +6,7 @@ use crate::dialect::{self, EmitBranch, EmitChoice};
 use crate::error::{Error, require};
 use crate::model::Cx;
 use crate::ops;
-use crate::value::{Enumeration, Value};
+use crate::value::{Enumeration, Members, Value};
 use dive_ir::ExprId;
 
 /// The values `x \in domain` offers in `Init`. Base body of the
@@ -28,6 +28,9 @@ pub fn initial_choices(
     if let Value::RecordSpace(space) = domain {
         return initial_records(cx, space, emit);
     }
+    if let Value::PowerSet(set) = domain {
+        return initial_subsets(cx, &set.domain, emit);
+    }
     let Value::Members(members) = domain else {
         return Err(Error::refusal("Init choice over a non-atomic set"));
     };
@@ -39,6 +42,37 @@ pub fn initial_choices(
     for (key, included) in members.items.iter() {
         let value = ops::atom(cx, key)?;
         emit(cx, included.clone(), value)?;
+    }
+    Ok(())
+}
+
+/// The values `x \in SUBSET S` offers in `Init`, for a set `S` of scalars:
+/// every subset, one witness each.
+fn initial_subsets(cx: &mut Cx<'_>, set: &Value, emit: &mut EmitChoice<'_>) -> Result<(), Error> {
+    let Value::Members(members) = set else {
+        return Err(Error::refusal("Init choice over a non-atomic set"));
+    };
+    require(
+        members.enumeration != Enumeration::Unproved,
+        "Init membership may enumerate duplicate witnesses in a lazy set",
+    )?;
+    ops::comparable([members.items.keys()])?;
+    // Every subset is a witness, so 17 members exceed the limit.
+    require(
+        members.items.len() < 17,
+        "Init exceeds 100000 expanded witnesses",
+    )?;
+    for chosen in 0..1_u32 << members.items.len() {
+        let mut subset = Members::default();
+        let mut included = cx.manager.constant(true);
+        for (index, (key, when)) in members.items.iter().enumerate() {
+            if chosen & (1 << index) != 0 {
+                subset.items.insert(key.clone(), cx.manager.constant(true));
+                included = cx.manager.and(&included, when)?;
+            }
+        }
+        subset.enumeration = Enumeration::Unique;
+        emit(cx, included, subset.into())?;
     }
     Ok(())
 }

@@ -1,7 +1,7 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"T1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"the symbolic path checks a deadlock-only configuration (issue 2067)","slice":"T1","entries":[
 {"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":0},{"admitted_states":0,"bad_prefix":"unsat","executions":"unsat","path_bound":2},{"admitted_states":0,"bad_prefix":"unsat","executions":"unsat","path_bound":5}],"layout":"invariant:TypeOK","model_proved":false,"verdict":"executions-too-short"}],"exit":0,"id":"path-short","tlc":[{"depth":1,"distinct":1,"generated":1,"verdict":"success"}]},
 {"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":0},{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":1}],"layout":"invariant:TypeOK","model_proved":true,"verdict":"inductive-safety"}],"exit":0,"id":"path-inductive","tlc":[{"depth":1,"distinct":1,"generated":2,"verdict":"success"}]},
 {"answers":[{"reason":"symbolic path source emits outside the finite layout","verdict":"unsupported"}],"exit":3,"id":"path-outside"},
-{"answers":[{"reason":"symbolic paths with explicit CHECK_DEADLOCK TRUE","verdict":"unsupported"}],"exit":3,"id":"path-deadlock"},
-{"answers":[{"reason":"symbolic paths require a configured invariant","verdict":"unsupported"}],"exit":3,"id":"path-no-invariant"}
+{"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":1}],"layout":"invariant:TypeOK","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"path-deadlock","tlc":[{"depth":4,"distinct":4,"generated":4,"length":4,"verdict":"deadlock"}]},
+{"answers":[{"reason":"expected a configured finite layout invariant named TypeOK","verdict":"unsupported"}],"exit":3,"id":"path-no-invariant"}
 ]}

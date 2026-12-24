@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"FIX1873","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"FIX1873","entries":[
 {"answers":[{"deadlock":"unchecked","implied_invariants":["TypeInvariant"],"proof":"inconclusive","property":"Safe","reason":"deadlock not proved: a state of the proved set of Safe enables no action","reused_obligations":0,"unchecked_invariants":[]}],"exit":3,"id":"deadlock-possible"},
 {"answers":[{"deadlock":"disabled","implied_invariants":["TypeInvariant"],"proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"deadlock-disabled","tlc":[{"depth":3,"distinct":3,"generated":3,"verdict":"success"}]},
 {"answers":[{"deadlock":"proved","implied_invariants":["TypeInvariant"],"proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"deadlock-free","tlc":[{"depth":4,"distinct":4,"generated":5,"verdict":"success"}]},
