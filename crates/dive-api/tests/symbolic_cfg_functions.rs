@@ -131,12 +131,13 @@ fn a_violation_under_function_constants_replays_at_cores_depth() -> Checked {
 }
 
 /// A field selection on a function constant is refused by name rather
-/// than read as a record, and so is comparing it with a record literal.
+/// than read as a record, and so is comparing it with a record literal. Each
+/// invariant reads a variable, so binding does not decide it as a constant.
 #[test]
 fn record_forms_of_a_function_constant_are_refused() -> Checked {
     for (name, invariant) in [
-        ("select", "Select == Capacity.small = 3"),
-        ("compare", "Compare == Capacity = [small |-> 3, big |-> 5]"),
+        ("select", "Select == at \\in Nodes /\\ Capacity.small = 3"),
+        ("compare", "Compare == at \\in Nodes /\\ Capacity = [small |-> 3, big |-> 5]"),
     ] {
         let source = ROOT.replace("====", &format!("{invariant}\n===="));
         let label = invariant.split(' ').next().unwrap_or_default();
