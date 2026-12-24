@@ -95,6 +95,66 @@ pub fn unchanged(cx: &mut Cx<'_>, sub: ExprId, assigned: &Assigned) -> Result<Bd
     })
 }
 
+/// Whether TLC generates a step that breaks a property before a successor
+/// that fails an invariant, where one state of `expanded` has every such
+/// step: it generates that state's successors in action order, and reads a
+/// successor's invariants before the step. `bad` is the new states that fail
+/// an invariant. With several such states the order is that of TLC's queue,
+/// which the layers do not keep, and the answer is `false`.
+///
+/// # Errors
+///
+/// A stop.
+pub fn comes_first(cx: &mut Cx<'_>, expanded: &Bdd, bad: &Bdd) -> Result<bool, Error> {
+    let actions = search::actions(cx)?;
+    let mut breaking = Vec::new();
+    for steps in cx.model.step_violations.clone() {
+        let single = cx.model.single_partition;
+        let parts = partition::partitions(cx, &steps.effect, single)?;
+        breaking.push((steps.guard, parts));
+    }
+    let mut sources = cx.manager.constant(false);
+    for (guard, _) in &breaking {
+        let here = cx.manager.and(expanded, guard)?;
+        sources = cx.manager.or(&sources, &here)?;
+    }
+    for (guard, parts) in &actions {
+        let before = search::preimage(cx, bad, parts)?;
+        let enabled = cx.manager.and(expanded, guard)?;
+        let here = cx.manager.and(&enabled, &before)?;
+        sources = cx.manager.or(&sources, &here)?;
+    }
+    let bits: Vec<_> = cx.model.variables().collect();
+    let point = cx
+        .manager
+        .pick(&sources, &bits)?
+        .ok_or_else(|| Error::Bug("a violation without a source".to_owned()))?;
+    let literals: Vec<_> = bits.into_iter().zip(point).collect();
+    let state = cx.manager.cube(&literals)?;
+    let other = cx.manager.not(&state)?;
+    let others = cx.manager.and(&sources, &other)?;
+    if !cx.manager.is_false(&others) {
+        return Ok(false);
+    }
+    let mut broken = cx.manager.constant(false);
+    for (guard, parts) in &breaking {
+        let emitted = search::image(cx, &state, guard, parts)?;
+        broken = cx.manager.or(&broken, &emitted)?;
+    }
+    for (guard, parts) in &actions {
+        let emitted = search::image(cx, &state, guard, parts)?;
+        let failing = cx.manager.and(&emitted, bad)?;
+        if !cx.manager.is_false(&failing) {
+            return Ok(false);
+        }
+        let breaks = cx.manager.and(&emitted, &broken)?;
+        if !cx.manager.is_false(&breaks) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The first action property, in configured order, that a step from one of
 /// `sources` breaks: its ending and the successors those steps reach.
 ///

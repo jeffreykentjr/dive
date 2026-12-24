@@ -244,6 +244,22 @@ pub fn image(cx: &mut Cx<'_>, states: &Bdd, guard: &Bdd, parts: &Parts) -> Resul
     Ok(result)
 }
 
+/// The states from which the partitions `parts` reach one of `states`.
+///
+/// # Errors
+///
+/// A stop.
+pub(crate) fn preimage(cx: &mut Cx<'_>, states: &Bdd, parts: &Parts) -> Result<Bdd, Error> {
+    let mut result = states.clone();
+    for part in parts.iter().rev() {
+        let back: Vec<_> = part.rename.iter().map(|&(next, now)| (now, next)).collect();
+        let primed = cx.manager.rename(&result, &back)?;
+        let next: Vec<_> = part.rename.iter().map(|&(next, _)| next).collect();
+        result = cx.manager.and_exists(&primed, &part.relation, &next)?;
+    }
+    Ok(result)
+}
+
 /// The depth TLC reports for these layers: their number, less one when the
 /// last holds only excluded emissions, and at least 1.
 ///
@@ -413,10 +429,10 @@ fn walk(
 }
 
 /// The action property a step from `expanded` breaks, with the successors
-/// of those steps, unless a state of `frontier` fails an invariant: TLC
-/// reads that before the step. Earlier layers' steps passed when they were
-/// expanded.
-fn broken_step(
+/// of those steps, unless TLC reports a state of `frontier` that fails an
+/// invariant instead ([`step_box::comes_first`]). Earlier layers' steps
+/// passed when they were expanded.
+pub(crate) fn broken_step(
     cx: &mut Cx<'_>,
     expanded: &Bdd,
     frontier: &Bdd,
@@ -424,8 +440,14 @@ fn broken_step(
     let Some(broken) = step_box::violation(cx, expanded)? else {
         return Ok(None);
     };
-    let first = first_violation(cx, frontier)?;
-    Ok((!matches!(first, Some((Ending::Invariant { .. }, _)))).then_some(broken))
+    let reported = match first_violation(cx, frontier)? {
+        Some((Ending::Invariant { .. }, bad)) => {
+            let bad = cx.manager.and(frontier, &bad)?;
+            step_box::comes_first(cx, expanded, &bad)?
+        }
+        _ => true,
+    };
+    Ok(reported.then_some(broken))
 }
 
 /// The successors of `sources` by the steps an `ACTION_CONSTRAINT`

@@ -808,19 +808,19 @@ fn layers(
         // TLC reads the invariants of a state as it adds it, and fails on
         // a partial operator there before any of its invariants is judged.
         cx.model.check_invariant_partials(cx.manager, &seen)?;
+        // A step into this layer that TLC reports before its invariants.
+        if let Some(previous) = layers.len().checked_sub(2).and_then(|i| layers.get(i)) {
+            let constraint = cx.model.constraint.clone();
+            let sources = cx.manager.and(previous, &constraint)?;
+            if let Some((ending, target)) = search::broken_step(cx, &sources, &layer)? {
+                return found(cx, &layers, &target, &ending, completed, timings);
+            }
+        }
         if let Some((mut row, trace)) = violated(cx, &layers, &seen, &properties)? {
             row.insert("path_depth", u64::from(depth))
                 .insert("completed_bounds", Json::Array(completed))
                 .insert("model_proved", false);
             return Ok((row, trace, timings));
-        }
-        // The steps into this layer, after its invariants.
-        if let Some(previous) = layers.len().checked_sub(2).and_then(|i| layers.get(i)) {
-            let constraint = cx.model.constraint.clone();
-            let sources = cx.manager.and(previous, &constraint)?;
-            if let Some((ending, target)) = step_box::violation(cx, &sources)? {
-                return found(cx, &layers, &target, &ending, completed, timings);
-            }
         }
         // Every admitted state of the layer, the last one too, is one whose
         // actions TLC evaluates: after the layer's invariants, before

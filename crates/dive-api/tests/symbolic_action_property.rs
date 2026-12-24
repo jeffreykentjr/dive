@@ -97,7 +97,7 @@ fn agrees(model: &str, strategy: Strategy) {
     );
 }
 
-const VIOLATED: [&str; 4] = [
+const VIOLATED: [&str; 6] = [
     // The only violating step returns to a state already reached.
     "StepBackEdge",
     // Another action reaches the violating successor from the same layer and
@@ -107,6 +107,10 @@ const VIOLATED: [&str; 4] = [
     "StepOutsideConstraint",
     // The invariant the successor fails is reported first.
     "StepInvariantFirst",
+    // One state has both violations: TLC reports the one whose action comes
+    // first.
+    "StepActionFirst",
+    "StepInvariantEarlier",
 ];
 
 #[test]

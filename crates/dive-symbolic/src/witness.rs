@@ -15,7 +15,6 @@
 
 use num_bigint::BigInt;
 
-use dive_bdd::Var;
 use dive_ir::VarId;
 
 use crate::allocate::sequence_path;
@@ -324,14 +323,7 @@ pub fn witness(
             (&actions, &rejected)
         };
         for (guard, parts) in first.iter().chain(last) {
-            let mut pred = cube.clone();
-            for part in parts.iter().rev() {
-                let back: Vec<(Var, Var)> =
-                    part.rename.iter().map(|&(next, now)| (now, next)).collect();
-                let primed = cx.manager.rename(&pred, &back)?;
-                let next: Vec<Var> = part.rename.iter().map(|&(next, _)| next).collect();
-                pred = cx.manager.and_exists(&primed, &part.relation, &next)?;
-            }
+            let pred = search::preimage(cx, &cube, parts)?;
             let enabled = cx.manager.and(&admitted, guard)?;
             target = cx.manager.and(&enabled, &pred)?;
             if !cx.manager.is_false(&target) {
