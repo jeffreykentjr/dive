@@ -63,27 +63,27 @@ fn an_unbounded_self_reference_in_an_action_is_refused() {
             "CONSTANT Op <- W\n",
         ),
         (
-            "Next == x' = 1 - x\\nRECURSIVE P\\nP == []<>(x = 1) /\\\\ P",
+            "Next == x' = 1 - x\nRECURSIVE P\nP == []<>(x = 1) /\\\\ P",
             "PROPERTY P\n",
         ),
         (
-            "Next == x' = 1 - x\\nQ == TRUE\\nP == []<>(x = 1) /\\\\ Q",
-            "PROPERTY P\\nCONSTANT Q <- P\\n",
+            "Next == x' = 1 - x\nQ == TRUE\nP == []<>(x = 1) /\\\\ Q",
+            "PROPERTY P\nCONSTANT Q <- P\n",
         ),
         (
-            "Next == x' = 1 - x\\nRECURSIVE P, Q\\nQ == []<>(x = 1) /\\\\ P\\nP == Q",
+            "Next == x' = 1 - x\nRECURSIVE P, Q\nQ == []<>(x = 1) /\\\\ P\nP == Q",
             "PROPERTY P\n",
         ),
         (
-            "Next == LET RECURSIVE R\\n R == x' = 1 - x \\\\/ R\\n IN R",
+            "Next == LET RECURSIVE R\n R == x' = 1 - x \\\\/ R\n IN R",
             "",
         ),
         (
-            "Next == LET RECURSIVE R\\n R == R\\n IN x' = x /\\\\ UNCHANGED R",
+            "Next == LET RECURSIVE R\n R == R\n IN x' = x /\\\\ UNCHANGED R",
             "",
         ),
         (
-            "Next == LET RECURSIVE R\\n R == R\\n IN R' = 1",
+            "Next == LET RECURSIVE R\n R == R\n IN R' = 1",
             "",
         ),
     ];
