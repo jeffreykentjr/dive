@@ -4,7 +4,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use dive_symbolic::input::{InputFormat, SymbolicInput};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::report::Row;
 use dive_symbolic::{Json, Limits, Mode, Options, Session, Status};
 
@@ -64,7 +63,7 @@ fn every_session_route_checks_the_two_state_model() -> Result<(), String> {
         options.refine_domains = refine;
         let mut session = Session::new(Limits::default());
         let step = session
-            .step(&input, &options, &mut Silent)
+            .step(&input, &options)
             .map_err(|error| error.to_string())?;
         assert_eq!(session.finish(), Status::Success);
         assert!(step.finding.is_none());
@@ -92,7 +91,7 @@ fn a_canceled_session_stops_before_binding() -> Result<(), String> {
     let input = flag()?;
     let limits = Limits::default().with_cancel(Arc::new(|| true));
     let error = Session::new(limits)
-        .step(&input, &Options::default(), &mut Silent)
+        .step(&input, &Options::default())
         .err()
         .ok_or("a canceled session ran")?;
     assert_eq!(

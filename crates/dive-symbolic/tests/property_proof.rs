@@ -1,9 +1,8 @@
 //! The property-proof loop (slice R2a, with R2b's reuse folded in).
 //!
-//! The differential ladder compares the support, each certification and
-//! each closure sweep with the Python engine (`gates/R2a.toml`), and the
-//! checker rows compare the predicate routes (`rows/R2.toml`). These tests
-//! pin what neither reaches: the routes that need a proof key, a predicate
+//! The behavior records compare whole checks
+//! (`conformance/symbolic-behavior/corpus/R2a.toml`). These tests pin what
+//! they do not reach: the routes that need a proof key, a predicate
 //! file that cannot be read, the key order of every row, and the text of
 //! every refusal of `property_proof.py`'s `certify`, `closure` and
 //! `check_revisions`.
@@ -13,7 +12,6 @@ use std::sync::Arc;
 
 use dive_ir::{ExprId, Ir};
 use dive_symbolic::input::{InputFormat, NamedExpr, Profile, SymbolicInput};
-use dive_symbolic::probe::Silent;
 use dive_symbolic::property::{closure, session};
 use dive_symbolic::pyjson::Json;
 use dive_symbolic::{Error, Flow, Limits, Mode, Options, Row, Session, Status, Step};
@@ -126,7 +124,7 @@ fn options(property: &str) -> Options {
 }
 
 fn step(session: &mut Session, doc: &SymbolicInput, options: &Options) -> Outcome<Step> {
-    session.step(doc, options, &mut Silent).map_err(text)
+    session.step(doc, options).map_err(text)
 }
 
 fn keys(row: &Row) -> Vec<&str> {
@@ -206,7 +204,7 @@ fn counters_are_refused_in_the_tlc_profile_and_proved_in_the_default_one() -> Ou
         Some(&Json::from("inductive-safety"))
     );
     doc.profile = Profile::Tlc;
-    let reason = match Session::new(Limits::default()).step(&doc, &options("Safe"), &mut Silent) {
+    let reason = match Session::new(Limits::default()).step(&doc, &options("Safe")) {
         Err(error) => text(error),
         Ok(refused) => format!("{:?} {:?}", refused.flow, refused.row.get("reason")),
     };
@@ -370,12 +368,12 @@ fn a_predicate_that_cannot_be_read_is_refused_or_repaired() -> Outcome<()> {
     session
         .property_state()
         .unreadable_predicate(missing.to_owned());
-    let refused = session.step(&doc, &verifying, &mut Silent);
+    let refused = session.step(&doc, &verifying);
     assert_eq!(refused.err(), Some(Error::refusal(missing)));
 
     // A file that is not a predicate is refused with the reader's text.
     verifying.verify_predicate = Some(b"[]".to_vec());
-    let refused = Session::new(Limits::default()).step(&doc, &verifying, &mut Silent);
+    let refused = Session::new(Limits::default()).step(&doc, &verifying);
     assert!(
         matches!(&refused, Err(Error::Refusal(reason)) if reason.contains("predicate")),
         "{refused:?}"

@@ -192,9 +192,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "a substitution of a configured target (#1980)",
+    "reason": "corpus files added after generation",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T00:46:01Z",
-    "elapsed_ms": 362
+    "generated_at": "2026-12-24T12:16:45Z",
+    "elapsed_ms": 418
   }
 }
