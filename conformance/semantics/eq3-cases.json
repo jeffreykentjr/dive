@@ -2169,6 +2169,13 @@
    "expect": "TRUE",
    "level": 1,
    "why": "\"\" and <<>> are one value"
+  },
+  {
+   "id": "e-isfinite",
+   "expr": "IsFiniteSet(\"\") = IsFiniteSet(<<>>)",
+   "expect": "TRUE",
+   "level": 1,
+   "why": "\"\" and <<>> are one value"
   }
  ]
 }

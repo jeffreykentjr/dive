@@ -652,6 +652,13 @@ path = "conformance/corpus/symbolic-finite-set"
 license = "MIT"
 layout = "examples-manifest"
 
+# The `TLC` module's operators in the symbolic strategies (#1977).
+[[corpus]]
+id = "symbolic-tlc-module"
+path = "conformance/corpus/symbolic-tlc-module"
+license = "MIT"
+layout = "examples-manifest"
+
 # cfg integers outside TLC's 32-bit reader, positive and negative (D-052).
 [[corpus]]
 id = "cfg-wide-integers"
@@ -789,6 +796,13 @@ path = "conformance/corpus/except-lexical-at"
 license = "MIT"
 layout = "examples-manifest"
 
+# IsFiniteSet of a value that is not a set (#2127), pinned from TLC.
+[[corpus]]
+id = "isfinite-nonset"
+path = "conformance/corpus/isfinite-nonset"
+license = "MIT"
+layout = "examples-manifest"
+
 # Configurations with ALIAS, which the symbolic strategies accept (#1984).
 [[corpus]]
 id = "symbolic-alias"
@@ -820,5 +834,46 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-instance"
 path = "conformance/corpus/symbolic-instance"
+license = "MIT"
+layout = "examples-manifest"
+
+[[corpus]]
+id = "symbolic-action"
+path = "conformance/corpus/symbolic-action"
+license = "MIT"
+layout = "examples-manifest"
+
+# Membership in `Seq(S)` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-seq-membership"
+path = "conformance/corpus/symbolic-seq-membership"
+license = "MIT"
+layout = "examples-manifest"
+
+# Folds and `Quantify` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-folds"
+path = "conformance/corpus/symbolic-folds"
+license = "MIT"
+layout = "examples-manifest"
+
+# Set maps and functions over several bound variables (#1960).
+[[corpus]]
+id = "symbolic-multiple-binders"
+path = "conformance/corpus/symbolic-multiple-binders"
+license = "MIT"
+layout = "examples-manifest"
+
+# `x' \in` a computed set in the symbolic strategies (#1960).
+[[corpus]]
+id = "symbolic-next-sets"
+path = "conformance/corpus/symbolic-next-sets"
+license = "MIT"
+layout = "examples-manifest"
+
+# `^` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-power"
+path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
