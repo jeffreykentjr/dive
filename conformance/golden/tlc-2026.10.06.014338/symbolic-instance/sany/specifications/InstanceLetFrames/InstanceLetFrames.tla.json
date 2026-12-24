@@ -72,9 +72,9 @@
       "InstanceLetFrames.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "a frame read through a LET (#1981)",
+    "reason": "corpus files added after generation",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T01:28:05Z",
-    "elapsed_ms": 136
+    "generated_at": "2026-12-24T11:56:18Z",
+    "elapsed_ms": 179
   }
 }
