@@ -335,6 +335,62 @@ fn corpus_step_name(profile: &str) -> String {
     format!("small corpus tier (dive Core, {profile} profile, vs baseline)")
 }
 
+/// The release qualification of the symbolic strategies: the differential
+/// drivers of both tiers and the behavior records at one and four image
+/// threads. CI runs the fast tier and one thread.
+fn symbolic_steps(g: &mut Gate, harness: &Path, dive: &Path) {
+    let mut examples = g.cargo(&["build", "--release", "--locked", "-p", "dive-api"]);
+    for name in [
+        "symbolic_input",
+        "symbolic_worker",
+        "named_induction",
+        "orbit_graph",
+        "orbit_proof",
+        "symbolic_behavior",
+    ] {
+        examples.args(["--example", name]);
+    }
+    if !g.run("release build (symbolic examples)", examples) {
+        g.skip("symbolic differential drivers", "release build failed");
+        g.skip("symbolic behavior records", "release build failed");
+        return;
+    }
+    let release = dive.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut drivers = Command::new("python3");
+    drivers
+        .current_dir(&g.root)
+        .arg(g.root.join("scripts/symbolic/run-differential.py"))
+        .args(["--tier", "all", "--impl", "native", "--install"])
+        .arg(&release)
+        .arg("--logs")
+        .arg(g.target.join("symbolic-differential"));
+    g.run("symbolic differential drivers", drivers);
+    let recomp = crate::run_capture(
+        Command::new("python3")
+            .current_dir(&g.root)
+            .args(["-I", "scripts/symbolic/fetch-recomp-inputs.py"]),
+    );
+    for threads in ["1", "4"] {
+        let name = format!("symbolic behavior records ({threads} image threads)");
+        let recomp = match &recomp {
+            Ok(path) => path.trim().to_owned(),
+            Err(error) => {
+                let error = error.clone();
+                g.run_fn(&name, || Err(error));
+                continue;
+            }
+        };
+        let mut check = Command::new(harness);
+        check
+            .current_dir(&g.root)
+            .args(["behavior", "check", "--image-threads", threads, "--recomp"])
+            .arg(recomp)
+            .arg("--runner")
+            .arg(release.join("examples/symbolic_behavior"));
+        g.run(&name, check);
+    }
+}
+
 fn conformance_steps(g: &mut Gate, skip_corpus: bool) {
     let build = g.cargo(&[
         "build",
@@ -403,6 +459,7 @@ fn conformance_steps(g: &mut Gate, skip_corpus: bool) {
     );
     g.run("cm1 gate (1, 4, 8 workers)", cm1);
     g.run("validation-smoke gate (1, 4, 8 workers)", smoke);
+    symbolic_steps(g, &harness, &dive);
     for p in CORPUS_PROFILES {
         let name = corpus_step_name(p.profile);
         if skip_corpus {

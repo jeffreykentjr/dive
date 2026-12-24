@@ -1928,6 +1928,23 @@ it). dive reports that it reached its recursion depth limit
 
 ---
 
+## D-068: EXCEPT on a record at a tuple
+
+`[[a |-> 1] EXCEPT ![<<1, 2>>] = 2]` is `[a |-> 1]` in TLA+: the record's
+domain is `{"a"}`, a string is the tuple of its characters, and `<<1, 2>>` has
+another length than `"a"`. TLC stops with "Attempted to access record by a
+non-string argument".
+
+| Mode | Behavior |
+|---|---|
+| **Default** | The record is unchanged, in Core and in symbolic checking. |
+| `--compat=tlc` | Core and symbolic checking report `unsupported`. |
+
+A key that TLA+ does not decide, such as `1`, `TRUE` or `<<"a">>`, is an error
+or a refusal in both modes.
+
+---
+
 ## D-066: Symbolic checks print nothing
 
 TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
@@ -2112,6 +2129,14 @@ the set. When `x` is outside the left operand, the right one is not
 evaluated, so `x \notin Nat \ {1 \div 0}` with `x = -1` is `TRUE`. TLC
 evaluates the operand first and stops with the division error. The symbolic
 strategies answer this in either profile.
+
+Membership in a set of records with a field set that is read by member, such
+as `[a : Seq(S)]`, tests the fields in alphabetical order and stops at the
+first that fails. TLC tests them in the order it first met their names, so
+with `S == [z : Seq(0..2), a : Seq({0})]`, `[z |-> 5, a |-> <<1>>] \notin S`
+is `TRUE` in the symbolic strategies and an error in TLC, which tests `z`
+first. Likewise a value that is not a record is not in `[a : {1}, b : {}]`,
+which is empty, where TLC stops with an error.
 
 ## D-059: Liveness under a VIEW whose steps into one class differ
 

@@ -17,7 +17,6 @@ use crate::bdd::Bdd;
 use crate::dialect;
 use crate::error::Error;
 use crate::model::Cx;
-use crate::probe;
 use crate::search;
 use crate::witness::Trace;
 
@@ -45,10 +44,10 @@ pub enum Closure {
 }
 
 /// `closure(model, relevant)`: the closure of the initial states over the
-/// bits in `relevant`. Each sweep (`sweep[n]` on the probe) first looks for
+/// bits in `relevant`. Each sweep first looks for
 /// a violation among the states reached, then applies every action in
 /// order to the states reached so far; the closure ends with the sweep
-/// that adds nothing. On a violation the probe gets the witness's layers.
+/// that adds nothing.
 ///
 /// # Errors
 ///
@@ -75,7 +74,6 @@ pub fn closure(cx: &mut Cx<'_>, relevant: &BTreeSet<Var>) -> Result<Closure, Err
     let mut sweeps = 0_u64;
     loop {
         cx.limits.check()?;
-        probe::property::sweep(cx, &reached)?;
         if search::first_violation(cx, &reached)?.is_some() {
             let trace = witness(cx, &actions, &constraint, &initial)?;
             return Ok(Closure::Violated { trace, sweeps });
@@ -114,7 +112,6 @@ fn witness(
         if let Some((ending, bad)) = search::first_violation(cx, &frontier)? {
             let target = cx.manager.and(&bad, &frontier)?;
             let trace = dialect::witness(cx, &layers, &target, &ending)?;
-            probe::search::layers(cx, &layers)?;
             return Ok(trace);
         }
         let admitted = cx.manager.and(&frontier, constraint)?;

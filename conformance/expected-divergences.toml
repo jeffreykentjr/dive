@@ -1370,3 +1370,15 @@ expected_verdict = "success"
 fields = ["counts.distinct_states", "counts.states_generated"]
 justification = "D-071, a compat gap (ADR 0153): TLC precomputes the constant through H and stores its value over the module-scoped entry on B."
 link = "docs/tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target"
+
+# D-068: TLC refuses a non-string key on a record that TLA+ answers.
+[[divergence]]
+id = "d068-except-record-tuple-key"
+pattern = "specifications/ExceptRecordTupleKey/ExceptRecordTupleKey.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+fields = ["verdict", "counts.distinct_states", "counts.states_generated", "counts.depth"]
+justification = "D-068: `<<1, 2>>` and `<<>>` differ from every field name by length (ADR 0172), so EXCEPT leaves the record unchanged and the invariant holds. TLC stops at the initial state: a record takes string arguments only."
+link = "docs/divergences.md#d-068-except-on-a-record-at-a-tuple"

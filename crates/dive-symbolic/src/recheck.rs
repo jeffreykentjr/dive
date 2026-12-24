@@ -348,7 +348,6 @@ fn reuse_closure(cx: &mut Cx<'_>, complete: &Complete) -> Result<(Row, Option<Tr
                 let target = cx.manager.and(layer, &bad)?;
                 let layers = &complete.layers[..=index];
                 let result = search::failure(cx, layers, &target, &ending, true)?;
-                crate::probe::search::layers(cx, layers)?;
                 return Ok(result);
             }
         }
@@ -364,7 +363,6 @@ fn reuse_closure(cx: &mut Cx<'_>, complete: &Complete) -> Result<(Row, Option<Tr
         Count(complete.counts.generated.clone()),
         true,
     )?;
-    crate::probe::search::layers(cx, &complete.layers)?;
     Ok((row, None))
 }
 
@@ -408,7 +406,6 @@ pub fn step(cx: &mut Cx<'_>, previous: &Bound) -> Result<(Row, Option<Trace>), E
             let target = cx.manager.and(&frontier, &bad)?;
             let (mut row, trace) = search::failure(cx, &layers, &target, &ending, false)?;
             count_reused(&mut row, reused_images);
-            crate::probe::search::layers(cx, &layers)?;
             return Ok((row, trace));
         }
         // Include excluded emissions in the witness layers but never expand
@@ -519,7 +516,6 @@ pub fn step(cx: &mut Cx<'_>, previous: &Bound) -> Result<(Row, Option<Trace>), E
         false,
     )?;
     count_reused(&mut row, reused_images);
-    crate::probe::search::layers(cx, &layers)?;
     cx.model.complete = Some(Complete {
         reached,
         layers,

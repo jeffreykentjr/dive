@@ -20,7 +20,6 @@ use std::path::{Component, Path, PathBuf};
 use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::named::{self, Cache, Question};
-use dive_symbolic::probe::{self, Silent};
 use dive_symbolic::pyjson::{self, Style};
 use dive_symbolic::seal::{CacheFile, MAX_CACHE_BYTES};
 use dive_symbolic::{Error, Json, Row, formats, predicate, pyrepr};
@@ -167,7 +166,7 @@ fn obligations(request: &ObligationRequest, row: &mut Row) -> Result<Row, Error>
         absolute(&request.revision.module),
         absolute(&request.revision.config),
     ];
-    let hash = |path: &Path| read(path).map(|bytes| probe::digest(&bytes));
+    let hash = |path: &Path| read(path).map(|bytes| formats::digest(&bytes));
     let before = [hash(&files[0])?, hash(&files[1])?];
     row.insert("module_sha256", before[0].as_str())
         .insert("config_sha256", before[1].as_str());
@@ -216,7 +215,7 @@ fn prove(run: &NamedInduction) -> Result<Row, Error> {
     let module = &request.revision.module;
     let config = &request.revision.config;
     let input = export(module, config, request.profile)?;
-    let config_sha256 = probe::digest(&read(config)?);
+    let config_sha256 = formats::digest(&read(config)?);
     let input_sha256 = named::input_sha256(&input)?;
     let old = match &run.verify {
         Some(path) => Some(certificate(path, &input_sha256, &config_sha256)?),
@@ -253,7 +252,6 @@ fn prove(run: &NamedInduction) -> Result<Row, Error> {
                 &question,
                 cache.as_ref(),
                 watch.limits(),
-                &mut Silent,
             )
         })
         .map_err(|error| watch.reason(error))?;
@@ -265,7 +263,7 @@ fn prove(run: &NamedInduction) -> Result<Row, Error> {
             .and_then(|again| named::input_sha256(&again))
             .is_ok_and(|again| again == input_sha256);
         require(
-            same && probe::digest(&read(config)?) == config_sha256,
+            same && formats::digest(&read(config)?) == config_sha256,
             CHANGED_DURING,
         )?;
     }

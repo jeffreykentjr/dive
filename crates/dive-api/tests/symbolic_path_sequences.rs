@@ -11,8 +11,8 @@
 //! safe one is bounded-safe where Core succeeds.
 //!
 //! `dive-symbolic/tests/structural_encoding.rs` proves that the encoding
-//! is one to one, and dive-symbolic's frozen probe records hold the Python
-//! engine's streams for the same models (`tests/fixtures/probe-corpus/FIX1705.toml`).
+//! is one to one, and the behavior records answer the same
+//! models (`conformance/symbolic-behavior/corpus/FIX1705.toml`).
 
 use std::path::PathBuf;
 
