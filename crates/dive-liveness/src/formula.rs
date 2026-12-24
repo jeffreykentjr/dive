@@ -14,13 +14,16 @@ pub(crate) use solution::{
     CycleConditions, FactoredSolutions, SolutionGroup, StreettPair, decompose, streett,
 };
 
+/// A boolean formula over atoms: its nodes, children first, and its root.
+pub type Boolean = (Vec<Node>, usize);
+
 /// One conjunction of cycle conditions, as plain boolean formulas.
 #[derive(Clone, Debug)]
 pub struct Alternative {
     /// Each must hold on every recurrent edge.
-    pub always: Vec<(Vec<Node>, usize)>,
+    pub always: Vec<Boolean>,
     /// Each must hold infinitely often.
-    pub recurring: Vec<(Vec<Node>, usize)>,
+    pub recurring: Vec<Boolean>,
 }
 
 /// A tableau with its alternative cycle conditions.
@@ -38,7 +41,7 @@ pub struct Decomposed {
     /// Alternative components.
     pub components: Vec<Component>,
     /// Strong fairness pairs: `FG persistent \/ GF recurring`.
-    pub pairs: Vec<((Vec<Node>, usize), (Vec<Node>, usize))>,
+    pub pairs: Vec<(Boolean, Boolean)>,
 }
 
 /// Splits `formula` into tableaux, cycle conditions and fairness pairs.

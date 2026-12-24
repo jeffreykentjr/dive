@@ -750,28 +750,30 @@ fn prefix(
     let nodes = product.nodes.len();
     let edges = product.edges.len();
     let here = single(cx, product, entry)?;
-    Ok(if intersect(cx, start, &here)?
-        .iter()
-        .any(|f| !cx.manager.is_false(f))
-    {
-        vec![entry.clone()]
-    } else {
-        let into = {
-            let set = single(cx, product, entry)?;
-            (0..nodes)
-                .map(|n| {
-                    (0..edges)
-                        .map(|e| product.pre_edge(cx, &set, n, e, &product.label))
-                        .collect()
-                })
-                .collect::<Result<Vec<Vec<Bdd>>, Error>>()?
-        };
-        let mut walk = path(cx, product, start, all, &product.label, &into)?;
-        // The last step of the walk goes to the entry itself.
-        let last = walk.len() - 1;
-        walk[last] = entry.clone();
-        walk
-    })
+    Ok(
+        if intersect(cx, start, &here)?
+            .iter()
+            .any(|f| !cx.manager.is_false(f))
+        {
+            vec![entry.clone()]
+        } else {
+            let into = {
+                let set = single(cx, product, entry)?;
+                (0..nodes)
+                    .map(|n| {
+                        (0..edges)
+                            .map(|e| product.pre_edge(cx, &set, n, e, &product.label))
+                            .collect()
+                    })
+                    .collect::<Result<Vec<Vec<Bdd>>, Error>>()?
+            };
+            let mut walk = path(cx, product, start, all, &product.label, &into)?;
+            // The last step of the walk goes to the entry itself.
+            let last = walk.len() - 1;
+            walk[last] = entry.clone();
+            walk
+        },
+    )
 }
 
 /// A lasso through a terminal strongly connected part of the fair states.
