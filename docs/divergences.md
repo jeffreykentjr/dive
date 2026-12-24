@@ -15,6 +15,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
 | `EXCEPT` at a model value (D-070) | An untyped model value as key of a tuple, a record or a function on an interval `a..b` stops with an error | Symbolic checking leaves the value unchanged: the key is outside the domain | Symbolic checking reports `unsupported` under `--compat=tlc`, also for a function whose domain is consecutive integers written another way. Core errors on a tuple in both profiles and accepts the record in both | changing | default (ADR 0172) | `except-model-key`; `crates/dive-api/tests/symbolic_except_model_key.rs`; D-070 |
+| Non-terminating self-referential substitution (D-069) | `Op <- B`, where `B` uses `Op` without ever stopping, overflows the Java stack (`This was a Java StackOverflowError`, exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches it) | Refuses at the recursion depth limit (`unsupported`, exit 3), as for a non-terminating `RECURSIVE` operator | `--compat=tlc` does the same; a documented gap | refusing | default (a resource limit) | `a_self_referential_substitution_is_a_recursive_operator` in `crates/dive-api/tests/core_self_substitution.rs`; D-069 |
 | `EXCEPT` on a record at a tuple (D-068) | `[[a \|-> 1] EXCEPT ![<<1, 2>>] = 2]` stops with an error, as a record takes string arguments only | The record is unchanged: a tuple of another length than each field name is outside the domain | Core and symbolic checking report `unsupported` under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `except-record-tuple-key` `ExceptRecordTupleKey`; `crates/dive-api/tests/symbolic_except_record_tuple_key.rs`; D-068 |
 | Symbolic checks print nothing (D-066) | `Print` and `PrintT` write a line at each evaluation | The symbolic strategies evaluate the message, give TLC's value and print nothing; `dive check` prints | None | permanent | default | `symbolic-tlc-module` `TlcOps/TlcOps.cfg` |
 | Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
@@ -1581,6 +1582,18 @@ key of a tuple or a record it is outside the domain and `EXCEPT` leaves the
 value unchanged. The `except-model-key` corpus holds the TLC goldens,
 evaluation errors. See
 [the user explanation](tlc-differences.md#d-070-except-at-a-model-value).
+
+## D-069: A self-referential substitution that never stops
+
+With `Op == 1`, `B == Op + 1` and the cfg entry `Op <- B`, `B` calls itself
+without end. Pinned TLC fails with a Java `StackOverflowError` (exit 255, or 75
+when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches it), which the
+harness treats as a resource limit, so no golden records it. Core compiles `B`
+as a recursive operator and stops at its depth limit: `unsupported`, exit 3, in
+both profiles. A self-reference that stops, such as
+`B(n) == IF n = 0 THEN 2 ELSE Op(n - 1)`, is checked and agrees with TLC
+(`substitution-recursion` `GuardedSelfReference`). See
+[the user explanation](tlc-differences.md#d-069-a-self-referential-substitution-that-never-stops).
 
 ## D-068: EXCEPT on a record at a tuple
 

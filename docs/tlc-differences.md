@@ -1901,6 +1901,22 @@ and leaves functions on the other sets we tried, such as `{1, 3}`, unchanged.
 | **Default** | Symbolic checking leaves the value unchanged. `dive check` does so for a record, and stops on a tuple or a function on an interval. |
 | `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. `dive check` accepts the record. |
 
+---
+
+## D-069: A self-referential substitution that never stops
+
+```tla
+Op == 1
+B == Op + 1     \* with `CONSTANT Op <- B` in the cfg
+```
+
+`B` now calls itself without end. TLC fails with a Java `StackOverflowError`
+(exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches
+it). dive reports that it reached its recursion depth limit
+(`unsupported`, exit 3), under `--compat=tlc` too.
+
+---
+
 ## D-068: EXCEPT on a record at a tuple
 
 `[[a |-> 1] EXCEPT ![<<1, 2>>] = 2]` is `[a |-> 1]` in TLA+: the record's
