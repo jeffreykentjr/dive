@@ -1,0 +1,35 @@
+{
+  "sources": [
+    "docs/user/checking.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/LocalInstanceMiddle/LocalInstanceMiddle.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/LocalInstanceMiddle/LocalInstanceMiddle.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/LocalInstanceMiddle/LocalMiddle.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/LocalInstanceMiddle/LocalBase.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}
