@@ -9,11 +9,7 @@ use crate::symbolic_golden::{self, Checked};
 
 #[test]
 fn a_configured_standard_set_is_read() -> Checked {
-    for name in [
-        "ConfiguredNat",
-        "ConfiguredNatChoice",
-        "ConfiguredInt",
-    ] {
+    for name in ["ConfiguredNat", "ConfiguredNatChoice", "ConfiguredInt"] {
         let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../conformance/corpus/symbolic-standard-sets/specifications")
             .join(name);
