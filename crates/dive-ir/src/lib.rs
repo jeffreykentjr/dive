@@ -822,6 +822,14 @@ impl Ir {
             .map(|(_, s)| *s)
     }
 
+    /// Marks `d` recursive. A configuration's `Op <- B`, where `B` uses `Op`,
+    /// makes `B` call itself although no `RECURSIVE` declares it.
+    pub fn set_recursive(&mut self, d: DefId) {
+        if let Some(def) = self.defs.get_mut(d.index()) {
+            def.recursive = true;
+        }
+    }
+
     /// The definition `name` in the root module's context.
     #[must_use]
     pub fn root_def(&self, name: &str) -> Option<DefId> {
