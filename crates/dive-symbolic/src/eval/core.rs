@@ -1086,13 +1086,48 @@ fn replace(
     let Some(member) = function.0.get(key) else {
         // `[f EXCEPT ![k] = e]` is `[x \in DOMAIN f |-> IF x = k THEN e ELSE
         // f[x]]`: `f` itself for `k` outside its domain, as Core and TLC
-        // give, without reading `e`.
+        // give, without reading `e`. Where TLA+ does not say whether `k` is
+        // in the domain, as for a string against integers, TLC errors.
+        if !function.0.keys().all(|member| distinct(key, member)) {
+            let truth = cx.manager.constant(true);
+            ops::partial(cx, &truth, "EXCEPT index outside finite function domain")?;
+        }
         return Ok(Value::Function(function));
     };
     let replaced = replace(cx, member.clone(), rest, update, env, assigned)?;
     let mut copy = (*function).clone();
     copy.0.insert(key.clone(), replaced);
     Ok(copy.into())
+}
+
+/// Whether TLA+ determines that `left` and `right`, unequal keys, are
+/// different values (ADR 0172): values of one kind, an untyped model value
+/// against anything, a string against a tuple of another length, records with
+/// other fields and tuples of other lengths.
+fn distinct(left: &Key, right: &Key) -> bool {
+    // A typed model value, `a_x`, compares only within its type.
+    let typed = |name: &str| name.chars().nth(1) == Some('_');
+    match (left, right) {
+        (Key::Str(_), Key::Str(_))
+        | (Key::Int(_) | Key::BigInt(_), Key::Int(_) | Key::BigInt(_))
+        | (Key::Bool(_), Key::Bool(_)) => left != right,
+        (Key::Model(a), Key::Model(b)) => {
+            a != b && (!typed(a) || !typed(b) || a.chars().next() == b.chars().next())
+        }
+        (Key::Model(name), _) | (_, Key::Model(name)) => !typed(name),
+        (Key::Str(text), Key::Tuple(members)) | (Key::Tuple(members), Key::Str(text)) => {
+            text.chars().count() != members.len()
+        }
+        (Key::Tuple(a), Key::Tuple(b)) => {
+            a.len() != b.len() || a.iter().zip(b).any(|(a, b)| distinct(a, b))
+        }
+        (Key::Record(a), Key::Record(b)) => {
+            a.len() != b.len()
+                || a.iter().zip(b).any(|((f, _), (g, _))| f != g)
+                || a.iter().zip(b).any(|((_, a), (_, b))| distinct(a, b))
+        }
+        _ => false,
+    }
 }
 
 /// Records and tuples held as whole values, with the component `key` of each
