@@ -50,6 +50,7 @@ use crate::report::{Count, Ending, Row};
 use crate::schedule;
 use crate::seal;
 use crate::search;
+use crate::step_box;
 use crate::witness::Trace;
 
 /// The `strategy` of a symbolic-path row.
@@ -57,10 +58,6 @@ pub const STRATEGY: &str = "symbolic-path";
 
 /// Refusal: the configuration declares a `SYMMETRY`.
 pub const SYMMETRY: &str = "symbolic paths with SYMMETRY";
-/// Refusal: the configuration sets `CHECK_DEADLOCK TRUE`.
-pub const EXPLICIT_DEADLOCK: &str = "symbolic paths with explicit CHECK_DEADLOCK TRUE";
-/// Refusal: the configuration names no invariant.
-pub const NO_INVARIANT: &str = "symbolic paths require a configured invariant";
 /// Refusal: an admitted state of a layer takes an action whose assignment
 /// leaves the layout.
 pub const OUTSIDE_LAYOUT: &str = LayoutExit::PathSource.reason();
@@ -177,6 +174,21 @@ pub struct InferredPathDialect {
     escapes: RefCell<infer::Escapes>,
     /// The encoded states, once an escape needs them.
     domain: RefCell<Option<Bdd>>,
+}
+
+impl InferredPathDialect {
+    /// The dialect of the trial over `inferred`; `None` reads `Init`.
+    pub(crate) fn over(inferred: Option<Types>) -> Self {
+        Self {
+            inferred,
+            ..Self::default()
+        }
+    }
+
+    /// The alternatives the bound relation leaves the layout for.
+    pub(crate) fn escapes(&self) -> infer::Escapes {
+        self.escapes.borrow().clone()
+    }
 }
 
 impl Dialect for InferredPathDialect {
@@ -318,15 +330,15 @@ pub fn layout_invariant<'a>(input: &SymbolicInput, requested: Option<&'a str>) -
     })
 }
 
-/// The refusals `check` makes before it binds the document.
+/// The refusals `check` makes before it binds the document. A
+/// configuration with no invariant is checked for deadlock and evaluation
+/// errors, like one that names `CHECK_DEADLOCK TRUE`.
 ///
 /// # Errors
 ///
-/// [`SYMMETRY`], [`EXPLICIT_DEADLOCK`] or [`NO_INVARIANT`], in that order.
+/// [`SYMMETRY`].
 pub fn admit(input: &SymbolicInput) -> Result<(), Error> {
-    require(input.symmetry.is_none(), SYMMETRY)?;
-    require(!input.explicit_deadlock, EXPLICIT_DEADLOCK)?;
-    require(!input.invariants.is_empty(), NO_INVARIANT)
+    require(input.symmetry.is_none(), SYMMETRY)
 }
 
 /// The canonical digest of a document: the SHA-256 of its JSON form packed
@@ -658,12 +670,19 @@ fn induction_step(
         .check_invariant_partials(cx.manager, &legal)
         .map_err(TrialError::induction_partial)?;
     let mut frontier = cx.manager.and(&legal, &safe)?;
+    // What the last step of a chain can reach besides its image: successors
+    // an `ACTION_CONSTRAINT` rejects, and those of a step that breaks an
+    // action property.
     let mut last_rejected = None;
+    let mut broken = None;
     for depth in 1..=length {
         cx.limits.check()?;
         let source = frontier;
         if depth == length {
             last_rejected = rejected(cx, &source)?;
+            let constraint = cx.model.constraint.clone();
+            let admitted = cx.manager.and(&source, &constraint)?;
+            broken = step_box::violation(cx, &admitted)?.map(|(_, target)| target);
         }
         frontier = image(cx, &source, Stage::Induction)?;
         cx.model
@@ -675,6 +694,9 @@ fn induction_step(
     }
     let unsafe_states = cx.manager.not(&safe)?;
     let mut bad = cx.manager.and(&frontier, &unsafe_states)?;
+    if let Some(broken) = broken {
+        bad = cx.manager.or(&bad, &broken)?;
+    }
     // A rejected successor is never expanded, so it can be no deadlock.
     if let Some(beyond) = last_rejected {
         cx.model
@@ -737,6 +759,23 @@ fn completed_bound(cx: &mut Cx<'_>, admitted: &Bdd, depth: u32) -> Result<Json, 
     ]))
 }
 
+/// The answer of a path that ends in `bad` of its last layer: the failing
+/// row and its candidate, after the bounds `completed` before it.
+fn found(
+    cx: &mut Cx<'_>,
+    layers: &[Bdd],
+    bad: &Bdd,
+    ending: &Ending,
+    completed: Vec<Json>,
+    timings: Vec<f64>,
+) -> Result<(Row, Option<Trace>, Vec<f64>), TrialError> {
+    let (mut row, trace) = search::failure(cx, layers, bad, ending, false)?;
+    row.insert("path_depth", layers.len() - 1)
+        .insert("completed_bounds", Json::Array(completed))
+        .insert("model_proved", false);
+    Ok((row, trace, timings))
+}
+
 /// The layers, the bounds they answer and the induction step:
 /// `bounded_path`'s `solve`. Returns the row, a counterexample candidate and the seconds of
 /// each completed depth.
@@ -786,6 +825,14 @@ fn layers(
                 .insert("model_proved", false);
             return Ok((row, trace, timings));
         }
+        // The steps into this layer, after its invariants.
+        if let Some(previous) = layers.len().checked_sub(2).and_then(|i| layers.get(i)) {
+            let constraint = cx.model.constraint.clone();
+            let sources = cx.manager.and(previous, &constraint)?;
+            if let Some((ending, target)) = step_box::violation(cx, &sources)? {
+                return found(cx, &layers, &target, &ending, completed, timings);
+            }
+        }
         // Every admitted state of the layer, the last one too, is one whose
         // actions TLC evaluates: after the layer's invariants, before
         // anything it reports from the layer's steps.
@@ -805,12 +852,7 @@ fn layers(
                     }
                     cx.model.check_invariant_partials(cx.manager, &successors)?;
                 }
-                let (mut row, trace) =
-                    search::failure(cx, &layers, &bad, &Ending::Deadlock, false)?;
-                row.insert("path_depth", u64::from(depth))
-                    .insert("completed_bounds", Json::Array(completed))
-                    .insert("model_proved", false);
-                return Ok((row, trace, timings));
+                return found(cx, &layers, &bad, &Ending::Deadlock, completed, timings);
             }
         }
         if bounds.binary_search(&depth).is_ok() {
@@ -933,7 +975,7 @@ fn fresh(manager: &mut Manager, binds: &mut usize, limits: &Limits) -> Result<()
 /// ([`OUTSIDE_LAYOUT`]): the layers before that source are exact, since
 /// every action of a source is recorded on its exact guard. The next trial
 /// grows the layout by the recorded escapes ([`infer::grow_layout`]), up to
-/// [`infer::TRIALS`] trials.
+/// [`infer::TRIALS`] trials, or one for each step of the longest path.
 fn inferred(
     manager: &mut Manager,
     input: &SymbolicInput,
@@ -943,7 +985,18 @@ fn inferred(
 ) -> Result<Answer, Error> {
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
-    for _ in 0..infer::TRIALS {
+    // A counter grows its layout by one value a trial, and a path of `k`
+    // steps meets `k` new values; a field holds at most `FIELD_LIMIT`.
+    let longest = query
+        .bounds
+        .iter()
+        .copied()
+        .chain(query.k_induction)
+        .max()
+        .unwrap_or(0);
+    let longest = usize::try_from(longest).unwrap_or(usize::MAX);
+    let trials = infer::TRIALS.max(longest.saturating_add(2).min(infer::FIELD_LIMIT));
+    for _ in 0..trials {
         // Each trial builds its own relation; the row reports the last one,
         // as `bounded_path.py` does.
         let started = clock();
@@ -979,7 +1032,7 @@ fn inferred(
 }
 
 /// Binds `input` with `dialect` for a path query.
-fn bind_path(
+pub(crate) fn bind_path(
     manager: &mut Manager,
     input: &SymbolicInput,
     type_invariant: Option<&str>,

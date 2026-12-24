@@ -255,8 +255,10 @@ is not reinterpreted by this feature.
   `RandomSetOfSubsets` drawn in `Init` and `Next` of a check, thirteen models
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
+- `symbolic-step` (`conformance/corpus/symbolic-step/`, `examples-manifest` layout): action properties in the symbolic strategies. Run it with `--corpus symbolic-step --tier all`.
 - `symbolic-induction` (`conformance/corpus/symbolic-induction/`, `examples-manifest` layout): inductive steps as TLC models, starting from every state that satisfies the candidate. Run it with `--corpus symbolic-induction --tier all`.
 - `substitution-recursion` (`conformance/corpus/substitution-recursion/`, `examples-manifest` layout): a cfg substitution that makes a definition call itself. Run it with `--corpus substitution-recursion --tier all`.
+- `substitution-standard-set` (`conformance/corpus/substitution-standard-set/`, `examples-manifest` layout): a cfg substitution naming a standard set that also has a cfg value. Run it with `--corpus substitution-standard-set --tier all`.
 - `isfinite-nonset` (`conformance/corpus/isfinite-nonset/`, `examples-manifest` layout): `IsFiniteSet` of numbers, Booleans, strings, model values and functions. Run it with `--corpus isfinite-nonset --tier all`.
 - `substitution-precedence` (`conformance/corpus/substitution-precedence/`, `examples-manifest` layout): a global cfg value or substitution together with a module-scoped one. Run it with `--corpus substitution-precedence --tier all`.
 - `probes` (`conformance/corpus/probes/`, `examples-manifest` layout): the honesty and determinism probes of `docs/internal/survey/competitive.md` (P1–P9, M1–M2) and the D-030 `Order` regression. It contains 13 modules and 15 models with goldens from the gating oracle. Run it with `--corpus probes`.
@@ -718,3 +720,22 @@ It covers every corpus with model goldens and writes `DIR/record.json`: per
 strategy, the totals, every disagreement and the refusal reasons ranked by
 models affected. The committed record is
 `conformance/studies/symbolic-lane.json`.
+
+## Scoreboard
+
+`conformance/studies/scoreboard.json` is the 0.3 work queue: construct and
+configuration rows graded on the `scoreboard` corpus, command rows checked
+against the pinned `--help`, and every Examples and holdout specification with
+its scope, each strategy's outcome and every blocker. A row blocker is found by
+reading the source text, so it can miss or over-count a use. A row passes only
+on `agree`, and `symbolic-path` agreement is bounded and verdict-only. Rebuild
+it from a lane run on the same machine:
+
+```sh
+python3 scripts/symbolic-lane.py run --out EMPTY_DIR
+python3 scripts/scoreboard.py EMPTY_DIR/*/*.json --sha "$(git rev-parse HEAD)"
+```
+
+For the second blockers of temporal specifications, run the same corpora again
+with `--dive-bin scripts/dive-without-properties.py` and pass those reports as
+`--after-property`.

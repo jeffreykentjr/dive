@@ -35,7 +35,7 @@ use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, pyjson};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{core_search, export_file, files, validate};
+use super::super::{Applies, core_search, files, read_and_bind, validate};
 use super::symbolic::{FRONTEND, python_path};
 
 /// The `strategy` of every row.
@@ -147,11 +147,15 @@ fn check(
     watch: &Watch,
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
     let limits = watch.limits();
-    let input = export_file(
-        &revision.module,
-        &revision.config,
+    let input = read_and_bind(
+        revision,
         InputFormat::Safety,
         request.profile(),
+        Applies {
+            failing_views: true,
+            action_constraints: false,
+            action_properties: false,
+        },
     )
     .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
     limits.check()?;
@@ -183,7 +187,7 @@ pub(super) fn search_bound(
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
     watch.bitset(search::bitset_bytes(program))?;
     let searched = Instant::now();
-    let found = search::search(program, workers, cx.limits)?;
+    let found = search::search_within(program, workers, watch.sparse_rows(), cx.limits)?;
     let search_seconds = searched.elapsed().as_secs_f64();
     let (mut row, status, staged) = match found {
         Found::Success(_) => {
@@ -727,26 +731,56 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
         Ok(())
     }
 
+    const BOUNDED: &str = r"---- MODULE Bounded ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..5
+Below2 == x < 2
+Above0 == x > 0
+Not2 == x # 2
+Not0 == x # 0
+Init == x = 0
+Next == x < 5 /\ x' = x + 1
+====
+";
+
+    #[test]
+    fn a_constraint_excludes_states_as_in_core() -> Checked {
+        let model = Model::new("bounded-constraint", "Bounded", BOUNDED)?;
+        let base = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\n";
+        // Deadlock stays checked: an excluded successor is still a successor.
+        for (constraint, expected) in [("Below2", [1, 2, 3, 2, 0]), ("Above0", [1, 0, 1, 1, 0])] {
+            model.configure(&format!("{base}CONSTRAINT {constraint}\n"))?;
+            let ordinary = model.core()?;
+            assert_eq!(counts(&ordinary["statistics"]), numbers(&expected));
+            let (status, row) = model.check(1)?;
+            assert_eq!(status, Status::Success, "{constraint}");
+            assert_eq!(counts(&row), numbers(&expected), "{constraint}");
+        }
+        // The invariants of an excluded state are still checked.
+        for (constraint, invariant, depth) in [("Below2", "Not2", 3), ("Above0", "Not0", 1)] {
+            model.configure(&format!(
+                "{base}CONSTRAINT {constraint}\nINVARIANT {invariant}\n"
+            ))?;
+            let (status, row) = model.check(1)?;
+            assert_eq!(status, Status::Violation, "{constraint}");
+            assert_eq!(row["depth"], depth, "{constraint}");
+            assert_eq!(row["witness_strategy"], "compiled");
+            assert_eq!(row["ending"]["name"], invariant);
+        }
+        // On a ranked 64-bit program an excluded row needs no orbit rank.
+        let wide = Model::new("wide-constraint", "WideReceipts", WIDE)?;
+        wide.configure(&format!("{WIDE_BASE}NEXT Next\nCONSTRAINT SomeEmpty\n"))?;
+        let ordinary = wide.core()?;
+        let (status, row) = wide.check(1)?;
+        assert_eq!(status, Status::Success);
+        assert_eq!(counts(&row), counts(&ordinary["statistics"]));
+        Ok(())
+    }
+
     #[test]
     fn refusals_and_stops_keep_the_workers_rows() -> Checked {
         let model = Model::new("receipts-refusals", "Receipts", RECEIPTS)?;
-        model.configure(&format!(
-            "{RECEIPTS_BASE}NEXT Next\nCONSTRAINT Restricted\n"
-        ))?;
-        let (status, row) = model.check(1)?;
-        assert_eq!(status, Status::Unsupported);
-        assert_eq!(
-            (row["verdict"].as_str(), row["reason"].as_str()),
-            (
-                Some("unsupported"),
-                Some("state constraints in compiled checking")
-            )
-        );
-        for key in ["format", "strategy", "module", "config", "seconds"] {
-            assert!(row.get(key).is_some(), "{key}");
-        }
-        assert!(row.get("distinct").is_none());
-
         // The supervisor's deadline: the bare row, no counts.
         model.configure(&format!("{RECEIPTS_BASE}NEXT Next\n"))?;
         let mut request = model.request(1);
@@ -867,9 +901,17 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
             WIDE_BASE.replace("SYMMETRY Symmetric\n", "")
         ))?;
         let (status, row) = model.check(1)?;
-        assert_eq!(status, Status::Unsupported);
-        let reason = row["reason"].as_str().unwrap_or_default();
-        assert!(reason.contains("proved index symmetry"), "{reason}");
+        assert_eq!(status, Status::Success, "{row}");
+        assert_eq!(
+            (row["distinct"].as_u64(), row["membership_bits"].as_u64()),
+            (Some(8), Some(0)),
+            "{row}"
+        );
+        // Its rows share the bitset's half of the memory budget.
+        let mut budgeted = model.request(1);
+        budgeted.budget.max_memory = Some(2 * 32 * 7);
+        let watch = budget::limits(&budgeted.budget)?;
+        assert_eq!(watch.sparse_rows(), 7);
         Ok(())
     }
 

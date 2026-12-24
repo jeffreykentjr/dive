@@ -139,14 +139,12 @@ fn a_type_shaped_invariant_is_the_layout() -> Checked {
 }
 
 #[test]
-fn without_one_the_inferred_layout_gives_up() -> Checked {
+fn without_one_the_inferred_layout_grows_to_the_bound() -> Checked {
     let folder = Folder::new("count-safe", COUNT, &format!("{CFG}INVARIANT Safe\n"))?;
     let (status, row) = folder.path(12, PathReceipt::default())?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert!(
-        text(&row, "reason").starts_with("cannot certify inferred finite layout"),
-        "{row:?}"
-    );
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+    assert_eq!(text(&row, "layout"), "inferred", "{row:?}");
     Ok(())
 }
 

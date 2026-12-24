@@ -262,6 +262,8 @@ fn prove_roles(
         .collect::<Vec<_>>();
     let mut labeled = input.clone();
     labeled.format = InputFormat::Safety;
+    // Checked below over primed bits, not as steps of the search.
+    labeled.step_properties = None;
     let request = Request {
         input: &labeled,
         type_invariant: layout,

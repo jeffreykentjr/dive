@@ -250,14 +250,14 @@ fn word_of(point: &[bool]) -> u64 {
 ///
 /// # Errors
 ///
-/// The generator's refusals, in its order: `state constraints in compiled
-/// checking`, `expected one to 63 state bits`, `too many symmetry lanes`,
+/// The generator's refusals, in its order: `expected one to 63 state bits`,
+/// `too many symmetry lanes`,
 /// `unequal compiled symmetry lanes`, `generated worker exceeds 512 action
 /// witnesses`, `generated decision DAG exceeds 8192 nodes`, then on a
-/// 64-bit word `wide compiled states require proved index symmetry`, `wide
-/// compiled states require fixed fields and symmetry lanes narrower than 16
-/// bits`, `asymmetric projected compiled ranks` and `exact dense orbit
-/// membership exceeds 8 GiB`. Or a stop.
+/// 64-bit word with two symmetric lanes `wide compiled states require fixed
+/// fields and symmetry lanes narrower than 16 bits`, `asymmetric projected
+/// compiled ranks` and `exact dense orbit membership exceeds 8 GiB`. Or a
+/// stop.
 pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
     // A recorded partial operator is checked on the diagrams of the reached
     // states, which a compiled search does not keep.
@@ -291,10 +291,6 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
     };
 
     // `emit`.
-    require(
-        manager.is_true(&model.constraint),
-        "state constraints in compiled checking",
-    )?;
     require(0 < width && width < 64, "expected one to 63 state bits")?;
     require(model.roles.len() <= ROLE_LIMIT, "too many symmetry lanes")?;
     let lane_widths: HashSet<usize> = model.roles.iter().map(Vec::len).collect();
@@ -332,16 +328,26 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
             properties.push(Property { index, dag, holds });
         }
     }
+    let constraint = if manager.is_true(&model.constraint) {
+        None
+    } else {
+        let mut dag = Dag::default();
+        let holds = lowering.edge(manager, &model.constraint, &mut OrderedMap::new(), &mut dag)?;
+        Some((dag, holds))
+    };
     let lane = model
         .roles
         .first()
         .map_or(Ok(0), |lane| u32::try_from(lane.len()))
         .map_err(|_| too_many_bits())?;
-    let (ranks, membership_bits) = if word == 64 {
+    let (ranks, membership_bits) = if word == 32 {
+        (None, 1_u64 << width)
+    } else if model.symmetry && model.roles.len() >= 2 {
         let (ranks, capacity) = orbit_ranks(cx, &bits, fixed, lane)?;
         (Some(ranks), capacity)
     } else {
-        (None, 1_u64 << width)
+        // No orbits to rank: the search keeps the rows it reaches.
+        (None, 0)
     };
     let model = &*cx.model;
     Ok(Program {
@@ -351,6 +357,7 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
         roles: model.roles.len(),
         lane,
         check_deadlock: model.doc.check_deadlock,
+        constraint,
         initial_generated: u64::try_from(&model.initial_generated)
             .map_err(|_| Error::Bug("more than 2^64 Init witnesses".to_owned()))?,
         initials,
@@ -377,10 +384,6 @@ fn orbit_ranks(
     let model = &*cx.model;
     let manager = &mut *cx.manager;
     let roles = &model.roles;
-    require(
-        model.symmetry && roles.len() >= 2,
-        "wide compiled states require proved index symmetry",
-    )?;
     require(
         fixed < RANK_WIDTH_LIMIT && 0 < lane && lane < RANK_WIDTH_LIMIT,
         "wide compiled states require fixed fields and symmetry lanes narrower than 16 bits",

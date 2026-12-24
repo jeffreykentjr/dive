@@ -13,7 +13,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 
-INVARIANT, DEADLOCK, REFUSED, STOPPED = 12, 11, 3, 5
+INVARIANT, DEADLOCK, STOPPED = 12, 11, 5
 
 
 def check(command, status=0, **kwargs):
@@ -102,8 +102,10 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
     assert (row["verdict"], row["depth"]) in (("deadlock", 2), ("invariant-violation", 3))
 
     cfg.write_text(base.replace('SYMMETRY Symmetric\n', '') + 'NEXT Next\nINVARIANT OnlyRed\n')
-    row = check(compiled, REFUSED)
-    assert row["verdict"] == "unsupported" and "proved index symmetry" in row["reason"]
+    row = check(compiled)
+    ordinary = check(core)["statistics"]
+    assert row["membership_bits"] == 0
+    assert tuple(row[k] for k in keys) == tuple(ordinary[k] for k in keys)
 
 
 def run(root, dive, native):
@@ -153,8 +155,10 @@ Restricted == got = {}
     assert row["trace_validated"] and row["verdict"] == "deadlock" and row["depth"] == 4
     assert row["witness_strategy"] == "core"
     cfg.write_text(base + 'NEXT Next\nCONSTRAINT Restricted\n')
-    row = check(compiled, REFUSED)
-    assert row["verdict"] == "unsupported" and "state constraints" in row["reason"]
+    ordinary = check(core)["statistics"]
+    row = check(compiled)
+    assert row["verdict"] == "success"
+    assert tuple(row[key] for key in keys) == tuple(ordinary[key] for key in keys) == (1, 1, 8, 1, 0)
     # A powerset of 28 values exceeds the packed membership budget. The
     # same question cannot finish before the short wall limit.
     domain = ", ".join(f"p{index}" for index in range(28))

@@ -232,6 +232,9 @@ pub struct Program {
     pub lane: u32,
     /// Whether a state without successors is a deadlock.
     pub check_deadlock: bool,
+    /// The nodes and root of the conjoined `CONSTRAINT`s, when a state can
+    /// fail them.
+    pub constraint: Option<(Dag, Edge)>,
     /// Enabled `Init` witnesses, before duplicate elimination.
     pub initial_generated: u64,
     /// The initial rows, ascending.
@@ -245,6 +248,7 @@ pub struct Program {
     pub ranks: Option<Ranks>,
     /// The size of the exact membership bitset: the orbit capacity on a
     /// 64-bit word, else one bit per row.
+    /// 0 for a wide program without orbits, whose search keeps the rows.
     pub membership_bits: u64,
     /// The decision nodes the generator emitted.
     pub decision_nodes: usize,
@@ -261,6 +265,15 @@ impl Program {
     #[must_use]
     pub const fn ranked(&self) -> bool {
         self.ranks.is_some()
+    }
+
+    /// Whether `row` satisfies every `CONSTRAINT`. A search checks the
+    /// invariants of a row that does not, and neither counts nor expands it.
+    #[must_use]
+    pub fn admits(&self, row: u64) -> bool {
+        self.constraint
+            .as_ref()
+            .is_none_or(|(dag, holds)| dag.holds(*holds, row))
     }
 
     /// The first checked invariant `row` violates, as its index in the

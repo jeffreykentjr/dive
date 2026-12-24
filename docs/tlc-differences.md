@@ -1889,6 +1889,42 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-070: EXCEPT at a model value
+
+With `m1` an untyped model value, `[<<0, 1>> EXCEPT ![m1] = 2]` is `<<0, 1>>`
+in TLA+: `m1` differs from every value, so it is not in the domain. TLC stops
+with an error on a tuple, a record or a function on an interval such as `0..1`,
+and leaves functions on the other sets we tried, such as `{1, 3}`, unchanged.
+
+| Mode | Behavior |
+|---|---|
+| **Default** | Symbolic checking leaves the value unchanged. `dive check` does so for a record, and stops on a tuple or a function on an interval. |
+| `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. `dive check` accepts the record. |
+## D-071: A constant that is both substituted and a target
+
+```tla
+---- MODULE M ----
+EXTENDS Naturals
+B == 0 + 1
+====
+---- MODULE Spec ----
+EXTENDS Naturals, M
+E == 4
+H == 0
+```
+
+```
+CONSTANTS
+    H <- B
+    B <- [M] E
+```
+
+dive reads `H` as the body of `B`, which is 1, and `B` as `E`, which is 4.
+TLC reads 1 for both, because computing the constant `H` overwrites the entry
+on `B`. This holds under `--compat=tlc` too.
+
+---
+
 ## D-069: A self-referential substitution that never stops
 
 ```tla
@@ -1900,6 +1936,23 @@ B == Op + 1     \* with `CONSTANT Op <- B` in the cfg
 (exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches
 it). dive reports that it reached its recursion depth limit
 (`unsupported`, exit 3), under `--compat=tlc` too.
+
+---
+
+## D-068: EXCEPT on a record at a tuple
+
+`[[a |-> 1] EXCEPT ![<<1, 2>>] = 2]` is `[a |-> 1]` in TLA+: the record's
+domain is `{"a"}`, a string is the tuple of its characters, and `<<1, 2>>` has
+another length than `"a"`. TLC stops with "Attempted to access record by a
+non-string argument".
+
+| Mode | Behavior |
+|---|---|
+| **Default** | The record is unchanged, in Core and in symbolic checking. |
+| `--compat=tlc` | Core and symbolic checking report `unsupported`. |
+
+A key that TLA+ does not decide, such as `1`, `TRUE` or `<<"a">>`, is an error
+or a refusal in both modes.
 
 ---
 
@@ -2740,3 +2793,19 @@ specification that uses `JavaTime`.
 
 **TLC's behavior in dive.** `--compat=tlc` fixes one value too; reading the
 clock at every evaluation is a [compat gap](#compat-gaps).
+
+## D-067 Symbolic checks do not apply `VIEW`
+
+TLC treats two states with the same `VIEW` value as one, and so does
+`dive check --compat=tlc`. The symbolic strategies check every state, so their
+counts are counts of states, and they report a violation that the view hides
+from TLC, as `dive check` in its default profile does. Each row names `VIEW` in
+`not_applied`.
+
+TLC ends with an error where a view fails. A `symbolic`, `compiled` or `auto`
+check of one revision evaluates the view on every state and does not report
+success where it has no value; `auto` then runs Core, which reports the error.
+Proofs, path queries, occupancy search and checks of several revisions admit
+only a view that cannot fail: state variables and literals, in tuples, records
+and definitions without parameters. With
+`--compat=tlc` the symbolic strategies refuse a configuration that has `VIEW`.
