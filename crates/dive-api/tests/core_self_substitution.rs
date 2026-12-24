@@ -1,6 +1,7 @@
 //! A cfg substitution that makes a definition call itself (#2139).
 #![allow(clippy::expect_used, reason = "test fixtures")]
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use dive_api::{CheckRequest, check_file};
@@ -117,9 +118,10 @@ fn an_unbounded_self_reference_in_an_action_is_refused() {
 /// actions splits.
 #[test]
 fn a_long_chain_of_actions_is_checked() {
-    let chain: String = (1..=300)
-        .map(|i| format!("A{i} == FALSE \\/ A{}\n", i - 1))
-        .collect();
+    let mut chain = String::new();
+    for i in 1..=300 {
+        writeln!(chain, "A{i} == FALSE \\/ A{}", i - 1).expect("write to a string");
+    }
     let dir = std::env::temp_dir().join(format!("dive-chain-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temporary spec directory");
     let file = dir.join("Chain.tla");
