@@ -2106,7 +2106,8 @@ map or function constructor when any element would fail, although TLC stops at
 the element that decides the result. `--strategy smt` therefore reports
 `inconclusive`, never an evaluation error, when such a failure can be reached,
 including on models where TLC succeeds. The same holds for a set written with
-members of different kinds that TLC never sorts. Corpus: `symbolic-lowering`
+members of different kinds that TLC never sorts, and for comparisons that TLC
+settles by size or at an earlier position. Corpus: `symbolic-lowering`
 `ShortExists`; tests: `scripts/symbolic/lowering-differential.py` lists each
 such model. See
 [the user explanation](tlc-differences.md#d-072-smt-reports-no-verdict-where-an-evaluation-may-fail).

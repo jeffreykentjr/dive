@@ -2803,4 +2803,6 @@ and definitions without parameters. With
 
 `dive check --strategy smt` does not model the order in which TLC visits the
 elements of a set. A model such as `\E i \in {1, 2} : i = 1 \/ 1 \div (i - 2) = 5`
-passes TLC and reports `inconclusive` here. Check it with the default strategy.
+passes TLC and reports `inconclusive` here. So does a comparison such as
+`{1} = {"a", "b"}`, which TLC settles by size. Check it with the default
+strategy.

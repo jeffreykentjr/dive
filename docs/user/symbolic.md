@@ -604,13 +604,17 @@ With `--prove-inductive`, dive checks that the initial states satisfy the
 configured invariants and that no step leaves them. Each variable needs a type
 conjunct in an invariant, `x \in S` or `x \subseteq S`, which gives the states
 the step starts from. The verdict `inductive` means the invariants hold in every
-reachable state; deadlock is not checked.
+reachable state. When the configuration checks deadlock, the step also asks
+that every state satisfying the invariants has a successor; if one might not,
+the verdict is `inconclusive`. `deadlock_checked` in the row says whether this
+was asked.
 
 The verdict is `inconclusive`, with a `reason` and exit status 3,
 when the solver answers `unknown` (each question has a fixed resource limit,
 reported as `resource_limit`), when a step from an arbitrary typed state breaks
 an invariant, or when some operator could be applied outside its domain or
-type. Constructs without an encoding are refused by name, among them recursive
+type or some values that do not compare could be compared. A counterexample
+with an integer beyond 64 bits is also `inconclusive`. Constructs without an encoding are refused by name, among them recursive
 operators, folds, `ACTION_CONSTRAINT`, `CHOOSE` with more than one witness
 over non-integers, and `\o`, `SubSeq` and `SelectSeq`.
 
