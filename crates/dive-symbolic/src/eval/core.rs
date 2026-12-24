@@ -1584,6 +1584,66 @@ fn integer_membership(
     }))
 }
 
+/// The `S` of `set` when it is `Seq(S)` and the configuration keeps `Seq`
+/// (`Seq <- BoundedSeq` replaces it with a finite set).
+fn seq_range(cx: &Cx<'_>, set: ExprId) -> Result<Option<ExprId>, Error> {
+    let replaced = cx
+        .model
+        .overrides
+        .keys()
+        .any(|def| cx.ir.def(*def).std == Some(StdOp::SequencesSeq));
+    if replaced {
+        return Ok(None);
+    }
+    Ok(match &eval::node(cx.ir, set)?.expr {
+        Expr::Apply {
+            callee: OpRef::Std(StdOp::SequencesSeq),
+            args,
+        } => match &**args {
+            [Arg::Expr { expr, .. }] => Some(*expr),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// Evaluates the operands of `set`, a set that membership reads point by
+/// point, so an operand that fails does so where TLC, which evaluates the
+/// whole set expression first, reports it: also when the value has no
+/// element to test (`<<>> \in Seq(Seq({1 \div 0}))`).
+fn evaluate_operands(
+    cx: &mut Cx<'_>,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<(), Error> {
+    if integer_set(cx, set)?.is_some() {
+        return Ok(());
+    }
+    if let Some(range) = seq_range(cx, set)? {
+        return cx.nested(|cx| evaluate_operands(cx, range, env, assigned));
+    }
+    if !pointwise_set(cx, set)? {
+        eval::eval(cx, set, env, assigned)?;
+        return Ok(());
+    }
+    match &eval::node(cx.ir, set)?.expr {
+        Expr::FcnSet { domain, range } => {
+            let (domain, range) = (*domain, *range);
+            eval::eval(cx, domain, env, assigned)?;
+            cx.nested(|cx| evaluate_operands(cx, range, env, assigned))
+        }
+        Expr::Builtin { args, .. } => {
+            for &operand in &**args {
+                cx.nested(|cx| evaluate_operands(cx, operand, env, assigned))?;
+            }
+            Ok(())
+        }
+        // A filter over `Nat` or `Int` evaluates its predicate by member.
+        _ => Ok(()),
+    }
+}
+
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
@@ -1608,7 +1668,7 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
             Some(&left) => Ok(integer_set(cx, left)?.is_some() || pointwise_set(cx, left)?),
             None => Ok(false),
         },
-        _ => Ok(false),
+        _ => Ok(seq_range(cx, set)?.is_some()),
     }
 }
 
@@ -1634,6 +1694,20 @@ fn pointwise_membership(
 ) -> Result<Bdd, Error> {
     if let Some(signed) = integer_set(cx, set)? {
         return integer_present(cx, value, signed);
+    }
+    if let Some(range) = seq_range(cx, set)? {
+        // `Seq(Nat)` and the like stay point by point; a finite `S` is
+        // evaluated once.
+        let space = if integer_set(cx, range)?.is_some() || pointwise_set(cx, range)? {
+            evaluate_operands(cx, range, env, assigned)?;
+            None
+        } else {
+            Some(eval::eval(cx, range, env, assigned)?)
+        };
+        return super::sequences::membership(cx, value, &mut |cx, item| match &space {
+            None => cx.nested(|cx| pointwise_membership(cx, item, range, env, assigned)),
+            Some(space) => cx.nested(|cx| ops::contains(cx, item, space)),
+        });
     }
     match &eval::node(cx.ir, set)?.expr {
         Expr::FcnSet { domain, range } => {

@@ -828,3 +828,10 @@ id = "symbolic-action"
 path = "conformance/corpus/symbolic-action"
 license = "MIT"
 layout = "examples-manifest"
+
+# Membership in `Seq(S)` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-seq-membership"
+path = "conformance/corpus/symbolic-seq-membership"
+license = "MIT"
+layout = "examples-manifest"

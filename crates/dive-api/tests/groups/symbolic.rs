@@ -131,6 +131,8 @@ mod symbolic_record_init;
 mod symbolic_rejection_diagnostics;
 #[path = "../symbolic_repeated_assignment.rs"]
 mod symbolic_repeated_assignment;
+#[path = "../symbolic_seq_membership.rs"]
+mod symbolic_seq_membership;
 #[path = "../symbolic_sequence_domain.rs"]
 mod symbolic_sequence_domain;
 #[path = "../symbolic_sequences.rs"]

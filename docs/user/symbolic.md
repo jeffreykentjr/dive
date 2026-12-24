@@ -141,9 +141,11 @@ domain holds. A set map whose elements are sequences, such as
 `{Append(q, v) : v \in 1..2}`, holds each sequence once, so `Cardinality`
 and `=` count equal sequences from different bindings as one member; an
 element with more than 16384 alternatives, or a function or Boolean
-element, is refused by name. `Seq(S)` is refused by name. `IsFiniteSet` is
+element, is refused by name. `IsFiniteSet` is
 TRUE for every set the layout holds and for a function, tuple or record, FALSE
 for `Nat`, `Int` and `STRING`, and refused by name for a number, string,
+Boolean or model value, where TLC stops with an error. Membership in `Seq(S)` is decided element
+by element; any other use of `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
 Boolean or model value, where TLC stops with an error. From the `TLC`
 module, `:>`, `@@`, `Assert`, `Print` and `PrintT` are read; a `:>` key or an
 `@@` domain that depends on the state is refused by name, a reached state with a failing
