@@ -856,3 +856,10 @@ id = "symbolic-next-sets"
 path = "conformance/corpus/symbolic-next-sets"
 license = "MIT"
 layout = "examples-manifest"
+
+# `^` in the symbolic strategies (#1978).
+[[corpus]]
+id = "symbolic-power"
+path = "conformance/corpus/symbolic-power"
+license = "MIT"
+layout = "examples-manifest"

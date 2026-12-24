@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies read `^`, which they refused as `IR standard operator NaturalsExpt`. A reached state with a negative exponent or `0^0` is refused by name. See the [symbolic guide](docs/user/symbolic.md).
 - The symbolic strategies enumerate `x' \in` a union, intersection or difference of sets of the state, `SUBSET S` and a function set. They refused these.
 - `--property-proof` reports a violation of the proved property when another configured invariant fails earlier on the same behavior. It reported it as unsupported.
 - `--strategy symbolic --workers N` no longer gets slower than one thread on large models. The image threads shared a computed cache sized for one and recomputed each other's results; the cache now grows with the threads, up to four times the size and within the node budget of `--max-memory`. Results are unchanged. A large threaded run holds up to about a gigabyte more memory.

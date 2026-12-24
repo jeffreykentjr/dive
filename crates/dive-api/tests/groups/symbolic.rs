@@ -111,6 +111,8 @@ mod symbolic_partial;
 mod symbolic_path_layout;
 #[path = "../symbolic_path_sequences.rs"]
 mod symbolic_path_sequences;
+#[path = "../symbolic_power.rs"]
+mod symbolic_power;
 #[path = "../symbolic_prime.rs"]
 mod symbolic_prime;
 #[path = "../symbolic_primed_membership.rs"]
