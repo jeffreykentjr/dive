@@ -739,12 +739,12 @@ NoArm == CASE FALSE -> TRUE
 #[test]
 fn a_case_takes_its_first_true_arm() -> Outcome<()> {
     with_defs(
-        r#"
+        r"
 First == CASE FALSE -> FALSE [] TRUE -> TRUE [] TRUE -> FALSE
 Unread == CASE TRUE -> TRUE [] {1}[1] -> FALSE
 Fallback == CASE FALSE -> FALSE [] OTHER -> TRUE
 Labeled == L:: TRUE
-"#,
+",
         |cx| {
             for name in ["First", "Unread", "Fallback", "Labeled"] {
                 assert!(truth(cx, name)?, "{name}");
