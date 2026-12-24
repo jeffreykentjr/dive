@@ -385,7 +385,7 @@ fn source_obligations_report_the_proof_and_its_refusals() {
     let refused = write(
         &folder.0,
         "Refused.cfg",
-        "INIT Init\nNEXT Next\nVIEW Safety\n",
+        "INIT Init\nNEXT Next\nACTION_CONSTRAINT Safety\n",
     );
     let row = symbolic::source_obligations(&request(&module, &refused, "Layout", "All", "Safety"));
     assert!(reason(&row).starts_with("Dive frontend: "), "{row:?}");
