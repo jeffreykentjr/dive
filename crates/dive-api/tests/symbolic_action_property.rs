@@ -137,6 +137,8 @@ fn the_bounded_path_agrees_with_tlc() {
     for model in VIOLATED {
         agrees(model, path(6, None));
     }
+    // An `ACTION_CONSTRAINT` rejects the violating step, which is checked.
+    agrees("StepRejected", path(6, None));
     let (row, exit) = run("StepHolds", path(6, None));
     assert_eq!(
         row.get("verdict"),
