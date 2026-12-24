@@ -1,0 +1,58 @@
+{
+ "E1/numeric-div": {
+  "tlc": "overflow",
+  "why": "D-004: dive integers are exact; TLC overflows 32 bits."
+ },
+ "E1/numeric-huge": {
+  "tlc": "assumption-failure",
+  "why": "D-004: dive integers are exact; TLC overflows 32 bits."
+ },
+ "E1/numeric-neg": {
+  "tlc": "overflow",
+  "why": "D-004: dive integers are exact; TLC overflows 32 bits."
+ },
+ "E1/numeric-wide": {
+  "tlc": "assumption-failure",
+  "why": "D-004: dive integers are exact; TLC overflows 32 bits."
+ },
+ "FIX1564/closure-at-other": {
+  "tlc": "safety-violation",
+  "why": "D-063: `@` in a local operator is bound lexically; TLC reads the caller's `@`."
+ },
+ "FIX1833/lazy-let-long-chain": {
+  "tlc": "timeout",
+  "why": "TLC does not finish within 300 s; the counts are dive's own."
+ },
+ "H1/kvs-medium": {
+  "tlc": "timeout",
+  "why": "TLC does not finish within 300 s; the counts are dive's own."
+ },
+ "H1/lockserv-20": {
+  "tlc": "timeout",
+  "why": "TLC does not finish within 300 s; the counts are dive's own."
+ },
+ "H1/receipts-48": {
+  "tlc": "timeout",
+  "why": "TLC does not finish within 300 s; the counts are dive's own."
+ },
+ "H1/tcommit-32": {
+  "tlc": "timeout",
+  "why": "TLC does not finish within 300 s; the counts are dive's own."
+ },
+ "H1/tcommit-64": {
+  "tlc": "timeout",
+  "why": "TLC does not finish within 300 s; the counts are dive's own."
+ },
+ "H1/two-phase-counter-9": {
+  "tlc": "timeout",
+  "why": "TLC does not finish within 300 s; the counts are dive's own."
+ },
+ "R2a/counter-wide": {
+  "tlc": "overflow",
+  "why": "D-004: dive integers are exact; TLC overflows 32 bits."
+ },
+ "W1/whole-exact-integers": {
+  "tlc": "overflow",
+  "why": "D-004: dive integers are exact; TLC overflows 32 bits."
+ }
+}

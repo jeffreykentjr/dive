@@ -199,6 +199,11 @@ pub struct Budget {
     pub cancel: Option<Arc<AtomicBool>>,
     /// Threads an image may use; zero lets the engine choose.
     pub image_threads: usize,
+    /// A test seam: the engine's
+    /// [`initial_predicate_above`](dive_symbolic::Limits::initial_predicate_above),
+    /// which changes cost, never a result.
+    #[doc(hidden)]
+    pub initial_predicate_above: Option<usize>,
 }
 
 /// Where the local proof key comes from. Seals and receipts are made and

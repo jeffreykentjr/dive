@@ -29,7 +29,6 @@ use dive_symbolic::packed::lower;
 use dive_symbolic::packed::program::Program;
 use dive_symbolic::packed::search::{self, Failed, Outcome as Found, Violation};
 use dive_symbolic::packed::witness;
-use dive_symbolic::probe::Silent;
 use dive_symbolic::report::Ending;
 use dive_symbolic::witness::Trace;
 use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, pyjson};
@@ -169,15 +168,7 @@ fn check(
         limits,
     )?;
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut probe = Silent;
-    let mut cx = Cx::new(
-        &ir,
-        &mut manager,
-        &mut bound.model,
-        &*bound.dialect,
-        limits,
-        &mut probe,
-    );
+    let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
     let program = lower::lower(&mut cx)?;
 
     search_bound(request, revision, workers, watch, &mut cx, &program)

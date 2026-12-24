@@ -31,7 +31,6 @@ use crate::input::{Constant, InputFormat, SymbolicInput, Symmetry};
 use crate::limits::Limits;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
-use crate::probe::Probe;
 use crate::pyjson::Json;
 use crate::pyrepr::{Key, str_repr};
 use crate::report::Row;
@@ -212,14 +211,8 @@ pub fn prove(
     layout: Option<&str>,
     atoms: &[String],
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Row, Error> {
-    probe.begin("orbit");
-    let result = prove_roles(manager, input, layout, atoms, limits, probe);
-    if let Err(error) = &result {
-        probe.failed(error);
-    }
-    result
+    prove_roles(manager, input, layout, atoms, limits)
 }
 
 fn full_group(atoms: &[String]) -> Result<group::Group, Error> {
@@ -252,7 +245,6 @@ fn prove_roles(
     layout: Option<&str>,
     atoms: &[String],
     limits: &Limits,
-    probe: &mut dyn Probe,
 ) -> Result<Row, Error> {
     require(
         input.format == InputFormat::OrbitProof && input.symmetry.is_none(),
@@ -284,22 +276,15 @@ fn prove_roles(
         table_order: None,
         state_bit_limit: SEARCH_BIT_LIMIT,
     };
-    let mut bound = bind::source_model(
-        manager,
-        &request,
-        Box::<Orbit>::default(),
-        &plan,
-        limits,
-        probe,
-    )?;
-    let permutations = permuted::prove(manager, &mut bound, &group, &mappings, limits, probe)?;
+    let mut bound = bind::source_model(manager, &request, Box::<Orbit>::default(), &plan, limits)?;
+    let permutations = permuted::prove(manager, &mut bound, &group, &mappings, limits)?;
     let orbit = bound
         .dialect
         .as_any()
         .downcast_ref::<Orbit>()
         .ok_or_else(|| Error::Bug("orbit binder lost its dialect".to_owned()))?;
     let ir = Arc::clone(&bound.model.doc.ir);
-    let mut cx = Cx::new(&ir, manager, &mut bound.model, orbit, limits, probe);
+    let mut cx = Cx::new(&ir, manager, &mut bound.model, orbit, limits);
     let bits = cx.model.variables().collect::<Vec<_>>();
     let steps = step_properties(&mut cx, input, &bits)?;
     for generator in &group.generators {
@@ -331,9 +316,6 @@ fn prove_roles(
             "step_properties",
             Json::Array(steps.iter().map(|(name, _)| Json::from(*name)).collect()),
         );
-    bind::bound(manager, &mut bound, limits, probe)?;
-    probe.stage("result");
-    probe.event("result", &row);
     Ok(row)
 }
 
