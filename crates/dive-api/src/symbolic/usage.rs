@@ -28,6 +28,8 @@ pub enum StrategyKind {
     FiniteInduction,
     /// `symbolic-path`.
     SymbolicPath,
+    /// `smt`.
+    Smt,
 }
 
 /// The options of a symbolic check as a command line gives them: which were
@@ -88,6 +90,8 @@ pub struct Flags {
     pub verify_predicate: bool,
     /// Whether `--trace` was given.
     pub trace: bool,
+    /// `--solver`.
+    pub solver: bool,
 }
 
 impl From<&CheckRequest> for Flags {
@@ -137,6 +141,11 @@ impl From<&CheckRequest> for Flags {
                 flags.k_induction = k_induction.map(i64::from);
                 flags.write_path_receipt = receipt.write.is_some();
                 flags.verify_path_receipt = receipt.verify.is_some();
+            }
+            Strategy::Smt { bound, solver } => {
+                flags.strategy = StrategyKind::Smt;
+                flags.path_bounds = bound.iter().map(|bound| i64::from(*bound)).collect();
+                flags.solver = solver.is_some();
             }
         }
         flags
@@ -245,12 +254,25 @@ pub fn usage(flags: &Flags) -> Result<(), UsageError> {
         if flags.recheck || flags.refine_domains || flags.prove_inductive || predicate || ablation {
             return refuse("symbolic-path uses one source relation and its configured invariants");
         }
-    } else if !flags.path_bounds.is_empty()
+    } else if (!flags.path_bounds.is_empty() && strategy != StrategyKind::Smt)
         || flags.k_induction.is_some()
         || flags.write_path_receipt
         || flags.verify_path_receipt
     {
         return refuse("path bounds, k-induction and path receipts require symbolic-path");
+    }
+    if flags.solver && strategy != StrategyKind::Smt {
+        return refuse("--solver requires --strategy smt");
+    }
+    if strategy == StrategyKind::Smt {
+        if flags.path_bounds.len() != usize::from(!flags.prove_inductive)
+            || flags.path_bounds.iter().any(|bound| *bound < 0)
+        {
+            return refuse("smt requires one nonnegative --path-bound or --prove-inductive");
+        }
+        if flags.type_invariant || flags.recheck || flags.refine_domains || predicate || ablation {
+            return refuse("smt checks one model's configured invariants");
+        }
     }
     if strategy == StrategyKind::Auto
         && (flags.trace

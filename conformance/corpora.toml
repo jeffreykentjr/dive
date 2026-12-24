@@ -891,3 +891,11 @@ id = "symbolic-power"
 path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
+
+# The SMT strategy: small models and mutants of them, graded against the
+# pinned TLC by scripts/symbolic/smt-differential.py (#1476).
+[[corpus]]
+id = "symbolic-smt"
+path = "conformance/corpus/symbolic-smt"
+license = "MIT"
+layout = "examples-manifest"

@@ -112,6 +112,7 @@ fn dispatch(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Finish
         }
         (Strategy::FiniteInduction, _) => strategy::finite_induction::run(request, rows),
         (Strategy::SymbolicPath { .. }, _) => strategy::path::run(request, rows),
+        (Strategy::Smt { .. }, _) => strategy::smt::run(request, rows),
     }
     .map(Finished::Ordinary)
 }

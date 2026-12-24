@@ -87,10 +87,11 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
         Some("occupancy") => StrategyKind::Occupancy,
         Some("compiled") => StrategyKind::Compiled,
         Some("symbolic-path") => StrategyKind::SymbolicPath,
+        Some("smt") => StrategyKind::Smt,
         Some("finite-induction") => StrategyKind::FiniteInduction,
         _ => {
             return Err(
-                "--strategy expects auto, symbolic, occupancy, compiled, finite-induction or symbolic-path"
+                "--strategy expects auto, symbolic, occupancy, compiled, finite-induction, symbolic-path or smt"
                     .to_owned(),
             );
         }
@@ -135,6 +136,15 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
                 .transpose()
                 .map_err(|_| "--k-induction exceeds the largest induction length".to_owned())?,
             families.path.receipt(),
+        ),
+        StrategyKind::Smt => Strategy::smt(
+            flags
+                .path_bounds
+                .first()
+                .map(|bound| u32::try_from(*bound))
+                .transpose()
+                .map_err(|_| "--path-bound exceeds the largest path bound".to_owned())?,
+            families.path.solver.take(),
         ),
         _ => Strategy::Symbolic,
     };
