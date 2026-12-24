@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- A module-scoped cfg substitution such as `Op <- [M] S` also applies to uses of `Op` reached through `LOCAL INSTANCE`, as in TLC; `dive check` ignored it there.
 - `dive check` reports TLC's evaluation error for `IsFiniteSet` of a number, Boolean, non-empty string or model value; it reported success. In the default profile `""` is `<<>>`, so `IsFiniteSet("")` is `TRUE`.
 - The symbolic strategies read `^`, which they refused as `IR standard operator NaturalsExpt`. A reached state with a negative exponent or `0^0` is refused by name. See the [symbolic guide](docs/user/symbolic.md).
 - The symbolic strategies enumerate `x' \in` a union, intersection or difference of sets of the state, `SUBSET S` and a function set. They refused these.
