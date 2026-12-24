@@ -1,0 +1,107 @@
+//! `ACTION_CONSTRAINT` in the exhaustive symbolic search (#2071), against the
+//! pinned TLC's goldens.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test setup and assertions"
+)]
+
+use std::path::{Path, PathBuf};
+
+use dive_api::symbolic::{self, CheckRequest, Json, Outcome, PathReceipt, Row, Status, Strategy};
+
+fn repository(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path)
+}
+
+fn request(model: &str, strategy: Strategy) -> CheckRequest {
+    let directory = repository(&format!(
+        "conformance/corpus/symbolic-action/specifications/{model}"
+    ));
+    CheckRequest::new(
+        directory.join(format!("{model}.tla")),
+        directory.join(format!("{model}.cfg")),
+        strategy,
+    )
+}
+
+/// A rejected step is counted and its successor checked, it keeps a state
+/// from being a deadlock, and a counterexample takes it only last.
+#[test]
+fn action_constraints_agree_with_tlc() {
+    for model in [
+        "ActionCounts",
+        "ActionWitness",
+        "ActionRejectedState",
+        "ActionNoDeadlock",
+    ] {
+        let golden = std::fs::read_to_string(repository(&format!(
+            "conformance/golden/tlc-2026.10.06.014338/symbolic-action/specifications/{model}/{model}.cfg.json"
+        )))
+        .unwrap();
+        let golden = serde_json::from_str::<serde_json::Value>(&golden).unwrap();
+        let expected = &golden["result"];
+        let count = |name: &str| Json::from(expected["counts"][name].as_u64().unwrap());
+        let mut rows: Vec<Row> = Vec::new();
+        symbolic::check(&request(model, Strategy::Symbolic), &mut |row| {
+            rows.push(row.clone());
+        })
+        .unwrap();
+        let row = rows.pop().expect("a row");
+        if expected["verdict"] == "success" {
+            assert_eq!(
+                row.get("verdict"),
+                Some(&Json::from("success")),
+                "{model}: {row:?}"
+            );
+            for (field, name) in [
+                ("distinct", "distinct_states"),
+                ("generated", "states_generated"),
+                ("depth", "depth"),
+            ] {
+                assert_eq!(row.get(field), Some(&count(name)), "{model}: {row:?}");
+            }
+        } else {
+            assert_eq!(expected["verdict"], "safety-violation", "{model}");
+            assert_eq!(
+                row.get("verdict"),
+                Some(&Json::from("invariant-violation")),
+                "{model}: {row:?}"
+            );
+            assert_eq!(
+                row.get("trace_validated"),
+                Some(&Json::from(true)),
+                "{model}"
+            );
+            assert_eq!(row.get("depth"), Some(&count("depth")), "{model}: {row:?}");
+        }
+    }
+}
+
+/// The other strategies do not apply it, so they refuse it and `auto` hands
+/// the model to Core.
+#[test]
+fn other_strategies_leave_action_constraints_to_core() {
+    for strategy in [
+        Strategy::auto(1),
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+    ] {
+        let mut rows: Vec<Row> = Vec::new();
+        let outcome = symbolic::check(&request("ActionCounts", strategy), &mut |row| {
+            rows.push(row.clone());
+        })
+        .unwrap();
+        assert!(
+            matches!(
+                outcome,
+                Outcome::UseCore { .. } | Outcome::Done(Status::Unsupported)
+            ),
+            "{outcome:?} {rows:?}"
+        );
+    }
+}

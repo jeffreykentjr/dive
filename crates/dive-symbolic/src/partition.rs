@@ -199,6 +199,29 @@ pub fn effect_parts(cx: &mut Cx<'_>, effect: &Effect) -> Result<Parts, Error> {
         .ok_or_else(|| Error::Bug("an effect without partitions".to_owned()))
 }
 
+/// Keeps the steps an `ACTION_CONSTRAINT` rejects, as [`merge`] keeps the
+/// others.
+pub fn exclude(cx: &mut Cx<'_>, updates: Vec<(Bdd, Bits)>) {
+    cx.model.excluded_effects = updates
+        .into_iter()
+        .map(|(guard, change)| (guard, effect(&change)))
+        .collect();
+}
+
+/// Every rejected step: its guard with its effect's partitions.
+///
+/// # Errors
+///
+/// A stop.
+pub fn excluded(cx: &mut Cx<'_>) -> Result<Vec<(Bdd, Parts)>, Error> {
+    let effects = cx.model.excluded_effects.clone();
+    let single = cx.model.single_partition;
+    effects
+        .iter()
+        .map(|(guard, effect)| Ok((guard.clone(), partitions(cx, effect, single)?)))
+        .collect()
+}
+
 /// Every action: the guard of each merged witness with its effect's
 /// partitions, which are built on first use.
 ///
