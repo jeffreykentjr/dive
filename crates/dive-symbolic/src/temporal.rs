@@ -154,6 +154,8 @@ pub struct Lasso {
 
 struct Edge {
     guard: Bdd,
+    /// Destinations reached from the guard. Stuttering needs no filter.
+    range: Option<Bdd>,
     change: Vec<(Bit, Bdd)>,
     /// `None` for stuttering.
     parts: Option<Parts>,
@@ -419,7 +421,17 @@ impl Product<'_> {
         if cx.manager.is_false(&into) || cx.manager.is_false(&t[n][e]) {
             return Ok(cx.manager.constant(false));
         }
-        let before = cx.manager.compose(&into, &self.edges[e].change)?;
+        // Every label in t implies this edge's guard, even after fairness
+        // narrows it. Targets outside its image can only yield sources the
+        // label rejects. Remove them before substituting the update.
+        let edge = &self.edges[e];
+        if let Some(range) = &edge.range {
+            into = cx.manager.and(&into, range)?;
+            if cx.manager.is_false(&into) {
+                return Ok(into);
+            }
+        }
+        let before = cx.manager.compose(&into, &edge.change)?;
         cx.manager.and(&before, &t[n][e])
     }
 
@@ -619,14 +631,17 @@ pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Erro
         let into = cx.manager.compose(&states, &change)?;
         let guard = cx.manager.and(&guard, &states)?;
         let guard = cx.manager.and(&guard, &into)?;
+        let range = search::image(cx, &states, &guard, &parts)?;
         edges.push(Edge {
             guard,
+            range: Some(range),
             change,
             parts: Some(parts),
         });
     }
     edges.push(Edge {
         guard: states.clone(),
+        range: None,
         change: Vec::new(),
         parts: None,
     });
