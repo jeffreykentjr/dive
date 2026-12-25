@@ -61,6 +61,10 @@ const KEEP: u32 = u32::MAX;
 const MIN_GC_TRIGGER: usize = 1 << 20;
 /// Distinct quantified variable sets kept before the table is reset.
 const MAX_CUBES: usize = 1 << 12;
+/// Bound retained composition keys to 2 MiB of level/edge pairs. Wider
+/// substitutions still work, with a fresh tag for each call.
+const MAX_COMPOSITIONS: usize = 256;
+const MAX_COMPOSITION_WIDTH: usize = 1024;
 /// Bytes a node costs: its record and its unique-table slot.
 const NODE_BYTES: usize = 24;
 const MIN_CACHE_LOG2: u8 = 12;
@@ -2004,6 +2008,9 @@ struct Engine<H> {
     /// The state of the image threads' interpreters.
     workers: Vec<Local>,
     next_id: u32,
+    /// Cache tags for repeated simultaneous substitutions. Keys contain raw
+    /// (level, signed edge) pairs and never keep a diagram alive.
+    compositions: HashMap<Vec<(u32, u32)>, u32>,
     gc_trigger: usize,
     gc_threshold: usize,
     /// Largest size the computed cache may be widened to once collections
@@ -2054,6 +2061,7 @@ impl Engine<Single> {
             },
             workers: Vec::new(),
             next_id: 0,
+            compositions: HashMap::new(),
             gc_trigger: gc_threshold.min(
                 config
                     .node_budget
@@ -2119,6 +2127,7 @@ impl Engine<Single> {
             },
             workers: Vec::new(),
             next_id: self.next_id,
+            compositions: std::mem::take(&mut self.compositions),
             gc_trigger: self.gc_trigger,
             gc_threshold: self.gc_threshold,
             widest_cache: self.widest_cache / size_of::<Slot>() * size_of::<CacheEntry>(),
@@ -2156,6 +2165,7 @@ impl<H: Owner> Engine<H> {
         let wrapped = self.next_id == 0;
         if wrapped {
             self.run.home.retain_cached(|_| false);
+            self.compositions.clear();
             self.next_id = 1;
         }
         (self.next_id, wrapped)
@@ -2180,6 +2190,10 @@ impl<H: Owner> Engine<H> {
             let index = edge >> 1;
             index == 0 || marked[ix(index) / 64] & (1u64 << (index % 64)) != 0
         };
+        // A reclaimed function slot can name a different substitution after
+        // the sweep. Retire its tag even if the input and result both live.
+        self.compositions
+            .retain(|pairs, _| pairs.iter().all(|&(_, edge)| survives(edge)));
         self.run.home.retain_cached(|entry| {
             let keep = match entry.op & OP_MASK {
                 OP_AND | OP_XOR | OP_EXIST => survives(entry.a) && survives(entry.b),
@@ -2908,6 +2922,27 @@ impl NativeManager {
         id
     }
 
+    /// Backward image composes each new frontier with the same edge
+    /// substitutions. Share computed results only for an exact match.
+    fn composition_id(&mut self, replacement: &HashMap<u32, u32>) -> u32 {
+        if replacement.len() > MAX_COMPOSITION_WIDTH {
+            return self.fresh_id();
+        }
+        let mut pairs: Vec<_> = replacement.iter().map(|(&var, &edge)| (var, edge)).collect();
+        pairs.sort_unstable();
+        if let Some(&id) = on_engine!(&self.engine, e => e.compositions.get(&pairs)) {
+            return id;
+        }
+        let id = self.fresh_id();
+        on_engine!(&mut self.engine, e => {
+            if e.compositions.len() >= MAX_COMPOSITIONS {
+                e.compositions.clear();
+            }
+            e.compositions.insert(pairs, id);
+        });
+        id
+    }
+
     /// The sorted level pairs of a renaming and its cache tag. A renaming
     /// repeated on every image keeps its tag and so reuses earlier results.
     fn renaming(&mut self, pairs: &[(Var, Var)]) -> Result<(u32, Vec<(u32, u32)>), BddError> {
@@ -3350,7 +3385,7 @@ impl BddManager for NativeManager {
                 return Err(BddError::DuplicateVariable(self.names[ix(level)].clone()));
             }
         }
-        let id = self.fresh_id();
+        let id = self.composition_id(&replacement);
         operate!(self, |engine| {
             engine.begin_substitution(id);
             for (&level, &edge) in &replacement {
@@ -3821,6 +3856,76 @@ mod tests {
                 "{threads} threads: {owners:?}"
             );
         }
+    }
+
+    #[test]
+    fn compose_reuses_only_the_same_substitution() -> Result<(), BddError> {
+        let mut m = NativeManager::from_order(["a", "b"], Config::default())?;
+        let (x, y) = (Var::new(0), Var::new(1));
+        let (a, b) = (m.var(x)?, m.var(y)?);
+        let f = m.and(&a, &b)?;
+        let swap = [(x, b.clone()), (y, a.clone())];
+        assert_eq!(m.compose(&f, &swap)?, f);
+        let tag = on_engine!(&m.engine, e => e.next_id);
+        m.shared()?;
+        m.collect_garbage();
+        let reversed = [(y, a.clone()), (x, b.clone())];
+        assert_eq!(m.compose(&a, &reversed)?, b);
+        assert_eq!(on_engine!(&m.engine, e => e.next_id), tag);
+        let negated = m.not(&b)?;
+        let flipped = [(x, negated.clone()), (y, a.clone())];
+        assert_eq!(m.compose(&a, &flipped)?, negated);
+        Ok(())
+    }
+
+    #[test]
+    fn compose_retires_tags_before_arena_slots_are_reused() -> Result<(), BddError> {
+        let mut m = NativeManager::from_order(["a", "b", "c"], Config::default())?;
+        let x = Var::new(0);
+        let (a, b, c) = (m.var(x)?, m.var(Var::new(1))?, m.var(Var::new(2))?);
+        let f = m.and(&a, &b)?;
+        let not_b = m.not(&b)?;
+        let old = m.and(&not_b, &c)?;
+        let slot = old.edge;
+        let result = m.compose(&f, &[(x, old)])?;
+        assert!(m.is_false(&result));
+        m.collect_garbage();
+        let not_c = m.not(&c)?;
+        let new = m.and(&b, &not_c)?;
+        assert_eq!(new.edge, slot);
+        assert_eq!(m.compose(&f, &[(x, new.clone())])?, new);
+        Ok(())
+    }
+
+    #[test]
+    fn compose_evicts_keys_without_reusing_their_tags() -> Result<(), BddError> {
+        let names = (0..=MAX_COMPOSITIONS).map(|i| format!("x{i}"));
+        let mut m = NativeManager::from_order(names, Config::default())?;
+        let x = Var::new(0);
+        let a = m.var(x)?;
+        let count = u32::try_from(MAX_COMPOSITIONS).unwrap_or(u32::MAX);
+        for i in 0..=count {
+            let b = m.var(Var::new(i))?;
+            assert_eq!(m.compose(&a, &[(x, b.clone())])?, b);
+        }
+        assert!(on_engine!(&m.engine, e => e.compositions.len()) <= MAX_COMPOSITIONS);
+        let before = on_engine!(&m.engine, e => e.next_id);
+        assert_eq!(m.compose(&a, &[(x, a.clone())])?, a);
+        assert_ne!(on_engine!(&m.engine, e => e.next_id), before);
+        Ok(())
+    }
+
+    #[test]
+    fn compose_forgets_tags_on_wrap() -> Result<(), BddError> {
+        let mut m = NativeManager::from_order(["a", "b"], Config::default())?;
+        let x = Var::new(0);
+        let (a, b) = (m.var(x)?, m.var(Var::new(1))?);
+        let swap = [(x, b.clone())];
+        assert_eq!(m.compose(&a, &swap)?, b);
+        on_engine!(&mut m.engine, e => e.next_id = u32::MAX);
+        assert_eq!(m.compose(&a, &[(x, a.clone())])?, a);
+        assert_eq!(m.compose(&a, &swap)?, b);
+        Ok(())
     }
 
     const BITS: u32 = 20;
