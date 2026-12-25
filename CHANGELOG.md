@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- `ENABLED` of an action with a bounded `CHOOSE` as a guard is computed, as in TLC. It stopped with "unbounded CHOOSE".
+- The symbolic strategies read a `CHOOSE` used as an action guard as one Boolean. They read it as `\E`, and could report success for a model that deadlocks.
 - `--strategy finite-induction` reports a reachable deadlock as `deadlock` with a validated trace (exit 11). It ended `unsupported`.
 - `--strategy finite-induction` accepts a `SPECIFICATION` and `ASSUME`, and `--strategy occupancy` accepts `ASSUME`. A false or unevaluable assumption ends the check with `assumption-failure`. Both were refused.
 - `--strategy symbolic` and `symbolic-path` report a reachable state that breaks the invariant which gives the layout, with a validated trace. They refused it as an assignment outside the finite layout. A value that changes kind, such as a set where the invariant allows numbers, is still refused.
