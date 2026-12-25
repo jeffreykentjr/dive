@@ -10,7 +10,7 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 
 use dive_config::{ConfigValue, ConstantEntry, ModelConfig, Spanned};
-use dive_eval::{ConstBinding, ErrorClass, Evaluator, Options};
+use dive_eval::{Comparisons, ConstBinding, ErrorClass, Evaluator, Options};
 use dive_ir::{DeclId, DefId, DefScope, Expr, Ir, ModuleId, StdOp, Symbol};
 use dive_value::{Ctx, Interner, Value};
 
@@ -713,7 +713,15 @@ impl<'a> Binder<'a> {
                 !self.t.tool_obj.contains_key(&r)
                     && match self.t.body_obj.get(&r) {
                         Some(Look::Def(x) | Look::Java(_, x)) => *x != r,
-                        Some(Look::Value(_) | Look::Literal(_)) | None => false,
+                        // `H <- B` gives `H` the body of `B`, so a value on
+                        // `B` belongs to its uses alone. `--compat=tlc` leaves
+                        // it to the start-up evaluation, which overwrites it
+                        // as TLC's does (D-071). A literal body has the value
+                        // for every reader.
+                        Some(Look::Value(_)) => {
+                            self.opts.eval.comparisons != Comparisons::Tlc && !literal_body(&ir, r)
+                        }
+                        Some(Look::Literal(_)) | None => false,
                     }
             })
             .collect();
@@ -1009,6 +1017,13 @@ impl<'a> Binder<'a> {
     /// A pure dependency larger than [`OPTIONAL_SYMMETRY_ENTRIES`] is left
     /// to symmetry preparation, which bounds it by the run's memory.
     fn startup_precompute(&self, def: DefId, symmetry_work: usize) -> R<StartupEvaluation> {
+        // TLC keeps a literal's value on its node, where a module-scoped value
+        // replaces it: evaluating the body gives that value.
+        if let Some(Look::Value(v)) = self.t.body_obj.get(&def)
+            && literal_body(&self.t.ir, def)
+        {
+            return Ok((Ok(Some(v.clone())), None));
+        }
         let ev = self.ev();
         let prior = ev.take_external_input_refusal();
         let shared = self.symmetry_startup.shared_role == Some(def);
@@ -1202,6 +1217,18 @@ pub fn local_java_class_digests(ir: &Ir) -> Result<Vec<(String, [u8; 32])>, Stri
     }
     digests.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(digests)
+}
+
+/// Whether `d`'s body is a numeral or string literal, under any substitutions.
+fn literal_body(ir: &Ir, d: DefId) -> bool {
+    let mut at = ir.def(d).body;
+    loop {
+        match ir.node(at).expr {
+            Expr::Num(_) | Expr::Str(_) => return true,
+            Expr::Subst { body, .. } => at = body,
+            _ => return false,
+        }
+    }
 }
 
 /// The SANY nodes of `d`'s body, outermost first: the body, then the body of
