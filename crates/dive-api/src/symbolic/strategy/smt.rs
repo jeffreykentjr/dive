@@ -14,12 +14,12 @@ use dive_symbolic::limits::{Limits, on_engine_stack};
 use dive_symbolic::report::Ending;
 use dive_symbolic::system::System;
 use dive_symbolic::witness::Trace;
-use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson};
+use dive_symbolic::{Error, Json, Row, Status, pyjson};
 
 use self::solver::{RESOURCE_LIMIT, Solver};
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{Applies, ExportError, files, read_and_bind, validate};
+use super::super::{ExportError, files, smt_input, validate};
 
 const INCONCLUSIVE: &str = "inconclusive";
 
@@ -49,13 +49,8 @@ fn check(
         .revisions
         .first()
         .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
-    let input = read_and_bind(
-        revision,
-        InputFormat::Safety,
-        request.profile(),
-        Applies::default(),
-    )
-    .map_err(|error: ExportError| Error::refusal(format!("Dive frontend: {}", error.message())))?;
+    let input = smt_input(revision, request.profile())
+        .map_err(|error: ExportError| Error::refusal(format!("Dive frontend: {}", error.message())))?;
     let system = dive_symbolic::lower::lower(&input)
         .map_err(|unsupported| Error::refusal(format!("smt: {}", unsupported.detail)))?;
     let check = Check {
@@ -274,5 +269,122 @@ mod tests {
         let wide = Datum::Int((i128::from(i64::MAX) + 1).into());
         assert!(!beyond_64_bits(&Datum::Tuple(vec![narrow])));
         assert!(beyond_64_bits(&Datum::Set(vec![Datum::Tuple(vec![wide])])));
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::panic,
+    reason = "test code: a failed expectation fails the test"
+)]
+mod as_written_tests {
+    use dive_smt::Question;
+
+    use super::super::super::{Profile, Revision, smt_input};
+
+    /// Whether the questions for a model include a fault. `definitions` are
+    /// added to a module with one variable and `lines` to its configuration.
+    fn faults(number: usize, definitions: &str, lines: &str) -> std::io::Result<bool> {
+        let folder =
+            std::env::temp_dir().join(format!("dive-smt-written-{}-{number}", std::process::id()));
+        std::fs::create_dir_all(&folder)?;
+        let module = folder.join("Case.tla");
+        let config = folder.join("Case.cfg");
+        std::fs::write(
+            &module,
+            format!(
+                "---- MODULE Case ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\n\
+                 {definitions}\nInit == x = 0\nNext == x' = x\n====\n"
+            ),
+        )?;
+        std::fs::write(&config, format!("INIT Init\nNEXT Next\n{lines}\n"))?;
+        let input = smt_input(&Revision::new(&module, &config), Profile::Default)
+            .unwrap_or_else(|error| panic!("{}", error.message()));
+        std::fs::remove_dir_all(folder)?;
+        let system = dive_symbolic::lower::lower(&input)
+            .unwrap_or_else(|unsupported| panic!("{}", unsupported.detail));
+        let obligations = dive_smt::bounded(&system, 1).unwrap_or_else(|error| panic!("{error}"));
+        Ok(obligations
+            .checks
+            .iter()
+            .any(|check| check.question == Question::Fault))
+    }
+
+    #[test]
+    fn smt_restores_constant_faults_on_the_selected_revision() -> std::io::Result<()> {
+        let folder = std::env::temp_dir().join(format!("dive-smt-roles-{}", std::process::id()));
+        let modules = folder.join("modules");
+        std::fs::create_dir_all(&modules)?;
+        std::fs::write(
+            modules.join("Values.tla"),
+            "---- MODULE Values ----\nStartValue == 7\n====\n",
+        )?;
+        let module = folder.join("Case.tla");
+        let config = folder.join("Case.cfg");
+        std::fs::write(
+            &module,
+            r#"---- MODULE Case ----
+EXTENDS Values
+VARIABLE x
+Start == x = StartValue
+Step == x' = x
+Inv == <<"a">> \in {<<{}>>, <<"a">>}
+====
+"#,
+        )?;
+        std::fs::write(&config, "INVARIANT Inv\nCHECK_DEADLOCK TRUE\n")?;
+        let mut revision = Revision::new(module, config);
+        revision.predicates.init = Some("Start".to_owned());
+        revision.predicates.next = Some("Step".to_owned());
+        revision.no_deadlock = true;
+        revision.module_paths.push(modules);
+        let input = smt_input(&revision, Profile::Default)
+            .unwrap_or_else(|error| panic!("{}", error.message()));
+        std::fs::remove_dir_all(folder)?;
+        assert!(!input.check_deadlock);
+        let system = dive_symbolic::lower::lower(&input)
+            .unwrap_or_else(|unsupported| panic!("{}", unsupported.detail));
+        let obligations = dive_smt::bounded(&system, 1).unwrap_or_else(|error| panic!("{error}"));
+        assert!(obligations.checks.iter().any(|q| q.question == Question::Fault));
+        Ok(())
+    }
+
+    #[test]
+    fn what_binding_evaluated_is_asked_about_its_faults() -> std::io::Result<()> {
+        let bad = r#"Bad == <<"a">> \in {<<{}>>, <<"a">>}"#;
+        let replaced = format!("CONSTANT K\n{bad}");
+        let cases = [
+            (
+                r#"Inv == <<"a">> \in {<<{}>>, <<"a">>}"#.to_owned(),
+                "INVARIANT Inv",
+            ),
+            (
+                r#"Inv == Cardinality({<<"b">>, 1}) \in Int"#.to_owned(),
+                "INVARIANT Inv",
+            ),
+            (
+                r#"Inv == {"a"} \subseteq ({[i \in {} |-> "a"]} \cup {"a"})"#.to_owned(),
+                "INVARIANT Inv",
+            ),
+            (
+                r#"Inv == {<<(0..1)>>, <<"a">>} # {<<"b">>}"#.to_owned(),
+                "INVARIANT Inv",
+            ),
+            (
+                format!("{replaced}\nInv == K"),
+                "CONSTANT K <- Bad\nINVARIANT Inv",
+            ),
+            (
+                "CONSTANT K\nBad == {1, \"a\"} = {\"a\", 1}\nInv == K /\\ x >= 0".to_owned(),
+                "CONSTANT K <- Bad\nINVARIANT Inv",
+            ),
+            (bad.to_owned(), "CONSTRAINT Bad"),
+            (replaced, "CONSTANT K <- Bad\nCONSTRAINT K"),
+        ];
+        for (number, (definitions, lines)) in cases.iter().enumerate() {
+            assert!(faults(number, definitions, lines)?, "{definitions} {lines}");
+        }
+        assert!(!faults(cases.len(), "Inv == 1 = 1", "INVARIANT Inv")?);
+        Ok(())
     }
 }
