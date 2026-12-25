@@ -85,7 +85,7 @@ impl ExitStatus {
             }
             Some(Json::Str(verdict)) if verdict == "deadlock" => Some(Ending::Deadlock),
             Some(Json::Str(verdict)) if verdict == "assumption-failure" => Some(Ending::Assumption),
-            Some(Json::Str(verdict)) if verdict == "evaluation-error" => row
+            Some(Json::Str(_)) => row
                 .get("tlc_exit_status")
                 .and_then(Json::as_int)
                 .and_then(|status| u8::try_from(status).ok())

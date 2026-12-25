@@ -16,7 +16,9 @@ use dive_symbolic::report::Ending;
 use dive_symbolic::{Error, Finding, Flow, Json, Row, Session, StopReason, formats, pyjson};
 
 use super::super::budget;
-use super::super::request::{CheckRequest, Mode, Outcome, Replay, Revision};
+use super::super::request::{
+    CheckRequest, Fallback, Held, Mode, Outcome, Replay, Revision,
+};
 use super::super::{core_search, files, validate};
 use super::symbolic::{deliver, export, options, printed, python_path, read_predicate, settle};
 
@@ -85,7 +87,11 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             let competing = input.check_deadlock
                 || matches!(&request.mode, Mode::PropertyProof { property }
                     if input.invariants.iter().any(|other| &other.name != property));
-            validated(request, revision, &mut row, finding, competing)
+            let envelope = |row: &mut Row| {
+                row.envelope(formats::PROPERTY_PROOF, &module, &config)
+                    .seconds(started.elapsed().as_secs_f64());
+            };
+            validated(request, revision, &mut row, finding, competing, &envelope)
                 .map_err(|error| settle(&watch, error))?;
         }
         if let Some((path, bytes)) = request.write_predicate.as_deref().zip(step.predicate) {
@@ -114,6 +120,7 @@ fn validated(
     row: &mut Row,
     finding: &Finding,
     competing: bool,
+    envelope: &dyn Fn(&mut Row),
 ) -> Result<(), Error> {
     let replay = Replay::of(request.profile());
     // Neither search reads every configured check: the deadlock search reads
@@ -124,20 +131,62 @@ fn validated(
         Ending::Deadlock => unproved(row),
         _ => competing,
     };
-    if undecided {
-        return reachable(request, revision, row);
-    }
     let trace = finding.trace.to_json();
-    let checked = match (&request.mode, &finding.trace.ending) {
+    let checked = || match (&request.mode, &finding.trace.ending) {
         (Mode::PropertyProof { property }, Ending::Invariant { .. }) => {
             validate::validate_property_trace(revision, &trace, replay, property)
         }
         _ => validate::validate_trace(revision, &trace, replay),
     };
-    if checked.is_err() {
+    if undecided {
+        // Core only decides which failure comes first: hold this one in case
+        // the budget stops that search.
+        if checked().is_ok() {
+            hold(request, row.clone(), trace.clone(), envelope)?;
+        }
+        reachable(request, revision, row)?;
+        release(&request.budget.fallback);
+        return Ok(());
+    }
+    if checked().is_err() {
         return Err(Error::refusal(UNVALIDATED));
     }
     publish(request, row, trace)
+}
+
+/// Holds the validated `trace` for the supervisor to report.
+fn hold(
+    request: &CheckRequest,
+    mut row: Row,
+    trace: Json,
+    envelope: &dyn Fn(&mut Row),
+) -> Result<(), Error> {
+    let trace_file = match request.trace.as_deref() {
+        Some(path) => {
+            let mut raw = pyjson::dumps(&trace)?;
+            raw.push('\n');
+            row.validated(Some(&python_path(path)), trace);
+            Some((path.to_path_buf(), raw.into_bytes()))
+        }
+        None => {
+            row.validated(None, trace);
+            None
+        }
+    };
+    envelope(&mut row);
+    *lock(&request.budget.fallback) = Some(Held { row, trace_file });
+    Ok(())
+}
+
+/// Drops the held finding: Core's answer replaced it.
+fn release(fallback: &Fallback) {
+    lock(fallback).take();
+}
+
+fn lock(fallback: &Fallback) -> std::sync::MutexGuard<'_, Option<Held>> {
+    fallback
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Whether the row names a configured invariant the proof leaves unchecked.
@@ -159,7 +208,12 @@ fn reachable(request: &CheckRequest, revision: &Revision, row: &mut Row) -> Resu
         .get("states")
         .and_then(serde_json::Value::as_array)
         .map_or(0, Vec::len);
-    if found.verdict == "evaluation-error" {
+    // The exit status of a verdict without a code of its own, such as an
+    // evaluation error or a failed `Assert`, is Core's.
+    if !matches!(
+        found.verdict.as_str(),
+        "invariant-violation" | "action-property-violation" | "deadlock" | "assumption-failure"
+    ) {
         row.insert("tlc_exit_status", status);
     }
     row.insert("verdict", found.verdict)
