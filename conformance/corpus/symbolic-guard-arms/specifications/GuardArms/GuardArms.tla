@@ -13,7 +13,7 @@ Fresh(p) == \/ ~seen[p]
 Init == x = 0 /\ seen = [p \in P |-> FALSE]
 
 Visit(p) ==
-  /\ Fresh(p) \/ AllSeen
+  /\ Fresh(p) \/ AllSeen \/ (p = 0 /\ (TRUE \/ TRUE))
   /\ x' = p
   /\ seen' = [seen EXCEPT ![p] = TRUE]
 

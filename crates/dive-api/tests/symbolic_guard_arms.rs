@@ -92,7 +92,7 @@ fn walked_arms_count_as_core_does() -> Checked {
 /// The mutant that drops an overlapping arm generates fewer successors.
 #[test]
 fn a_dropped_arm_changes_the_counts() -> Checked {
-    let dropped = SPEC.replace("Fresh(p) \\/ AllSeen", "Fresh(p)");
+    let dropped = SPEC.replace("Fresh(p) \\/ AllSeen \\/", "Fresh(p) \\/");
     assert_ne!(dropped, SPEC);
     let full = written("full", SPEC, "")?;
     let fewer = written("fewer", &dropped, "")?;

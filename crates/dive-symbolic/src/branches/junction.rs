@@ -1,6 +1,6 @@
 //! Conjunctions and disjunctions in the action walk.
 
-use super::{Call, action_alternatives, evaluated, one_path, plain_guard, stacked};
+use super::{Call, action_alternatives, evaluated, one_path, plain_guard, recurse, stacked};
 use crate::bdd::Bdd;
 use crate::dialect::{self, EmitBranch};
 use crate::error::{Error, require};
@@ -140,15 +140,7 @@ pub(super) fn boolean_alternatives(
     // counts its own witnesses.
     if can_count_arms && unread_arm(cx.ir, &arms)?.is_some() {
         for &item in &arms {
-            let arm = Call {
-                expr: item,
-                env: call.env,
-                init: call.init,
-                guard: call.guard.clone(),
-                assigned: call.assigned,
-                action_conjunct: true,
-            };
-            action_alternatives(cx, &arm, emit)?;
+            recurse(cx, call, item, call.env, true, emit)?;
         }
         return Ok(());
     }

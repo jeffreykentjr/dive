@@ -178,6 +178,8 @@ fn shapes() -> Vec<(String, Option<u32>)> {
         (format!(r"\E i \in Colors : {KEEP}"), Some(3)),
         (format!(r"{KEEP} /\ ((TRUE \/ TRUE) = TRUE)"), Some(2)),
         (format!(r"{GUARD} /\ {KEEP}"), Some(3)),
+        // TLC walks each arm, so an arm that branches counts its branches.
+        (format!(r"(x = A \/ (TRUE /\ {GUARD})) /\ {KEEP}"), Some(4)),
         (format!(r"{SOME} /\ {KEEP}"), None),
         (format!(r"{KEEP} /\ {GUARD}"), None),
         (format!(r"{KEEP} /\ {SOME}"), None),
@@ -280,11 +282,6 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
         (
             format!(r"Forced({STATE_GUARD})"),
             "unsupported action guard: Local",
-        ),
-        (
-            // An arm that may branch is not one path.
-            format!(r"(x = A \/ (TRUE /\ {GUARD})) /\ {KEEP}"),
-            "unsupported action guard: Junction",
         ),
     ];
     for (action, reason) in cases {
