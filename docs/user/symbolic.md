@@ -284,6 +284,12 @@ A `\A` or `\E` guard over a finite set, such as
 variable is still unassigned: `\E` gives one successor per element that
 holds, and `\A` reads each element's body in turn, so the generated counts
 match TLC's.
+A guard defined without parameters counts once when the checker has already
+computed its Boolean value at start-up. An unused `LET` definition that
+names a variable can prevent that evaluation. For example, a guard
+`G == LET d == x IN TRUE \/ TRUE` contributes two witnesses when an action
+still has a variable to assign. A guard that passes an operator can still
+count once if the operator returns before reading a variable.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator: it is refused with `index outside

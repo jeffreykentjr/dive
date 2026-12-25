@@ -528,7 +528,7 @@ fn false_arm(cx: &mut Cx<'_>, call: &Call<'_>, formula: ExprId) -> Result<bool, 
 
 /// Whether the body of `def` names a state variable, itself or through the
 /// definitions and `LET` values it names.
-fn names_state(ir: &dive_ir::Ir, def: dive_ir::DefId) -> bool {
+pub(crate) fn names_state(ir: &dive_ir::Ir, def: dive_ir::DefId) -> bool {
     let mut seen = std::collections::HashSet::from([def]);
     let mut pending = vec![ir.def(def).body];
     while let Some(expr) = pending.pop() {
@@ -540,9 +540,9 @@ fn names_state(ir: &dive_ir::Ir, def: dive_ir::DefId) -> bool {
             Expr::Let { defs: local, .. } => defs.extend(local.iter().copied()),
             _ => {}
         }
-        // TLC does not count an operator passed as an argument: one the callee
-        // applies gives the application a non-constant level by itself, and one
-        // it ignores names no state, whatever its body or unused `LET`s read.
+        // The binder's level calculation follows the callee but skips
+        // operator arguments. Even a callee that applies one may produce
+        // a start-up value by short-circuiting before a state read.
         let refs = match node {
             Expr::Apply { callee, .. } => vec![callee],
             _ => node.op_refs(),
