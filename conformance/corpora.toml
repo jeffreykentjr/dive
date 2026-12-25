@@ -1076,3 +1076,10 @@ id = "substitution-resolution"
 path = "conformance/corpus/substitution-resolution"
 license = "MIT"
 layout = "examples-manifest"
+
+# Action guards selected by label or position (#2265).
+[[corpus]]
+id = "symbolic-selectors"
+path = "conformance/corpus/symbolic-selectors"
+license = "MIT"
+layout = "examples-manifest"
