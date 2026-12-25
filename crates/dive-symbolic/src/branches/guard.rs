@@ -35,7 +35,10 @@ fn unlabeled<'a>(
 pub(super) fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
     let node = unlabeled(ir, node)?;
     let admitted = match &node.expr {
-        Expr::Bool(_)
+        // The witness walk already expanded LETs and arguments in action
+        // position. A remaining local is a value such as a bound Boolean.
+        Expr::Local(_)
+        | Expr::Bool(_)
         | Expr::Not(_)
         | Expr::Equiv(..)
         | Expr::Const(_)

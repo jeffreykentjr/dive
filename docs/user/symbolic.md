@@ -207,7 +207,9 @@ reached state. A value read under more than 1,024 distinct contexts, as in
 a chain of `LET` values that each read the one before under its own `IF`,
 is refused as `a LET value read under too many contexts`. An operator argument that can fail is read where the body uses it. A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
-TLC explores each when it computes successors. A constant definition without
+TLC explores each when it computes successors. An argument used as an action
+keeps its branches even if a previous conjunct tested its value. This can
+increase the generated count ([D-047](../tlc-differences.md#d-047-forced-boolean-formals)). A constant definition without
 arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
 evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as

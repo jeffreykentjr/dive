@@ -39,7 +39,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Temporal formulas TLC refuses at start-up (D-048) | TLC stops before computing a state on a temporal-level `<=>` (2213) and on an action in a temporal formula outside `[]<>A` and `<>[]A` (2214), such as `<><<A>>_v` | Check the formula with its TLA+ meaning | `--compat=tlc` reports TLC's error, code and exit 255 | changing | default on Core | `temporal-startup-shapes` corpus; `crates/dive-api/tests/temporal_startup_shapes.rs` |
 | Finite predecessor function equation (D-046) | TLC reports an unbounded CHOOSE on the published LuPastry+ routing table | Construct the unique solution over the finite integer domain in predecessor order | The TLC comparison profile reports the named unbounded CHOOSE refusal | changing | default on Core | ADR 0165 and `crates/dive-api/tests/core_prefix_function.rs` |
 | Finite symbolic, compiled and occupancy safety (explicit or automatic opt-in, D-030) | Explicit state counts at termination | Core BFS | A completed symbolic search reports exact counts. Refutations report a validated witness at the shortest depth at which any violation exists; because a whole layer is checked before it is expanded, this can be another state, another invariant, or a deadlock instead of TLC's invariant, possibly at a smaller depth (`Order.tla`, #1501). Its depth can also be smaller because no deeper layer exists when it stops, while TLC and Core count the deepest level admitted before their stop (`DeepLast`, #1809). A refutation's `depth` is its counterexample's length, one more than TLC's depth when the violating state lies outside `CONSTRAINT`. Proofs are D-049. | changing evidence | opt-in | `scripts/symbolic/check_source.py` compares TLC goldens and concrete Core results; `d030_order_is_expected_divergence` in `crates/dive-cli/tests/symbolic_engine.rs` grades `Order.tla` (#1501) against the pinned TLC golden as an expected divergence and replays all three words; `crates/dive-api/tests/symbolic_violation_depth.rs` |
-| Forced Boolean formals (Core; D-047) | A formal already forced by an earlier conjunct is read as a cached Boolean in action position; otherwise its argument is expanded | Expand the argument in action position independent of demand order | Nominal compat keeps the same expansion and documents the count gap | changing | default on Core | Exact ForcedFormal count pair; UnforcedFormal agrees; unrelated observables remain required |
+| Forced Boolean formals (Core and symbolic search, D-047) | A formal already forced by an earlier conjunct is read as a cached Boolean in action position; otherwise its argument is expanded | Expand the argument in action position independent of demand order | Nominal compat keeps the same expansion and documents the count gap | changing | default on Core | Exact ForcedFormal count pair; UnforcedFormal agrees; unrelated observables remain required |
 | Boolean recursive predicates (Core; D-029) | Action generation expands duplicate witnesses and can demand an already-unnecessary alternative | Evaluate effect-safe Boolean predicates and count emitted successors | Nominal compat retains Boolean evaluation and documents count/short-circuit gaps | changing | default on Core | Exact ActionCount/VoteProof count pairs and pinned OrError result; unrelated observables remain required |
 | Canonical finite sets (default Core; D-028) | Set construction errors and membership can depend on prior normalization of the same TLC object | Canonical finite literal and mapped sets | Nominal compat keeps canonical producers and names unsupported comparison shapes | changing | default on Core | ADR 0153; `core_receiver_consumers` |
 | Deterministic parallel search (`--workers N`, default `auto`) | Multi-worker BFS is only approximately breadth-first: depth and counterexample length vary with worker count, so exactness needs `-workers 1` (`TLCTrace.java`; tlaplus#883) | Exact BFS results identical to TLC's single-worker run | Any worker count gives the same verdict, counts, depth and chosen shortest counterexample | preserving | **implemented** (`dive check --workers N`, WP-D3: ADR 0015's three-phase level engine; specs using `TLCSet`, live `TLCGet`, randomness, I/O or runtime name constructors under TLC order run in reported sequential mode (#122)) | ADR 0004; harness worker-invariance runs at 1, 3, 4, 8 workers and chaos; `crates/dive-check/tests/invariance.rs`; Examples `DieHard` (TLC depth 9 vs trace 7 at 4 workers); probes in `crates/dive-api/tests/fixtures/checker/tlc-probes/` |
@@ -1364,8 +1364,8 @@ When an operator's argument is a prime-free expression, TLC binds the formal
 to a lazy value. If an earlier conjunct has already evaluated the formal, a
 later use of it as an action conjunct reads the cached Boolean. Otherwise TLC
 expands the argument as an action, so a disjunction emits one successor per
-true disjunct. Which of the two happens depends on demand order. Core always
-expands the argument in action position, independent of what an earlier
+true disjunct. Which of the two happens depends on demand order.
+Core and symbolic search expand the argument in action position, independent of what an earlier
 conjunct evaluated (#1166). Reproducing TLC would mean tracking at run time
 whether each thunk was forced earlier in the same expansion, and keeping that
 consistent with Core's guard memoization; that is demand-order emulation, which
@@ -1374,10 +1374,11 @@ the standing direction rules out.
 Only the generated count changes. Verdict, distinct states, depth, queue,
 property, error class, exit and independent trace validation are unchanged:
 
-| Model | TLC generated | Core generated | Distinct | Depth |
+| Model | TLC generated | dive generated | Distinct | Depth |
 |---|---:|---:|---:|---:|
 | `forced-boolean-formal/specifications/ForcedFormal/ForcedFormal.cfg` | 2 | 3 | 1 | 1 |
 | `forced-boolean-formal/specifications/ForcedFormal/UnforcedFormal.cfg` | 3 | 3 | 1 | 1 |
+| `K4/action-guard-forced` (symbolic) | 2 | 3 | 1 | 1 |
 
 `UnforcedFormal` drops the forcing conjunct and agrees exactly. Both profiles
 behave the same; the `ForcedFormal` count pair is registered for the default
