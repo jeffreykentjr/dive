@@ -723,7 +723,8 @@ mod tests {
     fn a_broken_action_property_maps_and_is_not_covered_by_d030() {
         let row = json!({"verdict": "action-property-violation",
             "ending": {"kind": "property", "name": "Small"}, "trace": {"states": [0, 1]}});
-        let mut broken = result(&row).unwrap_or_else(|| bare(Verdict::Success, None, String::new()));
+        let mut broken =
+            result(&row).unwrap_or_else(|| bare(Verdict::Success, None, String::new()));
         broken.exit_code = Some(13);
         assert_eq!(broken.verdict, Verdict::ActionPropertyViolation);
         assert_eq!(broken.violated_property.as_deref(), Some("Small"));
