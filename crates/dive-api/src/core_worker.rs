@@ -228,7 +228,13 @@ fn prepare_inner(
         .config
         .clone()
         .unwrap_or_else(|| request.file.with_extension("cfg"));
-    let config = crate::parse_config_file(&config_path)?;
+    // The identity covers the configuration as read, so a coordinator and its
+    // workers agree only on the same `--init` and `--next`.
+    let config = crate::config::parse_config_file_in(
+        &config_path,
+        dive_eval::Profile::Dive,
+        &request.predicates,
+    )?;
     let model = config
         .config()
         .ok_or_else(|| rejected(config.render_human()))?;

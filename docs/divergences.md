@@ -22,6 +22,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Symbolic checks print nothing (D-066) | `Print` and `PrintT` write a line at each evaluation | The symbolic strategies evaluate the message, give TLC's value and print nothing; `dive check` prints | None | permanent | default | `symbolic-tlc-module` `TlcOps/TlcOps.cfg` |
 | Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
 | Apalache's `Gen` and `Guess` (D-064) | Evaluates the placeholder body in `Apalache.tla` (`Gen(n) == {}`, `Guess(S) == CHOOSE x \in S: TRUE`), so a spec that Apalache finds a violation in can report success | Refuses by name (`unsupported`, exit 3) when a checked definition reaches either; a cfg that replaces the name is honored | `--compat=tlc` evaluates the body, as TLC does | changing | default (owner may overrule, see open questions) | `apalache_placeholders_are_refused_by_default_and_kept_under_compat` in `crates/dive-api/tests/core_default.rs` |
+| `--init` and `--next` over a `SPECIFICATION` (D-073) | TLC has no such options; Apalache ignores both, silently, where the configuration has a `SPECIFICATION` | The command line wins: both replace the `SPECIFICATION`, one alone is a usage error; refused where fairness would be dropped from under a `PROPERTY` | Same | changing | default (owner may overrule) | `crates/dive-api/tests/symbolic_predicates.rs` |
 | Lexical binding of `@` in EXCEPT (D-063) | A local operator applied from another EXCEPT update reads the caller's `@` | The operator reads the `@` of its enclosing update | Core and trace replay use the update at the call site under `--compat=tlc`. Symbolic checking refuses that case by name. | changing | default | `except-lexical-at` `AtLet/AtLet.cfg`; `closure-at-other`; D-063 |
 | General class at an initial invariant error (D-061) | When an invariant fails to evaluate on an initial state inside a tuple, record or function value, TLC's diagnostic second pass raises `TLC_FINGERPRINT_EXCEPTION` (2147) and reports that class; which class TLC reports depends on the value object's source and on the receiver that raised the error | Core reports the error with its general class, `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state (2102) and exit 75; the report keeps `tlc.verified` false, because 2103 is not TLC's class here | `--compat=tlc` reports the same class; a documented gap | changing | default on Core; scored only where `conformance/expected-divergences.toml` pins the exact class pair | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | ENABLED of a subscripted action that leaves a primed variable free (D-060) | `ENABLED <<A>>_v`, in `WF_v(A)`, `SF_v(A)` or a literal `ENABLED`, stops with an error when `A` does not give a primed value to a variable `v` reads | Decides it wherever `ENABLED` is evaluated when `v` is that variable or a tuple with it as a component, through definitions, operator arguments and `LET`; any other `v` that reads it is refused by name | `--compat=tlc` reports TLC's WF/SF error for a literal `ENABLED` in a safety check and refuses fairness by name | changing | default (standing correct-by-default ruling) | `enabled-free-primes` `FreePrimes/Weak.cfg`, `EnInv/*.cfg`, `EnPred/PD.cfg`; `crates/dive-api/tests/core_free_primes.rs`; D-060 |
@@ -115,6 +116,12 @@ The symbolic strategies count the same way in both profiles. A union that
 `x' \in` enumerates over a set held in a variable yields each member once: with
 `s = [a : {1, 2}]`, `x' \in s \cup {[a |-> 1]}` generates 7 states where TLC
 generates 10.
+
+The same counts apply to `x' \in UNION {s, {[a |-> 1]}}` when `x` starts at
+`[a |-> 0]` and `s` stays fixed. TLC generates 10 states. Core and the
+symbolic strategy generate 7 in both profiles. All find 3 distinct states
+at depth 2. If both inner sets are explicit record lists, as in
+`UNION {{[a |-> 1]}, {[a |-> 1], [a |-> 2]}}`, TLC also generates 7.
 
 The same difference applies to initial membership. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
@@ -1592,7 +1599,11 @@ evaluation errors. See
 `B <- [ChainedZero] E`, with `B == 0 + 1`. TLC looks a substituted name up
 once, so `H` has the body of `B` and `B` means `E`: dive reads `H = 1` and
 `B = 4`. TLC precomputes zero-arity constant definitions, and precomputing `H`
-stores the value 1 over the entry on `B`. With a parameter on `B` there is no
+stores the value 1 over the entry on `B`. A value entry
+`B = [M] v` is read the same way: `H` has the body of `B`, and `B` means `v`,
+where TLC can lose `v` to the same precomputation (`scoped-value-target`). A
+literal body is the exception in both: TLC keeps `v` on the literal, so every
+reader gets it. With a parameter on `B` there is no
 precomputation and TLC agrees. See
 [the user explanation](tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target).
 

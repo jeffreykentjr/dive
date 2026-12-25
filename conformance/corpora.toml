@@ -1054,6 +1054,20 @@ path = "conformance/corpus/symbolic-quantified-guard"
 license = "MIT"
 layout = "examples-manifest"
 
+# Zero-argument definitions that SANY levels constant and that name a variable.
+[[corpus]]
+id = "symbolic-let-level"
+path = "conformance/corpus/symbolic-let-level"
+license = "MIT"
+layout = "examples-manifest"
+
+# Guards that apply a function defined at the top level.
+[[corpus]]
+id = "symbolic-function-guard"
+path = "conformance/corpus/symbolic-function-guard"
+license = "MIT"
+layout = "examples-manifest"
+
 # One construct each of the transition form the symbolic lowering produces,
 # compared with TLC by scripts/symbolic/lowering-differential.py.
 [[corpus]]
@@ -1091,17 +1105,25 @@ path = "conformance/corpus/standard-operator-copies"
 license = "MIT"
 layout = "examples-manifest"
 
-# Zero-argument definitions that SANY levels constant and that name a variable.
+# Constants too large to enumerate that no action enumerates, graded against
+# the pinned TLC.
 [[corpus]]
-id = "symbolic-let-level"
-path = "conformance/corpus/symbolic-let-level"
+id = "startup-large-set"
+path = "conformance/corpus/startup-large-set"
 license = "MIT"
 layout = "examples-manifest"
 
-# Guards that apply a function defined at the top level.
+# A module-scoped value on a definition a substitution also targets (#2270 review).
 [[corpus]]
-id = "symbolic-function-guard"
-path = "conformance/corpus/symbolic-function-guard"
+id = "scoped-value-target"
+path = "conformance/corpus/scoped-value-target"
+license = "MIT"
+layout = "examples-manifest"
+
+# Action guards selected by label or position (#2265).
+[[corpus]]
+id = "symbolic-selectors"
+path = "conformance/corpus/symbolic-selectors"
 license = "MIT"
 layout = "examples-manifest"
 

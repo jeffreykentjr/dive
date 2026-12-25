@@ -258,6 +258,12 @@ pub trait DeferredSet: Send + Sync + fmt::Debug + std::any::Any {
     fn as_any(&self) -> Option<&dyn std::any::Any> {
         None
     }
+    /// An upper bound on the elements [`Self::elements`] visits, found
+    /// without computing them ([`Set::enumeration_bound`]). The default,
+    /// `None`, is unknown.
+    fn enumeration_bound(&self, _ctx: Ctx) -> Option<u64> {
+        None
+    }
 }
 
 /// See [`DeferredSet::kind`].
@@ -532,6 +538,27 @@ impl Set {
     /// As [`Set::elements`], plus TLC's size limits in [`IntMode::Tlc`](crate::IntMode).
     pub fn size(&self, ctx: Ctx) -> Result<u64> {
         crate::enumerate::size(self, ctx)
+    }
+
+    /// An upper bound on the elements enumerating the set visits, found
+    /// without enumerating it: [`u64::MAX`] for one too large to size, and
+    /// `None` when unknown.
+    ///
+    /// ```
+    /// use dive_value::{Ctx, Set, Value};
+    /// let ctx = Ctx::dive();
+    /// let Value::Set(set) = Value::set(vec![Value::Int(1)], ctx)? else {
+    ///     panic!("a set")
+    /// };
+    /// assert_eq!(set.enumeration_bound(ctx), Some(1));
+    /// # Ok::<(), dive_value::ValueError>(())
+    /// ```
+    #[must_use]
+    pub fn enumeration_bound(&self, ctx: Ctx) -> Option<u64> {
+        match self.as_deferred() {
+            Some(source) => source.enumeration_bound(ctx),
+            None => Some(self.size(ctx).unwrap_or(u64::MAX)),
+        }
     }
 
     /// The order-independent hash (see [`Value::hash64`]).
