@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies apply a cfg substitution for a standard operator, such as `Len <- M1`, where `WITH` names that operator.
 - The symbolic strategies accept a field of a `LET` or bound value as an action guard; they refused it as `unsupported action guard: RecordSelect`.
 - `--strategy symbolic` reads a guard that TLC follows along several paths: a disjunction with a quantified arm, and `A => B` with a `B` that branches. It refused both.
 - The symbolic strategies store a record chosen as one value, such as `\E r \in S : f' = [f EXCEPT ![c] = r]`, in a function of records; they refused it as a function domain mismatch.
