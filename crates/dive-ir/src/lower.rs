@@ -1881,6 +1881,7 @@ impl<'a> Lowerer<'a> {
             precomputed_functions: std::collections::BTreeSet::new(),
             other_std_uses: self.other_std_uses,
             split_std: Vec::new(),
+            walked: BTreeMap::new(),
         };
         crate::analysis::compute_effects(&mut ir);
         crate::analysis::compute_hashes(&mut ir);

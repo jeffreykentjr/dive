@@ -1090,3 +1090,10 @@ id = "substitution-resolution"
 path = "conformance/corpus/substitution-resolution"
 license = "MIT"
 layout = "examples-manifest"
+
+# Guards the configuration replaces by a definition that holds in two ways (#2271).
+[[corpus]]
+id = "replaced-guard"
+path = "conformance/corpus/replaced-guard"
+license = "MIT"
+layout = "examples-manifest"

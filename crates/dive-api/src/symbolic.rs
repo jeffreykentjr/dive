@@ -713,7 +713,36 @@ fn exported(
             .iter()
             .filter_map(|&decl| operator_constant(m, decl))
             .collect();
+    // TLC's lookup gives a replacement's definition itself, so an action
+    // walks its body (#2271).
+    let walkable = |id: DefId| {
+        let def = replaced.def(id);
+        def.params.is_empty()
+            && def.std.is_none()
+            && !def.recursive
+            && def.scope == dive_ir::DefScope::TopLevel
+            && def.level == dive_ir::Level::Constant
+    };
+    let constants: Vec<(ConstId, DefId)> =
+        m.ir.consts()
+            .iter()
+            .filter_map(|&decl| {
+                let declared = m.ir.decl(decl);
+                let id = declared.constant?;
+                let ConstBinding::Def(target) = m.evaluator.constant_binding(id)? else {
+                    return None;
+                };
+                let target = m.evaluator.redirected(target);
+                (declared.arity == 0 && walkable(target)).then_some((id, target))
+            })
+            .collect();
+    let definitions: Vec<DefId> = others
+        .iter()
+        .map(|&(from, _)| from)
+        .filter(|&from| walkable(from))
+        .collect();
     let mut resolved = replaced
+        .with_walked_replacements(&constants, &definitions)
         .with_constant_operators(&operators)
         .with_renamings_resolved();
     // A function can also return before reading a state variable passed
