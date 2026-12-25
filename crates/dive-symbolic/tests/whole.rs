@@ -74,6 +74,7 @@ fn document(source: &str, invariants: &[&str], check_deadlock: bool) -> Symbolic
         specification: None,
         init_properties: Vec::new(),
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     }

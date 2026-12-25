@@ -507,8 +507,8 @@ source = "apalache"
 probe = "specifications/Deadlock/Deadlock.cfg"
 detect = "(?!)"
 
-# Commands and flags. `status` comes from the pinned `--help` golden: a row is
-# present when the subcommand's help names `flag`. An empty flag means dive has none.
+# Commands and flags. Help identifies available flags. Each needs a passing
+# command probe for agreement. An empty flag means dive has none.
 
 [[command]]
 id = "bounded"
@@ -564,7 +564,7 @@ id = "open-constants"
 title = "One run over a family of constants"
 source = "release"
 subcommand = "check"
-flag = "--cinit"
+flag = "--const-init"
 
 [[command]]
 id = "symbolic-simulate"
@@ -606,7 +606,7 @@ id = "cinit"
 title = "Constant initializer (--cinit)"
 source = "apalache"
 subcommand = "check"
-flag = "--cinit"
+flag = "--const-init"
 
 [[command]]
 id = "max-error"
@@ -649,6 +649,20 @@ id = "single-action-test"
 title = "Test one action (test)"
 source = "apalache"
 subcommand = "test"
+flag = ""
+
+[[command]]
+id = "guided-search"
+title = "Filter transitions and invariants during search"
+source = "release"
+subcommand = "check"
+flag = ""
+
+[[command]]
+id = "spec-json"
+title = "Export the parsed specification as JSON"
+source = "release"
+subcommand = "parse"
 flag = ""
 
 [[command]]

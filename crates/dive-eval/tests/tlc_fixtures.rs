@@ -14,6 +14,9 @@
 //! Set `DIVE_EVAL_FIXTURES=<dir>` (containing `specs/` and `tlc/<oracle>/`)
 //! to run another fixture set, and `DIVE_EVAL_REPORT=1` to print every
 //! disagreement.
+//!
+//! When refreshing these captures, omit only zero-byte TLC and SANY
+//! stderr files. Preserve any diagnostics for investigation.
 
 #![allow(clippy::panic, clippy::expect_used, reason = "test code")]
 
