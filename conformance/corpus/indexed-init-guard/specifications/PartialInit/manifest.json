@@ -46,6 +46,18 @@
           "runtime": "00:00:01",
           "mode": "exhaustive search",
           "result": "success"
+        },
+        {
+          "path": "specifications/PartialInit/LazyUnion.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/PartialInit/EagerUnion.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
         }
       ]
     }

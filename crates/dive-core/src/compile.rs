@@ -5905,7 +5905,13 @@ impl Compiler<'_> {
             return InitialSet::Uncertain;
         };
         let mut form = InitialSet::Ordinary;
-        for &item in items {
+        for &member in items {
+            let mut item = member;
+            while let Expr::If { cond, then, other } = self.ir.node(item).expr
+                && let Expr::Bool(test) = self.ir.node(cond).expr
+            {
+                item = if test { then } else { other };
+            }
             match &self.ir.node(item).expr {
                 Expr::SetEnum(_) => {}
                 Expr::Apply {
