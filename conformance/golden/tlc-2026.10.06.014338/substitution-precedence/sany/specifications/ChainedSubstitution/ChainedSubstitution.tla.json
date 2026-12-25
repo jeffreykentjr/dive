@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:e08b735dd1bb90a90d091af64e4ebc4a656f156d14289da11cb26f38d9020d69",
+    "corpus_commit": "sha256:7379046da2d7c7c58c9ce2b31b33d6ffcde92fa9f048220e3fc59000efdb128e",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "ChainedSubstitution.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "regenerate with the chained substitution cases (#2178)",
+    "reason": "cfg entries per INSTANCE copy (#2178)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T17:53:46Z",
+    "generated_at": "2026-12-25T12:42:14Z",
     "elapsed_ms": 166
   }
 }
