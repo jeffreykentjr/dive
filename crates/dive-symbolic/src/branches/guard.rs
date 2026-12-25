@@ -51,11 +51,7 @@ pub(super) fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), 
 /// Whether the conclusion `node` of an implication is read as one test.
 pub(super) fn one_test(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<bool, Error> {
     Ok(match &node.expr {
-        Expr::Bool(_)
-        | Expr::Const(_)
-        | Expr::Var { .. }
-        | Expr::Not(_)
-        | Expr::Equiv(..) => true,
+        Expr::Bool(_) | Expr::Const(_) | Expr::Var { .. } | Expr::Not(_) | Expr::Equiv(..) => true,
         Expr::Builtin { op, .. } => guard_builtin(*op),
         _ => one_path(ir, node, 0)?,
     })
