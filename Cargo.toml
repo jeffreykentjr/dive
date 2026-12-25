@@ -43,6 +43,7 @@ dive-core = { path = "crates/dive-core", version = "=0.3.0" }
 dive-explore = { path = "crates/dive-explore", version = "=0.3.0" }
 dive-bdd = { path = "crates/dive-bdd", version = "=0.3.0" }
 dive-symbolic = { path = "crates/dive-symbolic", version = "=0.3.0" }
+dive-smt = { path = "crates/dive-smt", version = "=0.3.0" }
 
 # Third-party. Add here first, then reference with `workspace = true`.
 serde = { version = "1", features = ["derive"] }

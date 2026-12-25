@@ -20,6 +20,7 @@ independent trace validator before it is reported.
 | `--strategy occupancy` | Exhaustive search over population counts of interchangeable processes | `dive-occupancy-report-v1` |
 | `--strategy finite-induction` | A portable certificate that a finite predicate is inductive | `dive-finite-induction-report-v1` |
 | `--strategy symbolic-path` | Exact-depth path queries and k-induction over one relation | `strategy: "symbolic-path"` rows |
+| `--strategy smt` | Bounded paths, or induction, by an SMT solver, with unbounded integers | `strategy: "smt"` rows |
 
 Named inductive predicates and source obligations are checked from Rust
 ([below](#named-induction-and-source-obligations)).
@@ -648,6 +649,45 @@ configured `TypeInvariant`.
 `--verify-path-receipt FILE` repeats the query on the current files and fails
 unless the answer is the same. This strategy refuses symmetry, an explicit
 `CHECK_DEADLOCK TRUE` and a configuration without an invariant.
+
+## SMT solving
+
+`--strategy smt` translates the model to SMT-LIB and has a solver decide it.
+Integers are unbounded, so no finite layout is needed. dive ships no solver: it
+runs `sail runtime execute` with the `sail` found on `PATH`, or the
+Z3-compatible binary named by `--solver`.
+
+```sh
+dive check Spec.tla --strategy smt --path-bound 10
+dive check Spec.tla --strategy smt --prove-inductive --solver /usr/bin/z3
+```
+
+With `--path-bound N`, every behavior of at most `N` steps is checked against
+the invariants, and for deadlock when the configuration asks. The verdict is
+`bounded-safe`, `invariant-violation` or `deadlock`. A counterexample is
+reported only after the independent trace validator has replayed it.
+
+With `--prove-inductive`, dive checks that the initial states satisfy the
+configured invariants and that no step leaves them. Each variable needs a type
+conjunct in an invariant, `x \in S` or `x \subseteq S`, which gives the states
+the step starts from. The verdict `inductive` means the invariants hold in every
+reachable state. When the configuration checks deadlock, the step also asks
+that every state satisfying the invariants has a successor; if one might not,
+the verdict is `inconclusive`. `deadlock_checked` in the row says whether this
+was asked.
+
+The verdict is `inconclusive`, with a `reason` and exit status 3,
+when the solver answers `unknown` (each question has a fixed resource limit,
+reported as `resource_limit`), when a step from an arbitrary typed state breaks
+an invariant, or when some operator could be applied outside its domain or
+type or some values that do not compare could be compared. A counterexample
+with an integer beyond 64 bits is also `inconclusive`. Constructs without an encoding are refused by name, among them recursive
+operators, folds, `ACTION_CONSTRAINT`, `CHOOSE` with more than one witness
+over non-integers, and `\o`, `SubSeq` and `SelectSeq`.
+
+Known gap: where TLC ends with an error on a constant-level invariant that
+compares unlike values, such as `<<"a">> \in {<<{}>>, <<"a">>}`, this strategy
+can report `bounded-safe` or `inductive`, and `dive check` success.
 
 ## Choose a strategy automatically
 

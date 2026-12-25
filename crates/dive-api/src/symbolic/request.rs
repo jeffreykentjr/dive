@@ -114,6 +114,15 @@ pub enum Strategy {
         /// The receipt files.
         receipt: PathReceipt,
     },
+    /// Bounded paths, or induction, by an SMT solver.
+    #[non_exhaustive]
+    Smt {
+        /// The most steps (`--path-bound`); absent for
+        /// [`Mode::ProveInductive`].
+        bound: Option<u32>,
+        /// A Z3-compatible binary (`--solver`); absent for `sail`.
+        solver: Option<PathBuf>,
+    },
 }
 
 impl Strategy {
@@ -145,6 +154,12 @@ impl Strategy {
         }
     }
 
+    /// `smt` over paths of at most `bound` steps, solved by `solver`.
+    #[must_use]
+    pub fn smt(bound: Option<u32>, solver: Option<PathBuf>) -> Self {
+        Self::Smt { bound, solver }
+    }
+
     /// The name `--strategy` takes for this strategy.
     #[must_use]
     pub fn name(&self) -> &'static str {
@@ -155,6 +170,7 @@ impl Strategy {
             Self::Compiled { .. } => "compiled",
             Self::FiniteInduction => "finite-induction",
             Self::SymbolicPath { .. } => "symbolic-path",
+            Self::Smt { .. } => "smt",
         }
     }
 }

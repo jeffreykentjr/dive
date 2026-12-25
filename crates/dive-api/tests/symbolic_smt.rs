@@ -1,0 +1,67 @@
+//! `--strategy smt` up to the solver: the request rules, and lowering and
+//! encoding a source model.
+
+#![allow(
+    clippy::panic,
+    reason = "test code: a failed expectation fails the test"
+)]
+
+use std::path::PathBuf;
+
+use dive_api::symbolic::{self, CheckRequest, InputFormat, Profile, Strategy};
+use dive_smt::Question;
+
+const SOURCE: &str = r"---- MODULE Ladder ----
+EXTENDS Naturals
+VARIABLE rung
+Init == rung = 0
+Next == rung < 3 /\ rung' = rung + 1
+Low == rung < 2
+====
+";
+
+fn obligations(source: &str, cfg: &str, bound: u32) -> Vec<(Question, usize)> {
+    let analysis = dive_api::dive_sema::analyze_source(
+        "Ladder.tla",
+        source,
+        &dive_api::dive_sema::Options::default(),
+    );
+    let input = symbolic::export(&analysis, cfg, InputFormat::Safety, Profile::Default)
+        .unwrap_or_else(|error| panic!("{}", error.message()));
+    let system = dive_symbolic::lower::lower(&input)
+        .unwrap_or_else(|unsupported| panic!("{}", unsupported.detail));
+    dive_smt::bounded(&system, bound)
+        .unwrap_or_else(|error| panic!("{error}"))
+        .checks
+        .iter()
+        .map(|check| (check.question.clone(), check.step))
+        .collect()
+}
+
+#[test]
+fn a_source_violation_and_deadlock_are_asked_at_their_depths() {
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Low\n";
+    assert_eq!(obligations(SOURCE, cfg, 1), []);
+    assert_eq!(
+        obligations(SOURCE, cfg, 3),
+        [
+            (Question::Violation("Low".to_owned()), 2),
+            (Question::Violation("Low".to_owned()), 3),
+            (Question::Deadlock, 3),
+        ]
+    );
+}
+
+#[test]
+fn smt_takes_one_bound_or_induction_and_only_smt_takes_a_solver() {
+    let request = |strategy| {
+        CheckRequest::new(PathBuf::from("M.tla"), PathBuf::from("M.cfg"), strategy)
+            .validate()
+            .map_err(|error| error.to_string())
+    };
+    assert_eq!(request(Strategy::smt(Some(3), None)), Ok(()));
+    assert_eq!(
+        request(Strategy::smt(None, Some(PathBuf::from("z3")))).err(),
+        Some("smt requires one nonnegative --path-bound or --prove-inductive".to_owned())
+    );
+}
