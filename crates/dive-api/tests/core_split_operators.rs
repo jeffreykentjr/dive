@@ -335,3 +335,52 @@ Small == x < 2
     std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
+
+#[test]
+#[allow(clippy::expect_used, reason = "fixed split action fixture")]
+fn only_pure_single_leaf_calls_can_replace_split_bindings() {
+    let source = r"---- MODULE Bindings ----
+EXTENDS Naturals, TLC
+VARIABLE x
+CONSTANT K
+Init == x = 0
+Pure == 1
+Effect == Print(1, 1)
+Alias == 1
+Act(s, k) == k = 1 /\ 0 \in s /\ x' = x + 1
+Branch(s) == (0 \in s /\ x' = 0) \/ (1 \in s /\ x' = 1)
+One == Act({n \in Nat : TRUE}, K)
+ByName == Act({n \in Nat : TRUE}, Alias)
+Two == Branch({n \in Nat : TRUE})
+====";
+    let analysis =
+        dive_sema::analyze_source("Bindings.tla", source, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let ir = std::sync::Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    for (next, target, leaves, recompile) in [
+        ("One", "Pure", 1, true),
+        ("One", "Effect", 1, false),
+        ("ByName", "Effect", 1, false),
+        ("Two", "Pure", 2, false),
+    ] {
+        let cfg = dive_config::parse(&format!(
+            "INIT Init\nNEXT {next}\nCONSTANT K <- {target}\nCONSTANT Alias <- {target}\n"
+        ))
+        .into_config()
+        .expect("config");
+        for opts in [
+            dive_model::BindOptions::dive(),
+            dive_model::BindOptions::tlc(),
+        ] {
+            let model = dive_model::bind(ir.clone(), &cfg, &opts).expect("bind");
+            assert_eq!(model.actions.len(), leaves);
+            for action in &model.actions {
+                assert_eq!(
+                    action.compilation_predicate().0 != action.expr(),
+                    recompile,
+                    "{next} with {target}"
+                );
+            }
+        }
+    }
+}

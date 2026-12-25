@@ -2512,6 +2512,17 @@ struct Expander<'a> {
 }
 
 impl Expander<'_> {
+    fn startup_name(&self, set: &dive_value::Set) -> Option<&str> {
+        self.core
+            .startup
+            .iter()
+            .zip(self.core.ir.defs())
+            .find_map(|(cell, def)| {
+                (!def.name.is_empty() && matches!(cell.get(), Some(Value::Set(s)) if s.ptr_eq(set)))
+                    .then_some(def.name.as_str())
+            })
+    }
+
     /// Rendering a lazy set can enumerate it before its action ever runs.
     /// Pick the first name for the same set in IR order. An anonymous
     /// filter still has a source location.
@@ -2519,17 +2530,8 @@ impl Expander<'_> {
         if let Value::Set(set) = value
             && set.exceeds_startup_enumeration(self.core.ctx)
         {
-            if let Some((_, def)) =
-                self.core
-                    .startup
-                    .iter()
-                    .zip(self.core.ir.defs())
-                    .find(|(cell, def)| {
-                        !def.name.is_empty()
-                            && matches!(cell.get(), Some(Value::Set(s)) if s.ptr_eq(set))
-                    })
-            {
-                return def.name.clone();
+            if let Some(name) = self.startup_name(set) {
+                return name.to_owned();
             }
             if let Some(provider) = set.as_deferred() {
                 let any: &dyn std::any::Any = provider.as_ref();
@@ -2761,20 +2763,26 @@ impl Expander<'_> {
                 }
                 env1.bind(i, sv);
             }
-            // An inline or configured filter need not be the same allocation
-            // as any startup definition. Keep the original call for Core
-            // only if it is precisely this one leaf and all arguments can
-            // be evaluated again without repeating an effect.
+            // Keep the call only when compiling it reproduces precisely the
+            // one split leaf. The binder includes redirect effects in the
+            // IR, so even an indirect print or draw bars reevaluation.
             let lazy_call = matches!(body, ActionTree::Leaf { .. })
-                && d.scope == DefScope::TopLevel && !d.recursive
-                && matches!(core.ir.expr(expr), Expr::Apply { callee: OpRef::Def(id), .. } if *id == def)
+                && d.scope == DefScope::TopLevel
+                && !d.recursive
                 && env.dynamic.subst.is_none()
-                && params.iter().any(|(_, v)| matches!(v, Value::Set(s) if
-                    s.exceeds_startup_enumeration(core.ctx)
-                    && !core.startup.iter().any(|cell| matches!(cell.get(), Some(Value::Set(t)) if t.ptr_eq(s)))))
-                && args.iter().all(|a| matches!(a, Arg::Expr {expr, ..} if
-                    core.ir.node(*expr).level == dive_ir::Level::Constant
-                    && !core.ir.node(*expr).effects.intersects(dive_ir::Effects::IMPURE)));
+                && matches!(core.ir.expr(expr), Expr::Apply { callee: OpRef::Def(id), .. } if *id == def)
+                && params.iter().any(|(_, v)| {
+                    matches!(v, Value::Set(s) if s.exceeds_startup_enumeration(core.ctx)
+                        && self.startup_name(s).is_none())
+                })
+                && args.iter().all(|arg| {
+                    let Arg::Expr { expr, .. } = arg else {
+                        return false;
+                    };
+                    let node = core.ir.node(*expr);
+                    node.level == dive_ir::Level::Constant
+                        && !node.effects.intersects(dive_ir::Effects::IMPURE)
+                });
             let first = self.out.len();
             self.stack.push((def, params));
             let r = self.expand(body, &env1);
