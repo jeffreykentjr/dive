@@ -101,6 +101,7 @@ fn search_within(
         config: Some(revision.config.clone()),
         library_paths: revision.library_paths.clone(),
         module_paths: revision.module_paths.clone(),
+        no_deadlock: revision.no_deadlock,
         compat_tlc: profile == Profile::Tlc,
         store: Store::Exact,
         seed: Some(0),
