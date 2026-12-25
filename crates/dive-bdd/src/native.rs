@@ -2928,7 +2928,10 @@ impl NativeManager {
         if replacement.len() > MAX_COMPOSITION_WIDTH {
             return self.fresh_id();
         }
-        let mut pairs: Vec<_> = replacement.iter().map(|(&var, &edge)| (var, edge)).collect();
+        let mut pairs: Vec<_> = replacement
+            .iter()
+            .map(|(&var, &edge)| (var, edge))
+            .collect();
         pairs.sort_unstable();
         if let Some(&id) = on_engine!(&self.engine, e => e.compositions.get(&pairs)) {
             return id;
@@ -3861,19 +3864,19 @@ mod tests {
     #[test]
     fn compose_reuses_only_the_same_substitution() -> Result<(), BddError> {
         let mut m = NativeManager::from_order(["a", "b"], Config::default())?;
-        let (x, y) = (Var::new(0), Var::new(1));
-        let (a, b) = (m.var(x)?, m.var(y)?);
-        let f = m.and(&a, &b)?;
-        let swap = [(x, b.clone()), (y, a.clone())];
-        assert_eq!(m.compose(&f, &swap)?, f);
+        let (first, second) = (Var::new(0), Var::new(1));
+        let (a, b) = (m.var(first)?, m.var(second)?);
+        let both = m.and(&a, &b)?;
+        let swap = [(first, b.clone()), (second, a.clone())];
+        assert_eq!(m.compose(&both, &swap)?, both);
         let tag = on_engine!(&m.engine, e => e.next_id);
         m.shared()?;
         m.collect_garbage();
-        let reversed = [(y, a.clone()), (x, b.clone())];
+        let reversed = [(second, a.clone()), (first, b.clone())];
         assert_eq!(m.compose(&a, &reversed)?, b);
         assert_eq!(on_engine!(&m.engine, e => e.next_id), tag);
         let negated = m.not(&b)?;
-        let flipped = [(x, negated.clone()), (y, a.clone())];
+        let flipped = [(first, negated.clone()), (second, a.clone())];
         assert_eq!(m.compose(&a, &flipped)?, negated);
         Ok(())
     }
@@ -3881,19 +3884,19 @@ mod tests {
     #[test]
     fn compose_retires_tags_before_arena_slots_are_reused() -> Result<(), BddError> {
         let mut m = NativeManager::from_order(["a", "b", "c"], Config::default())?;
-        let x = Var::new(0);
-        let (a, b, c) = (m.var(x)?, m.var(Var::new(1))?, m.var(Var::new(2))?);
-        let f = m.and(&a, &b)?;
+        let first = Var::new(0);
+        let (a, b, c) = (m.var(first)?, m.var(Var::new(1))?, m.var(Var::new(2))?);
+        let both = m.and(&a, &b)?;
         let not_b = m.not(&b)?;
         let old = m.and(&not_b, &c)?;
         let slot = old.edge;
-        let result = m.compose(&f, &[(x, old)])?;
+        let result = m.compose(&both, &[(first, old)])?;
         assert!(m.is_false(&result));
         m.collect_garbage();
         let not_c = m.not(&c)?;
         let new = m.and(&b, &not_c)?;
         assert_eq!(new.edge, slot);
-        assert_eq!(m.compose(&f, &[(x, new.clone())])?, new);
+        assert_eq!(m.compose(&both, &[(first, new.clone())])?, new);
         Ok(())
     }
 
