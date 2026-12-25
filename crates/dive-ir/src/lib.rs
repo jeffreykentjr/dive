@@ -131,6 +131,10 @@ pub struct Ir {
     /// The definitions a configuration substitutes for definitions.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) bound_defs: std::collections::BTreeMap<DefId, DefId>,
+    /// Function constructors evaluated during binding, including those
+    /// whose SANY level is higher than constant.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) precomputed_functions: std::collections::BTreeSet<DefId>,
     /// The applications of a Java-implemented operator that name another
     /// `INSTANCE` copy of it than the root module's (`I!Len`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
@@ -430,6 +434,26 @@ impl Ir {
     #[must_use]
     pub fn def(&self, id: DefId) -> &Def {
         &self.defs[id.index()]
+    }
+
+    /// Records that binding produced a function value for this definition.
+    /// Its body and SANY level are unchanged.
+    ///
+    /// ```
+    /// # fn example(ir: &mut dive_ir::Ir, f: dive_ir::DefId) {
+    /// ir.mark_precomputed_function(f);
+    /// assert!(ir.is_precomputed_function(f));
+    /// # }
+    /// ```
+    pub fn mark_precomputed_function(&mut self, id: DefId) {
+        self.precomputed_functions.insert(id);
+    }
+
+    /// Whether binding marked this function as a value. See
+    /// [`Self::mark_precomputed_function`].
+    #[must_use]
+    pub fn is_precomputed_function(&self, id: DefId) -> bool {
+        self.precomputed_functions.contains(&id)
     }
 
     /// A copy of this IR with one new expression: the conjunction of
