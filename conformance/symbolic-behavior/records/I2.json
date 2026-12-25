@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a reached step that leaves the declared layout is searched over an inferred layout (#2024)","slice":"I2","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a reached step that leaves the declared layout is searched over an inferred layout (#2024), recorded on main with #2083","slice":"I2","entries":[
 {"answers":[{"depth":1,"distinct":27,"generated":72,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"init-function-ring","tlc":[{"depth":1,"distinct":27,"generated":72,"verdict":"success"}]},
 {"answers":[{"depth":1,"distinct":27,"generated":72,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"init-function-ring-refined","tlc":[{"depth":1,"distinct":27,"generated":72,"verdict":"success"}]},
 {"answers":[{"depth":3,"ending":{"kind":"deadlock"},"length":3,"reused":false,"verdict":"deadlock"}],"exit":11,"id":"init-function-vote","tlc":[{"depth":3,"distinct":30,"generated":50,"length":3,"verdict":"deadlock"}]},

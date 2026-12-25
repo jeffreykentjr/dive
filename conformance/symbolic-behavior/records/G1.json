@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a reached step that leaves the declared layout is searched over an inferred layout (#2024)","slice":"G1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a reached step that leaves the declared layout is searched over an inferred layout (#2024), recorded on main with #2083","slice":"G1","entries":[
 {"answers":[{"depth":7,"distinct":27,"generated":69,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-implies","tlc":[{"depth":7,"distinct":27,"generated":69,"verdict":"success"}]},
 {"answers":[{"depth":7,"distinct":33,"generated":101,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-disjunction-conjunction","tlc":[{"depth":7,"distinct":33,"generated":101,"verdict":"success"}]},
 {"answers":[{"depth":4,"distinct":15,"generated":27,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-forall-conjunction","tlc":[{"depth":4,"distinct":15,"generated":27,"verdict":"success"}]},
