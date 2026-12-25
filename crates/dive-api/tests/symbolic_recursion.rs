@@ -152,7 +152,7 @@ fn a_deadlock_through_a_recursive_action() -> Checked {
     assert_eq!(status, Status::Violation, "{row:?}");
     assert_eq!(field(&row, "verdict")?, &Json::from("deadlock"));
     assert_eq!(field(&row, "depth")?, &Json::from(3_u64));
-    let (status, row) = check(Strategy::Compiled)?;
+    let (status, row) = check(Strategy::compiled(1))?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     let reason = format!("{:?}", field(&row, "reason")?);
     assert!(
