@@ -270,15 +270,15 @@ pub(super) fn run(
         exit.observe(row);
         print(out, row);
     });
+    // Also where `auto` goes on to Core, whose report does not print them.
+    if checked.is_ok() {
+        for warning in &warnings {
+            let _ = writeln!(err, "Warning: {warning}");
+        }
+    }
     match checked {
         Err(error) => super::simulation_usage_error(err, error.message()),
-        Ok(Outcome::Done(status)) => {
-            // Core prints its own.
-            for warning in &warnings {
-                let _ = writeln!(err, "Warning: {warning}");
-            }
-            ExitCode::from(exit.code(status, convention))
-        }
+        Ok(Outcome::Done(status)) => ExitCode::from(exit.code(status, convention)),
         Ok(Outcome::UseCore { reason, .. }) => match (&core, request.revisions.first()) {
             (Some(core), Some(revision)) => {
                 // Core gets what is left of the invocation's time limit.
