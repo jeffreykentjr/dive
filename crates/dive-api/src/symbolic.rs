@@ -47,6 +47,7 @@
 
 mod admission;
 pub(in crate::symbolic) use admission::VIEW_OBLIGATION;
+use admission::check_features;
 use admission::safety_only;
 use admission::{bind_viewing, check_config, check_substitutions, view_obligation};
 
@@ -107,6 +108,7 @@ mod obligations;
 mod request;
 mod select;
 mod strategy;
+mod temporal;
 mod usage;
 mod validate;
 
@@ -851,14 +853,7 @@ fn bind(
     if symmetry.as_ref().is_some_and(|p| !p.warnings.is_empty()) {
         return Err(unsupported("symmetry startup warning"));
     }
-    let symmetry_flag = m.symmetry.as_ref().map(|name| format!("SYMMETRY {name}"));
-    if let Some(reason) = m
-        .unsupported
-        .iter()
-        .find(|reason| Some(&reason.feature) != symmetry_flag.as_ref())
-    {
-        return Err(unsupported(reason.feature.clone()));
-    }
+    check_features(&m, applies.temporal)?;
     // An invariant that is the constant TRUE is a warning and nothing else;
     // every other diagnostic is still refused.
     if !m.output.iter().all(is_constant_invariant) {
@@ -867,7 +862,10 @@ fn bind(
             m.output
         )));
     }
-    safety_only(ir, &m, orbits, applies.action_properties)?;
+    // TLC's liveness under a `VIEW` is not the engine's, and temporal
+    // properties beside a property's initial predicate are not checked yet.
+    let temporal = applies.temporal && cfg.view.is_none() && m.implied_inits.is_empty();
+    safety_only(ir, &m, orbits, applies.action_properties, temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
@@ -916,7 +914,13 @@ fn bind(
     let step_properties = (orbits || !m.implied_actions.is_empty())
         .then(|| named(&m, &exported, &refined.actions))
         .transpose()?;
+    let temporal = if m.implied_temporals.is_empty() {
+        Vec::new()
+    } else {
+        temporal::plan(&exported.ir, &cfg, &binding)?
+    };
     Ok(SymbolicInput {
+        temporal,
         action_constraints,
         assumptions,
         check_deadlock: m.settings.check_deadlock,
@@ -1240,6 +1244,10 @@ pub fn export_revision(
 /// What the run that reads an export does with the parts of a configuration
 /// that not every run honors.
 #[derive(Clone, Copy, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one run"
+)]
 pub(in crate::symbolic) struct Applies {
     /// It visits every reachable state of one revision, so it can evaluate a
     /// `VIEW` that could fail.
@@ -1249,6 +1257,9 @@ pub(in crate::symbolic) struct Applies {
     pub(in crate::symbolic) action_constraints: bool,
     /// It is one of those two, which check action properties.
     pub(in crate::symbolic) action_properties: bool,
+    /// It is the exhaustive symbolic search, which alone checks temporal
+    /// properties.
+    pub(in crate::symbolic) temporal: bool,
 }
 
 /// [`export_revision`], for a caller that also [`Applies`] what the engines

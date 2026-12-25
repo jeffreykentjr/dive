@@ -166,3 +166,5 @@ mod core_wide_forall;
 mod let_constant_action;
 #[path = "../replaced_guard.rs"]
 mod replaced_guard;
+#[path = "../standard_operator_copies.rs"]
+mod standard_operator_copies;
