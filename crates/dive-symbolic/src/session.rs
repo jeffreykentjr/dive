@@ -325,7 +325,10 @@ impl Session {
             return property::session::step(self, input, options, property);
         }
         if options.refine_domains {
-            return refine::step(self, input, options);
+            return match refine::step(self, input, options) {
+                Err(error) if escaped(&error) => self.inferred(input, options, error),
+                done => done,
+            };
         }
         if options.verify_predicate.is_some() || options.mode == Mode::ProveInductive {
             self.reset();
