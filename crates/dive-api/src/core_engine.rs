@@ -469,6 +469,7 @@ pub(crate) fn handoff<'a>(
         precomputed,
         overrides,
         deferred: model.deferred_constants.clone(),
+        unevaluated: model.unevaluated_constants.clone(),
         startup_evaluator: (!model.deferred_constants.is_empty()).then(|| {
             Arc::new(BinderStartup(model.evaluator.clone()))
                 as Arc<dyn dive_core::compile::StartupEvaluator>

@@ -22,4 +22,31 @@ LetOne == (LET m == 1 IN G) /\ Step
 Parameter == (LET m(a) == G IN m(1)) /\ Step
 Wrapped == H /\ Step
 Unfolded == (LET m == TRUE \/ TRUE IN m) /\ Step
+
+\* An unused `LET` definition that names a variable raises the level of the
+\* definition around it, so TLC has no start-up value and splits it.
+S == LET d == x IN TRUE \/ TRUE
+T == S
+F(a) == LET d == x IN TRUE \/ TRUE
+
+Stated == S /\ Step
+StatedNamed == (LET m == S IN m) /\ Step
+StatedThrough == T /\ Step
+StatedParameter == F(1) /\ Step
+
+\* Inside an operator that is only passed, it does not.
+P(Op(_)) == Op(1)
+U == P(F)
+V == P(LAMBDA a : LET d == x IN TRUE \/ TRUE)
+
+Passed == U /\ Step
+PassedNamed == (LET m == U IN m) /\ Step
+PassedLambda == (LET m == V IN m) /\ Step
+
+---- MODULE Inner ----
+VARIABLE y
+UG == LET d == y IN TRUE \/ TRUE
+====
+I == INSTANCE Inner WITH y <- x
+Instanced == (LET m == I!UG IN m) /\ Step
 ====

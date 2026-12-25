@@ -52,6 +52,14 @@ fn generated_counts_match_tlc_in_both_profiles() {
         "Parameter",
         "Wrapped",
         "Unfolded",
+        "Stated",
+        "StatedNamed",
+        "StatedThrough",
+        "StatedParameter",
+        "Passed",
+        "PassedNamed",
+        "PassedLambda",
+        "Instanced",
     ] {
         for compat_tlc in [false, true] {
             matches_tlc("LetConstantAction", name, compat_tlc);
