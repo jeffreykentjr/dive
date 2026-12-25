@@ -81,6 +81,7 @@ fn document(source: &str, constants: &[serde_json::Value]) -> Outcome<SymbolicIn
         specification: None,
         init_properties: Vec::new(),
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     })

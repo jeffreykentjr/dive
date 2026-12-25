@@ -78,6 +78,7 @@ fn document(ir: Arc<Ir>) -> Outcome<SymbolicInput> {
         specification: None,
         init_properties: Vec::new(),
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     })

@@ -1033,6 +1033,13 @@ path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
 
+# Temporal properties under fairness in the symbolic strategy (#1973).
+[[corpus]]
+id = "symbolic-temporal"
+path = "conformance/corpus/symbolic-temporal"
+license = "MIT"
+layout = "examples-manifest"
+
 # A specification used as a property: refinement in the symbolic strategies.
 [[corpus]]
 id = "symbolic-refinement"
@@ -1091,9 +1098,23 @@ path = "conformance/corpus/substitution-resolution"
 license = "MIT"
 layout = "examples-manifest"
 
+# A cfg entry on a standard operator beside other INSTANCE copies of it (#2230).
+[[corpus]]
+id = "standard-operator-copies"
+path = "conformance/corpus/standard-operator-copies"
+license = "MIT"
+layout = "examples-manifest"
+
 # Guards the configuration replaces by a definition that holds in two ways (#2271).
 [[corpus]]
 id = "replaced-guard"
 path = "conformance/corpus/replaced-guard"
+license = "MIT"
+layout = "examples-manifest"
+
+# A function replacement is a test in Init and branches in Next (#2271).
+[[corpus]]
+id = "indexed-init-guard"
+path = "conformance/corpus/indexed-init-guard"
 license = "MIT"
 layout = "examples-manifest"

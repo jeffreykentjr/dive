@@ -257,6 +257,7 @@ is not reinterpreted by this feature.
   `--corpus random-subset --tier all`, in both profiles.
 - `symbolic-function-guard` (`conformance/corpus/symbolic-function-guard/`, `examples-manifest` layout): guards that apply a function. Run it with `--corpus symbolic-function-guard --tier all`.
 - `symbolic-let-level` (`conformance/corpus/symbolic-let-level/`, `examples-manifest` layout): guard definitions with unused `LET` values. Run it with `--corpus symbolic-let-level --tier all`.
+- `symbolic-temporal` (`conformance/corpus/symbolic-temporal/`, `examples-manifest` layout): temporal properties and fairness in the symbolic strategy. Run it with `--corpus symbolic-temporal --tier all`.
 - `symbolic-refinement` (`conformance/corpus/symbolic-refinement/`, `examples-manifest` layout): specifications used as properties in the symbolic strategies. Run it with `--corpus symbolic-refinement --tier all`.
 - `symbolic-let-field` (`conformance/corpus/symbolic-let-field/`, `examples-manifest` layout): a field of a `LET` value as an action guard. Run it with `--corpus symbolic-let-field --tier all`.
 - `symbolic-quantified-guard` (`conformance/corpus/symbolic-quantified-guard/`, `examples-manifest` layout): guards with several paths. Run it with `--corpus symbolic-quantified-guard --tier all`.
@@ -266,7 +267,9 @@ is not reinterpreted by this feature.
 - `symbolic-induction` (`conformance/corpus/symbolic-induction/`, `examples-manifest` layout): inductive steps as TLC models, starting from every state that satisfies the candidate. Run it with `--corpus symbolic-induction --tier all`.
 - `let-constant-action` (`conformance/corpus/let-constant-action/`, `examples-manifest` layout): a constant definition used as an action through `LET`. Run it with `--corpus let-constant-action --tier all`.
 - `substitution-recursion` (`conformance/corpus/substitution-recursion/`, `examples-manifest` layout): a cfg substitution that makes a definition call itself. Run it with `--corpus substitution-recursion --tier all`.
+- `indexed-init-guard` compares the same replacement function lookup in `Init` and `Next` (#2271). Run it with `--corpus indexed-init-guard --tier all`.
 - `replaced-guard` (`conformance/corpus/replaced-guard/`, `examples-manifest` layout): action guards the cfg replaces by a definition that holds in two ways, with TLC's generated count. Run it with `--corpus replaced-guard --tier all`.
+- `standard-operator-copies` (`conformance/corpus/standard-operator-copies/`, `examples-manifest` layout): a cfg entry on a standard operator beside other `INSTANCE` copies of it. Run it with `--corpus standard-operator-copies --tier all`.
 - `substitution-resolution` (`conformance/corpus/substitution-resolution/`, `examples-manifest` layout): cfg entries resolved through nested `INSTANCE` copies and on substitutions naming standard sets. Run it with `--corpus substitution-resolution --tier all`.
 - `substitution-standard-set` (`conformance/corpus/substitution-standard-set/`, `examples-manifest` layout): a cfg substitution naming a standard set that also has a cfg value. Run it with `--corpus substitution-standard-set --tier all`.
 - `substitution-standard-target` (`conformance/corpus/substitution-standard-target/`, `examples-manifest` layout): a cfg substitution naming a standard operator that has a module-scoped entry. Run it with `--corpus substitution-standard-target --tier all`.
