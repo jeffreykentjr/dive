@@ -235,6 +235,9 @@ pub struct Program {
     /// The nodes and root of the conjoined `CONSTRAINT`s, when a state can
     /// fail them.
     pub constraint: Option<(Dag, Edge)>,
+    /// The rows that take an assignment outside the layout, as
+    /// [`Program::leaves`] reads them; `None` when no row does.
+    pub escape: Option<(Dag, Edge)>,
     /// Enabled `Init` witnesses, before duplicate elimination.
     pub initial_generated: u64,
     /// The initial rows, ascending.
@@ -248,6 +251,7 @@ pub struct Program {
     pub ranks: Option<Ranks>,
     /// The size of the exact membership bitset: the orbit capacity on a
     /// 64-bit word, else one bit per row.
+    /// 0 for a wide program without orbits, whose search keeps the rows.
     pub membership_bits: u64,
     /// The decision nodes the generator emitted.
     pub decision_nodes: usize,
@@ -264,6 +268,15 @@ impl Program {
     #[must_use]
     pub const fn ranked(&self) -> bool {
         self.ranks.is_some()
+    }
+
+    /// Whether an action of `row` assigns a value the layout does not hold,
+    /// which makes the successors of `row` incomplete.
+    #[must_use]
+    pub fn leaves(&self, row: u64) -> bool {
+        self.escape
+            .as_ref()
+            .is_some_and(|(dag, holds)| dag.holds(*holds, row))
     }
 
     /// Whether `row` satisfies every `CONSTRAINT`. A search checks the

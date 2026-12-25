@@ -753,7 +753,9 @@ fn bind(
     {
         return Err(unsupported(reason.feature.clone()));
     }
-    if !m.output.is_empty() {
+    // An invariant that is the constant TRUE is a warning and nothing else;
+    // every other diagnostic is still refused.
+    if !m.output.iter().all(is_constant_invariant) {
         return Err(unsupported(format!(
             "unsupported startup diagnostic {:?}",
             m.output
@@ -839,6 +841,73 @@ fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     Ok(Arc::new(
         dive_ir::lower(analysis).map_err(|e| rejected(format!("{e:?}")))?,
     ))
+}
+
+fn is_constant_invariant(message: &dive_model::Message) -> bool {
+    matches!(
+        message,
+        dive_model::Message::Warning {
+            code: dive_model::Ec::TlcInvariantConstantLevel,
+            ..
+        }
+    )
+}
+
+/// What binding a model says before any state is explored, beyond what the
+/// strategies report themselves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Startup {
+    /// TLC's warnings for invariants that are the constant TRUE.
+    Warnings(Vec<String>),
+    /// An invariant is a constant other than TRUE, a configuration error
+    /// that `dive check` reports.
+    CoreReports,
+}
+
+/// Binds `revision` and returns what [`Startup`] lists. Anything
+/// else that is wrong with them yields no warnings here; the check reports it.
+///
+/// ```no_run
+/// use dive_api::symbolic::{self, Profile, Revision, Startup};
+///
+/// let startup = symbolic::startup(&Revision::new("M.tla", "M.cfg"), Profile::Default);
+/// assert_eq!(startup, Startup::Warnings(Vec::new()));
+/// ```
+#[must_use]
+pub fn startup(revision: &Revision, profile: Profile) -> Startup {
+    let none = Startup::Warnings(Vec::new());
+    let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
+        return none;
+    };
+    let (Ok(ir), Ok(text)) = (lower(&analysis), std::fs::read_to_string(&revision.config)) else {
+        return none;
+    };
+    let (reading, binding) = profile_options(profile);
+    let Some(cfg) = dive_config::parse_with(&text, reading).into_config() else {
+        return none;
+    };
+    on_binding_stack(
+        || match dive_model::bind_reachable(ir.clone(), &cfg, &binding) {
+            Ok(model) => Startup::Warnings(
+                model
+                    .output
+                    .iter()
+                    .filter(|message| is_constant_invariant(message))
+                    .filter_map(|message| match message {
+                        dive_model::Message::Warning { message, .. } => Some(message.clone()),
+                        dive_model::Message::Print(_) => None,
+                    })
+                    .collect(),
+            ),
+            Err(failure)
+                if failure.error.kind
+                    == dive_model::ErrorKind::Tlc(dive_model::Ec::TlcConfigIdHasValue) =>
+            {
+                Startup::CoreReports
+            }
+            Err(_) => Startup::Warnings(Vec::new()),
+        },
+    )
 }
 
 /// The profile `DIVE_COMPAT` selects, by the rule of `dive check`'s

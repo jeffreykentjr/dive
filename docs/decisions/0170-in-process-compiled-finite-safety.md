@@ -26,8 +26,10 @@ finite relation to a packed program of guards and updates
 nothing persists between invocations. The report keeps the finite checker
 format; `compile_seconds` stays in the row and is always zero.
 
-Admission: layouts up to 32 state bits directly, and 33 to 63 bits when the
-model has proved index symmetry with two to six interchangeable lanes. The
+Admission: layouts up to 63 state bits. Above 32 bits a model with proved
+index symmetry over two to six interchangeable lanes keeps the dense orbit
+bitset; any other keeps its reached rows in a hash set bounded by half of
+`--max-memory`. The
 check needs complete `Init` and `Next`, supports configured invariants and
 deadlock, and refuses state constraints, liveness and expressions outside the
 packed fragment by name.
