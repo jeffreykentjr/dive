@@ -1163,6 +1163,13 @@ impl Ir {
                         kind: QuantKind::Exists,
                         ..
                     } | Expr::FcnCons { .. }
+                        // A local or passed argument may itself be a lazy
+                        // expression. Only the walk has its binding.
+                        | Expr::Local(_)
+                        | Expr::Apply {
+                            callee: OpRef::Param(_) | OpRef::Const(_),
+                            ..
+                        }
                 )
             };
             if self.guard_contains(self.def(to).body, choice, target) {
@@ -1206,6 +1213,10 @@ impl Ir {
             }
             match self.expr(e) {
                 Expr::Junction { items, .. } => pending.extend(items.iter().copied()),
+                Expr::Apply {
+                    callee: OpRef::Def(def),
+                    ..
+                } if self.def(*def).std.is_none() => pending.push(self.def(*def).body),
                 Expr::Label { body, .. }
                 | Expr::Selected(body)
                 | Expr::Let { body, .. }

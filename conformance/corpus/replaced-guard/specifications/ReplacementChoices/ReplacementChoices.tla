@@ -9,6 +9,13 @@ Indexed == [k \in 0..2 |-> \E j \in 0..k : j <= k]
 Single == \E b \in BOOLEAN : b
 Wrapped == LET q == TRUE IN \E i \in 1..2 : q
 Partial == \E i \in 1..2 : 1 \div (2-i) = 1
+ViaLocal == LET a == \E i \in 1..2 : TRUE IN a
+PickAt(k) == \E i \in 1..2 : i >= k
+FailAt(k) == \E i \in 1..2 : (1 \div (2-i)) = k
+Use(Op(_)) == Op(1)
+ViaCall == PickAt(1)
+ViaPassed == Use(PickAt)
+ErrorPassed == Use(FailAt)
 Init == x = 0
 Step == x < 2 /\ x' = x + 1
 NextK == K /\ Step

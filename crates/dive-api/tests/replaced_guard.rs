@@ -105,8 +105,26 @@ fn replaced_choices_follow_the_pinned_tlc_witnesses() -> Result<(), Box<dyn std:
         check_choice(name, name)?;
     }
     for name in [
-        "Defined", "Chain", "Single", "Wrapped", "Last", "Twice", "Or", "Implies", "Lookup",
-        "LookupD", "Both", "LookupChain", "LookupLast", "Bad", "Error", "Skipped",
+        "Defined",
+        "Chain",
+        "Single",
+        "Wrapped",
+        "Last",
+        "Twice",
+        "Or",
+        "Implies",
+        "Lookup",
+        "LookupD",
+        "Both",
+        "LookupChain",
+        "LookupLast",
+        "Bad",
+        "Error",
+        "Skipped",
+        "ViaLocal",
+        "ViaCall",
+        "ViaPassed",
+        "ErrorPassed",
     ] {
         check_choice("ReplacementChoices", name)?;
     }
@@ -137,7 +155,7 @@ fn check_choice(module: &str, name: &str) -> Result<(), Box<dyn std::error::Erro
         let Outcome::Done(status) = outcome else {
             panic!("{name}: {outcome:?} {row:?}");
         };
-        if name == "Error" {
+        if matches!(name, "Error" | "ErrorPassed") {
             // A first witness would hide the zero divisor in the second.
             assert_eq!(expected["exit_code"], 255);
             assert_eq!(expected["error_class"], "TLC_MODULE_DIVISION_BY_ZERO");
