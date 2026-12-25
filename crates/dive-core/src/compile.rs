@@ -211,6 +211,11 @@ pub struct Handoff<'a> {
     /// one that fails there too keeps its body, which is then evaluated
     /// where it is used, as TLC does after a failed startup evaluation.
     pub deferred: std::collections::BTreeSet<DefId>,
+    /// Constant definitions TLC has a start-up value for and nobody computes
+    /// here (`dive_model::Model::unevaluated_constants`). An action naming
+    /// one, which it can only do through a `LET` definition, tests the value
+    /// and does not walk the body.
+    pub unevaluated: std::collections::BTreeSet<DefId>,
     /// The binder's evaluation of a deferred definition, for the ones the
     /// core does not evaluate itself. Without one, such a definition keeps
     /// its body.
@@ -6259,6 +6264,7 @@ impl Compiler<'_> {
                 let d = self.redirect(*d);
                 let def = self.ir.def(d);
                 if self.has_startup_value(d)
+                    || self.h.unevaluated.contains(&d)
                     || def.std.is_some()
                     || def.recursive
                     || !def.params.is_empty()
@@ -6285,6 +6291,7 @@ impl Compiler<'_> {
                         && def.std.is_none()
                         && !def.recursive
                         && !self.has_startup_value(d)
+                        && !self.h.unevaluated.contains(&d)
                     {
                         let parent = self.lexical_parent(d, env)?;
                         let inner = self.new_env(d, parent);

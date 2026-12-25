@@ -8,7 +8,7 @@ is recorded in [ADR 0157](../decisions/0157-crates-io-publication.md).
 
 ## Published crates
 
-Twenty crates are published, all at the workspace version: `dive-cli` (the
+Twenty-one crates are published, all at the workspace version: `dive-cli` (the
 `dive` and `tlc` binaries), `dive-api` and the library crates it depends on.
 Each opts in with `publish = ["crates-io"]`; `dive-conformance`, `dive-bench`,
 `xtask` and `fuzz` keep the workspace default `publish = false`.

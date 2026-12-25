@@ -2810,3 +2810,11 @@ Proofs, path queries, occupancy search and checks of several revisions admit
 only a view that cannot fail: state variables and literals, in tuples, records
 and definitions without parameters. With
 `--compat=tlc` the symbolic strategies refuse a configuration that has `VIEW`.
+
+## D-072 SMT reports no verdict where an evaluation may fail
+
+`dive check --strategy smt` does not model the order in which TLC visits the
+elements of a set. A model such as `\E i \in {1, 2} : i = 1 \/ 1 \div (i - 2) = 5`
+passes TLC and reports `inconclusive` here. So does a comparison such as
+`{1} = {"a", "b"}`, which TLC settles by size. Check it with the default
+strategy.
