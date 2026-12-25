@@ -63,11 +63,7 @@ pub(super) fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), 
 /// Field selections on a literal record or local read an already
 /// evaluated value. Indexing a function stored in such a field can
 /// instead walk the function body as an action.
-fn evaluated_field(
-    ir: &dive_ir::Ir,
-    node: &dive_ir::Node,
-    depth: usize,
-) -> Result<bool, Error> {
+fn evaluated_field(ir: &dive_ir::Ir, node: &dive_ir::Node, depth: usize) -> Result<bool, Error> {
     let mut receiver = node;
     for _ in depth..=ONE_PATH_DEPTH {
         let Expr::RecordSelect { record, .. } = &receiver.expr else {

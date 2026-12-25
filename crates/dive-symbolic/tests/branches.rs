@@ -252,9 +252,16 @@ fn a_literal_record_field_is_one_guard() -> Outcome<()> {
         let doc = document(&paint(&action), &paint_constants())?;
         assert_eq!(generated(&doc)?, 2, "{action}");
     }
+    // An unselected field is evaluated too.
+    let action = format!(r"[a |-> TRUE, b |-> 1 \div 0].a /\ {KEEP}");
+    let source = paint(&action).replace("CONSTANTS", "EXTENDS Naturals\nCONSTANTS");
+    assert!(refusal(&source)?.contains("division by zero"));
     // A function selected from a literal can still have several witnesses.
     let applied = format!(r"[a |-> [i \in Colors |-> {GUARD}]].a[A] /\ {KEEP}");
-    assert_eq!(refusal(&paint(&applied))?, "unsupported action guard: FcnApply");
+    assert_eq!(
+        refusal(&paint(&applied))?,
+        "unsupported action guard: FcnApply"
+    );
     Ok(())
 }
 

@@ -41,7 +41,12 @@ pub fn record(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (names, mut values) = fields_of(cx, fields, env, assigned)?;
+    // Building a record evaluates every field as a value. Even when
+    // a field guards an action, its disjunctions short-circuit.
+    let action = std::mem::take(&mut cx.action_formula);
+    let evaluated = fields_of(cx, fields, env, assigned);
+    cx.action_formula = action;
+    let (names, mut values) = evaluated?;
     let compound = |value: &Value| matches!(value, Value::Members(_) | Value::Function(_));
     if !values.iter().any(compound) {
         // Python's `boolean_atom`: a Boolean field of a scalar record is

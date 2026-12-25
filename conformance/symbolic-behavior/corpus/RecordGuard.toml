@@ -47,6 +47,29 @@ CHECK_DEADLOCK FALSE
 '''
 
 [[entry]]
+id = "short-circuit"
+kind = "source"
+revisions = [["Guard.tla", "Guard.cfg"]]
+[entry.files."Guard.tla"]
+text = '''
+---- MODULE Guard ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in BOOLEAN
+Init == x = TRUE
+Next == [a |-> TRUE \/ 1 \div 0 = 1, b |-> 2].a /\ x' = FALSE
+Inv == x
+====
+'''
+[entry.files."Guard.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
 id = "mutant"
 kind = "source"
 revisions = [["Guard.tla", "Guard.cfg"]]
