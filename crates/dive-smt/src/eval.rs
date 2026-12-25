@@ -21,7 +21,7 @@ use dive_symbolic::term::{
 use num_bigint::BigInt;
 
 use crate::script::{Name, Script};
-use crate::value::{Elem, Entries, Value};
+use crate::value::{Elem, Entries, Product, Value};
 
 /// The most members of a set whose subsets are expanded.
 const POWERSET_LIMIT: usize = 12;
@@ -498,42 +498,83 @@ impl<'a> Eval<'a> {
         Ok(())
     }
 
-    /// TLC checks the shape of a product candidate before it asks about
-    /// any component. Model values are comparable and never members.
-    fn product_argument(&mut self, set: &Value, x: &Value) {
-        for (record, condition) in [(true, &set.record_set), (false, &set.tuple_set)] {
-            let Some(condition) = condition else {
+    /// TLC checks the shape before looking at any components. An untyped
+    /// model value is comparable with any product and never belongs to it.
+    fn product_shape(&mut self, record: bool, x: &Value) -> Name {
+        let mut valid = Script::truth(false);
+        if let Some((guard, entries)) = &x.fun {
+            valid.clone_from(guard);
+            for (key, (present, _)) in entries.iter() {
+                // A missing tuple index is a domain mismatch. A string
+                // where a tuple index is expected is a type error.
+                if !matches!((record, key), (true, Datum::Str(_)) | (false, Datum::Int(_))) {
+                    valid = self.also(&valid, present, "false");
+                }
+            }
+        }
+        for (atom, guard) in &x.atoms {
+            if matches!(atom, Datum::Model(_)) {
+                valid = self.script.or(&valid, guard);
+            }
+        }
+        valid
+    }
+
+    /// Compare components even when no complete tuple can be enumerated.
+    /// The first mismatched component ends the membership test.
+    fn product_argument(&mut self, set: &Value, x: &Value) -> Outcome<()> {
+        for product in &set.products {
+            let valid = self.product_shape(product.record, x);
+            let ok = self.also("true", &product.guard, &valid);
+            self.require(&ok);
+            let Some((guard, entries)) = &x.fun else {
                 continue;
             };
-            let mut valid = Script::truth(false);
-            if let Some((guard, entries)) = &x.fun {
-                valid.clone_from(guard);
-                for (key, (present, _)) in entries.iter() {
-                    // Records have string keys. A tuple has a domain 1..n,
-                    // so every index after 1 needs its predecessor.
-                    let allowed = match (record, key) {
-                        (true, Datum::Str(_)) => continue,
-                        (false, Datum::Int(i)) if *i == BigInt::from(1) => continue,
-                        (false, Datum::Int(i)) if *i > BigInt::from(1) => entries
-                            .get(&Datum::Int(i - 1))
-                            .map_or("false", |entry| entry.0.as_str()),
-                        _ => "false",
-                    };
-                    valid = self.also(&valid, present, allowed);
+            let mut reached = self.script.and(&product.guard, guard);
+            for (key, (present, _)) in entries.iter() {
+                if !product.fields.iter().any(|(k, _)| k == key) {
+                    let absent = self.script.not(present);
+                    reached = self.script.and(&reached, &absent);
                 }
             }
-            for (atom, guard) in &x.atoms {
-                if matches!(atom, Datum::Model(_)) {
-                    valid = self.script.or(&valid, guard);
-                }
+            for (key, _) in product.fields.iter() {
+                let present = entries.get(key).map_or("false", |e| e.0.as_str());
+                reached = self.script.and(&reached, present);
             }
-            let ok = self.also("true", condition, &valid);
-            self.require(&ok);
+            for (key, domain) in product.fields.iter() {
+                let Some((_, item)) = entries.get(key) else {
+                    break;
+                };
+                let member = self.under(&reached, |e| {
+                    e.product_argument(domain, item)?;
+                    let members = e.elements(domain)?;
+                    Ok(e.holds_member(&members, item, None))
+                })?;
+                reached = self.script.and(&reached, &member);
+            }
         }
+        Ok(())
+    }
+
+    fn union_member(&mut self, x: &Value, sets: TermId) -> Outcome<Name> {
+        let mut found = Script::truth(false);
+        for outer in self.members(sets)? {
+            let unseen = self.script.not(&found);
+            let reached = self.script.and(&unseen, &outer.guard);
+            let member = self.under(&reached, |e| {
+                e.product_argument(&outer.value, x)?;
+                let members = e.elements(&outer.value)?;
+                Ok(e.holds_member(&members, x, None))
+            })?;
+            let here = self.script.and(&reached, &member);
+            found = self.script.or(&found, &here);
+        }
+        Ok(found)
     }
 
     pub(crate) fn member(&mut self, x: &Value, set: TermId) -> Outcome<Name> {
         Ok(match self.term(set)? {
+            Term::BigUnion(sets) => self.union_member(x, *sets)?,
             Term::Infinite(infinite @ (Infinite::Nat | Infinite::Int)) => {
                 let term = self.integer(x);
                 let guard = x
@@ -628,7 +669,7 @@ impl<'a> Eval<'a> {
             }
             _ => {
                 let value = self.eval(set)?;
-                self.product_argument(&value, x);
+                self.product_argument(&value, x)?;
                 let members = self.elements(&value)?;
                 let datum = x.datum(&self.script);
                 self.holds_member(&members, x, datum.as_ref())
@@ -743,12 +784,12 @@ impl<'a> Eval<'a> {
                 }
             }
             out.set = Some((guard, Rc::new(elems)));
-            for (target, left, right) in [
-                (&mut out.record_set, &x.record_set, &y.record_set),
-                (&mut out.tuple_set, &x.tuple_set, &y.tuple_set),
-            ] {
-                if left.is_some() || right.is_some() {
-                    *target = Some(pick(&mut self.script, left.as_ref(), right.as_ref()));
+            for (condition, value) in [(c, x), (nc.as_str(), y)] {
+                for product in &value.products {
+                    out.products.push(Product {
+                        guard: self.script.and(condition, &product.guard),
+                        ..product.clone()
+                    });
                 }
             }
         }
@@ -1135,11 +1176,26 @@ impl<'a> Eval<'a> {
                 self.map(binds, *body, &Script::truth(true), &mut elems)?;
                 let mut value = Value::set(elems);
                 if matches!(term, Term::Product { .. }) {
-                    match self.term(*body)? {
-                        Term::Record(_) => value.record_set = Some(Script::truth(true)),
-                        Term::Tuple(_) => value.tuple_set = Some(Script::truth(true)),
+                    let (record, keys): (bool, Vec<_>) = match self.term(*body)? {
+                        Term::Record(fields) => (
+                            true,
+                            fields.iter().map(|(k, _)| Datum::Str(k.clone())).collect(),
+                        ),
+                        Term::Tuple(items) => (
+                            false,
+                            (1..=items.len()).map(|i| Datum::Int(i.into())).collect(),
+                        ),
                         _ => return Err("a product without a record or tuple".to_owned()),
+                    };
+                    let mut fields = Vec::new();
+                    for (key, &(_, domain)) in keys.into_iter().zip(binds) {
+                        fields.push((key, self.eval(domain)?));
                     }
+                    value.products.push(Product {
+                        guard: Script::truth(true),
+                        record,
+                        fields: Rc::new(fields),
+                    });
                 }
                 value
             }
@@ -1426,17 +1482,14 @@ impl<'a> Eval<'a> {
             } else if op == SetOp::Intersect && self.asks_powerset(x)? {
                 self.look_up(y, x)?;
             }
-            if op == SetOp::Intersect && (left.record_set.is_some() || left.tuple_set.is_some()) {
+            if op == SetOp::Intersect && !left.products.is_empty() {
                 for elem in &n {
-                    self.under(&elem.guard, |e| {
-                        e.product_argument(&left, &elem.value);
-                        Ok(())
-                    })?;
+                    self.under(&elem.guard, |e| e.product_argument(&left, &elem.value))?;
                 }
             }
             for elem in m {
                 let mut there = self.under(&elem.guard, |e| {
-                    e.product_argument(&right, &elem.value);
+                    e.product_argument(&right, &elem.value)?;
                     Ok(e.holds_member(&n, &elem.value, elem.datum.as_ref()))
                 })?;
                 if op == SetOp::Difference {

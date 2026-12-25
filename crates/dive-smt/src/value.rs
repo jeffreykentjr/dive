@@ -23,6 +23,15 @@ pub(crate) struct Elem {
 /// The entries of a function: key to presence and value.
 pub(crate) type Entries = BTreeMap<Datum, (Name, Rc<Value>)>;
 
+/// The domains of one record set or Cartesian product. Even an empty
+/// product checks membership in each component up to the first mismatch.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Product {
+    pub(crate) guard: Name,
+    pub(crate) record: bool,
+    pub(crate) fields: Rc<Vec<(Datum, Value)>>,
+}
+
 /// A value with one guarded alternative per kind; the guards are disjoint.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Value {
@@ -33,10 +42,8 @@ pub(crate) struct Value {
     /// Functions, records, tuples and sequences.
     pub(crate) fun: Option<(Name, Rc<Entries>)>,
     pub(crate) set: Option<(Name, Rc<Vec<Elem>>)>,
-    /// Guards under which membership requires a record or a tuple, even
-    /// when enumeration gives no elements to compare with.
-    pub(crate) record_set: Option<Name>,
-    pub(crate) tuple_set: Option<Name>,
+    /// A conditional expression can select products with different domains.
+    pub(crate) products: Vec<Product>,
 }
 
 impl Value {
@@ -169,12 +176,7 @@ impl Value {
             add(guard);
             add(term);
         }
-        for guard in self
-            .atoms
-            .values()
-            .chain(&self.record_set)
-            .chain(&self.tuple_set)
-        {
+        for guard in self.atoms.values() {
             add(guard);
         }
         if let Some((guard, entries)) = &self.fun {

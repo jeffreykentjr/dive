@@ -56,6 +56,16 @@ OPERATORS = (
 
 #: Comparisons the wrappers do not produce.
 SPECIAL = (
+    r'[a |-> x,b |-> x] \notin [a : {"a"}, b : {}]',
+    r'<<x,x>> \notin ({"a"} \X {})',
+    r'[a |-> x,b |-> x] \notin [a : {}, b : {"a"}]',
+    r'<<x,x>> \notin ({} \X {"a"})',
+    r'x \notin UNION {[a : {}]}',
+    r'[i \in {2} |-> x] \notin ({} \X {1})',
+    r'{x} \cap [a : {}] = {}',
+    r'[a : {}] \cap {x} = {}',
+    r'{x} \cap ({} \X {1}) = {}',
+    r'({} \X {1}) \cap {x} = {}',
     r'x \notin [a : {}]',
     r'x \notin ({} \X {x})',
     r'<<x>> \notin [a : {}]',
