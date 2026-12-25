@@ -423,6 +423,7 @@ fn push_operands(n: &Node, out: &mut Vec<P>) {
             chain: a,
             fc: b,
             arg: c,
+            ..
         } => out.extend([*a, *b, *c]),
         Node::Case(arms, other) => {
             for &(g, v) in arms {
@@ -1774,9 +1775,7 @@ impl Compiler<'_> {
     fn push_lazy(&mut self, n: Node) -> Result<P, Error> {
         let eager = match &n {
             Node::Filter { bind, .. } => self.red(bind.domain) == Red::Yes,
-            Node::FcnCons { binds, .. } => binds.iter().all(|b| {
-                self.red(b.domain) == Red::Yes || (self.init_mode && self.initial_domain(b.domain))
-            }),
+            Node::FcnCons { binds, .. } => binds.iter().all(|b| self.red(b.domain) == Red::Yes),
             Node::SetBin(SetOp::Minus, a, _) => self.red(*a) == Red::Yes,
             Node::SetBin(_, a, b) => self.red(*a) == Red::Yes && self.red(*b) == Red::Yes,
             _ => true,
@@ -1857,21 +1856,6 @@ impl Compiler<'_> {
         }
     }
 
-    /// Additional domains known to be reducible in Init. A conditional
-    /// preserves this property when every result has it. Intersection
-    /// enumerates the reducible operand even if the other is infinite.
-    fn initial_domain(&self, domain: P) -> bool {
-        let known = |p| self.red(p) == Red::Yes;
-        match self.code.nodes.get(self.unspec(domain) as usize) {
-            Some(Node::If(_, t, e)) => known(*t) && known(*e),
-            Some(Node::Case(arms, other)) => {
-                arms.iter().all(|&(_, value)| known(value)) && other.is_none_or(known)
-            }
-            Some(Node::SetBin(SetOp::Cap, a, b)) => known(*a) || known(*b),
-            _ => false,
-        }
-    }
-
     /// A function application used directly as a guard of an incomplete
     /// initial state. TLC builds a function over reducible domains here,
     /// so an error at another index still matters. Once all variables are
@@ -1883,10 +1867,21 @@ impl Compiler<'_> {
             && let Some(Node::FcnCons { binds, .. }) = self.code.nodes.get(fc as usize)
             && !binds.iter().any(|b| self.red(b.domain) == Red::No)
         {
-            // If a domain remains uncertain, push_lazy keeps the constructor
-            // speculative. A failed build then refuses instead of silently
-            // dropping a possible error at another index.
-            self.push(Node::Apply(f, a))?
+            if let [bind] = &binds[..]
+                && !bind.tuple
+                && bind.slots.len() == 1
+                && self.red(bind.domain) == Red::Maybe
+            {
+                self.push(Node::Beta {
+                    chain: f,
+                    fc,
+                    arg: a,
+                    initial: true,
+                })?
+            } else {
+                // Multiple uncertain domains retain the speculative build.
+                self.push(Node::Apply(f, a))?
+            }
         } else {
             self.apply_value(f, a)?
         };
@@ -1935,6 +1930,7 @@ impl Compiler<'_> {
                 chain: f,
                 fc,
                 arg: a,
+                initial: false,
             });
         }
         let f = if matches!(self.code.nodes.get(f as usize), Some(Node::Spec(_))) {

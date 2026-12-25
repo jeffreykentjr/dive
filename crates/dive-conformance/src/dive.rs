@@ -798,9 +798,15 @@ fn unproved_initial_guard(v: &Value, code: i32) -> bool {
         && v["counterexample"].is_null()
         && v["diagnostic_witness"].is_null()
         && v["error_witness"].is_null()
-        && ["generated", "distinct", "depth", "initial_generated", "left_on_queue"]
-            .iter()
-            .all(|&field| v["statistics"][field] == 0)
+        && [
+            "generated",
+            "distinct",
+            "depth",
+            "initial_generated",
+            "left_on_queue",
+        ]
+        .iter()
+        .all(|&field| v["statistics"][field] == 0)
         && v["message"]
             == "@!@!@STARTMSG 2179:0 @!@!@\nThe second argument of \\div is 0.\n@!@!@ENDMSG 2179 @!@!@"
 }
@@ -2143,7 +2149,13 @@ mod tests {
         report["message"] = serde_json::json!(
             "@!@!@STARTMSG 2179:0 @!@!@\nThe second argument of \\div is 0.\n@!@!@ENDMSG 2179 @!@!@"
         );
-        for field in ["generated", "distinct", "depth", "initial_generated", "left_on_queue"] {
+        for field in [
+            "generated",
+            "distinct",
+            "depth",
+            "initial_generated",
+            "left_on_queue",
+        ] {
             report["statistics"][field] = serde_json::json!(0);
         }
         for compat in [true, false] {
