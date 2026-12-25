@@ -197,6 +197,60 @@ fn an_invariant_failing_on_an_excluded_successor_is_unchecked() -> Checked {
     Ok(())
 }
 
+/// The violation of the proved property gives way to whatever Core finds
+/// first: another invariant, a deadlock or an evaluation error (#2237).
+#[test]
+fn a_violated_property_reports_what_core_finds_first() -> Checked {
+    for (name, next, extra, cfg) in [
+        (
+            "earlier-invariant",
+            AROUND,
+            "Low == x < 1\nHigh == x < 2",
+            "INVARIANT Low\nINVARIANT High\n",
+        ),
+        (
+            "earlier-deadlock",
+            r"x < 1 /\ x' = x + 1",
+            "High == x < 1",
+            "INVARIANT High\n",
+        ),
+        (
+            "earlier-error",
+            r"x < 3 /\ x' = x + 1",
+            "Odd == 6 % (1 - x) # 5\nHigh == x < 2",
+            "INVARIANT Odd\nINVARIANT High\n",
+        ),
+        ("the-property", AROUND, "High == x < 2", "INVARIANT High\n"),
+    ] {
+        let dir = folder(name)?;
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeInvariant\n{cfg}");
+        write(&dir.0, &module(next, extra), &cfg)?;
+        let found = core(&dir.0)?;
+        let (status, row) = proof(&dir.0, "High")?;
+        assert_eq!(status, Status::Violation, "{name}: {row:?}");
+        assert_eq!(
+            text(&row, "verdict"),
+            found["verdict"].as_str(),
+            "{name}: {found}"
+        );
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::from(true)),
+            "{name}: {row:?}"
+        );
+        let length = found["counterexample"]["trace"]["states"]
+            .as_array()
+            .map(Vec::len);
+        assert!(length.is_some(), "{name}: {found}");
+        assert_eq!(
+            row.get("depth"),
+            length.map(Json::from).as_ref(),
+            "{name}: {row:?}"
+        );
+    }
+    Ok(())
+}
+
 const STOPS: &str = r"x < 2 /\ x' = x + 1";
 
 /// #1873, #2029: Core finds `x = 2` deadlocked, and so does the proof; with
@@ -489,5 +543,46 @@ fn an_unproved_invariant_that_fails_first_wins_over_the_deadlock() -> Checked {
             "{name}: {row:?}"
         );
     }
+    Ok(())
+}
+
+/// Core needs far longer than the time limit to reach the violation the proof
+/// finds, so the proof reports its own validated one.
+#[test]
+fn a_time_stop_in_the_core_search_keeps_the_validated_violation() -> Checked {
+    let dir = folder("core-stopped")?;
+    let module = "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE s\n\
+        TypeInvariant == s \\in [1..28 -> BOOLEAN]\n\
+        Init == s = [i \\in 1..28 |-> FALSE]\n\
+        Next == \\E i \\in 1..28 : s' = [s EXCEPT ![i] = TRUE]\n\
+        Safe == \\E i \\in 1..28 : ~s[i]\n====\n";
+    write(
+        &dir.0,
+        module,
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n",
+    )?;
+    let mut request =
+        CheckRequest::new(dir.0.join("M.tla"), dir.0.join("M.cfg"), Strategy::Symbolic);
+    request.proof_key = ProofKey::None;
+    request.type_invariant = Some("TypeInvariant".to_owned());
+    request.mode = symbolic::Mode::PropertyProof {
+        property: "Safe".to_owned(),
+    };
+    request.budget.time_limit = Some(std::time::Duration::from_secs(20));
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    let row = rows.pop().ok_or("no row")?;
+    assert_eq!(outcome, Outcome::Done(Status::Violation), "{row:?}");
+    assert_eq!(
+        text(&row, "verdict"),
+        Some("invariant-violation"),
+        "{row:?}"
+    );
+    assert_eq!(
+        row.get("trace_validated"),
+        Some(&Json::from(true)),
+        "{row:?}"
+    );
+    assert!(row.get("core_search_stopped").is_some(), "{row:?}");
     Ok(())
 }

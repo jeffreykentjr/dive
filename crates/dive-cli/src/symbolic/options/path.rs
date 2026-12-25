@@ -1,4 +1,5 @@
-//! `symbolic-path` options: bounds, k-induction and path receipts.
+//! `symbolic-path` and `smt` options: bounds, k-induction, path receipts and
+//! the solver.
 
 use std::path::PathBuf;
 
@@ -10,6 +11,7 @@ use super::{Argument, Family};
 pub(in super::super) struct Path {
     write_receipt: Option<PathBuf>,
     verify_receipt: Option<PathBuf>,
+    pub solver: Option<PathBuf>,
 }
 
 impl Path {
@@ -28,6 +30,10 @@ impl Family for Path {
                 .push(super::super::int(key, argument.value()?)?),
             "--k-induction" => {
                 flags.k_induction = Some(super::super::int(key, argument.value()?)?);
+            }
+            "--solver" => {
+                self.solver = Some(PathBuf::from(argument.value()?));
+                flags.solver = true;
             }
             "--write-path-receipt" => {
                 self.write_receipt = Some(PathBuf::from(argument.value()?));

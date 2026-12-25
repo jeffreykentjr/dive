@@ -7,6 +7,16 @@ are in git history.
 
 - `--strategy symbolic` reads a guard that applies a function defined at the top level, such as `CanServe[e, c]`. It refused it.
 - `--strategy symbolic` counts generated states as TLC does for a guard definition that SANY levels constant but that names a state variable, as in an unused `LET` value.
+- `dive check` counts one successor for a constant definition used as an action through `LET`, such as `LET m == G IN m` with `G == TRUE \/ TRUE`, as TLC does. It generated one for each disjunct.
+- A `--property-proof` of a violated invariant reports the failure `dive check` reports: another invariant, a deadlock or an evaluation error that comes first, with its trace and exit code. It reported the proved invariant. If a time or memory budget stops the search for the first failure, it reports the validated violation it found, with `core_search_stopped`.
+- A global cfg entry on a standard operator also reaches it where it is passed as an operator or named in `WITH`, when another `INSTANCE` copy of the operator is in use.
+- A global cfg substitution for a Java-implemented operator, such as `Len <- M1`, no longer applies to another `INSTANCE` copy of it, such as `I!Len`, as in TLC.
+- A module-scoped value for a Java-implemented operator, such as `Nat = [M] {4}`, is ignored, as TLC ignores it; `dive check` used it. A module-scoped substitution for one reaches every copy, the same way on every run.
+- With a global value such as `Nat = {0, 1}` and a module-scoped entry for the same Java-implemented operator, `dive check --compat=tlc` uses the global value, as TLC does; its state count varied between runs.
+- With `H <- B` beside `B <- [M] E`, `H` has the body of `B`, as in TLC; it was given `E`. The symbolic strategies check such a configuration instead of refusing it. Where `B` is a constant without parameters, TLC also loses the entry on `B` and dive keeps it ([D-071](docs/tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target)).
+- The symbolic strategies evaluate `RECURSIVE` operators, also over sets and numbers that depend on the state. They refused them. Recursive functions and recursive `LET` are still refused. `--strategy compiled` answers `unsupported` when Core cannot replay its finding, such as a deadlock through a recursive action.
+- The symbolic strategies read `CASE` as a value, and labels. They refused these as `IR expression Case` and `IR expression Label`.
+- The symbolic strategies accept a field of a `LET` or bound value as an action guard; they refused it as `unsupported action guard: RecordSelect`.
 - `--strategy symbolic` reads a guard that TLC follows along several paths: a disjunction with a quantified arm, and `A => B` with a `B` that branches. It refused both.
 - The symbolic strategies store a record chosen as one value, such as `\E r \in S : f' = [f EXCEPT ![c] = r]`, in a function of records; they refused it as a function domain mismatch.
 - `--strategy symbolic` reads a `SPECIFICATION` that reaches `Init /\ [][Next]_v` through definition names, such as `LiveSpec == Spec /\ WF_v(Next)`. It refused it.
@@ -22,6 +32,7 @@ are in git history.
 - `--strategy compiled` checks layouts of 33 to 63 bits without index symmetry, keeping the states it reaches in a hash set bounded by half of `--max-memory`. It refused them with `wide compiled states require proved index symmetry`.
 - `--strategy symbolic` reads a guard that TLC follows along several paths: a disjunction with a quantified arm, and `A => B` with a `B` that branches. It refused both.
 - `dive check --strategy` accepts `--library-path` and `--module-path`, as `dive check` does. It rejected them, so a specification with modules in another directory could not be checked. `dive_api::symbolic::Revision` carries the directories.
+- `--strategy symbolic` and `symbolic-path` check a specification used as a property, such as `PROPERTY Abs!Spec` without fairness: its initial predicate on the initial states and its steps as an action property. They refused it.
 - `dive check --strategy` accepts `-deadlock`, which turns off deadlock checking as in `dive check`. It rejected the flag.
 - `--strategy symbolic` and `symbolic-path` check action properties, `PROPERTY [][A]_v`, and `PROPERTY []P`; they refused every `PROPERTY`. A violation exits 13 with a validated trace ending on the violating step. See the [symbolic guide](docs/user/symbolic.md).
 - The symbolic strategies decide inclusion in `Nat`, `Int` and sets built on them, as in `{x} \subseteq Nat`, and membership in a product such as `Nat \X Nat`. They refused these as `IR standard operator NaturalsNat`.
@@ -38,6 +49,7 @@ are in git history.
 - `dive check --strategy symbolic` applies `ACTION_CONSTRAINT` when it searches one revision exhaustively, and so does `--strategy symbolic-path`: rejected successors are counted and their invariants checked, as TLC does. It refused the configuration.
 - A cfg substitution that makes a definition call itself, such as `Op <- B` with `B(n) == IF n = 0 THEN 2 ELSE Op(n - 1)`, is checked as a recursive operator; `dive check` aborted with a stack overflow. Recursion deeper than Core's limit is refused, as for a `RECURSIVE` operator.
 - The symbolic strategies accept a configuration's operator substitutions, `Op <- Other`, and module-scoped ones, `Op <- [Module] Other`, which they refused. Operator constants with parameters, `Op(a) = v`, are still refused by name.
+- `dive check --strategy smt` checks invariants and deadlock up to `--path-bound N` steps, or with `--prove-inductive` proves the invariants inductive, using an SMT solver outside dive: `sail` on `PATH`, or a Z3-compatible binary given by `--solver`. Integers are unbounded. See the [symbolic guide](docs/user/symbolic.md#smt-solving).
 - `Bits!And` from a named instance, or from a `LOCAL INSTANCE` inside another module, has its TLA+ body, as in TLC. The local `Bits.class` replaced it, which could give a wrong verdict either way.
 - The symbolic strategies check models that use `INSTANCE` with any expression or operator substitution, such as `WITH sum <- x + y, Plus <- +`. They accepted only renamings and closed constants. Bound expressions may bind names, as in `CHOOSE`, and operators may be bound to a `LAMBDA`. An instance that binds a name to its own parameter is still refused.
 - A module-scoped cfg substitution such as `Op <- [M] S` also applies to uses of `Op` reached through `LOCAL INSTANCE`, as in TLC; `dive check` ignored it there.

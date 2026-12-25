@@ -81,6 +81,22 @@ path = "conformance/corpus/compiled-constraint"
 license = "MIT"
 layout = "examples-manifest"
 
+# `RECURSIVE` operators in the symbolic strategies, graded against the pinned
+# TLC.
+[[corpus]]
+id = "symbolic-recursion"
+path = "conformance/corpus/symbolic-recursion"
+license = "MIT"
+layout = "examples-manifest"
+
+# `CASE` values and labels in the symbolic strategies, graded against the
+# pinned TLC.
+[[corpus]]
+id = "symbolic-case-values"
+path = "conformance/corpus/symbolic-case-values"
+license = "MIT"
+layout = "examples-manifest"
+
 # The compiled search over a layout inferred from Init, graded against the
 # pinned TLC.
 [[corpus]]
@@ -929,6 +945,14 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
+# The SMT strategy: small models and mutants of them, graded against the
+# pinned TLC by scripts/symbolic/smt-differential.py (#1476).
+[[corpus]]
+id = "symbolic-smt"
+path = "conformance/corpus/symbolic-smt"
+license = "MIT"
+layout = "examples-manifest"
+
 # A record chosen as one value, stored in a function of records.
 [[corpus]]
 id = "symbolic-record-store"
@@ -947,6 +971,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "substitution-standard-set"
 path = "conformance/corpus/substitution-standard-set"
+license = "MIT"
+layout = "examples-manifest"
+
+# A field of a LET value as an action guard.
+[[corpus]]
+id = "symbolic-let-field"
+path = "conformance/corpus/symbolic-let-field"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -987,6 +1018,13 @@ path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
 
+# A specification used as a property: refinement in the symbolic strategies.
+[[corpus]]
+id = "symbolic-refinement"
+path = "conformance/corpus/symbolic-refinement"
+license = "MIT"
+layout = "examples-manifest"
+
 # Guards that TLC walks along several paths.
 [[corpus]]
 id = "symbolic-quantified-guard"
@@ -1005,5 +1043,20 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-function-guard"
 path = "conformance/corpus/symbolic-function-guard"
+layout = "examples-manifest"
+
+# One construct each of the transition form the symbolic lowering produces,
+# compared with TLC by scripts/symbolic/lowering-differential.py.
+[[corpus]]
+id = "symbolic-lowering"
+path = "conformance/corpus/symbolic-lowering"
+license = "Apache-2.0"
+layout = "examples-manifest"
+
+# A constant definition used as an action through `LET`, graded against the
+# pinned TLC.
+[[corpus]]
+id = "let-constant-action"
+path = "conformance/corpus/let-constant-action"
 license = "MIT"
 layout = "examples-manifest"

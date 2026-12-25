@@ -46,6 +46,7 @@ use crate::seal;
 ///     constraints: Vec::new(), explicit_deadlock: false, format: InputFormat::Safety,
 ///     init: body("Init")?, invariants: Vec::new(), next: body("Next")?,
 ///     overrides: Default::default(), profile: Profile::Tlc, specification: None,
+///     init_properties: Vec::new(),
 ///     step_properties: None, symmetry: None, ir: Arc::clone(&ir),
 /// };
 /// let bare = relation(&input)?;

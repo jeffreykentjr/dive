@@ -219,10 +219,15 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         Expr::Apply { callee, args } => {
             let args: &[Arg] = args;
             let (body, frame) = applied(cx, call, callee, args)?;
-            return recurse(cx, call, body, &frame, call.action_conjunct, emit);
+            let walked = recurse(cx, call, body, &frame, call.action_conjunct, emit);
+            return core::named_recursion(cx, &frame, walked);
         }
         Expr::Junction { kind, items, .. } => {
             return junction(cx, call, node.level, *kind, items, emit);
+        }
+        // `lab :: e` is `e`, in action position too.
+        Expr::Label { body, .. } => {
+            return recurse(cx, call, *body, call.env, call.action_conjunct, emit);
         }
         // `CHOOSE` names a value, not a choice of successors: TLC evaluates
         // it and tests the one Boolean.
@@ -486,7 +491,10 @@ fn walk_arm(
     guard: Bdd,
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
-    if false_arm(cx, call, formula)? {
+    // A recursive action ends where no state takes the arm.
+    if (call.env.unrolling.is_some() && cx.manager.is_false(&guard))
+        || false_arm(cx, call, formula)?
+    {
         return Ok(());
     }
     // TLC walks the selected arm in the IF's or CASE's own position.
@@ -532,7 +540,14 @@ fn names_state(ir: &dive_ir::Ir, def: dive_ir::DefId) -> bool {
             Expr::Let { defs: local, .. } => defs.extend(local.iter().copied()),
             _ => {}
         }
-        for op in node.op_refs() {
+        // TLC does not count an operator passed as an argument: one the callee
+        // applies gives the application a non-constant level by itself, and one
+        // it ignores names no state, whatever its body or unused `LET`s read.
+        let refs = match node {
+            Expr::Apply { callee, .. } => vec![callee],
+            _ => node.op_refs(),
+        };
+        for op in refs {
             if let OpRef::Def(d) = op {
                 defs.push(*d);
             }

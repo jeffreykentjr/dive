@@ -1,0 +1,35 @@
+{
+  "sources": [
+    "docs/user/checking.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/ArgumentCopyGlobal/ArgumentCopyGlobal.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/ArgumentCopyGlobal/ArgumentCopyGlobal.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/ArgumentCopyGlobal/ArgumentGen.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/ArgumentCopyGlobal/ArgumentOther.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}
