@@ -205,12 +205,16 @@ mod symbolic_std_guards;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
+#[path = "../symbolic_temporal.rs"]
+mod symbolic_temporal;
 #[path = "../symbolic_tlc_module.rs"]
 mod symbolic_tlc_module;
 #[path = "../symbolic_tuple_equality.rs"]
 mod symbolic_tuple_equality;
 #[path = "../symbolic_tuples.rs"]
 mod symbolic_tuples;
+#[path = "../symbolic_union_binders.rs"]
+mod symbolic_union_binders;
 #[path = "../symbolic_violation_depth.rs"]
 mod symbolic_violation_depth;
 #[path = "../symbolic_whole_layout.rs"]

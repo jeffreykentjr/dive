@@ -100,6 +100,18 @@ pub enum Ending {
     },
     /// The last state has no successor.
     Deadlock,
+    /// The behavior loops back to this state.
+    Lasso {
+        /// Its index.
+        back_to: usize,
+        /// The violated property.
+        property: String,
+    },
+    /// The behavior stutters for ever in its last state.
+    Stuttering {
+        /// The violated property.
+        property: String,
+    },
 }
 
 impl Ending {
@@ -111,6 +123,7 @@ impl Ending {
             Self::Property { .. } => "action-property-violation",
             Self::Initial { .. } => "property-violation",
             Self::Deadlock => "deadlock",
+            Self::Lasso { .. } | Self::Stuttering { .. } => "liveness-violation",
         }
     }
 
@@ -137,6 +150,11 @@ impl Ending {
                 ("name", Json::from(name.as_str())),
             ]),
             Self::Deadlock => Json::object([("kind", Json::from("deadlock"))]),
+            Self::Lasso { back_to, .. } => Json::object([
+                ("kind", Json::from("lasso")),
+                ("back_to", Json::from(*back_to as u64)),
+            ]),
+            Self::Stuttering { .. } => Json::object([("kind", Json::from("stuttering"))]),
         }
     }
 }
