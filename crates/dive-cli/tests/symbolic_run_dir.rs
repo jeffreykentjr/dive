@@ -114,7 +114,7 @@ fn replays(folder: &Path, run: &Path) -> Checked {
     std::fs::write(
         folder.join("Replay.tla"),
         "---- MODULE Replay ----\nEXTENDS violation\n\
-         Step == \\/ State0 /\\ Next /\\ State1' \\/ State1 /\\ Next /\\ State2'\n====\n",
+         Step == \\/ (State0 /\\ Next /\\ State1') \\/ (State1 /\\ Next /\\ State2')\n====\n",
     )?;
     std::fs::write(
         folder.join("Replay.cfg"),
