@@ -49,8 +49,9 @@ fn check(
         .revisions
         .first()
         .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
-    let input = smt_input(revision, request.profile())
-        .map_err(|error: ExportError| Error::refusal(format!("Dive frontend: {}", error.message())))?;
+    let input = smt_input(revision, request.profile()).map_err(|error: ExportError| {
+        Error::refusal(format!("Dive frontend: {}", error.message()))
+    })?;
     let system = dive_symbolic::lower::lower(&input)
         .map_err(|unsupported| Error::refusal(format!("smt: {}", unsupported.detail)))?;
     let check = Check {
@@ -345,7 +346,12 @@ Inv == <<"a">> \in {<<{}>>, <<"a">>}
         let system = dive_symbolic::lower::lower(&input)
             .unwrap_or_else(|unsupported| panic!("{}", unsupported.detail));
         let obligations = dive_smt::bounded(&system, 1).unwrap_or_else(|error| panic!("{error}"));
-        assert!(obligations.checks.iter().any(|q| q.question == Question::Fault));
+        assert!(
+            obligations
+                .checks
+                .iter()
+                .any(|q| q.question == Question::Fault)
+        );
         Ok(())
     }
 
