@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `--strategy symbolic-path --compat=tlc` refuses a non-tuple membership test on an empty Cartesian product read through `EXCEPT` or `:>`. It could report success where TLC stops with an error.
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
 - `--strategy smt` checks the kind of a value tested for membership in a record set or Cartesian product even when the set is empty. It could report success where TLC reports an evaluation error.
 - A module-scoped value on a definition is kept when a substitution such as `K <- Op` also targets it.

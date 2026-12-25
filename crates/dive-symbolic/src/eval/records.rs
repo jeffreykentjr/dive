@@ -17,6 +17,7 @@ use dive_ir::{ExprId, Field};
 use crate::bdd::Bdd;
 use crate::error::{Error, require, require_index_permutation};
 use crate::eval;
+use crate::input::Profile;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -270,7 +271,11 @@ pub fn cartesian(
     } else {
         Enumeration::Unproved
     };
-    Ok(Members::new(items, enumeration).into())
+    let mut result = Members::new(items, enumeration);
+    if cx.model.doc.profile == Profile::Tlc {
+        result.tuple_required = Some(cx.manager.constant(true));
+    }
+    Ok(result.into())
 }
 
 /// Where a selected set still requires a tuple for membership. A product
