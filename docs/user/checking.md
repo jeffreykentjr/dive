@@ -371,6 +371,11 @@ below holds in both profiles.
   that query's candidate. The same holds inside callbacks such as `SelectSeq`
   in an invariant that uses `ENABLED` through an `INSTANCE`, even when an inner
   variable shares a name with an outer one.
+- When a top-level action calls itself in one arm of an `IF`, Core can
+  follow a constant integer argument to the arm that assigns the next state.
+  For example, `Step(2)` can count down via `Step(k - 1)` to an assignment
+  at `k = 0`. This applies when splitting the next-state relation binds the
+  argument and the test and update use simple integer operations.
 - Pure, nonrecursive `ENABLED` queries work through `INSTANCE` constant and
   operator parameters when each instantiated variable maps to the root
   variable of the same name, including nested instances. A query body may call
