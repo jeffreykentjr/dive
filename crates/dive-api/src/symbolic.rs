@@ -674,9 +674,18 @@ fn exported(
         };
         let std = ir.def(d).std;
         let to = m.evaluator.redirected(d);
-        let configured = to != d
-            || (m.evaluator.value_override(d).is_some()
-                && others.iter().any(|(from, _)| ir.def(*from).std == std));
+        let competing = || {
+            use dive_config::ConstantEntry::{Assignment, Substitution};
+            cfg.constants.iter().any(|entry| match entry {
+                Assignment {
+                    name: n, module, ..
+                }
+                | Substitution {
+                    name: n, module, ..
+                } => module.is_some() && n.text == *name,
+            })
+        };
+        let configured = to != d || (m.evaluator.value_override(d).is_some() && competing());
         (!name.contains('!') && std.is_some() && configured).then_some((d, to))
     });
     let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
