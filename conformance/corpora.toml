@@ -1043,6 +1043,7 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-function-guard"
 path = "conformance/corpus/symbolic-function-guard"
+license = "MIT"
 layout = "examples-manifest"
 
 # One construct each of the transition form the symbolic lowering produces,
