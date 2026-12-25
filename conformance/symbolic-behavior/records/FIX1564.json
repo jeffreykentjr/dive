@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"FIX1564","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"FIX1564","entries":[
 {"answers":[{"depth":3,"distinct":3,"generated":4,"invariants":["TypeInvariant","Lexical"],"reused":false,"verdict":"success"}],"exit":0,"id":"closure-lexical","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Dynamic"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"closure-dynamic","tlc":[{"depth":3,"distinct":3,"generated":3,"length":3,"property":"Dynamic","verdict":"safety-violation"}]},
 {"answers":[{"depth":3,"distinct":3,"generated":4,"invariants":["TypeInvariant","Lazy"],"reused":false,"verdict":"success"}],"exit":0,"id":"closure-lazy","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
