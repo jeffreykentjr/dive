@@ -14,7 +14,7 @@ Named == Guard /\ Step
 InExists == \E i \in {1, 2} : Guard /\ Step
 InForall == (\A i \in {1, 2} : CHOOSE b \in BOOLEAN : b <=> x # i + 1) /\ Step
 InIf == (IF x < 4 THEN Guard ELSE FALSE) /\ Step
-InLet == (LET g == Guard IN g) /\ Step
+InLet == (LET two == 2 IN CHOOSE b \in BOOLEAN : b <=> x # two) /\ Step
 After == Step /\ Guard
 InArm == (Guard \/ x = 9) /\ Step
 Always == (CHOOSE b \in BOOLEAN : b <=> x < 4) /\ Step
