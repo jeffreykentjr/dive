@@ -337,6 +337,13 @@ pub fn apply(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let (bound, through) = callee(cx, op, env)?;
+    // A configured value replaces the definition, also where it is applied
+    // by name: the root module's `Nat` beside an `INSTANCE` copy of it.
+    if args.is_empty()
+        && let Some(value) = cx.model.overrides.get(&bound.def)
+    {
+        return Ok(value.clone());
+    }
     // The method of the pinned `Bits.class` replaces the definition's body.
     let native = cx.ir.defs().get(bound.def.index()).and_then(|def| def.std);
     if native == Some(StdOp::BitsAnd) {
@@ -1782,25 +1789,27 @@ fn builtin_name(op: BuiltinOp) -> String {
     format!("{op:?}")
 }
 
+/// The value the configuration gives the uses that name `op`, as in
+/// `Nat = {0, 1}`. A value on the root module's definition does not reach the
+/// uses of an `INSTANCE` copy (`I!Nat`), which keep the standard set.
+pub(crate) fn configured_std<'a>(cx: &'a Cx<'_>, op: StdOp) -> Option<&'a Value> {
+    cx.model
+        .overrides
+        .iter()
+        .find(|(def, _)| cx.ir.def(**def).std == Some(op) && cx.ir.reaches_std_uses(**def))
+        .map(|(_, value)| value)
+}
+
 /// Whether `set` is `Nat` (`Some(false)`) or `Int` (`Some(true)`), which
 /// have no finite value but whose membership is decided.
 pub(super) fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
-    // A configuration that gives `Nat` or `Int` a value (`CONSTANT Nat =
-    // {0, 1}`) replaces the set; the general path refuses it by name.
-    let replaced = cx.model.overrides.keys().any(|def| {
-        matches!(
-            cx.ir.def(*def).std,
-            Some(StdOp::NaturalsNat | StdOp::IntegersNat | StdOp::IntegersInt)
-        )
-    });
-    if replaced {
-        return Ok(None);
-    }
     Ok(match &eval::node(cx.ir, set)?.expr {
         Expr::Apply {
             callee: OpRef::Std(op @ (StdOp::NaturalsNat | StdOp::IntegersNat | StdOp::IntegersInt)),
             args,
-        } if args.is_empty() => Some(*op == StdOp::IntegersInt),
+        } if args.is_empty() && configured_std(cx, *op).is_none() => {
+            Some(*op == StdOp::IntegersInt)
+        }
         _ => None,
     })
 }
