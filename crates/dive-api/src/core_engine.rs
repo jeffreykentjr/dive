@@ -979,6 +979,18 @@ fn prepare_observed(
         })
         .collect();
     startup.extend(model.take_output());
+    // The binder's warnings, such as a constant-level invariant's, precede
+    // those of `SYMMETRY`.
+    let mut warnings: Vec<(u32, String)> = model
+        .output
+        .iter()
+        .filter_map(|m| match m {
+            dive_model::Message::Warning { code, message } => Some((code.code(), message.clone())),
+            dive_model::Message::Print(_) => None,
+        })
+        .collect();
+    warnings.append(&mut sym.warnings);
+    sym.warnings = warnings;
     let (store, mut plan, compile_time) = compiled.map_err(Early::Result)?;
     if let Some(observer) = debugger {
         if let Some(map) = &plan.code.source_map
