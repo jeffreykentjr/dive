@@ -7,6 +7,7 @@ are in git history.
 
 - The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
+- Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
