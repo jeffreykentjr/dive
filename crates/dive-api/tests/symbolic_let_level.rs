@@ -25,6 +25,10 @@ fn unused_let_values_count_as_tlc_does() {
         "UnusedOr",
         "UnusedConstant",
         "NamedConstant",
+        "NamedTwice",
+        "ReferencedConstant",
+        "ConstantImplies",
+        "InlineImplies",
     ] {
         let directory = repository(&format!(
             "conformance/corpus/symbolic-let-level/specifications/{model}"
