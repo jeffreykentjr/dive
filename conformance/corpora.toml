@@ -943,6 +943,13 @@ path = "conformance/corpus/scoreboard"
 license = "MIT"
 layout = "examples-manifest"
 
+# Invariants that are constants, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-constant-invariant"
+path = "conformance/corpus/symbolic-constant-invariant"
+license = "MIT"
+layout = "examples-manifest"
+
 # Action properties, `[][A]_v`, in the symbolic strategies (#1972).
 [[corpus]]
 id = "symbolic-step"
