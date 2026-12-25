@@ -104,13 +104,22 @@ fn named_predicates_answer_as_a_configuration_that_names_them() -> Checked {
         (initial, Some("Start"), None, "Start", "Next"),
         (initial, None, Some("Step"), "Init", "Step"),
         (initial, Some("Start"), Some("Step"), "Start", "Step"),
-        ("SPECIFICATION Spec\n", Some("Start"), Some("Step"), "Start", "Step"),
+        (
+            "SPECIFICATION Spec\n",
+            Some("Start"),
+            Some("Step"),
+            "Start",
+            "Step",
+        ),
         ("", Some("Start"), Some("Step"), "Start", "Step"),
     ];
     for strategy in strategies() {
         for (head, init, next, named_init, named_next) in cases {
             let what = format!("{strategy:?} {head:?} {init:?} {next:?}");
-            std::fs::write(&config, format!("INIT {named_init}\nNEXT {named_next}\n{TAIL}"))?;
+            std::fs::write(
+                &config,
+                format!("INIT {named_init}\nNEXT {named_next}\n{TAIL}"),
+            )?;
             let (expected, expected_rows) =
                 run(&request(&dir.0, strategy.clone(), &Predicates::default()))?;
             std::fs::write(&config, format!("{head}{TAIL}"))?;
@@ -146,7 +155,11 @@ fn named_predicates_change_the_verdict() -> Checked {
             Strategy::Symbolic,
             &predicates(init, next),
         ))?;
-        assert_eq!(outcome, Outcome::Done(status), "{init:?} {next:?}: {rows:?}");
+        assert_eq!(
+            outcome,
+            Outcome::Done(status),
+            "{init:?} {next:?}: {rows:?}"
+        );
     }
     Ok(())
 }
@@ -194,10 +207,7 @@ fn predicates_that_cannot_stand_in_are_usage_errors() -> Checked {
         predicates(Some("Start Step"), Some("Step")),
     ] {
         let request = request(&dir.0, Strategy::Symbolic, &named);
-        assert!(
-            symbolic::check(&request, &mut |_| {}).is_err(),
-            "{named:?}"
-        );
+        assert!(symbolic::check(&request, &mut |_| {}).is_err(), "{named:?}");
     }
     Ok(())
 }

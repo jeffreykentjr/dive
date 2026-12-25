@@ -107,7 +107,11 @@ impl Predicates {
                 continue;
             }
             text.push_str(source.get(copied..range.start).unwrap_or(""));
-            text.extend(statement.chars().map(|c| if c == '\n' { '\n' } else { ' ' }));
+            text.extend(
+                statement
+                    .chars()
+                    .map(|c| if c == '\n' { '\n' } else { ' ' }),
+            );
             copied = range.end;
         }
         text.push_str(source.get(copied..).unwrap_or(""));
@@ -157,19 +161,28 @@ mod tests {
         let source = "INIT Init\nNEXT \\* comment\n  Next\nINVARIANT A B\n";
         assert_eq!(roles(&named(Some("I"), None), source), some(["I", "Next"]));
         assert_eq!(roles(&named(None, Some("N")), source), some(["Init", "N"]));
-        assert_eq!(roles(&named(Some("I"), Some("N")), source), some(["I", "N"]));
+        assert_eq!(
+            roles(&named(Some("I"), Some("N")), source),
+            some(["I", "N"])
+        );
     }
 
     #[test]
     fn predicates_are_added_to_a_configuration_without_them() {
         let source = "INVARIANT A";
-        assert_eq!(roles(&named(Some("I"), Some("N")), source), some(["I", "N"]));
+        assert_eq!(
+            roles(&named(Some("I"), Some("N")), source),
+            some(["I", "N"])
+        );
     }
 
     #[test]
     fn both_predicates_replace_a_specification() {
         let source = "SPECIFICATION Spec\nINVARIANT A\n";
-        assert_eq!(roles(&named(Some("I"), Some("N")), source), some(["I", "N"]));
+        assert_eq!(
+            roles(&named(Some("I"), Some("N")), source),
+            some(["I", "N"])
+        );
         for one in [named(Some("I"), None), named(None, Some("N"))] {
             let error = one.apply(source, Options::dive()).expect_err("refused");
             assert!(error.to_string().contains("give both"), "{error}");
@@ -188,14 +201,23 @@ mod tests {
     #[test]
     fn a_name_is_one_identifier() {
         for bad in ["", "A B", "1", "INVARIANT", "A\nINVARIANT B"] {
-            assert!(named(Some(bad), None).apply("", Options::dive()).is_err(), "{bad}");
+            assert!(
+                named(Some(bad), None).apply("", Options::dive()).is_err(),
+                "{bad}"
+            );
         }
     }
 
     #[test]
     fn rejected_and_unchanged_text_is_returned_as_it_is() {
         let bad = "INIT\n";
-        assert_eq!(named(Some("I"), None).apply(bad, Options::dive()), Ok(bad.into()));
-        assert_eq!(Predicates::default().apply("x", Options::dive()), Ok("x".into()));
+        assert_eq!(
+            named(Some("I"), None).apply(bad, Options::dive()),
+            Ok(bad.into())
+        );
+        assert_eq!(
+            Predicates::default().apply("x", Options::dive()),
+            Ok("x".into())
+        );
     }
 }

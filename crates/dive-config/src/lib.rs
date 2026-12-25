@@ -73,8 +73,8 @@ pub use diagnostics::{Code, Diagnostic, Severity, TlcError};
 pub use dive_syntax::{TextRange, TextSize};
 pub use model::{Assignment, ConstantEntry, ModelConfig, Name};
 mod predicates;
-pub use predicates::{PredicateError, Predicates};
 pub use parser::{KEYWORDS, MAX_SET_NESTING, is_keyword};
+pub use predicates::{PredicateError, Predicates};
 pub use value::{ConfigValue, Spanned};
 
 /// The result of reading one cfg file.
