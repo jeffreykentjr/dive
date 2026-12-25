@@ -34,6 +34,14 @@ class Judgment(unittest.TestCase):
         self.assertIn("Inv == TRUE", text)
         self.assertIn("Next == ((x = 2) /\\ x' = x) \\/ x' = x", text)
 
+    def test_a_replaced_case_reads_the_predicate_through_a_constant(self) -> None:
+        text, config = MODULE.module(MODULE.REPLACED + "1 = 2")
+        self.assertIn("Bad == 1 = 2\nInv == K\n", text)
+        self.assertIn("CONSTANT K <- Bad", config)
+        text, config = MODULE.module(MODULE.CONSTRAINT + "1 = 2")
+        self.assertIn("Inv == TRUE", text)
+        self.assertIn("CONSTRAINT Bad", config)
+
     def test_the_cases_are_distinct(self) -> None:
         cases = MODULE.cases()
         self.assertEqual(len(cases), len(set(cases)))

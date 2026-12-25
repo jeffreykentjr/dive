@@ -637,7 +637,6 @@ impl Lower<'_> {
                 }
                 self.t(Term::Record(out))
             }
-            // `[a : S, b : T]` as a map over binds; the ADR has no record set.
             Expr::RecordSet(fields) => {
                 let mut binds = Vec::new();
                 let mut body = Vec::new();
@@ -648,7 +647,7 @@ impl Lower<'_> {
                     body.push((f.name.to_string(), self.t(Term::Bound(bind))));
                 }
                 let body = self.t(Term::Record(body));
-                self.t(Term::Map { binds, body })
+                self.t(Term::Product { binds, body })
             }
             Expr::FcnSet { domain, range } => {
                 let a = self.value(*domain, env)?;
@@ -705,7 +704,7 @@ impl Lower<'_> {
                     body.push(self.t(Term::Bound(bind)));
                 }
                 let body = self.t(Term::Tuple(body));
-                self.t(Term::Map { binds, body })
+                self.t(Term::Product { binds, body })
             }
             other => return Err(format!("construct {}", other.tag())),
         })
@@ -1411,6 +1410,10 @@ fn map_term(term: &Term, f: &mut impl FnMut(TermId) -> TermId) -> Term {
             binds: binds.iter().map(|(b, d)| (*b, f(*d))).collect(),
             body: f(*body),
         },
+        T::Product { binds, body } => T::Product {
+            binds: binds.iter().map(|(b, d)| (*b, f(*d))).collect(),
+            body: f(*body),
+        },
         T::SetOp(o, a, b) => T::SetOp(*o, f(*a), f(*b)),
         T::BigUnion(a) => T::BigUnion(f(*a)),
         T::Member(a, b) => T::Member(f(*a), f(*b)),
@@ -1470,6 +1473,16 @@ fn build(input: &SymbolicInput) -> R<System> {
     }
     if !input.action_constraints.is_empty() {
         return Err("ACTION_CONSTRAINT".into());
+    }
+    if let Some(property) = input
+        .step_properties
+        .as_ref()
+        .and_then(|steps| steps.first())
+    {
+        return Err(format!("action property {}", property.name));
+    }
+    if let Some(property) = input.init_properties.first() {
+        return Err(format!("initial property {}", property.name));
     }
     let ir = input.ir.clone();
     let root = |e: ExprId| -> Rc<Env> {

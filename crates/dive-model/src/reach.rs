@@ -47,6 +47,16 @@ pub(crate) fn unsupported(b: &Binder<'_>, model: &Model) -> Vec<Unsupported> {
             });
         }
     }
+    let copies: BTreeSet<&str> = b
+        .unbound_copies
+        .iter()
+        .filter(|(d, _)| used.get(d.index()).copied().unwrap_or(true))
+        .map(|&(_, what)| what)
+        .collect();
+    out.extend(copies.into_iter().map(|what| Unsupported {
+        feature: what.to_owned(),
+        kind: UnsupportedKind::Feature,
+    }));
     if !model.implied_temporals.is_empty() {
         let names: Vec<&str> = model
             .implied_temporals

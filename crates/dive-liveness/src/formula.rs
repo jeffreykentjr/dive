@@ -14,6 +14,76 @@ pub(crate) use solution::{
     CycleConditions, FactoredSolutions, SolutionGroup, StreettPair, decompose, streett,
 };
 
+/// A boolean formula over atoms: its nodes, children first, and its root.
+pub type Boolean = (Vec<Node>, usize);
+
+/// One conjunction of cycle conditions, as plain boolean formulas.
+#[derive(Clone, Debug)]
+pub struct Alternative {
+    /// Each must hold on every recurrent edge.
+    pub always: Vec<Boolean>,
+    /// Each must hold infinitely often.
+    pub recurring: Vec<Boolean>,
+}
+
+/// A tableau with its alternative cycle conditions.
+#[derive(Clone, Debug)]
+pub struct Component {
+    /// The temporal core's tableau.
+    pub tableau: Tableau,
+    /// Alternative conditions.
+    pub alternatives: Vec<Alternative>,
+}
+
+/// The decomposed search problem.
+#[derive(Clone, Debug)]
+pub struct Decomposed {
+    /// Alternative components.
+    pub components: Vec<Component>,
+    /// Strong fairness pairs: `FG persistent \/ GF recurring`.
+    pub pairs: Vec<(Boolean, Boolean)>,
+}
+
+/// Splits `formula` into tableaux, cycle conditions and fairness pairs.
+///
+/// # Errors
+/// A construction limit.
+pub fn split(formula: &Formula, limits: Limits) -> Result<Decomposed, FormulaError> {
+    let factored = match streett(formula, limits) {
+        Ok(factored) => factored,
+        Err(FormulaError::Limit("solution decomposition work")) => FactoredSolutions {
+            groups: decompose(formula, limits)?,
+            pairs: Vec::new(),
+        },
+        Err(error) => return Err(error),
+    };
+    let components = factored
+        .groups
+        .into_iter()
+        .map(|group| {
+            Ok(Component {
+                tableau: compile_residual(&group.core, limits)?,
+                alternatives: group
+                    .alternatives
+                    .iter()
+                    .map(|c| Alternative {
+                        always: c.always.iter().map(Recurrence::parts).collect(),
+                        recurring: c.recurring.iter().map(Recurrence::parts).collect(),
+                    })
+                    .collect(),
+            })
+        })
+        .collect::<Result<Vec<_>, FormulaError>>()?;
+    Ok(Decomposed {
+        components,
+        pairs: factored
+            .pairs
+            .iter()
+            .map(|p| (p.persistent.parts(), p.recurring.parts()))
+            .collect(),
+    })
+}
+
 /// The evaluation domain of an atomic predicate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AtomKind {
