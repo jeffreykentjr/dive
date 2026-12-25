@@ -362,6 +362,14 @@ breadth-first `depth`, as Core does. `generated` counts every initial state
 and every enabled action witness, including duplicates and self-loops. Counts
 above 2^53 are exact JSON integers.
 
+In `Init`, each true arm of a constant disjunction or witness of a bounded
+constant existential contributes a choice while any variable remains
+unassigned. For example, if `x` is the only variable, `(TRUE \/ TRUE) /\ x = 0`
+generates the initial state twice. Moving the disjunction after `x = 0`
+generates it once. This also applies when a configuration replacement
+supplies the disjunction. An indexed replacement such as `K[0]` tests a
+single function value in `Init`.
+
 A failing invariant or a deadlock gives a shortest counterexample, validated
 by replay, with `verdict: "invariant-violation"` or `"deadlock"`, the `depth`
 (the number of states in the counterexample) and the `ending`. The search checks every state of a breadth-first layer

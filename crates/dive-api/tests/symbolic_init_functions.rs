@@ -414,3 +414,51 @@ TypeOK == x \in 0..1 /\ y \in 0..1
     }
     Ok(())
 }
+
+/// A second alternative can fail after the first has yielded a valid state.
+/// An indexed guard instead contributes one initial witness.
+#[test]
+fn replaced_initial_guards_check_later_failures_and_replay() -> Checked {
+    let dir = folder("initial-replacement")?;
+    let config = format!("{CONFIG}CONSTANT K <- G\nINVARIANT Safe\n");
+    for (body, init, expected) in [
+        (r"[i \in 0..1 |-> i = 0 \/ TRUE]", "K[0]", Status::Success),
+        (r"\E i \in 1..2 : TRUE", "K", Status::Success),
+        (r"TRUE \/ (1 \div 0 = 1)", "K", Status::Unsupported),
+        (r"TRUE \/ TRUE", "K", Status::Violation),
+    ] {
+        let x = u8::from(expected == Status::Violation);
+        let source = format!(
+            r"---- MODULE Ring ----
+EXTENDS Integers
+VARIABLES x, y
+CONSTANT K
+G == {body}
+Init == {init} /\ x = {x} /\ y = 0
+Next == UNCHANGED <<x, y>>
+TypeOK == x \in 0..1 /\ y \in 0..1
+Safe == x = 0
+====
+"
+        );
+        write(&dir.0, &source, &config)?;
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let request =
+                CheckRequest::new(dir.0.join("Ring.tla"), dir.0.join("Ring.cfg"), strategy);
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            assert_eq!(outcome, Outcome::Done(expected), "{body}: {rows:?}");
+            let row = rows.last().ok_or("no row")?;
+            if expected == Status::Violation {
+                assert_eq!(field(row, "trace_validated")?, &Json::from(true));
+                assert_eq!(field(row, "depth")?, &Json::from(1_u64));
+            } else if expected == Status::Unsupported {
+                assert_eq!(field(row, "reason")?, &Json::from("division by zero"));
+            } else {
+                let generated = if init == "K" { 3_u64 } else { 2 };
+                assert_eq!(field(row, "generated")?, &Json::from(generated));
+            }
+        }
+    }
+    Ok(())
+}
