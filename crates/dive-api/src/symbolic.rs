@@ -709,15 +709,23 @@ fn initial(m: &dive_model::Model, exported: &Exported) -> Result<(Arc<Ir>, ExprI
         .ok_or_else(|| internal("initial predicates"))
 }
 
+/// Whether the configuration itself asks for deadlock checking, which
+/// `-deadlock` overrides.
+fn explicit_deadlock(cfg: &dive_config::ModelConfig, no_deadlock: bool) -> bool {
+    !no_deadlock && cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value)
+}
+
 fn bind(
     ir: &Arc<Ir>,
     config: &str,
     format: InputFormat,
     profile: Profile,
     applies: Applies,
+    no_deadlock: bool,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
-    let (reading, binding) = profile_options(profile);
+    let (reading, mut binding) = profile_options(profile);
+    binding.no_deadlock = no_deadlock;
     let parsed = dive_config::parse_with(config, reading);
     let reason = parsed.error().map_or_else(
         || "invalid configuration".to_owned(),
@@ -809,7 +817,7 @@ fn bind(
         check_deadlock: m.settings.check_deadlock,
         constants,
         constraints,
-        explicit_deadlock: cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value),
+        explicit_deadlock: explicit_deadlock(&cfg, no_deadlock),
         format,
         init,
         invariants,
@@ -974,7 +982,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default()))
+    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default(), false))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -1047,7 +1055,7 @@ pub(in crate::symbolic) fn read_and_bind(
         dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile, applies))
+    on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))
 }
 
 /// Where the modules of `revision` are searched for.

@@ -42,18 +42,7 @@ pub(super) fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), 
         | Expr::Var { primed: false, .. } => true,
         // TLC walks the conclusion of `A => B` as an action where A holds,
         // so B could count several witnesses; a single test counts one.
-        Expr::Implies(_, conclusion) => {
-            let conclusion = unlabeled(ir, eval::node(ir, *conclusion)?)?;
-            match &conclusion.expr {
-                Expr::Bool(_)
-                | Expr::Const(_)
-                | Expr::Var { .. }
-                | Expr::Not(_)
-                | Expr::Equiv(..) => true,
-                Expr::Builtin { op, .. } => guard_builtin(*op),
-                _ => one_path(ir, conclusion, 0)?,
-            }
-        }
+        Expr::Implies(_, conclusion) => one_test(ir, eval::node(ir, *conclusion)?)?,
         Expr::Quant {
             kind: QuantKind::Forall,
             body,
@@ -69,6 +58,16 @@ pub(super) fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), 
         admitted,
         &format!("unsupported action guard: {}", node.expr.tag()),
     )
+}
+
+/// Whether the conclusion `node` of an implication is read as one test.
+pub(super) fn one_test(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<bool, Error> {
+    let node = unlabeled(ir, node)?;
+    Ok(match &node.expr {
+        Expr::Bool(_) | Expr::Const(_) | Expr::Var { .. } | Expr::Not(_) | Expr::Equiv(..) => true,
+        Expr::Builtin { op, .. } => guard_builtin(*op),
+        _ => one_path(ir, node, 0)?,
+    })
 }
 
 /// Whether `node` is a formula over the current state that TLC's successor
