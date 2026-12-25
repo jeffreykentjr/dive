@@ -441,7 +441,7 @@ impl Run<'_> {
                 }
                 set_of(out)?
             }
-            Term::Map { binds, body } => {
+            Term::Map { binds, body } | Term::Product { binds, body } => {
                 let mut envs = vec![env.clone()];
                 for (bind, domain) in binds {
                     let mut next = Vec::new();

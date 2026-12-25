@@ -379,6 +379,8 @@ pub enum Node {
         fc: P,
         /// The argument.
         arg: P,
+        /// In a direct Init guard the domain can require an eager build.
+        initial: bool,
     },
     /// The body of a recursive function `f[x \in S] == e`: checks that the
     /// argument in `slot` is in `domain`, then evaluates `body`.
