@@ -30,6 +30,8 @@ fn branching_guards_agree_with_tlc() {
         "ForallExistsBad",
         "PaintImplies",
         "PaintNestedArm",
+        "ChooseArm",
+        "ChooseDefinitionArm",
     ] {
         let directory = repository(&format!(
             "conformance/corpus/symbolic-quantified-guard/specifications/{model}"
