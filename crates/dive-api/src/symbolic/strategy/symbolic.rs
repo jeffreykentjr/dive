@@ -198,13 +198,13 @@ pub(super) fn export(
         && request.write_predicate.is_none()
         && request.verify_predicate.is_none();
     read_and_bind(
-        &revision.module,
-        &revision.config,
+        revision,
         InputFormat::Safety,
         request.profile(),
         Applies {
             failing_views: searches,
             action_constraints: searches && matches!(request.strategy, Strategy::Symbolic),
+            action_properties: searches && matches!(request.strategy, Strategy::Symbolic),
         },
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))

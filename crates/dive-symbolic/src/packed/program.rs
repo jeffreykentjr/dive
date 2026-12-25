@@ -248,6 +248,7 @@ pub struct Program {
     pub ranks: Option<Ranks>,
     /// The size of the exact membership bitset: the orbit capacity on a
     /// 64-bit word, else one bit per row.
+    /// 0 for a wide program without orbits, whose search keeps the rows.
     pub membership_bits: u64,
     /// The decision nodes the generator emitted.
     pub decision_nodes: usize,

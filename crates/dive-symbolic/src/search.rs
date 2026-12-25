@@ -23,6 +23,7 @@ use crate::partition;
 use crate::pyjson::Json;
 use crate::report::{Count, Ending, Row};
 use crate::schedule;
+use crate::step_box;
 use crate::witness::Trace;
 
 /// Which set a layer expanded.
@@ -381,10 +382,22 @@ fn walk(
                 ending,
             });
         }
+        let expanded = cx.manager.and(&frontier, &constraint)?;
         let successors = forward.image(cx, &sources)?;
         let unseen = cx.manager.not(&reached)?;
         frontier = cx.manager.and(&successors, &unseen)?;
         reached = cx.manager.or(&reached, &frontier)?;
+        if let Some((ending, target)) = broken_step(cx, &expanded, &frontier)? {
+            if let Some(retained) = &mut layers {
+                retained.push(target.clone());
+            }
+            return Ok(Walk::Violation {
+                layers,
+                depth: depth + 1,
+                target,
+                ending,
+            });
+        }
         if layers.is_some() && history_budget.is_some_and(|cap| cx.manager.stats().nodes >= cap) {
             layers = None;
             drop((sources, successors, unseen));
@@ -401,6 +414,22 @@ fn walk(
         depth: admitted_depth,
         reached,
     })
+}
+
+/// The action property a step from `expanded` breaks, with the successors
+/// of those steps, unless a state of `frontier` fails an invariant: TLC
+/// reads that before the step. Earlier layers' steps passed when they were
+/// expanded.
+fn broken_step(
+    cx: &mut Cx<'_>,
+    expanded: &Bdd,
+    frontier: &Bdd,
+) -> Result<Option<(Ending, Bdd)>, Error> {
+    let Some(broken) = step_box::violation(cx, expanded)? else {
+        return Ok(None);
+    };
+    let first = first_violation(cx, frontier)?;
+    Ok((!matches!(first, Some((Ending::Invariant { .. }, _)))).then_some(broken))
 }
 
 /// The successors of `sources` by the steps an `ACTION_CONSTRAINT`
