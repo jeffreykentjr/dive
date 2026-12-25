@@ -97,6 +97,7 @@ fn replay_checks(
         library_paths: revision.library_paths.clone(),
         module_paths: revision.module_paths.clone(),
         no_deadlock: revision.no_deadlock,
+        predicates: revision.predicates.clone(),
         ..TraceOptions::default()
     };
     let document = TraceDoc::from_json(trace)?;

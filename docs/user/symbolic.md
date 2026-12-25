@@ -431,6 +431,22 @@ model reaches, restarting with more bits when a new member appears. The final
 pass must cover every reachable state before it reports success. The row adds
 `refinement_rounds` and `learned_members`.
 
+## Choose the predicates
+
+`--init NAME` and `--next NAME` check other predicates than the configuration
+names, without editing it:
+
+```sh
+dive check Counter.tla --strategy symbolic-path --path-bound 1 --init IndInv --next Next
+```
+
+Each one replaces the configuration's `INIT` or `NEXT`, and the check answers as
+it would for a configuration that names them. A `SPECIFICATION` is replaced as a
+whole, fairness included, so it takes both options; where it assumes fairness
+and there is a `PROPERTY`, the check is `unsupported`. `dive check` without a
+strategy takes them too, and `dive validate-trace` needs the same ones to replay
+a trace of such a check.
+
 ## Prove safety by induction
 
 ```sh
@@ -716,7 +732,10 @@ The verdict is `inconclusive`, with a `reason` and exit status 3,
 when the solver answers `unknown` (each question has a fixed resource limit,
 reported as `resource_limit`), when a step from an arbitrary typed state breaks
 an invariant, or when some operator could be applied outside its domain or
-type or some values that do not compare could be compared. A counterexample
+type or some values that do not compare could be compared. For example,
+when `x` is an integer, `x \notin [a : {}]` tests a non-record for membership
+in a record set. The check is inconclusive even though the set is empty.
+A counterexample
 with an integer beyond 64 bits is also `inconclusive`. Constructs without an encoding are refused by name, among them recursive
 operators, folds, `ACTION_CONSTRAINT`, `CHOOSE` with more than one witness
 over non-integers, and `\o`, `SubSeq` and `SelectSeq`.
