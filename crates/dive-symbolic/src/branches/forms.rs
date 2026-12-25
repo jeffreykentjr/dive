@@ -31,8 +31,9 @@ pub(super) fn walk(
 
 /// `f[e]` for a function `f` defined at the top level, while a variable is
 /// unassigned. A function computed at start-up is one test, including
-/// when an operator argument returns before reading a variable. Otherwise
-/// TLC walks the body with the argument bound, one witness for each path.
+/// when an operator argument returns before reading a variable. A name
+/// replaced by the configuration gives the definition itself, so TLC
+/// walks the body with the argument bound even for a constant function.
 fn application(
     cx: &mut Cx<'_>,
     call: &Call<'_>,
@@ -40,12 +41,15 @@ fn application(
     arg: ExprId,
     emit: &mut EmitBranch<'_>,
 ) -> Result<bool, Error> {
-    if call.init || call.assigned.len() >= cx.model.names.len() {
+    if call.init {
         return Ok(false);
     }
     let ir = cx.ir;
-    let Expr::Def(def) = eval::node(ir, fcn)?.expr else {
-        return Ok(false);
+    let replacement = ir.walked(fcn);
+    let def = match (replacement, &eval::node(ir, fcn)?.expr) {
+        (Some(def), _) => def,
+        (None, Expr::Def(def)) => *def,
+        _ => return Ok(false),
     };
     let definition = ir.def(def);
     if definition.std.is_some()
@@ -110,8 +114,10 @@ fn application(
         cx.manager.is_false(&outside),
         "function applied outside its domain",
     )?;
-    if ir.is_precomputed_function(def)
-        || (definition.level == Level::Constant && !names_state(ir, def))
+    if call.assigned.len() >= cx.model.names.len()
+        || (replacement.is_none()
+            && (ir.is_precomputed_function(def)
+                || (definition.level == Level::Constant && !names_state(ir, def))))
     {
         yield_guard(cx, call, emit)?;
         return Ok(true);
@@ -146,7 +152,8 @@ fn implication(
             eval::node(cx.ir, call.expr)?.level,
             Level::Constant | Level::State
         )
-        || one_test(cx.ir, eval::node(cx.ir, conclusion)?)?
+        || (!cx.ir.walks_replacement(conclusion)
+            && one_test(cx.ir, eval::node(cx.ir, conclusion)?)?)
     {
         return Ok(false);
     }

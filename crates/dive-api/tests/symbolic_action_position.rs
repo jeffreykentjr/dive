@@ -60,8 +60,7 @@ const COUNTED: &[&str] = &[
     "\\E i \\in P : Ok(i) /\\ Step(i)",
     // A state-level conjunction around the disjunction.
     "\\E i \\in P : Both(i) /\\ Step(i)",
-    // A LET body. A disjunction named by a LET definition stays refused
-    // as `unsupported action guard: Local`.
+    // A LET body.
     "\\E i \\in P : (LET j == i IN j = 1 \\/ x # 2) /\\ Step(i)",
     // The arm an IF selects.
     "\\E i \\in P : (IF x < 2 THEN Ok(i) ELSE FALSE) /\\ Step(i)",
@@ -172,9 +171,9 @@ fn an_overlap_after_every_assignment_is_refused() -> Checked {
     Ok(())
 }
 
-/// A disjunction named by a LET definition is not walked; it stays refused by name.
+/// A LET value used as an action keeps both witnesses wherever the arms overlap.
 #[test]
-fn a_let_named_disjunction_is_refused() -> Checked {
+fn a_let_named_disjunction_counts_each_arm() -> Checked {
     let dir = folder("let-named")?;
     write(
         &dir.0,
@@ -183,10 +182,12 @@ fn a_let_named_disjunction_is_refused() -> Checked {
     let core = core(&dir.0)?;
     assert_eq!(core["verdict"], "success", "{core}");
     let (status, row) = symbolic(&dir.0)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        field(&row, "reason")?,
-        &Json::from("unsupported action guard: Local")
-    );
+    assert_eq!(status, Status::Success, "{row:?}");
+    // Pinned TLC at one worker counts the initial state, three steps
+    // from each state at x = 0 and 1, and one from each state at x = 2.
+    for (key, expected) in [("distinct", 12_u64), ("generated", 29), ("depth", 7)] {
+        assert_eq!(field(&row, key)?, &Json::from(expected), "{key}: {row:?}");
+        assert_eq!(number(&core, key)?, Json::from(expected), "{key}: {core}");
+    }
     Ok(())
 }

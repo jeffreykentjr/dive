@@ -216,7 +216,9 @@ reached state. A value read under more than 1,024 distinct contexts, as in
 a chain of `LET` values that each read the one before under its own `IF`,
 is refused as `a LET value read under too many contexts`. An operator argument that can fail is read where the body uses it. A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
-TLC explores each when it computes successors. A constant definition without
+TLC explores each when it computes successors. An argument used as an action
+keeps its branches even if a previous conjunct tested its value. This can
+increase the generated count ([D-047](../tlc-differences.md#d-047-forced-boolean-formals)). A constant definition without
 arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
 evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as
@@ -304,6 +306,12 @@ An action guard can apply a function defined at the top level, such as
 `CanServe[e, c]`. A lookup counts once if the checker computed the whole
 function at start-up. Otherwise the checker follows the enabled paths
 through the function body with the indices bound.
+A configuration entry such as `K <- G` gives the action guard `K` the body
+of `G`. While a successor variable remains unassigned, a guard such as
+`G == \E i \in 1..2 : TRUE` contributes two witnesses through `K`, even
+when a direct use of `G` reads a single Boolean. The same rule applies
+when `K[x]` selects a branch of a function supplied by the configuration.
+After all successor variables are assigned, the guard is one test.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator: it is refused with `index outside

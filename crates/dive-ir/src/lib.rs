@@ -1125,12 +1125,9 @@ impl Ir {
         out
     }
 
-    /// A copy of this IR that marks the references an action may walk in
-    /// place of testing, because the configuration put a disjunctive
-    /// definition there: TLC's lookup gives that definition itself, not its
-    /// value. A constant of `constants` stands for its definition, and each
-    /// of `definitions` for itself. [`Ir::walked`] reads the marks; the
-    /// expressions are unchanged.
+    /// Marks the references an action walks because the configuration
+    /// replaces them with a definition that can yield several witnesses.
+    /// Other uses still read the value. [`Ir::walked`] reads these marks.
     #[must_use]
     pub fn with_walked_replacements(
         &self,
@@ -1138,16 +1135,38 @@ impl Ir {
         definitions: &[DefId],
     ) -> Self {
         let mut out = self.clone();
-        for (i, node) in self.exprs.iter().enumerate() {
-            let to = match &node.expr {
-                Expr::Const(c) => constants.iter().find(|(from, _)| from == c).map(|x| x.1),
-                Expr::Def(d) => definitions.contains(d).then_some(*d),
-                _ => None,
+        let target = |e| match self.expr(e) {
+            Expr::Const(c) => constants.iter().find(|(from, _)| from == c).map(|x| x.1),
+            Expr::Def(d) => definitions.contains(d).then_some(*d),
+            _ => None,
+        };
+        for i in 0..self.exprs.len() {
+            let expr = ExprId::from_index(i);
+            let Some(mut to) = target(expr) else {
+                continue;
             };
-            if let Some(to) = to
-                && self.disjunctive(self.def(to).body, 0)
-            {
-                out.walked.insert(ExprId::from_index(i), to);
+            // A chain K <- H, H == L, L <- G also gives G's constructor
+            // when K is applied. Stop at an ordinary (unreplaced) name.
+            for _ in 0..constants.len() + definitions.len() {
+                let Some(next) = target(self.def(to).body) else {
+                    break;
+                };
+                to = next;
+            }
+            let choice = |e| {
+                matches!(
+                    self.expr(e),
+                    Expr::Junction {
+                        kind: JunctionKind::Or,
+                        ..
+                    } | Expr::Quant {
+                        kind: QuantKind::Exists,
+                        ..
+                    } | Expr::FcnCons { .. }
+                )
+            };
+            if self.guard_contains(self.def(to).body, choice, target) {
+                out.walked.insert(expr, to);
             }
         }
         out
@@ -1160,23 +1179,56 @@ impl Ir {
         self.walked.get(&e).copied()
     }
 
-    /// Whether `e` holds a disjunction where an action walking it would take
-    /// each disjunct.
-    fn disjunctive(&self, e: ExprId, depth: u32) -> bool {
-        let next = |e| depth < 64 && self.disjunctive(e, depth + 1);
-        match &self.node(e).expr {
-            Expr::Junction {
-                kind: JunctionKind::Or,
-                ..
-            } => true,
-            Expr::Junction { items, .. } => items.iter().any(|&i| next(i)),
-            Expr::Label { body, .. } | Expr::Selected(body) | Expr::Let { body, .. } => next(*body),
-            Expr::If { then, other, .. } => next(*then) || next(*other),
-            Expr::Case { arms, other } => {
-                arms.iter().any(|a| next(a.value)) || other.is_some_and(next)
+    /// Whether an action walks a replacement inside this guard. A
+    /// conjunction or implication can hide the replaced reference from a
+    /// caller that would otherwise read the whole guard as one test.
+    #[must_use]
+    pub fn walks_replacement(&self, e: ExprId) -> bool {
+        !self.walked.is_empty() && self.guard_contains(e, |e| self.walked(e).is_some(), |_| None)
+    }
+
+    /// Follow only positions walked as actions. Conditions and ordinary
+    /// references are values. Substitutions may refer back to one another.
+    fn guard_contains(
+        &self,
+        e: ExprId,
+        matches: impl Fn(ExprId) -> bool,
+        target: impl Fn(ExprId) -> Option<DefId>,
+    ) -> bool {
+        let mut pending = vec![e];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(e) = pending.pop() {
+            if !seen.insert(e) {
+                continue;
             }
-            _ => false,
+            if matches(e) {
+                return true;
+            }
+            match self.expr(e) {
+                Expr::Junction { items, .. } => pending.extend(items.iter().copied()),
+                Expr::Label { body, .. }
+                | Expr::Selected(body)
+                | Expr::Let { body, .. }
+                | Expr::Implies(_, body)
+                | Expr::FcnApply { fcn: body, .. }
+                | Expr::Quant {
+                    kind: QuantKind::Forall,
+                    body,
+                    ..
+                } => pending.push(*body),
+                Expr::If { then, other, .. } => pending.extend([*then, *other]),
+                Expr::Case { arms, other } => {
+                    pending.extend(arms.iter().map(|a| a.value));
+                    pending.extend(*other);
+                }
+                _ => {
+                    if let Some(def) = target(e) {
+                        pending.push(self.def(def).body);
+                    }
+                }
+            }
         }
+        false
     }
 
     /// A copy in which each use of a constant `c` without parameters reads

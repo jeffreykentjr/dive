@@ -1786,8 +1786,8 @@ Next == Use(x = 0 \/ x = 0)
 TLC evaluates `p` once for `p = TRUE` and then reuses that Boolean for the
 second conjunct, so it emits one successor. Without the first conjunct, TLC
 expands `x = 0 \/ x = 0` as an action and emits two identical successors.
-dive always expands an argument used as an action, whatever an earlier
-conjunct evaluated, so it emits two identical successors in both cases.
+Core and symbolic search expand an argument used as an action, whatever an earlier
+conjunct evaluated, so each emits two identical successors in both cases.
 
 With `Init == x = 0`, TLC generates 2 states for this `Next` and dive 3, with
 the same 1 distinct state, depth 1 and successful verdict. Nothing else

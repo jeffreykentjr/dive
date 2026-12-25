@@ -1128,3 +1128,57 @@ INIT Init
 NEXT Next
 INVARIANT TypeInvariant
 '''
+
+[[entry]]
+id = "local-guard-safe"
+kind = "source"
+revisions = [["Guard.tla", "Guard.cfg"]]
+[entry.files."Guard.tla"]
+text = '''
+---- MODULE Guard ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in BOOLEAN
+Init == x = TRUE
+Ap(F(_), v) == F(v)
+Next == /\ (LET y == x IN y)
+        /\ Ap(LAMBDA y : y, x)
+        /\ (\E b \in {TRUE} : b)
+        /\ (LET d == IF x THEN TRUE ELSE 1 \div 0 = 0 IN d)
+        /\ x' = TRUE
+Inv == x
+====
+'''
+[entry.files."Guard.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant Inv
+'''
+
+[[entry]]
+id = "local-guard-bad"
+kind = "source"
+revisions = [["Guard.tla", "Guard.cfg"]]
+[entry.files."Guard.tla"]
+text = '''
+---- MODULE Guard ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in BOOLEAN
+Init == x = TRUE
+Ap(F(_), v) == F(v)
+Next == /\ (LET y == x IN y)
+        /\ Ap(LAMBDA y : y, x)
+        /\ (\E b \in {TRUE} : b)
+        /\ (LET d == IF x THEN TRUE ELSE 1 \div 0 = 0 IN d)
+        /\ x' = FALSE
+Inv == x
+====
+'''
+[entry.files."Guard.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant Inv
+'''
