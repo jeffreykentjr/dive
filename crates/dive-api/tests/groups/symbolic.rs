@@ -175,6 +175,8 @@ mod symbolic_record_init;
 mod symbolic_record_store;
 #[path = "../symbolic_recursion.rs"]
 mod symbolic_recursion;
+#[path = "../symbolic_refinement.rs"]
+mod symbolic_refinement;
 #[path = "../symbolic_rejection_diagnostics.rs"]
 mod symbolic_rejection_diagnostics;
 #[path = "../symbolic_repeated_assignment.rs"]
@@ -191,6 +193,8 @@ mod symbolic_set_map;
 mod symbolic_set_to_seq;
 #[path = "../symbolic_sets_of_sets.rs"]
 mod symbolic_sets_of_sets;
+#[path = "../symbolic_smt.rs"]
+mod symbolic_smt;
 #[path = "../symbolic_state_guards.rs"]
 mod symbolic_state_guards;
 #[path = "../symbolic_state_index.rs"]

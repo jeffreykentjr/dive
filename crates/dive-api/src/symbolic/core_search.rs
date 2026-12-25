@@ -246,7 +246,7 @@ pub(super) fn first_failure(
             status,
         )),
         _ => Err(Error::refusal(format!(
-            "Core found no trace for a reachable deadlock ({verdict})"
+            "Core found no trace for a reachable failure ({verdict})"
         ))),
     }
 }

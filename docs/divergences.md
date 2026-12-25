@@ -2107,3 +2107,16 @@ checks of several revisions refuse any other view. Under `--compat=tlc` they
 refuse a configuration with `VIEW`. Corpus: `symbolic-alias` `ViewHides`;
 tests: `crates/dive-api/tests/symbolic_alias.rs`. See [the user
 explanation](tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
+
+## D-072 SMT reports no verdict where an evaluation may fail
+
+The transition form raises a partial operator's failure under a quantifier, set
+map or function constructor when any element would fail, although TLC stops at
+the element that decides the result. `--strategy smt` therefore reports
+`inconclusive`, never an evaluation error, when such a failure can be reached,
+including on models where TLC succeeds. The same holds for a set written with
+members of different kinds that TLC never sorts, and for comparisons that TLC
+settles by size or at an earlier position. Corpus: `symbolic-lowering`
+`ShortExists`; tests: `scripts/symbolic/lowering-differential.py` lists each
+such model. See
+[the user explanation](tlc-differences.md#d-072-smt-reports-no-verdict-where-an-evaluation-may-fail).
