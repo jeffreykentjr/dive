@@ -1,6 +1,6 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"FIX1847","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"FIX1847","entries":[
 {"answers":[{"depth":3,"distinct":3,"generated":3,"invariants":["TypeOK"],"layout":"invariant:TypeOK","reused":false,"verdict":"success"}],"exit":0,"id":"deferred-escape-unreached","tlc":[{"depth":3,"distinct":3,"generated":3,"verdict":"success"}]},
-{"answers":[{"reason":"reachable source emits an assignment outside finite layout","verdict":"unsupported"}],"exit":3,"id":"deferred-escape-reached"},
+{"answers":[{"depth":5,"ending":{"kind":"invariant","name":"TypeOK"},"layout":"inferred","length":5,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"deferred-escape-reached","tlc":[{"depth":5,"distinct":5,"generated":5,"length":5,"property":"TypeOK","verdict":"safety-violation"}]},
 {"answers":[{"depth":3,"distinct":3,"generated":4,"invariants":["TypeOK"],"layout":"invariant:TypeOK","reused":false,"verdict":"success"}],"exit":0,"id":"deferred-escape-constraint","tlc":[{"depth":3,"distinct":3,"generated":4,"verdict":"success"}]},
 {"answers":[{"depth":3,"distinct":4,"generated":5,"invariants":["TypeOK"],"layout":"invariant:TypeOK","reused":false,"verdict":"success"}],"exit":0,"id":"deferred-escape-processes","tlc":[{"depth":3,"distinct":4,"generated":5,"verdict":"success"}]},
 {"answers":[{"reason":"scalar assignment outside finite layout","verdict":"unsupported"}],"exit":3,"id":"deferred-escape-symmetric"},

@@ -77,7 +77,7 @@ fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     ))
 }
 
-fn load(ir: Arc<Ir>, text: &str) -> Result<Model, ExportError> {
+fn load(ir: Arc<Ir>, text: &str, no_deadlock: bool) -> Result<Model, ExportError> {
     let cfg = dive_config::parse_with(text, dive_config::Options::dive())
         .into_config()
         .ok_or_else(|| rejected("invalid finite safety configuration"))?;
@@ -107,7 +107,11 @@ fn load(ir: Arc<Ir>, text: &str) -> Result<Model, ExportError> {
             "finite induction requires unscoped value constant assignments",
         ));
     }
-    let model = dive_model::bind_reachable(ir, &cfg, &BindOptions::dive())
+    let options = BindOptions {
+        no_deadlock,
+        ..BindOptions::dive()
+    };
+    let model = dive_model::bind_reachable(ir, &cfg, &options)
         .map_err(|error| rejected(format!("{error:?}")))?;
     if let Some(reason) = model.unsupported.first() {
         return Err(unsupported(reason.feature.clone()));
@@ -1079,7 +1083,7 @@ impl FiniteQuestion {
     /// effectful or representation-sensitive operators, or a missing `INIT`,
     /// `NEXT` or `INVARIANT`. A false `ASSUME` is [`ExportError::Failed`].
     pub fn bind(analysis: &dive_sema::Analysis, config: &str) -> Result<Self, ExportError> {
-        let model = load(lower(analysis)?, config)?;
+        let model = load(lower(analysis)?, config, false)?;
         Ok(Self {
             model,
             cancel: None,
@@ -1108,7 +1112,7 @@ impl FiniteQuestion {
             .map_err(|error| io(module, &error))?;
         let ir = lower(&analysis)?;
         let text = std::fs::read_to_string(config).map_err(|error| io(config, &error))?;
-        let model = load(ir, &text)?;
+        let model = load(ir, &text, revision.no_deadlock)?;
         Ok(Self {
             model,
             cancel: None,
