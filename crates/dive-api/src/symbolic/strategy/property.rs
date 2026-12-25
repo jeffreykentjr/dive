@@ -16,9 +16,7 @@ use dive_symbolic::report::Ending;
 use dive_symbolic::{Error, Finding, Flow, Json, Row, Session, StopReason, formats, pyjson};
 
 use super::super::budget;
-use super::super::request::{
-    CheckRequest, Fallback, Held, Mode, Outcome, Replay, Revision,
-};
+use super::super::request::{CheckRequest, Fallback, Held, Mode, Outcome, Replay, Revision};
 use super::super::{core_search, files, validate};
 use super::symbolic::{deliver, export, options, printed, python_path, read_predicate, settle};
 
@@ -161,17 +159,14 @@ fn hold(
     trace: Json,
     envelope: &dyn Fn(&mut Row),
 ) -> Result<(), Error> {
-    let trace_file = match request.trace.as_deref() {
-        Some(path) => {
-            let mut raw = pyjson::dumps(&trace)?;
-            raw.push('\n');
-            row.validated(Some(&python_path(path)), trace);
-            Some((path.to_path_buf(), raw.into_bytes()))
-        }
-        None => {
-            row.validated(None, trace);
-            None
-        }
+    let trace_file = if let Some(path) = request.trace.as_deref() {
+        let mut raw = pyjson::dumps(&trace)?;
+        raw.push('\n');
+        row.validated(Some(&python_path(path)), trace);
+        Some((path.to_path_buf(), raw.into_bytes()))
+    } else {
+        row.validated(None, trace);
+        None
     };
     envelope(&mut row);
     *lock(&request.budget.fallback) = Some(Held { row, trace_file });

@@ -584,7 +584,8 @@ fn a_time_stop_in_the_core_search_keeps_the_validated_violation() -> Checked {
         module,
         "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Safe\n",
     )?;
-    let mut request = CheckRequest::new(dir.0.join("M.tla"), dir.0.join("M.cfg"), Strategy::Symbolic);
+    let mut request =
+        CheckRequest::new(dir.0.join("M.tla"), dir.0.join("M.cfg"), Strategy::Symbolic);
     request.proof_key = ProofKey::None;
     request.type_invariant = Some("TypeInvariant".to_owned());
     request.mode = symbolic::Mode::PropertyProof {
@@ -595,8 +596,16 @@ fn a_time_stop_in_the_core_search_keeps_the_validated_violation() -> Checked {
     let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
     let row = rows.pop().ok_or("no row")?;
     assert_eq!(outcome, Outcome::Done(Status::Violation), "{row:?}");
-    assert_eq!(text(&row, "verdict"), Some("invariant-violation"), "{row:?}");
-    assert_eq!(row.get("trace_validated"), Some(&Json::from(true)), "{row:?}");
+    assert_eq!(
+        text(&row, "verdict"),
+        Some("invariant-violation"),
+        "{row:?}"
+    );
+    assert_eq!(
+        row.get("trace_validated"),
+        Some(&Json::from(true)),
+        "{row:?}"
+    );
     assert!(row.get("core_search_stopped").is_some(), "{row:?}");
     Ok(())
 }

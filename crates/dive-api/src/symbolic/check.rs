@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use super::VIEW_OBLIGATION;
-use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::StopReason;
+use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::{
     Constant, Error, Flow, InputFormat, Json, Options, Profile, Row, Session, SymbolicInput,
 };
@@ -104,8 +104,7 @@ fn report_held(fallback: &Fallback, error: &Error, rows: &mut dyn FnMut(&Row)) -
         rows(&Row::terminal(&failure));
         return Some(failure.status());
     }
-    held.row
-        .insert("core_search_stopped", reason.to_string());
+    held.row.insert("core_search_stopped", reason.to_string());
     rows(&held.row);
     Some(Status::Violation)
 }
