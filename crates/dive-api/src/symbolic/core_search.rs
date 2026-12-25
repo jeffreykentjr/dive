@@ -181,6 +181,15 @@ pub(super) fn core_witness(
             .unwrap_or(verdict);
         return Err(Error::Stopped(StopReason::Budget(message.to_owned())));
     }
+    // Core not reading the specification is its limit, not a disagreement
+    // with the compiled search.
+    if verdict == "unsupported" {
+        let message = checked.report.get("message").and_then(Value::as_str);
+        return Err(Error::refusal(format!(
+            "Core cannot replay the compiled finding: {}",
+            message.unwrap_or(verdict)
+        )));
+    }
     let layer = depths
         .iter()
         .find(|(name, _)| *name == verdict)
@@ -237,7 +246,7 @@ pub(super) fn first_failure(
             status,
         )),
         _ => Err(Error::refusal(format!(
-            "Core found no trace for a reachable deadlock ({verdict})"
+            "Core found no trace for a reachable failure ({verdict})"
         ))),
     }
 }

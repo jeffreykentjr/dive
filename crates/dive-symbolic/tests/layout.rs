@@ -80,6 +80,7 @@ fn document(source: &str, invariants: &[&str]) -> Outcome<SymbolicInput> {
         overrides: BTreeMap::new(),
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
+        init_properties: Vec::new(),
         step_properties: None,
         symmetry: None,
         ir,

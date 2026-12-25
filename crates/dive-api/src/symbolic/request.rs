@@ -5,8 +5,8 @@
 //! the functions behind them and do not change them.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dive_symbolic::Profile;
@@ -114,6 +114,15 @@ pub enum Strategy {
         /// The receipt files.
         receipt: PathReceipt,
     },
+    /// Bounded paths, or induction, by an SMT solver.
+    #[non_exhaustive]
+    Smt {
+        /// The most steps (`--path-bound`); absent for
+        /// [`Mode::ProveInductive`].
+        bound: Option<u32>,
+        /// A Z3-compatible binary (`--solver`); absent for `sail`.
+        solver: Option<PathBuf>,
+    },
 }
 
 impl Strategy {
@@ -145,6 +154,12 @@ impl Strategy {
         }
     }
 
+    /// `smt` over paths of at most `bound` steps, solved by `solver`.
+    #[must_use]
+    pub fn smt(bound: Option<u32>, solver: Option<PathBuf>) -> Self {
+        Self::Smt { bound, solver }
+    }
+
     /// The name `--strategy` takes for this strategy.
     #[must_use]
     pub fn name(&self) -> &'static str {
@@ -155,6 +170,7 @@ impl Strategy {
             Self::Compiled { .. } => "compiled",
             Self::FiniteInduction => "finite-induction",
             Self::SymbolicPath { .. } => "symbolic-path",
+            Self::Smt { .. } => "smt",
         }
     }
 }
@@ -204,6 +220,20 @@ pub struct Budget {
     /// which changes cost, never a result.
     #[doc(hidden)]
     pub initial_predicate_above: Option<usize>,
+    /// The validated finding to report if the budget stops the check while
+    /// a search that could only replace it is still running.
+    pub(super) fallback: Fallback,
+}
+
+/// Where a strategy holds a [`Held`] finding for the supervisor.
+pub(super) type Fallback = Arc<Mutex<Option<Held>>>;
+
+/// A violation already found and validated: its whole row, and the trace
+/// file still to be written.
+#[derive(Debug)]
+pub(super) struct Held {
+    pub(super) row: dive_symbolic::Row,
+    pub(super) trace_file: Option<(PathBuf, Vec<u8>)>,
 }
 
 /// Where the local proof key comes from. Seals and receipts are made and

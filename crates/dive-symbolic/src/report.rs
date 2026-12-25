@@ -93,6 +93,11 @@ pub enum Ending {
         /// The property's configured name.
         name: String,
     },
+    /// The initial state breaks this property.
+    Initial {
+        /// The property's configured name.
+        name: String,
+    },
     /// The last state has no successor.
     Deadlock,
 }
@@ -104,6 +109,7 @@ impl Ending {
         match self {
             Self::Invariant { .. } => "invariant-violation",
             Self::Property { .. } => "action-property-violation",
+            Self::Initial { .. } => "property-violation",
             Self::Deadlock => "deadlock",
         }
     }
@@ -126,7 +132,7 @@ impl Ending {
                 ("kind", Json::from("invariant")),
                 ("name", Json::from(name.as_str())),
             ]),
-            Self::Property { name } => Json::object([
+            Self::Property { name } | Self::Initial { name } => Json::object([
                 ("kind", Json::from("property")),
                 ("name", Json::from(name.as_str())),
             ]),

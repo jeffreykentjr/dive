@@ -146,6 +146,9 @@ jobs:
       - name: Symbolic regression runner tests
         run: |
           python3 -I scripts/symbolic/test-regression-runner.py
+          python3 -I scripts/symbolic/test-smt-differential.py
+          python3 -I scripts/symbolic/test-smt-definedness.py
+          python3 -I scripts/symbolic/test-smt-random.py
           python3 -I scripts/symbolic/test-lowering-differential.py
       - name: Pre-commit hook and ai-markers pin tests
         run: |
@@ -190,6 +193,8 @@ jobs:
         run: cargo build -p dive-trace --locked --target-dir target/standalone-trace
       - name: standalone symbolic build
         run: cargo build -p dive-symbolic --locked --target-dir target/standalone-symbolic
+      - name: standalone SMT build
+        run: cargo build -p dive-smt --locked --target-dir target/standalone-smt
       - name: external Rust consumer (no Java or CLI on PATH)
         run: python3 -I scripts/test-rust-consumer.py
       - name: cargo-deny

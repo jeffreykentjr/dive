@@ -118,6 +118,7 @@ fn document(source: &str, config: &Config<'_>) -> Outcome<SymbolicInput> {
         overrides: BTreeMap::new(),
         profile: dive_symbolic::input::Profile::Tlc,
         specification: config.specification.map(str::to_owned),
+        init_properties: Vec::new(),
         step_properties: None,
         symmetry: config.symmetry.clone(),
         ir,

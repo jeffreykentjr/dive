@@ -1,0 +1,286 @@
+//! Transcripts of hand-built systems, without a solver.
+
+#![allow(
+    clippy::panic,
+    reason = "test code: a failed expectation fails the test"
+)]
+
+use dive_ir::{ExprId, VarId};
+use dive_symbolic::datum::Datum;
+use dive_symbolic::system::{Action, Branch, Choice, Predicate, System, Update, VarDecl};
+use dive_symbolic::term::{ArithOp, BindId, CmpOp, Frame, SetOp, Term, Terms};
+
+use crate::{Answer, Question, Verdict, bounded, induction};
+
+/// `x = 0`, `x' = x + 1` while `x < last`, with the invariant `x < limit`
+/// and `x \in {0, 1, 2}` as its type conjunct.
+fn counter(last: i64, limit: i64, check_deadlock: bool) -> System {
+    let mut terms = Terms::default();
+    let number = |terms: &mut Terms, n: i64| terms.intern(Term::Const(Datum::Int(n.into())));
+    let zero = number(&mut terms, 0);
+    let one = number(&mut terms, 1);
+    let last = number(&mut terms, last);
+    let limit = number(&mut terms, limit);
+    let small = terms.intern(Term::Const(Datum::set(
+        (0..3).map(|n| Datum::Int(n.into())).collect(),
+    )));
+    let x = terms.intern(Term::Read {
+        var: VarId(0),
+        frame: Frame::Current,
+    });
+    let yes = terms.intern(Term::Const(Datum::Bool(true)));
+    let next = terms.intern(Term::Arith(ArithOp::Add, vec![x, one]));
+    let guard = terms.intern(Term::Compare(CmpOp::Lt, x, last));
+    let typed = terms.intern(Term::Member(x, small));
+    let below = terms.intern(Term::Compare(CmpOp::Lt, x, limit));
+    let branch = |guard, value| Branch {
+        choices: Vec::new(),
+        guard,
+        updates: vec![Update::Assign(value)],
+        faults: Vec::new(),
+    };
+    let invariant = |name: &str, holds| Predicate {
+        name: name.to_owned(),
+        holds,
+        faults: Vec::new(),
+    };
+    System {
+        init: vec![branch(yes, zero)],
+        actions: vec![Action {
+            name: "Next".to_owned(),
+            location: ExprId(0),
+            branches: vec![branch(guard, next)],
+        }],
+        invariants: vec![invariant("Type", typed), invariant("Below", below)],
+        constraints: Vec::new(),
+        action_constraints: Vec::new(),
+        assumptions: Vec::new(),
+        check_deadlock,
+        symmetry: None,
+        atom_order: Vec::new(),
+        vars: vec![VarDecl {
+            id: VarId(0),
+            name: "x".to_owned(),
+        }],
+        terms,
+    }
+}
+
+fn questions(system: &System, bound: u32) -> Vec<(Question, usize)> {
+    let obligations = bounded(system, bound).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        obligations.script.matches("(check-sat)").count(),
+        obligations.checks.len()
+    );
+    obligations
+        .checks
+        .iter()
+        .map(|check| (check.question.clone(), check.step))
+        .collect()
+}
+
+#[test]
+fn a_deterministic_violation_is_asked_at_its_depth() {
+    let below = Question::Violation("Below".to_owned());
+    assert_eq!(questions(&counter(2, 3, false), 2), []);
+    assert_eq!(questions(&counter(2, 2, false), 2), [(below, 2)]);
+}
+
+#[test]
+fn deadlock_is_asked_only_when_checked() {
+    assert_eq!(questions(&counter(2, 3, false), 2), []);
+    assert_eq!(
+        questions(&counter(2, 3, true), 2),
+        [(Question::Deadlock, 2)]
+    );
+}
+
+#[test]
+fn the_induction_step_starts_from_every_typed_state() {
+    let [base, step] = induction(&counter(2, 3, false)).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(base.verdict(&[]), Verdict::Holds);
+    assert!(step.script.contains("(declare-const"), "{}", step.script);
+    assert!(
+        step.checks
+            .iter()
+            .any(|check| check.question == Question::Violation("Below".to_owned()))
+    );
+    let answers = vec![Answer::Unknown; step.checks.len()];
+    assert!(matches!(step.verdict(&answers), Verdict::Unknown(_)));
+}
+
+#[test]
+fn a_witness_reads_the_states_from_the_model() {
+    let [_, step] = induction(&counter(2, 3, false)).unwrap_or_else(|error| panic!("{error}"));
+    let at = step.checks.len() - 1;
+    let script = step.witness_script(at).unwrap_or_default();
+    let (_, symbols) = script
+        .split_once("(get-value (")
+        .unwrap_or_else(|| panic!("{script}"));
+    let mut reply = String::new();
+    for name in symbols.trim_end().trim_end_matches(')').split_whitespace() {
+        let integer = script.contains(&format!("(define-fun {name} () Int"));
+        let value = if integer { "(- 4)" } else { "true" };
+        for part in ["(", name, " ", value, ")"] {
+            reply.push_str(part);
+        }
+    }
+    assert!(step.witness(at, &format!("sat\n({reply})\n")).is_some());
+}
+
+/// `seen' = seen \cup {<<x>>}` with `x` symbolic: the set grows by one
+/// member a step, not twofold.
+#[test]
+fn a_set_of_symbolic_members_does_not_double_at_each_step() {
+    let script_bytes = |bound| {
+        let mut system = counter(2, 3, false);
+        let terms = &mut system.terms;
+        let x = terms.intern(Term::Read {
+            var: VarId(0),
+            frame: Frame::Current,
+        });
+        let seen = terms.intern(Term::Read {
+            var: VarId(1),
+            frame: Frame::Current,
+        });
+        let empty = terms.intern(Term::Const(Datum::set(Vec::new())));
+        let yes = terms.intern(Term::Const(Datum::Bool(true)));
+        let item = terms.intern(Term::Tuple(vec![x]));
+        let one = terms.intern(Term::Enumerate(vec![(yes, item)]));
+        let grown = terms.intern(Term::SetOp(SetOp::Union, seen, one));
+        let any = terms.intern(Term::Const(Datum::set(
+            (0..2).map(|n| Datum::Int(n.into())).collect(),
+        )));
+        system.vars.push(VarDecl {
+            id: VarId(1),
+            name: "seen".to_owned(),
+        });
+        system.invariants.clear();
+        system.init = vec![Branch {
+            choices: vec![Choice {
+                bind: BindId(0),
+                domain: any,
+            }],
+            guard: yes,
+            updates: vec![
+                Update::Assign(terms.intern(Term::Bound(BindId(0)))),
+                Update::Assign(empty),
+            ],
+            faults: Vec::new(),
+        }];
+        let step = Branch {
+            choices: Vec::new(),
+            guard: yes,
+            updates: vec![Update::Assign(x), Update::Assign(grown)],
+            faults: Vec::new(),
+        };
+        system.actions[0].branches = vec![step.clone(), step];
+        let obligations = bounded(&system, bound).unwrap_or_else(|error| panic!("{error}"));
+        obligations.script.len()
+    };
+    // Quadratic in the bound at worst; doubling would give a factor near 256.
+    assert!(script_bytes(12) < 30 * script_bytes(4));
+}
+
+/// TLC's errors that no fault records must reach the solver: a set whose
+/// members do not compare, and a record compared with a tuple.
+#[test]
+fn values_that_do_not_compare_are_asked_as_faults() {
+    for mixed in [true, false] {
+        let mut system = counter(2, 3, false);
+        let terms = &mut system.terms;
+        let x = terms.intern(Term::Read {
+            var: VarId(0),
+            frame: Frame::Current,
+        });
+        let yes = terms.intern(Term::Const(Datum::Bool(true)));
+        let other = if mixed { yes } else { x };
+        let set = terms.intern(Term::Enumerate(vec![(yes, x), (yes, other)]));
+        let holds = terms.intern(Term::Member(x, set));
+        system.invariants[0].holds = holds;
+        let obligations = bounded(&system, 1).unwrap_or_else(|error| panic!("{error}"));
+        let asks = obligations
+            .checks
+            .iter()
+            .any(|check| matches!(check.question, Question::Fault));
+        assert_eq!(asks, mixed, "{mixed}");
+    }
+}
+
+#[test]
+fn the_induction_step_asks_for_deadlock_when_checked() {
+    for checked in [true, false] {
+        let [_, step] =
+            induction(&counter(2, 3, checked)).unwrap_or_else(|error| panic!("{error}"));
+        let asks = step
+            .checks
+            .iter()
+            .any(|check| check.question == Question::Deadlock);
+        assert_eq!(asks, checked);
+    }
+}
+
+/// Comparisons TLC fails on below the top level of their operands.
+#[test]
+fn nested_values_that_do_not_compare_are_asked_as_faults() {
+    let mut system = counter(2, 3, false);
+    let terms = &mut system.terms;
+    let x = terms.intern(Term::Read {
+        var: VarId(0),
+        frame: Frame::Current,
+    });
+    let yes = terms.intern(Term::Const(Datum::Bool(true)));
+    let one = terms.intern(Term::Const(Datum::Int(1.into())));
+    let a = terms.intern(Term::Const(Datum::Str("a".into())));
+    let ones = terms.intern(Term::Const(Datum::set(vec![Datum::Int(1.into())])));
+    let is_one = terms.intern(Term::Eq(x, one));
+    let tuple_a = terms.intern(Term::Tuple(vec![a]));
+    let tuple_flag = terms.intern(Term::Tuple(vec![is_one]));
+    let tuple_x = terms.intern(Term::Tuple(vec![x]));
+    let set_x = terms.intern(Term::Enumerate(vec![(yes, x)]));
+    let set_a = terms.intern(Term::Enumerate(vec![(yes, a)]));
+    let set_tuple = terms.intern(Term::Enumerate(vec![(yes, tuple_x)]));
+    let functions = terms.intern(Term::FunctionSet(ones, ones));
+    let none = terms.intern(Term::Const(Datum::set(Vec::new())));
+    let unbuilt = terms.intern(Term::Interval(x, a));
+    let either = terms.intern(Term::SetOp(SetOp::Union, ones, unbuilt));
+    let flags = terms.intern(Term::Enumerate(vec![(yes, is_one)]));
+    let mixed_union = terms.intern(Term::SetOp(SetOp::Union, flags, ones));
+    let mixed_difference = terms.intern(Term::SetOp(SetOp::Difference, set_x, set_a));
+    let inner = terms.intern(Term::SetOp(SetOp::Union, set_x, set_a));
+    let mixed_intersection = terms.intern(Term::SetOp(SetOp::Intersect, none, inner));
+    // `[a : {}, b : x .. "a"]`, as the lowering writes a record set.
+    let first = terms.intern(Term::Bound(BindId(0)));
+    let second = terms.intern(Term::Bound(BindId(1)));
+    let record = terms.intern(Term::Record(vec![
+        ("a".to_owned(), first),
+        ("b".to_owned(), second),
+    ]));
+    let product = terms.intern(Term::Map {
+        binds: vec![(BindId(0), none), (BindId(1), unbuilt)],
+        body: record,
+    });
+    let cases = [
+        (terms.intern(Term::Eq(tuple_a, tuple_flag)), true),
+        (terms.intern(Term::Eq(set_tuple, set_x)), true),
+        (terms.intern(Term::Eq(set_x, set_a)), true),
+        (terms.intern(Term::Member(x, functions)), true),
+        // Nothing is looked up in the right side, which TLC still builds.
+        (terms.intern(Term::Subset(none, unbuilt)), true),
+        (terms.intern(Term::Member(x, either)), true),
+        // The operator compares across its operands, though neither the
+        // empty left side nor the empty intersection is looked into.
+        (terms.intern(Term::Subset(none, mixed_union)), true),
+        (terms.intern(Term::Subset(none, mixed_difference)), true),
+        (terms.intern(Term::Member(x, mixed_intersection)), true),
+        (terms.intern(Term::Member(x, product)), true),
+        (terms.intern(Term::Eq(tuple_x, tuple_x)), false),
+    ];
+    for (holds, faults) in cases {
+        system.invariants[0].holds = holds;
+        let asks = questions(&system, 0)
+            .iter()
+            .any(|(question, _)| *question == Question::Fault);
+        assert_eq!(asks, faults, "{:?}", system.terms.get(holds));
+    }
+}

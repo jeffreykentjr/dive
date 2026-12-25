@@ -72,6 +72,7 @@ fn document(source: &str, invariants: &[&str], check_deadlock: bool) -> Symbolic
         overrides: BTreeMap::new(),
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
+        init_properties: Vec::new(),
         step_properties: None,
         symmetry: None,
         ir,
@@ -142,10 +143,12 @@ fn on_stack<T: Send>(body: impl FnOnce() -> T + Send) -> T {
 }
 
 /// Cases the search answers over an inferred layout.
-const INFERRED: [(&str, u64, u64); 5] = [
+const INFERRED: [(&str, u64, u64); 7] = [
     ("init-disjunction", 4, 12),
     ("layout-disjunction", 4, 8),
+    ("layout-nonconstant-domain", 2, 4),
     ("layout-not-equality", 4, 8),
+    ("layout-not-ground", 2, 4),
     ("layout-unresolved", 2, 4),
     ("reserved-name", 4, 8),
 ];
