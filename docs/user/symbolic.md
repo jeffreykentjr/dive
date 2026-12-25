@@ -464,6 +464,12 @@ A counterexample from a property proof is validated against the proved
 invariant alone. `dive validate-trace` on its `--trace` file with the full
 config can fail, because another invariant breaks earlier in the trace.
 
+Where another invariant or a deadlock could come first, the proof searches the
+model as `dive check` does and reports the first failure. If a time or memory
+budget stops that search, the row keeps the violation the proof found and
+validated, and `core_search_stopped` names the stop; an earlier failure may
+exist.
+
 The proved set holds `Init` and every successor of its admitted states,
 including successors a `CONSTRAINT` excludes, so it holds every state
 `dive check` would check. Each other configured invariant is checked on it:
@@ -486,6 +492,9 @@ reports the failure Core finds first, such as `verdict: "invariant-violation"`
 or `"evaluation-error"` (with `tlc_exit_status`, TLC's exit status for it, and
 exit 13 with `--exit-codes native`). With `CHECK_DEADLOCK FALSE` or `-deadlock`,
 `deadlock` is `disabled`.
+
+The same holds when `NAME` itself is violated while another invariant or
+deadlock checking is configured: the row reports what Core finds first.
 
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of

@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- A `--property-proof` of a violated invariant reports the failure `dive check` reports: another invariant, a deadlock or an evaluation error that comes first, with its trace and exit code. It reported the proved invariant. If a time or memory budget stops the search for the first failure, it reports the validated violation it found, with `core_search_stopped`.
 - A global cfg entry on a standard operator also reaches it where it is passed as an operator or named in `WITH`, when another `INSTANCE` copy of the operator is in use.
 - A global cfg substitution for a Java-implemented operator, such as `Len <- M1`, no longer applies to another `INSTANCE` copy of it, such as `I!Len`, as in TLC.
 - A module-scoped value for a Java-implemented operator, such as `Nat = [M] {4}`, is ignored, as TLC ignores it; `dive check` used it. A module-scoped substitution for one reaches every copy, the same way on every run.
