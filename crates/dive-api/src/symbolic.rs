@@ -47,6 +47,7 @@
 
 mod admission;
 pub(in crate::symbolic) use admission::VIEW_OBLIGATION;
+use admission::check_features;
 use admission::safety_only;
 use admission::{bind_viewing, check_config, check_substitutions, view_obligation};
 
@@ -109,6 +110,7 @@ mod request;
 mod run_dir;
 mod select;
 mod strategy;
+mod temporal;
 mod usage;
 mod validate;
 
@@ -604,15 +606,30 @@ fn substituted(
     dive_trace::value_json::to_json(&value, m.evaluator.options().ctx).map_err(unsupported)
 }
 
-/// The operators with parameters that the configuration replaces by `TRUE`
-/// or `FALSE`, which TLC admits for no other value.
-fn configured_booleans(m: &dive_model::Model) -> Vec<(DefId, bool)> {
+/// Boolean definitions the symbolic engines must read as a single test.
+/// Besides configured operators with parameters, this includes a guard
+/// SANY levels as state because of an operator argument, but which the
+/// binder evaluated at start-up. If it needed the state, precomputation
+/// failed and the action walk must still enumerate its witnesses.
+fn bound_booleans(m: &dive_model::Model) -> Vec<(DefId, bool)> {
     (0..m.ir.defs().len())
         .filter_map(|i| u32::try_from(i).ok().map(DefId))
-        .filter(|id| !m.ir.def(*id).params.is_empty())
-        .filter_map(|id| match m.evaluator.value_override(id)? {
-            dive_value::Value::Bool(value) => Some((id, value)),
-            _ => None,
+        .filter_map(|id| {
+            let def = m.ir.def(id);
+            let value = if !def.params.is_empty() {
+                m.evaluator.value_override(id)?
+            } else if def.level == dive_ir::Level::State
+                && !m.evaluator.is_value_override(id)
+                && m.evaluator.redirected(id) == id
+            {
+                m.evaluator.precomputed(id)?
+            } else {
+                return None;
+            };
+            match value {
+                dive_value::Value::Bool(value) => Some((id, value)),
+                _ => None,
+            }
         })
         .collect()
 }
@@ -625,7 +642,7 @@ fn value_overrides(
     for (i, _) in m.ir.defs().iter().enumerate() {
         let id = DefId(u32::try_from(i).map_err(|e| internal(e.to_string()))?);
         // `Op <- FALSE` for an operator with parameters is written into the
-        // specification instead ([`configured_booleans`]).
+        // specification instead ([`bound_booleans`]).
         if let Some(v) = m.evaluator.value_override(id)
             && m.ir.def(id).params.is_empty()
         {
@@ -693,7 +710,7 @@ fn exported(
     let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
     let redirected = ir.with_redirects(&redirects);
     let redirected = redirected.as_ref().unwrap_or(ir);
-    let replaced = redirected.with_boolean_bodies(&configured_booleans(m));
+    let replaced = redirected.with_boolean_bodies(&bound_booleans(m));
     let replaced = replaced.as_ref().unwrap_or(redirected);
     let operators: Vec<(ConstId, DefId)> =
         m.ir.consts()
@@ -790,14 +807,7 @@ fn bind(
     if symmetry.as_ref().is_some_and(|p| !p.warnings.is_empty()) {
         return Err(unsupported("symmetry startup warning"));
     }
-    let symmetry_flag = m.symmetry.as_ref().map(|name| format!("SYMMETRY {name}"));
-    if let Some(reason) = m
-        .unsupported
-        .iter()
-        .find(|reason| Some(&reason.feature) != symmetry_flag.as_ref())
-    {
-        return Err(unsupported(reason.feature.clone()));
-    }
+    check_features(&m, applies.temporal)?;
     // An invariant that is the constant TRUE is a warning and nothing else;
     // every other diagnostic is still refused.
     if !m.output.iter().all(is_constant_invariant) {
@@ -806,7 +816,10 @@ fn bind(
             m.output
         )));
     }
-    safety_only(ir, &m, orbits, applies.action_properties)?;
+    // TLC's liveness under a `VIEW` is not the engine's, and temporal
+    // properties beside a property's initial predicate are not checked yet.
+    let temporal = applies.temporal && cfg.view.is_none() && m.implied_inits.is_empty();
+    safety_only(ir, &m, orbits, applies.action_properties, temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
@@ -855,7 +868,13 @@ fn bind(
     let step_properties = (orbits || !m.implied_actions.is_empty())
         .then(|| named(&m, &exported, &refined.actions))
         .transpose()?;
+    let temporal = if m.implied_temporals.is_empty() {
+        Vec::new()
+    } else {
+        temporal::plan(&exported.ir, &cfg, &binding)?
+    };
     Ok(SymbolicInput {
+        temporal,
         action_constraints,
         assumptions,
         check_deadlock: m.settings.check_deadlock,
@@ -1178,6 +1197,10 @@ pub fn export_revision(
 /// What the run that reads an export does with the parts of a configuration
 /// that not every run honors.
 #[derive(Clone, Copy, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one run"
+)]
 pub(in crate::symbolic) struct Applies {
     /// It visits every reachable state of one revision, so it can evaluate a
     /// `VIEW` that could fail.
@@ -1187,6 +1210,9 @@ pub(in crate::symbolic) struct Applies {
     pub(in crate::symbolic) action_constraints: bool,
     /// It is one of those two, which check action properties.
     pub(in crate::symbolic) action_properties: bool,
+    /// It is the exhaustive symbolic search, which alone checks temporal
+    /// properties.
+    pub(in crate::symbolic) temporal: bool,
 }
 
 /// [`export_revision`], for a caller that also [`Applies`] what the engines

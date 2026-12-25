@@ -83,6 +83,7 @@ fn document(revision: &Revision<'_>) -> Outcome<SymbolicInput> {
         specification: None,
         init_properties: Vec::new(),
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     })

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 
 use dive_config::{ConfigValue, ConstantEntry, ModelConfig, Spanned};
-use dive_eval::{ConstBinding, ErrorClass, Evaluator, Options};
+use dive_eval::{Comparisons, ConstBinding, ErrorClass, Evaluator, Options};
 use dive_ir::{DeclId, DefId, DefScope, Expr, Ir, ModuleId, StdOp, Symbol};
 use dive_value::{Ctx, Interner, Value};
 
@@ -118,6 +118,9 @@ pub(crate) struct Binder<'a> {
     /// refused only if the checking path reaches it or its evaluation may
     /// have had a lasting effect in TLC (`reach::unsupported`).
     pub(crate) startup_refusals: Vec<StartupRefusal>,
+    /// Parameterized `INSTANCE` copies that a configuration entry reaches but
+    /// cannot be bound to, with the refusal if one is used.
+    pub(crate) unbound_copies: Vec<(DefId, &'static str)>,
     /// Pure definitions the selected startup policy can leave unevaluated.
     pub(crate) defer: Option<crate::defer::Deferral>,
     /// Work limit policy for startup evaluations of symmetry dependencies.
@@ -173,6 +176,7 @@ impl<'a> Binder<'a> {
             unsupported: Vec::new(),
             refused: HashMap::new(),
             startup_refusals: Vec::new(),
+            unbound_copies: Vec::new(),
             defer: None,
             symmetry_startup: crate::defer::SymmetryStartup::default(),
             deferred: std::collections::BTreeSet::new(),
@@ -719,7 +723,15 @@ impl<'a> Binder<'a> {
                 !self.t.tool_obj.contains_key(&r)
                     && match self.t.body_obj.get(&r) {
                         Some(Look::Def(x) | Look::Java(_, x)) => *x != r,
-                        Some(Look::Value(_) | Look::Literal(_)) | None => false,
+                        // `H <- B` gives `H` the body of `B`, so a value on
+                        // `B` belongs to its uses alone. `--compat=tlc` leaves
+                        // it to the start-up evaluation, which overwrites it
+                        // as TLC's does (D-071). A literal body has the value
+                        // for every reader.
+                        Some(Look::Value(_)) => {
+                            self.opts.eval.comparisons != Comparisons::Tlc && !literal_body(&ir, r)
+                        }
+                        Some(Look::Literal(_)) | None => false,
                     }
             })
             .collect();
@@ -743,6 +755,46 @@ impl<'a> Binder<'a> {
             if let Some(uses) = uses {
                 self.t.body_obj.insert(uses, entry);
             }
+        }
+    }
+
+    /// TLC keeps a module-scoped entry on the body every `INSTANCE` copy
+    /// shares, so it reaches copies that have the instance's parameters,
+    /// where dive cannot bind it. Such a copy matters only if it is used:
+    /// takes the entry off it, and refuses the model if something evaluates
+    /// it (here for an assumption, else in `reach::unsupported`).
+    fn set_aside_copies(&mut self, ir: &Ir, model: &mut dive_eval::Model) -> R<()> {
+        let parameterized_copy = |d: DefId| {
+            let mut origin = d;
+            while let Some(source) = ir.def(origin).source {
+                origin = source;
+            }
+            !ir.def(d).params.is_empty() && ir.def(origin).params.is_empty()
+        };
+        let arities = |d: DefId| ir.def(d).params.iter().map(|p| p.arity);
+        let unbound = &mut self.unbound_copies;
+        model.def_values.retain(|&d, _| {
+            let keep = !parameterized_copy(d);
+            if !keep {
+                unbound.push((
+                    d,
+                    "DIVE-EVAL-C002: parameterized definition bound to a value",
+                ));
+            }
+            keep
+        });
+        model.redirects.retain(|&d, r| {
+            let keep = !parameterized_copy(d) || arities(d).eq(arities(*r));
+            if !keep {
+                unbound.push((d, "DIVE-EVAL-C002: redirect signature"));
+            }
+            keep
+        });
+        unbound.sort_unstable_by_key(|&(d, _)| d.index());
+        let assumed = ir.reachable_defs(&crate::non_axiom_assumptions(ir));
+        match unbound.iter().find(|(d, _)| assumed[d.index()]) {
+            Some((_, what)) => Err(BindError::unsupported(*what).into()),
+            None => Ok(()),
         }
     }
 
@@ -791,6 +843,7 @@ impl<'a> Binder<'a> {
                 }
             }
         }
+        self.set_aside_copies(&ir, &mut model)?;
         // Construction returns ContextError, not an intrinsic EvalError.
         let ev = Evaluator::with_configured_boolean_operators(
             model,
@@ -1015,6 +1068,13 @@ impl<'a> Binder<'a> {
     /// A pure dependency larger than [`OPTIONAL_SYMMETRY_ENTRIES`] is left
     /// to symmetry preparation, which bounds it by the run's memory.
     fn startup_precompute(&self, def: DefId, symmetry_work: usize) -> R<StartupEvaluation> {
+        // TLC keeps a literal's value on its node, where a module-scoped value
+        // replaces it: evaluating the body gives that value.
+        if let Some(Look::Value(v)) = self.t.body_obj.get(&def)
+            && literal_body(&self.t.ir, def)
+        {
+            return Ok((Ok(Some(v.clone())), None));
+        }
         let ev = self.ev();
         let prior = ev.take_external_input_refusal();
         let shared = self.symmetry_startup.shared_role == Some(def);
@@ -1208,6 +1268,18 @@ pub fn local_java_class_digests(ir: &Ir) -> Result<Vec<(String, [u8; 32])>, Stri
     }
     digests.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(digests)
+}
+
+/// Whether `d`'s body is a numeral or string literal, under any substitutions.
+fn literal_body(ir: &Ir, d: DefId) -> bool {
+    let mut at = ir.def(d).body;
+    loop {
+        match ir.node(at).expr {
+            Expr::Num(_) | Expr::Str(_) => return true,
+            Expr::Subst { body, .. } => at = body,
+            _ => return false,
+        }
+    }
 }
 
 /// The SANY nodes of `d`'s body, outermost first: the body, then the body of
