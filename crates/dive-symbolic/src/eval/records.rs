@@ -273,6 +273,48 @@ pub fn cartesian(
     Ok(Members::new(items, enumeration).into())
 }
 
+/// Where a selected set still requires a tuple for membership. A product
+/// and an ordinary set can have identical members, including none.
+pub(crate) fn selected_product(
+    cx: &mut Cx<'_>,
+    cond: &Bdd,
+    a: &Members,
+    b: &Members,
+) -> Result<Option<Bdd>, Error> {
+    if a.tuple_required.is_none() && b.tuple_required.is_none() {
+        return Ok(None);
+    }
+    let absent = cx.manager.constant(false);
+    let left = a.tuple_required.as_ref().unwrap_or(&absent);
+    let right = b.tuple_required.as_ref().unwrap_or(&absent);
+    let product = cx.manager.ite(cond, left, right)?;
+    Ok((!cx.manager.is_false(&product)).then_some(product))
+}
+
+/// TLC checks the candidate before looking at any member of a Cartesian
+/// product. An untyped model value simply lies outside the product.
+pub(crate) fn check_product_member(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    product: &Bdd,
+) -> Result<(), Error> {
+    const NON_TUPLE: &str = "Cartesian product membership of a non-tuple";
+    match value {
+        Value::Atom(atom) => {
+            for (key, when) in atom.0.iter() {
+                if !matches!(key, Key::Tuple(_) | Key::Model(_) | Key::Padding(_)) {
+                    let bad = cx.manager.and(product, when)?;
+                    ops::partial(cx, &bad, NON_TUPLE)?;
+                }
+            }
+        }
+        Value::Sequence(_) => {}
+        Value::Function(f) if indices(f.0.keys()).is_some() => {}
+        _ => ops::partial(cx, product, NON_TUPLE)?,
+    }
+    Ok(())
+}
+
 /// `t[i]` or `r["f"]` on a scalar (`FcnApply`): the `i`th component of each
 /// tuple alternative, or the field of each record alternative, under the disjunction of the conditions of the tuples that
 /// give it. Padding alternatives are skipped.
