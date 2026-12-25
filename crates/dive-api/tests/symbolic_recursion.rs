@@ -39,11 +39,19 @@ fn written(name: &str, spec: &str, invariant: &str) -> std::io::Result<Directory
 }
 
 fn symbolic(dir: &Path) -> Result<(Status, Row), Box<dyn std::error::Error>> {
-    let mut request = CheckRequest::new(
+    run(
         dir.join("Recursion.tla"),
         dir.join("Recursion.cfg"),
         Strategy::Symbolic,
-    );
+    )
+}
+
+fn run(
+    spec: PathBuf,
+    config: PathBuf,
+    strategy: Strategy,
+) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    let mut request = CheckRequest::new(spec, config, strategy);
     request.proof_key = ProofKey::None;
     let mut rows = Vec::new();
     let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
@@ -122,6 +130,34 @@ fn an_endless_recursion_is_refused_by_name() -> Checked {
     assert_eq!(
         field(&row, "reason")?,
         &Json::from("RECURSIVE operator Triangle does not end within the depth limit")
+    );
+    Ok(())
+}
+
+/// TLC reports the deadlock of `Countdown`, whose action is a `RECURSIVE`
+/// operator. Core cannot replay it, so the compiled strategy, which takes a
+/// deadlock trace from Core, says so.
+#[test]
+fn a_deadlock_through_a_recursive_action() -> Checked {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-recursion/specifications/Countdown");
+    let check = |strategy| {
+        run(
+            dir.join("Countdown.tla"),
+            dir.join("Deadlock.cfg"),
+            strategy,
+        )
+    };
+    let (status, row) = check(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(field(&row, "verdict")?, &Json::from("deadlock"));
+    assert_eq!(field(&row, "depth")?, &Json::from(3_u64));
+    let (status, row) = check(Strategy::Compiled)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    let reason = format!("{:?}", field(&row, "reason")?);
+    assert!(
+        reason.contains("Core cannot replay the compiled finding"),
+        "{reason}"
     );
     Ok(())
 }
