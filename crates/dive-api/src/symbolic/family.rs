@@ -434,10 +434,10 @@ struct Bound {
 /// no body is read.
 fn resolved(model: &dive_model::Model, def: DefId) -> Option<DefId> {
     let target = model.evaluator.redirected(def);
-    if target != def {
-        Some(target)
-    } else {
+    if target == def {
         (!model.evaluator.is_value_override(def)).then_some(def)
+    } else {
+        Some(target)
     }
 }
 
@@ -895,7 +895,7 @@ mod tests {
                     rows: vec![row],
                     status,
                     trace: None,
-                    warnings: vec![format!("member {}", index % 1)],
+                    warnings: Vec::new(),
                 }
             })
             .collect();

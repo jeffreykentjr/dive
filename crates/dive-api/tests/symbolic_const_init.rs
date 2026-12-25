@@ -212,7 +212,7 @@ fn a_family_is_read_through_the_configuration_substitutions() {
         ("Root", "ConstInit == Narrow", "CONSTANT ConstInit <- Wide"),
         (
             "Filter",
-            "ConstInit == N \\in 1..5 /\\ Small\nSmall == N <= 2",
+            "Small == N <= 2\nConstInit == N \\in 1..5 /\\ Small",
             "CONSTANT Small <- Any\n",
         ),
     ] {
