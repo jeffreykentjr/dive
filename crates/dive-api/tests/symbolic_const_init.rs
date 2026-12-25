@@ -176,7 +176,10 @@ fn a_family_beyond_the_limit_is_refused_before_it_runs() {
     for (name, bound) in [
         ("Wide", "N \\in 1..1000000000"),
         ("WideSubsets", "N \\subseteq 1..1000000000"),
-        ("WideProduct", "N \\in {a * 1000 + b : a \\in 1..200, b \\in 1..200}"),
+        (
+            "WideProduct",
+            "N \\in {a * 1000 + b : a \\in 1..200, b \\in 1..200}",
+        ),
     ] {
         let body = format!(
             "ConstInit == {bound}\nInit == x = 0\nNext == UNCHANGED x\nTypeOK == x = 0\nInv == TRUE"

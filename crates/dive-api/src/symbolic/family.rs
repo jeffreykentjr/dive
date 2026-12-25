@@ -791,9 +791,16 @@ mod tests {
             })
             .collect();
         let mut rows = Vec::new();
-        let outcome = report(&request, "C", &family, results, Instant::now(), &mut |row| {
-            rows.push(row.clone());
-        });
+        let outcome = report(
+            &request,
+            "C",
+            &family,
+            results,
+            Instant::now(),
+            &mut |row| {
+                rows.push(row.clone());
+            },
+        );
         let Outcome::Done(status) = outcome else {
             unreachable!("a family finishes");
         };
