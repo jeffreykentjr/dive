@@ -1855,6 +1855,24 @@ impl Compiler<'_> {
         }
     }
 
+    /// A function application used directly as a guard of an incomplete
+    /// initial state. TLC builds a function over reducible domains here,
+    /// so an error at another index still matters. Once all variables are
+    /// assigned the continuation uses the ordinary expression instead.
+    fn initial_lookup(&mut self, fcn: ExprId, arg: ExprId, env: usize) -> Result<G, Error> {
+        let f = self.p(fcn, env, Mode::Plain)?;
+        let a = self.p(arg, env, Mode::Plain)?;
+        let value = if let Some(fc) = self.lambda(f)
+            && let Some(Node::FcnCons { binds, .. }) = self.code.nodes.get(fc as usize)
+            && binds.iter().all(|b| self.red(b.domain) == Red::Yes)
+        {
+            self.push(Node::Apply(f, a))?
+        } else {
+            self.apply_value(f, a)?
+        };
+        self.guard(value)
+    }
+
     /// `f[a]`. TLC evaluates `f` with `KEEP_LAZY`, so a function
     /// constructor reached directly, or through a definition, stays lazy,
     /// and so does one over a non-reducible domain. One reached through a
@@ -6222,6 +6240,9 @@ impl Compiler<'_> {
             }
             Expr::FcnApply { fcn, arg } => {
                 let (fcn, arg) = (*fcn, *arg);
+                if self.init_mode && self.rec_target(fcn, env, Mode::Plain)?.is_none() {
+                    return self.initial_lookup(fcn, arg, env);
+                }
                 let Some((lambda, lenv)) = self.fcn_lambda(fcn, env, 0)? else {
                     // Applied recursive predicates are Boolean guards: Core
                     // counts the successors they emit rather than TLC's
