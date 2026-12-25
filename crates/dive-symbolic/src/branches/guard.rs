@@ -48,6 +48,16 @@ pub(super) fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), 
     )
 }
 
+/// Whether `node` selects a field of a `LET` or bound value. Such a field
+/// is not the root of a longer chain: indexing it could apply a function
+/// that TLC walks as an action.
+fn local_field(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<bool, Error> {
+    let Expr::RecordSelect { record, .. } = &node.expr else {
+        return Ok(false);
+    };
+    Ok(matches!(eval::node(ir, *record)?.expr, Expr::Local(_)))
+}
+
 /// Whether the conclusion `node` of an implication is read as one test.
 pub(super) fn one_test(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<bool, Error> {
     Ok(match &node.expr {
@@ -61,7 +71,7 @@ pub(super) fn one_test(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<bool, E
 /// walk, and Core's, follows along one path, so that one witness guarded
 /// by its value is exact. Its leaves are `TRUE`, constants, unprimed
 /// variables, function applications and field selections rooted at a state
-/// variable, `~`, `<=>` and
+/// variable, a field of a `LET` or bound value, `~`, `<=>` and
 /// the tests of [`guard_builtin`], joined by `/\`, by `=>` (TLC walks the
 /// conclusion where the premise holds) and by bounded `\A` (walked as the
 /// conjunction of its instances). A
@@ -81,6 +91,9 @@ pub(super) fn one_path(
         | Expr::Not(_)
         | Expr::Equiv(..)
         | Expr::Var { primed: false, .. } => true,
+        // A field of a `LET` or bound value is a value: record fields are
+        // evaluated when the record is built.
+        Expr::RecordSelect { .. } if local_field(ir, node)? => true,
         // A stored value can be read through any chain of fields and indices.
         // A constructed function can branch when TLC walks its body as an action.
         Expr::FcnApply { fcn: receiver, .. }
@@ -91,7 +104,8 @@ pub(super) fn one_path(
             matches!(
                 receiver.expr,
                 Expr::Var { .. } | Expr::FcnApply { .. } | Expr::RecordSelect { .. }
-            ) && one_path(ir, receiver, depth + 1)?
+            ) && !local_field(ir, receiver)?
+                && one_path(ir, receiver, depth + 1)?
         }
         Expr::Builtin { op, .. } => guard_builtin(*op),
         Expr::Junction {
