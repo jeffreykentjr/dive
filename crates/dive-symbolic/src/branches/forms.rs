@@ -30,10 +30,9 @@ pub(super) fn walk(
 }
 
 /// `f[e]` for a function `f` defined at the top level, while a variable is
-/// unassigned. A constant function over a finite domain is a value TLC
-/// computes before the search, so it is one test. TLC keeps one that names a
-/// state variable as its definition and walks the body with the argument
-/// bound, one witness for each path.
+/// unassigned. A function computed at start-up is one test, including
+/// when an operator argument returns before reading a variable. Otherwise
+/// TLC walks the body with the argument bound, one witness for each path.
 fn application(
     cx: &mut Cx<'_>,
     call: &Call<'_>,
@@ -111,7 +110,9 @@ fn application(
         cx.manager.is_false(&outside),
         "function applied outside its domain",
     )?;
-    if definition.level == Level::Constant && !names_state(ir, def) {
+    if ir.is_precomputed_function(def)
+        || (definition.level == Level::Constant && !names_state(ir, def))
+    {
         yield_guard(cx, call, emit)?;
         return Ok(true);
     }
