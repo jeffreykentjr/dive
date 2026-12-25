@@ -1254,7 +1254,9 @@ impl Lower<'_> {
                 out.extend(self.act(*other, env, no)?);
                 Ok(out)
             }
-            Expr::Let { body, .. } | Expr::Label { body, .. } => self.act(*body, env, path),
+            Expr::Let { body, .. } | Expr::Label { body, .. } | Expr::Selected(body) => {
+                self.act(*body, env, path)
+            }
             Expr::Quant {
                 kind: IrQuant::Forall,
                 bounds,
