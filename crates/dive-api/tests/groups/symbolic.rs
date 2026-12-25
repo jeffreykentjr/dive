@@ -39,6 +39,8 @@ mod symbolic_check;
 mod symbolic_choose;
 #[path = "../symbolic_choose_compound.rs"]
 mod symbolic_choose_compound;
+#[path = "../symbolic_choose_guard.rs"]
+mod symbolic_choose_guard;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
 #[path = "../symbolic_constants.rs"]
@@ -105,6 +107,8 @@ mod symbolic_integer_guards;
 mod symbolic_java_override;
 #[path = "../symbolic_kvs.rs"]
 mod symbolic_kvs;
+#[path = "../symbolic_layout_escape.rs"]
+mod symbolic_layout_escape;
 #[path = "../symbolic_layout_invariant.rs"]
 mod symbolic_layout_invariant;
 #[path = "../symbolic_lazy_arguments.rs"]
