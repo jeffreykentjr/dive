@@ -552,8 +552,7 @@ fn a_failed_assertion_exits_as_core_does() -> Checked {
     let dir = folder("assertion")?;
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT High\n";
     let next = "Assert(x < 1, \"large\") /\\ x' = (x + 1) % 4";
-    let module =
-        module(next, "High == x < 2").replace("EXTENDS Naturals", "EXTENDS Naturals, TLC");
+    let module = module(next, "High == x < 2").replace("EXTENDS Naturals", "EXTENDS Naturals, TLC");
     write(&dir.0, &module, cfg)?;
     let found = core(&dir.0)?;
     assert_eq!(found["verdict"], "assertion-failure", "{found}");
