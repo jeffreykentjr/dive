@@ -298,11 +298,10 @@ fn a_constant_substituted_by_a_closed_expression_is_read_as_it() -> Checked {
 }
 
 /// A configuration that gives `Nat` or `Int` a value replaces the set, so
-/// membership is not decided as membership in the integers: both are
-/// refused by name, directly and through an instance substitution. TLC
-/// reports `Safe` violated for `Nat = {0, 1}` (x = 0, 1, 2).
+/// membership is in that set, directly and through an instance substitution.
+/// TLC reports `Safe` violated for `Nat = {0, 1}` (x = 0, 1, 2).
 #[test]
-fn a_configured_value_of_nat_or_int_keeps_a_named_refusal() -> Checked {
+fn a_configured_value_of_nat_or_int_replaces_the_set() -> Checked {
     let folder = Folder::new("replaced")?;
     std::fs::write(folder.file("Slots.tla"), SLOTS)?;
     let direct = |extends: &str, set: &str| {
@@ -332,8 +331,8 @@ fn a_configured_value_of_nat_or_int_keeps_a_named_refusal() -> Checked {
     ];
     for (module, cfg) in cases {
         let (status, row) = folder.check(&module, cfg)?;
-        assert_eq!(status, Status::Unsupported, "{module}{cfg}{row:?}");
-        assert!(!text(&row, "reason").is_empty(), "{row:?}");
+        assert_eq!(status, Status::Violation, "{module}{cfg}{row:?}");
+        assert_eq!(depth(&row), Some(2), "{module}{cfg}{row:?}");
     }
     Ok(())
 }

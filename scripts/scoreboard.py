@@ -295,12 +295,27 @@ def status(model: dict, lane) -> str:
 
 
 def command_status(command: dict, help_text: str) -> str:
+    """Whether the pinned help offers a command row's feature.
+
+    `manyan` rows ask for TLC's command line, which Core answers. Every other row
+    asks for a symbolic feature, so a flag that only Core or a trace tool takes
+    does not count: on `check` it must be listed with the finite strategies (or
+    be `shared`, taken by both), and elsewhere it must name `symbolic`."""
     if "out" in command:
         return "out: " + command["out"]
     blocks = re.split(r"^=== dive (.*?) --help ===$", help_text, flags=re.M)
     by_name = dict(zip(blocks[1::2], blocks[2::2]))
     flag = command.get("flag", "")
-    return "present" if flag and flag in by_name.get(command["subcommand"], "") else "missing"
+    text = by_name.get(command["subcommand"], "")
+    if command["source"] != "manyan" and not command.get("shared"):
+        if command["subcommand"] == "check":
+            _, start, rest = text.partition("Finite strategies:")
+            text, end, _ = rest.partition("Core options:")
+            if not (start and end):
+                raise ValueError("`dive check --help` no longer separates the finite strategies")
+        elif "symbolic" not in flag:
+            text = ""
+    return "present" if flag and flag in text else "missing"
 
 
 def ungraded(model: dict, lane) -> bool:
