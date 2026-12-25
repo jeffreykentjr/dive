@@ -274,6 +274,7 @@ pub(super) fn safety_only(
     m: &dive_model::Model,
     orbits: bool,
     searches: bool,
+    temporal: bool,
 ) -> Result<(), ExportError> {
     // The orbit prover reads the steps of a property and not its initial
     // predicate, so a document with one would hold vacuously there.
@@ -285,9 +286,22 @@ pub(super) fn safety_only(
         .all(|t| fairness(ir, t.pred.expr, 0, &mut seen))
         || (!actions && !m.implied_actions.is_empty())
         || (!inits && !m.implied_inits.is_empty())
-        || !m.implied_temporals.is_empty()
+        || (!temporal && !m.implied_temporals.is_empty())
     {
         return Err(unsupported("temporal or implied obligations"));
+    }
+    Ok(())
+}
+
+/// Refuses what the binder says it cannot check, except the symmetry the
+/// engines read and, for a search with `temporal`, temporal properties.
+pub(super) fn check_features(m: &dive_model::Model, temporal: bool) -> Result<(), ExportError> {
+    let symmetry_flag = m.symmetry.as_ref().map(|name| format!("SYMMETRY {name}"));
+    if let Some(reason) = m.unsupported.iter().find(|reason| {
+        Some(&reason.feature) != symmetry_flag.as_ref()
+            && !(temporal && reason.kind == dive_model::UnsupportedKind::TemporalProperty)
+    }) {
+        return Err(unsupported(reason.feature.clone()));
     }
     Ok(())
 }

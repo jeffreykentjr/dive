@@ -1,0 +1,38 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/UnusedCopySubstitution/UnusedCopySubstitution.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/UnusedCopySubstitution/UnusedCopySubstitution.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    },
+    {
+      "path": "specifications/UnusedCopySubstitution/UnusedCopySubstitutionBase.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/UnusedCopySubstitution/UnusedCopySubstitutionMid.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/UnusedCopySubstitution/UnusedCopySubstitutionTop.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}
