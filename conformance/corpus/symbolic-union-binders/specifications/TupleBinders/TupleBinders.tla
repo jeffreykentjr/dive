@@ -23,7 +23,7 @@ Next ==
           /\ <<a, b>> \notin pairs
           /\ pairs' = pairs \cup {<<a, b>>}
           /\ mark' = [mark EXCEPT ![<<a, b>>] = 1]
-          /\ x' = Sum[a, b]
+          /\ x' = Sum[<<a, b>>]
     \/ \E <<a, b>> \in pairs, c \in {0, 1} :
           /\ b = c
           /\ pairs' = pairs \ {<<a, b>>}

@@ -171,3 +171,17 @@ fn swapping_tuple_names_is_caught() -> Checked {
     }
     Ok(())
 }
+
+/// A reached binding of a member of another length is TLC's error.
+#[test]
+fn a_tuple_of_another_length_is_not_a_success() -> Checked {
+    let short = TUPLES.1.replace("<<2, 2, 1>>}", "<<2, 2>>}");
+    assert_ne!(short, TUPLES.1);
+    let dir = written((TUPLES.0, &short), "Holds", "tuple-short")?;
+    assert_eq!(core(&dir)?["verdict"], "evaluation-error");
+    for strategy in exact().into_iter().chain([path()]) {
+        let (status, row) = run(&dir, strategy)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+    }
+    Ok(())
+}

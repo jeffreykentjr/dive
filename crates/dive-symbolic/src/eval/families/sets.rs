@@ -102,10 +102,12 @@ fn add(
         *result = Some(part);
         return Ok(());
     };
-    let enumeration = if cx.model.reading_init || cx.model.enumerating {
-        eval::core::set_enumeration(cx, BuiltinOp::Cup, &before, &part)?
-    } else {
+    // TLC yields each member of a union of built sets once; a lazy part can
+    // repeat its own.
+    let enumeration = if [before.enumeration, part.enumeration].contains(&Enumeration::Unproved) {
         Enumeration::Unproved
+    } else {
+        Enumeration::Reducible
     };
     let mut items = before.items;
     for (key, when) in part.items.iter() {

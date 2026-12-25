@@ -366,11 +366,6 @@ fn every_refusal_carries_python_text() -> Outcome<()> {
             ok,
             "binder over a non-atomic set",
         ),
-        (
-            "\\E <<i, j>> \\in {0, 1} : x' = i /\\ n' = n",
-            ok,
-            "tuple binder arity differs from domain element",
-        ),
     ];
     for (next, safe, expected) in cases {
         let reason = refusal(&with_next(next, safe))?;
