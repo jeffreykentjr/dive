@@ -69,12 +69,13 @@ pub(super) fn finite_request(args: &[String]) -> bool {
 /// The options only the finite strategies read. `auto` takes
 /// `--type-invariant` and leaves it out of a Core fallback; it refuses the
 /// others by name, since Core cannot read them.
-pub(super) const FINITE_ONLY: [&str; 13] = [
+pub(super) const FINITE_ONLY: [&str; 14] = [
     "--type-invariant",
     "--property-proof",
     "--write-predicate",
     "--verify-predicate",
     "--trace",
+    "--run-dir",
     "--max-orbits",
     "--path-bound",
     "--k-induction",

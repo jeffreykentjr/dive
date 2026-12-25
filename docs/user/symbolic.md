@@ -395,6 +395,22 @@ model reaches, restarting with more bits when a new member appears. The final
 pass must cover every reachable state before it reports success. The row adds
 `refinement_rounds` and `learned_members`.
 
+## Counterexample files
+
+`--run-dir DIR` writes each validated counterexample into an absent or empty
+directory, under the names Apalache uses:
+
+| File | Contents |
+|---|---|
+| `violation.tla` | A module that extends the checked one and defines `State0` onwards |
+| `MCviolation.out` | TLC's `-tool` output |
+| `violation.itf.json` | ITF. Model values are strings |
+| `violation.json` | The trace `dive validate-trace --trace` reads |
+
+A second counterexample, as from `--recheck`, adds `violation2.*`; the names
+without a number hold the latest one. The row lists what was written in
+`counterexample_files`. `--strategy auto` does not take `--run-dir`.
+
 ## Prove safety by induction
 
 ```sh

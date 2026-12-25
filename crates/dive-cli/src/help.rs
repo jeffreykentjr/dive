@@ -52,6 +52,8 @@ Finite strategies:\n\
     --recheck MODULE CFG         check another revision with symbolic (repeatable)\n\
     --refine-domains             learn set members for the symbolic layout\n\
     --trace FILE                 write a validated counterexample\n\
+    --run-dir DIR                write each counterexample as violation.tla,\n\
+    MCviolation.out, violation.itf.json and violation.json (not with auto)\n\
     --max-orbits N               limit occupancy representations\n\
     --workers N                  1..8 workers for symbolic, compiled and auto (default 1)\n\
     --compat tlc|dive            profile, as for Core (finite-induction refuses tlc)\n\

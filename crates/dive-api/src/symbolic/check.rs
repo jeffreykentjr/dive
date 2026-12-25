@@ -55,6 +55,18 @@ use super::{Flags, budget, constants, files, strategy, usage};
 pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outcome, UsageError> {
     request.validate()?;
     files::separate_paths(request)?;
+    let mut run_dir = request
+        .run_dir
+        .as_deref()
+        .map(|dir| {
+            let profile = match request.profile() {
+                super::Profile::Tlc => dive_eval::Profile::Tlc,
+                super::Profile::Default => dive_eval::Profile::Dive,
+            };
+            super::run_dir::RunDir::new(dir, profile)
+        })
+        .transpose()
+        .map_err(UsageError::new)?;
     // Every row names the profile, as Core's report does in
     // `options.profile`.
     let profile = request.profile().as_str();
@@ -67,6 +79,9 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
         if !not_applied.is_empty() {
             let names = not_applied.iter().map(|name| Json::from(*name));
             row.insert("not_applied", Json::Array(names.collect()));
+        }
+        if let Some(run_dir) = &mut run_dir {
+            run_dir.record(request, &mut row);
         }
         outer(&row);
     };
