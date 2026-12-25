@@ -116,6 +116,12 @@ The symbolic strategies count the same way in both profiles. A union that
 `s = [a : {1, 2}]`, `x' \in s \cup {[a |-> 1]}` generates 7 states where TLC
 generates 10.
 
+The same counts apply to `x' \in UNION {s, {[a |-> 1]}}` when `x` starts at
+`[a |-> 0]` and `s` stays fixed. TLC generates 10 states. Core and the
+symbolic strategy generate 7 in both profiles. All find 3 distinct states
+at depth 2. If both inner sets are explicit record lists, as in
+`UNION {{[a |-> 1]}, {[a |-> 1], [a |-> 2]}}`, TLC also generates 7.
+
 The same difference applies to initial membership. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
 TLC emits three initial witnesses and five states overall. Default Core emits
@@ -1591,7 +1597,11 @@ evaluation errors. See
 `B <- [ChainedZero] E`, with `B == 0 + 1`. TLC looks a substituted name up
 once, so `H` has the body of `B` and `B` means `E`: dive reads `H = 1` and
 `B = 4`. TLC precomputes zero-arity constant definitions, and precomputing `H`
-stores the value 1 over the entry on `B`. With a parameter on `B` there is no
+stores the value 1 over the entry on `B`. A value entry
+`B = [M] v` is read the same way: `H` has the body of `B`, and `B` means `v`,
+where TLC can lose `v` to the same precomputation (`scoped-value-target`). A
+literal body is the exception in both: TLC keeps `v` on the literal, so every
+reader gets it. With a parameter on `B` there is no
 precomputation and TLC agrees. See
 [the user explanation](tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target).
 

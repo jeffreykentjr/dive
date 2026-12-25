@@ -65,3 +65,46 @@ fn smt_takes_one_bound_or_induction_and_only_smt_takes_a_solver() {
         Some("smt requires one nonnegative --path-bound or --prove-inductive".to_owned())
     );
 }
+
+/// TLC exits 75 on the first group. An ordinary empty set map has no
+/// membership type check, even if its body constructs the same record.
+#[test]
+fn empty_products_still_check_the_kind_of_the_candidate() {
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Low\n";
+    for (predicate, faults) in [
+        (r"rung \notin [a : {}]", true),
+        (r"rung \notin ({} \X {rung})", true),
+        (r"<<rung>> \notin [a : {}]", true),
+        (r"[a |-> rung] \notin ({} \X {rung})", true),
+        (r"{rung} \ [a : {}] = {rung}", true),
+        (r"rung \notin (IF rung = 0 THEN [a : {}] ELSE {})", true),
+        (r#"<<rung,rung>> \notin ({"a"} \X {})"#, true),
+        (
+            r#"[a |-> rung,b |-> rung] \notin [a : {"a"}, b : {}]"#,
+            true,
+        ),
+        (r"rung \notin UNION {[a : {}]}", true),
+        (r"{rung} \cap [a : {}] = {}", true),
+        (r"({} \X {1}) \cap {rung} = {}", true),
+        (r#"<<rung,rung>> \notin ({} \X {"a"})"#, false),
+        (
+            r#"[a |-> rung,b |-> rung] \notin [a : {}, b : {"a"}]"#,
+            false,
+        ),
+        (r"[i \in {2} |-> rung] \notin ({} \X {1})", false),
+        (r"rung \notin {[a |-> y] : y \in {}}", false),
+        (r"rung \notin {<<y, rung>> : y \in {}}", false),
+        (r"[a |-> rung] \notin [a : {}]", false),
+        (r"<<rung, rung>> \notin ({} \X {rung})", false),
+        (r"<<rung, rung>> \notin ({} \X Nat)", false),
+        (r"rung \notin (IF rung = 1 THEN [a : {}] ELSE {})", false),
+    ] {
+        let source = SOURCE.replace("rung < 2", predicate);
+        let checks = obligations(&source, cfg, 0);
+        if faults {
+            assert!(checks.contains(&(Question::Fault, 0)), "{predicate}");
+        } else {
+            assert!(checks.is_empty(), "{predicate}: {checks:?}");
+        }
+    }
+}

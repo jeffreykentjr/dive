@@ -1136,10 +1136,12 @@ impl Core {
             // evaluates at every use.
             return self.eval_def_body(env, st, r, e);
         }
-        if let Some(v) = self.def_values.get(&d) {
+        // Start-up replaces a configured value where TLC's does (`C <- D` on
+        // a `D` with a module-scoped value, D-071), so its result comes first.
+        if let Some(v) = self.startup[d.index()].get() {
             return Ok(Ev::V(v.clone()));
         }
-        if let Some(v) = self.startup[d.index()].get() {
+        if let Some(v) = self.def_values.get(&d) {
             return Ok(Ev::V(v.clone()));
         }
         self.eval_def_body(env, st, d, e)
@@ -1157,6 +1159,13 @@ impl Core {
         let def = self.ir.def(d);
         if let Some(op) = def.std {
             return self.eval_std(env, st, op, &[], e);
+        }
+        // TLC keeps a literal's value on its node, where a module-scoped value
+        // replaces it, so the body itself reads that value.
+        if matches!(self.ir.expr(def.body), Expr::Num(_) | Expr::Str(_))
+            && let Some(v) = self.def_values.get(&d)
+        {
+            return Ok(Ev::V(v.clone()));
         }
         if self.cacheable(d) {
             if let Some(v) = self.def_cache[d.index()].get() {
