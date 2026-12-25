@@ -14,4 +14,9 @@ Step == x < 2 /\ x' = x + 1
 Unreached == (x < 0 => Big # {}) /\ Step
 Member == f0 \in Big /\ Step
 Union == f0 \in Both /\ Step
+
+Pair == <<Big, 1>>
+Record == [a |-> Big]
+InTuple == (x < 0 => Pair # <<{}, 1>>) /\ Step
+InRecord == (x < 0 => Record.a # {}) /\ Step
 ====

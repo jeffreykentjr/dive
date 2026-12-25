@@ -1,6 +1,6 @@
-//! A property proof replays its counterexample against the property it
-//! proves: another configured check that fails earlier on the same behavior
-//! does not turn the violation into a refusal (#2160).
+//! A property proof's counterexample replays: where another configured check
+//! fails earlier on the same behavior, the proof reports that failure, as
+//! `dive check` does, instead of refusing (#2160, #2237).
 
 use dive_api::symbolic::{self, CheckRequest, Mode, Outcome, ProofKey, Status, Strategy};
 use dive_symbolic::Json;
@@ -20,7 +20,7 @@ Safe == x < 2
 
 /// `Safe` fails at its third state and `Small` at the second.
 #[test]
-fn an_earlier_failing_invariant_does_not_hide_the_violation() -> Checked {
+fn an_earlier_failing_invariant_is_reported() -> Checked {
     let dir = std::env::temp_dir().join(format!("dive-property-replay-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join("Model.tla"), MODULE)?;
@@ -48,6 +48,6 @@ fn an_earlier_failing_invariant_does_not_hide_the_violation() -> Checked {
         Some(&Json::Bool(true)),
         "{row:?}"
     );
-    assert_eq!(row.get("depth"), Some(&Json::from(3_u64)), "{row:?}");
+    assert_eq!(row.get("depth"), Some(&Json::from(2_u64)), "{row:?}");
     Ok(())
 }

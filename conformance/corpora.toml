@@ -945,6 +945,14 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
+# The SMT strategy: small models and mutants of them, graded against the
+# pinned TLC by scripts/symbolic/smt-differential.py (#1476).
+[[corpus]]
+id = "symbolic-smt"
+path = "conformance/corpus/symbolic-smt"
+license = "MIT"
+layout = "examples-manifest"
+
 # A record chosen as one value, stored in a function of records.
 [[corpus]]
 id = "symbolic-record-store"
@@ -1010,6 +1018,13 @@ path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
 
+# A specification used as a property: refinement in the symbolic strategies.
+[[corpus]]
+id = "symbolic-refinement"
+path = "conformance/corpus/symbolic-refinement"
+license = "MIT"
+layout = "examples-manifest"
+
 # Guards that TLC walks along several paths.
 [[corpus]]
 id = "symbolic-quantified-guard"
@@ -1023,6 +1038,14 @@ layout = "examples-manifest"
 id = "symbolic-lowering"
 path = "conformance/corpus/symbolic-lowering"
 license = "Apache-2.0"
+layout = "examples-manifest"
+
+# A constant definition used as an action through `LET`, graded against the
+# pinned TLC.
+[[corpus]]
+id = "let-constant-action"
+path = "conformance/corpus/let-constant-action"
+license = "MIT"
 layout = "examples-manifest"
 
 # Constants too large to enumerate that no action enumerates, graded against
