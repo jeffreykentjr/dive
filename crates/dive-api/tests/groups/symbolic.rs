@@ -111,6 +111,8 @@ mod symbolic_layout_escape;
 mod symbolic_layout_invariant;
 #[path = "../symbolic_lazy_arguments.rs"]
 mod symbolic_lazy_arguments;
+#[path = "../symbolic_let_level.rs"]
+mod symbolic_let_level;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
 #[path = "../symbolic_multiple_binders.rs"]
@@ -185,8 +187,6 @@ mod symbolic_std_guards;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
-#[path = "../symbolic_let_level.rs"]
-mod symbolic_let_level;
 #[path = "../symbolic_tlc_module.rs"]
 mod symbolic_tlc_module;
 #[path = "../symbolic_tuple_equality.rs"]

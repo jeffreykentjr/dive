@@ -20,7 +20,12 @@ fn repository(path: &str) -> PathBuf {
 
 #[test]
 fn unused_let_values_count_as_tlc_does() {
-    for model in ["UnusedExists", "UnusedOr", "UnusedConstant", "NamedConstant"] {
+    for model in [
+        "UnusedExists",
+        "UnusedOr",
+        "UnusedConstant",
+        "NamedConstant",
+    ] {
         let directory = repository(&format!(
             "conformance/corpus/symbolic-let-level/specifications/{model}"
         ));
