@@ -112,9 +112,7 @@ fn check_configured(name: &str, body: &str, entries: &str, mode: Mode) -> (Statu
     let config = directory.join(format!("{name}.cfg"));
     std::fs::write(
         &module,
-        format!(
-            "---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLE x\n{body}\n====\n"
-        ),
+        format!("---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLE x\n{body}\n====\n"),
     )
     .unwrap();
     std::fs::write(
@@ -229,12 +227,8 @@ fn a_family_is_read_through_the_configuration_substitutions() {
         );
     }
     let body = format!("CONSTANT N\n{bounds}\nConstInit == Wide\n{COUNTER}");
-    let (status, row) = check_configured(
-        "Narrowed",
-        &body,
-        "CONSTANT Wide <- Narrow",
-        Mode::Search,
-    );
+    let (status, row) =
+        check_configured("Narrowed", &body, "CONSTANT Wide <- Narrow", Mode::Search);
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(number(&row, "instances"), 2);
 }
@@ -264,9 +258,8 @@ fn a_substituted_bound_that_reads_a_later_constant_is_refused() {
         let reason = row.get("reason").and_then(Json::as_str).unwrap();
         assert!(reason.contains("reads C"), "{name}: {reason}");
     }
-    let body = format!(
-        "CONSTANT N, C\n{definitions}\nConstInit == C \\in 1..3 /\\ N \\in Dom\n{COUNTER}"
-    );
+    let body =
+        format!("CONSTANT N, C\n{definitions}\nConstInit == C \\in 1..3 /\\ N \\in Dom\n{COUNTER}");
     let (status, row) = check_configured("Ordered", &body, "CONSTANT Dom <- Other", Mode::Search);
     assert_eq!(status, Status::Violation, "{row:?}");
     // `N` ranges over `1..(C + 2)`.
