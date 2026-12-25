@@ -979,9 +979,9 @@ fn prepare_observed(
         })
         .collect();
     startup.extend(model.take_output());
-    // The binder's warnings, such as a constant-level invariant's, precede
-    // those of `SYMMETRY`.
-    let mut warnings: Vec<(u32, String)> = model
+    // The binder's warnings, such as a constant-level invariant's. They are
+    // not diagnostics that keep a run off the shortcuts below.
+    let warnings = model
         .output
         .iter()
         .filter_map(|m| match m {
@@ -989,8 +989,6 @@ fn prepare_observed(
             dive_model::Message::Print(_) => None,
         })
         .collect();
-    warnings.append(&mut sym.warnings);
-    sym.warnings = warnings;
     let (store, mut plan, compile_time) = compiled.map_err(Early::Result)?;
     if let Some(observer) = debugger {
         if let Some(map) = &plan.code.source_map
@@ -1017,7 +1015,11 @@ fn prepare_observed(
     Ok(Prepared {
         model,
         host,
-        start: Startup { sym, startup },
+        start: Startup {
+            sym,
+            startup,
+            warnings,
+        },
         store,
         plan,
         compile_time,
@@ -1102,11 +1104,12 @@ pub(crate) struct Search<'a> {
 }
 
 /// What the start-up adds to a report: `SYMMETRY`'s warnings and note, and
-/// the binder's output.
+/// the binder's output and warnings.
 #[derive(Clone)]
 pub(crate) struct Startup {
     sym: Symmetry,
     startup: Vec<String>,
+    warnings: Vec<(u32, String)>,
 }
 
 impl Startup {
@@ -1376,7 +1379,11 @@ pub(crate) fn safety_result(
         }
         report
     };
-    let Startup { mut sym, startup } = start;
+    let Startup {
+        mut sym,
+        startup,
+        mut warnings,
+    } = start;
     let budget = &options.budget;
     let storage_failed = !out.metrics.storage.candidates.failures.is_empty()
         || !out.metrics.storage.reclamation.failures.is_empty()
@@ -1610,6 +1617,7 @@ pub(crate) fn safety_result(
         r.notes.push("The initial invariant's diagnostic context has no proved deciding class or formal behavior word; its original cause/context, physical exit and stopping counts are retained.".into());
     }
     r.notes.extend(draw_note);
+    r.warnings.append(&mut warnings);
     r.warnings.append(&mut sym.warnings);
     r.notes.extend(sym.note.take());
     r.output = startup;
@@ -1938,8 +1946,13 @@ pub(crate) fn check(
     if let Some(verdict) = startup_stop(options) {
         // The start-up output and symmetry diagnostics are retained, as a
         // stop in the search retains them.
-        let Startup { mut sym, startup } = start;
+        let Startup {
+        mut sym,
+        startup,
+        mut warnings,
+    } = start;
         let mut stopped = result(verdict, options, ir);
+        stopped.warnings.append(&mut warnings);
         stopped.warnings.append(&mut sym.warnings);
         stopped.notes.extend(sym.note.take());
         stopped.output = startup;
