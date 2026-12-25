@@ -252,8 +252,8 @@ Next == /\ LET m == Guard IN m
     let cfg = dive_config::parse("INIT Init\nNEXT Next\n")
         .into_config()
         .expect("config");
-    let model =
-        bind_deferring_constants(ir.clone(), &cfg, &BindOptions::dive()).expect("deferring binding");
+    let model = bind_deferring_constants(ir.clone(), &cfg, &BindOptions::dive())
+        .expect("deferring binding");
     assert_eq!(names(&model), BTreeSet::from(["Limit".to_owned()]));
     let guard = ir.root_def("Guard").expect("Guard");
     assert!(model.evaluator.precomputed(guard).is_some());
