@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use dive_api::{CheckRequest, check_file};
+use dive_api::{CheckRequest, ExitConvention, check_file};
 use serde_json::Value;
 
 #[test]
@@ -96,7 +96,8 @@ Sibling == x \in <<1 \div x, Big>>[2] /\ Step
                 ..Default::default()
             })?;
             let doc = report.to_json();
-            assert_eq!(report.exit_code(), exit, "{next}: {doc}");
+            let status = report.exit_code_for(ExitConvention::Tlc);
+            assert_eq!(status, exit, "{next}: {doc}");
             for field in ["distinct", "generated", "depth"] {
                 assert_eq!(doc["statistics"][field], depth, "{next}: {doc}");
             }
