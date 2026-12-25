@@ -826,7 +826,10 @@ mod tests {
         let document = spec.to_doc(&trace.expect("trace")).expect("document");
 
         let judge = |name: &str, document: &TraceDoc| {
-            let mut word = document.clone().with_ending(Ending::Property(name.into())).to_json();
+            let mut word = document
+                .clone()
+                .with_ending(Ending::Property(name.into()))
+                .to_json();
             // A strategy's row lists its states where `TraceDoc` does.
             let row = json!({"verdict": "action-property-violation",
                 "ending": {"kind": "property", "name": name}, "trace": word.take()});
@@ -838,7 +841,10 @@ mod tests {
             };
             let mut diffs = diff_results(&golden, &found, context);
             mask(SymbolicStrategy::Symbolic, &found, &mut diffs);
-            (diffs, validate_counterexample(&spec, &found, &golden).validated)
+            (
+                diffs,
+                validate_counterexample(&spec, &found, &golden).validated,
+            )
         };
         assert_eq!(judge("Small", &document), (Vec::new(), true));
         let (diffs, validated) = judge("Other", &document);
