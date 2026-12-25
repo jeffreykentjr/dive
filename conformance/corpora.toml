@@ -1090,3 +1090,11 @@ id = "standard-operator-copies"
 path = "conformance/corpus/standard-operator-copies"
 license = "MIT"
 layout = "examples-manifest"
+
+# Constants too large to enumerate that no action enumerates, graded against
+# the pinned TLC.
+[[corpus]]
+id = "startup-large-set"
+path = "conformance/corpus/startup-large-set"
+license = "MIT"
+layout = "examples-manifest"
