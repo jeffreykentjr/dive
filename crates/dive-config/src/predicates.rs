@@ -80,6 +80,11 @@ impl Predicates {
         let Some((cfg, statements)) = parser::behavior(source, options) else {
             return Ok(Cow::Borrowed(source));
         };
+        // `SPECIFICATION` beside `INIT` or `NEXT` is a configuration error,
+        // which stays one.
+        if cfg.specification.is_some() && (cfg.init.is_some() || cfg.next.is_some()) {
+            return Ok(Cow::Borrowed(source));
+        }
         if let Some(specification) = &cfg.specification
             && (self.init.is_none() || self.next.is_none())
         {
@@ -187,6 +192,19 @@ mod tests {
         for one in [named(Some("I"), None), named(None, Some("N"))] {
             let error = one.apply(source, Options::dive()).expect_err("refused");
             assert!(error.to_string().contains("give both"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_specification_beside_init_or_next_stays_an_error() {
+        for source in [
+            "SPECIFICATION Spec\nINIT Init\n",
+            "NEXT Next\nSPECIFICATION Spec\n",
+        ] {
+            assert_eq!(
+                named(Some("I"), Some("N")).apply(source, Options::dive()),
+                Ok(source.into())
+            );
         }
     }
 

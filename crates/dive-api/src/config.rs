@@ -105,7 +105,8 @@ pub(crate) fn dropped_fairness(
     let (_, parsed) = dive_config::parse_bytes_with(config, cfg_options(profile));
     let cfg = parsed.into_config()?;
     let name = &cfg.specification.as_ref()?.text;
-    if cfg.properties.is_empty() {
+    // With `INIT` or `NEXT` beside it, nothing is replaced.
+    if cfg.properties.is_empty() || cfg.init.is_some() || cfg.next.is_some() {
         return None;
     }
     let options = match profile {
