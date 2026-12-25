@@ -168,7 +168,7 @@ fn an_escape_only_from_unreached_states_agrees_with_core() -> Checked {
 }
 
 #[test]
-fn a_reached_escaping_source_is_refused() -> Checked {
+fn a_reached_escaping_source_is_a_violation() -> Checked {
     let folder = Folder::new("reached", &reached(), &format!("{CFG}INVARIANT TypeOK\n"))?;
     let core = folder.core()?;
     assert_eq!(
@@ -176,8 +176,12 @@ fn a_reached_escaping_source_is_refused() -> Checked {
         Some("invariant-violation"),
         "{core}"
     );
-    refused(folder.check(Strategy::Symbolic)?, REACHED);
-    Ok(())
+    let (status, row) = folder.check(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(text(&row, "layout"), "inferred", "{row:?}");
+    let expected = core["statistics"]["depth"].as_u64().map(Json::from);
+    assert_eq!(row.get("depth"), expected.as_ref(), "{core}");
+    folder.replay()
 }
 
 /// The escaping source 3 is generated but excluded by the constraint: it is
@@ -256,7 +260,10 @@ fn a_written_predicate_of_the_reached_states_verifies() -> Checked {
 #[test]
 fn routes_that_read_effects_as_exact_keep_the_refusal() -> Checked {
     let folder = Folder::new("exact", UNREACHED, &format!("{CFG}INVARIANT Safe TypeOK\n"))?;
-    refused(folder.check(Strategy::compiled(1))?, BIND);
+    // The compiled search infers a layout that holds the escaping values.
+    let (status, row) = folder.check(Strategy::compiled(1))?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "layout"), "inferred", "{row:?}");
     let (status, row) = folder.check(Strategy::occupancy(None))?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     let mut proof = folder.request(Strategy::Symbolic);
