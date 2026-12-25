@@ -30,7 +30,8 @@ use crate::pyjson::Json;
 use crate::report::{Ending, Row};
 use crate::search;
 use crate::step_box;
-use crate::value::{Atom as Scalar, Key, Value};
+use crate::pyrepr::Key;
+use crate::value::{Atom as Scalar, Value};
 use crate::witness::{StateValues, Trace};
 
 /// A bound value of an atom's scope.
