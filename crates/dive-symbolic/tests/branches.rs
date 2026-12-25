@@ -241,6 +241,25 @@ fn action_guard_shapes_have_tlc_generated_counts() -> Outcome<()> {
 }
 
 #[test]
+fn a_named_guard_can_hide_a_constant_choice_in_an_operator_argument() -> Outcome<()> {
+    let defs = r"P(Op(_)) == Op(1)
+F(a) == (\E v \in {1, 2} : TRUE) \/ x # x
+D == P(LAMBDA a : (\E v \in {1, 2} : TRUE) \/ x # x)
+E == F(1)
+Next ==";
+    let source = |guard: &str| paint(&format!(r"{guard} /\ {KEEP}")).replace("Next ==", defs);
+    assert_eq!(
+        refusal(&source("D"))?,
+        "constant choice in a passed operator in an action guard"
+    );
+    for guard in [r"P(LAMBDA a : (\E v \in {1, 2} : TRUE) \/ x # x)", "E"] {
+        let doc = document(&source(guard), &paint_constants())?;
+        assert_eq!(generated(&doc)?, 3, "{guard}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_function_field_read_contributes_one_witness_per_enabled_arm() -> Outcome<()> {
     let source = include_str!("fixtures/stored-guard/StoredGuard.tla");
     let doc = document(source, &[model("Key")])?;

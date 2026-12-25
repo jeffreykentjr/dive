@@ -65,3 +65,38 @@ fn unused_let_values_count_as_tlc_does() {
         );
     }
 }
+
+#[test]
+fn a_state_reference_in_an_unused_let_prevents_startup_evaluation() {
+    let relative = "let-constant-action/specifications/LetConstantAction";
+    let directory = repository(&format!("conformance/corpus/{relative}"));
+    for name in ["Stated", "StatedThrough"] {
+        let golden = std::fs::read_to_string(repository(&format!(
+            "conformance/golden/tlc-2026.10.06.014338/{relative}/{name}.cfg.json"
+        )))
+        .unwrap();
+        let golden = serde_json::from_str::<serde_json::Value>(&golden).unwrap();
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let request = CheckRequest::new(
+                directory.join("LetConstantAction.tla"),
+                directory.join(format!("{name}.cfg")),
+                strategy,
+            );
+            let mut rows: Vec<Row> = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            let row = rows.pop().expect("a row");
+            assert!(
+                matches!(outcome, Outcome::Done(Status::Success)),
+                "{name}: {outcome:?} {row:?}"
+            );
+            for (field, key) in [
+                ("generated", "states_generated"),
+                ("distinct", "distinct_states"),
+                ("depth", "depth"),
+            ] {
+                let count = golden["result"]["counts"][key].as_u64().unwrap();
+                assert_eq!(row.get(field), Some(&Json::from(count)), "{name}: {row:?}");
+            }
+        }
+    }
+}
