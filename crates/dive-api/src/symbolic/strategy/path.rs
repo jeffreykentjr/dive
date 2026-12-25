@@ -186,14 +186,17 @@ fn read_receipt_file(path: &Path) -> Result<Vec<u8>, Error> {
 
 /// The SHA-256 of the module and of the configuration, in that order.
 fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
-    [&revision.module, &revision.config]
-        .into_iter()
-        .map(|path| {
-            fs::read(path)
-                .map(|bytes| dive_symbolic::formats::digest(&bytes))
-                .map_err(|error| Error::refusal(os_error(&error, path)))
-        })
-        .collect()
+    [
+        (&revision.module, fs::read(&revision.module)),
+        (&revision.config, revision.config_bytes()),
+    ]
+    .into_iter()
+    .map(|(path, bytes)| {
+        bytes
+            .map(|bytes| dive_symbolic::formats::digest(&bytes))
+            .map_err(|error| Error::refusal(os_error(&error, path)))
+    })
+    .collect()
 }
 
 /// The document of `revision`, or the exporter's refusal.

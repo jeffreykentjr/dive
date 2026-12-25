@@ -194,6 +194,14 @@ fn core_report(
     if auto::json_output(args) {
         core.extend(["--output".to_owned(), "json".to_owned()]);
     }
+    for (flag, name) in [
+        ("--init", &revision.predicates.init),
+        ("--next", &revision.predicates.next),
+    ] {
+        if let Some(name) = name {
+            core.extend([flag.to_owned(), name.clone()]);
+        }
+    }
     for (flag, directories) in [
         ("--library-path", &revision.library_paths),
         ("--module-path", &revision.module_paths),

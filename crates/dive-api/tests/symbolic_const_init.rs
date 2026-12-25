@@ -76,6 +76,36 @@ fn a_family_that_holds_counts_what_tlc_counts() {
     assert_eq!(number(&row, "excluded_by_assume"), 1);
 }
 
+/// The family and each member use the selected roles even when the
+/// configuration names neither of them.
+#[test]
+fn selected_predicates_apply_to_the_whole_family() {
+    let model = "ConstViolated";
+    let config = std::env::temp_dir().join(format!("dive-family-{}.cfg", std::process::id()));
+    std::fs::write(
+        &config,
+        "CONSTANT Limit = 3\nINVARIANT TypeOK\nINVARIANT Bounded\n",
+    )
+    .unwrap();
+    let mut request = CheckRequest::new(
+        directory(model).join("ConstViolated.tla"),
+        config.clone(),
+        Strategy::Symbolic,
+    );
+    request.const_init = Some("ConstInit".to_owned());
+    request.revisions[0].predicates.init = Some("Init".to_owned());
+    request.revisions[0].predicates.next = Some("Next".to_owned());
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+    std::fs::remove_file(config).unwrap();
+    assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+    let [row] = rows.as_slice() else {
+        panic!("expected one family result: {rows:?}");
+    };
+    assert_eq!(number(row, "depth"), golden(model)["counts"]["depth"]);
+    assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
+}
+
 /// Only the members with `N = 3` violate, so a family cut short would pass.
 #[test]
 fn a_violation_of_one_member_names_its_constants() {

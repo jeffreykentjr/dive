@@ -702,7 +702,9 @@ fn plan(request: &CheckRequest, name: &str) -> Result<(Source, Vec<Bound>, Vec<C
     let analysis = dive_sema::analyze_file(&revision.module, &search_options(revision))
         .map_err(|error| Error::refusal(format!("{}: {error}", revision.module.display())))?;
     let ir = lower(&analysis).map_err(|error| Error::refusal(error.to_string()))?;
-    let base = read(&revision.config)?;
+    let base = revision
+        .config_text()
+        .map_err(|error| Error::refusal(format!("{}: {error}", revision.config.display())))?;
     let profile = request.profile();
     let (reading, _) = profile_options(profile);
     let parsed = dive_config::parse_with(&base, reading);
