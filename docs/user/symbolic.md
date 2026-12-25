@@ -105,7 +105,8 @@ the bound from a configured invariant: the one `--type-invariant NAME` names,
 otherwise `TypeInvariant`, otherwise the first configured invariant that bounds
 every variable finitely, such as `TypeOK`. The checker verifies that every initial
 state and every successor fits the layout. A bound never silently drops a
-state: a value outside the layout is a named refusal.
+state: a reached step that leaves it is checked over a layout inferred from
+Init, described below, or refused by name.
 
 `--strategy symbolic` also accepts an action that leaves the layout only
 from states the search never reaches, as CoffeeCan's
@@ -114,19 +115,32 @@ white = 2` while every reachable can holds at most `MaxBeanCount` beans. It
 records the states the step leaves from and refuses with `reachable source
 emits an assignment outside finite layout` only when it reaches one that its
 `CONSTRAINT` admits. `--prove-inductive` and `--verify-predicate` refuse the
-same way when the predicate holds such a state. The compiled, occupancy and
+same way when the predicate holds such a state. The occupancy and
+records the states the step leaves from. When it reaches one that its
+`CONSTRAINT` admits, it searches again over an inferred layout, so a state
+that breaks the invariant is reported as its violation with a trace;
+`symbolic-path` does the same. Where no inferred layout holds the values, as
+under `SYMMETRY` or when a value changes kind, it refuses with `reachable
+source emits an assignment outside finite layout`, as it does with
+`--order-by-path`, `--single-partition` or `--write-predicate`. With
+`--refine-domains` the row of the inferred search has no refinement fields.
+`--prove-inductive` and `--verify-predicate` refuse the same way when the
+predicate holds such a state. The compiled, occupancy and
 property-proof routes, and any check under `SYMMETRY`, still refuse such an
-action with `scalar assignment outside finite layout`.
+action with `scalar assignment outside finite layout`; the compiled strategy
+infers a layout instead.
 
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
-refusal. When no invariant gives a finite layout, as with `x \in Nat`, a
+refusal, never a success that drops it. When no invariant gives a finite layout, as with `x \in Nat`, a
 variable it does not declare, or no type invariant at all,
 `--strategy symbolic`, `symbolic-path` and a property proof infer the layout
 from Init and grow it by the values reached states assign (`layout:
 "inferred"`). `symbolic` does not do this under `SYMMETRY`, `--prove-inductive`
-or a predicate file, and the other strategies refuse. A symbolic path also
-checks again over an inferred layout when a state leaves the chosen one.
+or a predicate file. `--strategy compiled` infers the layout the same way, also
+not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
+occupancy strategy does not infer one. A symbolic path also checks again over
+an inferred layout when a state leaves the chosen one.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -441,6 +455,10 @@ fails, it computes a closed predicate over the variables the property depends
 on, or finds a concrete counterexample. The row has format
 `dive-property-proof-v1` and names the `property`.
 
+A counterexample from a property proof is validated against the proved
+invariant alone. `dive validate-trace` on its `--trace` file with the full
+config can fail, because another invariant breaks earlier in the trace.
+
 The proved set holds `Init` and every successor of its admitted states,
 including successors a `CONSTRAINT` excludes, so it holds every state
 `dive check` would check. Each other configured invariant is checked on it:
@@ -452,13 +470,17 @@ naming the first. The check is conservative: an invariant that holds on every
 reachable state but not on the whole proved set is unchecked. Run
 `--property-proof` for it, or a search, to decide it.
 
-With deadlock checking on (the default), the proved set is also checked for
-deadlock: `deadlock` is `proved` when every state of the set that satisfies
-the `CONSTRAINT` enables an action, and `unchecked` when one does not; the
-proof is then `inconclusive` and the run ends `unsupported` (exit code 3),
-naming the deadlock when no invariant is unchecked. This is conservative in
-the same way: a stuck state the set holds but no behavior reaches leaves
-deadlock unchecked. With `CHECK_DEADLOCK FALSE`, `deadlock` is `disabled`.
+With deadlock checking on (the default), deadlock is checked too. When every
+state of the proved set that satisfies the `CONSTRAINT` enables an action,
+`deadlock` is `proved`. Otherwise the proof searches the reachable states: a
+reachable deadlock reports `deadlock: "reachable"` with `verdict: "deadlock"`
+and a validated trace and exits 11, and a stuck state no behavior reaches
+leaves `deadlock` `proved`. When a configured invariant is left unchecked, it
+may fail or error before that deadlock, so Core's exact search decides: the row
+reports the failure Core finds first, such as `verdict: "invariant-violation"`
+or `"evaluation-error"` (with `tlc_exit_status`, TLC's exit status for it, and
+exit 13 with `--exit-codes native`). With `CHECK_DEADLOCK FALSE` or `-deadlock`,
+`deadlock` is `disabled`.
 
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of
@@ -482,9 +504,12 @@ dive check MCKVS.tla --config MCKVSSafetyMedium.cfg --strategy compiled \
 
 `--strategy compiled` lowers the finite layout to a packed program and
 searches it breadth first over a membership bitset, with `--workers` from 1 to
-8 (default 1). It accepts layouts up to 32 bits directly, and 33 to 63 bits
-when the model has proved index symmetry with two to six interchangeable
-lanes. Under `SYMMETRY` it takes only model values that index functions or sets
+8 (default 1). It accepts layouts up to 63 bits. Up to 32 bits the bitset is
+indexed by the state. From 33 bits, a model with proved index symmetry over two
+to six interchangeable lanes indexes it by the orbit; any other keeps the
+states it reaches in a hash set, which shares the bitset's half of
+`--max-memory` and stops with `compiled state bitset exceeds available memory`
+beyond it. Under `SYMMETRY` it takes only model values that index functions or sets
 directly; model values in scalar fields, records, or set members used as indexes
 are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next` and supports configured invariants,
 deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
@@ -546,7 +571,8 @@ current model.
 The configuration names `INIT` and `NEXT`, or a `SPECIFICATION`, of which the
 safety part is checked. A false `ASSUME` ends the check with
 `assumption-failure`. `SYMMETRY`, `VIEW`, `ACTION_CONSTRAINT` and properties
-are refused.
+are refused. A reachable deadlock or invariant violation is found by an exact
+Core search and reported with its validated trace.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and
@@ -571,7 +597,10 @@ says `CHECK_DEADLOCK FALSE`, deadlock. Each answer is an entry of
 `completed_bounds`. The row's `verdict` is `bounded-safe`,
 `executions-too-short` (no execution reaches the bound), or
 `invariant-violation` or `deadlock` with a validated trace and its
-`path_depth`. Only `Next` steps count toward length.
+`path_depth`. Only `Next` steps count toward length. When a `CONSTRAINT`
+excludes every initial state there is no behavior: after their invariants are
+checked, the row is `success` with `distinct: 0`, as TLC reports, and no
+induction step is run.
 
 When the path checker infers a layout, it starts with the values `Init`
 assigns and grows the layout, one trial at a time, by the values a reachable
@@ -642,6 +671,12 @@ output and the TLC profile (`--compat=tlc` or `DIVE_COMPAT=tlc`), route
 directly to Core. That route prints `dive: auto selected Core` and uses the
 ordinary Core report.
 
+Every strategy takes `--library-path`, `--module-path` and `-deadlock` as
+`dive check` does. Only property-proof rows say that deadlock was unchecked;
+other proof rows do not record `-deadlock`. Other `dive check` options, such as `--seed`,
+`--max-states` and `--store`, are rejected by the named strategies: they
+search deterministically and have no state limit.
+
 ## Named induction and source obligations
 
 A named induction check proves that a candidate inductive invariant, a source
@@ -703,7 +738,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
-| `deadlock` | On property-proof rows: `proved` when every state of the proved set inside `CONSTRAINT` enables an action, `unchecked` when one does not, `disabled` under `CHECK_DEADLOCK FALSE` |
+| `deadlock` | On property-proof rows: `proved` when no reachable state inside `CONSTRAINT` is stuck, `reachable` with the trace to one that is, `disabled` under `CHECK_DEADLOCK FALSE` or `-deadlock` |
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
@@ -759,7 +794,7 @@ and `SIGHUP` stop a check the same way, with reason `interrupted`.
 | --- | --- |
 | Search and predicate layouts | 512 state bits |
 | Direct induction (`--prove-inductive`) | 2,048 state bits |
-| Compiled layouts | 32 bits; 33 to 63 bits with index symmetry |
+| Compiled layouts | 63 state bits |
 | Symmetry | Up to six model values per group |
 | Occupancy | 8 statuses, 8,192 processes, `--max-orbits` default 1,000,000 |
 | Portable predicate files | 100,000 nodes and 16 MiB |

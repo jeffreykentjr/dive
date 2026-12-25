@@ -784,6 +784,29 @@ fn found(
     Ok((row, trace, timings))
 }
 
+/// The `success` row of a model with no behavior, when a `CONSTRAINT` excludes
+/// every initial state of `layers`. The caller has checked the invariants and
+/// partial operators of those states, so TLC succeeds with no distinct state
+/// and no bound or induction is left to ask.
+fn no_behavior(cx: &mut Cx<'_>, layers: &[Bdd], completed: &[Json]) -> Result<Option<Row>, Error> {
+    let initial = layers
+        .first()
+        .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
+    let constraint = cx.model.constraint.clone();
+    let survivors = cx.manager.and(initial, &constraint)?;
+    if !cx.manager.is_false(&survivors) {
+        return Ok(None);
+    }
+    let mut row = Row::new();
+    row.insert("verdict", "success")
+        .insert("distinct", 0_u64)
+        .insert("generated", Count(cx.model.initial_generated.clone()))
+        .insert("depth", 1_u64)
+        .insert("completed_bounds", Json::Array(completed.to_vec()))
+        .insert("model_proved", true);
+    Ok(Some(row))
+}
+
 /// The layers, the bounds they answer and the induction step:
 /// `bounded_path`'s `solve`. Returns the row, a counterexample candidate and the seconds of
 /// each completed depth.
@@ -871,6 +894,9 @@ fn layers(
         }
         timings.push(((clock() - started) * 1e9).round() / 1e9);
     }
+    if let Some(row) = no_behavior(cx, &layers, &completed)? {
+        return Ok((row, None, timings));
+    }
     let admitted_last = completed
         .last()
         .and_then(|bound| bound.get("admitted_states"))
@@ -930,8 +956,21 @@ pub fn check(
         let started = clock();
         let dialect = Box::new(PathDialect);
         let mut bound = bind_path(manager, input, Some(type_invariant), dialect, limits)?;
-        let answer = answer(manager, &mut bound, query, limits, clock, started)?;
-        return Ok(answer.laid_out(format!("{INVARIANT_LAYOUT}{type_invariant}")));
+        match answer(manager, &mut bound, query, limits, clock, started) {
+            // A reached step leaves the named layout, which may break the
+            // invariant that declares it: the inferred layout decides (#2024).
+            Err(TrialError::Other(Error::LeavesLayout(_))) => {
+                drop(bound);
+                fresh(manager, &mut 1, limits)?;
+                return inferred(manager, input, query, limits, clock)
+                    .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()));
+            }
+            done => {
+                return done
+                    .map_err(Error::from)
+                    .map(|answer| answer.laid_out(format!("{INVARIANT_LAYOUT}{type_invariant}")));
+            }
+        }
     }
     // A configured invariant that declares one finite bound for every state
     // variable is the layout, in configuration order; one that does not

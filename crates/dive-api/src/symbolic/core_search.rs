@@ -101,6 +101,7 @@ fn search_within(
         config: Some(revision.config.clone()),
         library_paths: revision.library_paths.clone(),
         module_paths: revision.module_paths.clone(),
+        no_deadlock: revision.no_deadlock,
         compat_tlc: profile == Profile::Tlc,
         store: Store::Exact,
         seed: Some(0),
@@ -197,8 +198,52 @@ pub(super) fn core_witness(
     }
 }
 
-/// `finite_certificate.py`'s `reachable_failure`: the invariant violation
-/// Core finds from the original initial states in the default profile,
+/// The first failure Core finds in `profile`, for a finding a symbolic search
+/// made without reading every configured check: the verdict, the trace and
+/// Core's exit status under the TLC convention.
+///
+/// # Errors
+///
+/// A stop when Core stopped, and a refusal when Core reports no trace.
+pub(super) fn first_failure(
+    revision: &Revision,
+    profile: Profile,
+    cancel: Option<Arc<AtomicBool>>,
+) -> Result<(Finding, u64), Error> {
+    let checked = search_within(
+        revision,
+        profile,
+        CoreBudget::Lifted,
+        SearchLimits {
+            cancel,
+            ..SearchLimits::default()
+        },
+    )?;
+    let (verdict, trace) = counterexample(&checked.report);
+    if matches!(verdict, "stopped" | "resource-limit") {
+        return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
+    }
+    let status = checked
+        .report
+        .get("tlc")
+        .and_then(|tlc| tlc.get("exit_status"))
+        .and_then(Value::as_u64);
+    match (trace, status) {
+        (Some(trace), Some(status)) if status != 0 => Ok((
+            Finding {
+                verdict: verdict.to_owned(),
+                trace: trace.clone(),
+            },
+            status,
+        )),
+        _ => Err(Error::refusal(format!(
+            "Core found no trace for a reachable deadlock ({verdict})"
+        ))),
+    }
+}
+
+/// `finite_certificate.py`'s `reachable_failure`: the invariant violation or
+/// deadlock Core finds from the original initial states in the default profile,
 /// replayed independently in the same profile. The search stops at
 /// the caller's deadline or when its cancellation flag is set.
 /// `checkpoint` is asked before independent replay.
@@ -206,7 +251,7 @@ pub(super) fn core_witness(
 /// # Errors
 ///
 /// A stop when Core stopped or `checkpoint` stops, and a refusal when Core
-/// finds no invariant violation or its trace does not replay.
+/// finds neither or its trace does not replay.
 pub(super) fn reachable_failure(
     revision: &Revision,
     limits: SearchLimits,
@@ -228,10 +273,17 @@ pub(super) fn reachable_failure(
         return Err(Error::Stopped(StopReason::Budget(message.to_owned())));
     }
     let trace = match trace {
-        Some(trace) if checked.status == 10 && verdict == "invariant-violation" => trace,
+        Some(trace)
+            if matches!(
+                (checked.status, verdict),
+                (10, "invariant-violation") | (11, "deadlock")
+            ) =>
+        {
+            trace
+        }
         _ => {
             return Err(Error::refusal(
-                "no independently replayable reachable invariant failure",
+                "no independently replayable reachable invariant failure or deadlock",
             ));
         }
     };
@@ -375,7 +427,7 @@ pub(super) mod tests {
         assert_eq!(
             reachable_failure(&revision, SearchLimits::default(), &|| Ok(())),
             Err(Error::refusal(
-                "no independently replayable reachable invariant failure"
+                "no independently replayable reachable invariant failure or deadlock"
             ))
         );
         remove(&revision);

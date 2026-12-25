@@ -170,6 +170,29 @@ impl Lowering {
         })
     }
 
+    /// The function `f` as its own diagram, for a predicate on rows.
+    fn predicate(&mut self, manager: &mut Manager, f: &Bdd) -> Result<(Dag, Edge), Error> {
+        let mut dag = Dag::default();
+        let holds = self.edge(manager, f, &mut OrderedMap::new(), &mut dag)?;
+        Ok((dag, holds))
+    }
+
+    /// The checked invariants that some row can violate.
+    fn properties(
+        &mut self,
+        manager: &mut Manager,
+        model: &[(String, Bdd)],
+    ) -> Result<Vec<Property>, Error> {
+        let mut properties = Vec::new();
+        for (index, (_, root)) in model.iter().enumerate() {
+            let (dag, holds) = self.predicate(manager, root)?;
+            if holds != Edge::Const(true) {
+                properties.push(Property { index, dag, holds });
+            }
+        }
+        Ok(properties)
+    }
+
     /// `Rust.action`: one guarded update. Adjacent destination bits that
     /// copy a contiguous source field move together.
     fn action(
@@ -254,10 +277,10 @@ fn word_of(point: &[bool]) -> u64 {
 /// `too many symmetry lanes`,
 /// `unequal compiled symmetry lanes`, `generated worker exceeds 512 action
 /// witnesses`, `generated decision DAG exceeds 8192 nodes`, then on a
-/// 64-bit word `wide compiled states require proved index symmetry`, `wide
-/// compiled states require fixed fields and symmetry lanes narrower than 16
-/// bits`, `asymmetric projected compiled ranks` and `exact dense orbit
-/// membership exceeds 8 GiB`. Or a stop.
+/// 64-bit word with two symmetric lanes `wide compiled states require fixed
+/// fields and symmetry lanes narrower than 16 bits`, `asymmetric projected
+/// compiled ranks` and `exact dense orbit membership exceeds 8 GiB`. Or a
+/// stop.
 pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
     // A recorded partial operator is checked on the diagrams of the reached
     // states, which a compiled search does not keep.
@@ -320,31 +343,31 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
             actions.push(lowering.action(manager, guard, effect)?);
         }
     }
-    let mut properties = Vec::new();
-    for (index, (_, root)) in model.properties.iter().enumerate() {
-        let mut dag = Dag::default();
-        let holds = lowering.edge(manager, root, &mut OrderedMap::new(), &mut dag)?;
-        if holds != Edge::Const(true) {
-            properties.push(Property { index, dag, holds });
-        }
-    }
+    let properties = lowering.properties(manager, &model.properties)?;
     let constraint = if manager.is_true(&model.constraint) {
         None
     } else {
-        let mut dag = Dag::default();
-        let holds = lowering.edge(manager, &model.constraint, &mut OrderedMap::new(), &mut dag)?;
-        Some((dag, holds))
+        Some(lowering.predicate(manager, &model.constraint)?)
+    };
+    let escape = if model.has_invalid(manager) {
+        let sources = model.invalid_union(manager)?;
+        Some(lowering.predicate(manager, &sources)?)
+    } else {
+        None
     };
     let lane = model
         .roles
         .first()
         .map_or(Ok(0), |lane| u32::try_from(lane.len()))
         .map_err(|_| too_many_bits())?;
-    let (ranks, membership_bits) = if word == 64 {
+    let (ranks, membership_bits) = if word == 32 {
+        (None, 1_u64 << width)
+    } else if model.symmetry && model.roles.len() >= 2 {
         let (ranks, capacity) = orbit_ranks(cx, &bits, fixed, lane)?;
         (Some(ranks), capacity)
     } else {
-        (None, 1_u64 << width)
+        // No orbits to rank: the search keeps the rows it reaches.
+        (None, 0)
     };
     let model = &*cx.model;
     Ok(Program {
@@ -355,6 +378,7 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
         lane,
         check_deadlock: model.doc.check_deadlock,
         constraint,
+        escape,
         initial_generated: u64::try_from(&model.initial_generated)
             .map_err(|_| Error::Bug("more than 2^64 Init witnesses".to_owned()))?,
         initials,
@@ -381,10 +405,6 @@ fn orbit_ranks(
     let model = &*cx.model;
     let manager = &mut *cx.manager;
     let roles = &model.roles;
-    require(
-        model.symmetry && roles.len() >= 2,
-        "wide compiled states require proved index symmetry",
-    )?;
     require(
         fixed < RANK_WIDTH_LIMIT && 0 < lane && lane < RANK_WIDTH_LIMIT,
         "wide compiled states require fixed fields and symmetry lanes narrower than 16 bits",
