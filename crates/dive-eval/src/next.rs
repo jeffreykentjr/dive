@@ -2488,6 +2488,21 @@ struct Expander<'a> {
     remaining: usize,
 }
 
+/// The call is the last disjunct and the only one that can split
+/// further. Leaving a call unsplit in branching recursion could expand
+/// every path of an exponentially large tree up to the depth bound.
+fn linear_tail(body: &ActionTree, expr: ExprId, def: DefId) -> bool {
+    let ActionTree::Disj { children, .. } = body else {
+        return false;
+    };
+    let Some((last, prefix)) = children.split_last() else {
+        return false;
+    };
+    !prefix.is_empty()
+        && prefix.iter().all(|a| matches!(a, ActionTree::Leaf { .. }))
+        && matches!(last, ActionTree::Inline { expr: tail, def: target, .. } if *tail == expr && *target == def)
+}
+
 impl Expander<'_> {
     fn push(
         &mut self,
@@ -2658,19 +2673,24 @@ impl Expander<'_> {
         if !constant_args {
             return self.push(expr, env, name);
         }
-        // An operator that reaches itself through a disjunct or `\E` splits
-        // without end; TLC overflows its stack there. Chains of distinct
-        // definitions are not limited.
-        if self.stack.iter().filter(|(outer, _)| *outer == def).count() >= MAX_SELF_INLINES {
-            return Err(Split1::Fatal(EvalError::resource_limit(
-                "next-state action expansion limit",
-            )));
-        }
         let Some(body) = self.split.defs.get(&def) else {
             return Err(Split1::Fatal(EvalError::bug(
                 "inlined definition without a tree",
             )));
         };
+        // At the inlining limit, leave the final call of a linear
+        // disjunction as one action in its caller's scope. The search
+        // can find a violation in the earlier actions. It still has to
+        // check the entire remaining relation before it can succeed.
+        // Other cycles, especially branching ones, remain bounded here.
+        if self.stack.iter().filter(|(outer, _)| *outer == def).count() >= MAX_SELF_INLINES {
+            if !core.ir.def(def).params.is_empty() && linear_tail(body, expr, def) {
+                return self.push(expr, env, name);
+            }
+            return Err(Split1::Fatal(EvalError::resource_limit(
+                "next-state action expansion limit",
+            )));
+        }
         let args: Vec<Arg> = match &core.ir.node(expr).expr {
             Expr::Apply { args, .. } => args.to_vec(),
             _ => Vec::new(),

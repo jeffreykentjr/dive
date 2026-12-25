@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use dive_api::{CheckRequest, check_file};
+use dive_api::{CheckRequest, ExitConvention, check_file};
 
 #[test]
 fn a_self_referential_substitution_is_a_recursive_operator() {
@@ -41,11 +41,45 @@ fn a_self_referential_substitution_is_a_recursive_operator() {
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
 }
 
+/// The third generated successor violates Inv. The remaining recursive
+/// disjunct never terminates and need not be evaluated to witness it.
+#[test]
+fn a_violation_precedes_the_recursive_tail() -> Result<(), Box<dyn std::error::Error>> {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/substitution-recursion/specifications")
+        .join("FirstUnsafeSuccessor/FirstUnsafeSuccessor.tla");
+    for compat_tlc in [false, true] {
+        let result = check_file(&CheckRequest {
+            file: file.clone(),
+            config: Some(file.with_extension("cfg")),
+            compat_tlc,
+            workers: Some(1),
+            ..CheckRequest::default()
+        })?;
+        let report = result.to_json();
+        assert_eq!(report["verdict"], "invariant-violation", "{report}");
+        assert_eq!(report["property"], "Inv");
+        assert_eq!(result.exit_code_for(ExitConvention::Tlc), 12);
+        assert_eq!(report["statistics"]["generated"], 4);
+        assert_eq!(report["statistics"]["distinct"], 4);
+        assert_eq!(report["statistics"]["depth"], 2);
+    }
+    Ok(())
+}
+
 /// Self-references that reach action splitting and `UNCHANGED`, on which
 /// TLC overflows its stack: each is a named refusal, not an abort.
 #[test]
 fn an_unbounded_self_reference_in_an_action_is_refused() {
     let cases = [
+        (
+            "RECURSIVE A(_)\nA(n) == x' = n \\/ A(n + 1)\nNext == A(1)",
+            "",
+        ),
+        (
+            "RECURSIVE A(_)\nA(n) == x' = n \\/ A(n) \\/ A(n + 1)\nNext == A(1)",
+            "",
+        ),
         ("RECURSIVE Step\nStep == x' = 1 \\/ Step\nNext == Step", ""),
         (
             "Op == FALSE\nB == x' = 1 - x \\/ Op\nNext == B",
