@@ -516,6 +516,22 @@ impl<'a> Binder<'a> {
         for (name, d) in &root_defs {
             if overrides.contains_key(name.as_str()) || table.contains_key(name.as_str()) {
                 self.t.body_obj.remove(d);
+                if ir.def(*d).std.is_none() {
+                    continue;
+                }
+                if !name.contains('!') && ir.uses_other_std_copy(*d) {
+                    // The other copies keep their own entries.
+                    Arc::make_mut(&mut self.t.ir).split_std_uses(*d);
+                    continue;
+                }
+                // A Java-implemented operator is reached through its `StdOp`,
+                // whichever copy of it names it (each `LOCAL INSTANCE` of
+                // `Naturals` makes one of `Nat`), so none keeps the entry.
+                if let Some(op) = ir.def(*d).std {
+                    self.t
+                        .body_obj
+                        .retain(|&other, _| ir.def(other).std != Some(op));
+                }
             }
         }
         Ok(())
@@ -559,10 +575,12 @@ impl<'a> Binder<'a> {
             }
             d = source;
         }
+        // Every copy of a Java-implemented operator shares one body node.
+        let op = ir.def(d).std;
         for (i, def) in ir.defs().iter().enumerate() {
             let mut cur = def.source;
             let mut hops = 0;
-            let mut hit = i == d.index();
+            let mut hit = i == d.index() || (op.is_some() && def.std == op);
             while let Some(s) = cur {
                 if s == d {
                     hit = true;

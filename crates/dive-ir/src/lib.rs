@@ -131,6 +131,13 @@ pub struct Ir {
     /// The definitions a configuration substitutes for definitions.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) bound_defs: std::collections::BTreeMap<DefId, DefId>,
+    /// The applications of a Java-implemented operator that name another
+    /// `INSTANCE` copy of it than the root module's (`I!Len`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) other_std_uses: std::collections::BTreeSet<(ExprId, u32)>,
+    /// The root definitions [`Ir::split_std_uses`] has set apart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) split_std: Vec<DefId>,
 }
 
 /// An expression node with its annotations.
@@ -822,6 +829,62 @@ impl Ir {
             .map(|(_, s)| *s)
     }
 
+    /// Whether the specification applies another `INSTANCE` copy of the
+    /// Java-implemented operator that `root_def` defines, so that
+    /// [`Ir::split_std_uses`] has something to tell apart.
+    #[must_use]
+    pub fn uses_other_std_copy(&self, root_def: DefId) -> bool {
+        let Some(op) = self.defs.get(root_def.index()).and_then(|d| d.std) else {
+            return false;
+        };
+        self.other_std_uses.iter().any(|&(e, slot)| {
+            let named = self.exprs.get(e.index()).and_then(|node| {
+                let refs = node.expr.op_refs();
+                refs.into_iter().nth(slot as usize)
+            });
+            named == Some(&OpRef::Std(op))
+        })
+    }
+
+    /// Prepares for a configuration's global entry on `root_def`, a
+    /// Java-implemented definition of the root module. TLC applies it to that
+    /// definition only, not to the other `INSTANCE` copies of the operator.
+    /// The root's uses, applied or passed on, come to name `root_def`; the
+    /// copies' go on naming the operator.
+    pub fn split_std_uses(&mut self, root_def: DefId) {
+        let Some(op) = self.defs.get(root_def.index()).and_then(|d| d.std) else {
+            return;
+        };
+        for (i, node) in self.exprs.iter_mut().enumerate() {
+            #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
+            let e = ExprId(i as u32);
+            let mut applied = false;
+            // Callees, operator arguments and operator substitutions.
+            for (slot, named) in (0u32..).zip(node.expr.op_refs_mut()) {
+                if *named == OpRef::Std(op) && !self.other_std_uses.contains(&(e, slot)) {
+                    *named = OpRef::Def(root_def);
+                    applied |= slot == 0;
+                }
+            }
+            // A definition's arguments are laziness points.
+            if applied && let Expr::Apply { args, .. } = &mut node.expr {
+                for arg in args.iter_mut() {
+                    if let Arg::Expr { pass, .. } = arg {
+                        *pass = Pass::Lazy;
+                    }
+                }
+            }
+        }
+        self.split_std.push(root_def);
+    }
+
+    /// Whether an entry on `d` reaches the uses that name its operator: not
+    /// when `d` is the root definition [`Ir::split_std_uses`] set apart.
+    #[must_use]
+    pub fn reaches_std_uses(&self, d: DefId) -> bool {
+        !self.split_std.contains(&d)
+    }
+
     /// Marks `d` recursive. A configuration's `Op <- B`, where `B` uses `Op`,
     /// makes `B` call itself although no `RECURSIVE` declares it.
     pub fn set_recursive(&mut self, d: DefId) {
@@ -945,7 +1008,11 @@ impl Ir {
             def.name.clone_from(&slot.name);
             let replaced = slot.std;
             *slot = def;
-            if let Some(op) = replaced {
+            // A definition set apart from the other copies of its operator
+            // is named by its own uses, which have the new body already.
+            if let Some(op) = replaced
+                && self.reaches_std_uses(from)
+            {
                 out.redirect_std(op, to);
             }
         }
