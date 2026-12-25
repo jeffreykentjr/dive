@@ -709,15 +709,23 @@ fn initial(m: &dive_model::Model, exported: &Exported) -> Result<(Arc<Ir>, ExprI
         .ok_or_else(|| internal("initial predicates"))
 }
 
+/// Whether the configuration itself asks for deadlock checking, which
+/// `-deadlock` overrides.
+fn explicit_deadlock(cfg: &dive_config::ModelConfig, no_deadlock: bool) -> bool {
+    !no_deadlock && cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value)
+}
+
 fn bind(
     ir: &Arc<Ir>,
     config: &str,
     format: InputFormat,
     profile: Profile,
     applies: Applies,
+    no_deadlock: bool,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
-    let (reading, binding) = profile_options(profile);
+    let (reading, mut binding) = profile_options(profile);
+    binding.no_deadlock = no_deadlock;
     let parsed = dive_config::parse_with(config, reading);
     let reason = parsed.error().map_or_else(
         || "invalid configuration".to_owned(),
@@ -745,7 +753,9 @@ fn bind(
     {
         return Err(unsupported(reason.feature.clone()));
     }
-    if !m.output.is_empty() {
+    // An invariant that is the constant TRUE is a warning and nothing else;
+    // every other diagnostic is still refused.
+    if !m.output.iter().all(is_constant_invariant) {
         return Err(unsupported(format!(
             "unsupported startup diagnostic {:?}",
             m.output
@@ -807,7 +817,7 @@ fn bind(
         check_deadlock: m.settings.check_deadlock,
         constants,
         constraints,
-        explicit_deadlock: cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value),
+        explicit_deadlock: explicit_deadlock(&cfg, no_deadlock),
         format,
         init,
         invariants,
@@ -831,6 +841,73 @@ fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     Ok(Arc::new(
         dive_ir::lower(analysis).map_err(|e| rejected(format!("{e:?}")))?,
     ))
+}
+
+fn is_constant_invariant(message: &dive_model::Message) -> bool {
+    matches!(
+        message,
+        dive_model::Message::Warning {
+            code: dive_model::Ec::TlcInvariantConstantLevel,
+            ..
+        }
+    )
+}
+
+/// What binding a model says before any state is explored, beyond what the
+/// strategies report themselves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Startup {
+    /// TLC's warnings for invariants that are the constant TRUE.
+    Warnings(Vec<String>),
+    /// An invariant is a constant other than TRUE, a configuration error
+    /// that `dive check` reports.
+    CoreReports,
+}
+
+/// Binds `revision` and returns what [`Startup`] lists. Anything
+/// else that is wrong with them yields no warnings here; the check reports it.
+///
+/// ```no_run
+/// use dive_api::symbolic::{self, Profile, Revision, Startup};
+///
+/// let startup = symbolic::startup(&Revision::new("M.tla", "M.cfg"), Profile::Default);
+/// assert_eq!(startup, Startup::Warnings(Vec::new()));
+/// ```
+#[must_use]
+pub fn startup(revision: &Revision, profile: Profile) -> Startup {
+    let none = Startup::Warnings(Vec::new());
+    let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
+        return none;
+    };
+    let (Ok(ir), Ok(text)) = (lower(&analysis), std::fs::read_to_string(&revision.config)) else {
+        return none;
+    };
+    let (reading, binding) = profile_options(profile);
+    let Some(cfg) = dive_config::parse_with(&text, reading).into_config() else {
+        return none;
+    };
+    on_binding_stack(
+        || match dive_model::bind_reachable(ir.clone(), &cfg, &binding) {
+            Ok(model) => Startup::Warnings(
+                model
+                    .output
+                    .iter()
+                    .filter(|message| is_constant_invariant(message))
+                    .filter_map(|message| match message {
+                        dive_model::Message::Warning { message, .. } => Some(message.clone()),
+                        dive_model::Message::Print(_) => None,
+                    })
+                    .collect(),
+            ),
+            Err(failure)
+                if failure.error.kind
+                    == dive_model::ErrorKind::Tlc(dive_model::Ec::TlcConfigIdHasValue) =>
+            {
+                Startup::CoreReports
+            }
+            Err(_) => Startup::Warnings(Vec::new()),
+        },
+    )
 }
 
 /// The profile `DIVE_COMPAT` selects, by the rule of `dive check`'s
@@ -905,7 +982,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default()))
+    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default(), false))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -978,7 +1055,7 @@ pub(in crate::symbolic) fn read_and_bind(
         dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile, applies))
+    on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))
 }
 
 /// Where the modules of `revision` are searched for.

@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"FIX1807","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"FIX1807","entries":[
 {"answers":[{"depth":4,"ending":{"kind":"deadlock"},"length":4,"reused":false,"verdict":"deadlock"}],"exit":11,"id":"primed-membership-filtered","tlc":[{"depth":4,"distinct":7,"generated":12,"length":4,"verdict":"deadlock"}]},
 {"answers":[{"depth":2,"ending":{"kind":"deadlock"},"length":2,"reused":false,"verdict":"deadlock"}],"exit":11,"id":"primed-membership-guarded","tlc":[{"depth":2,"distinct":4,"generated":7,"length":2,"verdict":"deadlock"}]},
 {"answers":[{"depth":2,"ending":{"kind":"deadlock"},"length":2,"reused":false,"verdict":"deadlock"}],"exit":11,"id":"primed-membership-guarded-moving","tlc":[{"depth":3,"distinct":6,"generated":7,"length":2,"verdict":"deadlock"}]},
