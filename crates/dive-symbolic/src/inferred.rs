@@ -7,6 +7,7 @@
 //! exact source guard, so the search refuses only when an admitted reachable
 //! state takes one; the next trial then binds over the layout grown by the
 //! recorded alternatives. A search that ends without that refusal is exact.
+//! The packed strategy runs the same loop ([`over_layouts`]).
 
 use std::sync::Arc;
 
@@ -37,6 +38,37 @@ pub fn search(
     image_threads: usize,
     limits: &Limits,
 ) -> Result<(Row, Option<Trace>), Error> {
+    over_layouts(input, limits, |cx| {
+        cx.image_threads = image_threads;
+        search::step(cx)
+    })
+}
+
+/// Runs `attempt` on the relation of `input` bound over an inferred layout,
+/// again over a grown layout each time it returns
+/// [`Error::LeavesLayout`].
+///
+/// `attempt` must return that error whenever a state it expands takes an
+/// assignment outside the layout: any other result is taken as exact.
+///
+/// ```no_run
+/// # fn run(input: &dive_symbolic::SymbolicInput) -> Result<(), dive_symbolic::Error> {
+/// let limits = dive_symbolic::Limits::default();
+/// let width = dive_symbolic::over_layouts(input, &limits, |cx| Ok(cx.model.width))?;
+/// # let _ = width;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// A refusal of the bind, of `attempt` or of the layout's growth, or a
+/// stop. `SYMMETRY` is refused.
+pub fn over_layouts<T>(
+    input: &SymbolicInput,
+    limits: &Limits,
+    mut attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
+) -> Result<T, Error> {
     require(input.symmetry.is_none(), "symmetry over an inferred layout")?;
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
@@ -48,8 +80,7 @@ pub fn search(
         let outcome = {
             let ir = Arc::clone(&bound.model.doc.ir);
             let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
-            cx.image_threads = image_threads;
-            search::step(&mut cx)
+            attempt(&mut cx)
         };
         match outcome {
             Err(Error::LeavesLayout(_)) => {}

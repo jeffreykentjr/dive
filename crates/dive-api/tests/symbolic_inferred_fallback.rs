@@ -98,6 +98,36 @@ fn a_property_proof_infers_a_layout_its_type_invariant_cannot_give() -> Checked 
     Ok(())
 }
 
+/// The corpus `compiled-inferred-layout`: the verdicts and counts are its
+/// TLC goldens. Each layout grows past `Init`, so a search that ignored an
+/// assignment leaving the layout would report the violation as a success and
+/// the deadlock at the initial state.
+#[test]
+fn the_compiled_search_infers_and_grows_the_layout() -> Checked {
+    let cycle = "VARIABLES x, y\nInit == x = 0 /\\ y = 0\n\
+                 Next == \\/ x < 3 /\\ x' = x + 1 /\\ y' = y\n\
+                 \x20       \\/ x = 3 /\\ x' = 0 /\\ y' = 1 - y\n\
+                 TypeInvariant == x \\in Nat /\\ y \\in {0, 1}\nBounded == x <= 3\nBelow == x < 3";
+    let stop = "VARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nBounded == x <= 3";
+    let compiled = |request: &mut CheckRequest| request.strategy = Strategy::compiled(1);
+
+    let (status, row) = run("cycle", cycle, "TypeInvariant Bounded", compiled)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(count(&row, "distinct").as_deref(), Some("8"), "{row:?}");
+    assert_eq!(text(&row, "layout"), Some("inferred"), "{row:?}");
+
+    for (name, body, invariant, verdict) in [
+        ("below", cycle, "Below", "invariant-violation"),
+        ("stop", stop, "Bounded", "deadlock"),
+    ] {
+        let (status, row) = run(name, body, invariant, compiled)?;
+        assert_eq!(status, Status::Violation, "{name}: {row:?}");
+        assert_eq!(text(&row, "verdict"), Some(verdict), "{name}: {row:?}");
+        assert_eq!(text(&row, "layout"), Some("inferred"), "{name}: {row:?}");
+    }
+    Ok(())
+}
+
 #[test]
 fn a_counter_is_bounded_by_the_path() -> Checked {
     for bound in [5, 10, 20] {
