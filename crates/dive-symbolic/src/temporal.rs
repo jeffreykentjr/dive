@@ -27,10 +27,10 @@ use crate::model::{Assigned, Cx, Effect, Env, Lazy, Parts};
 use crate::ops;
 use crate::partition;
 use crate::pyjson::Json;
+use crate::pyrepr::Key;
 use crate::report::{Ending, Row};
 use crate::search;
 use crate::step_box;
-use crate::pyrepr::Key;
 use crate::value::{Atom as Scalar, Value};
 use crate::witness::{StateValues, Trace};
 
@@ -199,10 +199,8 @@ fn as_quantified(cx: &Cx<'_>, value: Value) -> Value {
 /// The one key a constant scalar or record of scalars has.
 fn scalar(cx: &Cx<'_>, value: &Value) -> Option<Key> {
     match value {
-        Value::Bool(truth) => {
-            (*truth == cx.manager.constant(true) || cx.manager.is_false(truth))
-                .then(|| Key::Bool(!cx.manager.is_false(truth)))
-        }
+        Value::Bool(truth) => (*truth == cx.manager.constant(true) || cx.manager.is_false(truth))
+            .then(|| Key::Bool(!cx.manager.is_false(truth))),
         Value::Atom(atom) => {
             let mut live = atom.0.iter().filter(|(_, when)| !cx.manager.is_false(when));
             match (live.next(), live.next()) {

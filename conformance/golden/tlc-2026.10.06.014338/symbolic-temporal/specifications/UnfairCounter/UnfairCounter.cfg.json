@@ -153,7 +153,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:5693ba3405ec8e270236f41cc1e044d65c202dc3c3e2ab9a4450b5aea655135e",
+    "corpus_commit": "sha256:37db4f038f888cd7fd65b29fc4ac0083ce29e5b4ad22242518ef7db792d0deae",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -216,9 +216,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "TLC results for a partial temporal atom",
+    "reason": "TLC results for a record bound in a temporal property",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-25T04:28:52Z",
-    "elapsed_ms": 413
+    "generated_at": "2026-12-25T09:09:50Z",
+    "elapsed_ms": 472
   }
 }
