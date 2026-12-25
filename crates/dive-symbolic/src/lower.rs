@@ -767,9 +767,7 @@ impl Lower<'_> {
             .overrides
             .iter()
             // Not of an `INSTANCE` copy (`I!Nat`), which keeps the standard set.
-            .find(|(d, _)| {
-                input.ir.def(**d).std == Some(op) && input.ir.reaches_std_uses(**d)
-            })
+            .find(|(d, _)| input.ir.def(**d).std == Some(op) && input.ir.reaches_std_uses(**d))
         {
             let v = Self::datum(v)?;
             return Ok(self.konst(v));
