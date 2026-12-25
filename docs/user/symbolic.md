@@ -459,6 +459,9 @@ or `"evaluation-error"` (with `tlc_exit_status`, TLC's exit status for it, and
 exit 13 with `--exit-codes native`). With `CHECK_DEADLOCK FALSE`, `deadlock` is
 `disabled`.
 
+The same holds when `NAME` itself is violated while another invariant or
+deadlock checking is configured: the row reports what Core finds first.
+
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of
 finite functions such as `table \in [Node -> SUBSET Key]`. Without

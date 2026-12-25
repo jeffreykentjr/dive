@@ -80,7 +80,12 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         .map_err(|error| settle(&watch, error))?;
         let mut row = step.row;
         if let Some(finding) = &step.finding {
-            validated(request, revision, &mut row, finding)
+            // Whether a configured check besides the proved property could
+            // end Core's search first.
+            let competing = input.check_deadlock
+                || matches!(&request.mode, Mode::PropertyProof { property }
+                    if input.invariants.iter().any(|other| &other.name != property));
+            validated(request, revision, &mut row, finding, competing)
                 .map_err(|error| settle(&watch, error))?;
         }
         if let Some((path, bytes)) = request.write_predicate.as_deref().zip(step.predicate) {
@@ -108,11 +113,18 @@ fn validated(
     revision: &Revision,
     row: &mut Row,
     finding: &Finding,
+    competing: bool,
 ) -> Result<(), Error> {
     let replay = Replay::of(request.profile());
-    // The deadlock search reads no other invariant, so one that is not
-    // proved may fail or error first: Core's exact search decides.
-    if matches!(finding.trace.ending, Ending::Deadlock) && unproved(row) {
+    // Neither search reads every configured check: the deadlock search reads
+    // no other invariant, and the property's search no other invariant and no
+    // deadlock. Where one of those may fail or error first, Core's exact
+    // search decides.
+    let undecided = match finding.trace.ending {
+        Ending::Deadlock => unproved(row),
+        _ => competing,
+    };
+    if undecided {
         return reachable(request, revision, row);
     }
     let trace = finding.trace.to_json();
@@ -134,7 +146,7 @@ fn unproved(row: &Row) -> bool {
 }
 
 /// Reports in `row` the first failure Core finds, replayed in the request's
-/// profile, in place of the deadlock the symbolic search reached.
+/// profile, in place of the violation the symbolic search reached.
 fn reachable(request: &CheckRequest, revision: &Revision, row: &mut Row) -> Result<(), Error> {
     let (found, status) =
         core_search::first_failure(revision, request.profile(), request.budget.cancel.clone())?;
