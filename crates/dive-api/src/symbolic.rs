@@ -685,8 +685,9 @@ fn exported(
         .map(|&(from, _)| from)
         .filter(|&from| walkable(from))
         .collect();
+    let init: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     let resolved = replaced
-        .with_walked_replacements(&constants, &definitions)
+        .with_walked_replacements(&constants, &definitions, &init)
         .with_constant_operators(&operators)
         .with_renamings_resolved();
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();

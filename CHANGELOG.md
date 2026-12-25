@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- A guard the cfg replaces by a definition, such as `K <- G`, is walked disjunct by disjunct, so the states generated match TLC's.
 - The symbolic strategies evaluate `RECURSIVE` operators, also over sets and numbers that depend on the state. They refused them. Recursive functions and recursive `LET` are still refused. `--strategy compiled` answers `unsupported` when Core cannot replay its finding, such as a deadlock through a recursive action.
 - The symbolic strategies read `CASE` as a value, and labels. They refused these as `IR expression Case` and `IR expression Label`.
 - The symbolic strategies accept a field of a `LET` or bound value as an action guard; they refused it as `unsupported action guard: RecordSelect`.

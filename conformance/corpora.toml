@@ -1024,3 +1024,10 @@ id = "symbolic-lowering"
 path = "conformance/corpus/symbolic-lowering"
 license = "Apache-2.0"
 layout = "examples-manifest"
+
+# Guards the configuration replaces by a definition that holds in two ways (#2271).
+[[corpus]]
+id = "replaced-guard"
+path = "conformance/corpus/replaced-guard"
+license = "MIT"
+layout = "examples-manifest"

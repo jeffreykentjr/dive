@@ -985,23 +985,31 @@ impl Ir {
     /// A copy of this IR in which an action walks what the configuration put
     /// in place of a name without arguments, disjunct by disjunct, as TLC
     /// does: a constant of `constants` comes to name its definition, and the
-    /// uses of each of `definitions` stop counting as constant. Only a body
-    /// with more than one way to hold is written out.
+    /// uses of each of `definitions` stop counting as constant.
+    ///
+    /// Only a disjunction is written out, and not where the initial
+    /// predicates `init` read it: an engine walking one there needs each
+    /// disjunct to assign a variable.
     #[must_use]
     pub fn with_walked_replacements(
         &self,
         constants: &[(ConstId, DefId)],
         definitions: &[DefId],
+        init: &[ExprId],
     ) -> Self {
+        let initial = self.reached(init);
         let mut out = self.clone();
-        for node in &mut out.exprs {
+        for (i, node) in out.exprs.iter_mut().enumerate() {
+            if initial.get(i).copied().unwrap_or(false) {
+                continue;
+            }
             let walked = match &node.expr {
                 Expr::Const(c) => constants
                     .iter()
-                    .find(|(from, to)| from == c && self.branches(self.def(*to).body, constants, 0))
+                    .find(|(from, to)| from == c && self.disjunctive(self.def(*to).body, 0))
                     .map(|&(_, to)| Expr::Def(to)),
                 Expr::Def(d) => (definitions.contains(d)
-                    && self.branches(self.def(*d).body, constants, 0))
+                    && self.disjunctive(self.def(*d).body, 0))
                 .then(|| node.expr.clone()),
                 _ => None,
             };
@@ -1015,33 +1023,53 @@ impl Ir {
         out
     }
 
-    /// Whether an action walking `e` can hold in more than one way, itself or
-    /// as a function body.
-    fn branches(&self, e: ExprId, constants: &[(ConstId, DefId)], depth: u32) -> bool {
-        let next = |e| depth < 64 && self.branches(e, constants, depth + 1);
+    /// Whether `e` holds a disjunction where an action walking it would take
+    /// each disjunct.
+    fn disjunctive(&self, e: ExprId, depth: u32) -> bool {
+        let next = |e| depth < 64 && self.disjunctive(e, depth + 1);
         match &self.node(e).expr {
             Expr::Junction {
                 kind: JunctionKind::Or,
                 ..
-            }
-            | Expr::Quant {
-                kind: QuantKind::Exists,
-                ..
             } => true,
             Expr::Junction { items, .. } => items.iter().any(|&i| next(i)),
-            Expr::Label { body, .. }
-            | Expr::Selected(body)
-            | Expr::Let { body, .. }
-            | Expr::FcnCons { body, .. } => next(*body),
+            Expr::Label { body, .. } | Expr::Selected(body) | Expr::Let { body, .. } => {
+                next(*body)
+            }
             Expr::If { then, other, .. } => next(*then) || next(*other),
             Expr::Case { arms, other } => {
                 arms.iter().any(|a| next(a.value)) || other.is_some_and(next)
             }
-            Expr::Const(c) => constants
-                .iter()
-                .any(|&(from, to)| from == *c && next(self.def(to).body)),
             _ => false,
         }
+    }
+
+    /// The expressions reachable from `roots`, indexed by [`ExprId`].
+    fn reached(&self, roots: &[ExprId]) -> Vec<bool> {
+        let mut seen = vec![false; self.exprs.len()];
+        let mut work = roots.to_vec();
+        while let Some(e) = work.pop() {
+            let Some(s) = seen.get_mut(e.index()) else {
+                continue;
+            };
+            if std::mem::replace(s, true) {
+                continue;
+            }
+            let node = self.node(e);
+            work.extend(node.expr.children());
+            if let Expr::Let { defs, .. } = &node.expr {
+                work.extend(defs.iter().map(|&d| self.def(d).body));
+            }
+            for op in node.expr.op_refs() {
+                if let OpRef::Def(d) = op {
+                    work.push(self.def(*d).body);
+                }
+            }
+            if let Expr::Def(d) = node.expr {
+                work.push(self.def(d).body);
+            }
+        }
+        seen
     }
 
     /// The definitions reachable from `roots`: through uses, `LET`s and
