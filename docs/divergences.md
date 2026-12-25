@@ -1591,7 +1591,11 @@ evaluation errors. See
 `B <- [ChainedZero] E`, with `B == 0 + 1`. TLC looks a substituted name up
 once, so `H` has the body of `B` and `B` means `E`: dive reads `H = 1` and
 `B = 4`. TLC precomputes zero-arity constant definitions, and precomputing `H`
-stores the value 1 over the entry on `B`. With a parameter on `B` there is no
+stores the value 1 over the entry on `B`. A value entry
+`B = [M] v` is read the same way: `H` has the body of `B`, and `B` means `v`,
+where TLC can lose `v` to the same precomputation (`scoped-value-target`). A
+literal body is the exception in both: TLC keeps `v` on the literal, so every
+reader gets it. With a parameter on `B` there is no
 precomputation and TLC agrees. See
 [the user explanation](tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target).
 

@@ -1068,3 +1068,10 @@ id = "substitution-resolution"
 path = "conformance/corpus/substitution-resolution"
 license = "MIT"
 layout = "examples-manifest"
+
+# A module-scoped value on a definition a substitution also targets (#2270 review).
+[[corpus]]
+id = "scoped-value-target"
+path = "conformance/corpus/scoped-value-target"
+license = "MIT"
+layout = "examples-manifest"
