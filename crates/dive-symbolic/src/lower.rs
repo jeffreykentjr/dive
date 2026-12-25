@@ -189,12 +189,7 @@ impl Lower<'_> {
     }
 
     /// [`Self::build_all`] in action position.
-    fn build_all_on(
-        &mut self,
-        domains: &[(u32, TermId)],
-        least: usize,
-        path: &mut Path,
-    ) -> R<()> {
+    fn build_all_on(&mut self, domains: &[(u32, TermId)], least: usize, path: &mut Path) -> R<()> {
         for never in self.unbuilt(domains, least) {
             let mut items = path.guard.clone();
             items.push(never);
