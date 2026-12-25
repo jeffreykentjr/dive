@@ -776,6 +776,29 @@ fn found(
     Ok((row, trace, timings))
 }
 
+/// The `success` row of a model with no behavior, when a `CONSTRAINT` excludes
+/// every initial state of `layers`. The caller has checked the invariants and
+/// partial operators of those states, so TLC succeeds with no distinct state
+/// and no bound or induction is left to ask.
+fn no_behavior(cx: &mut Cx<'_>, layers: &[Bdd], completed: &[Json]) -> Result<Option<Row>, Error> {
+    let initial = layers
+        .first()
+        .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
+    let constraint = cx.model.constraint.clone();
+    let survivors = cx.manager.and(initial, &constraint)?;
+    if !cx.manager.is_false(&survivors) {
+        return Ok(None);
+    }
+    let mut row = Row::new();
+    row.insert("verdict", "success")
+        .insert("distinct", 0_u64)
+        .insert("generated", Count(cx.model.initial_generated.clone()))
+        .insert("depth", 1_u64)
+        .insert("completed_bounds", Json::Array(completed.to_vec()))
+        .insert("model_proved", true);
+    Ok(Some(row))
+}
+
 /// The layers, the bounds they answer and the induction step:
 /// `bounded_path`'s `solve`. Returns the row, a counterexample candidate and the seconds of
 /// each completed depth.
@@ -859,6 +882,9 @@ fn layers(
             completed.push(completed_bound(cx, &admitted, depth)?);
         }
         timings.push(((clock() - started) * 1e9).round() / 1e9);
+    }
+    if let Some(row) = no_behavior(cx, &layers, &completed)? {
+        return Ok((row, None, timings));
     }
     let admitted_last = completed
         .last()

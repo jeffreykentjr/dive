@@ -123,6 +123,8 @@ mod symbolic_multiple_binders;
 mod symbolic_nat_function_space;
 #[path = "../symbolic_nat_subsets.rs"]
 mod symbolic_nat_subsets;
+#[path = "../symbolic_nested_specification.rs"]
+mod symbolic_nested_specification;
 #[path = "../symbolic_next_sets.rs"]
 mod symbolic_next_sets;
 #[path = "../symbolic_occupancy.rs"]
@@ -145,6 +147,8 @@ mod symbolic_primed_membership;
 mod symbolic_property_others;
 #[path = "../symbolic_property_replay.rs"]
 mod symbolic_property_replay;
+#[path = "../symbolic_quantified_guard.rs"]
+mod symbolic_quantified_guard;
 #[path = "../symbolic_quantifier_order.rs"]
 mod symbolic_quantifier_order;
 #[path = "../symbolic_random/main.rs"]
@@ -161,6 +165,8 @@ mod symbolic_record_apply;
 mod symbolic_record_functions;
 #[path = "../symbolic_record_init.rs"]
 mod symbolic_record_init;
+#[path = "../symbolic_record_store.rs"]
+mod symbolic_record_store;
 #[path = "../symbolic_rejection_diagnostics.rs"]
 mod symbolic_rejection_diagnostics;
 #[path = "../symbolic_repeated_assignment.rs"]
