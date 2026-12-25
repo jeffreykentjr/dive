@@ -185,8 +185,11 @@ fn shapes() -> Vec<(String, Option<u32>)> {
         (format!(r"{KEEP} /\ {SOME}"), Some(2)),
         (format!(r"G /\ {KEEP}"), Some(2)),
         (format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"), None),
-        (format!(r"Identity({GUARD}) /\ {KEEP}"), None),
-        (format!(r"Twice((x=x \/ x=x)) /\ {KEEP}"), None),
+        (format!(r"Identity({GUARD}) /\ {KEEP}"), Some(3)),
+        (format!(r"Twice((x=x \/ x=x)) /\ {KEEP}"), Some(5)),
+        (format!(r"(LET y == {GUARD} IN y) /\ {KEEP}"), Some(3)),
+        (format!(r"(LET y == G IN y) /\ {KEEP}"), Some(2)),
+        (format!(r"(\E b \in {{TRUE}} : b) /\ {KEEP}"), Some(2)),
         (
             format!(r"(IF x=x THEN {GUARD} ELSE FALSE) /\ {KEEP}"),
             Some(3),
@@ -253,6 +256,18 @@ fn a_function_field_read_contributes_one_witness_per_enabled_arm() -> Outcome<()
 }
 
 #[test]
+fn a_forced_formal_still_expands_in_action_position() -> Outcome<()> {
+    // D-047. TLC reuses the Boolean forced by the first comparison and
+    // generates two states. The canonical walk keeps both witnesses.
+    let doc = document(
+        &paint(&format!("Forced({STATE_GUARD})")),
+        &paint_constants(),
+    )?;
+    assert_eq!(generated(&doc)?, 3);
+    Ok(())
+}
+
+#[test]
 fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
     let cases = [
         (
@@ -267,10 +282,6 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
         (
             format!(r"CASE x = A -> {KEEP}"),
             "CASE with no conditions true",
-        ),
-        (
-            format!(r"Forced({STATE_GUARD})"),
-            "unsupported action guard: Local",
         ),
     ];
     for (action, reason) in cases {
