@@ -1158,6 +1158,13 @@ impl Core {
         if let Some(op) = def.std {
             return self.eval_std(env, st, op, &[], e);
         }
+        // TLC keeps a literal's value on its node, where a module-scoped value
+        // replaces it, so the body itself reads that value.
+        if matches!(self.ir.expr(def.body), Expr::Num(_) | Expr::Str(_))
+            && let Some(v) = self.def_values.get(&d)
+        {
+            return Ok(Ev::V(v.clone()));
+        }
         if self.cacheable(d) {
             if let Some(v) = self.def_cache[d.index()].get() {
                 return Ok(Ev::V(v.clone()));
