@@ -1291,7 +1291,7 @@ impl Compiler<'_> {
         let to = match self.ir.node(e).expr {
             Expr::Const(c) => match self.h.constants.get(c.index())?.as_ref()? {
                 ConstBinding::Def(d) => self.redirect(*d),
-                _ => return None,
+                ConstBinding::Value(_) => return None,
             },
             Expr::Def(d) => Some(self.redirect(d)).filter(|&to| to != d)?,
             _ => return None,

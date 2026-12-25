@@ -708,20 +708,19 @@ fn exported(
             && def.scope == dive_ir::DefScope::TopLevel
             && def.level == dive_ir::Level::Constant
     };
-    let constants: Vec<(ConstId, DefId)> = m
-        .ir
-        .consts()
-        .iter()
-        .filter_map(|&decl| {
-            let declared = m.ir.decl(decl);
-            let id = declared.constant?;
-            let ConstBinding::Def(target) = m.evaluator.constant_binding(id)? else {
-                return None;
-            };
-            let target = m.evaluator.redirected(target);
-            (declared.arity == 0 && walkable(target)).then_some((id, target))
-        })
-        .collect();
+    let constants: Vec<(ConstId, DefId)> =
+        m.ir.consts()
+            .iter()
+            .filter_map(|&decl| {
+                let declared = m.ir.decl(decl);
+                let id = declared.constant?;
+                let ConstBinding::Def(target) = m.evaluator.constant_binding(id)? else {
+                    return None;
+                };
+                let target = m.evaluator.redirected(target);
+                (declared.arity == 0 && walkable(target)).then_some((id, target))
+            })
+            .collect();
     let definitions: Vec<DefId> = others
         .iter()
         .map(|&(from, _)| from)

@@ -1127,9 +1127,8 @@ impl Ir {
                     .iter()
                     .find(|(from, to)| from == c && self.disjunctive(self.def(*to).body, 0))
                     .map(|&(_, to)| Expr::Def(to)),
-                Expr::Def(d) => (definitions.contains(d)
-                    && self.disjunctive(self.def(*d).body, 0))
-                .then(|| node.expr.clone()),
+                Expr::Def(d) => (definitions.contains(d) && self.disjunctive(self.def(*d).body, 0))
+                    .then(|| node.expr.clone()),
                 _ => None,
             };
             if let Some(expr) = walked {
@@ -1152,9 +1151,7 @@ impl Ir {
                 ..
             } => true,
             Expr::Junction { items, .. } => items.iter().any(|&i| next(i)),
-            Expr::Label { body, .. } | Expr::Selected(body) | Expr::Let { body, .. } => {
-                next(*body)
-            }
+            Expr::Label { body, .. } | Expr::Selected(body) | Expr::Let { body, .. } => next(*body),
             Expr::If { then, other, .. } => next(*then) || next(*other),
             Expr::Case { arms, other } => {
                 arms.iter().any(|a| next(a.value)) || other.is_some_and(next)
