@@ -929,6 +929,13 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
+# A record chosen as one value, stored in a function of records.
+[[corpus]]
+id = "symbolic-record-store"
+path = "conformance/corpus/symbolic-record-store"
+license = "MIT"
+layout = "examples-manifest"
+
 # Inclusion in and membership of sets built on `Nat` in the symbolic strategies.
 [[corpus]]
 id = "symbolic-nat-subsets"
@@ -955,6 +962,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "bits-instance"
 path = "conformance/corpus/bits-instance"
+license = "MIT"
+layout = "examples-manifest"
+
+# A SPECIFICATION that reaches its box through definition names.
+[[corpus]]
+id = "symbolic-nested-specification"
+path = "conformance/corpus/symbolic-nested-specification"
 license = "MIT"
 layout = "examples-manifest"
 
