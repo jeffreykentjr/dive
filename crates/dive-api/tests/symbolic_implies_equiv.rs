@@ -3,9 +3,9 @@
 //!
 //! A guard `A => B` whose conclusion is a single test, and any `A <=> B`,
 //! binds and agrees with Core's counts. TLC walks the conclusion of `=>`
-//! as an action where the premise holds, so a conclusion that could count
-//! several witnesses, such as a disjunction, is still refused by name. The
-//! Python engine (`scripts/symbolic/engine.py`) applies the same rules.
+//! as an action where the premise holds, so a conclusion with several paths,
+//! such as a disjunction, gives one witness for each. A conclusion with
+//! primes is still refused by name.
 
 use std::path::{Path, PathBuf};
 
@@ -50,6 +50,8 @@ const GUARDED: &[&str] = &[
         \\/ a = 0 /\\ a' = 0 /\\ b' = 1 - b",
     "(a = 1 => a # 2) /\\ (b = b <=> TRUE) /\\ a' = (a + 1) % 3 /\\ b' = 1 - b",
     "(a > 0 => ~(b = 1)) /\\ a' = (a + 1) % 3 /\\ b' = (IF a' = 2 THEN 1 ELSE 0)",
+    // A conclusion with two paths, one witness each.
+    "(a = 2 => (b = 0 \\/ b = 1)) /\\ a' = (a + 1) % 3 /\\ b' = 1 - b",
 ];
 
 fn folder(name: &str) -> std::io::Result<Directory> {
@@ -160,13 +162,9 @@ fn implication_and_equivalence_invariants_agree_with_core() -> Checked {
 #[test]
 fn an_implication_whose_conclusion_is_an_action_is_refused() -> Checked {
     let dir = folder("refused")?;
-    for next in [
-        "(a = 2 => (b = 0 \\/ b = 1)) /\\ a' = (a + 1) % 3 /\\ b' = 1 - b",
-        "a' = (a + 1) % 3 /\\ (a = 1 => b' = 1) /\\ b' = 0",
-    ] {
-        write(&dir.0, &module(next, ""), CONFIG)?;
-        let (status, row) = symbolic(&dir.0)?;
-        assert_eq!(status, Status::Unsupported, "{next}: {row:?}");
-    }
+    let next = "a' = (a + 1) % 3 /\\ (a = 1 => b' = 1) /\\ b' = 0";
+    write(&dir.0, &module(next, ""), CONFIG)?;
+    let (status, row) = symbolic(&dir.0)?;
+    assert_eq!(status, Status::Unsupported, "{next}: {row:?}");
     Ok(())
 }

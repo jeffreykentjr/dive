@@ -89,6 +89,14 @@ path = "conformance/corpus/compiled-inferred-layout"
 license = "MIT"
 layout = "examples-manifest"
 
+# A `CHOOSE` used as an action guard in the symbolic strategies, graded
+# against the pinned TLC.
+[[corpus]]
+id = "symbolic-choose-guard"
+path = "conformance/corpus/symbolic-choose-guard"
+license = "MIT"
+layout = "examples-manifest"
+
 # Symmetry over model values inside set keys, and the neighboring symbolic
 # symmetry and whole-value cases, graded against the pinned TLC.
 [[corpus]]
@@ -921,6 +929,13 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
+# A record chosen as one value, stored in a function of records.
+[[corpus]]
+id = "symbolic-record-store"
+path = "conformance/corpus/symbolic-record-store"
+license = "MIT"
+layout = "examples-manifest"
+
 # Inclusion in and membership of sets built on `Nat` in the symbolic strategies.
 [[corpus]]
 id = "symbolic-nat-subsets"
@@ -935,11 +950,25 @@ path = "conformance/corpus/substitution-standard-set"
 license = "MIT"
 layout = "examples-manifest"
 
+# A field of a LET value as an action guard.
+[[corpus]]
+id = "symbolic-let-field"
+path = "conformance/corpus/symbolic-let-field"
+license = "MIT"
+layout = "examples-manifest"
+
 # `Bits` reached only through INSTANCE, where TLC keeps the TLA+ body beside
 # Bits.class.
 [[corpus]]
 id = "bits-instance"
 path = "conformance/corpus/bits-instance"
+license = "MIT"
+layout = "examples-manifest"
+
+# A SPECIFICATION that reaches its box through definition names.
+[[corpus]]
+id = "symbolic-nested-specification"
+path = "conformance/corpus/symbolic-nested-specification"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -963,4 +992,19 @@ layout = "examples-manifest"
 id = "symbolic-step"
 path = "conformance/corpus/symbolic-step"
 license = "MIT"
+layout = "examples-manifest"
+
+# Guards that TLC walks along several paths.
+[[corpus]]
+id = "symbolic-quantified-guard"
+path = "conformance/corpus/symbolic-quantified-guard"
+license = "MIT"
+layout = "examples-manifest"
+
+# One construct each of the transition form the symbolic lowering produces,
+# compared with TLC by scripts/symbolic/lowering-differential.py.
+[[corpus]]
+id = "symbolic-lowering"
+path = "conformance/corpus/symbolic-lowering"
+license = "Apache-2.0"
 layout = "examples-manifest"

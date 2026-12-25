@@ -39,6 +39,8 @@ mod symbolic_check;
 mod symbolic_choose;
 #[path = "../symbolic_choose_compound.rs"]
 mod symbolic_choose_compound;
+#[path = "../symbolic_choose_guard.rs"]
+mod symbolic_choose_guard;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
 #[path = "../symbolic_constants.rs"]
@@ -111,14 +113,20 @@ mod symbolic_layout_escape;
 mod symbolic_layout_invariant;
 #[path = "../symbolic_lazy_arguments.rs"]
 mod symbolic_lazy_arguments;
+#[path = "../symbolic_let_field.rs"]
+mod symbolic_let_field;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
+#[path = "../symbolic_lower.rs"]
+mod symbolic_lower;
 #[path = "../symbolic_multiple_binders.rs"]
 mod symbolic_multiple_binders;
 #[path = "../symbolic_nat_function_space.rs"]
 mod symbolic_nat_function_space;
 #[path = "../symbolic_nat_subsets.rs"]
 mod symbolic_nat_subsets;
+#[path = "../symbolic_nested_specification.rs"]
+mod symbolic_nested_specification;
 #[path = "../symbolic_next_sets.rs"]
 mod symbolic_next_sets;
 #[path = "../symbolic_occupancy.rs"]
@@ -141,6 +149,8 @@ mod symbolic_primed_membership;
 mod symbolic_property_others;
 #[path = "../symbolic_property_replay.rs"]
 mod symbolic_property_replay;
+#[path = "../symbolic_quantified_guard.rs"]
+mod symbolic_quantified_guard;
 #[path = "../symbolic_quantifier_order.rs"]
 mod symbolic_quantifier_order;
 #[path = "../symbolic_random/main.rs"]
@@ -157,6 +167,8 @@ mod symbolic_record_apply;
 mod symbolic_record_functions;
 #[path = "../symbolic_record_init.rs"]
 mod symbolic_record_init;
+#[path = "../symbolic_record_store.rs"]
+mod symbolic_record_store;
 #[path = "../symbolic_rejection_diagnostics.rs"]
 mod symbolic_rejection_diagnostics;
 #[path = "../symbolic_repeated_assignment.rs"]
