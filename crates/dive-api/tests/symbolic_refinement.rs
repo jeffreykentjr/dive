@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use dive_api::ExitConvention;
 use dive_api::symbolic::{
-    self, CheckRequest, ExitStatus, Json, Outcome, PathReceipt, Row, Strategy,
+    self, CheckRequest, ExitStatus, InputFormat, Json, Outcome, PathReceipt, Profile, Row, Strategy,
 };
 
 const MODELS: [&str; 13] = [
@@ -106,4 +106,24 @@ fn refinement_agrees_with_tlc() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The orbit prover does not read initial predicates, so no document with one
+/// may reach it.
+#[test]
+fn an_orbit_proof_refuses_a_property_with_an_initial_predicate() {
+    let directory = repository("conformance/corpus/symbolic-refinement/specifications/RefineInitBad");
+    let refused = symbolic::export_file(
+        &directory.join("RefineInitBad.tla"),
+        &directory.join("RefineInitBad.cfg"),
+        InputFormat::OrbitProof,
+        Profile::Default,
+    );
+    let message = refused.err().map(|error| error.message().to_owned());
+    assert!(
+        message
+            .as_deref()
+            .is_some_and(|message| message.contains("temporal or implied obligations")),
+        "{message:?}"
+    );
 }
