@@ -296,6 +296,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                 // A variable assigned on this branch makes the equality a
                 // test of its value, as TLC reads it.
                 if assigned.contains_key(&var) {
+                    cx.model.repeated_init |= call.init;
                     return yield_guard(cx, call, emit);
                 }
                 // The path condition of this assignment: the conjuncts to

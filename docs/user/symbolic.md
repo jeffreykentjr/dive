@@ -401,7 +401,9 @@ possible value of a variable a small code instead of encoding it bit by bit.
 The report says `encoding: "whole-values"`. This applies to fresh searches of
 `INIT`/`NEXT` safety checks without CFG constants, symmetry, constraints or
 operator overrides; the type invariant must be configured and be a conjunct
-of Init.
+of Init. If an equality in Init filters the records of this layout, the
+checker keeps the whole-values predicate format when it can build that layout.
+Otherwise the equality can run on a bit layout.
 
 ### Wide set domains
 
