@@ -637,7 +637,6 @@ impl Lower<'_> {
                 }
                 self.t(Term::Record(out))
             }
-            // `[a : S, b : T]` as a map over binds; the ADR has no record set.
             Expr::RecordSet(fields) => {
                 let mut binds = Vec::new();
                 let mut body = Vec::new();
@@ -648,7 +647,7 @@ impl Lower<'_> {
                     body.push((f.name.to_string(), self.t(Term::Bound(bind))));
                 }
                 let body = self.t(Term::Record(body));
-                self.t(Term::Map { binds, body })
+                self.t(Term::Product { binds, body })
             }
             Expr::FcnSet { domain, range } => {
                 let a = self.value(*domain, env)?;
@@ -705,7 +704,7 @@ impl Lower<'_> {
                     body.push(self.t(Term::Bound(bind)));
                 }
                 let body = self.t(Term::Tuple(body));
-                self.t(Term::Map { binds, body })
+                self.t(Term::Product { binds, body })
             }
             other => return Err(format!("construct {}", other.tag())),
         })
@@ -1406,6 +1405,10 @@ fn map_term(term: &Term, f: &mut impl FnMut(TermId) -> TermId) -> Term {
             keep: f(*keep),
         },
         T::Map { binds, body } => T::Map {
+            binds: binds.iter().map(|(b, d)| (*b, f(*d))).collect(),
+            body: f(*body),
+        },
+        T::Product { binds, body } => T::Product {
             binds: binds.iter().map(|(b, d)| (*b, f(*d))).collect(),
             body: f(*body),
         },
