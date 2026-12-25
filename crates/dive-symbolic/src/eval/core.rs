@@ -42,6 +42,7 @@ use dive_ir::{
 use num_bigint::BigInt;
 
 use crate::bdd::Bdd;
+use crate::branches::legal_codes;
 use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
@@ -348,7 +349,32 @@ pub fn apply(
         return super::numeric::numeric(cx, StdOp::BitsAnd, &values);
     }
     let (body, frame) = call_frame(cx, bound, args, env, assigned, through)?;
-    eval::eval(cx, body, &frame, assigned)
+    let value = eval::eval(cx, body, &frame, assigned);
+    named_recursion(cx, &frame, value)
+}
+
+/// `result` of reading the body of `frame`'s operator, with a nesting refusal
+/// inside a `RECURSIVE` operator naming it: nothing showed that its recursion
+/// ends, and it is never cut short.
+///
+/// # Errors
+///
+/// `result`'s, renamed.
+pub(crate) fn named_recursion<T>(
+    cx: &Cx<'_>,
+    frame: &Env,
+    result: Result<T, Error>,
+) -> Result<T, Error> {
+    let (Some(def), Err(Error::Refusal(reason))) = (frame.unrolling, &result) else {
+        return result;
+    };
+    if !reason.starts_with("expression nesting exceeds") {
+        return result;
+    }
+    Err(Error::refusal(format!(
+        "RECURSIVE operator {} does not end within the depth limit",
+        cx.ir.def(def).name
+    )))
 }
 
 /// The operator an operator names, with the frame it encloses: a user
@@ -456,7 +482,8 @@ pub(super) fn apply_values(
         }
         Ok(())
     })?;
-    eval::eval(cx, body, &frame, assigned)
+    let value = eval::eval(cx, body, &frame, assigned);
+    named_recursion(cx, &frame, value)
 }
 
 /// The body of a user operator and the environment of its arguments:
@@ -469,7 +496,7 @@ pub(super) fn apply_values(
 /// # Errors
 ///
 /// A refusal of a definition the configuration replaces by a value, of an
-/// instantiated, recursive or standard operator or a local one other than a
+/// instantiated or standard operator or a local one other than a
 /// `LET` operator with parameters, of a wrong number of arguments, of a
 /// built-in, standard, constant or substituted operator passed as an
 /// argument, and the arguments' refusals.
@@ -567,7 +594,6 @@ fn open_frame(
             DefScope::TopLevel | DefScope::Local { .. }
         ) || (through && matches!(definition.scope, DefScope::Inline { .. })))
             && definition.source.is_none()
-            && !definition.recursive
             && definition.std.is_none(),
         &format!(
             "local, instantiated, recursive or standard operator: {}",
@@ -576,6 +602,7 @@ fn open_frame(
     )?;
     require(count == definition.params.len(), "operator arity")?;
     let mut frame = Env::default();
+    frame.unrolling = definition.recursive.then_some(def);
     let mut operators = OrderedMap::new();
     fill(cx, &mut frame, &mut operators)?;
     // A body written inside an update and applied under another reads the
@@ -1598,6 +1625,30 @@ pub fn equiv(
     Ok(Value::Bool(cx.manager.equiv(&left, &right)?))
 }
 
+/// Inside a `RECURSIVE` operator, the value `condition` has wherever the
+/// evaluation context holds, if it has one. The branch it rules out is not
+/// read, so a recursion over a finite set ends once the context leaves no
+/// member.
+///
+/// # Errors
+///
+/// A stop.
+pub(crate) fn decided(cx: &mut Cx<'_>, env: &Env, condition: &Bdd) -> Result<Option<bool>, Error> {
+    let Some(context) = cx.context.clone().filter(|_| env.unrolling.is_some()) else {
+        return Ok(None);
+    };
+    // No search reaches a padding code, and no member stands for one.
+    let legal = legal_codes(cx)?;
+    let context = cx.manager.and(&context, &legal)?;
+    let holds = cx.manager.and(&context, condition)?;
+    if cx.manager.is_false(&holds) {
+        return Ok(Some(false));
+    }
+    let not = cx.manager.not(condition)?;
+    let fails = cx.manager.and(&context, &not)?;
+    Ok(cx.manager.is_false(&fails).then_some(true))
+}
+
 /// `IF c THEN a ELSE b` (`If`). A constant condition evaluates one branch;
 /// any other evaluates both and selects between them.
 ///
@@ -1619,6 +1670,11 @@ pub fn if_then_else(
     }
     if cx.manager.is_false(&condition) {
         return eval::eval(cx, other, env, assigned);
+    }
+    match decided(cx, env, &condition)? {
+        Some(true) => return eval::eval(cx, then, env, assigned),
+        Some(false) => return eval::eval(cx, other, env, assigned),
+        None => {}
     }
     let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
     let otherwise = cx.manager.not(&condition)?;

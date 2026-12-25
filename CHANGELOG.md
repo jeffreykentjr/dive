@@ -6,6 +6,14 @@ are in git history.
 ## Unreleased
 
 - `--strategy symbolic` counts generated states as TLC does for a guard definition that SANY levels constant but that names a state variable, as in an unused `LET` value.
+- A global cfg entry on a standard operator also reaches it where it is passed as an operator or named in `WITH`, when another `INSTANCE` copy of the operator is in use.
+- A global cfg substitution for a Java-implemented operator, such as `Len <- M1`, no longer applies to another `INSTANCE` copy of it, such as `I!Len`, as in TLC.
+- A module-scoped value for a Java-implemented operator, such as `Nat = [M] {4}`, is ignored, as TLC ignores it; `dive check` used it. A module-scoped substitution for one reaches every copy, the same way on every run.
+- With a global value such as `Nat = {0, 1}` and a module-scoped entry for the same Java-implemented operator, `dive check --compat=tlc` uses the global value, as TLC does; its state count varied between runs.
+- With `H <- B` beside `B <- [M] E`, `H` has the body of `B`, as in TLC; it was given `E`. The symbolic strategies check such a configuration instead of refusing it. Where `B` is a constant without parameters, TLC also loses the entry on `B` and dive keeps it ([D-071](docs/tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target)).
+- The symbolic strategies evaluate `RECURSIVE` operators, also over sets and numbers that depend on the state. They refused them. Recursive functions and recursive `LET` are still refused. `--strategy compiled` answers `unsupported` when Core cannot replay its finding, such as a deadlock through a recursive action.
+- The symbolic strategies read `CASE` as a value, and labels. They refused these as `IR expression Case` and `IR expression Label`.
+- The symbolic strategies accept a field of a `LET` or bound value as an action guard; they refused it as `unsupported action guard: RecordSelect`.
 - `--strategy symbolic` reads a guard that TLC follows along several paths: a disjunction with a quantified arm, and `A => B` with a `B` that branches. It refused both.
 - The symbolic strategies store a record chosen as one value, such as `\E r \in S : f' = [f EXCEPT ![c] = r]`, in a function of records; they refused it as a function domain mismatch.
 - `--strategy symbolic` reads a `SPECIFICATION` that reaches `Init /\ [][Next]_v` through definition names, such as `LiveSpec == Spec /\ WF_v(Next)`. It refused it.
