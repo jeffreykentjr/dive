@@ -82,6 +82,7 @@ fn document(source: &str, invariants: &[&str]) -> Outcome<SymbolicInput> {
         specification: None,
         init_properties: Vec::new(),
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     })

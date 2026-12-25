@@ -143,6 +143,7 @@ Next == \E i \in 0..4 :
             specification: None,
             init_properties: Vec::new(),
             step_properties: None,
+            temporal: Vec::new(),
             symmetry: None,
         })
     }

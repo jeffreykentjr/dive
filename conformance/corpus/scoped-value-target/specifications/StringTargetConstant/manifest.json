@@ -1,0 +1,28 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/StringTargetConstant/StringTargetConstant.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/StringTargetConstant/StringTargetConstant.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    },
+    {
+      "path": "specifications/StringTargetConstant/StringTargetConstantBase.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}
