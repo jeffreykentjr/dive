@@ -507,8 +507,8 @@ source = "apalache"
 probe = "specifications/Deadlock/Deadlock.cfg"
 detect = "(?!)"
 
-# Commands and flags. `status` comes from the pinned `--help` golden: a row is
-# present when the subcommand's help names `flag`. An empty flag means dive has none.
+# Commands and flags. Help identifies available flags. Each needs a passing
+# command probe for agreement. An empty flag means dive has none.
 
 [[command]]
 id = "bounded"
@@ -529,7 +529,7 @@ id = "itf-trace"
 title = "ITF trace output"
 source = "release"
 subcommand = "check"
-flag = "itf"
+flag = "--itf"
 
 [[command]]
 id = "inductive"
@@ -557,28 +557,28 @@ id = "smt-obligations"
 title = "SMT-LIB obligations for unbounded integers"
 source = "release"
 subcommand = "check"
-flag = "smt"
+flag = "--strategy smt"
 
 [[command]]
 id = "open-constants"
 title = "One run over a family of constants"
 source = "release"
 subcommand = "check"
-flag = "--cinit"
+flag = "--const-init"
 
 [[command]]
 id = "symbolic-simulate"
 title = "Random symbolic simulation"
 source = "release"
 subcommand = "simulate"
-flag = "symbolic"
+flag = "--strategy symbolic"
 
 [[command]]
 id = "json-report"
 title = "JSON report"
 source = "release"
 subcommand = "check"
-flag = "--output human|json"
+flag = "print JSON lines"
 
 [[command]]
 id = "init-flag"
@@ -606,7 +606,7 @@ id = "cinit"
 title = "Constant initializer (--cinit)"
 source = "apalache"
 subcommand = "check"
-flag = "--cinit"
+flag = "--const-init"
 
 [[command]]
 id = "max-error"
@@ -635,13 +635,14 @@ title = "Turn deadlock checking off"
 source = "apalache"
 subcommand = "check"
 flag = "-deadlock"
+shared = true  # symbolic/options/search.rs takes it
 
 [[command]]
 id = "example-traces"
 title = "Enumerate example traces (test, simulate --output-traces)"
 source = "apalache"
-subcommand = "simulate"
-flag = "--trace-dir"
+subcommand = "check"
+flag = "--output-traces"
 
 [[command]]
 id = "single-action-test"
@@ -651,11 +652,25 @@ subcommand = "test"
 flag = ""
 
 [[command]]
+id = "guided-search"
+title = "Filter transitions and invariants during search"
+source = "release"
+subcommand = "check"
+flag = ""
+
+[[command]]
+id = "spec-json"
+title = "Export the parsed specification as JSON"
+source = "release"
+subcommand = "parse"
+flag = ""
+
+[[command]]
 id = "trace-evaluation"
 title = "Evaluate expressions over a trace"
 source = "apalache"
 subcommand = "validate-trace"
-flag = "--trace "
+flag = ""  # #2100: validate-trace --trace only validates
 
 [[command]]
 id = "generate"

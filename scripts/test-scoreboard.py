@@ -4,10 +4,12 @@
 import importlib.util
 import json
 import re
+import subprocess
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("scoreboard", ROOT / "scripts/scoreboard.py")
@@ -140,6 +142,52 @@ class WithoutProperties(unittest.TestCase):
         self.assertEqual(found["strategies"]["symbolic"]["refusals"], [["typed model values", 1]])
 
 
+class CommandProbes(unittest.TestCase):
+    def test_help_alone_never_passes(self):
+        rows = {"bounded": "present", "spec-json": "missing", "server": "out: server-mode"}
+        self.assertEqual(board.command_grades(rows, {}), {**rows, "bounded": "untested"})
+        self.assertEqual(board.command_grades(rows, {"bounded": "agree", "spec-json": "agree"}),
+                         {**rows, "bounded": "agree"})
+        self.assertTrue({"spec-json", "guided-search"} <= {c["id"] for c in TABLE["command"]})
+
+    def probe(self, mutation=None):
+        def run(command, **kwargs):
+            code, row = 0, {"format": "dive-symbolic-report-v1"}
+            if command[1] == "validate-trace":
+                row = {"result": "invalid" if mutation == "replay" else "valid"}
+            elif "Deadlock.tla" == command[2].name:
+                if "-deadlock" in command and mutation != "deadlock":
+                    row.update(verdict="success", distinct=4, generated=4, depth=4)
+                else:
+                    code = 11
+                    row.update(verdict="deadlock", trace_validated=True, depth=4)
+            elif "--path-bound" in command and command[-1] == "1" and mutation != "bound":
+                row = {"verdict": "bounded-safe", "strategy": "symbolic-path", "model_proved": False,
+                       "completed_bounds": [{"path_bound": 1, "bad_prefix": "unsat"}]}
+            else:
+                code = 0 if mutation == "exit" else 12
+                name = "Other" if mutation == "property" else "Inv"
+                row.update(verdict="invariant-violation", trace_validated=True,
+                           ending={"kind": "invariant", "name": name})
+                if "--trace" in command:
+                    command[-1].write_text("{}")
+                    row.update(depth=3, trace_file=str(command[-1]))
+                else:
+                    row.update(strategy="symbolic-path", path_depth=2)
+            return subprocess.CompletedProcess(command, code, stdout=json.dumps(row))
+        with patch.object(board.subprocess, "run", run):
+            return board.command_probes(Path("dive"), ROOT / "conformance/golden/tlc-2026.10.06.014338")
+
+    def test_control_and_mutants(self):
+        self.assertEqual(self.probe(), dict.fromkeys(
+            ("bounded", "json-report", "replay-trace", "no-deadlock"), "agree"))
+        for mutation, key in [("bound", "bounded"), ("deadlock", "no-deadlock"),
+                              ("property", "json-report"), ("exit", "json-report"),
+                              ("replay", "replay-trace")]:
+            with self.subTest(mutation=mutation):
+                self.assertEqual(self.probe(mutation)[key], "failed")
+
+
 class Queue(unittest.TestCase):
     def test_counts_every_blocker_and_the_sole_ones(self):
         rows = {"union": {"symbolic": "refused: x"}, "case": {"symbolic": "agree"}}
@@ -171,12 +219,36 @@ class Queue(unittest.TestCase):
         model = {"outcome": "agree", "runs": [{"engine": "core"}], "detail": ""}
         self.assertEqual(board.status(model, lane), "core-fallback")
 
+    HELP = ("=== dive check --help ===\nFinite strategies:\n--trace FILE\n"
+            "Core options:\n--view V\n-deadlock\n"
+            "=== dive validate-trace --help ===\n--trace T\n")
+
     def test_commands_come_from_the_help_golden(self):
-        text = "=== dive check --help ===\n--trace FILE\n"
-        have = {"subcommand": "check", "flag": "--trace"}
-        self.assertEqual(board.command_status(have, text), "present")
-        self.assertEqual(board.command_status({**have, "flag": "--cinit"}, text), "missing")
-        self.assertEqual(board.command_status({**have, "flag": ""}, text), "missing")
+        have = {"source": "release", "subcommand": "check", "flag": "--trace"}
+        self.assertEqual(board.command_status(have, self.HELP), "present")
+        self.assertEqual(board.command_status({**have, "flag": "--cinit"}, self.HELP), "missing")
+        self.assertEqual(board.command_status({**have, "flag": ""}, self.HELP), "missing")
+
+    def test_a_flag_without_the_symbolic_feature_is_missing(self):
+        core = {"source": "apalache", "subcommand": "check", "flag": "--view"}
+        tool = {"source": "apalache", "subcommand": "validate-trace", "flag": "--trace"}
+        self.assertEqual(board.command_status(core, self.HELP), "missing")
+        self.assertEqual(board.command_status(tool, self.HELP), "missing")
+        self.assertEqual(board.command_status({**core, "source": "manyan"}, self.HELP), "present")
+        shared = {**core, "flag": "-deadlock", "shared": True}
+        self.assertEqual(board.command_status(shared, self.HELP), "present")
+        with self.assertRaises(ValueError):
+            board.command_status(core, "=== dive check --help ===\n--view V\n")
+
+    def test_unimplemented_apalache_commands_are_missing(self):
+        table = tomllib.loads((board.ROOT / "conformance/scoreboard/rows.toml").read_text())
+        golden = (board.ROOT / "crates/dive-cli/tests/golden/command-help.txt").read_text()
+        status = {c["id"]: board.command_status(c, golden) for c in table["command"]}
+        self.assertEqual((status["example-traces"], status["trace-evaluation"]),
+                         ("missing", "missing"))
+        self.assertEqual(status["no-deadlock"], "present")
+        parser = (board.ROOT / "crates/dive-cli/src/symbolic/options/search.rs").read_text()
+        self.assertIn('"-deadlock"', parser)
 
     def test_apalache_rows_are_dropped_and_totals_kept(self):
         tally = {"oracle": "o", "queries": 2, "totals": {"symbolic": {"agree": 2}}, "rows": [1, 2]}

@@ -583,7 +583,13 @@ pub fn step_observed(
 ) -> Result<(Row, Option<Trace>), Error> {
     cx.model.complete = None;
     let mut forward = schedule::Forward::default();
-    let history_budget = schedule::history_budget(cx);
+    // The fair-cycle search reads every reached state, which a search that
+    // drops its layers does not keep.
+    let history_budget = if cx.model.doc.temporal.is_empty() {
+        schedule::history_budget(cx)
+    } else {
+        None
+    };
     match walk(cx, &mut forward, observe, history_budget, None)? {
         Walk::Violation {
             layers,
@@ -698,6 +704,7 @@ mod tests {
             specification: None,
             init_properties: Vec::new(),
             step_properties: None,
+            temporal: Vec::new(),
             symmetry: None,
         };
         let limits = Limits::default();

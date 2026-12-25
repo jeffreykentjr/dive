@@ -158,6 +158,7 @@ fn check(
             failing_views: true,
             action_constraints: false,
             action_properties: false,
+            temporal: false,
         },
     )
     .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;

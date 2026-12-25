@@ -64,6 +64,7 @@ fn prove(source: &str) -> Test<Result<Value, Error>> {
         specification: None,
         init_properties: Vec::new(),
         step_properties: Some(vec![step]),
+        temporal: Vec::new(),
         symmetry: None,
         ir,
     };

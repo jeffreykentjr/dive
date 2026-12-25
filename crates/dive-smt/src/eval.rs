@@ -21,7 +21,7 @@ use dive_symbolic::term::{
 use num_bigint::BigInt;
 
 use crate::script::{Name, Script};
-use crate::value::{Elem, Entries, Value};
+use crate::value::{Elem, Entries, Product, Value};
 
 /// The most members of a set whose subsets are expanded.
 const POWERSET_LIMIT: usize = 12;
@@ -411,9 +411,27 @@ impl<'a> Eval<'a> {
         match self.term(set)? {
             Term::Infinite(_) => {}
             Term::PowerSet(base) => self.build(*base)?,
-            Term::FunctionSet(a, b) | Term::SetOp(_, a, b) => {
+            Term::FunctionSet(a, b) => {
                 self.build(*a)?;
                 self.build(*b)?;
+            }
+            // The operator itself compares elements of one operand with those
+            // of the other.
+            Term::SetOp(op, a, b) => {
+                self.build(*a)?;
+                self.build(*b)?;
+                let (left, right) = (self.finite(*a)?, self.finite(*b)?);
+                if left && right {
+                    self.eval(set)?;
+                } else if *op != SetOp::Union {
+                    // The members of a finite operand are looked up in the
+                    // other.
+                    if left {
+                        self.look_up(*a, *b)?;
+                    } else if right && *op == SetOp::Intersect {
+                        self.look_up(*b, *a)?;
+                    }
+                }
             }
             _ => {
                 self.eval(set)?;
@@ -422,8 +440,145 @@ impl<'a> Eval<'a> {
         Ok(())
     }
 
+    /// Whether `set` is built without an infinite set.
+    fn finite(&self, set: TermId) -> Outcome<bool> {
+        Ok(match self.term(set)? {
+            Term::Infinite(_) => false,
+            Term::PowerSet(base) => self.finite(*base)?,
+            Term::FunctionSet(a, b) | Term::SetOp(_, a, b) => {
+                self.finite(*a)? && self.finite(*b)?
+            }
+            _ => true,
+        })
+    }
+
+    /// Whether TLC holds `set` enumerated, where its form settles that. TLC
+    /// asks an enumerated operand of a union for a member first. A written
+    /// set and an interval are; `Nat`, `SUBSET` and `[S -> T]` are not. A
+    /// record set and a Cartesian product are not. The configuration may
+    /// substitute a set for a constant without preserving its form.
+    fn enumerated(&self, set: TermId) -> Outcome<Option<bool>> {
+        Ok(match self.term(set)? {
+            Term::Enumerate(_) | Term::Interval(..) => Some(true),
+            Term::Infinite(_)
+            | Term::PowerSet(_)
+            | Term::FunctionSet(..)
+            | Term::Product { .. } => Some(false),
+            Term::SetOp(op, a, b) => {
+                let (a, b) = (self.enumerated(*a)?, self.enumerated(*b)?);
+                match (op, a, b) {
+                    (SetOp::Union, Some(true), Some(true))
+                    | (SetOp::Intersect, Some(true), _)
+                    | (SetOp::Intersect, _, Some(true)) => Some(true),
+                    (SetOp::Union, Some(false), _)
+                    | (SetOp::Union, _, Some(false))
+                    | (SetOp::Intersect, Some(false), Some(false)) => Some(false),
+                    (SetOp::Difference, a, _) => a,
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+    }
+
+    /// Whether membership in `set` asks a `SUBSET`, which TLC cannot do for
+    /// every value: asking about a model value is an error there.
+    fn asks_powerset(&self, set: TermId) -> Outcome<bool> {
+        Ok(match self.term(set)? {
+            Term::PowerSet(_) => true,
+            Term::SetOp(_, a, b) => self.asks_powerset(*a)? || self.asks_powerset(*b)?,
+            _ => false,
+        })
+    }
+
+    /// Records the faults of looking each member of `set` up in `other`.
+    fn look_up(&mut self, set: TermId, other: TermId) -> Outcome<()> {
+        for elem in self.members(set)? {
+            self.under(&elem.guard, |e| e.member(&elem.value, other))?;
+        }
+        Ok(())
+    }
+
+    /// TLC checks the shape before looking at any components. An untyped
+    /// model value is comparable with any product and never belongs to it.
+    fn product_shape(&mut self, record: bool, x: &Value) -> Name {
+        let mut valid = Script::truth(false);
+        if let Some((guard, entries)) = &x.fun {
+            valid.clone_from(guard);
+            for (key, (present, _)) in entries.iter() {
+                // A missing tuple index is a domain mismatch. A string
+                // where a tuple index is expected is a type error.
+                if !matches!(
+                    (record, key),
+                    (true, Datum::Str(_)) | (false, Datum::Int(_))
+                ) {
+                    valid = self.also(&valid, present, "false");
+                }
+            }
+        }
+        for (atom, guard) in &x.atoms {
+            if matches!(atom, Datum::Model(_)) {
+                valid = self.script.or(&valid, guard);
+            }
+        }
+        valid
+    }
+
+    /// Compare components even when no complete tuple can be enumerated.
+    /// The first mismatched component ends the membership test.
+    fn product_argument(&mut self, set: &Value, x: &Value) -> Outcome<()> {
+        for product in &set.products {
+            let valid = self.product_shape(product.record, x);
+            let ok = self.also("true", &product.guard, &valid);
+            self.require(&ok);
+            let Some((guard, entries)) = &x.fun else {
+                continue;
+            };
+            let mut reached = self.script.and(&product.guard, guard);
+            for (key, (present, _)) in entries.iter() {
+                if !product.fields.iter().any(|(k, _)| k == key) {
+                    let absent = self.script.not(present);
+                    reached = self.script.and(&reached, &absent);
+                }
+            }
+            for (key, _) in product.fields.iter() {
+                let present = entries.get(key).map_or("false", |e| e.0.as_str());
+                reached = self.script.and(&reached, present);
+            }
+            for (key, domain) in product.fields.iter() {
+                let (Some((_, item)), Some(domain)) = (entries.get(key), domain) else {
+                    break;
+                };
+                let member = self.under(&reached, |e| {
+                    e.product_argument(domain, item)?;
+                    let members = e.elements(domain)?;
+                    Ok(e.holds_member(&members, item, None))
+                })?;
+                reached = self.script.and(&reached, &member);
+            }
+        }
+        Ok(())
+    }
+
+    fn union_member(&mut self, x: &Value, sets: TermId) -> Outcome<Name> {
+        let mut found = Script::truth(false);
+        for outer in self.members(sets)? {
+            let unseen = self.script.not(&found);
+            let reached = self.script.and(&unseen, &outer.guard);
+            let member = self.under(&reached, |e| {
+                e.product_argument(&outer.value, x)?;
+                let members = e.elements(&outer.value)?;
+                Ok(e.holds_member(&members, x, None))
+            })?;
+            let here = self.script.and(&reached, &member);
+            found = self.script.or(&found, &here);
+        }
+        Ok(found)
+    }
+
     pub(crate) fn member(&mut self, x: &Value, set: TermId) -> Outcome<Name> {
         Ok(match self.term(set)? {
+            Term::BigUnion(sets) => self.union_member(x, *sets)?,
             Term::Infinite(infinite @ (Infinite::Nat | Infinite::Int)) => {
                 let term = self.integer(x);
                 let guard = x
@@ -487,15 +642,26 @@ impl<'a> Eval<'a> {
                 all
             }
             Term::SetOp(op, a, b) => {
-                let left = self.member(x, *a)?;
+                // A union asks its second operand first where only that one
+                // is enumerated. Where that is not settled, ask both.
+                let (mut first, mut second, mut both) = (*a, *b, false);
+                if *op == SetOp::Union {
+                    match (self.enumerated(*a)?, self.enumerated(*b)?) {
+                        (Some(true), _) | (Some(false), Some(false)) => {}
+                        (Some(false), Some(true)) => (first, second) = (second, first),
+                        _ => both = true,
+                    }
+                }
+                let left = self.member(x, first)?;
                 // The right operand is asked only when the left does not
                 // settle the answer.
                 let reached = match op {
+                    SetOp::Union if both => Script::truth(true),
                     SetOp::Union => self.script.not(&left),
                     SetOp::Intersect | SetOp::Difference => left.clone(),
                 };
-                self.build(*b)?;
-                let right = self.under(&reached, |e| e.member(x, *b))?;
+                self.build(set)?;
+                let right = self.under(&reached, |e| e.member(x, second))?;
                 match op {
                     SetOp::Union => self.script.or(&left, &right),
                     SetOp::Intersect => self.script.and(&left, &right),
@@ -506,7 +672,9 @@ impl<'a> Eval<'a> {
                 }
             }
             _ => {
-                let members = self.members(set)?;
+                let value = self.eval(set)?;
+                self.product_argument(&value, x)?;
+                let members = self.elements(&value)?;
                 let datum = x.datum(&self.script);
                 self.holds_member(&members, x, datum.as_ref())
             }
@@ -620,6 +788,14 @@ impl<'a> Eval<'a> {
                 }
             }
             out.set = Some((guard, Rc::new(elems)));
+            for (condition, value) in [(c, x), (nc.as_str(), y)] {
+                for product in &value.products {
+                    out.products.push(Product {
+                        guard: self.script.and(condition, &product.guard),
+                        ..product.clone()
+                    });
+                }
+            }
         }
         out
     }
@@ -995,10 +1171,45 @@ impl<'a> Eval<'a> {
                 }
                 Value::set(elems)
             }
-            Term::Map { binds, body } => {
+            Term::Map { binds, body } | Term::Product { binds, body } => {
+                // TLC builds every domain before it binds any.
+                for &(_, domain) in binds {
+                    self.build(domain)?;
+                }
                 let mut elems = Vec::new();
                 self.map(binds, *body, &Script::truth(true), &mut elems)?;
-                Value::set(elems)
+                let mut value = Value::set(elems);
+                if matches!(term, Term::Product { .. }) {
+                    let (record, keys): (bool, Vec<_>) = match self.term(*body)? {
+                        Term::Record(fields) => (
+                            true,
+                            fields.iter().map(|(k, _)| Datum::Str(k.clone())).collect(),
+                        ),
+                        Term::Tuple(items) => (
+                            false,
+                            (1..=items.len()).map(|i| Datum::Int(i.into())).collect(),
+                        ),
+                        _ => return Err("a product without a record or tuple".to_owned()),
+                    };
+                    let mut fields = Vec::new();
+                    let mut empty = false;
+                    for (key, &(_, domain)) in keys.into_iter().zip(binds) {
+                        let component = if empty {
+                            None
+                        } else {
+                            let set = self.eval(domain)?;
+                            empty = self.elements(&set)?.is_empty();
+                            Some(set)
+                        };
+                        fields.push((key, component));
+                    }
+                    value.products.push(Product {
+                        guard: Script::truth(true),
+                        record,
+                        fields: Rc::new(fields),
+                    });
+                }
+                value
             }
             Term::SetOp(op, x, y) => self.set_op(*op, *x, *y)?,
             Term::BigUnion(sets) => {
@@ -1267,16 +1478,30 @@ impl<'a> Eval<'a> {
     }
 
     fn set_op(&mut self, op: SetOp, x: TermId, y: TermId) -> Outcome<Value> {
-        let m = self.members(x)?;
-        let n = self.members(y)?;
+        let left = self.eval(x)?;
+        let m = self.elements(&left)?;
+        let right = self.eval(y)?;
+        let n = self.elements(&right)?;
         let mut elems = Vec::new();
         if op == SetOp::Union {
             for elem in m.into_iter().chain(n) {
                 self.push(&mut elems, elem);
             }
         } else {
+            // TLC filters one operand by membership in the other.
+            if self.asks_powerset(y)? {
+                self.look_up(x, y)?;
+            } else if op == SetOp::Intersect && self.asks_powerset(x)? {
+                self.look_up(y, x)?;
+            }
+            if op == SetOp::Intersect && !left.products.is_empty() {
+                for elem in &n {
+                    self.under(&elem.guard, |e| e.product_argument(&left, &elem.value))?;
+                }
+            }
             for elem in m {
                 let mut there = self.under(&elem.guard, |e| {
+                    e.product_argument(&right, &elem.value)?;
                     Ok(e.holds_member(&n, &elem.value, elem.datum.as_ref()))
                 })?;
                 if op == SetOp::Difference {
