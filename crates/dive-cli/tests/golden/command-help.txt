@@ -85,6 +85,8 @@ configuration's (both, to replace a SPECIFICATION)
 --recheck MODULE CFG         check another revision with symbolic (repeatable)
 --refine-domains             learn set members for the symbolic layout
 --trace FILE                 write a validated counterexample
+--run-dir DIR                write each counterexample as violation.tla,
+MCviolation.out, violation.itf.json and violation.json (not with auto)
 --max-orbits N               limit occupancy representations
 --workers N                  1..8 workers for symbolic, compiled and auto (default 1)
 --compat tlc|dive            profile, as for Core (finite-induction refuses tlc)

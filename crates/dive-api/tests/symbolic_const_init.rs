@@ -93,11 +93,16 @@ fn selected_predicates_apply_to_the_whole_family() {
         Strategy::Symbolic,
     );
     request.const_init = Some("ConstInit".to_owned());
+    let output = config.with_extension("run");
+    request.run_dir = Some(output.clone());
     request.revisions[0].predicates.init = Some("Init".to_owned());
     request.revisions[0].predicates.next = Some("Next".to_owned());
     let mut rows = Vec::new();
     let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
     std::fs::remove_file(config).unwrap();
+    assert!(output.join("violation.json").exists(), "{rows:?}");
+    assert!(!output.join("violation2.json").exists());
+    std::fs::remove_dir_all(output).unwrap();
     assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
     let [row] = rows.as_slice() else {
         panic!("expected one family result: {rows:?}");

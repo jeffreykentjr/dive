@@ -133,6 +133,8 @@ fn run_member(
 
     let mut single = request.clone();
     single.const_init = None;
+    // Only the selected result may publish files in the run directory.
+    single.run_dir = None;
     if let Some(revision) = single.revisions.first_mut() {
         revision.config = config;
     }
