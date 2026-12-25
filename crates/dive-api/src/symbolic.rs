@@ -841,11 +841,9 @@ fn bind(
     let action_constraints = predicates(&m, &exported, &m.action_constraints)?;
     let constants = constants(&m, orbits)?;
     let overrides = overrides?;
-    let step_properties = if orbits || !m.implied_actions.is_empty() {
-        Some(named(&m, &exported, &refined.actions)?)
-    } else {
-        None
-    };
+    let step_properties = (orbits || !m.implied_actions.is_empty())
+        .then(|| named(&m, &exported, &refined.actions))
+        .transpose()?;
     Ok(SymbolicInput {
         action_constraints,
         assumptions,
