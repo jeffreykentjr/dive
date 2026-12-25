@@ -1,0 +1,30 @@
+{
+  "sources": [
+    "docs/user/checking.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/NearerValue/NearerValue.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/NearerValue/NearerValue.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/NearerValue/NearerLeaf.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}

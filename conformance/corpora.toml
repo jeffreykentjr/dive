@@ -1055,6 +1055,20 @@ path = "conformance/corpus/let-constant-action"
 license = "MIT"
 layout = "examples-manifest"
 
+# A cfg substitution naming a standard operator that has a scoped entry (#2213).
+[[corpus]]
+id = "substitution-standard-target"
+path = "conformance/corpus/substitution-standard-target"
+license = "MIT"
+layout = "examples-manifest"
+
+# Cfg entries resolved across INSTANCE shapes (#2216, #2221).
+[[corpus]]
+id = "substitution-resolution"
+path = "conformance/corpus/substitution-resolution"
+license = "MIT"
+layout = "examples-manifest"
+
 # Guards the configuration replaces by a definition that holds in two ways (#2271).
 [[corpus]]
 id = "replaced-guard"
