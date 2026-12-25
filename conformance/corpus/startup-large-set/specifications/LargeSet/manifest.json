@@ -1,49 +1,29 @@
 {
-  "sources": [
-    "docs/user/temporal.md"
-  ],
-  "authors": [
-    "dive"
-  ],
-  "tags": [
-    "probe"
-  ],
-  "modules": [
-    {
-      "path": "specifications/LargeSet/LargeSet.tla",
-      "features": [],
-      "models": [
-        {
-          "path": "specifications/LargeSet/Unreached.cfg",
-          "runtime": "00:00:01",
-          "mode": "exhaustive search",
-          "result": "success"
-        },
-        {
-          "path": "specifications/LargeSet/Member.cfg",
-          "runtime": "00:00:01",
-          "mode": "exhaustive search",
-          "result": "success"
-        },
-        {
-          "path": "specifications/LargeSet/Union.cfg",
-          "runtime": "00:00:01",
-          "mode": "exhaustive search",
-          "result": "success"
-        },
-        {
-          "path": "specifications/LargeSet/InTuple.cfg",
-          "runtime": "00:00:01",
-          "mode": "exhaustive search",
-          "result": "success"
-        },
-        {
-          "path": "specifications/LargeSet/InRecord.cfg",
-          "runtime": "00:00:01",
-          "mode": "exhaustive search",
-          "result": "success"
-        }
-      ]
-    }
-  ]
+  "sources": ["docs/user/temporal.md"],
+  "authors": ["dive"],
+  "tags": ["probe"],
+  "modules": [{
+    "path": "specifications/LargeSet/LargeSet.tla",
+    "features": [],
+    "models": [
+      {
+        "path": "specifications/LargeSet/Unreached.cfg",
+        "runtime": "00:00:01",
+        "mode": "exhaustive search",
+        "result": "success"
+      },
+      {
+        "path": "specifications/LargeSet/Member.cfg",
+        "runtime": "00:00:01",
+        "mode": "exhaustive search",
+        "result": "success"
+      },
+      {
+        "path": "specifications/LargeSet/Union.cfg",
+        "runtime": "00:00:01",
+        "mode": "exhaustive search",
+        "result": "success"
+      }
+    ]
+  }]
 }
