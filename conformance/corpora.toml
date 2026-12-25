@@ -81,6 +81,22 @@ path = "conformance/corpus/compiled-constraint"
 license = "MIT"
 layout = "examples-manifest"
 
+# The compiled search over a layout inferred from Init, graded against the
+# pinned TLC.
+[[corpus]]
+id = "compiled-inferred-layout"
+path = "conformance/corpus/compiled-inferred-layout"
+license = "MIT"
+layout = "examples-manifest"
+
+# A `CHOOSE` used as an action guard in the symbolic strategies, graded
+# against the pinned TLC.
+[[corpus]]
+id = "symbolic-choose-guard"
+path = "conformance/corpus/symbolic-choose-guard"
+license = "MIT"
+layout = "examples-manifest"
+
 # Symmetry over model values inside set keys, and the neighboring symbolic
 # symmetry and whole-value cases, graded against the pinned TLC.
 [[corpus]]
@@ -803,6 +819,13 @@ path = "conformance/corpus/except-key-shapes"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT at an untyped model value on a record and a tuple (#2167).
+[[corpus]]
+id = "except-model-key"
+path = "conformance/corpus/except-model-key"
+license = "MIT"
+layout = "examples-manifest"
+
 # CHOOSE over records, tuples and sets in the symbolic strategies (#2150).
 [[corpus]]
 id = "symbolic-choose-compound"
@@ -906,9 +929,75 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
+# A record chosen as one value, stored in a function of records.
+[[corpus]]
+id = "symbolic-record-store"
+path = "conformance/corpus/symbolic-record-store"
+license = "MIT"
+layout = "examples-manifest"
+
+# Inclusion in and membership of sets built on `Nat` in the symbolic strategies.
+[[corpus]]
+id = "symbolic-nat-subsets"
+path = "conformance/corpus/symbolic-nat-subsets"
+license = "MIT"
+layout = "examples-manifest"
+
 # A cfg substitution naming a standard set that also has a cfg value (#2188).
 [[corpus]]
 id = "substitution-standard-set"
 path = "conformance/corpus/substitution-standard-set"
 license = "MIT"
+layout = "examples-manifest"
+
+# `Bits` reached only through INSTANCE, where TLC keeps the TLA+ body beside
+# Bits.class.
+[[corpus]]
+id = "bits-instance"
+path = "conformance/corpus/bits-instance"
+license = "MIT"
+layout = "examples-manifest"
+
+# A SPECIFICATION that reaches its box through definition names.
+[[corpus]]
+id = "symbolic-nested-specification"
+path = "conformance/corpus/symbolic-nested-specification"
+license = "MIT"
+layout = "examples-manifest"
+
+# One tiny model per construct and configuration form of the 0.3 scoreboard
+# (conformance/scoreboard/rows.toml).
+[[corpus]]
+id = "scoreboard"
+path = "conformance/corpus/scoreboard"
+license = "MIT"
+layout = "examples-manifest"
+
+# Invariants that are constants, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-constant-invariant"
+path = "conformance/corpus/symbolic-constant-invariant"
+license = "MIT"
+layout = "examples-manifest"
+
+# Action properties, `[][A]_v`, in the symbolic strategies (#1972).
+[[corpus]]
+id = "symbolic-step"
+path = "conformance/corpus/symbolic-step"
+license = "MIT"
+layout = "examples-manifest"
+
+# Guards that TLC walks along several paths.
+[[corpus]]
+id = "symbolic-quantified-guard"
+path = "conformance/corpus/symbolic-quantified-guard"
+license = "MIT"
+layout = "examples-manifest"
+
+# One construct each of the transition form the symbolic lowering produces,
+# compared with TLC by scripts/symbolic/lowering-differential.py.
+[[corpus]]
+id = "symbolic-lowering"
+path = "conformance/corpus/symbolic-lowering"
+license = "Apache-2.0"
 layout = "examples-manifest"

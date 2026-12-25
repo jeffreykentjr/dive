@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "crates/dive-symbolic/src/system.rs"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "symbolic"
+  ],
+  "modules": [
+    {
+      "path": "specifications/OverrideInt/OverrideInt.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/OverrideInt/OverrideInt.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

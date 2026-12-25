@@ -2455,6 +2455,9 @@ impl Core {
 // Splitting the next-state relation (`Tool.getActions`)
 // -----------------------------------------------------------------------------
 
+/// The most times the splitting inlines one definition inside itself.
+const MAX_SELF_INLINES: usize = 256;
+
 /// Why a subtree could not be split.
 enum Split1 {
     /// TLC throws here (`ClassCastException`, a failed evaluation): the
@@ -2654,6 +2657,14 @@ impl Expander<'_> {
         let name = ActionName::Def(def);
         if !constant_args {
             return self.push(expr, env, name);
+        }
+        // An operator that reaches itself through a disjunct or `\E` splits
+        // without end; TLC overflows its stack there. Chains of distinct
+        // definitions are not limited.
+        if self.stack.iter().filter(|(outer, _)| *outer == def).count() >= MAX_SELF_INLINES {
+            return Err(Split1::Fatal(EvalError::resource_limit(
+                "next-state action expansion limit",
+            )));
         }
         let Some(body) = self.split.defs.get(&def) else {
             return Err(Split1::Fatal(EvalError::bug(
@@ -3081,20 +3092,25 @@ impl Enab {
                 }
                 self.enabled(*body, &acts1, first, s1)
             }
-            Expr::Quant { kind, .. } => Err(EvalError::general(match kind {
-                QuantKind::Choose => format!(
-                    "In computing ENABLED, TLC encountered unbounded CHOOSE. Make sure that the expression is of form CHOOSE x \\in S: P(x).\n{}",
-                    self.loc(e)
-                ),
-                QuantKind::Exists => format!(
-                    "In computing ENABLED, TLC encountered unbounded quantifier. Make sure that the expression is of form \\E x \\in S: P(x).\n{}",
-                    self.loc(e)
-                ),
-                QuantKind::Forall => format!(
-                    "In computing ENABLED, TLC encountered unbounded quantifier. Make sure that the expression is of form \\A x \\in S: P(x).\n{}",
-                    self.loc(e)
-                ),
-            })),
+            // A bounded `CHOOSE` is a value: it is evaluated as any other.
+            Expr::Quant { kind, bounds, .. }
+                if *kind != QuantKind::Choose || bounds.iter().any(|b| b.domain.is_none()) =>
+            {
+                Err(EvalError::general(match kind {
+                    QuantKind::Choose => format!(
+                        "In computing ENABLED, TLC encountered unbounded CHOOSE. Make sure that the expression is of form CHOOSE x \\in S: P(x).\n{}",
+                        self.loc(e)
+                    ),
+                    QuantKind::Exists => format!(
+                        "In computing ENABLED, TLC encountered unbounded quantifier. Make sure that the expression is of form \\E x \\in S: P(x).\n{}",
+                        self.loc(e)
+                    ),
+                    QuantKind::Forall => format!(
+                        "In computing ENABLED, TLC encountered unbounded quantifier. Make sure that the expression is of form \\A x \\in S: P(x).\n{}",
+                        self.loc(e)
+                    ),
+                }))
+            }
             Expr::Case { arms, other } => {
                 for arm in arms {
                     match self.eval(env, &s1, arm.guard)? {

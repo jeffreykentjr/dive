@@ -1889,6 +1889,17 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-070: EXCEPT at a model value
+
+With `m1` an untyped model value, `[<<0, 1>> EXCEPT ![m1] = 2]` is `<<0, 1>>`
+in TLA+: `m1` differs from every value, so it is not in the domain. TLC stops
+with an error on a tuple, a record or a function on an interval such as `0..1`,
+and leaves functions on the other sets we tried, such as `{1, 3}`, unchanged.
+
+| Mode | Behavior |
+|---|---|
+| **Default** | Symbolic checking leaves the value unchanged. `dive check` does so for a record, and stops on a tuple or a function on an interval. |
+| `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. `dive check` accepts the record. |
 ## D-071: A constant that is both substituted and a target
 
 ```tla
@@ -2785,13 +2796,17 @@ clock at every evaluation is a [compat gap](#compat-gaps).
 
 ## D-067 Symbolic checks do not apply `VIEW`
 
-TLC treats two states with the same `VIEW` value as one, and so does
-`dive check --compat=tlc`. The symbolic strategies check every state, so their
-counts are counts of states, and they report a violation that the view hides
-from TLC, as `dive check` in its default profile does. Each row names `VIEW` in
+TLC treats two states with the same `VIEW` value as one. `dive check` does so
+only where it can prove that this hides nothing, also under `--compat=tlc` (a
+compat gap, [D-058](#compat-gaps)). The symbolic strategies check every state,
+so their counts are counts of states, and they report a violation that the
+view hides from TLC, as `dive check` does. Each row names `VIEW` in
 `not_applied`.
 
-The view must be one that cannot fail: state variables and literals, in tuples,
-records and definitions without parameters. TLC ends with an error where a
-view fails, so any other view is refused, and `auto` runs Core for it. With
+TLC ends with an error where a view fails. A `symbolic`, `compiled` or `auto`
+check of one revision evaluates the view on every state and does not report
+success where it has no value; `auto` then runs Core, which reports the error.
+Proofs, path queries, occupancy search and checks of several revisions admit
+only a view that cannot fail: state variables and literals, in tuples, records
+and definitions without parameters. With
 `--compat=tlc` the symbolic strategies refuse a configuration that has `VIEW`.

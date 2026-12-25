@@ -26,7 +26,7 @@ use dive_symbolic::{
     CancelHook, Error, Json, Limits, Row, Status, StopReason, formats, pyjson, pyrepr, seal,
 };
 
-use super::super::finite::FiniteQuestion;
+use super::super::finite::{self, FiniteQuestion};
 use super::super::request::{CheckRequest, Outcome, Revision};
 use super::super::{ExportError, budget, core_search, files, keyfile};
 
@@ -313,7 +313,7 @@ impl<'a> Job<'a> {
 
     /// The bound question of the revision.
     fn load(&self) -> Result<FiniteQuestion, ExportError> {
-        FiniteQuestion::load(&self.revision.module, &self.revision.config)
+        FiniteQuestion::load_revision(self.revision)
             .map(|question| question.with_cancel(self.control.hook()))
     }
 
@@ -392,6 +392,11 @@ impl<'a> Job<'a> {
         let oversized = handed_over(&table)?;
         let question = self.load();
         self.checkpoint()?;
+        if let Err(ExportError::Failed { message }) = &question
+            && let Some(reason) = message.strip_prefix(finite::ASSUMPTION)
+        {
+            return self.assumption_failed(reason);
+        }
         if signed && !oversized && self.request.write_predicate.is_none() {
             // The digest and exact property results come from the same
             // bound model. A changed relation may no longer generate the
@@ -489,7 +494,13 @@ impl<'a> Job<'a> {
         self.checkpoint()?;
         let result = match produced {
             Ok(result) => result,
-            Err(ExportError::Failed { message }) if message.contains("false predicate ") => {
+            Err(ExportError::Failed { message }) if message.starts_with(finite::ASSUMPTION) => {
+                let reason = message.trim_start_matches(finite::ASSUMPTION);
+                return self.assumption_failed(reason);
+            }
+            Err(ExportError::Failed { message })
+                if message.contains("false predicate ") || message.contains(finite::DEADLOCK) =>
+            {
                 return self.reachable_failure();
             }
             Err(ExportError::Limit { message }) => {
@@ -502,6 +513,14 @@ impl<'a> Job<'a> {
             self.save(&result)?;
         }
         self.proved(result.get("binding").unwrap_or(&NULL), false)
+    }
+
+    /// The row of an `ASSUME` that is not `TRUE`, which ends every check.
+    fn assumption_failed(&self, reason: &str) -> Result<Status, Error> {
+        let mut row = self.row();
+        row.insert("verdict", "assumption-failure")
+            .insert("reason", reason);
+        self.report(row, Status::Violation)
     }
 
     /// `reachable_failure`: a candidate failure alone can be a
@@ -528,7 +547,7 @@ impl<'a> Job<'a> {
             .and_then(Value::as_array)
             .map_or(0, Vec::len);
         let mut row = self.row();
-        row.insert("verdict", "invariant-violation")
+        row.insert("verdict", found.verdict.as_str())
             .insert("ending", trace.get("ending").cloned().unwrap_or(Json::Null))
             .insert("depth", depth)
             .insert("trace", trace.clone())
@@ -976,6 +995,41 @@ mod tests {
         let mut expected = dive_symbolic::pyjson::pack(&json(&row["trace"]))?;
         expected.push(b'\n');
         assert_eq!(std::fs::read(folder.path("trace.json"))?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn a_reachable_deadlock_is_reported_with_its_trace() -> Checked {
+        let module = "---- MODULE Bounded ----\nEXTENDS Naturals\nVARIABLE x\n\
+            Init == x = 0\nNext == x < 2 /\\ x' = x + 1\nNonnegative == x >= 0\n====\n";
+        let folder = Folder::new(
+            "deadlock",
+            module,
+            "INIT Init\nNEXT Next\nINVARIANT Nonnegative\n",
+        )?;
+        let mut request = written(&folder);
+        request.trace = Some(folder.path("trace.json"));
+        let (status, row) = one(&request)?;
+        assert_eq!(status, Status::Violation, "{row}");
+        assert_eq!(row["verdict"], "deadlock");
+        assert_eq!(row["trace_validated"], true);
+        assert_eq!(row["depth"], 3);
+        assert!(folder.path("trace.json").exists());
+        assert!(!folder.path("certificate.json").exists());
+        Ok(())
+    }
+
+    /// Where one state both fails an invariant and has no successor, Core
+    /// checks the invariant first and so does the report.
+    #[test]
+    fn a_state_that_fails_and_deadlocks_reports_the_invariant() -> Checked {
+        let module = "---- MODULE Bounded ----\nEXTENDS Naturals\nVARIABLE x\n\
+            Init == x = 0\nNext == x < 2 /\\ x' = x + 1\nSmall == x < 2\n====\n";
+        let folder = Folder::new("both", module, "INIT Init\nNEXT Next\nINVARIANT Small\n")?;
+        let (status, row) = one(&written(&folder))?;
+        assert_eq!(status, Status::Violation, "{row}");
+        assert_eq!(row["verdict"], "invariant-violation");
+        assert_eq!(row["depth"], 3);
         Ok(())
     }
 

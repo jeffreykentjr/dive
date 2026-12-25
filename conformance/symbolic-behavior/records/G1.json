@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"G1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"G1","entries":[
 {"answers":[{"depth":7,"distinct":27,"generated":69,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-implies","tlc":[{"depth":7,"distinct":27,"generated":69,"verdict":"success"}]},
 {"answers":[{"depth":7,"distinct":33,"generated":101,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-disjunction-conjunction","tlc":[{"depth":7,"distinct":33,"generated":101,"verdict":"success"}]},
 {"answers":[{"depth":4,"distinct":15,"generated":27,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-forall-conjunction","tlc":[{"depth":4,"distinct":15,"generated":27,"verdict":"success"}]},
@@ -6,7 +6,7 @@
 {"answers":[{"depth":2,"ending":{"kind":"deadlock"},"length":2,"reused":false,"verdict":"deadlock"}],"exit":11,"id":"guard-equiv","tlc":[{"depth":2,"distinct":3,"generated":3,"length":2,"verdict":"deadlock"}]},
 {"answers":[{"depth":7,"distinct":33,"generated":107,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-overlapping-arms","tlc":[{"depth":7,"distinct":33,"generated":107,"verdict":"success"}]},
 {"answers":[{"depth":6,"ending":{"kind":"invariant","name":"Directory"},"length":6,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"guard-equiv-invariant-violation","tlc":[{"depth":6,"distinct":20,"generated":38,"length":6,"property":"Directory","verdict":"safety-violation"}]},
-{"answers":[{"reason":"unsupported action guard: Implies","verdict":"unsupported"}],"exit":3,"id":"guard-implies-branching-refused"},
+{"answers":[{"depth":7,"distinct":33,"generated":97,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-implies-branching-refused","tlc":[{"depth":7,"distinct":33,"generated":97,"verdict":"success"}]},
 {"answers":[{"depth":7,"distinct":33,"generated":81,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-function-application","tlc":[{"depth":7,"distinct":33,"generated":81,"verdict":"success"}]},
 {"answers":[{"depth":7,"distinct":33,"generated":143,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-three-arm-disjunction","tlc":[{"depth":7,"distinct":33,"generated":143,"verdict":"success"}]},
 {"answers":[{"depth":7,"distinct":33,"generated":93,"invariants":["TypeOK"],"reused":false,"verdict":"success"}],"exit":0,"id":"guard-implies-boolean-variable","tlc":[{"depth":7,"distinct":33,"generated":93,"verdict":"success"}]}

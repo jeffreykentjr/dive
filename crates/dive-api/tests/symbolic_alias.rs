@@ -109,9 +109,51 @@ fn a_view_does_not_hide_a_state_from_the_check() {
     assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
 }
 
-/// TLC ends with an error when the `VIEW` fails on a state. The strategies do
-/// not evaluate it, so a view that could fail is refused, and `auto` hands
-/// the model to Core.
+/// A view that computes is evaluated on each state: one that always has a
+/// value changes nothing, and one that fails, as TLC reports it, is not
+/// answered.
+#[test]
+fn a_computed_view_is_evaluated_on_every_state() {
+    let golden = |model: &str| {
+        let text = std::fs::read_to_string(repository(&format!(
+            "conformance/golden/tlc-2026.10.06.014338/symbolic-alias/specifications/{model}/{model}.cfg.json"
+        )))
+        .unwrap();
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()["result"].take()
+    };
+    assert_eq!(golden("ViewComputed")["verdict"], "success");
+    assert_eq!(golden("ViewFails")["verdict"], "evaluation-error");
+    for strategy in [Strategy::Symbolic, Strategy::auto(1), Strategy::compiled(1)] {
+        for model in ["ViewComputed", "ViewFails"] {
+            let directory = repository(&format!(
+                "conformance/corpus/symbolic-alias/specifications/{model}"
+            ));
+            let request = CheckRequest::new(
+                directory.join(format!("{model}.tla")),
+                directory.join(format!("{model}.cfg")),
+                strategy.clone(),
+            );
+            let mut rows: Vec<Row> = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            if model == "ViewComputed" {
+                // `Small` fails at the fourth state, which TLC never reaches.
+                assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+            } else {
+                assert!(
+                    matches!(
+                        outcome,
+                        Outcome::UseCore { .. } | Outcome::Done(Status::Unsupported)
+                    ),
+                    "{outcome:?} {rows:?}"
+                );
+            }
+        }
+    }
+}
+
+/// TLC ends with an error when the `VIEW` fails on a state, so no strategy
+/// reports success for one: a search evaluates it and refuses where it has no
+/// value, and `auto` then hands the model to Core.
 #[test]
 fn a_view_that_could_fail_is_not_answered() {
     let folder = std::env::temp_dir().join(format!("dive-partial-view-{}", std::process::id()));
@@ -142,7 +184,7 @@ fn a_view_that_could_fail_is_not_answered() {
     .unwrap();
     for view in views {
         std::fs::write(folder.join("Partial.tla"), module(view)).unwrap();
-        for strategy in [Strategy::Symbolic, Strategy::auto(1)] {
+        for strategy in [Strategy::Symbolic, Strategy::auto(1), Strategy::compiled(1)] {
             let request = CheckRequest::new(
                 folder.join("Partial.tla"),
                 folder.join("Partial.cfg"),
@@ -159,18 +201,91 @@ fn a_view_that_could_fail_is_not_answered() {
             );
         }
     }
-    // A tuple and a record of variables cannot fail.
+    // A view that computes, and has a value in every reachable state, is
+    // checked by the searches and does not show in their rows.
+    for view in [
+        "<<x, [seen |-> x, tag |-> \"t\"]>>",
+        "[i \\in {1, 2} |-> (x + i) \\div 2]",
+        "IF x = 0 THEN 0 ELSE 10 \\div x",
+    ] {
+        std::fs::write(folder.join("Partial.tla"), module(view)).unwrap();
+        for strategy in [Strategy::Symbolic, Strategy::auto(1), Strategy::compiled(1)] {
+            let request = CheckRequest::new(
+                folder.join("Partial.tla"),
+                folder.join("Partial.cfg"),
+                strategy,
+            );
+            let mut rows: Vec<Row> = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            assert_eq!(outcome, Outcome::Done(Status::Success), "{view}: {rows:?}");
+            assert!(
+                !format!("{rows:?}").contains("VIEW expression"),
+                "{view}: {rows:?}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// TLC evaluates the `VIEW` on the states it fingerprints, so one that fails
+/// only on a state a constraint excludes leaves its check successful.
+#[test]
+fn a_view_is_not_evaluated_on_an_excluded_state() {
+    for model in ["ViewConstrained", "ViewActionConstrained"] {
+        let directory = repository(&format!(
+            "conformance/corpus/symbolic-alias/specifications/{model}"
+        ));
+        let golden = std::fs::read_to_string(repository(&format!(
+            "conformance/golden/tlc-2026.10.06.014338/symbolic-alias/specifications/{model}/{model}.cfg.json"
+        )))
+        .unwrap();
+        let golden = serde_json::from_str::<serde_json::Value>(&golden).unwrap();
+        assert_eq!(golden["result"]["verdict"], "success", "{model}");
+        let request = CheckRequest::new(
+            directory.join(format!("{model}.tla")),
+            directory.join(format!("{model}.cfg")),
+            Strategy::Symbolic,
+        );
+        let mut rows: Vec<Row> = Vec::new();
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+        assert_eq!(outcome, Outcome::Done(Status::Success), "{model}: {rows:?}");
+        let distinct = golden["result"]["counts"]["distinct_states"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(
+            rows.last().unwrap().get("distinct"),
+            Some(&Json::from(distinct)),
+            "{model}"
+        );
+    }
+}
+
+/// The mutant of the above: the same excluded step, with another step that
+/// reaches the state the `VIEW` fails on.
+#[test]
+fn a_view_is_evaluated_on_a_state_an_accepted_step_also_reaches() {
+    let folder = std::env::temp_dir().join(format!("dive-admitted-view-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(
-        folder.join("Partial.tla"),
-        module("<<x, [seen |-> x, tag |-> \"t\"]>>"),
+        folder.join("Both.tla"),
+        "---- MODULE Both ----\nEXTENDS Naturals\nVARIABLE x\nTypeOK == x \\in 0..3\n\
+         Init == x = 0\nNext == x < 2 /\\ x' \\in {x + 1, 2}\n\
+         Skip == x = 0 \\/ x' # 2\nShown == 10 \\div (2 - x)\n====\n",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("Both.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\nACTION_CONSTRAINT Skip\nVIEW Shown\n\
+         CHECK_DEADLOCK FALSE\n",
     )
     .unwrap();
     let request = CheckRequest::new(
-        folder.join("Partial.tla"),
-        folder.join("Partial.cfg"),
+        folder.join("Both.tla"),
+        folder.join("Both.cfg"),
         Strategy::Symbolic,
     );
-    let outcome = symbolic::check(&request, &mut |_| {}).unwrap();
-    assert_eq!(outcome, Outcome::Done(Status::Success));
+    let mut rows: Vec<Row> = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
     std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
 }

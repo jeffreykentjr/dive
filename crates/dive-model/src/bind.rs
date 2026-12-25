@@ -104,6 +104,8 @@ pub(crate) struct Binder<'a> {
     pub(crate) temporals: Vec<Named>,
     pub(crate) implied_temporals: Vec<Named>,
     pub(crate) implied_temporal_action_names: Vec<String>,
+    /// The formulas the split of a specification or property is inside.
+    pub(crate) formulas: Vec<dive_ir::ExprId>,
     pub(crate) configured_properties: Vec<Named>,
     pub(crate) constraints: Vec<Named>,
     pub(crate) action_constraints: Vec<Named>,
@@ -164,6 +166,7 @@ impl<'a> Binder<'a> {
             temporals: Vec::new(),
             implied_temporals: Vec::new(),
             implied_temporal_action_names: Vec::new(),
+            formulas: Vec::new(),
             configured_properties: Vec::new(),
             constraints: Vec::new(),
             action_constraints: Vec::new(),
@@ -601,8 +604,24 @@ impl<'a> Binder<'a> {
     /// directory and uses its methods instead of the module's definitions
     /// (`TLAClass.loadClass`, the first phase of `processModuleOverrides`).
     /// Only the pinned Hanoi Bits class has a native port; others are refused.
+    ///
+    /// TLC installs the method under the operator's name in the root module,
+    /// so it applies when the root sees Bits's `And` as `And`. A named
+    /// instance, `I!And`, or a `LOCAL INSTANCE` inside another module keeps
+    /// the TLA+ body.
     fn install_user_java_overrides(&mut self) {
         let ir = self.t.ir.clone();
+        // TLC applies the class when the root module sees Bits's own `And`
+        // under that name: by `EXTENDS`, or by an unnamed `INSTANCE`.
+        let visible: Vec<DefId> = ir
+            .module(ir.root())
+            .context
+            .iter()
+            .filter_map(|(name, symbol)| match symbol {
+                Symbol::Def(d) if name == "And" => Some(*d),
+                _ => None,
+            })
+            .collect();
         for m in file_modules(&ir) {
             let module = ir.module(m);
             if module.standard {
@@ -626,11 +645,13 @@ impl<'a> Binder<'a> {
                             (def.module == m && def.name == "And" && def.source.is_none())
                                 .then_some(DefId(u32::try_from(i).unwrap_or(u32::MAX)))
                         })
+                        .filter(|&d| visible.iter().any(|&seen| instantiates(&ir, seen, d)))
                         .collect();
                     for d in defs {
                         let native = Arc::make_mut(&mut self.t.ir);
                         if native.set_native_override(d, StdOp::BitsAnd) {
-                            // TLC installs the same body override on instantiated copies.
+                            // Instantiated copies of an overridden definition take the
+                            // override too.
                             for i in 0..native.defs().len() {
                                 let id = DefId(u32::try_from(i).unwrap_or(u32::MAX));
                                 let mut source = id;
@@ -1082,6 +1103,13 @@ impl<'a> Binder<'a> {
     pub(crate) fn defn(&self, name: &str) -> Option<Look> {
         self.defns.get(name).cloned()
     }
+}
+
+/// Whether `def` is `original` or an instance of it, however deep.
+fn instantiates(ir: &Ir, def: DefId, original: DefId) -> bool {
+    std::iter::successors(Some(def), |&d| ir.def(d).source)
+        .take(ir.defs().len())
+        .any(|d| d == original)
 }
 
 /// The keys of the configuration's `<-` table for the root module (`None`)

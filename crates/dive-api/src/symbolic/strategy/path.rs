@@ -23,7 +23,7 @@ use dive_symbolic::{Error, InputFormat, Json, Row, Status, SymbolicInput, pyjson
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
-use super::super::{ExportError, files, read_and_bind, validate};
+use super::super::{Applies, ExportError, files, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
@@ -199,12 +199,15 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
 /// The document of `revision`, or the exporter's refusal.
 fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, Error> {
     read_and_bind(
-        &revision.module,
-        &revision.config,
+        revision,
         InputFormat::Safety,
         request.profile(),
-        // The path engine applies an `ACTION_CONSTRAINT`.
-        true,
+        // A path query does not visit every state.
+        Applies {
+            failing_views: false,
+            action_constraints: true,
+            action_properties: true,
+        },
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
@@ -568,6 +571,54 @@ TypeOK == x \in 0..4
     }
 
     #[test]
+    fn a_model_whose_initial_states_are_all_excluded_succeeds() {
+        let folder = Folder::new("no-behavior");
+        let source = r"---- MODULE PathControls ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+TypeOK == x \in 0..3
+Above0 == x > 0
+Not0 == x # 0
+Partial == 1 \div x = 1
+====
+";
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+        let excluded = format!("{cfg}CONSTRAINT Above0\n");
+        // `generated` counts Init witnesses, the repeated one too, as TLC does.
+        for (init, generated) in [("x = 0", 1), ("x = 0 \\/ x = 0", 2)] {
+            let source = source.replace("Init == x = 0", &format!("Init == {init}"));
+            folder.write(&source, &excluded);
+            for induction in [None, Some(1)] {
+                let (status, row) = folder.query(vec![0, 2], induction);
+                assert_eq!(status, Status::Success, "{row:?}");
+                assert_eq!(text(&row, "verdict"), "success", "{row:?}");
+                assert_eq!(int(row.get("distinct")), 0);
+                assert_eq!(int(row.get("generated")), generated);
+                assert_eq!(int(row.get("depth")), 1);
+                assert_eq!(row.get("model_proved"), Some(&Json::Bool(true)));
+            }
+        }
+        // One initial state survives, so executions exist.
+        folder.write(
+            &source.replace("Init == x = 0", r"Init == x \in 0..1"),
+            &excluded,
+        );
+        let (_, row) = folder.query(vec![2], None);
+        assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+        // An excluded initial state still has its invariants checked.
+        folder.write(source, &format!("{excluded}INVARIANT Not0\n"));
+        let (status, row) = folder.query(vec![2], None);
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "invariant-violation");
+        // A constraint that cannot be evaluated excludes nothing by proof.
+        folder.write(source, &format!("{cfg}CONSTRAINT Partial\n"));
+        let (status, row) = folder.query(vec![2], None);
+        assert_ne!(status, Status::Success, "{row:?}");
+    }
+
+    #[test]
     fn short_executions_and_proved_induction() {
         let folder = Folder::new("short");
         folder.write(&SOURCE.replace("x' = 0", r"x' = 0 /\ FALSE"), CFG);
@@ -603,18 +654,17 @@ TypeOK == x \in 0..4
         let outcome = check(&request, &mut |row| printed.push(row.clone()));
         assert_eq!(outcome, Ok(Outcome::Done(Status::Unsupported)));
         assert_eq!(reason(&printed[0]), "symbolic paths with SYMMETRY");
-        // x = 2 is admitted and steps to 3, outside the layout.
+        // x = 2 is admitted and steps to 3, outside the layout and against
+        // `TypeOK`: the inferred layout reports it (#2024).
         folder.write(
             &SOURCE
                 .replace("x' = 0", "x' = 1")
                 .replace("x \\in 0..3", "x \\in 0..2"),
             "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n",
         );
-        let (_, row) = folder.run(None, PathReceipt::default(), None);
-        assert_eq!(
-            reason(&row),
-            "symbolic path source emits outside the finite layout"
-        );
+        let (status, row) = folder.run(None, PathReceipt::default(), None);
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(text(&row, "layout"), "inferred", "{row:?}");
         std::fs::remove_file(folder.file("PathControls.tla")).expect("the module");
         let (_, row) = folder.run(None, PathReceipt::default(), None);
         assert!(
