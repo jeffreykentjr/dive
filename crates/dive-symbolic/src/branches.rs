@@ -19,6 +19,7 @@
 //! | `a <= b` and friends of `Naturals` | one, guarded by the comparison |
 //! | an operator call | the body's, under the arguments |
 //! | a state-level disjunction in an action | one per arm when arms overlap inside an action conjunction that still assigns, else one |
+//! | a constant disjunction or bounded existential in `Init` | each enabled alternative until the last variable is bound, then one test |
 //! | another disjunction | each arm's, every one of which must assign |
 //! | a conjunction | the product of the items', left to right |
 //! | `\E` | each binding's body, every witness of which must assign |
@@ -170,12 +171,10 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
     let node = eval::node(ir, call.expr)?;
     let assigned = call.assigned;
     let guard = &call.guard;
-    // A replaced name whose definition TLC walks (#2271). Only where a
-    // disjunction may still give several witnesses; elsewhere it is read as
-    // the test it was.
+    // A configuration replacement supplies its definition to the walk in
+    // both Init and Next. Once the state is complete it is just one test.
     if let Some(def) = ir.walked(call.expr)
-        && !call.init
-        && call.action_conjunct
+        && (call.init || call.action_conjunct)
         && assigned.len() < cx.model.names.len()
     {
         let (body, frame) = called(cx, call, def, &[])?;
