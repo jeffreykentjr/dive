@@ -35,12 +35,12 @@ mod symbolic_cfg_functions;
 mod symbolic_cfg_tuples;
 #[path = "../symbolic_check.rs"]
 mod symbolic_check;
-#[path = "../symbolic_choose_guard.rs"]
-mod symbolic_choose_guard;
 #[path = "../symbolic_choose.rs"]
 mod symbolic_choose;
 #[path = "../symbolic_choose_compound.rs"]
 mod symbolic_choose_compound;
+#[path = "../symbolic_choose_guard.rs"]
+mod symbolic_choose_guard;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
 #[path = "../symbolic_constants.rs"]

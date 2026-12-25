@@ -3097,18 +3097,18 @@ impl Enab {
                 if *kind != QuantKind::Choose || bounds.iter().any(|b| b.domain.is_none()) =>
             {
                 Err(EvalError::general(match kind {
-                QuantKind::Choose => format!(
-                    "In computing ENABLED, TLC encountered unbounded CHOOSE. Make sure that the expression is of form CHOOSE x \\in S: P(x).\n{}",
-                    self.loc(e)
-                ),
-                QuantKind::Exists => format!(
-                    "In computing ENABLED, TLC encountered unbounded quantifier. Make sure that the expression is of form \\E x \\in S: P(x).\n{}",
-                    self.loc(e)
-                ),
-                QuantKind::Forall => format!(
-                    "In computing ENABLED, TLC encountered unbounded quantifier. Make sure that the expression is of form \\A x \\in S: P(x).\n{}",
-                    self.loc(e)
-                ),
+                    QuantKind::Choose => format!(
+                        "In computing ENABLED, TLC encountered unbounded CHOOSE. Make sure that the expression is of form CHOOSE x \\in S: P(x).\n{}",
+                        self.loc(e)
+                    ),
+                    QuantKind::Exists => format!(
+                        "In computing ENABLED, TLC encountered unbounded quantifier. Make sure that the expression is of form \\E x \\in S: P(x).\n{}",
+                        self.loc(e)
+                    ),
+                    QuantKind::Forall => format!(
+                        "In computing ENABLED, TLC encountered unbounded quantifier. Make sure that the expression is of form \\A x \\in S: P(x).\n{}",
+                        self.loc(e)
+                    ),
                 }))
             }
             Expr::Case { arms, other } => {
