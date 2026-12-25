@@ -1017,7 +1017,7 @@ fn prepare_observed(
         host,
         start: Startup {
             sym,
-            startup,
+            output: startup,
             warnings,
         },
         store,
@@ -1108,13 +1108,13 @@ pub(crate) struct Search<'a> {
 #[derive(Clone)]
 pub(crate) struct Startup {
     sym: Symmetry,
-    startup: Vec<String>,
+    output: Vec<String>,
     warnings: Vec<(u32, String)>,
 }
 
 impl Startup {
     pub(crate) fn has_diagnostics(&self) -> bool {
-        !self.startup.is_empty() || !self.sym.warnings.is_empty()
+        !self.output.is_empty() || !self.sym.warnings.is_empty()
     }
 }
 
@@ -1381,7 +1381,7 @@ pub(crate) fn safety_result(
     };
     let Startup {
         mut sym,
-        startup,
+        output: startup,
         mut warnings,
     } = start;
     let budget = &options.budget;
@@ -1886,7 +1886,7 @@ pub(crate) fn check(
                 .filter(|m| matches!(m, dive_model::Message::Print(_)))
                 .count();
             output.extend(
-                prepared.start.startup[binder.min(prepared.start.startup.len())..]
+                prepared.start.output[binder.min(prepared.start.output.len())..]
                     .iter()
                     .cloned()
                     .map(dive_model::Message::Print),
@@ -1948,7 +1948,7 @@ pub(crate) fn check(
         // stop in the search retains them.
         let Startup {
             mut sym,
-            startup,
+            output: startup,
             mut warnings,
         } = start;
         let mut stopped = result(verdict, options, ir);
@@ -2140,7 +2140,7 @@ pub(crate) fn check(
     };
     let disk_usage = out.metrics.storage.seen.clone();
     let observed_stats = out.stats;
-    let mut observed_output = start.startup.clone();
+    let mut observed_output = start.output.clone();
     observed_output.extend(out.printed.iter().cloned());
     let disk_print_replay =
         disk_usage.is_some() && out.replayed.is_some() && !observed_output.is_empty();
