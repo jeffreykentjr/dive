@@ -1119,3 +1119,17 @@ id = "symbolic-selectors"
 path = "conformance/corpus/symbolic-selectors"
 license = "MIT"
 layout = "examples-manifest"
+
+# Guards the configuration replaces by a definition that holds in two ways (#2271).
+[[corpus]]
+id = "replaced-guard"
+path = "conformance/corpus/replaced-guard"
+license = "MIT"
+layout = "examples-manifest"
+
+# A function replacement is a test in Init and branches in Next (#2271).
+[[corpus]]
+id = "indexed-init-guard"
+path = "conformance/corpus/indexed-init-guard"
+license = "MIT"
+layout = "examples-manifest"
