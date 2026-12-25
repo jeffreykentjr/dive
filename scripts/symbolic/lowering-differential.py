@@ -120,6 +120,11 @@ EXPECTED = {
         "except-model-key:ModelKeyOnRecord/ModelKeyOnRecord",
         "except-model-key:ModelKeyOnSequence/ModelKeyOnSequence",
     ),
+    **_pinned(
+        "D-062: a model value is in a set that holds it, by reflexivity",
+        "ok distinct=2 generated=2 depth=2",
+        "construction-set-history:ModelBadPrefix/ModelBadPrefix",
+    ),
 }
 # Models of the strict corpus that are refused, each with its reason.
 REFUSED = _named(
