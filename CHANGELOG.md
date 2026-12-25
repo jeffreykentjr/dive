@@ -6,12 +6,17 @@ are in git history.
 ## Unreleased
 
 - `--strategy symbolic-path` reports `success` for a model whose `CONSTRAINT` excludes every initial state, as TLC does. It reported `executions-too-short`.
+- `ENABLED` of an action with a bounded `CHOOSE` as a guard is computed, as in TLC. It stopped with "unbounded CHOOSE".
+- The symbolic strategies read a `CHOOSE` used as an action guard as one Boolean. They read it as `\E`, and could report success for a model that deadlocks.
+- `--strategy finite-induction` reports a reachable deadlock as `deadlock` with a validated trace (exit 11). It ended `unsupported`.
+- `--strategy finite-induction` accepts a `SPECIFICATION` and `ASSUME`, and `--strategy occupancy` accepts `ASSUME`. A false or unevaluable assumption ends the check with `assumption-failure`. Both were refused.
 - `--strategy symbolic` and `symbolic-path` report a reachable state that breaks the invariant which gives the layout, with a validated trace. They refused it as an assignment outside the finite layout. A value that changes kind, such as a set where the invariant allows numbers, is still refused.
 - The symbolic strategies check a configuration with an invariant that is the constant `TRUE`, printing TLC's warning on standard error; they refused it. A constant invariant with another value is reported as `dive check` reports it.
 - A large symbolic check that collected garbage over and over now keeps more of it and of the computed results, within `--max-memory`, instead of computing them again. TransactionCommit with 256 resource managers runs about eight times faster and MCKVS with 6 keys about three times faster, and they hold up to several gigabytes more. A check with fewer than eight collections is unchanged.
 - The symbolic strategies evaluate `UNCHANGED` where an action is read as a value, as in an `ACTION_CONSTRAINT`. They refused it.
 - `--strategy compiled` checks layouts of 33 to 63 bits without index symmetry, keeping the states it reaches in a hash set bounded by half of `--max-memory`. It refused them with `wide compiled states require proved index symmetry`.
 - `dive check --strategy` accepts `--library-path` and `--module-path`, as `dive check` does. It rejected them, so a specification with modules in another directory could not be checked. `dive_api::symbolic::Revision` carries the directories.
+- `dive check --strategy` accepts `-deadlock`, which turns off deadlock checking as in `dive check`. It rejected the flag.
 - `--strategy symbolic` and `symbolic-path` check action properties, `PROPERTY [][A]_v`, and `PROPERTY []P`; they refused every `PROPERTY`. A violation exits 13 with a validated trace ending on the violating step. See the [symbolic guide](docs/user/symbolic.md).
 - The symbolic strategies decide inclusion in `Nat`, `Int` and sets built on them, as in `{x} \subseteq Nat`, and membership in a product such as `Nat \X Nat`. They refused these as `IR standard operator NaturalsNat`.
 - The symbolic strategies accept a constant operator replaced by a definition (`Op <- D` for `CONSTANT Op(_)`). They refused it.

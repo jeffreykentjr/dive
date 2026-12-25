@@ -377,6 +377,19 @@ pub fn step(
             }
             error => {
                 session.refine.hints.clear();
+                // A layout escape may be the violation of the invariant that
+                // declares the layout: an inferred layout decides (#2024).
+                // Its row has no refined domains.
+                let error = match error {
+                    escape @ Error::LeavesLayout(_) => {
+                        match session.inferred(input, options, escape) {
+                            Ok(step) => return Ok(step),
+                            Err(error @ Error::Stopped(StopReason::Canceled)) => return Err(error),
+                            Err(error) => error,
+                        }
+                    }
+                    other => other,
+                };
                 let mut row = Row::terminal(&error);
                 row.reserve("module")
                     .reserve("config")

@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a reached step that leaves the declared layout is searched over an inferred layout (#2024), recorded on main with #2083","slice":"FIX1804","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"FIX1804","entries":[
 {"answers":[{"depth":2,"distinct":8,"generated":20,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"subset-grow","tlc":[{"depth":2,"distinct":8,"generated":20,"verdict":"success"}]},
 {"answers":[{"depth":2,"ending":{"kind":"invariant","name":"Full"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"subset-grow-violation","tlc":[{"depth":2,"distinct":8,"generated":8,"length":2,"property":"Full","verdict":"safety-violation"}]},
 {"answers":[{"depth":2,"distinct":16,"generated":82,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"subset-pairs","tlc":[{"depth":2,"distinct":16,"generated":82,"verdict":"success"}]},
