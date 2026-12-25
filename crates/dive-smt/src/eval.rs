@@ -445,7 +445,9 @@ impl<'a> Eval<'a> {
         Ok(match self.term(set)? {
             Term::Infinite(_) => false,
             Term::PowerSet(base) => self.finite(*base)?,
-            Term::FunctionSet(a, b) | Term::SetOp(_, a, b) => self.finite(*a)? && self.finite(*b)?,
+            Term::FunctionSet(a, b) | Term::SetOp(_, a, b) => {
+                self.finite(*a)? && self.finite(*b)?
+            }
             _ => true,
         })
     }
