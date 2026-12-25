@@ -272,15 +272,19 @@ fn total(m: &dive_model::Model, e: ExprId, depth: usize) -> bool {
 pub(super) fn safety_only(
     ir: &Ir,
     m: &dive_model::Model,
-    actions: bool,
+    orbits: bool,
+    searches: bool,
 ) -> Result<(), ExportError> {
+    // The orbit prover reads the steps of a property and not its initial
+    // predicate, so a document with one would hold vacuously there.
+    let (actions, inits) = (orbits || searches, searches && !orbits);
     let mut seen = std::collections::HashMap::new();
     if !m
         .temporals
         .iter()
         .all(|t| fairness(ir, t.pred.expr, 0, &mut seen))
         || (!actions && !m.implied_actions.is_empty())
-        || !m.implied_inits.is_empty()
+        || (!inits && !m.implied_inits.is_empty())
         || !m.implied_temporals.is_empty()
     {
         return Err(unsupported("temporal or implied obligations"));

@@ -871,9 +871,11 @@ impl<'a> Run<'a> {
             match (&goal, &step, is_last) {
                 (Goal::Invariant(_), _, true) => {}
                 (Goal::ImpliedInit(i), None, _) => {
+                    let i =
+                        self.first_failing(&m.implied_inits, *i, &here, k, Check::ImpliedInit)?;
                     self.claimed(
                         &m.implied_inits,
-                        *i,
+                        i,
                         &here,
                         k,
                         Check::ImpliedInit,
@@ -881,9 +883,11 @@ impl<'a> Run<'a> {
                     )?;
                 }
                 (Goal::ImpliedAction(i), Some(step), true) => {
+                    let i =
+                        self.first_failing(&m.implied_actions, *i, step, k, Check::ImpliedAction)?;
                     self.claimed(
                         &m.implied_actions,
-                        *i,
+                        i,
                         step,
                         k,
                         Check::ImpliedAction,
@@ -1619,6 +1623,25 @@ impl<'a> Run<'a> {
 
     /// The claimed invariant or property: those listed before it hold, it
     /// does not.
+    /// The entry a claim about `list[i]`'s name is about: the first of that
+    /// name that fails at `st`, or `i` when none does. Two instances of one
+    /// module give their step formulas one name.
+    fn first_failing(
+        &mut self,
+        list: &[dive_model::Named],
+        i: usize,
+        st: &St,
+        k: usize,
+        check: Check,
+    ) -> Result<usize, Stop> {
+        for (j, p) in list.iter().enumerate().skip(i) {
+            if p.name == list[i].name && !self.holds(&p.pred, st, k, check)? {
+                return Ok(j);
+            }
+        }
+        Ok(i)
+    }
+
     fn claimed(
         &mut self,
         list: &[dive_model::Named],

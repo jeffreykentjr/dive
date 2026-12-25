@@ -80,12 +80,14 @@ impl ExitStatus {
         }
         self.first = match row.get("verdict") {
             Some(Json::Str(verdict)) if verdict == "invariant-violation" => Some(Ending::Invariant),
-            Some(Json::Str(verdict)) if verdict == "action-property-violation" => {
+            Some(Json::Str(verdict))
+                if verdict == "action-property-violation" || verdict == "property-violation" =>
+            {
                 Some(Ending::Property)
             }
             Some(Json::Str(verdict)) if verdict == "deadlock" => Some(Ending::Deadlock),
             Some(Json::Str(verdict)) if verdict == "assumption-failure" => Some(Ending::Assumption),
-            Some(Json::Str(verdict)) if verdict == "evaluation-error" => row
+            Some(Json::Str(_)) => row
                 .get("tlc_exit_status")
                 .and_then(Json::as_int)
                 .and_then(|status| u8::try_from(status).ok())
@@ -152,5 +154,17 @@ mod tests {
         }
         assert_eq!(exit.code(Status::Violation, Tlc), 11);
         assert_eq!(exit.code(Status::Violation, Native), 11);
+    }
+
+    #[test]
+    fn a_verdict_with_cores_status_exits_with_it() {
+        for (verdict, status) in [("assertion-failure", 14_u64), ("overflow", 255)] {
+            let mut first = row(verdict);
+            first.insert("tlc_exit_status", status);
+            let mut exit = ExitStatus::default();
+            exit.observe(&first);
+            assert_eq!(u64::from(exit.code(Status::Violation, Tlc)), status);
+            assert_eq!(exit.code(Status::Violation, Native), 13);
+        }
     }
 }
