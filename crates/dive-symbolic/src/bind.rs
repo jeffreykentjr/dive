@@ -31,13 +31,14 @@ use crate::branches;
 use crate::dialect::{self, Base, Dialect};
 use crate::error::{Coord, Error, require, require_index_permutation};
 use crate::eval;
-use crate::input::{InputFormat, SymbolicInput, Symmetry};
+use crate::input::{InputFormat, SymbolicInput, Symmetry, VIEW_OBLIGATION};
 use crate::limits::Limits;
 use crate::model::{Assigned, Bits, Bound, Cx, Deferred, Env, Model};
 use crate::ops;
 use crate::partition;
 use crate::refine;
 use crate::spec;
+use crate::step_box;
 use crate::symmetry;
 use crate::whole;
 use dive_ir::ExprId;
@@ -225,8 +226,17 @@ fn formulas(
     }
     cx.model.constraint = cx.manager.conjunction(&terms)?;
     for invariant in &doc.invariants {
+        let view = invariant.name == VIEW_OBLIGATION;
+        if view {
+            cx.model.unviewed_partials = Some(cx.model.invariant_partials.clone());
+        }
         let value = eval::eval(cx, invariant.expr, env, unassigned)?;
-        let predicate = dialect::boolean(cx, &value)?;
+        let mut predicate = dialect::boolean(cx, &value)?;
+        if view {
+            // A state a constraint excludes has no view to fail.
+            let excluded = cx.manager.not(&cx.model.constraint)?;
+            predicate = cx.manager.or(&predicate, &excluded)?;
+        }
         cx.model
             .properties
             .push((invariant.name.clone(), predicate));
@@ -236,6 +246,8 @@ fn formulas(
     let mut updates: Vec<(Bdd, Bits)> = Vec::new();
     let mut excluded: Vec<(Bdd, Bits)> = Vec::new();
     let mut expanded = 0_usize;
+    let mut broken = step_box::Found::new();
+    let properties = doc.step_properties.as_deref().unwrap_or_default();
     let next = branches::Call {
         expr: doc.next,
         env,
@@ -257,6 +269,10 @@ fn formulas(
                 change.insert(*bit, value.clone());
             }
         }
+        if !properties.is_empty() {
+            let effect = partition::effect(&change);
+            step_box::read(cx, properties, env, assigned, &guard, &effect, &mut broken)?;
+        }
         let (guard, rejected) = permitted(cx, &doc.action_constraints, env, assigned, guard)?;
         if rejected != cx.manager.constant(false) {
             excluded.push((rejected, change.clone()));
@@ -267,6 +283,14 @@ fn formulas(
         Ok(())
     })?;
     partition::exclude(cx, excluded);
+    cx.model.step_violations = broken
+        .iter()
+        .map(|((property, effect), guard)| step_box::Violating {
+            property: *property,
+            guard: guard.clone(),
+            effect: effect.clone(),
+        })
+        .collect();
     Ok(updates)
 }
 

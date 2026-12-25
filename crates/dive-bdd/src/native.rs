@@ -75,6 +75,10 @@ const THREAD_STEPS: u64 = 1 << 14;
 const SHARE_STEPS: u64 = 1 << 16;
 const INITIAL_CACHE_LOG2: u8 = 16;
 const DEFAULT_MAX_CACHE_LOG2: u8 = 22;
+/// Collections a manager with a node budget runs before each further one
+/// doubles its collection threshold ([`grown_threshold`]) and, with it, the
+/// largest size of the computed cache.
+const PATIENCE: u64 = 8;
 /// Most threads that each add the planned computed cache to the largest size
 /// of the shared one.
 const MAX_CACHE_SHARES: usize = 4;
@@ -923,6 +927,24 @@ const fn low_half(word: u64) -> u32 {
     word as u32
 }
 
+/// The collection threshold after the `runs`th collection of a manager that
+/// holds `budget` nodes and collected from `threshold`.
+///
+/// A collection also throws out the computed results that mention garbage.
+/// Once garbage has passed the threshold again and again, the manager spends
+/// most of its time computing those results again, and has budget left to
+/// keep them. So the threshold doubles, to at most five eighths of the budget.
+/// A manager with few collections, or without a budget, keeps its plan.
+fn grown_threshold(threshold: usize, runs: u64, budget: usize) -> usize {
+    if runs < PATIENCE || budget >= MAX_NODES - 1 {
+        return threshold;
+    }
+    threshold
+        .saturating_mul(2)
+        .min(budget / 8 * 5)
+        .max(threshold)
+}
+
 /// The largest computed cache for images on `threads` threads of a manager
 /// that plans `planned` slots for one thread and holds `budget` nodes.
 ///
@@ -1767,6 +1789,9 @@ trait Owner: Home {
 
     /// Drop the computed results `keep` does not hold for.
     fn retain_cached(&mut self, keep: impl Fn(&CacheEntry) -> bool);
+
+    /// Double the largest size of the computed cache, to at most `widest`.
+    fn widen_cache(&mut self, widest: usize);
 }
 
 impl Owner for Single {
@@ -1778,6 +1803,14 @@ impl Owner for Single {
 
     fn arena_mut(&mut self) -> &mut Plain {
         &mut self.store
+    }
+
+    fn widen_cache(&mut self, widest: usize) {
+        self.max_cache = self
+            .max_cache
+            .saturating_mul(2)
+            .min(widest)
+            .max(self.max_cache);
     }
 
     fn retain_cached(&mut self, keep: impl Fn(&CacheEntry) -> bool) {
@@ -1798,6 +1831,14 @@ impl Owner for Alone {
 
     fn arena_mut(&mut self) -> &mut Store {
         &mut self.store
+    }
+
+    fn widen_cache(&mut self, widest: usize) {
+        self.max_cache = self
+            .max_cache
+            .saturating_mul(2)
+            .min(widest)
+            .max(self.max_cache);
     }
 
     fn retain_cached(&mut self, keep: impl Fn(&CacheEntry) -> bool) {
@@ -1967,6 +2008,9 @@ struct Engine<H> {
     next_id: u32,
     gc_trigger: usize,
     gc_threshold: usize,
+    /// Largest size the computed cache may be widened to once collections
+    /// repeat.
+    widest_cache: usize,
     gc_runs: u64,
 }
 
@@ -1976,6 +2020,12 @@ impl Engine<Single> {
             .planned_cache_entries(size_of::<CacheEntry>(), DEFAULT_MAX_CACHE_LOG2)
             .clamp(1 << MIN_CACHE_LOG2, 1 << 30);
         let gc_threshold = config.planned_gc_threshold(NODE_BYTES, MIN_GC_TRIGGER);
+        // Three eighths of the bytes of the budget's nodes, as a plan of
+        // those bytes would take. A cache size the caller set holds.
+        let widest_cache = match (config.cache_log2, config.node_budget) {
+            (None, Some(nodes)) => (nodes / size_of::<CacheEntry>() * 9).min(1 << 30),
+            _ => max_cache,
+        };
         let store = Plain {
             nodes: vec![PlainNode {
                 var: TERMINAL,
@@ -2009,6 +2059,7 @@ impl Engine<Single> {
                     .map_or(usize::MAX, |budget| budget - budget / 8),
             ),
             gc_threshold,
+            widest_cache,
             gc_runs: 0,
         }
     }
@@ -2066,6 +2117,7 @@ impl Engine<Single> {
             next_id: self.next_id,
             gc_trigger: self.gc_trigger,
             gc_threshold: self.gc_threshold,
+            widest_cache: self.widest_cache / size_of::<Slot>() * size_of::<CacheEntry>(),
             gc_runs: self.gc_runs,
         };
         *plain = Plain {
@@ -2141,14 +2193,20 @@ impl<H: Owner> Engine<H> {
         for worker in &mut self.workers {
             worker.forget_slots();
         }
-        self.gc_trigger = (live * 2).max(self.gc_threshold);
+        self.gc_runs += 1;
         let budget = self.run.home.arena().budget();
+        let threshold = grown_threshold(self.gc_threshold, self.gc_runs, budget);
+        // Kept garbage saves work only where its results stay in the cache.
+        if threshold > self.gc_threshold {
+            self.run.home.widen_cache(self.widest_cache);
+        }
+        self.gc_threshold = threshold;
+        self.gc_trigger = (live * 2).max(self.gc_threshold);
         if self.gc_trigger > budget {
             // Collect before the budget does it the expensive way, by
             // aborting an operation, but not on every operation.
             self.gc_trigger = (budget - budget / 8).max(live + budget / 16);
         }
-        self.gc_runs += 1;
     }
 }
 
@@ -3797,6 +3855,38 @@ mod tests {
             });
         }
         Ok((m, states, actions))
+    }
+
+    /// A manager that keeps collecting raises its threshold and the largest
+    /// size of its cache, up to their shares of its node budget; one without
+    /// a budget keeps both, and a cache size the caller set holds.
+    #[test]
+    fn repeated_collections_raise_the_threshold() -> Result<(), BddError> {
+        let config = Config::default()
+            .with_gc_threshold(1000)
+            .with_memory_estimate(1 << 20);
+        let budgeted = config.clone().with_node_budget(1 << 20);
+        let planned = (1 << 20) / 8 * 3 / size_of::<CacheEntry>();
+        let widest = (1 << 20) / size_of::<CacheEntry>() * 9;
+        for (config, grown, largest, cache) in [
+            (budgeted.clone(), 2000, 5 << 17, [2 * planned, widest]),
+            (budgeted.with_cache_log2(12), 2000, 5 << 17, [1 << 12; 2]),
+            (config, 1000, 1000, [planned; 2]),
+        ] {
+            let mut m = NativeManager::from_order(["a"], config)?;
+            let sizes = |m: &NativeManager| on_engine!(&m.engine, engine => (engine.gc_threshold, engine.run.home.max_cache));
+            for _ in 1..PATIENCE {
+                m.collect_garbage();
+            }
+            assert_eq!(sizes(&m).0, 1000);
+            m.collect_garbage();
+            assert_eq!(sizes(&m), (grown, cache[0]));
+            for _ in 0..20 {
+                m.collect_garbage();
+            }
+            assert_eq!(sizes(&m), (largest, cache[1]));
+        }
+        Ok(())
     }
 
     /// Small images stay on the calling thread and on the plain store

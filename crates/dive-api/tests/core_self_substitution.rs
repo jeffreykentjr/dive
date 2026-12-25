@@ -223,3 +223,24 @@ fn a_self_referential_subscript_is_refused() {
     );
     assert!(report.starts_with("\"unsupported\""), "{report}");
 }
+
+/// A `LET RECURSIVE` value may use itself from a definition written inside
+/// its body: checked where a guard stops it, refused where nothing does.
+#[test]
+fn self_use_inside_a_nested_definition_is_seen() {
+    let spec =
+        |value: &str| format!("Ap(F(_)) == F(1)\nN == LET RECURSIVE v\n v == {value}\n IN x' = v");
+    let guarded = [
+        "IF x = 9 THEN LET w == v IN w ELSE 1 - x",
+        "IF x = 9 THEN Ap(LAMBDA z : v) ELSE 1 - x",
+        "IF x = 9 THEN LET f[i \\in {1}] == v IN f[1] ELSE 1 - x",
+    ];
+    for value in guarded {
+        let report = checked("nested", &spec(value), "INIT Init\nNEXT N\n");
+        assert!(report.starts_with("\"success\" 2 "), "{value}: {report}");
+    }
+    for value in ["LET w == v IN w", "LET f[i \\in {1}] == v IN f[1]"] {
+        let report = checked("nested", &spec(value), "INIT Init\nNEXT N\n");
+        assert!(report.starts_with("\"unsupported\""), "{value}: {report}");
+    }
+}

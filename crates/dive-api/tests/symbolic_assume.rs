@@ -77,3 +77,35 @@ fn a_false_or_unevaluable_assumption_is_an_assumption_failure() -> Checked {
     }
     Ok(())
 }
+
+/// The assumption is read with the revision's module search directories, as
+/// the rest of the model is.
+#[test]
+fn an_assumption_over_a_module_on_the_search_path_is_checked() -> Checked {
+    for (name, strategy) in strategies() {
+        let folder: PathBuf =
+            std::env::temp_dir().join(format!("dive-assume-path-{name}-{}", std::process::id()));
+        let library = folder.join("library");
+        std::fs::create_dir_all(&library)?;
+        std::fs::write(
+            library.join("Bounds.tla"),
+            "---- MODULE Bounds ----\nBound == 3\n====\n",
+        )?;
+        let module = folder.join("Machines.tla");
+        let config = folder.join("Machines.cfg");
+        let text = MACHINES
+            .replace("EXTENDS Naturals", "EXTENDS Naturals, Bounds")
+            .replace("ASSUMPTION", "Limit < Bound");
+        std::fs::write(&module, text)?;
+        std::fs::write(&config, CONFIG)?;
+        let mut request = CheckRequest::new(module, config, strategy);
+        request.revisions[0].module_paths = vec![library];
+        let mut rows = Vec::new();
+        let outcome = check(&request, &mut |row| {
+            rows.push(row.dumps().unwrap_or_default());
+        });
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(outcome?, Outcome::Done(Status::Success), "{name}: {rows:?}");
+    }
+    Ok(())
+}
