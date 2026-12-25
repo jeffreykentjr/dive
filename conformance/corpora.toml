@@ -993,3 +993,11 @@ id = "symbolic-quantified-guard"
 path = "conformance/corpus/symbolic-quantified-guard"
 license = "MIT"
 layout = "examples-manifest"
+
+# A constant definition used as an action through `LET`, graded against the
+# pinned TLC.
+[[corpus]]
+id = "let-constant-action"
+path = "conformance/corpus/let-constant-action"
+license = "MIT"
+layout = "examples-manifest"
