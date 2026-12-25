@@ -11,9 +11,8 @@ use serde_json::Value;
 fn large_constant_sets_match_tlc_in_both_profiles() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let spec = repo.join("conformance/corpus/startup-large-set/specifications/LargeSet");
-    let golden = repo.join(
-        "conformance/golden/tlc-2026.10.06.014338/startup-large-set/specifications/LargeSet",
-    );
+    let golden = repo
+        .join("conformance/golden/tlc-2026.10.06.014338/startup-large-set/specifications/LargeSet");
     for name in ["Unreached", "Member", "Union"] {
         let expected: Value = serde_json::from_str(
             &std::fs::read_to_string(golden.join(format!("{name}.cfg.json"))).expect("golden"),
