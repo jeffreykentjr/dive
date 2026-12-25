@@ -11,9 +11,7 @@ use serde_json::Value;
 fn matches_tlc(module: &str, name: &str, compat_tlc: bool) {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let relative = format!("let-constant-action/specifications/{module}");
-    let spec = repo
-        .join("conformance/corpus")
-        .join(&relative);
+    let spec = repo.join("conformance/corpus").join(&relative);
     let golden = repo
         .join("conformance/golden/tlc-2026.10.06.014338")
         .join(&relative);
