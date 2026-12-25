@@ -33,11 +33,8 @@ fn other_copies_keep_the_standard_operator() {
             Strategy::Symbolic,
             Strategy::symbolic_path(vec![1], None, PathReceipt::default()),
         ] {
-            let request = symbolic::CheckRequest::new(
-                file(name),
-                file(name).with_extension("cfg"),
-                strategy,
-            );
+            let request =
+                symbolic::CheckRequest::new(file(name), file(name).with_extension("cfg"), strategy);
             let mut rows: Vec<Row> = Vec::new();
             symbolic::check(&request, &mut |row| rows.push(row.clone())).expect("check");
             let row = rows.pop().expect("a row");
