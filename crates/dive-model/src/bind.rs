@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use dive_config::{ConfigValue, ConstantEntry, ModelConfig, Spanned};
 use dive_eval::{ConstBinding, ErrorClass, Evaluator, Options};
-use dive_ir::{DeclId, DefId, DefScope, Ir, ModuleId, StdOp, Symbol};
+use dive_ir::{DeclId, DefId, DefScope, Expr, Ir, ModuleId, StdOp, Symbol};
 use dive_value::{Ctx, Interner, Value};
 
 use crate::error::{BindError, Ec, ErrorKind, Message};
@@ -409,10 +409,7 @@ impl<'a> Binder<'a> {
             if overrides.contains_key(rhs) {
                 return Err(BindError::tlc(Ec::TlcConfigRhsIdAppearedAfterLhsId, &[rhs]).into());
             }
-            let Some(val) = self.defns.get(rhs).cloned() else {
-                return Err(BindError::tlc(Ec::TlcConfigWrongSubstitution, &[&d.name, rhs]).into());
-            };
-            let val = self.standard_set(val);
+            let val = self.named(&d.name, rhs)?;
             self.t.consts[c.index()] = Some(val.clone());
             self.defns.insert(d.name.clone(), val);
             overridden.insert(d.name.clone());
@@ -426,9 +423,7 @@ impl<'a> Binder<'a> {
             if overrides.contains_key(rhs) {
                 return Err(BindError::tlc(Ec::TlcConfigRhsIdAppearedAfterLhsId, &[rhs]).into());
             }
-            let Some(val) = self.defns.get(rhs).cloned() else {
-                return Err(BindError::tlc(Ec::TlcConfigWrongSubstitution, &[name, rhs]).into());
-            };
+            let val = self.named(name, rhs)?;
             if let Look::Def(r) = &val
                 && ir.def(*d).params.len() != ir.def(*r).params.len()
             {
@@ -438,7 +433,6 @@ impl<'a> Binder<'a> {
                 )
                 .into());
             }
-            let val = self.standard_set(val);
             self.t.tool_obj.insert(*d, val.clone());
             self.defns.insert(name.clone(), val);
             overridden.insert(name.clone());
@@ -471,11 +465,7 @@ impl<'a> Binder<'a> {
                 if mdefs.contains_key(rhs) {
                     return Err(BindError::tlc(Ec::TlcConfigRhsIdAppearedAfterLhsId, &[rhs]).into());
                 }
-                let Some(val) = self.defns.get(rhs).cloned() else {
-                    return Err(
-                        BindError::tlc(Ec::TlcConfigWrongSubstitution, &[&name, rhs]).into(),
-                    );
-                };
+                let val = self.named(&name, rhs)?;
                 if let Look::Def(r) = &val
                     && ir.def(d).params.len() != ir.def(*r).params.len()
                 {
@@ -537,65 +527,60 @@ impl<'a> Binder<'a> {
         Ok(())
     }
 
-    /// `C <- Nat` names the standard set even where a cfg value replaces
-    /// the uses of `Nat`: TLC's table of names holds the Java operator, and
-    /// the value sits on the definition. Following `Nat`'s definition here
-    /// would read that value, so such a name is bound to the set itself.
-    fn standard_set(&self, val: Look) -> Look {
-        match val {
-            Look::Java(op, d) if self.t.tool_obj.contains_key(&d) => match op {
+    /// What `lhs <- rhs` gives `lhs`: the entry of TLC's table of names for
+    /// `rhs`, used as it is and never looked up again.
+    fn named(&self, lhs: &str, rhs: &str) -> R<Look> {
+        let val = self.defns.get(rhs).cloned();
+        // TLC's table holds the built-in `Any` of its `TLC` module, whatever
+        // the specification or the cfg says of that name.
+        if rhs == "Any"
+            && !matches!(val, Some(Look::Java(StdOp::TlcAny, d)) if !self.t.tool_obj.contains_key(&d))
+        {
+            return Err(BindError::unsupported(format!(
+                "the substitution {lhs} <- Any, which names TLC's built-in Any"
+            ))
+            .into());
+        }
+        let Some(val) = val else {
+            return Err(BindError::tlc(Ec::TlcConfigWrongSubstitution, &[lhs, rhs]).into());
+        };
+        // For `Nat` and `Int` a cfg value sits on the definition, while the
+        // table holds the Java operator. Following the definition would read
+        // the value, so such a name is bound to the set itself.
+        // A cfg value may sit on another copy than the one the table holds,
+        // as with `LOCAL INSTANCE Naturals`.
+        let valued = |op| {
+            self.t.tool_obj.iter().any(|(&other, entry)| {
+                matches!(entry, Look::Value(_)) && self.t.ir.def(other).std == Some(op)
+            })
+        };
+        Ok(match val {
+            Look::Java(op, d) if valued(op) => match op {
                 StdOp::NaturalsNat | StdOp::IntegersNat => Look::Value(Value::nat(self.ctx())),
                 StdOp::IntegersInt => Look::Value(Value::int_set(self.ctx())),
                 _ => Look::Java(op, d),
             },
-            _ => val,
-        }
+            val => val,
+        })
     }
 
-    /// Sets the tool object of `d`'s body. TLC's lookup of an instantiated
-    /// copy (`I!Op`, whose body is `d`'s under the instance's substitutions)
-    /// looks through the substitutions and finds it too.
+    /// Sets the tool object of `d`'s body node, and reads every definition
+    /// again. As TLC's lookup does, a definition takes the first entry on the
+    /// way down its body: its own node, then the node inside each `INSTANCE`
+    /// substitution. Copies that share a node share its entry.
     fn set_body_obj(&mut self, d: DefId, l: &Look) {
         let ir = self.t.ir.clone();
-        // TLC puts the entry on the body node. A copy made by instancing a
-        // module that declares nothing has no substitutions and shares it with
-        // its original, so the entry holds for the original's uses too.
-        let mut d = d;
-        for _ in 0..64 {
-            let Some(source) = ir.def(d).source else {
-                break;
-            };
-            let declares = ir
-                .module(ir.def(source).module)
-                .context
-                .iter()
-                .any(|(_, symbol)| matches!(symbol, dive_ir::Symbol::Decl(_)));
-            if declares {
-                break;
-            }
-            d = source;
-        }
-        // Every copy of a Java-implemented operator shares one body node.
-        let op = ir.def(d).std;
-        for (i, def) in ir.defs().iter().enumerate() {
-            let mut cur = def.source;
-            let mut hops = 0;
-            let mut hit = i == d.index() || (op.is_some() && def.std == op);
-            while let Some(s) = cur {
-                if s == d {
-                    hit = true;
-                    break;
-                }
-                hops += 1;
-                if hops > 64 {
-                    break;
-                }
-                cur = ir.def(s).source;
-            }
-            if hit {
-                self.t
-                    .body_obj
-                    .insert(DefId(u32::try_from(i).unwrap_or(u32::MAX)), l.clone());
+        let Some(&node) = body_nodes(&ir, d).first() else {
+            return;
+        };
+        self.t.node_obj.insert(node, l.clone());
+        for i in 0..ir.defs().len() {
+            let id = DefId(u32::try_from(i).unwrap_or(u32::MAX));
+            let nodes = body_nodes(&ir, id);
+            if nodes.contains(&node)
+                && let Some(found) = nodes.iter().find_map(|n| self.t.node_obj.get(n))
+            {
+                self.t.body_obj.insert(id, found.clone());
             }
         }
     }
@@ -721,12 +706,11 @@ impl<'a> Binder<'a> {
             .chain(self.t.body_obj.values())
             .chain(self.t.consts.iter().flatten())
             .filter_map(|l| match l {
-                Look::Def(r) => Some(*r),
+                Look::Def(r) | Look::Java(_, r) => Some(*r),
                 _ => None,
             })
             .filter(|&r| {
-                ir.def(r).std.is_none()
-                    && !self.t.tool_obj.contains_key(&r)
+                !self.t.tool_obj.contains_key(&r)
                     && match self.t.body_obj.get(&r) {
                         Some(Look::Def(x) | Look::Java(_, x)) => *x != r,
                         Some(Look::Value(_) | Look::Literal(_)) | None => false,
@@ -736,8 +720,21 @@ impl<'a> Binder<'a> {
         targets.sort_unstable_by_key(|d| d.index());
         targets.dedup();
         for target in targets {
-            let uses = Arc::make_mut(&mut self.t.ir).split_uses(target);
-            if let Some(entry) = self.t.body_obj.remove(&target) {
+            let Some(entry) = self.t.body_obj.remove(&target) else {
+                continue;
+            };
+            let std = ir.def(target).std;
+            let uses = if let Some(op) = std {
+                // Every copy shares the body node the entry is on.
+                let tables = &mut self.t;
+                tables
+                    .body_obj
+                    .retain(|&other, _| tables.ir.def(other).std != Some(op));
+                Arc::make_mut(&mut tables.ir).split_std_target(target)
+            } else {
+                Some(Arc::make_mut(&mut self.t.ir).split_uses(target))
+            };
+            if let Some(uses) = uses {
                 self.t.body_obj.insert(uses, entry);
             }
         }
@@ -1205,6 +1202,20 @@ pub fn local_java_class_digests(ir: &Ir) -> Result<Vec<(String, [u8; 32])>, Stri
     }
     digests.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(digests)
+}
+
+/// The SANY nodes of `d`'s body, outermost first: the body, then the body of
+/// each substitution it is wrapped in.
+fn body_nodes(ir: &Ir, d: DefId) -> Vec<usize> {
+    let mut at = ir.def(d).body;
+    let mut nodes = Vec::new();
+    loop {
+        nodes.extend(ir.sema_node(at));
+        match ir.node(at).expr {
+            Expr::Subst { body, .. } => at = body,
+            _ => return nodes,
+        }
+    }
 }
 
 #[cfg(test)]

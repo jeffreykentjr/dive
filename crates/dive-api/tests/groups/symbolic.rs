@@ -193,6 +193,8 @@ mod symbolic_set_to_seq;
 mod symbolic_sets_of_sets;
 #[path = "../symbolic_smt.rs"]
 mod symbolic_smt;
+#[path = "../symbolic_standard_sets.rs"]
+mod symbolic_standard_sets;
 #[path = "../symbolic_state_guards.rs"]
 mod symbolic_state_guards;
 #[path = "../symbolic_state_index.rs"]

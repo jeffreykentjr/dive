@@ -945,6 +945,13 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
+# A configured value for `Nat` or `Int` in the symbolic strategies.
+[[corpus]]
+id = "symbolic-standard-sets"
+path = "conformance/corpus/symbolic-standard-sets"
+license = "MIT"
+layout = "examples-manifest"
+
 # The SMT strategy: small models and mutants of them, graded against the
 # pinned TLC by scripts/symbolic/smt-differential.py (#1476).
 [[corpus]]
@@ -1045,5 +1052,19 @@ layout = "examples-manifest"
 [[corpus]]
 id = "let-constant-action"
 path = "conformance/corpus/let-constant-action"
+license = "MIT"
+layout = "examples-manifest"
+
+# A cfg substitution naming a standard operator that has a scoped entry (#2213).
+[[corpus]]
+id = "substitution-standard-target"
+path = "conformance/corpus/substitution-standard-target"
+license = "MIT"
+layout = "examples-manifest"
+
+# Cfg entries resolved across INSTANCE shapes (#2216, #2221).
+[[corpus]]
+id = "substitution-resolution"
+path = "conformance/corpus/substitution-resolution"
 license = "MIT"
 layout = "examples-manifest"
