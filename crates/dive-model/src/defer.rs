@@ -432,9 +432,7 @@ impl Walk {
                 Expr::SubstRef { decl, .. } if self.effective => {
                     self.operator(b, &OpRef::Subst(*decl), pos, &mut work);
                 }
-                // A `LET` definition is reached like any other: its uses are
-                // slot reads, which name no definition.
-                Expr::Let { defs, .. } => {
+                Expr::Let { defs, .. } if self.effective => {
                     for &d in defs {
                         self.def(b, d, inner, &mut work);
                     }

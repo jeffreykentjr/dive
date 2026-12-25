@@ -1301,6 +1301,19 @@ impl Compiler<'_> {
             || self.fallback.contains_key(&d)
     }
 
+    /// Whether TLC has a start-up value for `d`, so that an action naming it
+    /// tests that value and does not walk the body. The core may have none:
+    /// the binder does not compute a constant that only a `LET` definition
+    /// names, and computing one here could enumerate a set nothing reads.
+    fn constant_in_tlc(&self, d: DefId) -> bool {
+        let def = self.ir.def(d);
+        def.params.is_empty()
+            && def.scope == DefScope::TopLevel
+            && def.level == dive_ir::Level::Constant
+            && !self.ir.module(def.module).instantiated
+            && !def.effects.intersects(dive_ir::Effects::IMPURE)
+    }
+
     fn precomputed(&mut self, d: DefId) -> Result<Option<Handle>, Error> {
         if let Some(&h) = self.pre.get(&d) {
             return Ok(Some(h));
@@ -6259,6 +6272,7 @@ impl Compiler<'_> {
                 let d = self.redirect(*d);
                 let def = self.ir.def(d);
                 if self.has_startup_value(d)
+                    || self.constant_in_tlc(d)
                     || def.std.is_some()
                     || def.recursive
                     || !def.params.is_empty()
@@ -6285,6 +6299,7 @@ impl Compiler<'_> {
                         && def.std.is_none()
                         && !def.recursive
                         && !self.has_startup_value(d)
+                        && !self.constant_in_tlc(d)
                     {
                         let parent = self.lexical_parent(d, env)?;
                         let inner = self.new_env(d, parent);

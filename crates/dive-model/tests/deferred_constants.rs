@@ -231,30 +231,3 @@ fn reachable_binding_skips_only_unused_pure_startup_values() {
     assert_ne!(plain.output, Vec::<dive_model::Message>::new());
     assert_eq!(plain.output, reachable.output);
 }
-
-#[test]
-fn a_constant_named_only_by_a_let_definition_is_a_role_use() {
-    // `Guard` stands in an action position through `m`, so the binder
-    // computes it, as it does for a direct use; `Limit` is a value, so the
-    // core evaluates it (issue #2263).
-    let source = r"---- MODULE Deferred ----
-EXTENDS Naturals
-VARIABLE x
-Guard == TRUE \/ TRUE
-Limit == 1 + 1
-Init == x = 0
-Next == /\ LET m == Guard IN m
-        /\ x < LET n == Limit IN n
-        /\ x' = x + 1
-====
-";
-    let (ir, _) = inputs(source);
-    let cfg = dive_config::parse("INIT Init\nNEXT Next\n")
-        .into_config()
-        .expect("config");
-    let model = bind_deferring_constants(ir.clone(), &cfg, &BindOptions::dive())
-        .expect("deferring binding");
-    assert_eq!(names(&model), BTreeSet::from(["Limit".to_owned()]));
-    let guard = ir.root_def("Guard").expect("Guard");
-    assert!(model.evaluator.precomputed(guard).is_some());
-}
