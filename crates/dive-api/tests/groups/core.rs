@@ -160,3 +160,5 @@ mod core_view_shift;
 mod core_wide_forall;
 #[path = "../replaced_guard.rs"]
 mod replaced_guard;
+#[path = "../let_constant_action.rs"]
+mod let_constant_action;

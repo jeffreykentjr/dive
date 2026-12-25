@@ -72,6 +72,9 @@ Finite strategies:
 --path-bound N               symbolic-path bound in Next steps (required, repeatable)
 --k-induction K              add a K-step induction check to symbolic-path
 --write-path-receipt FILE | --verify-path-receipt FILE
+--strategy smt               check bounded paths or induction with an SMT solver
+--path-bound N               smt bound in Next steps (or --prove-inductive)
+--solver PATH                Z3-compatible solver for smt (default: sail on PATH)
 --type-invariant NAME        select the finite layout invariant
 --property-proof NAME        prove a named invariant with symbolic
 --prove-inductive            discharge induction obligations for the configured invariants

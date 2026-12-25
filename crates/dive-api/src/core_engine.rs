@@ -416,7 +416,9 @@ pub(crate) fn handoff<'a>(
         let r = ev.redirected(d);
         if r != d {
             redirects.insert(d, r);
-            if let Some(op) = def.std {
+            if let Some(op) = def.std
+                && ir.reaches_std_uses(d)
+            {
                 std_redirects.insert(op, r);
             }
         }
@@ -436,6 +438,7 @@ pub(crate) fn handoff<'a>(
         if let Some(op) = def.std
             && r == d
             && overrides.contains(&d)
+            && ir.reaches_std_uses(d)
         {
             std_redirects.insert(op, d);
         }
@@ -445,6 +448,7 @@ pub(crate) fn handoff<'a>(
     for (name, symbol) in &ir.module(ir.root()).context {
         if let dive_ir::Symbol::Def(d) = symbol
             && !name.contains('!')
+            && ir.reaches_std_uses(*d)
             && let Some(op) = ir.def(*d).std
         {
             if let Some(&target) = redirects.get(d) {
@@ -465,6 +469,7 @@ pub(crate) fn handoff<'a>(
         precomputed,
         overrides,
         deferred: model.deferred_constants.clone(),
+        unevaluated: model.unevaluated_constants.clone(),
         startup_evaluator: (!model.deferred_constants.is_empty()).then(|| {
             Arc::new(BinderStartup(model.evaluator.clone()))
                 as Arc<dyn dive_core::compile::StartupEvaluator>
