@@ -241,8 +241,9 @@ such as `![home].state` (an integer index or field name outside the domain
 of a function, record, tuple or sequence leaves it unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
 sequence at such an index, and the usual Boolean, set and arithmetic
 operators, including unary minus, `\div` and `^`, where a negative exponent and
-`0^0` are partial. A Boolean field of a state variable, or of its
-function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
+`0^0` are partial. A Boolean field such as `Dir.Pending` can stand as a
+conjunct of an action. A field of a literal record also counts as one test,
+even when both arms of a disjunction in the field are true.
 An `IF` may choose between a Boolean expression and a Boolean read from
 the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
 alternatives of different scalar kinds make a value of either kind, but

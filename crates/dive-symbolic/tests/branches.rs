@@ -241,6 +241,24 @@ fn action_guard_shapes_have_tlc_generated_counts() -> Outcome<()> {
 }
 
 #[test]
+fn a_literal_record_field_is_one_guard() -> Outcome<()> {
+    for guard in [
+        "[a |-> TRUE, b |-> 2].a",
+        r"[a |-> x = A \/ x = A].a",
+        r"[a |-> \E i \in Colors : TRUE].a",
+        "[outer |-> [a |-> TRUE]].outer.a",
+    ] {
+        let action = format!(r"{guard} /\ {KEEP}");
+        let doc = document(&paint(&action), &paint_constants())?;
+        assert_eq!(generated(&doc)?, 2, "{action}");
+    }
+    // A function selected from a literal can still have several witnesses.
+    let applied = format!(r"[a |-> [i \in Colors |-> {GUARD}]].a[A] /\ {KEEP}");
+    assert_eq!(refusal(&paint(&applied))?, "unsupported action guard: FcnApply");
+    Ok(())
+}
+
+#[test]
 fn a_function_field_read_contributes_one_witness_per_enabled_arm() -> Outcome<()> {
     let source = include_str!("fixtures/stored-guard/StoredGuard.tla");
     let doc = document(source, &[model("Key")])?;
