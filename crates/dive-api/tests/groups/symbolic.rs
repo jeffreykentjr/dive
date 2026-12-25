@@ -115,13 +115,10 @@ mod symbolic_layout_escape;
 mod symbolic_layout_invariant;
 #[path = "../symbolic_lazy_arguments.rs"]
 mod symbolic_lazy_arguments;
-<<<<<<< HEAD
 #[path = "../symbolic_let_level.rs"]
 mod symbolic_let_level;
-=======
 #[path = "../symbolic_let_field.rs"]
 mod symbolic_let_field;
->>>>>>> origin/main
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
 #[path = "../symbolic_lower.rs"]
