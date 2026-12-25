@@ -272,9 +272,12 @@ fn total(m: &dive_model::Model, e: ExprId, depth: usize) -> bool {
 pub(super) fn safety_only(
     ir: &Ir,
     m: &dive_model::Model,
-    actions: bool,
-    inits: bool,
+    orbits: bool,
+    searches: bool,
 ) -> Result<(), ExportError> {
+    // The orbit prover reads the steps of a property and not its initial
+    // predicate, so a document with one would hold vacuously there.
+    let (actions, inits) = (orbits || searches, searches && !orbits);
     let mut seen = std::collections::HashMap::new();
     if !m
         .temporals
