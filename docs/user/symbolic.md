@@ -415,6 +415,8 @@ dive check Ring.tla --config Ring.cfg --strategy symbolic --const-init ConstInit
 `C \in S` or `C \subseteq S`, which may read constants bounded before it; the
 other conjuncts filter. An `ASSUME` filters too, and `excluded_by_assume`
 counts what it removed. An empty family is never a success.
+A family of more than 10,000 assignments, or a `\subseteq` bound over more than
+13 elements, is refused before any member is checked.
 
 Each member is checked on its own. A violation of any member is reported with
 its values in `constants`, the shortest one first; `shortest` is false when

@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use dive_api::symbolic::{self, CheckRequest, Json, Outcome, Row, Status, Strategy};
+use dive_api::symbolic::{self, CheckRequest, Json, Mode, Outcome, Row, Status, Strategy};
 
 fn repository(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -93,6 +93,100 @@ fn a_violation_of_one_member_names_its_constants() {
     assert_eq!(row.get("shortest"), Some(&Json::from(true)));
     let constants = row.get("constants").unwrap();
     assert_eq!(constants.get("N"), Some(&Json::from(3_u64)), "{row:?}");
+}
+
+/// Checks the module `body` with its family `ConstInit` and the invariant `Inv`.
+fn check_source(name: &str, body: &str, mode: Mode) -> (Status, Row) {
+    let directory = std::env::temp_dir().join(format!(
+        "dive-const-init-test-{name}-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let module = directory.join(format!("{name}.tla"));
+    let config = directory.join(format!("{name}.cfg"));
+    std::fs::write(
+        &module,
+        format!(
+            "---- MODULE {name} ----\nEXTENDS Naturals\nCONSTANT N\nVARIABLE x\n{body}\n====\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        &config,
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n",
+    )
+    .unwrap();
+    let mut request = CheckRequest::new(module, config, Strategy::Symbolic);
+    request.const_init = Some("ConstInit".to_owned());
+    request.mode = mode;
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+    std::fs::remove_dir_all(&directory).unwrap();
+    let Outcome::Done(status) = outcome else {
+        panic!("{name} did not finish: {outcome:?}");
+    };
+    let [row] = rows.as_slice() else {
+        panic!("{name}: {rows:?}");
+    };
+    (status, row.clone())
+}
+
+/// `N = 0` has no initial state, which the symbolic engine refuses.
+const ONE_REFUSED: &str = "ConstInit == N \\in 0..1
+Init == x \\in 1..N
+Next == UNCHANGED x
+TypeOK == x \\in 0..1";
+
+#[test]
+fn a_refused_member_keeps_the_family_from_succeeding() {
+    let body = format!("{ONE_REFUSED}\nInv == TRUE");
+    let (status, row) = check_source("Refused", &body, Mode::Search);
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(row.get("verdict"), Some(&Json::from("unsupported")));
+    assert_eq!(
+        row.get("constants").and_then(|c| c.get("N")),
+        Some(&Json::from(0_u64))
+    );
+
+    let body = format!("{ONE_REFUSED}\nInv == x # 1");
+    let (status, row) = check_source("RefusedAndViolated", &body, Mode::Search);
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("shortest"), Some(&Json::from(false)));
+}
+
+/// With `N = 3` the unreachable state 2 steps to a state that breaks `Inv`.
+#[test]
+fn an_inconclusive_member_keeps_the_family_from_being_proved() {
+    let body = "ConstInit == N \\in 2..3
+Init == x = 0
+Next == x' = IF x < 2 THEN 1 ELSE N
+TypeOK == x \\in 0..3
+Inv == x # 3";
+    let (status, row) = check_source("Inconclusive", body, Mode::ProveInductive);
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        row.get("constants").and_then(|c| c.get("N")),
+        Some(&Json::from(3_u64))
+    );
+}
+
+/// The refusal comes before any member is checked: its row is not a member's.
+#[test]
+fn a_family_beyond_the_limit_is_refused_before_it_runs() {
+    for (name, bound) in [
+        ("Wide", "N \\in 1..1000000000"),
+        ("WideSubsets", "N \\subseteq 1..1000000000"),
+        ("WideProduct", "N \\in {a * 1000 + b : a \\in 1..200, b \\in 1..200}"),
+    ] {
+        let body = format!(
+            "ConstInit == {bound}\nInit == x = 0\nNext == UNCHANGED x\nTypeOK == x = 0\nInv == TRUE"
+        );
+        let (status, row) = check_source(name, &body, Mode::Search);
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        let reason = row.get("reason").and_then(Json::as_str).unwrap();
+        assert!(reason.contains("more than 10000 assignments"), "{reason}");
+        assert_eq!(row.get("instances"), None);
+    }
 }
 
 #[test]

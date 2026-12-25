@@ -495,6 +495,22 @@ fn evaluate(model: &dive_model::Model, (def, expr): Conjunct) -> Result<dive_val
 fn domain(model: &dive_model::Model, bound: &Bound) -> Result<Vec<Value>, Error> {
     let value = evaluate(model, (bound.def, bound.domain))?;
     let ctx = model.evaluator.options().ctx;
+    // Count a set before listing it, so that a wide bound is refused without
+    // building its members.
+    if bound.op != BuiltinOp::Eq
+        && let dive_value::Value::Set(set) = &value
+        && !set.is_infinite()
+    {
+        let most = if bound.op == BuiltinOp::In {
+            MEMBER_LIMIT
+        } else {
+            SUBSET_LIMIT
+        };
+        let size = set.size(ctx).map_err(|_| too_many())?;
+        if usize::try_from(size).map_or(true, |size| size > most) {
+            return Err(too_many());
+        }
+    }
     let value = dive_trace::value_json::to_json(&value, ctx).map_err(|why| {
         Error::refusal(format!("--const-init: the bound of {}: {why}", bound.name))
     })?;
@@ -509,9 +525,6 @@ fn domain(model: &dive_model::Model, bound: &Bound) -> Result<Vec<Value>, Error>
     };
     if bound.op == BuiltinOp::In {
         return Ok(items.clone());
-    }
-    if items.len() > SUBSET_LIMIT {
-        return Err(too_many());
     }
     Ok((0_usize..1 << items.len())
         .map(|mask| {
@@ -749,8 +762,58 @@ impl Drop for Scratch {
 
 #[cfg(test)]
 mod tests {
-    use super::{Profile, literal};
+    use super::{Family, Member, Profile, literal, report};
+    use crate::symbolic::request::{CheckRequest, Outcome, Status, Strategy};
+    use dive_symbolic::{Json, Row};
     use serde_json::json;
+    use std::time::Instant;
+
+    /// The family's status and row when its members end in `statuses`.
+    fn combined(statuses: &[Status]) -> (Status, Row) {
+        let request = CheckRequest::new("M.tla".into(), "M.cfg".into(), Strategy::Symbolic);
+        let family = Family {
+            members: statuses.iter().map(|_| Vec::new()).collect(),
+            excluded: 0,
+        };
+        let results = statuses
+            .iter()
+            .enumerate()
+            .map(|(index, &status)| {
+                let mut row = Row::new();
+                row.insert("verdict", format!("{status:?}"))
+                    .insert("depth", 1_u64);
+                Member {
+                    index,
+                    rows: vec![row],
+                    status,
+                    trace: None,
+                }
+            })
+            .collect();
+        let mut rows = Vec::new();
+        let outcome = report(&request, "C", &family, results, Instant::now(), &mut |row| {
+            rows.push(row.clone());
+        });
+        let Outcome::Done(status) = outcome else {
+            unreachable!("a family finishes");
+        };
+        (status, rows.pop().unwrap_or_default())
+    }
+
+    #[test]
+    fn a_member_that_did_not_succeed_keeps_the_family_from_succeeding() {
+        use Status::{Error, Stopped, Success, Unsupported, Violation};
+        for other in [Unsupported, Error, Stopped] {
+            for statuses in [[other, Success], [Success, other]] {
+                assert_eq!(combined(&statuses).0, other, "{statuses:?}");
+            }
+            for statuses in [[other, Violation], [Violation, other]] {
+                let (status, row) = combined(&statuses);
+                assert_eq!(status, Violation, "{statuses:?}");
+                assert_eq!(row.get("shortest"), Some(&Json::from(false)));
+            }
+        }
+    }
 
     #[test]
     fn values_are_written_as_a_configuration_reads_them() {
