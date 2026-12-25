@@ -27,6 +27,11 @@ record or a powerset, such as `MessagePool \in SUBSET Message`. Asking for the
 elements of the type still requires actual enumeration. The [LuPastry+ example](../developer/large-models.md#lupastry-message-and-leaf-domains)
 shows how to distinguish a large type from a large set of reachable states.
 
+A filtered set can also stay lazy at start-up inside a constant tuple or
+record. For example, with `Big == {f \in [1..9 -> 1..9] : TRUE}`, building
+`<<Big, 1>>` or `[a |-> Big]` leaves the filter unevaluated. Accessing the
+set through a field or tuple index can still exhaust memory.
+
 When an action chooses messages from a queue, Core can enumerate only those
 addressed to the receiver. For example, this guard permits two choices if a
 40-message queue contains one matching message.

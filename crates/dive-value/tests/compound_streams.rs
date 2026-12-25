@@ -184,14 +184,19 @@ fn lazy_ranges_are_hashed_only_on_demand() {
             Value::fcn(vec![(Value::Int(0), Value::tuple(vec![pair, record]))], ctx)
                 .expect("function")
         };
-        let mut lazy = wrap(Value::deferred(provider.clone(), ctx));
+        let leaf = Value::deferred(provider.clone(), ctx);
+        let mut lazy = wrap(leaf.clone());
         let mut eager = wrap(Value::set(vec![], ctx).expect("empty"));
+        let pending = wrap(leaf);
+        let ready = eager.clone();
         for _ in 0..10_000 {
             lazy = Value::tuple(vec![lazy]);
             eager = Value::tuple(vec![eager]);
         }
         assert_eq!(provider.0.load(Ordering::Relaxed), 0);
         assert_eq!(lazy.hash64(), eager.hash64());
+        assert_eq!(pending, ready);
+        assert_eq!(pending.hash64(), ready.hash64());
         assert_eq!(lazy, eager);
         assert_eq!(lazy.hash64(), eager.hash64());
         assert_eq!(provider.0.load(Ordering::Relaxed), 1);
