@@ -76,6 +76,48 @@ impl DeferredSet for RecordUnion {
     }
 }
 
+/// The most elements the conversion of a start-up value visits to enumerate
+/// one lazy set. No machine holds more, so declining there refuses nothing a
+/// conversion could have answered.
+const MAX_STARTUP_ELEMENTS: u64 = 1 << 28;
+
+/// Whether converting `v` would enumerate a lazy set of more than
+/// [`MAX_STARTUP_ELEMENTS`] elements. For a definition's start-up value,
+/// whose body the core can compile instead; [`from_value`] itself converts
+/// whatever it is given.
+pub(crate) fn exceeds_enumeration(v: &Value, ctx: Ctx) -> bool {
+    let any = |values: &[Value]| values.iter().any(|v| exceeds_enumeration(v, ctx));
+    match v {
+        Value::Set(s) => {
+            if s.as_deferred().is_some() {
+                return s
+                    .enumeration_bound(ctx)
+                    .is_some_and(|n| n > MAX_STARTUP_ELEMENTS);
+            }
+            if let Some((d, r)) = s.as_fcn_set() {
+                return exceeds_enumeration(d, ctx) || exceeds_enumeration(r, ctx);
+            }
+            if let Some(fields) = s.as_rcd_set() {
+                return fields.iter().any(|(_, set)| exceeds_enumeration(set, ctx));
+            }
+            if let Some(factors) = s.as_product() {
+                return any(factors);
+            }
+            s.components()
+                .iter()
+                .any(|(_, base)| exceeds_enumeration(base, ctx))
+                || s.stored_elements()
+                    .or_else(|| s.raw_elements())
+                    .is_some_and(any)
+        }
+        Value::Fcn(f) => match f.as_tuple() {
+            Some(items) => any(items),
+            None => f.iter().any(|(_, x)| exceeds_enumeration(x, ctx)),
+        },
+        _ => false,
+    }
+}
+
 /// Converts a reference value to a persistent (or scalar) handle.
 ///
 /// # Errors
@@ -317,6 +359,37 @@ fn transient(heap: &mut Heap, v: &Value, ctx: Ctx, remaining: &mut usize) -> Res
 mod tests {
     use super::*;
     use dive_value::Interner;
+
+    #[derive(Debug)]
+    struct Bounded(u64);
+    impl dive_value::DeferredSet for Bounded {
+        fn kind(&self) -> dive_value::DeferredKind {
+            dive_value::DeferredKind::Filter
+        }
+        fn elements(&self, _ctx: Ctx) -> dive_value::Result<Vec<Value>> {
+            Ok(Vec::new())
+        }
+        fn member(&self, _e: &Value, _ctx: Ctx) -> Option<dive_value::Result<bool>> {
+            None
+        }
+        fn enumeration_bound(&self, _ctx: Ctx) -> Option<u64> {
+            Some(self.0)
+        }
+    }
+
+    #[test]
+    fn only_a_set_past_any_memory_is_left_unconverted() {
+        let ctx = Ctx::dive();
+        // The bases of `SUBSET (1..25)` and `[1..2 -> 1..4100]` convert.
+        for (bound, left) in [(1 << 25, false), (4100 * 4100, false), (387_420_489, true)] {
+            let set = Value::deferred(std::sync::Arc::new(Bounded(bound)), ctx);
+            assert_eq!(exceeds_enumeration(&set, ctx), left, "{bound}");
+            let wrapped = Value::set(vec![set], Ctx::dive());
+            if let Ok(wrapped) = wrapped {
+                assert_eq!(exceeds_enumeration(&wrapped, ctx), left, "{bound}");
+            }
+        }
+    }
 
     #[test]
     fn record_union_enumerates_overlap_once_and_rejects_a_malformed_field()

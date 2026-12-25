@@ -1105,6 +1105,28 @@ path = "conformance/corpus/standard-operator-copies"
 license = "MIT"
 layout = "examples-manifest"
 
+# Constants too large to enumerate that no action enumerates, graded against
+# the pinned TLC.
+[[corpus]]
+id = "startup-large-set"
+path = "conformance/corpus/startup-large-set"
+license = "MIT"
+layout = "examples-manifest"
+
+# A module-scoped value on a definition a substitution also targets (#2270 review).
+[[corpus]]
+id = "scoped-value-target"
+path = "conformance/corpus/scoped-value-target"
+license = "MIT"
+layout = "examples-manifest"
+
+# Action guards selected by label or position (#2265).
+[[corpus]]
+id = "symbolic-selectors"
+path = "conformance/corpus/symbolic-selectors"
+license = "MIT"
+layout = "examples-manifest"
+
 # Guards the configuration replaces by a definition that holds in two ways (#2271).
 [[corpus]]
 id = "replaced-guard"
