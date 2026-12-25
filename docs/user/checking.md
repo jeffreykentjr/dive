@@ -34,6 +34,7 @@ test membership through a fixed path such as `f \in Pair[1].a` when
 `Pair == <<[a |-> Big], 1>>`. Other components must be scalar constants.
 For a function over an integer interval, the index must be a constant in
 the interval and the chosen set must be independent of the bound variable.
+Core skips this shortcut for filters that call a recursive operator.
 Uses that still build the complete set can exhaust memory.
 
 When an action chooses messages from a queue, Core can enumerate only those

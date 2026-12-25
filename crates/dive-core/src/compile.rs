@@ -1868,7 +1868,8 @@ impl Compiler<'_> {
             };
         }
         let info = self.info.get(set as usize)?;
-        (info.free.is_empty() && !info.effect && self.lazy_set(set)).then_some(set)
+        // A call can hide an effect inside a recursive operator.
+        (info.free.is_empty() && !info.effect && !info.calls && self.lazy_set(set)).then_some(set)
     }
 
     /// Whether `[S -> T]` with the range `p` is decided by structural
