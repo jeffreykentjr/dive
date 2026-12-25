@@ -171,12 +171,36 @@ class Queue(unittest.TestCase):
         model = {"outcome": "agree", "runs": [{"engine": "core"}], "detail": ""}
         self.assertEqual(board.status(model, lane), "core-fallback")
 
+    HELP = ("=== dive check --help ===\nFinite strategies:\n--trace FILE\n"
+            "Core options:\n--view V\n-deadlock\n"
+            "=== dive validate-trace --help ===\n--trace T\n")
+
     def test_commands_come_from_the_help_golden(self):
-        text = "=== dive check --help ===\n--trace FILE\n"
-        have = {"subcommand": "check", "flag": "--trace"}
-        self.assertEqual(board.command_status(have, text), "present")
-        self.assertEqual(board.command_status({**have, "flag": "--cinit"}, text), "missing")
-        self.assertEqual(board.command_status({**have, "flag": ""}, text), "missing")
+        have = {"source": "release", "subcommand": "check", "flag": "--trace"}
+        self.assertEqual(board.command_status(have, self.HELP), "present")
+        self.assertEqual(board.command_status({**have, "flag": "--cinit"}, self.HELP), "missing")
+        self.assertEqual(board.command_status({**have, "flag": ""}, self.HELP), "missing")
+
+    def test_a_flag_without_the_symbolic_feature_is_missing(self):
+        core = {"source": "apalache", "subcommand": "check", "flag": "--view"}
+        tool = {"source": "apalache", "subcommand": "validate-trace", "flag": "--trace"}
+        self.assertEqual(board.command_status(core, self.HELP), "missing")
+        self.assertEqual(board.command_status(tool, self.HELP), "missing")
+        self.assertEqual(board.command_status({**core, "source": "manyan"}, self.HELP), "present")
+        shared = {**core, "flag": "-deadlock", "shared": True}
+        self.assertEqual(board.command_status(shared, self.HELP), "present")
+        with self.assertRaises(ValueError):
+            board.command_status(core, "=== dive check --help ===\n--view V\n")
+
+    def test_unimplemented_apalache_commands_are_missing(self):
+        table = tomllib.loads((board.ROOT / "conformance/scoreboard/rows.toml").read_text())
+        golden = (board.ROOT / "crates/dive-cli/tests/golden/command-help.txt").read_text()
+        status = {c["id"]: board.command_status(c, golden) for c in table["command"]}
+        self.assertEqual((status["example-traces"], status["trace-evaluation"]),
+                         ("missing", "missing"))
+        self.assertEqual(status["no-deadlock"], "present")
+        parser = (board.ROOT / "crates/dive-cli/src/symbolic/options/search.rs").read_text()
+        self.assertIn('"-deadlock"', parser)
 
     def test_apalache_rows_are_dropped_and_totals_kept(self):
         tally = {"oracle": "o", "queries": 2, "totals": {"symbolic": {"agree": 2}}, "rows": [1, 2]}

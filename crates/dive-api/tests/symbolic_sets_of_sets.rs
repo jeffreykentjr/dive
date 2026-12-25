@@ -341,10 +341,9 @@ fn auto_counts_symmetry_over_set_keys() -> Checked {
     Ok(())
 }
 
-/// `\E <<v>> \in {0, 1}` is an evaluation error in TLA+; whole values do not
-/// bind the member itself.
+/// `\E <<v>> \in {0, 1}` is an evaluation error in TLA+.
 #[test]
-fn whole_values_refuse_a_tuple_pattern() -> Checked {
+fn a_tuple_pattern_over_scalars_is_refused() -> Checked {
     // TLC stops with an error the harness cannot record as a golden (exit 75,
     // context messages only), so the model is here and not in the corpus.
     let module = r"---- MODULE TuplePattern ----
@@ -357,6 +356,9 @@ Next == \E <<v>> \in {0, 1} : x' = [a |-> v]
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\n";
     let (status, row) = row_of(("TuplePattern", module, cfg), Strategy::Symbolic)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(text(&row, "reason"), "unbounded or tuple binder");
+    assert_eq!(
+        text(&row, "reason"),
+        "tuple binder arity differs from domain element"
+    );
     Ok(())
 }
