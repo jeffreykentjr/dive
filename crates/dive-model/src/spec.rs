@@ -27,6 +27,9 @@ enum Found {
     Other(String),
 }
 
+/// The most times a specification or property is split inside one formula.
+const MAX_SELF_SPLITS: usize = 64;
+
 impl Binder<'_> {
     /// `SpecProcessor.processConfig`.
     #[allow(clippy::too_many_lines, reason = "TLC's sequence, step by step")]
@@ -519,11 +522,33 @@ impl Binder<'_> {
         )
     }
 
+    /// Records that the split of a specification or property is inside `e`,
+    /// refusing a formula that reaches itself: it would split without end.
+    fn enter_formula(&mut self, e: ExprId) -> R<()> {
+        // Nesting one body is ordinary (`W(W(Init))`), and the split goes on
+        // far enough to report a second `[][Next]_v` as TLC does.
+        if self.formulas.iter().filter(|&&outer| outer == e).count() >= MAX_SELF_SPLITS {
+            return Err(BindError::unsupported(
+                "a specification or property that uses itself without end",
+            )
+            .into());
+        }
+        self.formulas.push(e);
+        Ok(())
+    }
+
     /// `processConfigSpec(pred, c, subs)`. `wrap` is the outermost
     /// substitution TLC wraps around what it finds (`Specs.addSubsts`), whose
     /// location TLC reports.
-    #[allow(clippy::too_many_lines, reason = "one arm per case of TLC's method")]
     fn spec(&mut self, e: ExprId, scope: Scope, wrap: Option<ExprId>) -> R<()> {
+        self.enter_formula(e)?;
+        let result = self.spec_of(e, scope, wrap);
+        self.formulas.pop();
+        result
+    }
+
+    #[allow(clippy::too_many_lines, reason = "one arm per case of TLC's method")]
+    fn spec_of(&mut self, e: ExprId, scope: Scope, wrap: Option<ExprId>) -> R<()> {
         let ir = self.t.ir.clone();
         match ir.expr(e) {
             Expr::Subst { body, .. } => {
@@ -743,8 +768,10 @@ impl Binder<'_> {
         out: &mut Vec<dive_ir::VarId>,
         depth: u32,
     ) -> R<bool> {
+        // Only a subscript that reaches itself nests this far; TLC overflows
+        // its stack collecting it.
         if depth > 200 {
-            return Ok(false);
+            return Err(BindError::unsupported("a subscript that uses itself without end").into());
         }
         let ir = self.ir();
         Ok(match ir.expr(e) {
@@ -821,8 +848,22 @@ impl Binder<'_> {
     /// `processConfigProps(name, configName, pred, c, subs)`. TLC also names
     /// the `Action`s it creates after `configName`; record that original
     /// name separately from the derived labels TLC reports (`name`).
-    #[allow(clippy::too_many_lines, reason = "one arm per case of TLC's method")]
     fn props(
+        &mut self,
+        name: String,
+        config_name: &str,
+        e: ExprId,
+        scope: Scope,
+        wrap: Option<ExprId>,
+    ) -> R<()> {
+        self.enter_formula(e)?;
+        let result = self.props_of(name, config_name, e, scope, wrap);
+        self.formulas.pop();
+        result
+    }
+
+    #[allow(clippy::too_many_lines, reason = "one arm per case of TLC's method")]
+    fn props_of(
         &mut self,
         name: String,
         config_name: &str,

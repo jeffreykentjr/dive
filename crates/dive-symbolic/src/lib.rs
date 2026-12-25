@@ -34,6 +34,8 @@ pub mod finding;
 pub mod fixture;
 pub mod formats;
 pub mod induction;
+mod inferred;
+pub use inferred::over_layouts;
 pub mod input;
 pub mod layout;
 pub mod limits;
@@ -59,13 +61,16 @@ pub mod search;
 pub mod select;
 pub mod session;
 pub mod spec;
+pub mod step_box;
 pub mod symmetry;
 pub mod value;
 pub mod whole;
 pub mod witness;
 
 pub use error::{Error, LayoutExit, StopReason};
-pub use input::{Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry};
+pub use input::{
+    Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry, VIEW_OBLIGATION,
+};
 pub use limits::{CancelHook, Config, Limits};
 pub use ordered::OrderedMap;
 pub use pyjson::Json;

@@ -159,19 +159,20 @@ fn the_first_invariant_that_declares_a_layout_is_the_layout() -> Checked {
 }
 
 #[test]
-fn without_one_the_refusal_names_type_invariant() -> Checked {
+fn without_one_the_layout_is_inferred() -> Checked {
     let folder = Folder::new(
         "count-safe",
         COUNT,
         &format!("{CFG}INVARIANT Safe Unbounded\n"),
     )?;
     let (status, row) = folder.check(Strategy::Symbolic)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        text(&row, "reason"),
-        "expected a configured finite layout invariant named TypeInvariant",
-        "{row:?}"
-    );
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "layout"), "inferred", "{row:?}");
+    let core = folder.core()?;
+    for key in ["distinct", "generated", "depth"] {
+        let expected = core["statistics"][key].as_u64().map(Json::from);
+        assert_eq!(row.get(key), expected.as_ref(), "{key}: {core}");
+    }
     Ok(())
 }
 
