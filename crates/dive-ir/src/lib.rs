@@ -1121,6 +1121,24 @@ impl Ir {
         out
     }
 
+    /// A copy in which each use of a constant `c` without parameters reads
+    /// the definition `to` the configuration replaces it with (`c <- to`),
+    /// so that a consumer evaluates what is written rather than a value.
+    #[must_use]
+    pub fn with_constant_definitions(&self, replacements: &[(ConstId, DefId)]) -> Self {
+        let mut out = self.clone();
+        for node in &mut out.exprs {
+            if let Expr::Const(c) = node.expr
+                && let Some(&(_, to)) = replacements.iter().find(|(from, _)| *from == c)
+            {
+                node.expr = Expr::Def(to);
+            }
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        out
+    }
+
     /// The definitions reachable from `roots`: through uses, `LET`s and
     /// operator arguments, but not into the TLA+ bodies of Java overrides,
     /// which are never evaluated. Indexed by [`DefId`].
