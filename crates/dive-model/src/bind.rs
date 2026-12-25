@@ -118,6 +118,9 @@ pub(crate) struct Binder<'a> {
     /// refused only if the checking path reaches it or its evaluation may
     /// have had a lasting effect in TLC (`reach::unsupported`).
     pub(crate) startup_refusals: Vec<StartupRefusal>,
+    /// Parameterized `INSTANCE` copies that a configuration entry reaches but
+    /// cannot be bound to, with the refusal if one is used.
+    pub(crate) unbound_copies: Vec<(DefId, &'static str)>,
     /// Pure definitions the selected startup policy can leave unevaluated.
     pub(crate) defer: Option<crate::defer::Deferral>,
     /// Work limit policy for startup evaluations of symmetry dependencies.
@@ -173,6 +176,7 @@ impl<'a> Binder<'a> {
             unsupported: Vec::new(),
             refused: HashMap::new(),
             startup_refusals: Vec::new(),
+            unbound_copies: Vec::new(),
             defer: None,
             symmetry_startup: crate::defer::SymmetryStartup::default(),
             deferred: std::collections::BTreeSet::new(),
@@ -740,6 +744,46 @@ impl<'a> Binder<'a> {
         }
     }
 
+    /// TLC keeps a module-scoped entry on the body every `INSTANCE` copy
+    /// shares, so it reaches copies that have the instance's parameters,
+    /// where dive cannot bind it. Such a copy matters only if it is used:
+    /// takes the entry off it, and refuses the model if something evaluates
+    /// it (here for an assumption, else in `reach::unsupported`).
+    fn set_aside_copies(&mut self, ir: &Ir, model: &mut dive_eval::Model) -> R<()> {
+        let parameterized_copy = |d: DefId| {
+            let mut origin = d;
+            while let Some(source) = ir.def(origin).source {
+                origin = source;
+            }
+            !ir.def(d).params.is_empty() && ir.def(origin).params.is_empty()
+        };
+        let arities = |d: DefId| ir.def(d).params.iter().map(|p| p.arity);
+        let unbound = &mut self.unbound_copies;
+        model.def_values.retain(|&d, _| {
+            let keep = !parameterized_copy(d);
+            if !keep {
+                unbound.push((
+                    d,
+                    "DIVE-EVAL-C002: parameterized definition bound to a value",
+                ));
+            }
+            keep
+        });
+        model.redirects.retain(|&d, r| {
+            let keep = !parameterized_copy(d) || arities(d).eq(arities(*r));
+            if !keep {
+                unbound.push((d, "DIVE-EVAL-C002: redirect signature"));
+            }
+            keep
+        });
+        unbound.sort_unstable_by_key(|&(d, _)| d.index());
+        let assumed = ir.reachable_defs(&crate::non_axiom_assumptions(ir));
+        match unbound.iter().find(|(d, _)| assumed[d.index()]) {
+            Some((_, what)) => Err(BindError::unsupported(*what).into()),
+            None => Ok(()),
+        }
+    }
+
     /// Builds the evaluator once the constants and overrides are bound.
     pub(crate) fn build_evaluator(&mut self) -> R<()> {
         self.separate_overridden_targets();
@@ -785,6 +829,7 @@ impl<'a> Binder<'a> {
                 }
             }
         }
+        self.set_aside_copies(&ir, &mut model)?;
         // Construction returns ContextError, not an intrinsic EvalError.
         let ev = Evaluator::with_configured_boolean_operators(
             model,

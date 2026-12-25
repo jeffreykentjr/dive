@@ -20,6 +20,8 @@ fn entries_resolve_as_tlc_resolves_them() {
         ("ScopedSubstitutionOnNat", "invariant-violation"),
         ("ScopedLeftSide", "invariant-violation"),
         ("LocalNaturals", "invariant-violation"),
+        ("UnusedCopyValue", "invariant-violation"),
+        ("UnusedCopySubstitution", "invariant-violation"),
     ] {
         let file = corpus.join(name).join(format!("{name}.tla"));
         for compat_tlc in [false, true] {
