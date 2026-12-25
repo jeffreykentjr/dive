@@ -315,6 +315,16 @@ fn a_record_layout_keeps_the_whole_values_route() -> Checked {
     let folder = Folder::new("record", RECORD, &format!("{CFG}INVARIANT TypeOK\n"))?;
     let row = folder.agrees()?;
     assert_eq!(text(&row, "encoding"), "whole-values", "{row:?}");
+    // The bind succeeds here too. A deferred escape selects the whole-values
+    // route explicitly, while the ablation keeps the successful bit layout.
+    let mut ordered = folder.request(Strategy::Symbolic);
+    ordered.ablation.order_by_path = true;
+    let (status, bits) = Folder::run(&ordered)?;
+    assert_eq!(status, Status::Success, "{bits:?}");
+    assert_ne!(text(&bits, "encoding"), "whole-values", "{bits:?}");
+    for key in ["distinct", "generated", "depth"] {
+        assert_eq!(bits.get(key), row.get(key), "{key}: {bits:?}");
+    }
     Ok(())
 }
 
@@ -327,8 +337,6 @@ fn options_the_whole_values_route_cannot_honor_keep_the_bind() -> Checked {
         RECORD,
         &format!("{CFG}INVARIANT TypeOK\n"),
     )?;
-    let mut ordered = folder.request(Strategy::Symbolic);
-    ordered.ablation.order_by_path = true;
     let mut single = folder.request(Strategy::Symbolic);
     single.ablation.single_partition = true;
     let mut refined = folder.request(Strategy::Symbolic);
@@ -336,7 +344,6 @@ fn options_the_whole_values_route_cannot_honor_keep_the_bind() -> Checked {
     let mut inductive = folder.request(Strategy::Symbolic);
     inductive.mode = Mode::ProveInductive;
     for (name, request) in [
-        ("order-by-path", ordered),
         ("single-partition", single),
         ("refine-domains", refined),
         ("prove-inductive", inductive),
