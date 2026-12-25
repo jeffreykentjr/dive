@@ -230,6 +230,10 @@ Inv == x = 1
 
 #[test]
 fn lowering_never_drops_a_configured_property() {
+    fn refusal(input: &dive_symbolic::SymbolicInput) -> Option<String> {
+        dive_symbolic::lower::lower(input).err().map(|e| e.detail)
+    }
+
     let analysis = dive_api::dive_sema::analyze_source(
         "Lowered.tla",
         r"---- MODULE Lowered ----
@@ -245,7 +249,6 @@ Fixed == [][x' = x]_x
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nPROPERTY Fixed\n";
     let mut input = symbolic::export(&analysis, cfg, InputFormat::OrbitProof, Profile::Default)
         .unwrap_or_else(|error| panic!("{}", error.message()));
-    let refusal = |input| dive_symbolic::lower::lower(input).err().map(|e| e.detail);
     assert_eq!(refusal(&input).as_deref(), Some("action property Fixed"));
     input.step_properties = Some(Vec::new());
     assert!(dive_symbolic::lower::lower(&input).is_ok());
