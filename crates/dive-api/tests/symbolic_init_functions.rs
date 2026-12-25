@@ -370,3 +370,46 @@ Next == n < 3 /\\ n' = n + 1 /\\ c' = c
 ";
     agrees_on(&dir.0, "record field", source)
 }
+
+/// TLC counts a constant choice once per true arm while an initial variable
+/// remains unbound. A pending guard on a complete state is one Boolean.
+#[test]
+fn constant_guards_keep_initial_witnesses() -> Checked {
+    let dir = folder("constant-guard")?;
+    let config = format!("{CONFIG}CONSTANT K <- G\n");
+    for (init, generated) in [
+        (r"K /\ x = 0 /\ y = 0", 3_u64),
+        (r"x = 0 /\ K /\ y = 0", 3),
+        (r"x = 0 /\ y = 0 /\ K", 2),
+        (r"G /\ x = 0 /\ y = 0", 2),
+        (r"(TRUE \/ TRUE) /\ x = 0 /\ y = 0", 3),
+        (r"(\E i \in 1..3 : i > 0) /\ x = 0 /\ y = 0", 4),
+        (r"x = 0 /\ y = 0 /\ (\E i \in 1..3 : i > 0)", 2),
+        (r"x = 0 /\ y = 0 /\ (TRUE \/ (1 \div 0 = 1))", 2),
+    ] {
+        let source = format!(
+            r"---- MODULE Ring ----
+EXTENDS Integers
+VARIABLES x, y
+CONSTANT K
+G == TRUE \/ TRUE
+Init == {init}
+Next == UNCHANGED <<x, y>>
+TypeOK == x \in 0..1 /\ y \in 0..1
+====
+"
+        );
+        write(&dir.0, &source, &config)?;
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let request = CheckRequest::new(dir.0.join("Ring.tla"), dir.0.join("Ring.cfg"), strategy);
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            assert_eq!(outcome, Outcome::Done(Status::Success), "{init}: {rows:?}");
+            let row = rows.last().ok_or("no row")?;
+            for (key, count) in [("generated", generated), ("distinct", 1), ("depth", 1)] {
+                assert_eq!(field(row, key)?, &Json::from(count), "{init}: {key}");
+            }
+        }
+    }
+    Ok(())
+}
