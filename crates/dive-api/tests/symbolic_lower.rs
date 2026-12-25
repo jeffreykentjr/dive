@@ -204,7 +204,7 @@ Inv == \A a \in {}, b \in Nat : a = b
         CFG,
     )
     .unwrap_or_else(|detail| panic!("{detail}"));
-    let fault = system.invariants[0].faults[1];
+    let fault = system.invariants[0].faults[1].when;
     assert_eq!(
         system.terms.get(fault),
         Some(&Term::Const(Datum::Bool(true)))
