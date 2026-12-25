@@ -3092,7 +3092,11 @@ impl Enab {
                 }
                 self.enabled(*body, &acts1, first, s1)
             }
-            Expr::Quant { kind, .. } => Err(EvalError::general(match kind {
+            // A bounded `CHOOSE` is a value: it is evaluated as any other.
+            Expr::Quant { kind, bounds, .. }
+                if *kind != QuantKind::Choose || bounds.iter().any(|b| b.domain.is_none()) =>
+            {
+                Err(EvalError::general(match kind {
                 QuantKind::Choose => format!(
                     "In computing ENABLED, TLC encountered unbounded CHOOSE. Make sure that the expression is of form CHOOSE x \\in S: P(x).\n{}",
                     self.loc(e)
@@ -3105,7 +3109,8 @@ impl Enab {
                     "In computing ENABLED, TLC encountered unbounded quantifier. Make sure that the expression is of form \\A x \\in S: P(x).\n{}",
                     self.loc(e)
                 ),
-            })),
+                }))
+            }
             Expr::Case { arms, other } => {
                 for arm in arms {
                     match self.eval(env, &s1, arm.guard)? {

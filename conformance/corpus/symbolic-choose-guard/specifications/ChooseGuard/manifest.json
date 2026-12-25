@@ -60,6 +60,12 @@
           "runtime": "00:00:01",
           "mode": "exhaustive search",
           "result": "success"
+        },
+        {
+          "path": "specifications/ChooseGuard/Enabled.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
         }
       ]
     }

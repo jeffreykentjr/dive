@@ -19,5 +19,7 @@ After == Step /\ Guard
 InArm == (Guard \/ x = 9) /\ Step
 Always == (CHOOSE b \in BOOLEAN : b <=> x < 4) /\ Step
 
+CanStep == ENABLED Plain
+
 TypeInvariant == x \in 0..3
 ====

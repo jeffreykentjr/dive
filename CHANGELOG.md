@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `ENABLED` of an action with a bounded `CHOOSE` as a guard is computed, as in TLC. It stopped with "unbounded CHOOSE".
 - The symbolic strategies read a `CHOOSE` used as an action guard as one Boolean. They read it as `\E`, and could report success for a model that deadlocks.
 - `--strategy symbolic` and `symbolic-path` report a reachable state that breaks the invariant which gives the layout, with a validated trace. They refused it as an assignment outside the finite layout. A value that changes kind, such as a set where the invariant allows numbers, is still refused.
 - The symbolic strategies check a configuration with an invariant that is the constant `TRUE`, printing TLC's warning on standard error; they refused it. A constant invariant with another value is reported as `dive check` reports it.

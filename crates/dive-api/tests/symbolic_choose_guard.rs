@@ -113,3 +113,16 @@ fn a_choose_disjunct_is_never_success() -> Checked {
     assert_ne!(symbolic(&dir.0)?.0, Status::Success);
     Ok(())
 }
+
+/// `ENABLED` of a bounded `CHOOSE` guard evaluates it, so the deadlock trace
+/// validates and Core checks the invariant as TLC does.
+#[test]
+fn core_computes_enabled_of_a_choose_guard() -> Checked {
+    let dir = written("Always")?;
+    let config = dir.0.join("ChooseGuard.cfg");
+    let text = std::fs::read_to_string(&config)?;
+    std::fs::write(&config, format!("{text}INVARIANT CanStep\n"))?;
+    let core = core(&dir.0)?;
+    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    Ok(())
+}
