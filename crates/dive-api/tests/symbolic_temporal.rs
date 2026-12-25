@@ -50,6 +50,8 @@ fn the_search_agrees_with_tlc() {
         "PartialActionBad",
         "RecordBound",
         "RecordBoundBad",
+        "DisabledAngle",
+        "DisabledAngleBad",
         "InferredStutter",
         "InferredHolds",
         "InferredEnabled",
@@ -140,4 +142,23 @@ fn other_strategies_leave_temporal_properties_to_core() {
             "{outcome:?} {rows:?}"
         );
     }
+}
+
+/// TLC stops when it evaluates an atom that is undefined in a state; the
+/// search refuses by name instead of building a behavior from it.
+#[test]
+fn an_atom_undefined_in_a_reached_state_is_refused() {
+    let mut rows: Vec<Row> = Vec::new();
+    let mut exit = ExitStatus::default();
+    let outcome = symbolic::check(&request("PartialAtom", Strategy::Symbolic), &mut |row| {
+        exit.observe(row);
+        rows.push(row.clone());
+    })
+    .unwrap();
+    let row = rows.pop().expect("a row");
+    let Outcome::Done(status) = outcome else {
+        panic!("{outcome:?} {row:?}");
+    };
+    assert_eq!(exit.code(status, ExitConvention::Tlc), 3, "{row:?}");
+    assert_eq!(row.get("verdict"), Some(&Json::from("unsupported")), "{row:?}");
 }

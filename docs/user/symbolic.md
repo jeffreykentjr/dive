@@ -49,7 +49,10 @@ a lasso or in stuttering and names every property its word violates. A
 successful row lists the checked names in `temporal_properties`. The other
 strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
 runs Core. The search keeps every layer and repeats images until it reaches a
-fixed point, so it can take much longer than the reachability search.
+fixed point, so it can take much longer than the reachability search. A
+property is refused when one of its predicates is undefined in a reached state,
+such as a sequence index out of range there, where TLC stops with an error, and
+when an action in it leaves a variable without a primed value.
 
 ## A first check
 

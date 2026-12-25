@@ -606,6 +606,9 @@ pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Erro
         .as_ref()
         .map(|complete| complete.reached.clone())
         .ok_or_else(|| Error::refusal("temporal search needs a closed layered search"))?;
+    // An operator undefined in a reached state refuses the property: the
+    // search has already checked the reads it recorded.
+    cx.model.deferring = None;
     let states = cx.manager.and(&reached, &cx.model.constraint)?;
     let initial = cx.manager.and(&states, &cx.model.initial)?;
     let mut edges = Vec::new();
