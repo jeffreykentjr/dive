@@ -540,28 +540,16 @@ fn names_state(ir: &dive_ir::Ir, def: dive_ir::DefId) -> bool {
             Expr::Let { defs: local, .. } => defs.extend(local.iter().copied()),
             _ => {}
         }
-        if let Expr::Apply { callee, args } = node {
-            if let OpRef::Def(d) = callee {
+        // TLC does not count an operator passed as an argument: one the callee
+        // applies gives the application a non-constant level by itself, and one
+        // it ignores names no state, whatever its body or unused `LET`s read.
+        let refs = match node {
+            Expr::Apply { callee, .. } => vec![callee],
+            _ => node.op_refs(),
+        };
+        for op in refs {
+            if let OpRef::Def(d) = op {
                 defs.push(*d);
-            }
-            // TLC levels an operator passed as an argument by what its body
-            // reads itself, so one of constant level names no state here,
-            // whatever its unused `LET` values name.
-            for arg in args {
-                if let Arg::Op {
-                    op: OpRef::Def(d),
-                    level,
-                } = arg
-                    && *level != Level::Constant
-                {
-                    defs.push(*d);
-                }
-            }
-        } else {
-            for op in node.op_refs() {
-                if let OpRef::Def(d) = op {
-                    defs.push(*d);
-                }
             }
         }
         for d in defs {
