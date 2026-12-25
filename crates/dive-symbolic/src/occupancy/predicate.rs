@@ -185,7 +185,8 @@ pub fn verify(source: &Source, masks: &[u128]) -> Result<Option<String>, Error> 
         if let Some(ending) = ending {
             return Ok(Some(match ending {
                 crate::report::Ending::Invariant { name }
-                | crate::report::Ending::Property { name } => name.clone(),
+                | crate::report::Ending::Property { name }
+                | crate::report::Ending::Initial { name } => name.clone(),
                 crate::report::Ending::Deadlock => "deadlock".to_owned(),
             }));
         }

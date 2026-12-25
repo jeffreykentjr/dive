@@ -1010,6 +1010,13 @@ path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
 
+# A specification used as a property: refinement in the symbolic strategies.
+[[corpus]]
+id = "symbolic-refinement"
+path = "conformance/corpus/symbolic-refinement"
+license = "MIT"
+layout = "examples-manifest"
+
 # Guards that TLC walks along several paths.
 [[corpus]]
 id = "symbolic-quantified-guard"

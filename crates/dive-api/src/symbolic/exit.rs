@@ -80,7 +80,9 @@ impl ExitStatus {
         }
         self.first = match row.get("verdict") {
             Some(Json::Str(verdict)) if verdict == "invariant-violation" => Some(Ending::Invariant),
-            Some(Json::Str(verdict)) if verdict == "action-property-violation" => {
+            Some(Json::Str(verdict))
+                if verdict == "action-property-violation" || verdict == "property-violation" =>
+            {
                 Some(Ending::Property)
             }
             Some(Json::Str(verdict)) if verdict == "deadlock" => Some(Ending::Deadlock),
