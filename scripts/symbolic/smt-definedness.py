@@ -172,6 +172,11 @@ def cross() -> list[str]:
 #: Marks a case whose predicate guards an action instead of being invariant.
 ACTION = "ACTION "
 
+#: Marks a case whose constant predicate reaches the model through a constant
+#: the configuration replaces (read by an invariant, alone or beside a state
+#: conjunct), or as a constraint.
+REPLACED, GUARDED, CONSTRAINT = "REPLACED ", "GUARDED ", "CONSTRAINT "
+
 
 def cases() -> list[str]:
     """Every predicate, in a fixed order."""
@@ -182,27 +187,40 @@ def cases() -> list[str]:
     actions = (ACTION + case for case in (*SPECIAL, *cross()))
     # With 1 for x each case is a constant-level invariant.
     constants = (re.sub(r"\bx\b", "1", case.removeprefix("x = 1 /\\ ")) for case in cross())
-    return list(dict.fromkeys([*SPECIAL, *generated, *cross(), *actions, *constants]))
+    constants = list(constants)
+    fixed = [case for case in (*SPECIAL, *constants) if not re.search(r"\bx\b", case)]
+    written = (mark + case for mark in (REPLACED, GUARDED, CONSTRAINT) for case in fixed)
+    return list(dict.fromkeys([*SPECIAL, *generated, *cross(), *actions, *constants, *written]))
 
 
 def module(predicate: str) -> tuple[str, str]:
     """The module and configuration of one case."""
+    constants, extra, lines = "m2", "", ""
     inv, step = predicate, "x' = x"
     if predicate.startswith(ACTION):
         # The second disjunct keeps a false predicate from being a deadlock.
         inv, step = "TRUE", f"(({predicate.removeprefix(ACTION)}) /\\ x' = x) \\/ x' = x"
+    for mark, reads in ((REPLACED, "K"), (GUARDED, "K /\\ x >= 0"), (CONSTRAINT, "TRUE")):
+        if predicate.startswith(mark):
+            extra, inv = f"Bad == {predicate.removeprefix(mark)}\n", reads
+            if mark == CONSTRAINT:
+                lines = "CONSTRAINT Bad\n"
+            else:
+                constants, lines = "m2, K", "CONSTANT K <- Bad\n"
     text = (
         "---- MODULE Case ----\n"
         "EXTENDS Integers, Sequences, FiniteSets\n"
-        "CONSTANT m2\n"
+        f"CONSTANT {constants}\n"
         "VARIABLE x\n"
         "TypeOK == x \\in {1}\n"
+        f"{extra}"
         f"Inv == {inv}\n"
         "Init == x = 1\n"
         f"Next == {step}\n"
         "====\n"
     )
-    return text, "CONSTANT m2 = m2\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"
+    config = "CONSTANT m2 = m2\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"
+    return text, config + lines
 
 
 def judge(tlc: int, bounded: str | None, induction: str | None) -> str:
