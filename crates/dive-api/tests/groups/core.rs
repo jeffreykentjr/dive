@@ -164,5 +164,9 @@ mod core_view_shift;
 mod core_wide_forall;
 #[path = "../let_constant_action.rs"]
 mod let_constant_action;
+#[path = "../scoped_value_target.rs"]
+mod scoped_value_target;
 #[path = "../standard_operator_copies.rs"]
 mod standard_operator_copies;
+#[path = "../startup_large_set.rs"]
+mod startup_large_set;
