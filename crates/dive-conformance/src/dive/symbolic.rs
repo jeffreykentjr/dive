@@ -205,6 +205,20 @@ fn row_result(
                 );
             }
         }
+        "action-property-violation" => {
+            let word = &row["trace"];
+            result.trace = word["states"].as_array().map(|states| Trace {
+                length: states.len() as u64,
+                ending: TraceEnding::Finite,
+                json: Some(word.clone()),
+                steps: None,
+                omitted: None,
+                json_unavailable: None,
+            });
+            result.verdict = Verdict::ActionPropertyViolation;
+            result.violated_property = row["ending"]["name"].as_str().map(str::to_owned);
+            result.error_class = Some("TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR".to_owned());
+        }
         "assumption-failure" => {
             let reason = reason();
             let falsified = reason
@@ -379,8 +393,10 @@ impl SymbolicImplementation {
 
 /// Drops the counts a row does not report: after a violation, and on paths.
 fn mask(strategy: SymbolicStrategy, result: &OracleResult, diffs: &mut Vec<FieldDiff>) {
-    if result.engine.is_none() && (refutation(result.verdict) || strategy == SymbolicStrategy::Path)
-    {
+    // An action property's counterexample reports no counts either. D-030
+    // does not extend to it.
+    let refuted = refutation(result.verdict) || result.verdict == Verdict::ActionPropertyViolation;
+    if result.engine.is_none() && (refuted || strategy == SymbolicStrategy::Path) {
         diffs.retain(|d| !(d.field.starts_with("counts.") && d.actual.is_null()));
     }
 }
@@ -701,6 +717,23 @@ mod tests {
                 None
             ))
         );
+    }
+
+    #[test]
+    fn a_broken_action_property_maps_and_is_not_covered_by_d030() {
+        let row = json!({"verdict": "action-property-violation",
+            "ending": {"kind": "property", "name": "Small"}, "trace": {"states": [0, 1]}});
+        let mut broken = result(&row).unwrap_or_else(|| bare(Verdict::Success, None, String::new()));
+        broken.exit_code = Some(13);
+        assert_eq!(broken.verdict, Verdict::ActionPropertyViolation);
+        assert_eq!(broken.violated_property.as_deref(), Some("Small"));
+        assert_eq!(broken.trace.as_ref().map(|t| t.length), Some(2));
+        let golden = refuted("Safe", 3, 12);
+        let diffs = [diff("violated_property", json!("Small"))];
+        assert!(d030(&golden, &broken, &diffs).is_none());
+        let mut diffs = vec![diff("counts.depth", Value::Null)];
+        mask(SymbolicStrategy::Symbolic, &broken, &mut diffs);
+        assert_eq!(diffs, []);
     }
 
     #[test]
