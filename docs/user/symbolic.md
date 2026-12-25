@@ -474,8 +474,8 @@ leaves `deadlock` `proved`. When a configured invariant is left unchecked, it
 may fail or error before that deadlock, so Core's exact search decides: the row
 reports the failure Core finds first, such as `verdict: "invariant-violation"`
 or `"evaluation-error"` (with `tlc_exit_status`, TLC's exit status for it, and
-exit 13 with `--exit-codes native`). With `CHECK_DEADLOCK FALSE`, `deadlock` is
-`disabled`.
+exit 13 with `--exit-codes native`). With `CHECK_DEADLOCK FALSE` or `-deadlock`,
+`deadlock` is `disabled`.
 
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of
@@ -566,7 +566,8 @@ current model.
 The configuration names `INIT` and `NEXT`, or a `SPECIFICATION`, of which the
 safety part is checked. A false `ASSUME` ends the check with
 `assumption-failure`. `SYMMETRY`, `VIEW`, `ACTION_CONSTRAINT` and properties
-are refused.
+are refused. A reachable deadlock or invariant violation is found by an exact
+Core search and reported with its validated trace.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and
@@ -662,6 +663,12 @@ output and the TLC profile (`--compat=tlc` or `DIVE_COMPAT=tlc`), route
 directly to Core. That route prints `dive: auto selected Core` and uses the
 ordinary Core report.
 
+Every strategy takes `--library-path`, `--module-path` and `-deadlock` as
+`dive check` does. Only property-proof rows say that deadlock was unchecked;
+other proof rows do not record `-deadlock`. Other `dive check` options, such as `--seed`,
+`--max-states` and `--store`, are rejected by the named strategies: they
+search deterministically and have no state limit.
+
 ## Named induction and source obligations
 
 A named induction check proves that a candidate inductive invariant, a source
@@ -723,7 +730,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
-| `deadlock` | On property-proof rows: `proved` when no reachable state inside `CONSTRAINT` is stuck, `reachable` with the trace to one that is, `disabled` under `CHECK_DEADLOCK FALSE` |
+| `deadlock` | On property-proof rows: `proved` when no reachable state inside `CONSTRAINT` is stuck, `reachable` with the trace to one that is, `disabled` under `CHECK_DEADLOCK FALSE` or `-deadlock` |
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
