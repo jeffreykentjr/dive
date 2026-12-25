@@ -136,6 +136,11 @@ application without evaluating its arguments. Passing that substitute to a
 native higher-order operator reports an unsupported feature.
 [WiredTiger graph and test generation](../developer/large-models.md#generate-executable-tests-from-the-wiredtiger-storage-model).
 
+A module-scoped entry such as `CONSTANT Op = [M] 22` can also reach a
+copy of `Op` in `N(p) == INSTANCE M`. Core can check a model that leaves
+this parameterized copy unused. If a check calls the copy directly and
+the entry cannot bind its parameters, Core reports `unsupported`.
+
 ## Search for a fair counterexample from a cold start
 
 `--lncheck cold-fair`, `--cold-roots` and `--cold-init-emissions` are

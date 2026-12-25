@@ -39,6 +39,7 @@ use crate::recheck;
 use crate::refine;
 use crate::report::{Row, Status};
 use crate::search;
+use crate::temporal;
 use crate::whole;
 use crate::witness::Trace;
 
@@ -417,8 +418,9 @@ impl Session {
         let proof_key = options.proof_key.as_deref();
         // Only a search of one revision reads the steps.
         require(
-            input.step_properties.as_ref().is_none_or(Vec::is_empty)
+            (input.step_properties.as_ref().is_none_or(Vec::is_empty)
                 && input.init_properties.is_empty()
+                && input.temporal.is_empty())
                 || !(inductive
                     || options.refine_domains
                     || options.write_predicate
@@ -458,7 +460,8 @@ impl Session {
             || input
                 .step_properties
                 .as_ref()
-                .is_some_and(|p| !p.is_empty()));
+                .is_some_and(|p| !p.is_empty())
+            || !input.temporal.is_empty());
         let bits = match bind::step(manager, &request, &self.limits) {
             // A bind that deferred an escape takes the whole-values route
             // where that route took the refused bind before.
@@ -605,6 +608,10 @@ impl Session {
                     // The members each narrowed field kept: the next
                     // revision's hints. `refine::step` takes it off the row.
                     row.insert("domain_members", refine::domain_members(&mut cx)?);
+                }
+                let mut trace = trace;
+                if trace.is_none() && !input.temporal.is_empty() {
+                    trace = temporal::step(&mut cx, &input.temporal, &mut row)?;
                 }
                 let closed = cx
                     .model

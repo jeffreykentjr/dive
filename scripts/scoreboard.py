@@ -5,7 +5,7 @@ The scoreboard is the work queue. It has four parts:
 
 * `rows`: one per construct or configuration form, graded by running every
   strategy on a tiny model of the `scoreboard` corpus against its TLC golden;
-* `commands`: one per command or flag, checked against the pinned CLI help;
+* `commands`: one per command or flag, graded by CLI probes against TLC goldens;
 * `apalache`: the grades of the queries asked of the pinned Apalache;
 * `models`: every real specification (Examples and holdouts), classed in or out
   of scope, with each strategy's outcome and every blocker found for it.
@@ -25,7 +25,10 @@ paths of a bounded length, so its agreement is bounded and verdict-only.
 It reads the reports of a symbolic lane run (any split by corpus) and the pinned
 corpus checkouts:
 
-    python3 scripts/scoreboard.py DIR/*/*.json --sha SHA
+    python3 scripts/scoreboard.py DIR/*/*.json --sha SHA --dive target/release/dive
+
+Use a binary built from the measured source. Without `--dive`, commands in the
+help remain untested. Only a successful probe earns `agree` for a command.
 
 `--after-property` adds the second blockers of the temporal specifications from
 a second run of the same corpora through `dive-without-properties.py`.
@@ -38,7 +41,9 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import tomllib
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -318,6 +323,88 @@ def command_status(command: dict, help_text: str) -> str:
     return "present" if flag and flag in text else "missing"
 
 
+def command_probes(dive: Path, golden: Path) -> dict[str, str]:
+    """Exercise commands against pinned TLC examples, including negative controls."""
+    corpus = ROOT / "conformance/corpus/scoreboard/specifications"
+
+    def reference(name):
+        path = golden / f"scoreboard/specifications/{name}/{name}.cfg.json"
+        return json.loads(path.read_text(encoding="utf-8"))["result"]
+
+    def run(name, *args, command="check"):
+        stem = corpus / name / name
+        try:
+            result = subprocess.run(
+                [dive, command, stem.with_suffix(".tla"), "--config", stem.with_suffix(".cfg"),
+                 "--output", "json", *args], capture_output=True, timeout=30, check=False)
+            row = json.loads(result.stdout)
+            if isinstance(row, dict):
+                return result.returncode, row
+        except (subprocess.TimeoutExpired, UnicodeDecodeError, json.JSONDecodeError):
+            pass
+        return None, {}
+
+    violation = reference("Arithmetic")
+    deadlock = reference("Deadlock")
+    depth = violation["trace"]["length"]
+    name = violation["violated_property"]
+    if violation["verdict"] != "safety-violation" or depth < 2 or not name or deadlock["verdict"] != "deadlock":
+        raise ValueError("scoreboard command controls changed, check Arithmetic and Deadlock")
+
+    def path(bound):
+        return run("Arithmetic", "--strategy", "symbolic-path", "--path-bound", str(bound))
+
+    def violates(code, row, field, expected):
+        ending = row.get("ending")
+        return (code == violation["exit_code"] and row.get("verdict") == "invariant-violation"
+                and row.get(field) == expected and row.get("trace_validated") is True
+                and isinstance(ending, dict) and ending.get("kind") == "invariant"
+                and ending.get("name") == name)
+
+    # Before the first failing step and at it. A checker ignoring the bound
+    # would give the same answer twice.
+    before, safe = path(depth - 2)
+    at, bad = path(depth - 1)
+    completed = safe.get("completed_bounds")
+    bounded = (before == 0 and safe.get("verdict") == "bounded-safe"
+               and safe.get("model_proved") is False
+               and safe.get("strategy") == bad.get("strategy") == "symbolic-path"
+               and isinstance(completed, list) and len(completed) == 1 and isinstance(completed[0], dict)
+               and completed[0].get("path_bound") == depth - 2
+               and completed[0].get("bad_prefix") == "unsat"
+               and violates(at, bad, "path_depth", depth - 1))
+
+    symbolic = ("--strategy", "symbolic")
+    with tempfile.TemporaryDirectory() as folder:
+        trace = Path(folder) / "word.json"
+        code, row = run("Arithmetic", *symbolic, "--trace", trace)
+        report = (row.get("format") == "dive-symbolic-report-v1"
+                  and violates(code, row, "depth", depth))
+        replay = False
+        if report and trace.is_file() and row.get("trace_file") == str(trace):
+            status, checked = run("Arithmetic", "--trace", trace, command="validate-trace")
+            replay = status == 0 and checked.get("result") == "valid"
+
+    enabled, found = run("Deadlock", *symbolic)
+    disabled, clear = run("Deadlock", *symbolic, "-deadlock")
+    counts = deadlock["counts"]
+    switch = (enabled == deadlock["exit_code"] and found.get("verdict") == "deadlock"
+              and found.get("trace_validated") is True and found.get("depth") == counts["depth"]
+              and disabled == 0 and clear.get("verdict") == "success"
+              and clear.get("format") == "dive-symbolic-report-v1"
+              and clear.get("distinct") == counts["distinct_states"]
+              and clear.get("generated") == counts["states_generated"]
+              and clear.get("depth") == counts["depth"])
+    return {key: "agree" if passed else "failed" for key, passed in (
+        ("bounded", bounded), ("json-report", report), ("replay-trace", replay), ("no-deadlock", switch))}
+
+
+def command_grades(availability: dict[str, str], probes: dict[str, str]) -> dict[str, str]:
+    """Help establishes availability only. A command must pass its own probe."""
+    return {key: probes.get(key, "untested") if status == "present" else status
+            for key, status in availability.items()}
+
+
 def ungraded(model: dict, lane) -> bool:
     """Whether the oracle gives nothing to grade this model against."""
     return not lane.graded(model)
@@ -482,6 +569,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("reports", type=Path, nargs="+", help="the lane run's report files")
     parser.add_argument("--sha", required=True, help="commit the lane measured")
+    parser.add_argument("--dive", type=Path, help="binary built from --sha for command probes")
     parser.add_argument("--oracle", default="tlc-2026.10.06.014338")
     parser.add_argument("--cache", type=Path, default=Path(
         os.environ.get("DIVE_CACHE_DIR") or Path.home() / ".cache/dive"))
@@ -506,6 +594,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         ROOT / "conformance/golden" / args.oracle,
         (ROOT / "crates/dive-cli/tests/golden/command-help.txt").read_text(encoding="utf-8"),
         args.sha, lane)
+    probes = command_probes(args.dive.resolve(), ROOT / "conformance/golden" / args.oracle) if args.dive else {}
+    record["commands"] = command_grades(record["commands"], probes)
+    record["summary"]["commands_passing"] = sum(v == "agree" for v in record["commands"].values())
     record["apalache"] = apalache_totals(json.loads(args.apalache.read_text(encoding="utf-8")))
     if args.after_property:
         record["after_property"] = after_property(record, [

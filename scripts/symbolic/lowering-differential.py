@@ -73,7 +73,7 @@ EXPECTED = {
         "empty-subset-base-primary:EmptyBase/EmptyBase",
     ),
     **_pinned(
-        "TLC refuses a non-tuple asked into an empty product; the terms keep no product",
+        "TLC refuses a non-tuple asked into an empty product; the test interpreter enumerates the product",
         "ok distinct=3 generated=3 depth=3",
         "product-receivers:AppendMember/AppendMember",
         "product-receivers:ExceptMember/ExceptMember",
