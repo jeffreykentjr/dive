@@ -1,0 +1,771 @@
+//! `--const-init`: one check over a family of constant values.
+//!
+//! The operator named by `--const-init` is a conjunction. Each constant the
+//! configuration leaves unassigned needs a bounding conjunct `C = e`,
+//! `C \in S` or `C \subseteq S`, which may read constants bounded before it;
+//! every other conjunct filters. A member of the family is an assignment that
+//! satisfies the whole operator and every `ASSUME`.
+//!
+//! Each member is checked on its own, by the ordinary strategy, under the
+//! configuration with the member's values appended, so a counterexample is
+//! replayed against that configuration. A violation of any member is
+//! reported with the values, the shortest one first. The family succeeds only
+//! if every member does; an empty family never does. `distinct` and
+//! `generated` are sums over the members and `depth` is the maximum, as for
+//! the specification with the open constants turned into variables that
+//! `Init` picks and no step changes.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+use dive_eval::{AssumptionOutcome, St};
+use dive_ir::{BuiltinOp, DefId, Expr, ExprId, Ir, JunctionKind, Level, OpRef};
+use dive_symbolic::{Error, Json, Profile, Row, StopReason, formats, pyjson};
+use serde_json::Value;
+
+use super::request::{CheckRequest, Outcome, Status, Strategy, UsageError};
+use super::strategy::symbolic::printed;
+use super::{files, lower, on_binding_stack, profile_options, search_options};
+
+/// The most assignments one family may enumerate.
+const MEMBER_LIMIT: usize = 10_000;
+
+/// The most members a set bounded by `\subseteq` may have.
+const SUBSET_LIMIT: usize = 13;
+
+/// The values of one member, by constant, in the order they are bounded.
+type Assignment = Vec<(String, Value)>;
+
+/// The members to check and the assignments the `ASSUME`s removed.
+#[derive(Debug)]
+struct Family {
+    members: Vec<Assignment>,
+    excluded: u64,
+}
+
+/// Checks the family of `request`, delivering one result row.
+pub(super) fn check(
+    request: &CheckRequest,
+    name: &str,
+    rows: &mut dyn FnMut(&Row),
+) -> Result<Outcome, UsageError> {
+    let started = Instant::now();
+    let finish = |mut row: Row, status, rows: &mut dyn FnMut(&Row)| {
+        row.insert("profile", request.profile().as_str());
+        rows(&row);
+        Ok(Outcome::Done(status))
+    };
+    let family = match enumerate(request, name, started) {
+        Ok(family) => family,
+        Err(error) => return finish(Row::terminal(&error), error.status(), rows),
+    };
+    let scratch = match Scratch::new() {
+        Ok(scratch) => scratch,
+        Err(error) => return finish(Row::terminal(&error), error.status(), rows),
+    };
+    let mut results = Vec::with_capacity(family.members.len());
+    for (index, member) in family.members.iter().enumerate() {
+        let run = match run_member(request, &scratch, index, member, started) {
+            Ok(run) => run?,
+            Err(error) => {
+                results.push(Member::stopped(index, &error));
+                break;
+            }
+        };
+        // Nothing further can be established after a stop or an internal
+        // error.
+        let last = matches!(run.status, Status::Stopped | Status::Error);
+        results.push(run);
+        if last {
+            break;
+        }
+    }
+    Ok(report(request, name, &family, results, started, rows))
+}
+
+/// One member's rows and status.
+struct Member {
+    index: usize,
+    rows: Vec<Row>,
+    status: Status,
+    trace: Option<PathBuf>,
+}
+
+impl Member {
+    fn stopped(index: usize, error: &Error) -> Self {
+        Self {
+            index,
+            rows: vec![Row::terminal(error)],
+            status: error.status(),
+            trace: None,
+        }
+    }
+
+    fn number(&self, key: &str) -> Option<u64> {
+        let value = self.rows.last()?.get(key)?.as_int()?;
+        u64::try_from(value).ok()
+    }
+}
+
+fn run_member(
+    request: &CheckRequest,
+    scratch: &Scratch,
+    index: usize,
+    member: &Assignment,
+    started: Instant,
+) -> Result<Result<Member, UsageError>, Error> {
+    let revision = request
+        .revisions
+        .first()
+        .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
+    let base = read(&revision.config)?;
+    let config = scratch.0.join(format!("member-{index}.cfg"));
+    let text = configuration(&base, member, &[], request.profile())?;
+    fs::write(&config, text).map_err(|error| Error::refusal(error.to_string()))?;
+
+    let mut single = request.clone();
+    single.const_init = None;
+    if let Some(revision) = single.revisions.first_mut() {
+        revision.config = config;
+    }
+    if matches!(single.strategy, Strategy::Auto { .. }) {
+        single.strategy = Strategy::Symbolic;
+    }
+    let trace = request
+        .trace
+        .is_some()
+        .then(|| scratch.0.join(format!("member-{index}.trace.json")));
+    single.trace.clone_from(&trace);
+    single.budget.time_limit = remaining(request, started)?;
+    let mut rows = Vec::new();
+    let outcome = super::check(&single, &mut |row| rows.push(row.clone()));
+    Ok(match outcome {
+        Ok(Outcome::Done(status)) => Ok(Member {
+            index,
+            rows,
+            status,
+            trace,
+        }),
+        Ok(Outcome::UseCore { .. }) => {
+            return Err(Error::Bug("a family member asked for Core".to_owned()));
+        }
+        Err(error) => Err(error),
+    })
+}
+
+/// Picks the rows of the family's result and delivers them.
+fn report(
+    request: &CheckRequest,
+    name: &str,
+    family: &Family,
+    mut results: Vec<Member>,
+    started: Instant,
+    rows: &mut dyn FnMut(&Row),
+) -> Outcome {
+    let config = request
+        .revisions
+        .first()
+        .map(|revision| printed(0, &revision.config))
+        .unwrap_or_default();
+    let complete = results.len() == family.members.len()
+        && results
+            .iter()
+            .all(|run| matches!(run.status, Status::Success | Status::Violation));
+    // The shortest violation; equal depths keep the order of enumeration.
+    let violation = results
+        .iter()
+        .enumerate()
+        .filter(|(_, run)| run.status == Status::Violation)
+        .min_by_key(|(at, run)| (run.number("depth").unwrap_or(u64::MAX), *at))
+        .map(|(at, _)| at);
+    let other = violation.or_else(|| results.iter().position(|run| run.status != Status::Success));
+    let annotate = |row: &mut Row| {
+        row.insert("const_init", name)
+            .insert("instances", family.members.len())
+            .insert("excluded_by_assume", family.excluded);
+    };
+    if let Some(at) = other {
+        let run = results.swap_remove(at);
+        let constants = family
+            .members
+            .get(run.index)
+            .map_or(Json::Null, |member| constants(member));
+        let trace = publish(request.trace.as_deref(), run.trace.as_deref());
+        for mut row in run.rows {
+            if row.get("config").is_some() {
+                row.insert("config", config.as_str());
+            }
+            annotate(&mut row);
+            row.insert("constants", constants.clone());
+            if run.status == Status::Violation {
+                row.insert("shortest", complete);
+                if row.get("trace_file").is_some() {
+                    match &trace {
+                        Ok(Some(path)) => {
+                            row.insert("trace_file", path.as_str());
+                        }
+                        Ok(None) => {
+                            row.remove("trace_file");
+                        }
+                        Err(error) => {
+                            row.remove("trace_file");
+                            row.insert("trace_error", error.to_string());
+                        }
+                    }
+                }
+            }
+            row.seconds(started.elapsed().as_secs_f64());
+            rows(&row);
+        }
+        return Outcome::Done(run.status);
+    }
+    let Some(mut row) = results.first().and_then(|run| run.rows.last()).cloned() else {
+        let error = Error::Bug("a family without a result".to_owned());
+        rows(&Row::terminal(&error));
+        return Outcome::Done(error.status());
+    };
+    sum(&mut row, &results);
+    row.insert("config", config.as_str());
+    let module = request
+        .revisions
+        .first()
+        .map(|revision| printed(0, &revision.module))
+        .unwrap_or_default();
+    row.envelope(formats::REPORT, &module, &config);
+    annotate(&mut row);
+    row.seconds(started.elapsed().as_secs_f64());
+    rows(&row);
+    Outcome::Done(Status::Success)
+}
+
+/// Turns the first member's success row into the family's.
+fn sum(row: &mut Row, results: &[Member]) {
+    for key in ["distinct", "generated"] {
+        let total = results
+            .iter()
+            .map(|run| run.rows.last().and_then(|row| row.get(key)?.as_int()))
+            .collect::<Option<Vec<_>>>()
+            .and_then(|values| {
+                let (first, rest) = values.split_first()?;
+                let mut total = (*first).clone();
+                for value in rest {
+                    total += *value;
+                }
+                Some(total)
+            });
+        match total {
+            Some(total) => {
+                row.insert(key, Json::from(total));
+            }
+            None => {
+                row.remove(key);
+            }
+        }
+    }
+    if let Some(depth) = results.iter().filter_map(|run| run.number("depth")).max() {
+        row.insert("depth", depth);
+    }
+    // The size of one member's diagram says nothing about the family.
+    row.remove("reachable_bdd_nodes");
+}
+
+/// Writes the reported member's trace to the file the request names.
+fn publish(to: Option<&Path>, from: Option<&Path>) -> Result<Option<String>, Error> {
+    let (Some(to), Some(from)) = (to, from) else {
+        return Ok(None);
+    };
+    let bytes = fs::read(from).map_err(|error| Error::refusal(error.to_string()))?;
+    files::write_atomic(to, &bytes).map_err(|error| Error::refusal(error.to_string()))?;
+    Ok(Some(to.to_string_lossy().into_owned()))
+}
+
+fn constants(member: &[(String, Value)]) -> Json {
+    Json::object(
+        member
+            .iter()
+            .map(|(name, value)| (name.as_str(), pyjson::from_serde(value))),
+    )
+}
+
+fn read(path: &Path) -> Result<String, Error> {
+    fs::read_to_string(path).map_err(|error| Error::refusal(format!("{}: {error}", path.display())))
+}
+
+/// The time left of the request's limit.
+fn remaining(
+    request: &CheckRequest,
+    started: Instant,
+) -> Result<Option<std::time::Duration>, Error> {
+    if let Some(cancel) = &request.budget.cancel
+        && cancel.load(Ordering::Relaxed)
+    {
+        return Err(Error::Stopped(StopReason::Budget("interrupted".to_owned())));
+    }
+    let Some(limit) = request.budget.time_limit else {
+        return Ok(None);
+    };
+    limit
+        .checked_sub(started.elapsed())
+        .filter(|left| !left.is_zero())
+        .map(Some)
+        .ok_or_else(|| Error::Stopped(StopReason::Budget("time limit".to_owned())))
+}
+
+/// `base` with the values of `assigned` and a placeholder for each of
+/// `unassigned` added.
+fn configuration(
+    base: &str,
+    assigned: &[(String, Value)],
+    unassigned: &[String],
+    profile: Profile,
+) -> Result<String, Error> {
+    let mut text = base.to_owned();
+    for (name, value) in assigned {
+        let literal = literal(value, profile)?;
+        let _ = write!(text, "\nCONSTANT {name} = {literal}");
+    }
+    for name in unassigned {
+        let _ = write!(text, "\nCONSTANT {name} = {{}}");
+    }
+    text.push('\n');
+    Ok(text)
+}
+
+/// `value`, in the trace's JSON form, as a configuration file writes it.
+fn literal(value: &Value, profile: Profile) -> Result<String, Error> {
+    let unwritable = || {
+        Error::refusal(format!(
+            "--const-init value {value} cannot be written in a configuration file"
+        ))
+    };
+    Ok(match value {
+        Value::Bool(flag) => if *flag { "TRUE" } else { "FALSE" }.to_owned(),
+        Value::Number(number) => {
+            let text = number.to_string();
+            // TLC's cfg grammar has no negative numbers.
+            if text.starts_with('-') && profile == Profile::Tlc {
+                return Err(unwritable());
+            }
+            text
+        }
+        Value::String(text) => {
+            if text
+                .chars()
+                .any(|c| c == '"' || c == '\\' || c.is_control())
+            {
+                return Err(unwritable());
+            }
+            format!("\"{text}\"")
+        }
+        Value::Object(members) => {
+            if let Some(Value::String(name)) = members.get("model") {
+                name.clone()
+            } else if let Some(Value::Array(items)) = members.get("set") {
+                let items = items
+                    .iter()
+                    .map(|item| literal(item, profile))
+                    .collect::<Result<Vec<_>, _>>()?;
+                format!("{{{}}}", items.join(", "))
+            } else {
+                return Err(unwritable());
+            }
+        }
+        _ => return Err(unwritable()),
+    })
+}
+
+/// A conjunct and the definition whose frame it is read in.
+type Conjunct = (DefId, ExprId);
+
+/// A constant's bounding conjunct.
+struct Bound {
+    name: String,
+    op: BuiltinOp,
+    def: DefId,
+    domain: ExprId,
+}
+
+fn conjuncts(ir: &Ir, def: DefId, expr: ExprId, out: &mut Vec<Conjunct>) {
+    match ir.expr(expr) {
+        Expr::Junction {
+            kind: JunctionKind::And,
+            items,
+            ..
+        } => {
+            for &item in items {
+                conjuncts(ir, def, item, out);
+            }
+        }
+        Expr::Label { body, .. } => conjuncts(ir, def, *body, out),
+        Expr::Def(inner) if ir.def(*inner).params.is_empty() && ir.def(*inner).std.is_none() => {
+            conjuncts(ir, *inner, ir.def(*inner).body, out);
+        }
+        _ => out.push((def, expr)),
+    }
+}
+
+/// The name of the constant `expr` is a use of.
+fn constant_name(ir: &Ir, expr: ExprId) -> Option<&str> {
+    let decl = match ir.expr(expr) {
+        Expr::Const(id) => *ir.consts().get(id.index())?,
+        Expr::SubstRef {
+            decl,
+            primed: false,
+        } => *decl,
+        _ => return None,
+    };
+    Some(ir.decl(decl).name.as_str())
+}
+
+/// The constants `root` reads, through the definitions it uses.
+fn reads(ir: &Ir, root: ExprId) -> BTreeSet<&str> {
+    let mut names = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut exprs = vec![root];
+    while let Some(e) = exprs.pop() {
+        if let Some(name) = constant_name(ir, e) {
+            names.insert(name);
+        }
+        let node = ir.expr(e);
+        let mut defs = Vec::new();
+        match node {
+            Expr::Def(d) => defs.push(*d),
+            Expr::Let { defs: local, .. } => defs.extend(local.iter().copied()),
+            _ => {}
+        }
+        for op in node.op_refs() {
+            if let OpRef::Def(d) = op {
+                defs.push(*d);
+            }
+        }
+        for d in defs {
+            if seen.insert(d.index()) && ir.def(d).std.is_none() {
+                exprs.push(ir.def(d).body);
+            }
+        }
+        node.for_each_child(|child| exprs.push(child));
+    }
+    names
+}
+
+/// The source of one enumeration.
+struct Source {
+    ir: Arc<Ir>,
+    base: String,
+    open: Vec<String>,
+    profile: Profile,
+}
+
+impl Source {
+    /// The model bound with `assigned`; the open constants not in it hold a
+    /// placeholder that nothing evaluated here reads.
+    fn bind(&self, assigned: &Assignment) -> Result<dive_model::Model, Error> {
+        let unassigned: Vec<String> = self
+            .open
+            .iter()
+            .filter(|name| assigned.iter().all(|(bound, _)| bound != *name))
+            .cloned()
+            .collect();
+        let text = configuration(&self.base, assigned, &unassigned, self.profile)?;
+        let (reading, binding) = profile_options(self.profile);
+        let parsed = dive_config::parse_with(&text, reading);
+        let reason = parsed.error().map_or_else(
+            || "invalid configuration".to_owned(),
+            |error| format!("invalid configuration: {}", error.message),
+        );
+        let cfg = parsed.into_config().ok_or_else(|| Error::refusal(reason))?;
+        dive_model::bind_reachable(self.ir.clone(), &cfg, &binding)
+            .map_err(|error| Error::refusal(format!("{error:?}")))
+    }
+}
+
+fn evaluate(model: &dive_model::Model, (def, expr): Conjunct) -> Result<dive_value::Value, Error> {
+    model
+        .evaluator
+        .eval_in(def, expr, &St::constant())
+        .map_err(|error| Error::refusal(format!("--const-init: evaluation error: {error}")))
+}
+
+/// The values `bound` offers its constant under `model`.
+fn domain(model: &dive_model::Model, bound: &Bound) -> Result<Vec<Value>, Error> {
+    let value = evaluate(model, (bound.def, bound.domain))?;
+    let ctx = model.evaluator.options().ctx;
+    let value = dive_trace::value_json::to_json(&value, ctx).map_err(|why| {
+        Error::refusal(format!("--const-init: the bound of {}: {why}", bound.name))
+    })?;
+    if bound.op == BuiltinOp::Eq {
+        return Ok(vec![value]);
+    }
+    let Some(items) = value.get("set").and_then(Value::as_array) else {
+        return Err(Error::refusal(format!(
+            "--const-init: the bound of {} is not a set",
+            bound.name
+        )));
+    };
+    if bound.op == BuiltinOp::In {
+        return Ok(items.clone());
+    }
+    if items.len() > SUBSET_LIMIT {
+        return Err(too_many());
+    }
+    Ok((0_usize..1 << items.len())
+        .map(|mask| {
+            let chosen: Vec<&Value> = items
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| mask & (1 << at) != 0)
+                .map(|(_, item)| item)
+                .collect();
+            serde_json::json!({ "set": chosen })
+        })
+        .collect())
+}
+
+fn too_many() -> Error {
+    Error::refusal(format!(
+        "--const-init admits more than {MEMBER_LIMIT} assignments"
+    ))
+}
+
+/// The root constants `cfg` assigns, and those it leaves open.
+fn constant_names(
+    ir: &Ir,
+    cfg: &dive_config::ModelConfig,
+) -> Result<(BTreeSet<String>, Vec<String>), Error> {
+    let named: BTreeSet<&str> = cfg
+        .constants
+        .iter()
+        .filter_map(|entry| match entry {
+            dive_config::ConstantEntry::Assignment {
+                name, module: None, ..
+            }
+            | dive_config::ConstantEntry::Substitution {
+                name, module: None, ..
+            } => Some(name.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let (assigned, open): (Vec<_>, Vec<_>) = ir
+        .module(ir.root())
+        .tlc_constants
+        .iter()
+        .map(|&id| ir.decl(id))
+        .filter(|decl| decl.arity == 0)
+        .map(|decl| decl.name.clone())
+        .partition(|name| named.contains(name.as_str()));
+    if open.is_empty() {
+        return Err(Error::refusal(
+            "--const-init: the configuration assigns every constant",
+        ));
+    }
+    Ok((assigned.into_iter().collect(), open))
+}
+
+/// The source, the bounding conjuncts and the filters of `name`.
+fn plan(request: &CheckRequest, name: &str) -> Result<(Source, Vec<Bound>, Vec<Conjunct>), Error> {
+    let revision = request
+        .revisions
+        .first()
+        .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
+    let analysis = dive_sema::analyze_file(&revision.module, &search_options(revision))
+        .map_err(|error| Error::refusal(format!("{}: {error}", revision.module.display())))?;
+    let ir = lower(&analysis).map_err(|error| Error::refusal(error.to_string()))?;
+    let base = read(&revision.config)?;
+    let profile = request.profile();
+    let (reading, _) = profile_options(profile);
+    let parsed = dive_config::parse_with(&base, reading);
+    let reason = parsed.error().map_or_else(
+        || "invalid configuration".to_owned(),
+        |error| format!("invalid configuration: {}", error.message),
+    );
+    let cfg = parsed.into_config().ok_or_else(|| Error::refusal(reason))?;
+    let (assigned, open) = constant_names(&ir, &cfg)?;
+    let root = ir
+        .root_def(name)
+        .filter(|&def| {
+            let def = ir.def(def);
+            def.params.is_empty() && def.level == Level::Constant
+        })
+        .ok_or_else(|| {
+            Error::refusal(format!(
+                "--const-init {name} is not a constant-level definition without parameters"
+            ))
+        })?;
+    let mut items = Vec::new();
+    conjuncts(&ir, root, ir.def(root).body, &mut items);
+    let mut bounds: Vec<Bound> = Vec::new();
+    let mut filters = Vec::new();
+    for (def, expr) in items {
+        let shape = match ir.expr(expr) {
+            Expr::Builtin {
+                op: op @ (BuiltinOp::Eq | BuiltinOp::In | BuiltinOp::Subseteq),
+                args,
+            } => match args.as_ref() {
+                [left, right] => constant_name(&ir, *left).map(|c| (c, *op, *right)),
+                _ => None,
+            },
+            _ => None,
+        };
+        match shape {
+            Some((constant, _, _)) if assigned.contains(constant) => {
+                return Err(Error::refusal(format!(
+                    "--const-init: constant {constant} is assigned by the configuration and \
+                     bounded by {name}"
+                )));
+            }
+            Some((constant, op, right))
+                if open.iter().any(|c| c == constant)
+                    && bounds.iter().all(|bound| bound.name != constant) =>
+            {
+                if let Some(early) = reads(&ir, right).into_iter().find(|read| {
+                    open.iter().any(|c| c == read) && bounds.iter().all(|bound| bound.name != *read)
+                }) {
+                    return Err(Error::refusal(format!(
+                        "--const-init: the bound of {constant} reads {early}, which is not \
+                         bounded before it"
+                    )));
+                }
+                bounds.push(Bound {
+                    name: constant.to_owned(),
+                    op,
+                    def,
+                    domain: right,
+                });
+            }
+            _ => filters.push((def, expr)),
+        }
+    }
+    if let Some(missing) = open
+        .iter()
+        .find(|c| bounds.iter().all(|bound| bound.name != **c))
+    {
+        return Err(Error::refusal(format!(
+            "--const-init: no conjunct of {name} bounds constant {missing} (write {missing} = e, \
+             {missing} \\in S or {missing} \\subseteq S)"
+        )));
+    }
+    let source = Source {
+        ir,
+        base,
+        open,
+        profile,
+    };
+    Ok((source, bounds, filters))
+}
+
+/// Every member of the family of `name`.
+fn enumerate(request: &CheckRequest, name: &str, started: Instant) -> Result<Family, Error> {
+    on_binding_stack(|| {
+        let (source, bounds, filters) = plan(request, name)?;
+        let mut partial: Vec<Assignment> = vec![Vec::new()];
+        for bound in &bounds {
+            let mut next = Vec::new();
+            for assigned in &partial {
+                remaining(request, started)?;
+                let model = source.bind(assigned)?;
+                for value in domain(&model, bound)? {
+                    if next.len() == MEMBER_LIMIT {
+                        return Err(too_many());
+                    }
+                    let mut extended = assigned.clone();
+                    extended.push((bound.name.clone(), value));
+                    next.push(extended);
+                }
+            }
+            partial = next;
+        }
+        let mut family = Family {
+            members: Vec::new(),
+            excluded: 0,
+        };
+        'members: for member in partial {
+            remaining(request, started)?;
+            let model = source.bind(&member)?;
+            for &filter in &filters {
+                match evaluate(&model, filter)? {
+                    dive_value::Value::Bool(true) => {}
+                    dive_value::Value::Bool(false) => continue 'members,
+                    _ => {
+                        return Err(Error::refusal(format!(
+                            "--const-init: a conjunct of {name} is not a boolean"
+                        )));
+                    }
+                }
+            }
+            for &assumption in &model.assumptions {
+                match model.evaluator.check_assumption(assumption) {
+                    AssumptionOutcome::AllTrue => {}
+                    AssumptionOutcome::False { .. } => {
+                        family.excluded += 1;
+                        continue 'members;
+                    }
+                    AssumptionOutcome::Error { message, .. } => {
+                        return Err(Error::refusal(message));
+                    }
+                }
+            }
+            family.members.push(member);
+        }
+        if family.members.is_empty() {
+            return Err(Error::refusal(format!(
+                "{name} and the ASSUMEs admit no assignment of the constants"
+            )));
+        }
+        Ok(family)
+    })
+}
+
+/// A private directory for the members' configurations and traces.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Self, Error> {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "dive-const-init-{}-{}",
+                std::process::id(),
+                COUNTER.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(Error::refusal(error.to_string())),
+            }
+        }
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Profile, literal};
+    use serde_json::json;
+
+    #[test]
+    fn values_are_written_as_a_configuration_reads_them() {
+        let set = json!({"set": [{"model": "n1"}, "a", -2, true, {"set": []}]});
+        assert_eq!(
+            literal(&set, Profile::Default).map_err(|e| e.to_string()),
+            Ok("{n1, \"a\", -2, TRUE, {}}".to_owned())
+        );
+        for (value, profile) in [
+            (json!(-2), Profile::Tlc),
+            (json!("a\"b"), Profile::Default),
+            (json!({"seq": [1]}), Profile::Default),
+            (json!({"record": {"a": 1}}), Profile::Default),
+        ] {
+            assert!(literal(&value, profile).is_err(), "{value}");
+        }
+    }
+}

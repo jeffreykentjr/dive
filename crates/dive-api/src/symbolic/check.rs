@@ -55,6 +55,9 @@ use super::{Flags, budget, constants, files, strategy, usage};
 pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outcome, UsageError> {
     request.validate()?;
     files::separate_paths(request)?;
+    if let Some(name) = &request.const_init {
+        return super::family::check(request, name, rows);
+    }
     // Every row names the profile, as Core's report does in
     // `options.profile`.
     let profile = request.profile().as_str();

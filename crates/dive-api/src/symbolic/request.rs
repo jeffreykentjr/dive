@@ -309,6 +309,10 @@ pub struct CheckRequest {
     /// The configured invariant that declares the finite layout
     /// (`--type-invariant`).
     pub type_invariant: Option<String>,
+    /// The operator that bounds the constants the configuration leaves
+    /// unassigned (`--const-init`): one check covers every assignment it and
+    /// the `ASSUME`s admit. `symbolic` and `auto` only.
+    pub const_init: Option<String>,
     /// Learn the members of wide set fields (`--refine-domains`).
     pub refine_domains: bool,
     /// Where to write the closed set of a successful search
@@ -336,6 +340,7 @@ impl CheckRequest {
             mode: Mode::Search,
             compat_tlc: false,
             type_invariant: None,
+            const_init: None,
             refine_domains: false,
             write_predicate: None,
             verify_predicate: None,

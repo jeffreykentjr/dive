@@ -395,6 +395,37 @@ model reaches, restarting with more bits when a new member appears. The final
 pass must cover every reachable state before it reports success. The row adds
 `refinement_rounds` and `learned_members`.
 
+## Leave constants open
+
+`--const-init NAME` checks every assignment that the operator `NAME` admits to
+the constants the configuration does not assign, as Apalache's `--cinit` does.
+
+```tla
+CONSTANTS N, Values
+ConstInit == /\ N \in 1..3
+             /\ Values \in SUBSET {"a", "b"}
+             /\ Values # {}
+```
+
+```sh
+dive check Ring.tla --config Ring.cfg --strategy symbolic --const-init ConstInit
+```
+
+`NAME` is a conjunction. Each open constant needs a conjunct `C = e`,
+`C \in S` or `C \subseteq S`, which may read constants bounded before it; the
+other conjuncts filter. An `ASSUME` filters too, and `excluded_by_assume`
+counts what it removed. An empty family is never a success.
+
+Each member is checked on its own. A violation of any member is reported with
+its values in `constants`, the shortest one first; `shortest` is false when
+another member could not be finished. A family succeeds only if every member
+does: `distinct` and `generated` are then sums over the members and `depth` is
+the largest. `instances` is the number of members.
+
+This works with `--strategy symbolic` and `auto`, with a search or
+`--prove-inductive`. Bounds over `Nat` or `Int`, and values that a
+configuration file cannot spell (functions, sequences, records), are refused.
+
 ## Prove safety by induction
 
 ```sh

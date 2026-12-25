@@ -45,6 +45,8 @@ mod symbolic_choose_compound;
 mod symbolic_choose_guard;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
+#[path = "../symbolic_const_init.rs"]
+mod symbolic_const_init;
 #[path = "../symbolic_constants.rs"]
 mod symbolic_constants;
 #[path = "../symbolic_dependent_layout.rs"]
