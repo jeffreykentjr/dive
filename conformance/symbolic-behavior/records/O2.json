@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"O2","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"O2","entries":[
 {"answers":[{"depth":5,"distinct":20,"generated":154,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew","tlc":[{"depth":5,"distinct":20,"generated":154,"verdict":"success"}]},
 {"answers":[{"depth":5,"distinct":20,"generated":154,"invariants":["Bounds","Safe","Deep"],"layout":"invariant:Bounds","reused":false,"verdict":"success"}],"exit":0,"id":"crew-deep","tlc":[{"depth":5,"distinct":20,"generated":154,"verdict":"success"}]},
 {"answers":[{"depth":5,"distinct":27,"generated":203,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-two-starts","tlc":[{"depth":5,"distinct":27,"generated":203,"verdict":"success"}]},
@@ -9,7 +9,7 @@
 {"answers":[{"depth":1,"ending":{"kind":"deadlock"},"length":1,"reused":false,"verdict":"deadlock"}],"exit":11,"id":"crew-deadlock","tlc":[{"depth":1,"distinct":1,"generated":2,"length":1,"verdict":"deadlock"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-fixed-owner","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-partial","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"reason":"reachable source emits an assignment outside finite layout","verdict":"unsupported"}],"exit":3,"id":"crew-out-of-type"},
+{"answers":[{"depth":2,"ending":{"kind":"invariant","name":"Bounds"},"layout":"inferred","length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"crew-out-of-type","tlc":[{"depth":2,"distinct":2,"generated":3,"length":2,"property":"Bounds","verdict":"safety-violation"}]},
 {"answers":[{"depth":2,"ending":{"kind":"invariant","name":"ReadChief"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"crew-read-chief","tlc":[{"depth":2,"distinct":2,"generated":3,"length":2,"property":"ReadChief","verdict":"safety-violation"}]},
 {"answers":[{"depth":5,"distinct":7,"generated":57,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-symmetry","tlc":[{"depth":5,"distinct":7,"generated":57,"verdict":"success"}]},
 {"answers":[{"depth":4,"distinct":8,"generated":70,"invariants":["Bounds","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"crew-constraint","tlc":[{"depth":4,"distinct":8,"generated":70,"verdict":"success"}]},

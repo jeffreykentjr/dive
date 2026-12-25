@@ -50,6 +50,7 @@ use crate::report::{Count, Ending, Row};
 use crate::schedule;
 use crate::seal;
 use crate::search;
+use crate::step_box;
 use crate::witness::Trace;
 
 /// The `strategy` of a symbolic-path row.
@@ -669,12 +670,19 @@ fn induction_step(
         .check_invariant_partials(cx.manager, &legal)
         .map_err(TrialError::induction_partial)?;
     let mut frontier = cx.manager.and(&legal, &safe)?;
+    // What the last step of a chain can reach besides its image: successors
+    // an `ACTION_CONSTRAINT` rejects, and those of a step that breaks an
+    // action property.
     let mut last_rejected = None;
+    let mut broken = None;
     for depth in 1..=length {
         cx.limits.check()?;
         let source = frontier;
         if depth == length {
             last_rejected = rejected(cx, &source)?;
+            let constraint = cx.model.constraint.clone();
+            let admitted = cx.manager.and(&source, &constraint)?;
+            broken = step_box::violation(cx, &admitted)?.map(|(_, target)| target);
         }
         frontier = image(cx, &source, Stage::Induction)?;
         cx.model
@@ -686,6 +694,9 @@ fn induction_step(
     }
     let unsafe_states = cx.manager.not(&safe)?;
     let mut bad = cx.manager.and(&frontier, &unsafe_states)?;
+    if let Some(broken) = broken {
+        bad = cx.manager.or(&bad, &broken)?;
+    }
     // A rejected successor is never expanded, so it can be no deadlock.
     if let Some(beyond) = last_rejected {
         cx.model
@@ -748,6 +759,46 @@ fn completed_bound(cx: &mut Cx<'_>, admitted: &Bdd, depth: u32) -> Result<Json, 
     ]))
 }
 
+/// The answer of a path that ends in `bad` of its last layer: the failing
+/// row and its candidate, after the bounds `completed` before it.
+fn found(
+    cx: &mut Cx<'_>,
+    layers: &[Bdd],
+    bad: &Bdd,
+    ending: &Ending,
+    completed: Vec<Json>,
+    timings: Vec<f64>,
+) -> Result<(Row, Option<Trace>, Vec<f64>), TrialError> {
+    let (mut row, trace) = search::failure(cx, layers, bad, ending, false)?;
+    row.insert("path_depth", layers.len() - 1)
+        .insert("completed_bounds", Json::Array(completed))
+        .insert("model_proved", false);
+    Ok((row, trace, timings))
+}
+
+/// The `success` row of a model with no behavior, when a `CONSTRAINT` excludes
+/// every initial state of `layers`. The caller has checked the invariants and
+/// partial operators of those states, so TLC succeeds with no distinct state
+/// and no bound or induction is left to ask.
+fn no_behavior(cx: &mut Cx<'_>, layers: &[Bdd], completed: &[Json]) -> Result<Option<Row>, Error> {
+    let initial = layers
+        .first()
+        .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
+    let constraint = cx.model.constraint.clone();
+    let survivors = cx.manager.and(initial, &constraint)?;
+    if !cx.manager.is_false(&survivors) {
+        return Ok(None);
+    }
+    let mut row = Row::new();
+    row.insert("verdict", "success")
+        .insert("distinct", 0_u64)
+        .insert("generated", Count(cx.model.initial_generated.clone()))
+        .insert("depth", 1_u64)
+        .insert("completed_bounds", Json::Array(completed.to_vec()))
+        .insert("model_proved", true);
+    Ok(Some(row))
+}
+
 /// The layers, the bounds they answer and the induction step:
 /// `bounded_path`'s `solve`. Returns the row, a counterexample candidate and the seconds of
 /// each completed depth.
@@ -797,6 +848,14 @@ fn layers(
                 .insert("model_proved", false);
             return Ok((row, trace, timings));
         }
+        // The steps into this layer, after its invariants.
+        if let Some(previous) = layers.len().checked_sub(2).and_then(|i| layers.get(i)) {
+            let constraint = cx.model.constraint.clone();
+            let sources = cx.manager.and(previous, &constraint)?;
+            if let Some((ending, target)) = step_box::violation(cx, &sources)? {
+                return found(cx, &layers, &target, &ending, completed, timings);
+            }
+        }
         // Every admitted state of the layer, the last one too, is one whose
         // actions TLC evaluates: after the layer's invariants, before
         // anything it reports from the layer's steps.
@@ -816,18 +875,16 @@ fn layers(
                     }
                     cx.model.check_invariant_partials(cx.manager, &successors)?;
                 }
-                let (mut row, trace) =
-                    search::failure(cx, &layers, &bad, &Ending::Deadlock, false)?;
-                row.insert("path_depth", u64::from(depth))
-                    .insert("completed_bounds", Json::Array(completed))
-                    .insert("model_proved", false);
-                return Ok((row, trace, timings));
+                return found(cx, &layers, &bad, &Ending::Deadlock, completed, timings);
             }
         }
         if bounds.binary_search(&depth).is_ok() {
             completed.push(completed_bound(cx, &admitted, depth)?);
         }
         timings.push(((clock() - started) * 1e9).round() / 1e9);
+    }
+    if let Some(row) = no_behavior(cx, &layers, &completed)? {
+        return Ok((row, None, timings));
     }
     let admitted_last = completed
         .last()
@@ -888,8 +945,21 @@ pub fn check(
         let started = clock();
         let dialect = Box::new(PathDialect);
         let mut bound = bind_path(manager, input, Some(type_invariant), dialect, limits)?;
-        let answer = answer(manager, &mut bound, query, limits, clock, started)?;
-        return Ok(answer.laid_out(format!("{INVARIANT_LAYOUT}{type_invariant}")));
+        match answer(manager, &mut bound, query, limits, clock, started) {
+            // A reached step leaves the named layout, which may break the
+            // invariant that declares it: the inferred layout decides (#2024).
+            Err(TrialError::Other(Error::LeavesLayout(_))) => {
+                drop(bound);
+                fresh(manager, &mut 1, limits)?;
+                return inferred(manager, input, query, limits, clock)
+                    .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()));
+            }
+            done => {
+                return done
+                    .map_err(Error::from)
+                    .map(|answer| answer.laid_out(format!("{INVARIANT_LAYOUT}{type_invariant}")));
+            }
+        }
     }
     // A configured invariant that declares one finite bound for every state
     // variable is the layout, in configuration order; one that does not

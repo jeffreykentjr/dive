@@ -1,3 +1,3 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"K6","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"K6","entries":[
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"NoWrites"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"kvs-small-nowrites","tlc":[{"depth":3,"distinct":7,"generated":7,"length":3,"property":"NoWrites","verdict":"safety-violation"}]}
 ]}

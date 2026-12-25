@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Offline tests for scripts/symbolic/fetch-recomp-inputs.py.
 
-A fake downloader serves content whose digests are patched into the pins, so
-nothing reaches the network. The tests pin the cache layout, verify-on-use
-repair, no download for a complete cache, failures by name with nothing left
+A fake downloader serves an archive of content whose digests are patched into
+the pins, so nothing reaches the network. The tests pin the cache layout,
+verify-on-use repair, one archive download for any number of missing files and
+none for a complete cache, retries with backoff, failures by name with nothing left
 behind, stdout carrying only the directory, and concurrent runs on one cache.
 Run: python3 -I scripts/symbolic/test-fetch-recomp-inputs.py
 """
@@ -12,10 +13,12 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import importlib.util
 import io
 import os
 from pathlib import Path
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -32,23 +35,41 @@ BODY = {name: f"---- {name} ----\n".encode() for name in NAMES}
 FAKE_PINS = "".join(f"{hashlib.sha256(BODY[n]).hexdigest()} {n}\n" for n in NAMES)
 
 
-class Server:
-    """Serves BODY by URL and counts requests; ``bad`` names get wrong bytes, ``down`` names fail."""
+def archive(bad=(), absent=(), links=()) -> bytes:
+    """A .tar.gz of BODY laid out like GitHub's, with chosen names damaged."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        for name in NAMES:
+            if name in absent:
+                continue
+            info = tarfile.TarInfo(fetch.PREFIX + name)
+            if name in links:
+                info.type, info.linkname = tarfile.SYMTYPE, "/etc/hostname"
+                tar.addfile(info)
+                continue
+            data = b"tampered" if name in bad else BODY[name]
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
 
-    def __init__(self, bad=(), down=(), gate: threading.Barrier | None = None):
-        self.bad, self.down, self.gate = set(bad), set(down), gate
+
+class Server:
+    """Serves one archive and records requests; ``down`` fails, ``raw`` replaces the bytes."""
+
+    def __init__(self, down=False, raw=None, gate: threading.Barrier | None = None, **damage):
+        self.down, self.gate = down, gate
+        self.data = archive(**damage) if raw is None else raw
         self.requests: list[str] = []
         self.lock = threading.Lock()
 
     def __call__(self, url: str) -> bytes:
-        name = url.removeprefix(fetch.URL)
         with self.lock:
-            self.requests.append(name)
+            self.requests.append(url)
         if self.gate is not None:
             self.gate.wait(timeout=5)
-        if name in self.down:
-            raise OSError("connection refused")
-        return b"tampered" if name in self.bad else BODY[name]
+        if self.down:
+            raise OSError("HTTP Error 503")
+        return self.data
 
 
 class Case(unittest.TestCase):
@@ -72,42 +93,52 @@ class Pins(unittest.TestCase):
         self.assertEqual(fetch.COMMIT, "0cbd95f0002af10f70f25c87638e8f2673229f2e")
         self.assertIn(("f8a2f7c1ba9bac7d06734c3acba43c1ad8523e46cb7d4cae8d2cd0a41554d31b", "toy_mutex/2/ToyMutex.tla"),
                       fetch.pins())
-        self.assertTrue(fetch.URL.endswith(f"/cmu-soda/recomp-verify/{fetch.COMMIT}/benchmarks/tla/"))
+        self.assertTrue(fetch.URL.endswith(f"/cmu-soda/recomp-verify/tar.gz/{fetch.COMMIT}"))
+        self.assertEqual(fetch.PREFIX, f"recomp-verify-{fetch.COMMIT}/benchmarks/tla/")
 
 
 class Fetching(Case):
-    def test_fetches_then_reuses(self) -> None:
+    def test_one_download_then_reuse(self) -> None:
         server = Server()
         fetch.fetch_all(self.cache, server)
-        self.assertEqual(sorted(server.requests), sorted(NAMES))
+        self.assertEqual(server.requests, [fetch.URL])
         for name in NAMES:
             self.assertEqual((self.cache / name).read_bytes(), BODY[name])
         again = Server()
         fetch.fetch_all(self.cache, again)
         self.assertEqual(again.requests, [])
 
-    def test_repairs_only_damaged_or_missing_files(self) -> None:
+    def test_repairs_damaged_or_missing_files(self) -> None:
         fetch.fetch_all(self.cache, Server())
         (self.cache / NAMES[0]).write_bytes(b"truncated")
         (self.cache / NAMES[3]).unlink()
         server = Server()
         fetch.fetch_all(self.cache, server)
-        self.assertEqual(sorted(server.requests), sorted([NAMES[0], NAMES[3]]))
+        self.assertEqual(server.requests, [fetch.URL])
         self.assertEqual((self.cache / NAMES[0]).read_bytes(), BODY[NAMES[0]])
+        self.assertEqual((self.cache / NAMES[3]).read_bytes(), BODY[NAMES[3]])
 
-    def test_digest_mismatch_names_the_file_and_leaves_no_part(self) -> None:
-        with self.assertRaisesRegex(fetch.Failure, f"digest mismatch: {NAMES[2]}"):
-            fetch.fetch_all(self.cache, Server(bad={NAMES[2]}))
-        self.assertFalse((self.cache / NAMES[2]).exists())
+    def test_bad_archive_contents_name_the_file_and_leave_no_part(self) -> None:
+        for damage, message in (("bad", "digest mismatch"), ("absent", "not in the archive"),
+                                ("links", "not a regular file")):
+            with self.subTest(damage), self.assertRaisesRegex(fetch.Failure, f"{message}.*: {NAMES[2]}"):
+                fetch.fetch_all(self.cache, Server(**{damage: {NAMES[2]}}))
+            self.assertFalse((self.cache / NAMES[2]).exists())
+            self.assertEqual(self.leftovers(), [])
+
+    def test_unreadable_archive(self) -> None:
+        for raw in (b"<html>503</html>", archive()[:40]):
+            with self.assertRaisesRegex(fetch.Failure, "unreadable archive"):
+                fetch.fetch_all(self.cache, Server(raw=raw))
         self.assertEqual(self.leftovers(), [])
 
-    def test_download_failure_names_the_file(self) -> None:
-        with self.assertRaisesRegex(fetch.Failure, f"download failed: {NAMES[1]}"):
-            fetch.fetch_all(self.cache, Server(down={NAMES[1]}))
+    def test_download_failure_names_the_url(self) -> None:
+        with self.assertRaisesRegex(fetch.Failure, "download failed: https://codeload"):
+            fetch.fetch_all(self.cache, Server(down=True))
         self.assertEqual(self.leftovers(), [])
 
     def test_concurrent_runs_share_one_cache(self) -> None:
-        # Both runs download every file at the same moment; neither removes the other's partial file.
+        # Both runs download at the same moment; neither removes the other's partial file.
         gate = threading.Barrier(2)
         server = Server(gate=gate)
         errors: list[BaseException] = []
@@ -124,10 +155,38 @@ class Fetching(Case):
         for t in threads:
             t.join(timeout=30)
         self.assertEqual(errors, [])
-        self.assertEqual(len(server.requests), 2 * len(NAMES))
+        self.assertEqual(len(server.requests), 2)
         for name in NAMES:
             self.assertEqual((self.cache / name).read_bytes(), BODY[name])
         self.assertEqual(self.leftovers(), [])
+
+
+class Backoff(unittest.TestCase):
+    def download(self, outcomes):
+        waits: list[float] = []
+        replies = iter(outcomes)
+
+        def urlopen(request, timeout):
+            reply = next(replies)
+            if isinstance(reply, BaseException):
+                raise reply
+            return contextlib.closing(io.BytesIO(reply))
+
+        with mock.patch.object(fetch.urllib.request, "urlopen", urlopen), \
+                mock.patch.object(fetch.time, "sleep", waits.append):
+            try:
+                return fetch.download(fetch.URL), waits
+            except OSError as error:
+                return error, waits
+
+    def test_waits_double_until_it_succeeds(self) -> None:
+        busy = OSError("HTTP Error 503: Backend.max_conn reached")
+        self.assertEqual(self.download([busy, http.client.IncompleteRead(b""), busy, b"ok"]), (b"ok", [2, 4, 8]))
+
+    def test_gives_up_after_the_last_attempt(self) -> None:
+        error, waits = self.download([OSError("503")] * fetch.ATTEMPTS)
+        self.assertIn("7 attempts: 503", str(error))
+        self.assertEqual(waits, [2, 4, 8, 16, 32, 64])
 
 
 class Main(Case):

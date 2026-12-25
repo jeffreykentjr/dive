@@ -102,7 +102,22 @@ struct Checked {
 const PASS_LIMIT: Duration = Duration::from_secs(10);
 
 fn session(revisions: &[Revision<'_>], trace_file: bool) -> Outcome<Vec<Checked>> {
+    session_with(revisions, trace_file, false)
+}
+
+/// [`session`] under options that keep a layout escape a refusal: one
+/// partition needs the declared layout, so no inferred layout is searched.
+fn refusing(revisions: &[Revision<'_>]) -> Outcome<Vec<Checked>> {
+    session_with(revisions, false, true)
+}
+
+fn session_with(
+    revisions: &[Revision<'_>],
+    trace_file: bool,
+    single_partition: bool,
+) -> Outcome<Vec<Checked>> {
     let mut options = Options::default();
+    options.single_partition = single_partition;
     options.refine_domains = true;
     options.keep_refined_layers = revisions.len() > 1;
     options.trace_file = trace_file;
@@ -380,7 +395,7 @@ fn an_emission_outside_the_whole_domain_is_refused_with_the_refinement_fields() 
     // After a resident revision the changed relation starts again in a
     // fresh manager with the hints, is refused, and starts once more from
     // nothing; alone the pass is refused once Init has its member.
-    let rows = session(&[mail("Next", TYPE), mail("Escapes", TYPE)], false)?;
+    let rows = refusing(&[mail("Next", TYPE), mail("Escapes", TYPE)])?;
     let refused = &rows[1];
     assert_eq!(refused.flow, Flow::Stop(Status::Unsupported));
     assert_eq!(
@@ -408,7 +423,7 @@ fn an_emission_outside_the_whole_domain_is_refused_with_the_refinement_fields() 
             1
         ])
     );
-    let rows = session(&[mail("Escapes", TYPE)], false)?;
+    let rows = refusing(&[mail("Escapes", TYPE)])?;
     assert_eq!(
         fields(
             &rows[0].row,
@@ -581,7 +596,7 @@ fn deadlock_checking_turned_on_rechecks_the_closure() -> Outcome<()> {
 #[test]
 fn a_wider_domain_starts_from_the_hints_it_shares() -> Outcome<()> {
     let base = edit("Init", "Stay", "Keep", TYPE);
-    let rows = session(&[base, edit("Init", "Escape", "Keep", TYPE), base], false)?;
+    let rows = refusing(&[base, edit("Init", "Escape", "Keep", TYPE), base])?;
     assert_eq!(rows.len(), 2);
     assert_eq!(
         fields(&rows[1].row, &["verdict", "reason"]),
