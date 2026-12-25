@@ -260,7 +260,10 @@ fn a_written_predicate_of_the_reached_states_verifies() -> Checked {
 #[test]
 fn routes_that_read_effects_as_exact_keep_the_refusal() -> Checked {
     let folder = Folder::new("exact", UNREACHED, &format!("{CFG}INVARIANT Safe TypeOK\n"))?;
-    refused(folder.check(Strategy::compiled(1))?, BIND);
+    // The compiled search infers a layout that holds the escaping values.
+    let (status, row) = folder.check(Strategy::compiled(1))?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "layout"), "inferred", "{row:?}");
     let (status, row) = folder.check(Strategy::occupancy(None))?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     let mut proof = folder.request(Strategy::Symbolic);

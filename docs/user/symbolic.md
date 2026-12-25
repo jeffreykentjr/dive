@@ -107,6 +107,10 @@ Init, described below, or refused by name.
 from states the search never reaches, as CoffeeCan's
 `[can EXCEPT !.black = @ + 1, !.white = @ - 2]` does from `black = 5,
 white = 2` while every reachable can holds at most `MaxBeanCount` beans. It
+records the states the step leaves from and refuses with `reachable source
+emits an assignment outside finite layout` only when it reaches one that its
+`CONSTRAINT` admits. `--prove-inductive` and `--verify-predicate` refuse the
+same way when the predicate holds such a state. The occupancy and
 records the states the step leaves from. When it reaches one that its
 `CONSTRAINT` admits, it searches again over an inferred layout, so a state
 that breaks the invariant is reported as its violation with a trace;
@@ -115,7 +119,8 @@ under `SYMMETRY` or when a value changes kind, it refuses with `reachable
 source emits an assignment outside finite layout`. `--prove-inductive` and `--verify-predicate` refuse the
 same way when the predicate holds such a state. The compiled, occupancy and
 property-proof routes, and any check under `SYMMETRY`, still refuse such an
-action with `scalar assignment outside finite layout`.
+action with `scalar assignment outside finite layout`; the compiled strategy
+infers a layout instead.
 
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
@@ -124,8 +129,10 @@ variable it does not declare, or no type invariant at all,
 `--strategy symbolic`, `symbolic-path` and a property proof infer the layout
 from Init and grow it by the values reached states assign (`layout:
 "inferred"`). `symbolic` does not do this under `SYMMETRY`, `--prove-inductive`
-or a predicate file, and the other strategies refuse. A symbolic path also
-checks again over an inferred layout when a state leaves the chosen one.
+or a predicate file. `--strategy compiled` infers the layout the same way, also
+not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
+occupancy strategy does not infer one. A symbolic path also checks again over
+an inferred layout when a state leaves the chosen one.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
