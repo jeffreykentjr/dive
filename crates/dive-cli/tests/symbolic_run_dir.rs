@@ -77,7 +77,11 @@ fn each_strategy_writes_files_that_read_back() -> Checked {
         let itf: serde_json::Value =
             serde_json::from_slice(&std::fs::read(run.join("violation.itf.json"))?)?;
         assert_eq!(itf["#meta"]["format"], "ITF", "{strategy}");
-        assert_eq!(itf["states"].as_array().map(Vec::len), Some(3), "{strategy}");
+        assert_eq!(
+            itf["states"].as_array().map(Vec::len),
+            Some(3),
+            "{strategy}"
+        );
         assert_eq!(itf["states"][2]["n"]["#bigint"], "2", "{strategy}");
         let output = std::fs::read_to_string(run.join("MCviolation.out"))?;
         assert!(output.contains("Invariant Small is violated."), "{output}");
@@ -89,7 +93,14 @@ fn each_strategy_writes_files_that_read_back() -> Checked {
     }
     let done = dive(
         &folder,
-        &["check", "Files.tla", "--strategy", "auto", "--run-dir", "auto"],
+        &[
+            "check",
+            "Files.tla",
+            "--strategy",
+            "auto",
+            "--run-dir",
+            "auto",
+        ],
     )?;
     assert_eq!(done.status.code(), Some(2), "{}", text(&done));
     std::fs::remove_dir_all(&folder)?;

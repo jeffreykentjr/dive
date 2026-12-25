@@ -105,7 +105,13 @@ impl RunDir {
         let mut written = Vec::new();
         for suffix in [number.to_string(), String::new()] {
             let contents = [
-                tla(&format!("violation{suffix}"), &module, &doc, &states, self.ctx)?,
+                tla(
+                    &format!("violation{suffix}"),
+                    &module,
+                    &doc,
+                    &states,
+                    self.ctx,
+                )?,
                 tool_output(&doc, &states, self.ctx)?,
                 pretty(&itf(&module.name, &doc)?)?,
                 pretty(&trace)?,
@@ -125,9 +131,16 @@ impl RunDir {
 /// The revision `row` is about: a check of several names it in each row.
 fn row_revision<'a>(request: &'a CheckRequest, row: &Row) -> Result<&'a Revision, String> {
     let named = |index: usize, revision: &Revision| {
-        row.get("module") == Some(&Json::from(super::strategy::symbolic::printed(index, &revision.module)))
+        row.get("module")
+            == Some(&Json::from(super::strategy::symbolic::printed(
+                index,
+                &revision.module,
+            )))
             && row.get("config")
-                == Some(&Json::from(super::strategy::symbolic::printed(index, &revision.config)))
+                == Some(&Json::from(super::strategy::symbolic::printed(
+                    index,
+                    &revision.config,
+                )))
     };
     request
         .revisions
@@ -153,9 +166,8 @@ impl Module {
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let analysis =
-            dive_sema::analyze_file(&revision.module, &super::search_options(revision))
-                .map_err(|error| error.to_string())?;
+        let analysis = dive_sema::analyze_file(&revision.module, &super::search_options(revision))
+            .map_err(|error| error.to_string())?;
         let ir = dive_ir::lower(&analysis).map_err(|error| format!("{error:?}"))?;
         let names = ir
             .module(ir.root())
@@ -168,11 +180,7 @@ impl Module {
 }
 
 /// Each state's values in the order of the document's variables.
-fn states(
-    doc: &TraceDoc,
-    names: &Interner,
-    ctx: Ctx,
-) -> Result<Vec<Vec<(String, Value)>>, String> {
+fn states(doc: &TraceDoc, names: &Interner, ctx: Ctx) -> Result<Vec<Vec<(String, Value)>>, String> {
     doc.states
         .iter()
         .map(|state| {
@@ -209,7 +217,9 @@ fn model_values(value: &J, found: &mut BTreeSet<String>) {
             if let Some(J::String(name)) = members.get("model") {
                 found.insert(name.clone());
             }
-            members.values().for_each(|value| model_values(value, found));
+            members
+                .values()
+                .for_each(|value| model_values(value, found));
         }
         J::Array(items) => items.iter().for_each(|value| model_values(value, found)),
         _ => {}
@@ -240,11 +250,17 @@ fn tla(
 ) -> Result<String, String> {
     let mut body = String::new();
     for (index, state) in states.iter().enumerate() {
-        let _ = write!(body, "\nState{index} ==\n{}", conjuncts(state, "    ", ctx)?);
+        let _ = write!(
+            body,
+            "\nState{index} ==\n{}",
+            conjuncts(state, "    ", ctx)?
+        );
     }
     let mut models = BTreeSet::new();
     for state in &doc.states {
-        state.values().for_each(|value| model_values(value, &mut models));
+        state
+            .values()
+            .for_each(|value| model_values(value, &mut models));
     }
     models.retain(|model| !module.names.contains(model));
     let mut text = format!("---- MODULE {name} ----\nEXTENDS {}", module.name);
@@ -259,7 +275,10 @@ fn tla(
     }
     let _ = write!(text, "\n(* {} *)\n{body}", ending_text(doc.ending.as_ref()));
     if let Some(Ending::Lasso { back_to }) = doc.ending {
-        let _ = write!(text, "\n(* The last state steps back to State{back_to}. *)\n");
+        let _ = write!(
+            text,
+            "\n(* The last state steps back to State{back_to}. *)\n"
+        );
     }
     text.push_str("\n====\n");
     Ok(text)
