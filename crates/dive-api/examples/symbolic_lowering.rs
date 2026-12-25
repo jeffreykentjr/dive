@@ -490,7 +490,14 @@ impl Run<'_> {
                 Datum::Bool(self.member(&x, set, env)?)
             }
             Term::Subset(a, b) => {
-                for x in self.set(a, env)? {
+                let members = self.set(a, env)?;
+                // TLC builds the right side even when nothing is looked up.
+                if members.is_empty()
+                    && !matches!(self.system.terms.get(b), Some(Term::Infinite(_)))
+                {
+                    self.set(b, env)?;
+                }
+                for x in members {
                     if !self.member(&x, b, env)? {
                         return Ok(Datum::Bool(false));
                     }
