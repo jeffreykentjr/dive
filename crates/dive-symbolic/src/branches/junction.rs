@@ -120,16 +120,37 @@ pub(super) fn boolean_alternatives(
     let mut alternatives = Vec::with_capacity(items.len());
     let mut overlapping = false;
     let mut combined = cx.manager.constant(false);
-    for item in disjuncts(cx.ir, items)? {
+    let arms = disjuncts(cx.ir, items)?;
+    let mut branching = None;
+    for &item in &arms {
         let node = eval::node(cx.ir, item)?;
-        let admitted = match &node.expr {
+        let one_test = match &node.expr {
             Expr::Const(_) | Expr::Bool(_) => true,
             _ => plain_guard(cx.ir, item)? || one_path(cx.ir, node, 0)?,
         };
-        require(
-            admitted,
-            &format!("unsupported action guard: {}", node.expr.tag()),
-        )?;
+        if !one_test {
+            branching = Some(node.expr.tag());
+            break;
+        }
+    }
+    if let Some(tag) = branching {
+        // TLC's walk takes each arm in turn, and an arm that branches gives
+        // one witness for each path through it.
+        require(can_count_arms, &format!("unsupported action guard: {tag}"))?;
+        for item in arms {
+            let arm = Call {
+                expr: item,
+                env: call.env,
+                init: false,
+                guard: call.guard.clone(),
+                assigned: call.assigned,
+                action_conjunct: call.action_conjunct,
+            };
+            cx.nested(|cx| dialect::branches(cx, &arm, emit))?;
+        }
+        return Ok(());
+    }
+    for item in arms {
         let value = evaluated(cx, call, item)?;
         let alternative = dialect::boolean(cx, &value)?;
         let shared = cx.manager.and(&alternative, &combined)?;

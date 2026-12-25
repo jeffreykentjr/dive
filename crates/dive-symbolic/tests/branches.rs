@@ -178,9 +178,9 @@ fn shapes() -> Vec<(String, Option<u32>)> {
         (format!(r"\E i \in Colors : {KEEP}"), Some(3)),
         (format!(r"{KEEP} /\ ((TRUE \/ TRUE) = TRUE)"), Some(2)),
         (format!(r"{GUARD} /\ {KEEP}"), Some(3)),
-        (format!(r"{SOME} /\ {KEEP}"), None),
+        (format!(r"{SOME} /\ {KEEP}"), Some(3)),
         (format!(r"{KEEP} /\ {GUARD}"), None),
-        (format!(r"{KEEP} /\ {SOME}"), None),
+        (format!(r"{KEEP} /\ {SOME}"), Some(2)),
         (format!(r"G /\ {KEEP}"), Some(2)),
         (format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"), None),
         (format!(r"Identity({GUARD}) /\ {KEEP}"), None),
@@ -189,8 +189,9 @@ fn shapes() -> Vec<(String, Option<u32>)> {
             format!(r"(IF x=x THEN {GUARD} ELSE FALSE) /\ {KEEP}"),
             Some(3),
         ),
-        (format!(r"(x=x => {GUARD}) /\ {KEEP}"), None),
-        (format!(r"(\A i \in Colors : {GUARD}) /\ {KEEP}"), None),
+        (format!(r"(x=x => {GUARD}) /\ {KEEP}"), Some(3)),
+        (format!(r"(x = A \/ (TRUE /\ {GUARD})) /\ {KEEP}"), Some(4)),
+        (format!(r"(\A i \in Colors : {GUARD}) /\ {KEEP}"), Some(5)),
         (format!(r"UNCHANGED x /\ {GUARD} /\ UNCHANGED got"), Some(3)),
         (format!(r"UNCHANGED x /\ UNCHANGED got /\ {GUARD}"), None),
     ]
@@ -257,10 +258,6 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
             "unsupported action guard: overlapping boolean alternatives",
         ),
         (
-            format!(r"{SOME} /\ {KEEP}"),
-            "choice without assignment in action guard",
-        ),
-        (
             // TLC walks the body of a function constructor as an action.
             format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"),
             "unsupported action guard: FcnApply",
@@ -270,21 +267,8 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
             "CASE with no conditions true",
         ),
         (
-            format!(r"(x=x => {GUARD}) /\ {KEEP}"),
-            "unsupported action guard: Implies",
-        ),
-        (
-            format!(r"(\A i \in Colors : {GUARD}) /\ {KEEP}"),
-            "unsupported action guard: Quant",
-        ),
-        (
             format!(r"Forced({STATE_GUARD})"),
             "unsupported action guard: Local",
-        ),
-        (
-            // An arm that may branch is not one path.
-            format!(r"(x = A \/ (TRUE /\ {GUARD})) /\ {KEEP}"),
-            "unsupported action guard: Junction",
         ),
     ];
     for (action, reason) in cases {
