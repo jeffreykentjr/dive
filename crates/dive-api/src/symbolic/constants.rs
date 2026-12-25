@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use dive_symbolic::{Json, Mode, Row, formats};
 
-use super::request::{CheckRequest, Outcome, Status, Strategy};
+use super::request::{CheckRequest, Outcome, Revision, Status, Strategy};
 use super::strategy::symbolic::printed;
 use crate::ExitConvention;
 
@@ -38,7 +38,7 @@ pub(super) fn run(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Option<
         || request.trace.is_some()
         || request.write_predicate.is_some()
         || request.verify_predicate.is_some()
-        || !behaviorless(request, &revision.config)
+        || !behaviorless(request, revision)
     {
         return None;
     }
@@ -48,6 +48,7 @@ pub(super) fn run(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Option<
         module_paths: revision.module_paths.clone(),
         no_deadlock: revision.no_deadlock,
         config: Some(revision.config.clone()),
+        predicates: revision.predicates.clone(),
         compat_tlc: request.compat_tlc,
         ..crate::CheckRequest::default()
     };
@@ -99,9 +100,10 @@ pub(super) fn run(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Option<
 
 /// Whether the configuration names nothing to explore. A file that cannot
 /// be read or parsed is left to the strategy.
-fn behaviorless(request: &CheckRequest, config: &std::path::Path) -> bool {
+fn behaviorless(request: &CheckRequest, revision: &Revision) -> bool {
     let (reading, _) = super::profile_options(request.profile());
-    std::fs::read_to_string(config)
+    revision
+        .config_text()
         .ok()
         .and_then(|text| dive_config::parse_with(&text, reading).into_config())
         .is_some_and(|cfg| {

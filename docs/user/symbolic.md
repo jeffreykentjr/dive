@@ -294,6 +294,12 @@ A `\A` or `\E` guard over a finite set, such as
 variable is still unassigned: `\E` gives one successor per element that
 holds, and `\A` reads each element's body in turn, so the generated counts
 match TLC's.
+A guard defined without parameters counts once when the checker has already
+computed its Boolean value at start-up. An unused `LET` definition that
+names a variable can prevent that evaluation. For example, a guard
+`G == LET d == x IN TRUE \/ TRUE` contributes two witnesses when an action
+still has a variable to assign. A guard that passes an operator can still
+count once if the operator returns before reading a variable.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator: it is refused with `index outside
@@ -404,6 +410,22 @@ For a set variable whose declared element type has more than 256 members,
 model reaches, restarting with more bits when a new member appears. The final
 pass must cover every reachable state before it reports success. The row adds
 `refinement_rounds` and `learned_members`.
+
+## Choose the predicates
+
+`--init NAME` and `--next NAME` check other predicates than the configuration
+names, without editing it:
+
+```sh
+dive check Counter.tla --strategy symbolic-path --path-bound 1 --init IndInv --next Next
+```
+
+Each one replaces the configuration's `INIT` or `NEXT`, and the check answers as
+it would for a configuration that names them. A `SPECIFICATION` is replaced as a
+whole, fairness included, so it takes both options; where it assumes fairness
+and there is a `PROPERTY`, the check is `unsupported`. `dive check` without a
+strategy takes them too, and `dive validate-trace` needs the same ones to replay
+a trace of such a check.
 
 ## Prove safety by induction
 
@@ -690,7 +712,10 @@ The verdict is `inconclusive`, with a `reason` and exit status 3,
 when the solver answers `unknown` (each question has a fixed resource limit,
 reported as `resource_limit`), when a step from an arbitrary typed state breaks
 an invariant, or when some operator could be applied outside its domain or
-type or some values that do not compare could be compared. A counterexample
+type or some values that do not compare could be compared. For example,
+when `x` is an integer, `x \notin [a : {}]` tests a non-record for membership
+in a record set. The check is inconclusive even though the set is empty.
+A counterexample
 with an integer beyond 64 bits is also `inconclusive`. Constructs without an encoding are refused by name, among them recursive
 operators, folds, `ACTION_CONSTRAINT`, `CHOOSE` with more than one witness
 over non-integers, and `\o`, `SubSeq` and `SelectSeq`.

@@ -1,0 +1,38 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/UnusedCopyValue/UnusedCopyValue.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/UnusedCopyValue/UnusedCopyValue.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    },
+    {
+      "path": "specifications/UnusedCopyValue/UnusedCopyValueBase.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/UnusedCopyValue/UnusedCopyValueMid.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/UnusedCopyValue/UnusedCopyValueTop.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}

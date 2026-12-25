@@ -202,7 +202,9 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         // arguments once, before the search (`processConstantDefns`), and
         // reads its value wherever it stands: one test, one witness, however
         // many of its disjuncts hold. A `LET` definition is walked.
-        Expr::Def(_) if node.level == Level::Constant => {
+        // One that names a state variable, as in an unused `LET` value, is
+        // not evaluated before the search, and is walked.
+        Expr::Def(def) if node.level == Level::Constant && !names_state(ir, *def) => {
             return yield_guard(cx, call, emit);
         }
         Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
@@ -250,7 +252,11 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             return emit(cx, active, call.assigned);
         }
         // Out of line, so that this recursive walk keeps a small frame.
-        Expr::Quant { kind, bounds, body } if !call.init && node.level == Level::State => {
+        // TLC walks a constant-level quantifier as it walks one over the
+        // state.
+        Expr::Quant { kind, bounds, body }
+            if !call.init && matches!(node.level, Level::Constant | Level::State) =>
+        {
             let forall = matches!(kind, QuantKind::Forall);
             return state_quantifier(cx, call, forall, bounds, *body, emit);
         }
@@ -529,6 +535,43 @@ fn false_arm(cx: &mut Cx<'_>, call: &Call<'_>, formula: ExprId) -> Result<bool, 
         }
     }
     Ok(false)
+}
+
+/// Whether the body of `def` names a state variable, itself or through the
+/// definitions and `LET` values it names.
+pub(crate) fn names_state(ir: &dive_ir::Ir, def: dive_ir::DefId) -> bool {
+    let mut seen = std::collections::HashSet::from([def]);
+    let mut pending = vec![ir.def(def).body];
+    while let Some(expr) = pending.pop() {
+        let node = ir.expr(expr);
+        let mut defs = Vec::new();
+        match node {
+            Expr::Var { .. } => return true,
+            Expr::Def(d) => defs.push(*d),
+            Expr::Let { defs: local, .. } => defs.extend(local.iter().copied()),
+            _ => {}
+        }
+        // The binder's level calculation follows the callee but skips
+        // operator arguments. Even a callee that applies one may produce
+        // a start-up value by short-circuiting before a state read.
+        let refs = match node {
+            Expr::Apply { callee, .. } => vec![callee],
+            _ => node.op_refs(),
+        };
+        for op in refs {
+            if let OpRef::Def(d) = op {
+                defs.push(*d);
+            }
+        }
+        for d in defs {
+            let own = ir.def(d);
+            if own.std.is_none() && seen.insert(d) {
+                pending.push(own.body);
+            }
+        }
+        node.for_each_child(|child| pending.push(child));
+    }
+    false
 }
 
 /// The most definitions [`false_arm`] follows.
