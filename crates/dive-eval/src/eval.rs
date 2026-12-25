@@ -1136,10 +1136,12 @@ impl Core {
             // evaluates at every use.
             return self.eval_def_body(env, st, r, e);
         }
-        if let Some(v) = self.def_values.get(&d) {
+        // Start-up replaces a configured value where TLC's does (`C <- D` on
+        // a `D` with a module-scoped value, D-071), so its result comes first.
+        if let Some(v) = self.startup[d.index()].get() {
             return Ok(Ev::V(v.clone()));
         }
-        if let Some(v) = self.startup[d.index()].get() {
+        if let Some(v) = self.def_values.get(&d) {
             return Ok(Ev::V(v.clone()));
         }
         self.eval_def_body(env, st, d, e)
