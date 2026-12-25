@@ -12,6 +12,8 @@ Small == x < 8
 Init == x = 0
 Next == x < 3 /\ x' = x + 1
 Step == x < 8 /\ x' = x + 2
+Spec == Init /\ [][Next]_x /\ WF_x(Next)
+Reaches == <>(x = 3)
 ====
 ";
 
@@ -85,5 +87,20 @@ fn every_route_reads_the_named_predicates() -> std::io::Result<()> {
     assert_eq!(done.status.code(), Some(0), "{}", text(&done));
     let done = dive(&folder, &validate)?;
     assert_ne!(done.status.code(), Some(0), "{}", text(&done));
+    // Fairness is not dropped from under a property.
+    std::fs::write(
+        folder.join("Roles.cfg"),
+        "SPECIFICATION Spec\nPROPERTY Reaches\n",
+    )?;
+    let named = ["--init", "Init", "--next", "Next"];
+    for route in routes {
+        let args = [&["check", "Roles.tla"][..], route, &named].concat();
+        let done = dive(&folder, &args)?;
+        assert_eq!(done.status.code(), Some(3), "{args:?}: {}", text(&done));
+        assert!(text(&done).contains("fairness"), "{}", text(&done));
+    }
+    let done = dive(&folder, &[&validate[..], &named].concat())?;
+    assert_ne!(done.status.code(), Some(0), "{}", text(&done));
+    assert!(text(&done).contains("fairness"), "{}", text(&done));
     std::fs::remove_dir_all(&folder)
 }

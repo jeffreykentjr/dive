@@ -406,7 +406,8 @@ dive check Counter.tla --strategy symbolic-path --path-bound 1 --init IndInv --n
 
 Each one replaces the configuration's `INIT` or `NEXT`, and the check answers as
 it would for a configuration that names them. A `SPECIFICATION` is replaced as a
-whole, fairness included, so it takes both options. `dive check` without a
+whole, fairness included, so it takes both options; where it assumes fairness
+and there is a `PROPERTY`, the check is `unsupported`. `dive check` without a
 strategy takes them too, and `dive validate-trace` needs the same ones to replay
 a trace of such a check.
 

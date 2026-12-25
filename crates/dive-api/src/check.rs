@@ -835,6 +835,17 @@ fn check_file_on_stack(
             return Ok(report);
         }
     };
+    if !req.predicates.is_empty() {
+        let bytes = std::fs::read(&cfg_path).map_err(|error| crate::ApiError::Io {
+            path: report.config.clone(),
+            error,
+        })?;
+        if let Some(feature) =
+            crate::config::dropped_fairness(&ir, &bytes, &req.predicates, profile)
+        {
+            return Err(crate::ApiError::Unsupported { feature });
+        }
+    }
     report.recorded_java_time = dive_model::reads_java_time(&ir, &model)
         .then_some(report.opts.java_time)
         .flatten();

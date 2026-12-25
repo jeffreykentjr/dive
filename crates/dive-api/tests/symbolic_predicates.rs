@@ -25,6 +25,8 @@ Next == x < 3 /\ x' = x + 1
 Start == x \in 4..5
 Step == x < 8 /\ x' = x + 2
 Spec == Init /\ [][Next]_x
+Fair == Spec /\ WF_x(Next)
+Reaches == <>(x = 3)
 ====
 ";
 
@@ -211,6 +213,46 @@ fn predicates_that_cannot_stand_in_are_usage_errors() -> Checked {
     ] {
         let request = request(&dir.0, Strategy::Symbolic, &named);
         assert!(symbolic::check(&request, &mut |_| {}).is_err(), "{named:?}");
+    }
+    Ok(())
+}
+
+/// Replacing a `SPECIFICATION` drops its fairness, so no temporal property is
+/// then checked under it. Without fairness, or without a property, it is
+/// replaced.
+#[test]
+fn fairness_is_not_dropped_from_under_a_property() -> Checked {
+    let dir = folder("fairness")?;
+    let named = predicates(Some("Init"), Some("Next"));
+    let core = |named: &Predicates| {
+        dive_api::check_file(&dive_api::CheckRequest {
+            file: dir.0.join("Roles.tla"),
+            config: Some(dir.0.join("Roles.cfg")),
+            predicates: named.clone(),
+            ..dive_api::CheckRequest::default()
+        })
+    };
+    std::fs::write(
+        dir.0.join("Roles.cfg"),
+        format!("SPECIFICATION Fair\nPROPERTY Reaches\n{TAIL}"),
+    )?;
+    for strategy in [Strategy::Symbolic, Strategy::auto(1)] {
+        let (outcome, rows) = run(&request(&dir.0, strategy, &named))?;
+        assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
+        let reason = rows.first().and_then(|row| row.get("reason"));
+        assert!(format!("{reason:?}").contains("fairness"), "{rows:?}");
+    }
+    let refused = core(&named).err().map(|error| error.to_string());
+    assert!(
+        refused.as_deref().is_some_and(|why| why.contains("fairness")),
+        "{refused:?}"
+    );
+    for config in [
+        format!("SPECIFICATION Spec\nPROPERTY Reaches\n{TAIL}"),
+        format!("SPECIFICATION Fair\n{TAIL}"),
+    ] {
+        std::fs::write(dir.0.join("Roles.cfg"), &config)?;
+        assert!(core(&named).is_ok(), "{config}");
     }
     Ok(())
 }

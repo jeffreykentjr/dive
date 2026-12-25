@@ -79,6 +79,15 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
         }
         outer(&row);
     };
+    if let Some(reason) = request
+        .revisions
+        .iter()
+        .find_map(|revision| super::dropped_fairness(revision, request.profile()))
+    {
+        let error = Error::refusal(reason);
+        rows(&Row::terminal(&error));
+        return Ok(Outcome::Done(error.status()));
+    }
     let fallback = Fallback::default();
     let mut request = request.clone();
     request.budget.fallback = Arc::clone(&fallback);

@@ -217,6 +217,28 @@ impl SpecModel {
             error,
         })?;
         let text = crate::config::with_predicates(text, &opts.predicates, cfg_options(opts))?;
+        if !opts.predicates.is_empty()
+            && analysis.accepted()
+            && let Ok(ir) = dive_ir::lower(&analysis)
+        {
+            let original = std::fs::read(cfg).map_err(|error| ApiError::Io {
+                path: cfg.display().to_string(),
+                error,
+            })?;
+            let profile = if opts.compat_tlc {
+                dive_eval::Profile::Tlc
+            } else {
+                dive_eval::Profile::Dive
+            };
+            if let Some(feature) = crate::config::dropped_fairness(
+                &Arc::new(ir),
+                &original,
+                &opts.predicates,
+                profile,
+            ) {
+                return Err(ApiError::Unsupported { feature });
+            }
+        }
         let (_, parsed) = dive_config::parse_bytes_with(&text, cfg_options(opts));
         Self::bind_hosted(&shown, &analysis, parsed, opts, host, only)
     }

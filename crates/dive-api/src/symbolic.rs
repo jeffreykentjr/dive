@@ -1101,6 +1101,24 @@ pub(in crate::symbolic) fn read_and_bind(
     on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))
 }
 
+/// [`dropped_fairness`](crate::config::dropped_fairness) of the files of
+/// `revision`. Files that cannot be read or lowered are the strategy's to
+/// report.
+fn dropped_fairness(revision: &Revision, profile: Profile) -> Option<String> {
+    if revision.predicates.is_empty() {
+        return None;
+    }
+    let analysis =
+        dive_sema::analyze_file(&revision.module, &search_options(revision)).ok()?;
+    let ir = lower(&analysis).ok()?;
+    let config = std::fs::read(&revision.config).ok()?;
+    let profile = match profile {
+        Profile::Tlc => dive_eval::Profile::Tlc,
+        Profile::Default => dive_eval::Profile::Dive,
+    };
+    crate::config::dropped_fairness(&ir, &config, &revision.predicates, profile)
+}
+
 /// Where the modules of `revision` are searched for.
 fn search_options(revision: &Revision) -> dive_sema::Options {
     dive_sema::Options {

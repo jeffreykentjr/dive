@@ -2826,4 +2826,6 @@ line, as in Apalache. Where the configuration has a `SPECIFICATION`, Apalache
 ignores both options. dive does what they say: together they replace the
 `SPECIFICATION`, its fairness included, and one without the other is a usage
 error, because a `SPECIFICATION` has no statement for the other predicate to
-keep. TLC has no such options.
+keep. Where that `SPECIFICATION` assumes fairness and the configuration has a
+`PROPERTY`, dive refuses the run as `unsupported`: the property would be
+checked without the fairness. TLC has no such options.

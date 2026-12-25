@@ -89,6 +89,47 @@ pub(crate) fn with_predicates(
         })
 }
 
+/// Why `predicates` cannot replace the `SPECIFICATION` of `config`: it
+/// assumes fairness, or another temporal formula, which a `PROPERTY` would
+/// then be checked without. A specification that does not bind cannot be
+/// shown to assume none.
+pub(crate) fn dropped_fairness(
+    ir: &std::sync::Arc<dive_ir::Ir>,
+    config: &[u8],
+    predicates: &dive_config::Predicates,
+    profile: dive_eval::Profile,
+) -> Option<String> {
+    if predicates.is_empty() {
+        return None;
+    }
+    let (_, parsed) = dive_config::parse_bytes_with(config, cfg_options(profile));
+    let cfg = parsed.into_config()?;
+    let name = &cfg.specification.as_ref()?.text;
+    if cfg.properties.is_empty() {
+        return None;
+    }
+    let options = match profile {
+        dive_eval::Profile::Tlc => dive_model::BindOptions::tlc(),
+        dive_eval::Profile::Dive => dive_model::BindOptions::dive(),
+    };
+    // Binding walks expressions recursively.
+    let assumes_none = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(dive_eval::RECOMMENDED_STACK)
+            .spawn_scoped(scope, || {
+                dive_model::bind_reachable(std::sync::Arc::clone(ir), &cfg, &options)
+                    .is_ok_and(|model| model.temporals.is_empty())
+            })
+            .is_ok_and(|thread| thread.join().unwrap_or(false))
+    });
+    (!assumes_none).then(|| {
+        format!(
+            "--init and --next in place of SPECIFICATION {name} with a PROPERTY: \
+             its fairness would be dropped"
+        )
+    })
+}
+
 impl ConfigReport {
     /// Whether TLC's cfg reader accepts the file.
     #[must_use]
