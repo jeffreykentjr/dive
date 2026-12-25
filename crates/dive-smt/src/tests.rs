@@ -269,7 +269,19 @@ fn nested_values_that_do_not_compare_are_asked_as_faults() {
     let nat = terms.intern(Term::Infinite(Infinite::Nat));
     let nested = terms.intern(Term::Enumerate(vec![(yes, set_x)]));
     let after_nat = terms.intern(Term::SetOp(SetOp::Union, nat, nested));
+    // A record set is not enumerated in TLC, so `Int` is asked for the
+    // record first and cannot say.
+    let item = terms.intern(Term::Bound(BindId(2)));
+    let field = terms.intern(Term::Record(vec![("a".to_owned(), item)]));
+    let record_set = terms.intern(Term::Map {
+        binds: vec![(BindId(2), set_x)],
+        body: field,
+    });
+    let entry = terms.intern(Term::Record(vec![("a".to_owned(), x)]));
+    let int = terms.intern(Term::Infinite(Infinite::Int));
+    let after_int = terms.intern(Term::SetOp(SetOp::Union, int, record_set));
     let cases = [
+        (terms.intern(Term::Member(entry, after_int)), true),
         (terms.intern(Term::Member(x, asked)), true),
         (terms.intern(Term::Subset(none, kept)), true),
         (terms.intern(Term::Member(x, after_nat)), true),

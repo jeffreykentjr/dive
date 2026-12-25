@@ -452,18 +452,28 @@ impl<'a> Eval<'a> {
         })
     }
 
-    /// Whether TLC holds `set` enumerated: it puts such an operand of a union
-    /// first when the other is not, so that one is asked for a member first.
-    /// A record set is a map here and counts as enumerated, which only asks
-    /// for more.
-    fn enumerated(&self, set: TermId) -> Outcome<bool> {
+    /// Whether TLC holds `set` enumerated, where its form settles that. TLC
+    /// asks an enumerated operand of a union for a member first. A constant
+    /// set, a written one and an interval are; `Nat`, `SUBSET` and `[S -> T]`
+    /// are not; a record set and a set map look alike here.
+    fn enumerated(&self, set: TermId) -> Outcome<Option<bool>> {
         Ok(match self.term(set)? {
-            Term::Infinite(_) | Term::PowerSet(_) | Term::FunctionSet(..) => false,
-            Term::Filter { domain, .. } => self.enumerated(*domain)?,
-            Term::SetOp(SetOp::Union, a, b) => self.enumerated(*a)? && self.enumerated(*b)?,
-            Term::SetOp(SetOp::Intersect, a, b) => self.enumerated(*a)? || self.enumerated(*b)?,
-            Term::SetOp(SetOp::Difference, a, _) => self.enumerated(*a)?,
-            _ => true,
+            Term::Const(_) | Term::Enumerate(_) | Term::Interval(..) => Some(true),
+            Term::Infinite(_) | Term::PowerSet(_) | Term::FunctionSet(..) => Some(false),
+            Term::SetOp(op, a, b) => {
+                let (a, b) = (self.enumerated(*a)?, self.enumerated(*b)?);
+                match (op, a, b) {
+                    (SetOp::Union, Some(true), Some(true))
+                    | (SetOp::Intersect, Some(true), _)
+                    | (SetOp::Intersect, _, Some(true)) => Some(true),
+                    (SetOp::Union, Some(false), _)
+                    | (SetOp::Union, _, Some(false))
+                    | (SetOp::Intersect, Some(false), Some(false)) => Some(false),
+                    (SetOp::Difference, a, _) => a,
+                    _ => None,
+                }
+            }
+            _ => None,
         })
     }
 
@@ -550,17 +560,26 @@ impl<'a> Eval<'a> {
                 all
             }
             Term::SetOp(op, a, b) => {
-                let swap = *op == SetOp::Union && !self.enumerated(*a)? && self.enumerated(*b)?;
-                let (a, b) = if swap { (b, a) } else { (a, b) };
-                let left = self.member(x, *a)?;
+                // A union asks its second operand first where only that one
+                // is enumerated. Where that is not settled, ask both.
+                let (mut first, mut second, mut both) = (*a, *b, false);
+                if *op == SetOp::Union {
+                    match (self.enumerated(*a)?, self.enumerated(*b)?) {
+                        (Some(true), _) | (Some(false), Some(false)) => {}
+                        (Some(false), Some(true)) => (first, second) = (second, first),
+                        _ => both = true,
+                    }
+                }
+                let left = self.member(x, first)?;
                 // The right operand is asked only when the left does not
                 // settle the answer.
                 let reached = match op {
+                    SetOp::Union if both => Script::truth(true),
                     SetOp::Union => self.script.not(&left),
                     SetOp::Intersect | SetOp::Difference => left.clone(),
                 };
                 self.build(set)?;
-                let right = self.under(&reached, |e| e.member(x, *b))?;
+                let right = self.under(&reached, |e| e.member(x, second))?;
                 match op {
                     SetOp::Union => self.script.or(&left, &right),
                     SetOp::Intersect => self.script.and(&left, &right),

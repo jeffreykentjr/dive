@@ -81,6 +81,14 @@ SPECIAL = (
     '{<<x + 1>>} # {0 - x}',
     '[p |-> "a", q |-> (x = 1)] \\notin [p : 0..3, q : BOOLEAN]',
     '<<x>> \\notin {m2, <<2>>}',
+    '[a |-> x] \\in (Int \\cup [a : {x}]) \\/ TRUE',
+    '[a |-> x] \\notin (Nat \\cup [a : {x}]) \\/ TRUE',
+    '{} \\in (Nat \\cup ({m2} \\cup UNION {SUBSET {x}})) \\/ TRUE',
+    '{} \\in ([{1} -> Nat] \\cup UNION {SUBSET {x}}) \\/ TRUE',
+    '\\A v \\in ({} \\cap ({"a"} \\ {x})) : TRUE',
+    '\\A v \\in ({x} \\cup {"a"}) : TRUE',
+    '\\E v \\in ({} \\cap ({"a"} \\ {x})) : TRUE',
+    '"a" \\in (Nat \\cup {v : v \\in {"a"}}) \\/ TRUE',
     'x \\in (Nat \\cup {{x}}) \\/ TRUE',
     'x \\in ({x} \\cup Nat) \\/ TRUE',
     '"a" \\in (Nat \\cup {"a"}) \\/ TRUE',
@@ -153,26 +161,35 @@ def cross() -> list[str]:
     return [f"x = 1 /\\ ({case})" for case in (*built, *products)]
 
 
+#: Marks a case whose predicate guards an action instead of being invariant.
+ACTION = "ACTION "
+
+
 def cases() -> list[str]:
     """Every predicate, in a fixed order."""
     generated = (
         operator.format(wrapper.format("x"), wrapper.format(atom))
         for wrapper, atom, operator in itertools.product(WRAPPERS, ATOMS, OPERATORS)
     )
-    return list(dict.fromkeys([*SPECIAL, *generated, *cross()]))
+    actions = (ACTION + case for case in (*SPECIAL, *cross()))
+    return list(dict.fromkeys([*SPECIAL, *generated, *cross(), *actions]))
 
 
 def module(predicate: str) -> tuple[str, str]:
     """The module and configuration of one case."""
+    inv, step = predicate, "x' = x"
+    if predicate.startswith(ACTION):
+        # The second disjunct keeps a false predicate from being a deadlock.
+        inv, step = "TRUE", f"(({predicate.removeprefix(ACTION)}) /\\ x' = x) \\/ x' = x"
     text = (
         "---- MODULE Case ----\n"
         "EXTENDS Integers, Sequences, FiniteSets\n"
         "CONSTANT m2\n"
         "VARIABLE x\n"
         "TypeOK == x \\in {1}\n"
-        f"Inv == {predicate}\n"
+        f"Inv == {inv}\n"
         "Init == x = 1\n"
-        "Next == x' = x\n"
+        f"Next == {step}\n"
         "====\n"
     )
     return text, "CONSTANT m2 = m2\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"

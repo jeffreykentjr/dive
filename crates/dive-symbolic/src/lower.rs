@@ -147,8 +147,8 @@ impl Lower<'_> {
     /// enumerate is an error. For each of several domains this is a condition
     /// to be raised as a fault: one that never holds and reads the domain, so
     /// that a backend evaluates it, or one that always holds.
-    fn unbuilt(&mut self, domains: &[(u32, TermId)]) -> Vec<TermId> {
-        if domains.len() < 2 {
+    fn unbuilt(&mut self, domains: &[(u32, TermId)], least: usize) -> Vec<TermId> {
+        if domains.len() < least {
             return Vec::new();
         }
         domains
@@ -183,14 +183,19 @@ impl Lower<'_> {
     }
 
     fn build_all(&mut self, domains: &[(u32, TermId)]) {
-        for never in self.unbuilt(domains) {
+        for never in self.unbuilt(domains, 2) {
             self.fault(never);
         }
     }
 
     /// [`Self::build_all`] in action position.
-    fn build_all_on(&mut self, domains: &[(u32, TermId)], path: &mut Path) -> R<()> {
-        for never in self.unbuilt(domains) {
+    fn build_all_on(
+        &mut self,
+        domains: &[(u32, TermId)],
+        least: usize,
+        path: &mut Path,
+    ) -> R<()> {
+        for never in self.unbuilt(domains, least) {
             let mut items = path.guard.clone();
             items.push(never);
             let when = self.and(items);
@@ -1075,7 +1080,12 @@ impl Lower<'_> {
         for &(slot, d) in bounds {
             domains.push((slot, self.on_path(d, env, &mut path)?));
         }
-        self.build_all_on(&domains, &mut path)?;
+        // The members read below need not evaluate a domain that is not a
+        // constant, which TLC does even when it has none.
+        let unread = domains
+            .iter()
+            .any(|&(_, d)| !matches!(self.terms.get(d), Some(Term::Const(_))));
+        self.build_all_on(&domains, if unread { 1 } else { 2 }, &mut path)?;
         let mut envs = vec![(env.clone(), Vec::new())];
         for (slot, domain) in domains {
             let Some((members, exact)) = self.members_of(domain) else {
@@ -1227,7 +1237,7 @@ impl Lower<'_> {
                 for (slot, d) in Self::single(bounds)? {
                     domains.push((slot, self.on_path(d, env, &mut path)?));
                 }
-                self.build_all_on(&domains, &mut path)?;
+                self.build_all_on(&domains, 2, &mut path)?;
                 let mut env = env.clone();
                 for (slot, domain) in domains {
                     let bind = self.fresh();

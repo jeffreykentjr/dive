@@ -210,3 +210,20 @@ Inv == \A a \in {}, b \in Nat : a = b
         Some(&Term::Const(Datum::Bool(true)))
     );
 }
+
+#[test]
+fn an_action_builds_the_domain_of_a_quantifier_with_no_members() {
+    let system = lower(
+        r#"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 1
+Next == (\A v \in ({} \cap ({"a"} \ {x})) : TRUE) /\ x' = x
+Inv == x = 1
+====
+"#,
+        CFG,
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert_eq!(system.actions[0].branches[0].faults.len(), 1);
+}
