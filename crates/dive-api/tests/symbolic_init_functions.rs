@@ -401,7 +401,8 @@ TypeOK == x \in 0..1 /\ y \in 0..1
         );
         write(&dir.0, &source, &config)?;
         for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
-            let request = CheckRequest::new(dir.0.join("Ring.tla"), dir.0.join("Ring.cfg"), strategy);
+            let request =
+                CheckRequest::new(dir.0.join("Ring.tla"), dir.0.join("Ring.cfg"), strategy);
             let mut rows = Vec::new();
             let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
             assert_eq!(outcome, Outcome::Done(Status::Success), "{init}: {rows:?}");
