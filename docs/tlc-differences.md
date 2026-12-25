@@ -1923,6 +1923,14 @@ dive reads `H` as the body of `B`, which is 1, and `B` as `E`, which is 4.
 TLC reads 1 for both, because computing the constant `H` overwrites the entry
 on `B`. This holds under `--compat=tlc` too.
 
+A module-scoped value can also be a target. For example, replace
+`B <- [M] E` with `B = [M] 4`. In the default profile, `H` still reads 1
+and `B` reads 4. With a declared `CONSTANT H`, TLC can overwrite the value
+on `B` while computing `H`. For this value assignment, `--compat=tlc`
+follows TLC and can report 1 for both. If the body of `B` is a numeral or
+string literal, such as `B == 1`, both profiles and TLC read 4 for both
+names.
+
 ---
 
 ## D-069: A self-referential substitution that never stops
