@@ -280,7 +280,14 @@ fn nested_values_that_do_not_compare_are_asked_as_faults() {
     let entry = terms.intern(Term::Record(vec![("a".to_owned(), x)]));
     let int = terms.intern(Term::Infinite(Infinite::Int));
     let after_int = terms.intern(Term::SetOp(SetOp::Union, int, record_set));
+    // A constant may stand for a record set the configuration substitutes.
+    let substituted = terms.intern(Term::Const(Datum::set(vec![Datum::Record(vec![(
+        "a".to_owned(),
+        Datum::Int(1.into()),
+    )])])));
+    let after_substituted = terms.intern(Term::SetOp(SetOp::Union, int, substituted));
     let cases = [
+        (terms.intern(Term::Member(entry, after_substituted)), true),
         (terms.intern(Term::Member(entry, after_int)), true),
         (terms.intern(Term::Member(x, asked)), true),
         (terms.intern(Term::Subset(none, kept)), true),

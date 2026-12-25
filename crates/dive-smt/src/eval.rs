@@ -453,12 +453,13 @@ impl<'a> Eval<'a> {
     }
 
     /// Whether TLC holds `set` enumerated, where its form settles that. TLC
-    /// asks an enumerated operand of a union for a member first. A constant
-    /// set, a written one and an interval are; `Nat`, `SUBSET` and `[S -> T]`
-    /// are not; a record set and a set map look alike here.
+    /// asks an enumerated operand of a union for a member first. A written
+    /// set and an interval are; `Nat`, `SUBSET` and `[S -> T]` are not. A
+    /// record set and a set map look alike here, as does a constant
+    /// substituted by any of them and one the configuration lists.
     fn enumerated(&self, set: TermId) -> Outcome<Option<bool>> {
         Ok(match self.term(set)? {
-            Term::Const(_) | Term::Enumerate(_) | Term::Interval(..) => Some(true),
+            Term::Enumerate(_) | Term::Interval(..) => Some(true),
             Term::Infinite(_) | Term::PowerSet(_) | Term::FunctionSet(..) => Some(false),
             Term::SetOp(op, a, b) => {
                 let (a, b) = (self.enumerated(*a)?, self.enumerated(*b)?);
