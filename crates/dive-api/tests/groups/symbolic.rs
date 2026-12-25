@@ -77,6 +77,8 @@ mod symbolic_formats;
 mod symbolic_fragment;
 #[path = "../symbolic_front_end.rs"]
 mod symbolic_front_end;
+#[path = "../symbolic_function_guard.rs"]
+mod symbolic_function_guard;
 #[path = "../symbolic_golden/mod.rs"]
 mod symbolic_golden;
 #[path = "../symbolic_guarded_assignment.rs"]
@@ -187,8 +189,6 @@ mod symbolic_std_guards;
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
 mod symbolic_substitution;
-#[path = "../symbolic_function_guard.rs"]
-mod symbolic_function_guard;
 #[path = "../symbolic_tlc_module.rs"]
 mod symbolic_tlc_module;
 #[path = "../symbolic_tuple_equality.rs"]

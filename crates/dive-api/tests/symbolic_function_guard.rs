@@ -21,7 +21,18 @@ fn repository(path: &str) -> PathBuf {
 
 #[test]
 fn function_guards_agree_with_tlc() {
-    for model in ["StateFunction", "StateFunctionBad", "StateConstructor", "StateConstructorBad", "TwoArguments", "TwoArgumentsBad", "ConstantFunction", "ConstantFunctionBad", "FunctionArm", "FunctionArmBad"] {
+    for model in [
+        "StateFunction",
+        "StateFunctionBad",
+        "StateConstructor",
+        "StateConstructorBad",
+        "TwoArguments",
+        "TwoArgumentsBad",
+        "ConstantFunction",
+        "ConstantFunctionBad",
+        "FunctionArm",
+        "FunctionArmBad",
+    ] {
         let directory = repository(&format!(
             "conformance/corpus/symbolic-function-guard/specifications/{model}"
         ));
