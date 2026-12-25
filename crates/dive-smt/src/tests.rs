@@ -8,7 +8,7 @@
 use dive_ir::{ExprId, VarId};
 use dive_symbolic::datum::Datum;
 use dive_symbolic::system::{Action, Branch, Choice, Predicate, System, Update, VarDecl};
-use dive_symbolic::term::{ArithOp, BindId, CmpOp, Frame, SetOp, Term, Terms};
+use dive_symbolic::term::{ArithOp, BindId, CmpOp, Frame, Infinite, SetOp, Term, Terms};
 
 use crate::{Answer, Question, Verdict, bounded, induction};
 
@@ -244,7 +244,54 @@ fn nested_values_that_do_not_compare_are_asked_as_faults() {
     let none = terms.intern(Term::Const(Datum::set(Vec::new())));
     let unbuilt = terms.intern(Term::Interval(x, a));
     let either = terms.intern(Term::SetOp(SetOp::Union, ones, unbuilt));
+    let flags = terms.intern(Term::Enumerate(vec![(yes, is_one)]));
+    let mixed_union = terms.intern(Term::SetOp(SetOp::Union, flags, ones));
+    let mixed_difference = terms.intern(Term::SetOp(SetOp::Difference, set_x, set_a));
+    let inner = terms.intern(Term::SetOp(SetOp::Union, set_x, set_a));
+    let mixed_intersection = terms.intern(Term::SetOp(SetOp::Intersect, none, inner));
+    // `[a : {}, b : x .. "a"]`, as the lowering writes a record set.
+    let first = terms.intern(Term::Bound(BindId(0)));
+    let second = terms.intern(Term::Bound(BindId(1)));
+    let record = terms.intern(Term::Record(vec![
+        ("a".to_owned(), first),
+        ("b".to_owned(), second),
+    ]));
+    let product = terms.intern(Term::Map {
+        binds: vec![(BindId(0), none), (BindId(1), unbuilt)],
+        body: record,
+    });
+    // TLC asks `SUBSET` about each member of the other operand, and puts an
+    // enumerated operand of a union first.
+    let model = terms.intern(Term::Const(Datum::set(vec![Datum::Model("m".into())])));
+    let powerset = terms.intern(Term::PowerSet(set_x));
+    let asked = terms.intern(Term::SetOp(SetOp::Difference, model, powerset));
+    let kept = terms.intern(Term::SetOp(SetOp::Intersect, powerset, model));
+    let nat = terms.intern(Term::Infinite(Infinite::Nat));
+    let nested = terms.intern(Term::Enumerate(vec![(yes, set_x)]));
+    let after_nat = terms.intern(Term::SetOp(SetOp::Union, nat, nested));
+    // A record set is not enumerated in TLC, so `Int` is asked for the
+    // record first and cannot say.
+    let item = terms.intern(Term::Bound(BindId(2)));
+    let field = terms.intern(Term::Record(vec![("a".to_owned(), item)]));
+    let record_set = terms.intern(Term::Map {
+        binds: vec![(BindId(2), set_x)],
+        body: field,
+    });
+    let entry = terms.intern(Term::Record(vec![("a".to_owned(), x)]));
+    let int = terms.intern(Term::Infinite(Infinite::Int));
+    let after_int = terms.intern(Term::SetOp(SetOp::Union, int, record_set));
+    // A constant may stand for a record set the configuration substitutes.
+    let substituted = terms.intern(Term::Const(Datum::set(vec![Datum::Record(vec![(
+        "a".to_owned(),
+        Datum::Int(1.into()),
+    )])])));
+    let after_substituted = terms.intern(Term::SetOp(SetOp::Union, int, substituted));
     let cases = [
+        (terms.intern(Term::Member(entry, after_substituted)), true),
+        (terms.intern(Term::Member(entry, after_int)), true),
+        (terms.intern(Term::Member(x, asked)), true),
+        (terms.intern(Term::Subset(none, kept)), true),
+        (terms.intern(Term::Member(x, after_nat)), true),
         (terms.intern(Term::Eq(tuple_a, tuple_flag)), true),
         (terms.intern(Term::Eq(set_tuple, set_x)), true),
         (terms.intern(Term::Eq(set_x, set_a)), true),
@@ -252,6 +299,12 @@ fn nested_values_that_do_not_compare_are_asked_as_faults() {
         // Nothing is looked up in the right side, which TLC still builds.
         (terms.intern(Term::Subset(none, unbuilt)), true),
         (terms.intern(Term::Member(x, either)), true),
+        // The operator compares across its operands, though neither the
+        // empty left side nor the empty intersection is looked into.
+        (terms.intern(Term::Subset(none, mixed_union)), true),
+        (terms.intern(Term::Subset(none, mixed_difference)), true),
+        (terms.intern(Term::Member(x, mixed_intersection)), true),
+        (terms.intern(Term::Member(x, product)), true),
         (terms.intern(Term::Eq(tuple_x, tuple_x)), false),
     ];
     for (holds, faults) in cases {

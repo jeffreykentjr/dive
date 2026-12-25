@@ -32,6 +32,7 @@
 //!
 //! [`EVAL_DEPTH_LIMIT`]: crate::limits::EVAL_DEPTH_LIMIT
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use dive_ir::{
@@ -336,6 +337,13 @@ pub fn apply(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let (bound, through) = callee(cx, op, env)?;
+    // A configured value replaces the definition, also where it is applied
+    // by name: the root module's `Nat` beside an `INSTANCE` copy of it.
+    if args.is_empty()
+        && let Some(value) = cx.model.overrides.get(&bound.def)
+    {
+        return Ok(value.clone());
+    }
     // The method of the pinned `Bits.class` replaces the definition's body.
     let native = cx.ir.defs().get(bound.def.index()).and_then(|def| def.std);
     if native == Some(StdOp::BitsAnd) {
@@ -651,13 +659,17 @@ fn advance(positions: &mut [usize], sizes: &[usize]) -> bool {
 /// checked; then every combination of members is emitted with the last
 /// variable varying fastest. A binding's environment is the caller's with
 /// each slot bound to its member, and its guard is the conjunction of the
-/// members' conditions.
+/// members' conditions. A tuple pattern `<<a, b>> \in S` takes one member
+/// of `S` per binding, whose key is emitted, and binds each name to a
+/// component of it; a member that is no tuple of that length is TLC's
+/// error where its condition can hold.
 ///
 /// # Errors
 ///
-/// A refusal of an unbounded or tuple binder, of a domain that is not a
-/// set, of more than one variable where one is expected, of more than
-/// 100000 bindings, and the domains' and `emit`'s refusals.
+/// A refusal of an unbounded binder, of a domain that is not a set, of more
+/// than one binding group where one is expected, of more than 100000
+/// bindings, of a tuple pattern over a member of another shape, and the
+/// domains' and `emit`'s refusals.
 pub fn bindings(
     cx: &mut Cx<'_>,
     binder: &Binder<'_>,
@@ -665,16 +677,17 @@ pub fn bindings(
     assigned: &Assigned,
     emit: &mut EmitBinding<'_>,
 ) -> Result<(), Error> {
-    let mut slots = Vec::new();
+    // One group per domain walked: a name, or the names of a tuple pattern.
+    let mut groups: Vec<(&[Slot], bool)> = Vec::new();
     let mut domains: Vec<Rc<Members>> = Vec::new();
     for (index, bound) in binder.bounds.iter().enumerate() {
         let Bound {
             vars,
-            tuple: false,
+            tuple,
             domain: Some(expr),
         } = bound
         else {
-            return Err(Error::refusal("unbounded or tuple binder"));
+            return Err(Error::refusal("unbounded binder"));
         };
         let domain = match binder.known_domains {
             None => dialect::member_domain(cx, *expr, env, assigned)?,
@@ -691,13 +704,22 @@ pub fn bindings(
         let Value::Members(members) = domain else {
             return Err(Error::refusal("binder over a non-atomic set"));
         };
-        for slot in vars {
-            slots.push(*slot);
-            domains.push(Rc::clone(&members));
+        if *tuple {
+            require(
+                !vars.is_empty() && vars.iter().collect::<BTreeSet<_>>().len() == vars.len(),
+                "expected distinct names in a bounded tuple pattern",
+            )?;
+            domains.push(tuples_of(cx, &members, vars.len())?);
+            groups.push((vars, true));
+        } else {
+            for slot in vars.chunks(1) {
+                groups.push((slot, false));
+                domains.push(Rc::clone(&members));
+            }
         }
     }
     require(
-        !slots.is_empty() && (slots.len() == 1 || binder.multiple),
+        !groups.is_empty() && (groups.len() == 1 || binder.multiple),
         "expected a single bound variable",
     )?;
     let sizes: Vec<usize> = domains.iter().map(|domain| domain.items.len()).collect();
@@ -725,9 +747,15 @@ pub fn bindings(
             guards.push(when.clone());
         }
         let mut scope = env.clone();
-        for (slot, key) in slots.iter().zip(&keys) {
-            let value = ops::bound_value(cx, key)?;
-            scope.locals.insert(*slot, value);
+        for (&(slots, tuple), key) in groups.iter().zip(&keys) {
+            let parts = match key {
+                Key::Tuple(parts) if tuple => parts.as_slice(),
+                _ => std::slice::from_ref(key),
+            };
+            for (slot, part) in slots.iter().zip(parts) {
+                let value = ops::bound_value(cx, part)?;
+                scope.locals.insert(*slot, value);
+            }
         }
         let guard = cx.manager.conjunction(&guards)?;
         emit(cx, &keys, guard, &scope)?;
@@ -736,6 +764,34 @@ pub fn bindings(
         }
     }
 }
+
+/// The members of `set` that a tuple pattern of `arity` names binds: those
+/// that can be there and are tuples of that length. Any other member that
+/// can be there is TLC's error where it is read.
+fn tuples_of(cx: &mut Cx<'_>, set: &Members, arity: usize) -> Result<Rc<Members>, Error> {
+    let mut items = OrderedMap::new();
+    for (key, when) in set.items.iter() {
+        if cx.manager.is_false(when) {
+            continue;
+        }
+        match key {
+            Key::Tuple(parts) if parts.len() == arity => {
+                items.insert(key.clone(), when.clone());
+            }
+            // A spare code of a layout field is no value.
+            _ if key.is_padding() => {
+                let legal = legal_codes(cx)?;
+                let valid = cx.manager.and(when, &legal)?;
+                ops::partial(cx, &valid, TUPLE_ARITY)?;
+            }
+            _ => ops::partial(cx, when, TUPLE_ARITY)?,
+        }
+    }
+    Ok(Rc::new(Members::new(items, set.enumeration)))
+}
+
+/// The refusal of a tuple pattern over a member of another shape.
+const TUPLE_ARITY: &str = "tuple binder arity differs from domain element";
 
 /// `[domain -> range]` (`FcnSet`).
 ///
@@ -1733,25 +1789,27 @@ fn builtin_name(op: BuiltinOp) -> String {
     format!("{op:?}")
 }
 
+/// The value the configuration gives the uses that name `op`, as in
+/// `Nat = {0, 1}`. A value on the root module's definition does not reach the
+/// uses of an `INSTANCE` copy (`I!Nat`), which keep the standard set.
+pub(crate) fn configured_std<'a>(cx: &'a Cx<'_>, op: StdOp) -> Option<&'a Value> {
+    cx.model
+        .overrides
+        .iter()
+        .find(|(def, _)| cx.ir.def(**def).std == Some(op) && cx.ir.reaches_std_uses(**def))
+        .map(|(_, value)| value)
+}
+
 /// Whether `set` is `Nat` (`Some(false)`) or `Int` (`Some(true)`), which
 /// have no finite value but whose membership is decided.
 pub(super) fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Error> {
-    // A configuration that gives `Nat` or `Int` a value (`CONSTANT Nat =
-    // {0, 1}`) replaces the set; the general path refuses it by name.
-    let replaced = cx.model.overrides.keys().any(|def| {
-        matches!(
-            cx.ir.def(*def).std,
-            Some(StdOp::NaturalsNat | StdOp::IntegersNat | StdOp::IntegersInt)
-        )
-    });
-    if replaced {
-        return Ok(None);
-    }
     Ok(match &eval::node(cx.ir, set)?.expr {
         Expr::Apply {
             callee: OpRef::Std(op @ (StdOp::NaturalsNat | StdOp::IntegersNat | StdOp::IntegersInt)),
             args,
-        } if args.is_empty() => Some(*op == StdOp::IntegersInt),
+        } if args.is_empty() && configured_std(cx, *op).is_none() => {
+            Some(*op == StdOp::IntegersInt)
+        }
         _ => None,
     })
 }

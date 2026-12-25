@@ -159,11 +159,12 @@ fn compare(left: &Key, right: &Key, met: &mut Met) -> Ordering {
     }
 }
 
-/// `CHOOSE x \in S : P` (`Quant` of kind `Choose`).
+/// `CHOOSE x \in S : P` or `CHOOSE <<x, y>> \in S : P` (`Quant` of kind
+/// `Choose`).
 ///
 /// # Errors
 ///
-/// The refusals `unbounded or tuple CHOOSE`, [`SPARE`], [`KINDS`],
+/// The refusals `unbounded CHOOSE`, [`SPARE`], [`KINDS`],
 /// [`INTERN_ORDER`] and [`NO_WITNESS`], the binder's and the body's refusals, and a stop.
 pub fn choose(
     cx: &mut Cx<'_>,
@@ -173,10 +174,8 @@ pub fn choose(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     require(
-        bounds
-            .iter()
-            .all(|bound| !bound.tuple && bound.domain.is_some()),
-        "unbounded or tuple CHOOSE",
+        bounds.iter().all(|bound| bound.domain.is_some()),
+        "unbounded CHOOSE",
     )?;
     let binder = Binder {
         bounds,

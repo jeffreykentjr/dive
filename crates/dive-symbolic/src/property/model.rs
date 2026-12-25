@@ -13,7 +13,6 @@
 //! | `static_set` | members whose condition is false are left out |
 //! | `member_domain` | `SUBSET S` binders range over the subsets of `S` as scalars |
 //! | `initial_choices` | `Init` choices of a function from `[D -> C]` and `[D -> SUBSET C]` |
-//! | `bindings` | a tuple pattern `<<x, y>> \in S` |
 //! | `boolean` | a Boolean-valued scalar is a Boolean |
 //! | `encode` | Boolean leaves become scalars; counter updates are kept as recipes |
 //! | `decode`, `witness` | the counters' values replayed onto a counterexample |
@@ -55,7 +54,7 @@ use crate::allocate::{Plan, TableOrder};
 use crate::bdd::{Bdd, Manager};
 use crate::bind::{self, Request};
 use crate::branches::{self, Call};
-use crate::dialect::{self, Binder, Dialect, EmitBinding, EmitBranch, EmitChoice};
+use crate::dialect::{self, Dialect, EmitBranch, EmitChoice};
 use crate::encode;
 use crate::error::{Error, require};
 use crate::eval;
@@ -86,9 +85,6 @@ pub const TUPLE_LIMIT: u128 = 16_384;
 /// The most members of a powerset alphabet a binder ranges over: 4096
 /// subsets.
 pub use crate::ops::SUBSET_ALPHABET;
-
-/// The most bindings of a tuple pattern's domain.
-pub const TUPLE_BINDINGS: usize = 100_000;
 
 /// The most `Init` witnesses the symbolic `Init` expands.
 pub const INIT_LIMIT: usize = encode::INIT_LIMIT;
@@ -235,6 +231,10 @@ impl Property {
             } if args.is_empty() => *set,
             _ => return Ok(None),
         };
+        // A configured value replaces the set; the general path reads it.
+        if core::configured_std(cx, set).is_some() {
+            return Ok(None);
+        }
         let value = eval::eval(cx, left, env, assigned)?;
         let message = "integer membership requires finite integer alternatives";
         let Value::Atom(atom) = value else {
@@ -738,63 +738,6 @@ impl Dialect for Property {
                 return Ok(true);
             }
         }
-    }
-
-    fn bindings(
-        &self,
-        cx: &mut Cx<'_>,
-        binder: &Binder<'_>,
-        env: &Env,
-        assigned: &Assigned,
-        emit: &mut EmitBinding<'_>,
-    ) -> Result<bool, Error> {
-        if !binder.bounds.iter().any(|bound| bound.tuple) {
-            return Ok(false);
-        }
-        let [bound] = binder.bounds else {
-            return Err(Error::refusal("tuple pattern mixed with other binders"));
-        };
-        let slots = &bound.vars;
-        let distinct: BTreeSet<_> = slots.iter().collect();
-        let Some(domain) = bound
-            .domain
-            .filter(|_| !slots.is_empty() && distinct.len() == slots.len())
-        else {
-            return Err(Error::refusal(
-                "expected distinct names in a bounded tuple pattern",
-            ));
-        };
-        let domain = match binder.known_domains {
-            Some(known) => known
-                .first()
-                .cloned()
-                .ok_or_else(|| Error::Bug("a tuple binder without its known domain".to_owned()))?,
-            None => eval::eval(cx, domain, env, assigned)?,
-        };
-        let members = match &domain {
-            Value::Members(members) if members.items.len() <= TUPLE_BINDINGS => Rc::clone(members),
-            _ => return Err(Error::refusal("tuple binder requires a finite domain")),
-        };
-        for (key, guard) in members.items.iter() {
-            if cx.manager.is_false(guard) {
-                continue;
-            }
-            let components = match key {
-                Key::Tuple(components) if components.len() == slots.len() => components,
-                _ => {
-                    return Err(Error::refusal(
-                        "tuple binder arity differs from domain element",
-                    ));
-                }
-            };
-            let mut scope = env.clone();
-            for (slot, component) in slots.iter().zip(components) {
-                let value = ops::bound_value(cx, component)?;
-                scope.locals.insert(*slot, value);
-            }
-            emit(cx, std::slice::from_ref(key), guard.clone(), &scope)?;
-        }
-        Ok(true)
     }
 
     fn boolean(&self, cx: &mut Cx<'_>, value: &Value) -> Result<Option<Bdd>, Error> {

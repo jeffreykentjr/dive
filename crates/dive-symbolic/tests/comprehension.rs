@@ -365,10 +365,13 @@ Large == {v : v \in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cup {11}}
     with_defs(defs, |cx| {
         for (name, reason) in [
             ("NonAtomic", "filter over a non-atomic set"),
-            ("TupleFilter", "unbounded or tuple binder"),
+            (
+                "TupleFilter",
+                "tuple binder arity differs from domain element",
+            ),
             ("Compound", "set map of compound values"),
             ("Boolean", "set map of compound values"),
-            ("TupleMap", "unbounded or tuple binder"),
+            ("TupleMap", "tuple binder arity differs from domain element"),
             ("MapDomain", "binder over a non-atomic set"),
             ("NotBoolean", "expected a Boolean expression"),
         ] {
