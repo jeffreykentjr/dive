@@ -110,6 +110,8 @@ fn initial_guard_checks_the_function_before_selecting_an_entry() {
     for (name, fails) in [
         ("Before", true),
         ("Direct", true),
+        ("Finite", true),
+        ("Infinite", false),
         ("After", false),
         ("Test", false),
     ] {

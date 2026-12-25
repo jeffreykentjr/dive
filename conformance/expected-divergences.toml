@@ -1466,3 +1466,23 @@ fields = []
 error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
 justification = "D-074 covers only the diagnostic class of the initial function guard failure. Both tools stop on division by zero with exit 75 before generating a state."
 link = "docs/tlc-differences.md#d-074-initial-function-guard-errors"
+
+[[divergence]]
+id = "d074-partial-init-finite-dive"
+pattern = "specifications/PartialInit/Finite.cfg"
+profile = "dive"
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-074 covers only the diagnostic class of the initial function guard failure. Both tools stop on division by zero with exit 75 before generating a state."
+link = "docs/divergences.md#d-074-initial-function-guard-errors"
+
+[[divergence]]
+id = "d074-partial-init-finite-tlc"
+pattern = "specifications/PartialInit/Finite.cfg"
+profile = "tlc"
+expected_verdict = "evaluation-error"
+fields = []
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
+justification = "D-074 covers only the diagnostic class of the initial function guard failure. Both tools stop on division by zero with exit 75 before generating a state."
+link = "docs/tlc-differences.md#d-074-initial-function-guard-errors"
