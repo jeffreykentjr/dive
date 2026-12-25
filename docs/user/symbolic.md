@@ -238,6 +238,7 @@ number of initial states. `Next` may use bounded choices, disjunction,
 `UNCHANGED` of variables and of tuples and definitions of them at any depth,
 such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 (without `OTHER`, a reached state with no true guard is refused), labels,
+`UNION`, tuple patterns such as `\E <<a, b>> \in S` in any binder,
 `RECURSIVE`
 operators, whose recursion must end in the states that reach it (`--strategy
 compiled` answers `unsupported` for a deadlock through a recursive action,
@@ -693,10 +694,6 @@ type or some values that do not compare could be compared. A counterexample
 with an integer beyond 64 bits is also `inconclusive`. Constructs without an encoding are refused by name, among them recursive
 operators, folds, `ACTION_CONSTRAINT`, `CHOOSE` with more than one witness
 over non-integers, and `\o`, `SubSeq` and `SelectSeq`.
-
-Known gap: where TLC ends with an error on a constant-level invariant that
-compares unlike values, such as `<<"a">> \in {<<{}>>, <<"a">>}`, this strategy
-can report `bounded-safe` or `inductive`, and `dive check` success.
 
 ## Choose a strategy automatically
 

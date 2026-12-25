@@ -1,0 +1,33 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/NestedValue/NestedValue.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/NestedValue/NestedValue.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/NestedValue/NestedValueLeaf.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/NestedValue/NestedValueMid.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}
