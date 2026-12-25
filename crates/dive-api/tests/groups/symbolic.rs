@@ -107,6 +107,8 @@ mod symbolic_integer_guards;
 mod symbolic_java_override;
 #[path = "../symbolic_kvs.rs"]
 mod symbolic_kvs;
+#[path = "../symbolic_layout_escape.rs"]
+mod symbolic_layout_escape;
 #[path = "../symbolic_layout_invariant.rs"]
 mod symbolic_layout_invariant;
 #[path = "../symbolic_lazy_arguments.rs"]
