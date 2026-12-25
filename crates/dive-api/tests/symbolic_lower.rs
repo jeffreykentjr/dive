@@ -227,3 +227,28 @@ Inv == x = 1
     .unwrap_or_else(|detail| panic!("{detail}"));
     assert_eq!(system.actions[0].branches[0].faults.len(), 1);
 }
+
+#[test]
+fn lowering_never_drops_a_configured_property() {
+    let analysis = dive_api::dive_sema::analyze_source(
+        "Lowered.tla",
+        r"---- MODULE Lowered ----
+VARIABLE x
+Init == x = FALSE
+Next == x' = ~x
+Inv == ~x
+Fixed == [][x' = x]_x
+====
+",
+        &dive_api::dive_sema::Options::default(),
+    );
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nPROPERTY Fixed\n";
+    let mut input = symbolic::export(&analysis, cfg, InputFormat::OrbitProof, Profile::Default)
+        .unwrap_or_else(|error| panic!("{}", error.message()));
+    let refusal = |input| dive_symbolic::lower::lower(input).err().map(|e| e.detail);
+    assert_eq!(refusal(&input).as_deref(), Some("action property Fixed"));
+    input.step_properties = Some(Vec::new());
+    assert!(dive_symbolic::lower::lower(&input).is_ok());
+    input.init_properties.clone_from(&input.invariants);
+    assert_eq!(refusal(&input).as_deref(), Some("initial property Inv"));
+}
