@@ -160,3 +160,5 @@ mod core_view_shift;
 mod core_wide_forall;
 #[path = "../let_constant_action.rs"]
 mod let_constant_action;
+#[path = "../standard_operator_copies.rs"]
+mod standard_operator_copies;
