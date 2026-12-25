@@ -117,3 +117,26 @@ fn a_global_entry_reaches_passed_operators() {
         assert_eq!(report["verdict"], "success");
     }
 }
+
+/// Module-scoped entries on a copy and on its original: the copy takes the
+/// one nearer to it (#2187).
+#[test]
+fn the_nearer_of_two_scoped_entries_wins() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/substitution-precedence/specifications");
+    for name in ["NearerValue", "NearerMiddle"] {
+        let file = corpus.join(name).join(format!("{name}.tla"));
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                config: Some(file.with_extension("cfg")),
+                file: file.clone(),
+                compat_tlc,
+                ..CheckRequest::default()
+            })
+            .expect("check")
+            .to_json();
+            assert_eq!(report["verdict"], "success", "{name}");
+            assert_eq!(report["statistics"]["distinct"], 11, "{name}");
+        }
+    }
+}
