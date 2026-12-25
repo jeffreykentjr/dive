@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"R1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"the symbolic strategies evaluate UNION and tuple binders (#1976)","slice":"R1","entries":[
 {"answers":[{"deadlock":"proved","implied_invariants":[],"proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"property-fragment","tlc":[{"depth":10,"distinct":896,"generated":10081,"verdict":"success"}]},
 {"answers":[{"deadlock":"reachable","depth":1,"ending":{"kind":"deadlock"},"implied_invariants":[],"length":1,"proof":"inconclusive","property":"Safe","reused_obligations":0,"unchecked_invariants":[],"verdict":"deadlock"}],"exit":11,"id":"property-symbolic-init","tlc":[{"depth":1,"distinct":32,"generated":32,"length":1,"verdict":"deadlock"}]},
 {"answers":[{"deadlock":"proved","implied_invariants":[],"proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"property-init-choices","tlc":[{"depth":4,"distinct":40,"generated":208,"verdict":"success"}]},
@@ -16,7 +16,7 @@
 {"answers":[{"reason":"powerset binder exceeds 4096 subsets","verdict":"unsupported"}],"exit":3,"id":"property-refuse-powerset-size"},
 {"answers":[{"reason":"unsupported Init function codomain","verdict":"unsupported"}],"exit":3,"id":"property-refuse-init-codomain"},
 {"answers":[{"reason":"Init function exceeds finite enumeration budget","verdict":"unsupported"}],"exit":3,"id":"property-refuse-init-budget"},
-{"answers":[{"reason":"tuple pattern mixed with other binders","verdict":"unsupported"}],"exit":3,"id":"property-refuse-tuple-mixed"},
-{"answers":[{"reason":"tuple binder requires a finite domain","verdict":"unsupported"}],"exit":3,"id":"property-refuse-tuple-binder"},
+{"answers":[{"deadlock":"proved","implied_invariants":[],"proof":"inductive-safety","property":"Safe","reused_obligations":0,"unchecked_invariants":[]}],"exit":0,"id":"property-refuse-tuple-mixed","tlc":[{"depth":2,"distinct":2,"generated":17,"verdict":"success"}]},
+{"answers":[{"reason":"binder over a non-atomic set","verdict":"unsupported"}],"exit":3,"id":"property-refuse-tuple-binder"},
 {"answers":[{"reason":"tuple binder arity differs from domain element","verdict":"unsupported"}],"exit":3,"id":"property-refuse-tuple-arity"}
 ]}
