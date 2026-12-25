@@ -171,6 +171,16 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
     let node = eval::node(ir, call.expr)?;
     let assigned = call.assigned;
     let guard = &call.guard;
+    // A pending state predicate after the last assignment is one test.
+    // Resolve the whole predicate as a value, even if an operator or a
+    // configuration replacement would expose a branching body.
+    if !call.init
+        && call.action_conjunct
+        && assigned.len() == cx.model.names.len()
+        && matches!(node.level, Level::Constant | Level::State)
+    {
+        return yield_guard(cx, call, emit);
+    }
     // A configuration replacement supplies its definition to the walk in
     // both Init and Next. Once the state is complete it is just one test.
     if let Some(def) = ir.walked(call.expr)
@@ -592,13 +602,14 @@ pub fn formula(cx: &mut Cx<'_>, call: &Call<'_>) -> Result<Value, Error> {
 
 /// One witness that assigns nothing, guarded by the formula's value.
 fn yield_guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<(), Error> {
-    // Once Init has assigned every variable, a pending guard is a value.
+    // Once the branch has assigned every variable, a pending guard is a value.
     // In particular, TRUE \/ e no longer reaches a partial second arm.
-    let value = if call.init && call.assigned.len() == cx.model.names.len() {
-        evaluated(cx, call, call.expr)?
-    } else {
-        formula(cx, call)?
-    };
+    let value =
+        if (call.init || call.action_conjunct) && call.assigned.len() == cx.model.names.len() {
+            evaluated(cx, call, call.expr)?
+        } else {
+            formula(cx, call)?
+        };
     let holds = dialect::boolean(cx, &value)?;
     let active = cx.manager.and(&call.guard, &holds)?;
     emit(cx, active, call.assigned)

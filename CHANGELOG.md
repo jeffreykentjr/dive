@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic and compiled searches test a Boolean guard once after the last assignment in `Next`. They could refuse a disjunction when both arms held.
+
 - Symbolic and compiled searches count each true alternative of a constant disjunction or bounded existential in `Init` until the last variable is assigned. They test an indexed replacement such as `K[1]` once in `Init`.
 - The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.

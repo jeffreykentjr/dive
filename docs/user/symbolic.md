@@ -311,7 +311,11 @@ of `G`. While a successor variable remains unassigned, a guard such as
 `G == \E i \in 1..2 : TRUE` contributes two witnesses through `K`, even
 when a direct use of `G` reads a single Boolean. The same rule applies
 when `K[x]` applies a function supplied by the configuration.
-After all successor variables are assigned, the guard is one test.
+After all successor variables are assigned, a guard over the current
+state is one test. For example, if `x` is the only variable,
+`x' = ~x /\ (x \/ TRUE)` generates one successor even when both arms
+hold. Moving that disjunction before the assignment generates two
+successors when `x` is true.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator: it is refused with `index outside

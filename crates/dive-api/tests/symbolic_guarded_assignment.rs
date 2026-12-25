@@ -187,13 +187,7 @@ const SAFE_UNDER_GUARD: &[&str] = &[
 
 /// The entries of [`ESCAPES_UNDER_GUARD`] outside the fragment for a reason
 /// of their own, by index: the layout escape is never reached.
-const UNSUPPORTED_GUARDS: &[(usize, &str)] = &[
-    (1, "choice without assignment in action guard"),
-    (
-        3,
-        "unsupported action guard: overlapping boolean alternatives",
-    ),
-];
+const UNSUPPORTED_GUARDS: &[(usize, &str)] = &[(1, "choice without assignment in action guard")];
 
 #[test]
 fn a_guard_true_where_the_step_escapes_is_a_violation() -> Checked {
