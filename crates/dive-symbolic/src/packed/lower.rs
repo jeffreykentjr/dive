@@ -170,6 +170,29 @@ impl Lowering {
         })
     }
 
+    /// The function `f` as its own diagram, for a predicate on rows.
+    fn predicate(&mut self, manager: &mut Manager, f: &Bdd) -> Result<(Dag, Edge), Error> {
+        let mut dag = Dag::default();
+        let holds = self.edge(manager, f, &mut OrderedMap::new(), &mut dag)?;
+        Ok((dag, holds))
+    }
+
+    /// The checked invariants that some row can violate.
+    fn properties(
+        &mut self,
+        manager: &mut Manager,
+        model: &[(String, Bdd)],
+    ) -> Result<Vec<Property>, Error> {
+        let mut properties = Vec::new();
+        for (index, (_, root)) in model.iter().enumerate() {
+            let (dag, holds) = self.predicate(manager, root)?;
+            if holds != Edge::Const(true) {
+                properties.push(Property { index, dag, holds });
+            }
+        }
+        Ok(properties)
+    }
+
     /// `Rust.action`: one guarded update. Adjacent destination bits that
     /// copy a contiguous source field move together.
     fn action(
@@ -320,20 +343,17 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
             actions.push(lowering.action(manager, guard, effect)?);
         }
     }
-    let mut properties = Vec::new();
-    for (index, (_, root)) in model.properties.iter().enumerate() {
-        let mut dag = Dag::default();
-        let holds = lowering.edge(manager, root, &mut OrderedMap::new(), &mut dag)?;
-        if holds != Edge::Const(true) {
-            properties.push(Property { index, dag, holds });
-        }
-    }
+    let properties = lowering.properties(manager, &model.properties)?;
     let constraint = if manager.is_true(&model.constraint) {
         None
     } else {
-        let mut dag = Dag::default();
-        let holds = lowering.edge(manager, &model.constraint, &mut OrderedMap::new(), &mut dag)?;
-        Some((dag, holds))
+        Some(lowering.predicate(manager, &model.constraint)?)
+    };
+    let escape = if model.has_invalid(manager) {
+        let sources = model.invalid_union(manager)?;
+        Some(lowering.predicate(manager, &sources)?)
+    } else {
+        None
     };
     let lane = model
         .roles
@@ -358,6 +378,7 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
         lane,
         check_deadlock: model.doc.check_deadlock,
         constraint,
+        escape,
         initial_generated: u64::try_from(&model.initial_generated)
             .map_err(|_| Error::Bug("more than 2^64 Init witnesses".to_owned()))?,
         initials,
