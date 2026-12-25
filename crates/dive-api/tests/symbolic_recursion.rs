@@ -142,7 +142,8 @@ Fails == R(x) => x < 2
 ===="
         );
         for (inv, status) in [("Holds", Status::Success), ("Fails", Status::Violation)] {
-            let dir = written(name, &source, inv)?;
+            // The finite chain ends at x = 2. Match the TLC invariant run.
+            let dir = written(name, &source, &format!("{inv}\nCHECK_DEADLOCK FALSE"))?;
             for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
                 let (got, row) = run(
                     dir.0.join("Recursion.tla"),
