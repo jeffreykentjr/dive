@@ -292,10 +292,8 @@ mod tests {
     /// Whether the questions for a model with the constant invariant
     /// `invariant` include a fault.
     fn faults(number: usize, invariant: &str) -> std::io::Result<bool> {
-        let folder = std::env::temp_dir().join(format!(
-            "dive-smt-constant-{}-{number}",
-            std::process::id()
-        ));
+        let folder =
+            std::env::temp_dir().join(format!("dive-smt-constant-{}-{number}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         let module = folder.join("Case.tla");
         let config = folder.join("Case.cfg");
@@ -314,8 +312,7 @@ mod tests {
         std::fs::remove_dir_all(folder)?;
         let system = dive_symbolic::lower::lower(&input)
             .unwrap_or_else(|unsupported| panic!("{}", unsupported.detail));
-        let obligations =
-            dive_smt::bounded(&system, 1).unwrap_or_else(|error| panic!("{error}"));
+        let obligations = dive_smt::bounded(&system, 1).unwrap_or_else(|error| panic!("{error}"));
         Ok(obligations
             .checks
             .iter()
