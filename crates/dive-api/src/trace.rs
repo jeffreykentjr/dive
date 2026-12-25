@@ -68,6 +68,9 @@ pub const TRACE_SCHEMA_VERSION: u32 = crate::REPORT_SCHEMA_VERSION;
 /// How the specification is bound.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TraceOptions {
+    /// The predicates that stand in for the configuration's (`--init`,
+    /// `--next`), as for the check that wrote the trace.
+    pub predicates: dive_config::Predicates,
     /// Explicit recorded external assumptions. Source binding replays exact
     /// operation/argument order without operating-system access. Categories
     /// come from this context; absent inputs never grant host access.
@@ -213,6 +216,7 @@ impl SpecModel {
             path: cfg.display().to_string(),
             error,
         })?;
+        let text = crate::config::with_predicates(text, &opts.predicates, cfg_options(opts))?;
         let (_, parsed) = dive_config::parse_bytes_with(&text, cfg_options(opts));
         Self::bind_hosted(&shown, &analysis, parsed, opts, host, only)
     }

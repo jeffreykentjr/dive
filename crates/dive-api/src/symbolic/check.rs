@@ -55,6 +55,15 @@ use super::{Flags, budget, constants, files, strategy, usage};
 pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outcome, UsageError> {
     request.validate()?;
     files::separate_paths(request)?;
+    // Predicates that cannot stand in for the configured ones are a usage
+    // error. A file that cannot be read is the strategy's to report.
+    for revision in &request.revisions {
+        if let Err(error) = revision.config_bytes()
+            && error.kind() == std::io::ErrorKind::InvalidInput
+        {
+            return Err(UsageError::new(error.to_string()));
+        }
+    }
     // Every row names the profile, as Core's report does in
     // `options.profile`.
     let profile = request.profile().as_str();

@@ -38,14 +38,16 @@ pub fn parse_config_source(file: &str, source: &str) -> ConfigReport {
 /// [`ApiError::Unsupported`] for a configuration embedded in a `.tla` file
 /// (TLC reads those through `MonolithSpecExtractor`; dive does not yet).
 pub fn parse_config_file(path: &Path) -> Result<ConfigReport, ApiError> {
-    parse_config_file_in(path, dive_eval::Profile::Dive)
+    parse_config_file_in(path, dive_eval::Profile::Dive, &Default::default())
 }
 
 /// [`parse_config_file`] in `profile`: `--compat=tlc` reads the file exactly
-/// as TLC does.
+/// as TLC does. `predicates` stand in for the file's own (`--init`,
+/// `--next`).
 pub(crate) fn parse_config_file_in(
     path: &Path,
     profile: dive_eval::Profile,
+    predicates: &dive_config::Predicates,
 ) -> Result<ConfigReport, ApiError> {
     let shown = path.display().to_string();
     if path.extension().is_some_and(|e| e == "tla") {
@@ -57,12 +59,30 @@ pub(crate) fn parse_config_file_in(
         path: shown.clone(),
         error,
     })?;
+    let bytes = with_predicates(bytes, predicates, cfg_options(profile))?;
     let (source, parse) = dive_config::parse_bytes_with(&bytes, cfg_options(profile));
     Ok(ConfigReport {
         file: shown,
         source,
         parse,
     })
+}
+
+/// The configuration `bytes` with `predicates` in place of its own.
+pub(crate) fn with_predicates(
+    bytes: Vec<u8>,
+    predicates: &dive_config::Predicates,
+    options: dive_config::Options,
+) -> Result<Vec<u8>, ApiError> {
+    if predicates.is_empty() {
+        return Ok(bytes);
+    }
+    predicates
+        .apply(&String::from_utf8_lossy(&bytes), options)
+        .map(|text| text.into_owned().into_bytes())
+        .map_err(|error| ApiError::Rejected {
+            message: error.to_string(),
+        })
 }
 
 impl ConfigReport {

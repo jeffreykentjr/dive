@@ -2818,3 +2818,12 @@ elements of a set. A model such as `\E i \in {1, 2} : i = 1 \/ 1 \div (i - 2) = 
 passes TLC and reports `inconclusive` here. So does a comparison such as
 `{1} = {"a", "b"}`, which TLC settles by size. Check it with the default
 strategy.
+
+## D-073 `--init` and `--next` replace a `SPECIFICATION`
+
+`--init` and `--next` name the initial and next-state predicates on the command
+line, as in Apalache. Where the configuration has a `SPECIFICATION`, Apalache
+ignores both options. dive does what they say: together they replace the
+`SPECIFICATION`, its fairness included, and one without the other is a usage
+error, because a `SPECIFICATION` has no statement for the other predicate to
+keep. TLC has no such options.

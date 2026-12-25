@@ -19,7 +19,7 @@ use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson};
 use self::solver::{RESOURCE_LIMIT, Solver};
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{ExportError, export_file, files, validate};
+use super::super::{Applies, ExportError, files, read_and_bind, validate};
 
 const INCONCLUSIVE: &str = "inconclusive";
 
@@ -49,11 +49,11 @@ fn check(
         .revisions
         .first()
         .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
-    let input = export_file(
-        &revision.module,
-        &revision.config,
+    let input = read_and_bind(
+        revision,
         InputFormat::Safety,
         request.profile(),
+        Applies::default(),
     )
     .map_err(|error: ExportError| Error::refusal(format!("Dive frontend: {}", error.message())))?;
     let system = dive_symbolic::lower::lower(&input)

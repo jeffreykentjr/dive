@@ -922,7 +922,7 @@ pub fn startup(revision: &Revision, profile: Profile) -> Startup {
     let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
         return none;
     };
-    let (Ok(ir), Ok(text)) = (lower(&analysis), std::fs::read_to_string(&revision.config)) else {
+    let (Ok(ir), Ok(text)) = (lower(&analysis), revision.config_text()) else {
         return none;
     };
     let (reading, binding) = profile_options(profile);
@@ -1097,7 +1097,7 @@ pub(in crate::symbolic) fn read_and_bind(
     let analysis =
         dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
-    let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
+    let text = revision.config_text().map_err(|e| io(config, &e))?;
     on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))
 }
 
