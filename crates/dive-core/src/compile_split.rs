@@ -154,7 +154,7 @@ impl Compiler<'_> {
     fn instantiate_split(&mut self, role: &Role, body: &SplitBody) -> Result<Action, Error> {
         // Convert this occurrence's actual values in their original order,
         // including any conversion error, before executing the shared code.
-        let (_, preset) = self.role_env(role)?;
+        let (_, preset) = self.role_env(role, false)?;
         // Preserve the point at which later occurrences cease folding. Only
         // real work goes into the published compilation statistics.
         self.shared_fold_fuel += body.fold_cost();

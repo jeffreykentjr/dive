@@ -2880,10 +2880,39 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn role_env(&mut self, r: &Role) -> Result<(usize, Vec<(u32, Handle)>), Error> {
+    /// Only split action parameters can use definition bodies in place
+    /// of evaluated slots. Other bindings always get flat presets.
+    fn bind_role_slots(
+        &mut self,
+        env: usize,
+        slots: &[(Slot, Value)],
+        split: bool,
+        preset: &mut Vec<(u32, Handle)>,
+    ) -> Result<(), Error> {
+        let def = self.envs[env].def;
+        for (slot, v) in slots {
+            if split
+                && slot.index() < self.ir.def(def).params.len()
+                && let Some(d) = self.split_constant(v)
+                && let Some(binding) = self.envs[env].slots.get_mut(slot.index())
+            {
+                *binding = Sb::SplitConstant(d);
+                continue;
+            }
+            let flat = self.alloc();
+            let h = self.convert(v)?;
+            if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
+                *s = Sb::Flat(flat);
+            }
+            preset.push((flat, h));
+        }
+        Ok(())
+    }
+
+    fn role_env(&mut self, r: &Role, split: bool) -> Result<(usize, Vec<(u32, Handle)>), Error> {
         self.next_slot = 0;
         self.new_frame();
-        self.role_env_after(r, false)
+        self.role_env_after(r, split)
     }
 
     /// [`Self::role_env`] for a role compiled into the same frame as the
@@ -2912,22 +2941,7 @@ impl Compiler<'_> {
             .chain(std::iter::once((r.def, &r.slots)))
         {
             let env = self.new_env(def, parent);
-            for (slot, v) in slots {
-                if split
-                    && slot.index() < self.ir.def(def).params.len()
-                    && let Some(d) = self.split_constant(v)
-                    && let Some(binding) = self.envs[env].slots.get_mut(slot.index())
-                {
-                    *binding = Sb::SplitConstant(d);
-                    continue;
-                }
-                let flat = self.alloc();
-                let h = self.convert(v)?;
-                if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
-                    *s = Sb::Flat(flat);
-                }
-                preset.push((flat, h));
-            }
+            self.bind_role_slots(env, slots, split, &mut preset)?;
             frames.push((env, def));
             parent = Some(env);
         }
@@ -2977,14 +2991,7 @@ impl Compiler<'_> {
                         ));
                     }
                     let senv = self.new_env(*def, None);
-                    for (slot, v) in slots {
-                        let flat = self.alloc();
-                        let h = self.convert(v)?;
-                        if let Some(s) = self.envs[senv].slots.get_mut(slot.index()) {
-                            *s = Sb::Flat(flat);
-                        }
-                        preset.push((flat, h));
-                    }
+                    self.bind_role_slots(senv, slots, false, &mut preset)?;
                     self.bind_role_lets(senv, *def);
                     SubstEntry {
                         id: self.subst_id(),
@@ -3006,9 +3013,7 @@ impl Compiler<'_> {
 
     fn action(&mut self, r: &Role, init: bool) -> Result<Action, Error> {
         self.init_mode = init;
-        self.next_slot = 0;
-        self.new_frame();
-        let (env, preset) = self.role_env_after(r, !init)?;
+        let (env, preset) = self.role_env(r, !init)?;
         let g = self.g(r.expr, env)?;
         Ok(Action {
             name: r.name.clone(),
@@ -3032,7 +3037,7 @@ impl Compiler<'_> {
         let mut presets = Vec::new();
         for (i, r) in roles.iter().enumerate() {
             let (env, preset) = if i == 0 {
-                self.role_env(r)?
+                self.role_env(r, false)?
             } else {
                 self.role_env_after(r, false)?
             };
@@ -3052,7 +3057,7 @@ impl Compiler<'_> {
 
     fn check(&mut self, r: &Role) -> Result<Check, Error> {
         self.init_mode = false;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, false)?;
         if let Some(bound) = &mut self.bound_preset {
             bound.extend(preset);
         } else if !preset.is_empty() {
@@ -3212,7 +3217,7 @@ impl Compiler<'_> {
             return Ok(check);
         }
         self.init_mode = false;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, false)?;
         if let Some(bound) = &mut self.bound_preset {
             bound.extend(preset);
         } else if !preset.is_empty() {
@@ -3303,7 +3308,7 @@ impl Compiler<'_> {
     /// `VIEW`: one value-valued conjunct, the whole expression.
     fn view(&mut self, r: &Role) -> Result<Check, Error> {
         self.init_mode = false;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, false)?;
         if !preset.is_empty() {
             return Err(Error::unsupported("a VIEW with bound parameters (core)"));
         }
