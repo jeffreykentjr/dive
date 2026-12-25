@@ -1626,12 +1626,39 @@ impl Compiler<'_> {
         let form = |p: P| self.info[p as usize].initial_set;
         let lazy = |p| form(p) == Lazy || self.red(p) == Red::No;
         match n {
-            Node::Spec(p) | Node::Lazy { body: p, .. } | Node::Scope { body: p, .. }
+            Node::Spec(p)
+            | Node::Lazy { body: p, .. }
+            | Node::Scope { body: p, .. }
             | Node::Memo { body: p, .. } => form(*p),
             Node::SetBin(SetOp::Cup, a, b) if lazy(*a) || lazy(*b) => Lazy,
             Node::SetBin(SetOp::Minus, a, _) => form(*a),
-            Node::If(_, a, b) if lazy(*a) && lazy(*b) => Lazy,
-            Node::If(_, a, b) if form(*a) != Ordinary || form(*b) != Ordinary => Uncertain,
+            Node::SetBin(SetOp::Cap, a, b) if lazy(*a) && lazy(*b) => Lazy,
+            Node::SetBin(SetOp::Cap, a, b)
+                if self.red(*a) == Red::Yes || self.red(*b) == Red::Yes =>
+            {
+                Ordinary
+            }
+            Node::SetBin(_, a, b) if form(*a) != Ordinary || form(*b) != Ordinary => Uncertain,
+            Node::Filter { bind, .. } => form(bind.domain),
+            Node::Record(fields) if fields.iter().all(|&(_, p)| lazy(p)) => Lazy,
+            Node::Tuple(items) if items.iter().copied().all(lazy) => Lazy,
+            Node::Select(value, _) | Node::Apply(value, _) => match form(*value) {
+                Lazy => Lazy,
+                _ => Uncertain,
+            },
+            Node::If(c, a, b) => {
+                if let Some(Node::Const(h)) = self.code.nodes.get(*c as usize)
+                    && let Some(test) = h.as_bool()
+                {
+                    form(if test { *a } else { *b })
+                } else if lazy(*a) && lazy(*b) {
+                    Lazy
+                } else if form(*a) != Ordinary || form(*b) != Ordinary {
+                    Uncertain
+                } else {
+                    Ordinary
+                }
+            }
             Node::Case(arms, other) => {
                 let mut choices = arms.iter().map(|&(_, p)| p).chain(other.iter().copied());
                 if choices.clone().all(lazy) {
@@ -1993,7 +2020,10 @@ impl Compiler<'_> {
         let Some(Node::FcnCons { binds, .. }) = self.code.nodes.get(fc as usize) else {
             return Ok(None);
         };
-        if !binds.iter().any(|b| self.red(b.domain) == Red::No) {
+        if !binds.iter().any(|b| {
+            self.red(b.domain) == Red::No
+                || (self.init_mode && self.info[b.domain as usize].initial_set == InitialSet::Lazy)
+        }) {
             return Ok(None);
         }
         if binds.len() == 1 && (binds[0].tuple || binds[0].slots.len() == 1) {
@@ -5914,13 +5944,13 @@ impl Compiler<'_> {
             }
             match &self.ir.node(item).expr {
                 Expr::SetEnum(_) => {}
-                Expr::Apply {
-                    callee: OpRef::Def(d),
-                    ..
-                } if matches!(
-                    self.ir.def(self.redirect(*d)).std,
+                Expr::Apply { callee, .. } if matches!(
+                    self.std_callee(callee),
                     Some(StdOp::NaturalsDotDot | StdOp::IntegersDotDot)
-                ) => return InitialSet::Lazy,
+                ) =>
+                {
+                    return InitialSet::Lazy;
+                }
                 _ => form = InitialSet::Uncertain,
             }
         }

@@ -112,6 +112,8 @@ fn initial_guard_checks_the_function_before_selecting_an_entry() {
         ("Direct", true),
         ("Finite", true),
         ("Infinite", false),
+        ("LazyUnion", false),
+        ("EagerUnion", true),
         ("After", false),
         ("Test", false),
     ] {
