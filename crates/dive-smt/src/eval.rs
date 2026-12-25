@@ -452,6 +452,42 @@ impl<'a> Eval<'a> {
         })
     }
 
+    /// Whether TLC holds `set` enumerated, where its form settles that. TLC
+    /// asks an enumerated operand of a union for a member first. A written
+    /// set and an interval are; `Nat`, `SUBSET` and `[S -> T]` are not. A
+    /// record set and a set map look alike here, as does a constant
+    /// substituted by any of them and one the configuration lists.
+    fn enumerated(&self, set: TermId) -> Outcome<Option<bool>> {
+        Ok(match self.term(set)? {
+            Term::Enumerate(_) | Term::Interval(..) => Some(true),
+            Term::Infinite(_) | Term::PowerSet(_) | Term::FunctionSet(..) => Some(false),
+            Term::SetOp(op, a, b) => {
+                let (a, b) = (self.enumerated(*a)?, self.enumerated(*b)?);
+                match (op, a, b) {
+                    (SetOp::Union, Some(true), Some(true))
+                    | (SetOp::Intersect, Some(true), _)
+                    | (SetOp::Intersect, _, Some(true)) => Some(true),
+                    (SetOp::Union, Some(false), _)
+                    | (SetOp::Union, _, Some(false))
+                    | (SetOp::Intersect, Some(false), Some(false)) => Some(false),
+                    (SetOp::Difference, a, _) => a,
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+    }
+
+    /// Whether membership in `set` asks a `SUBSET`, which TLC cannot do for
+    /// every value: asking about a model value is an error there.
+    fn asks_powerset(&self, set: TermId) -> Outcome<bool> {
+        Ok(match self.term(set)? {
+            Term::PowerSet(_) => true,
+            Term::SetOp(_, a, b) => self.asks_powerset(*a)? || self.asks_powerset(*b)?,
+            _ => false,
+        })
+    }
+
     /// Records the faults of looking each member of `set` up in `other`.
     fn look_up(&mut self, set: TermId, other: TermId) -> Outcome<()> {
         for elem in self.members(set)? {
@@ -525,15 +561,26 @@ impl<'a> Eval<'a> {
                 all
             }
             Term::SetOp(op, a, b) => {
-                let left = self.member(x, *a)?;
+                // A union asks its second operand first where only that one
+                // is enumerated. Where that is not settled, ask both.
+                let (mut first, mut second, mut both) = (*a, *b, false);
+                if *op == SetOp::Union {
+                    match (self.enumerated(*a)?, self.enumerated(*b)?) {
+                        (Some(true), _) | (Some(false), Some(false)) => {}
+                        (Some(false), Some(true)) => (first, second) = (second, first),
+                        _ => both = true,
+                    }
+                }
+                let left = self.member(x, first)?;
                 // The right operand is asked only when the left does not
                 // settle the answer.
                 let reached = match op {
+                    SetOp::Union if both => Script::truth(true),
                     SetOp::Union => self.script.not(&left),
                     SetOp::Intersect | SetOp::Difference => left.clone(),
                 };
                 self.build(set)?;
-                let right = self.under(&reached, |e| e.member(x, *b))?;
+                let right = self.under(&reached, |e| e.member(x, second))?;
                 match op {
                     SetOp::Union => self.script.or(&left, &right),
                     SetOp::Intersect => self.script.and(&left, &right),
@@ -1317,6 +1364,12 @@ impl<'a> Eval<'a> {
                 self.push(&mut elems, elem);
             }
         } else {
+            // TLC filters one operand by membership in the other.
+            if self.asks_powerset(y)? {
+                self.look_up(x, y)?;
+            } else if op == SetOp::Intersect && self.asks_powerset(x)? {
+                self.look_up(y, x)?;
+            }
             for elem in m {
                 let mut there = self.under(&elem.guard, |e| {
                     Ok(e.holds_member(&n, &elem.value, elem.datum.as_ref()))

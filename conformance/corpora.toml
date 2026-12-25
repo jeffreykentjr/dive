@@ -945,6 +945,13 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
+# A configured value for `Nat` or `Int` in the symbolic strategies.
+[[corpus]]
+id = "symbolic-standard-sets"
+path = "conformance/corpus/symbolic-standard-sets"
+license = "MIT"
+layout = "examples-manifest"
+
 # The SMT strategy: small models and mutants of them, graded against the
 # pinned TLC by scripts/symbolic/smt-differential.py (#1476).
 [[corpus]]
