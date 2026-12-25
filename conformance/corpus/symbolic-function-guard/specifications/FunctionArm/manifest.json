@@ -1,0 +1,23 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/FunctionArm/FunctionArm.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/FunctionArm/FunctionArm.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

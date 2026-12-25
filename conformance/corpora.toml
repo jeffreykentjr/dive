@@ -978,3 +978,10 @@ id = "symbolic-let-level"
 path = "conformance/corpus/symbolic-let-level"
 license = "MIT"
 layout = "examples-manifest"
+
+# Guards that apply a function defined at the top level.
+[[corpus]]
+id = "symbolic-function-guard"
+path = "conformance/corpus/symbolic-function-guard"
+license = "MIT"
+layout = "examples-manifest"
