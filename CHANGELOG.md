@@ -6,6 +6,7 @@ are in git history.
 ## Unreleased
 
 - A guard the cfg replaces by a definition, such as `K <- G`, is walked disjunct by disjunct, so the states generated match TLC's.
+- The symbolic strategies apply a cfg substitution for a standard operator, such as `Len <- M1`, where `WITH` names that operator.
 - The symbolic strategies read a configured value for `Nat` or `Int`, as in `Nat = {0, 1, 2}`. They refused it as `IR standard operator NaturalsNat`.
 - `dive check` counts one successor for a constant definition used as an action through `LET`, such as `LET m == G IN m` with `G == TRUE \/ TRUE`, as TLC does. It generated one for each disjunct.
 - A `--property-proof` of a violated invariant reports the failure `dive check` reports: another invariant, a deadlock or an evaluation error that comes first, with its trace and exit code. It reported the proved invariant. If a time or memory budget stops the search for the first failure, it reports the validated violation it found, with `core_search_stopped`.
