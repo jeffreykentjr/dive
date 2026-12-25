@@ -81,6 +81,14 @@ path = "conformance/corpus/compiled-constraint"
 license = "MIT"
 layout = "examples-manifest"
 
+# The compiled search over a layout inferred from Init, graded against the
+# pinned TLC.
+[[corpus]]
+id = "compiled-inferred-layout"
+path = "conformance/corpus/compiled-inferred-layout"
+license = "MIT"
+layout = "examples-manifest"
+
 # Symmetry over model values inside set keys, and the neighboring symbolic
 # symmetry and whole-value cases, graded against the pinned TLC.
 [[corpus]]
@@ -956,6 +964,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "scoreboard"
 path = "conformance/corpus/scoreboard"
+license = "MIT"
+layout = "examples-manifest"
+
+# Invariants that are constants, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-constant-invariant"
+path = "conformance/corpus/symbolic-constant-invariant"
 license = "MIT"
 layout = "examples-manifest"
 

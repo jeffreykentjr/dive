@@ -2089,24 +2089,24 @@ See [the user explanation](tlc-differences.md#d-052-negative-and-wide-integers-i
 
 ## D-067
 
-**Symbolic checks do not apply `VIEW`.** TLC, and `dive check --compat=tlc`,
-identify states by the value of the `VIEW` expression, so they expand one
-state per view and can report success while a state they skipped violates an
-invariant. The symbolic strategies visit every state, report counts of states
-rather than views, and name `VIEW` in the row's `not_applied`. `dive check` in
-the default profile also reports such a violation
-([D-058](#d-058-liveness-under-an-uncertified-view)). TLC evaluates the view on
-each state it fingerprints, those the constraints admit, and ends with an error
-where it fails. A `symbolic`, `compiled` or `auto` check of one revision
-evaluates a view that can fail as one more obligation, and refuses where it has
-no value; `auto` then hands the model to Core. `symbolic` leaves out the states
-`CONSTRAINT` or `ACTION_CONSTRAINT` excludes, as TLC does. State variables and literals, in tuples, records and
-definitions without parameters, cannot fail and are not evaluated. Proofs,
-path queries, occupancy search and checks of several revisions refuse any
-other view. Under `--compat=tlc` they refuse a configuration with `VIEW`.
-Corpus: `symbolic-alias` `ViewHides`; tests:
-`crates/dive-api/tests/symbolic_alias.rs`. See
-[the user explanation](tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
+**Symbolic checks do not apply `VIEW`.** TLC identifies states by the value of
+the `VIEW` expression, so it expands one state per view and can report success
+while a state it skipped violates an invariant. The symbolic strategies visit
+every state, report counts of states rather than views, and name `VIEW` in the
+row's `not_applied`. `dive check` reports such a violation in both profiles,
+under `--compat=tlc` as a compat gap
+([D-058](#d-058-liveness-under-an-uncertified-view)). TLC evaluates the view
+on each state it fingerprints, those the constraints admit, and ends with an
+error where it fails. A `symbolic`, `compiled` or `auto` check of one revision
+evaluates a view that can fail as one more obligation, and refuses where it
+has no value; `auto` then hands the model to Core. `symbolic` leaves out the
+states `CONSTRAINT` or `ACTION_CONSTRAINT` excludes, as TLC does. State
+variables and literals, in tuples, records and definitions without parameters,
+cannot fail and are not evaluated. Proofs, path queries, occupancy search and
+checks of several revisions refuse any other view. Under `--compat=tlc` they
+refuse a configuration with `VIEW`. Corpus: `symbolic-alias` `ViewHides`;
+tests: `crates/dive-api/tests/symbolic_alias.rs`. See [the user
+explanation](tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
 
 ## D-072 SMT reports no verdict where an evaluation may fail
 
