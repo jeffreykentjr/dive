@@ -953,8 +953,8 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Whether the body of the `LET` definition `d` leads back to `d`,
-    /// directly or through the other definitions `defs` of its `LET`.
-    fn reaches_itself(&self, d: NodeId, defs: &[NodeId]) -> bool {
+    /// directly or through other definitions.
+    fn reaches_itself(&self, d: NodeId) -> bool {
         let body = |n: NodeId| match &self.m.node(n).kind {
             NodeKind::OpDef(od) => od.body,
             _ => None,
@@ -968,12 +968,9 @@ impl<'a> Lowerer<'a> {
             if !seen.insert(n) {
                 continue;
             }
-            // A definition outside this `LET` cannot name `d`.
-            match &self.m.node(n).kind {
-                NodeKind::OpDef(_) if !defs.contains(&n) => {}
-                NodeKind::Module(_) => {}
-                _ => work.extend(self.m.children(n)),
-            }
+            // Definitions written inside the body (a `LET`, a `LAMBDA`, a
+            // local function) can name `d` too.
+            work.extend(self.m.children(n));
         }
         false
     }
@@ -988,7 +985,7 @@ impl<'a> Lowerer<'a> {
         for &d in defs {
             if let NodeKind::OpDef(od) = &self.m.node(d).kind
                 && od.kind == SemaDefKind::UserDefined
-                && (!od.params.is_empty() || (od.in_recursive && self.reaches_itself(d, defs)))
+                && (!od.params.is_empty() || (od.in_recursive && self.reaches_itself(d)))
             {
                 let id = self.alloc_def(Some(d));
                 local_ids.insert(d, id);

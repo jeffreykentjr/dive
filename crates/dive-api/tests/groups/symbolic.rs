@@ -9,6 +9,8 @@ mod symbolic_action_agreement;
 mod symbolic_action_constraint;
 #[path = "../symbolic_action_position.rs"]
 mod symbolic_action_position;
+#[path = "../symbolic_action_property.rs"]
+mod symbolic_action_property;
 #[path = "../symbolic_action_quantifiers.rs"]
 mod symbolic_action_quantifiers;
 #[path = "../symbolic_action_selection.rs"]
@@ -115,6 +117,8 @@ mod symbolic_let_operators;
 mod symbolic_multiple_binders;
 #[path = "../symbolic_nat_function_space.rs"]
 mod symbolic_nat_function_space;
+#[path = "../symbolic_nat_subsets.rs"]
+mod symbolic_nat_subsets;
 #[path = "../symbolic_next_sets.rs"]
 mod symbolic_next_sets;
 #[path = "../symbolic_occupancy.rs"]
