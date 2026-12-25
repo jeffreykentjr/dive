@@ -418,7 +418,9 @@ impl Session {
         let proof_key = options.proof_key.as_deref();
         // Only a search of one revision reads the steps.
         require(
-            (input.step_properties.as_ref().is_none_or(Vec::is_empty) && input.temporal.is_empty())
+            (input.step_properties.as_ref().is_none_or(Vec::is_empty)
+                && input.init_properties.is_empty()
+                && input.temporal.is_empty())
                 || !(inductive
                     || options.refine_domains
                     || options.write_predicate
@@ -454,6 +456,7 @@ impl Session {
             || options.single_partition
             || inductive
             || !input.action_constraints.is_empty()
+            || !input.init_properties.is_empty()
             || input
                 .step_properties
                 .as_ref()

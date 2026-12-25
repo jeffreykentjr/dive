@@ -74,7 +74,7 @@ pub fn certify(cx: &mut Cx<'_>, states: &Bdd, checked: &Checked) -> Result<Certi
                 Err(Error::Bug("temporal".to_owned()))
             }
             Ending::Deadlock => Err(Error::Bug("a property proof checked deadlock".to_owned())),
-            Ending::Property { .. } => {
+            Ending::Property { .. } | Ending::Initial { .. } => {
                 Err(Error::Bug("a property proof checked a step".to_owned()))
             }
         };

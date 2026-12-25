@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "docs/user/symbolic.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "symbolic"
+  ],
+  "modules": [
+    {
+      "path": "specifications/Counter/Counter.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/Counter/Counter.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

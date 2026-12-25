@@ -749,6 +749,7 @@ fn same_relation(kept: &SymbolicInput, input: &SymbolicInput) -> bool {
         overrides,
         profile,
         specification,
+        init_properties,
         step_properties,
         symmetry,
         temporal: _,
@@ -757,6 +758,7 @@ fn same_relation(kept: &SymbolicInput, input: &SymbolicInput) -> bool {
         && *check_deadlock == kept.check_deadlock
         && *constants == kept.constants
         && *constraints == kept.constraints
+        && *init_properties == kept.init_properties
         && *action_constraints == kept.action_constraints
         && *explicit_deadlock == kept.explicit_deadlock
         && *format == kept.format

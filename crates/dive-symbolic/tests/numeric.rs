@@ -87,6 +87,7 @@ fn with_defs_in<T>(
         overrides: BTreeMap::new(),
         profile,
         specification: None,
+        init_properties: Vec::new(),
         step_properties: None,
         temporal: Vec::new(),
         symmetry: None,

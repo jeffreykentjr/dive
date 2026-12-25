@@ -37,6 +37,7 @@ dive-liveness = { workspace = true }
 dive-model = { workspace = true }
 dive-trace = { workspace = true }
 # The symbolic engine and its input types (ADR 0168).
+dive-smt = { workspace = true }
 dive-symbolic = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

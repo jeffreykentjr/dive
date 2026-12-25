@@ -1,0 +1,278 @@
+//! `--strategy smt`: bounded checking and induction by an SMT solver.
+//!
+//! The model is lowered to its transition form, encoded by `dive-smt` and
+//! solved outside this process. A counterexample is reported only after
+//! `dive-trace` has replayed it against the sources.
+
+mod solver;
+
+use std::path::Path;
+
+use dive_smt::{Obligations, Question, Verdict};
+use dive_symbolic::datum::Datum;
+use dive_symbolic::limits::{Limits, on_engine_stack};
+use dive_symbolic::report::Ending;
+use dive_symbolic::system::System;
+use dive_symbolic::witness::Trace;
+use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson};
+
+use self::solver::{RESOURCE_LIMIT, Solver};
+use super::super::budget;
+use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
+use super::super::{ExportError, export_file, files, validate};
+
+const INCONCLUSIVE: &str = "inconclusive";
+
+pub(in crate::symbolic) fn run(
+    request: &CheckRequest,
+    rows: &mut dyn FnMut(&Row),
+) -> Result<Outcome, Error> {
+    let Strategy::Smt { bound, solver } = &request.strategy else {
+        return Err(Error::Bug(
+            "the smt strategy ran another strategy".to_owned(),
+        ));
+    };
+    let solver = solver.clone().map_or(Solver::Sail, Solver::Direct);
+    let (row, status) =
+        on_engine_stack(move || check(request, *bound, &solver)).and_then(|result| result)?;
+    rows(&row);
+    Ok(Outcome::Done(status))
+}
+
+fn check(
+    request: &CheckRequest,
+    bound: Option<u32>,
+    solver: &Solver,
+) -> Result<(Row, Status), Error> {
+    let watch = budget::limits(&request.budget)?;
+    let revision = request
+        .revisions
+        .first()
+        .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
+    let input = export_file(
+        &revision.module,
+        &revision.config,
+        InputFormat::Safety,
+        request.profile(),
+    )
+    .map_err(|error: ExportError| Error::refusal(format!("Dive frontend: {}", error.message())))?;
+    let system = dive_symbolic::lower::lower(&input)
+        .map_err(|unsupported| Error::refusal(format!("smt: {}", unsupported.detail)))?;
+    let check = Check {
+        request,
+        revision,
+        system: &system,
+        solver,
+        limits: watch.limits(),
+    };
+    check.answer(bound).map_err(|error| watch.reason(error))
+}
+
+struct Check<'a> {
+    request: &'a CheckRequest,
+    revision: &'a Revision,
+    system: &'a System,
+    solver: &'a Solver,
+    limits: &'a Limits,
+}
+
+impl Check<'_> {
+    fn answer(&self, bound: Option<u32>) -> Result<(Row, Status), Error> {
+        let unsupported = |detail: String| Error::refusal(format!("smt: {detail}"));
+        let mut row = Row::new();
+        row.insert("strategy", "smt");
+        row.insert("solver", self.solver.name());
+        row.insert("resource_limit", RESOURCE_LIMIT);
+        if let Some(bound) = bound {
+            row.insert("bound", u64::from(bound));
+            let obligations = dive_smt::bounded(self.system, bound).map_err(unsupported)?;
+            return match self.solve(&obligations)? {
+                Verdict::Holds => {
+                    row.insert("verdict", "bounded-safe");
+                    row.insert("model_proved", false);
+                    Ok((row, Status::Success))
+                }
+                Verdict::Unknown(reason) => Ok(inconclusive(row, &reason)),
+                Verdict::Counterexample(at) => self.counterexample(row, &obligations, at),
+            };
+        }
+        let [base, step] = dive_smt::induction(self.system).map_err(unsupported)?;
+        match self.solve(&base)? {
+            Verdict::Holds => {}
+            Verdict::Unknown(reason) => return Ok(inconclusive(row, &reason)),
+            Verdict::Counterexample(at) => return self.counterexample(row, &base, at),
+        }
+        Ok(match self.solve(&step)? {
+            Verdict::Holds => {
+                row.insert("verdict", "inductive");
+                row.insert("model_proved", true);
+                row.insert("deadlock_checked", self.system.check_deadlock);
+                (row, Status::Success)
+            }
+            Verdict::Unknown(reason) => inconclusive(row, &reason),
+            Verdict::Counterexample(at) => {
+                let reason = match step.checks.get(at).map(|check| &check.question) {
+                    Some(Question::Deadlock) => "a state satisfying the invariants can have no \
+                         successor; strengthen them or check for deadlock another way"
+                        .to_owned(),
+                    Some(Question::Violation(name)) => format!(
+                        "the invariants are not inductive: a step from a state satisfying them \
+                         breaks {name}"
+                    ),
+                    _ => "the invariants are not inductive".to_owned(),
+                };
+                inconclusive(row, &reason)
+            }
+        })
+    }
+
+    fn solve(&self, obligations: &Obligations) -> Result<Verdict, Error> {
+        if obligations.checks.is_empty() {
+            return Ok(obligations.verdict(&[]));
+        }
+        let reply = self.solver.solve(&obligations.script, self.limits)?;
+        Ok(obligations.verdict(&reply.answers))
+    }
+
+    /// Reads the states of the counterexample at check `at`, replays them
+    /// and reports them.
+    fn counterexample(
+        &self,
+        mut row: Row,
+        obligations: &Obligations,
+        at: usize,
+    ) -> Result<(Row, Status), Error> {
+        let bug = |what: &str| Error::Bug(format!("smt: {what}"));
+        let script = obligations
+            .witness_script(at)
+            .ok_or_else(|| bug("no transcript for a counterexample"))?;
+        let reply = self.solver.solve(&script, self.limits)?;
+        let Some(states) = obligations.witness(at, &reply.text) else {
+            return Ok(inconclusive(
+                row,
+                "the solver found a counterexample and returned no states for it",
+            ));
+        };
+        if states.iter().flatten().any(beyond_64_bits) {
+            return Ok(inconclusive(
+                row,
+                "the solver found a counterexample with an integer beyond 64 bits, which \
+                 trace replay does not read",
+            ));
+        }
+        let check = obligations
+            .checks
+            .get(at)
+            .ok_or_else(|| bug("a missing check"))?;
+        let ending = match &check.question {
+            Question::Violation(name) => Ending::Invariant { name: name.clone() },
+            Question::Deadlock => Ending::Deadlock,
+            Question::Fault => return Err(bug("a fault reported as a counterexample")),
+        };
+        let variables: Vec<String> = self.system.vars.iter().map(|v| v.name.clone()).collect();
+        let verdict = ending.verdict();
+        let trace = Trace {
+            states: states
+                .iter()
+                .map(|state| {
+                    variables
+                        .iter()
+                        .cloned()
+                        .zip(state.iter().map(value))
+                        .collect()
+                })
+                .collect(),
+            variables,
+            ending,
+        };
+        let trace = validate::candidate(self.revision, trace.to_json());
+        if let Err(report) =
+            validate::validate_trace(self.revision, &trace, Replay::of(self.request.profile()))
+        {
+            return Err(Error::Bug(format!(
+                "{}{}",
+                validate::FAILED,
+                validate::tail(&report)
+            )));
+        }
+        row.insert("verdict", verdict);
+        row.insert("depth", check.step + 1);
+        match &self.request.trace {
+            Some(path) => {
+                write_trace(path, &trace)?;
+                row.validated(Some(&path.to_string_lossy()), trace);
+            }
+            None => {
+                row.validated(None, trace);
+            }
+        }
+        Ok((row, Status::Violation))
+    }
+}
+
+/// Whether an integer of `datum` does not fit in 64 bits.
+fn beyond_64_bits(datum: &Datum) -> bool {
+    match datum {
+        Datum::Int(n) => i64::try_from(n).is_err(),
+        Datum::Set(items) | Datum::Tuple(items) => items.iter().any(beyond_64_bits),
+        Datum::Record(fields) => fields.iter().any(|(_, x)| beyond_64_bits(x)),
+        Datum::Function(pairs) => pairs
+            .iter()
+            .any(|(k, x)| beyond_64_bits(k) || beyond_64_bits(x)),
+        Datum::Bool(_) | Datum::Str(_) | Datum::Model(_) => false,
+    }
+}
+
+fn inconclusive(mut row: Row, reason: &str) -> (Row, Status) {
+    row.insert("verdict", INCONCLUSIVE);
+    row.insert("reason", reason);
+    (row, Status::Unsupported)
+}
+
+fn write_trace(path: &Path, trace: &Json) -> Result<(), Error> {
+    let mut raw = pyjson::dumps(trace)?;
+    raw.push('\n');
+    files::write_atomic(path, raw.as_bytes()).map_err(|error| Error::refusal(error.to_string()))
+}
+
+/// `datum` in the value form of a trace.
+fn value(datum: &Datum) -> Json {
+    let tagged = |tag: &str, body: Json| Json::object([(tag, body)]);
+    let list = |items: &[Datum]| Json::Array(items.iter().map(value).collect());
+    match datum {
+        Datum::Bool(flag) => Json::Bool(*flag),
+        Datum::Int(number) => Json::Int(number.clone()),
+        Datum::Str(text) => Json::Str(text.clone()),
+        Datum::Model(name) => tagged("model", Json::Str(name.clone())),
+        Datum::Tuple(items) => tagged("seq", list(items)),
+        Datum::Set(items) => tagged("set", list(items)),
+        Datum::Record(fields) => tagged(
+            "record",
+            Json::object(fields.iter().map(|(name, x)| (name.clone(), value(x)))),
+        ),
+        Datum::Function(pairs) => tagged(
+            "fcn",
+            Json::Array(
+                pairs
+                    .iter()
+                    .map(|(k, x)| Json::Array(vec![value(k), value(x)]))
+                    .collect(),
+            ),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dive_symbolic::datum::Datum;
+
+    use super::beyond_64_bits;
+
+    #[test]
+    fn a_nested_wide_integer_is_found() {
+        let narrow = Datum::Int(i64::MIN.into());
+        let wide = Datum::Int((i128::from(i64::MAX) + 1).into());
+        assert!(!beyond_64_bits(&Datum::Tuple(vec![narrow])));
+        assert!(beyond_64_bits(&Datum::Set(vec![Datum::Tuple(vec![wide])])));
+    }
+}

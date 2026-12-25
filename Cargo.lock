@@ -199,6 +199,7 @@ dependencies = [
  "dive-runtime",
  "dive-sema",
  "dive-sim",
+ "dive-smt",
  "dive-stdlib",
  "dive-store",
  "dive-symbolic",
@@ -391,6 +392,15 @@ dependencies = [
  "dive-sema",
  "dive-stdlib",
  "dive-value",
+]
+
+[[package]]
+name = "dive-smt"
+version = "0.3.0"
+dependencies = [
+ "dive-ir",
+ "dive-symbolic",
+ "num-bigint",
 ]
 
 [[package]]

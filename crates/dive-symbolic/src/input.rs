@@ -183,6 +183,7 @@ pub struct Symmetry {
 ///     overrides: Default::default(),
 ///     profile: dive_symbolic::input::Profile::Tlc,
 ///     specification: None,
+///     init_properties: Vec::new(),
 ///     step_properties: None,
 ///     symmetry: None,
 ///     temporal: Vec::new(),
@@ -230,6 +231,10 @@ pub struct SymbolicInput {
     pub profile: Profile,
     /// The `SPECIFICATION` name, when the configuration uses one.
     pub specification: Option<String>,
+    /// The state predicates of the configured properties that every initial
+    /// state satisfies: the `Init` of a specification used as a property.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub init_properties: Vec<NamedExpr>,
     /// The configured `[][A]_v` properties as step predicates
     /// ([`InputFormat::OrbitProof`] only).
     #[serde(default, skip_serializing_if = "Option::is_none")]

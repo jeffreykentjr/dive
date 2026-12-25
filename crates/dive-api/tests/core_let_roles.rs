@@ -88,6 +88,7 @@ fn a_nested_role_without_its_frames_is_refused_by_name() {
         precomputed: HashMap::new(),
         overrides: HashSet::new(),
         deferred: std::collections::BTreeSet::new(),
+        unevaluated: std::collections::BTreeSet::new(),
         startup_evaluator: None,
         java_time: None,
         assumptions: Vec::new(),
