@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"E5b","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a reached step that leaves the declared layout is searched over an inferred layout (#2024), recorded on main with #2083","slice":"E5b","entries":[
 {"answers":[{"failed_obligation":"Next closure","proof":"inconclusive"}],"exit":3,"id":"kvs-small-predicate"},
 {"answers":[{"failed_obligation":"Next closure","proof":"inconclusive"}],"exit":3,"id":"flip-closure"},
 {"answers":[{"proof":"inductive-safety"}],"exit":0,"id":"flip-inductive","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
