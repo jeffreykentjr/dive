@@ -29,6 +29,19 @@ class Judgment(unittest.TestCase):
     def test_a_broken_case_is_wrong(self) -> None:
         self.assertIn("broken", MODULE.judge(150, None, None))
 
+    def test_an_action_case_guards_the_step(self) -> None:
+        text, _ = MODULE.module(MODULE.ACTION + "x = 2")
+        self.assertIn("Inv == TRUE", text)
+        self.assertIn("Next == ((x = 2) /\\ x' = x) \\/ x' = x", text)
+
+    def test_a_replaced_case_reads_the_predicate_through_a_constant(self) -> None:
+        text, config = MODULE.module(MODULE.REPLACED + "1 = 2")
+        self.assertIn("Bad == 1 = 2\nInv == K\n", text)
+        self.assertIn("CONSTANT K <- Bad", config)
+        text, config = MODULE.module(MODULE.CONSTRAINT + "1 = 2")
+        self.assertIn("Inv == TRUE", text)
+        self.assertIn("CONSTRAINT Bad", config)
+
     def test_the_cases_are_distinct(self) -> None:
         cases = MODULE.cases()
         self.assertEqual(len(cases), len(set(cases)))

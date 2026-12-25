@@ -50,6 +50,9 @@ pub(crate) struct Tables {
     /// module-scoped values and overrides (`[M]`). Java overrides are the
     /// IR's [`dive_ir::Def::std`].
     pub(crate) body_obj: HashMap<DefId, Look>,
+    /// Module-scoped entries by the SANY body node TLC puts them on. A
+    /// definition's `body_obj` is the first one down its body.
+    pub(crate) node_obj: HashMap<usize, Look>,
 }
 
 impl Tables {
@@ -72,6 +75,7 @@ impl Tables {
             consts: vec![None; n],
             tool_obj: HashMap::new(),
             body_obj: HashMap::new(),
+            node_obj: HashMap::new(),
         })
     }
 

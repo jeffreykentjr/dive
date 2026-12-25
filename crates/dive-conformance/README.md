@@ -255,6 +255,7 @@ is not reinterpreted by this feature.
   `RandomSetOfSubsets` drawn in `Init` and `Next` of a check, thirteen models
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
+- `symbolic-temporal` (`conformance/corpus/symbolic-temporal/`, `examples-manifest` layout): temporal properties and fairness in the symbolic strategy. Run it with `--corpus symbolic-temporal --tier all`.
 - `symbolic-refinement` (`conformance/corpus/symbolic-refinement/`, `examples-manifest` layout): specifications used as properties in the symbolic strategies. Run it with `--corpus symbolic-refinement --tier all`.
 - `symbolic-let-field` (`conformance/corpus/symbolic-let-field/`, `examples-manifest` layout): a field of a `LET` value as an action guard. Run it with `--corpus symbolic-let-field --tier all`.
 - `symbolic-quantified-guard` (`conformance/corpus/symbolic-quantified-guard/`, `examples-manifest` layout): guards with several paths. Run it with `--corpus symbolic-quantified-guard --tier all`.
@@ -265,7 +266,10 @@ is not reinterpreted by this feature.
 - `let-constant-action` (`conformance/corpus/let-constant-action/`, `examples-manifest` layout): a constant definition used as an action through `LET`. Run it with `--corpus let-constant-action --tier all`.
 - `startup-large-set` (`conformance/corpus/startup-large-set/`, `examples-manifest` layout): constants too large to enumerate that no action enumerates. Run it with `--corpus startup-large-set --tier all`.
 - `substitution-recursion` (`conformance/corpus/substitution-recursion/`, `examples-manifest` layout): a cfg substitution that makes a definition call itself. Run it with `--corpus substitution-recursion --tier all`.
+- `standard-operator-copies` (`conformance/corpus/standard-operator-copies/`, `examples-manifest` layout): a cfg entry on a standard operator beside other `INSTANCE` copies of it. Run it with `--corpus standard-operator-copies --tier all`.
+- `substitution-resolution` (`conformance/corpus/substitution-resolution/`, `examples-manifest` layout): cfg entries resolved through nested `INSTANCE` copies and on substitutions naming standard sets. Run it with `--corpus substitution-resolution --tier all`.
 - `substitution-standard-set` (`conformance/corpus/substitution-standard-set/`, `examples-manifest` layout): a cfg substitution naming a standard set that also has a cfg value. Run it with `--corpus substitution-standard-set --tier all`.
+- `substitution-standard-target` (`conformance/corpus/substitution-standard-target/`, `examples-manifest` layout): a cfg substitution naming a standard operator that has a module-scoped entry. Run it with `--corpus substitution-standard-target --tier all`.
 - `isfinite-nonset` (`conformance/corpus/isfinite-nonset/`, `examples-manifest` layout): `IsFiniteSet` of numbers, Booleans, strings, model values and functions. Run it with `--corpus isfinite-nonset --tier all`.
 - `substitution-precedence` (`conformance/corpus/substitution-precedence/`, `examples-manifest` layout): a global cfg value or substitution together with a module-scoped one. Run it with `--corpus substitution-precedence --tier all`.
 - `probes` (`conformance/corpus/probes/`, `examples-manifest` layout): the honesty and determinism probes of `docs/internal/survey/competitive.md` (P1–P9, M1–M2) and the D-030 `Order` regression. It contains 13 modules and 15 models with goldens from the gating oracle. Run it with `--corpus probes`.

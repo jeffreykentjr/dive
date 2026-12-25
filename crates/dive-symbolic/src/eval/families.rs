@@ -8,6 +8,7 @@
 //! | File | Takes |
 //! |---|---|
 //! | [`control`] | `Case`, `Label` |
+//! | [`enabled`] | `ENABLED` |
 //! | [`folds`] | folds over sets, functions, sequences and bags |
 //! | [`instances`] | `Subst`, `SubstRef`, `Selected` (`INSTANCE`) |
 //! | [`recursion`] | `RecFcn` |
@@ -15,6 +16,7 @@
 //! | [`tlc`] | `TLC` operators: `:>`, `@@`, `Assert`, `Print`, `PrintT` |
 
 mod control;
+pub(crate) mod enabled;
 mod folds;
 mod instances;
 mod recursion;
@@ -35,6 +37,7 @@ pub(super) fn expr(cx: &mut Cx<'_>, expr: &Expr, env: &Env, assigned: &Assigned)
     control::expr(cx, expr, env, assigned)
         .or_else(|| instances::expr(cx, expr, env, assigned))
         .or_else(|| recursion::expr(cx, expr, env, assigned))
+        .or_else(|| enabled::expr(cx, expr, env))
 }
 
 /// A builtin operator, asked before [`super::core::builtin`].

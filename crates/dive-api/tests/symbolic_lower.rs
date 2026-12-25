@@ -7,7 +7,9 @@
 )]
 
 use dive_api::symbolic::{self, InputFormat, Profile};
+use dive_symbolic::datum::Datum;
 use dive_symbolic::system::{System, Update};
+use dive_symbolic::term::Term;
 
 fn lower(source: &str, cfg: &str) -> Result<System, String> {
     let analysis = dive_api::dive_sema::analyze_source(
@@ -186,4 +188,42 @@ Inv == \A a \in {}, b \in x .. 1 : a = b
     .unwrap_or_else(|detail| panic!("{detail}"));
     assert_eq!(system.actions[0].branches[0].faults.len(), 2);
     assert_eq!(system.invariants[0].faults.len(), 2);
+}
+
+#[test]
+fn a_domain_that_cannot_be_enumerated_is_an_error_under_several_bounds() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x' = x
+Inv == \A a \in {}, b \in Nat : a = b
+====
+",
+        CFG,
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    let fault = system.invariants[0].faults[1].when;
+    assert_eq!(
+        system.terms.get(fault),
+        Some(&Term::Const(Datum::Bool(true)))
+    );
+}
+
+#[test]
+fn an_action_builds_the_domain_of_a_quantifier_with_no_members() {
+    let system = lower(
+        r#"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 1
+Next == (\A v \in ({} \cap ({"a"} \ {x})) : TRUE) /\ x' = x
+Inv == x = 1
+====
+"#,
+        CFG,
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert_eq!(system.actions[0].branches[0].faults.len(), 1);
 }

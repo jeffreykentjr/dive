@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -81,14 +82,43 @@ SPECIAL = (
     '{<<x + 1>>} # {0 - x}',
     '[p |-> "a", q |-> (x = 1)] \\notin [p : 0..3, q : BOOLEAN]',
     '<<x>> \\notin {m2, <<2>>}',
+    '<<"a">> \\in {<<{}>>, <<"a">>}',
+    'Cardinality({<<"b">>, 1}) \\in Int',
+    '{"a"} \\subseteq ({[i \\in {} |-> "a"]} \\cup {"a"})',
+    '{<<(0..1)>>, <<"a">>} # {<<"b">>}',
+    '[a |-> x] \\in (Int \\cup [a : {x}]) \\/ TRUE',
+    '[a |-> x] \\notin (Nat \\cup [a : {x}]) \\/ TRUE',
+    '{} \\in (Nat \\cup ({m2} \\cup UNION {SUBSET {x}})) \\/ TRUE',
+    '{} \\in ([{1} -> Nat] \\cup UNION {SUBSET {x}}) \\/ TRUE',
+    '\\A v \\in ({} \\cap ({"a"} \\ {x})) : TRUE',
+    '\\A v \\in ({x} \\cup {"a"}) : TRUE',
+    '\\E v \\in ({} \\cap ({"a"} \\ {x})) : TRUE',
+    '"a" \\in (Nat \\cup {v : v \\in {"a"}}) \\/ TRUE',
+    'x \\in (Nat \\cup {{x}}) \\/ TRUE',
+    'x \\in ({x} \\cup Nat) \\/ TRUE',
+    '"a" \\in (Nat \\cup {"a"}) \\/ TRUE',
+    'x \\in ({m2} \\ SUBSET {x}) \\/ TRUE',
+    '({m2} \\ SUBSET {x}) = {m2} \\/ TRUE',
+    '\\A y \\in (SUBSET {x} \\cap {m2}) : TRUE',
+    'x \\in ({m2} \\ [{x} -> {x}]) \\/ TRUE',
+    'x \\in ({m2} \\ Nat) \\/ TRUE',
+    '\\A a \\in {}, b \\in Nat : a = b',
+    '{a : a \\in {}, b \\in Nat} = {}',
+    '\\E a \\in {}, b \\in Nat : TRUE',
+    '\\A a \\in {} : \\A b \\in Nat : TRUE',
+    '\\A a \\in {}, b \\in [{} -> Nat] : TRUE',
+    '\\A a \\in {}, b \\in Nat \\X {} : TRUE',
 )
 
 #: TLC exit codes: no error, a false invariant, and an evaluation error.
 HOLDS, VIOLATED, ERRORS = 0, 12, (75, 76)
+#: TLC's exit for a configuration error, such as a constant invariant that is
+#: not TRUE.
+CONFIG_ERROR = 151
 
 
 #: Operands whose elements may not compare with one another's.
-OPERANDS = ("{x}", "{x = 0}", '{"a"}', "{2}", "{}", "{<<x>>}", "(x .. \"a\")", "Nat")
+OPERANDS = ("{x}", "{x = 0}", '{"a"}', "{2}", "{}", "{<<x>>}", "(x .. \"a\")", "Nat", "{{x}}", "SUBSET {x}", "{m2}")
 
 #: The set operators, which compare across their operands.
 SET_OPERATORS = ("\\cup", "\\cap", "\\")
@@ -99,6 +129,7 @@ CONTEXTS = (
     "x \\notin ({{}} \\cap ({0}))",
     "x \\in {{1}} \\cup ({0})",
     "{{}} \\subseteq SUBSET ({0})",
+    "x \\in ({0}) \\/ TRUE",
 )
 
 #: Products and bounds with an empty domain before one that fails.
@@ -108,6 +139,18 @@ PRODUCTS = (
     "\\A a \\in {{}}, b \\in ({0}) : a = b",
     "{{a : a \\in {{}}, b \\in ({0})}} = {{}}",
     "~(\\E a \\in {{}}, b \\in ({0}) : a = b)",
+)
+
+#: The sets those products and bounds are taken over.
+DOMAINS = (
+    'x .. "a"',
+    '{x} \\cup {"a"}',
+    "{x}",
+    "Nat",
+    "Nat \\ {x}",
+    "{x} \\cap Nat",
+    "SUBSET Nat",
+    "Nat \\cup {x}",
 )
 
 
@@ -120,10 +163,19 @@ def cross() -> list[str]:
     built = (context.format(one) for context, one in itertools.product(CONTEXTS, sets))
     products = (
         product.format(one)
-        for product, one in itertools.product(PRODUCTS, ('x .. "a"', '{x} \\cup {"a"}', "{x}"))
+        for product, one in itertools.product(PRODUCTS, DOMAINS)
     )
     # Reading x keeps TLC from deciding the invariant before the first state.
     return [f"x = 1 /\\ ({case})" for case in (*built, *products)]
+
+
+#: Marks a case whose predicate guards an action instead of being invariant.
+ACTION = "ACTION "
+
+#: Marks a case whose constant predicate reaches the model through a constant
+#: the configuration replaces (read by an invariant, alone or beside a state
+#: conjunct), or as a constraint.
+REPLACED, GUARDED, CONSTRAINT = "REPLACED ", "GUARDED ", "CONSTRAINT "
 
 
 def cases() -> list[str]:
@@ -132,28 +184,52 @@ def cases() -> list[str]:
         operator.format(wrapper.format("x"), wrapper.format(atom))
         for wrapper, atom, operator in itertools.product(WRAPPERS, ATOMS, OPERATORS)
     )
-    return list(dict.fromkeys([*SPECIAL, *generated, *cross()]))
+    actions = (ACTION + case for case in (*SPECIAL, *cross()))
+    # With 1 for x each case is a constant-level invariant.
+    constants = (re.sub(r"\bx\b", "1", case.removeprefix("x = 1 /\\ ")) for case in cross())
+    constants = list(constants)
+    fixed = [case for case in (*SPECIAL, *constants) if not re.search(r"\bx\b", case)]
+    written = (mark + case for mark in (REPLACED, GUARDED, CONSTRAINT) for case in fixed)
+    return list(dict.fromkeys([*SPECIAL, *generated, *cross(), *actions, *constants, *written]))
 
 
 def module(predicate: str) -> tuple[str, str]:
     """The module and configuration of one case."""
+    constants, extra, lines = "m2", "", ""
+    inv, step = predicate, "x' = x"
+    if predicate.startswith(ACTION):
+        # The second disjunct keeps a false predicate from being a deadlock.
+        inv, step = "TRUE", f"(({predicate.removeprefix(ACTION)}) /\\ x' = x) \\/ x' = x"
+    for mark, reads in ((REPLACED, "K"), (GUARDED, "K /\\ x >= 0"), (CONSTRAINT, "TRUE")):
+        if predicate.startswith(mark):
+            extra, inv = f"Bad == {predicate.removeprefix(mark)}\n", reads
+            if mark == CONSTRAINT:
+                lines = "CONSTRAINT Bad\n"
+            else:
+                constants, lines = "m2, K", "CONSTANT K <- Bad\n"
     text = (
         "---- MODULE Case ----\n"
         "EXTENDS Integers, Sequences, FiniteSets\n"
-        "CONSTANT m2\n"
+        f"CONSTANT {constants}\n"
         "VARIABLE x\n"
         "TypeOK == x \\in {1}\n"
-        f"Inv == {predicate}\n"
+        f"{extra}"
+        f"Inv == {inv}\n"
         "Init == x = 1\n"
-        "Next == x' = x\n"
+        f"Next == {step}\n"
         "====\n"
     )
-    return text, "CONSTANT m2 = m2\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"
+    config = "CONSTANT m2 = m2\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"
+    return text, config + lines
 
 
 def judge(tlc: int, bounded: str | None, induction: str | None) -> str:
     """``agree``, ``conservative`` (dive has no verdict) or what is wrong."""
     none = ("inconclusive", "unsupported")
+    if tlc == CONFIG_ERROR:
+        # dive reports the configuration error itself, with no verdict.
+        wrong = [a for a in (bounded, induction) if a in ("bounded-safe", "inductive")]
+        return f"TLC errors, dive reports {wrong[0]}" if wrong else "agree"
     if tlc in ERRORS:
         wrong = [answer for answer in (bounded, induction) if answer not in none]
         return f"TLC errors, dive reports {wrong[0]}" if wrong else "agree"

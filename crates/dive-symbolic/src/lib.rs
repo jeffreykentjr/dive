@@ -66,6 +66,7 @@ pub mod spec;
 pub mod step_box;
 pub mod symmetry;
 pub mod system;
+pub mod temporal;
 pub mod term;
 pub mod value;
 pub mod whole;
