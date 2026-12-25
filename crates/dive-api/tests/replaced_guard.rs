@@ -98,3 +98,43 @@ fn a_replaced_disjunction_stays_a_test_where_it_cannot_branch() {
         }
     }
 }
+
+/// A partial function fails at index zero. An ordinary read of index one
+/// succeeds, but a direct guard before the assignment builds both entries.
+#[test]
+fn initial_guard_checks_the_function_before_selecting_an_entry() {
+    let folder = file("IndexedInit")
+        .parent()
+        .expect("model folder")
+        .with_file_name("PartialInit");
+    for (name, fails) in [
+        ("Before", true),
+        ("Direct", true),
+        ("After", false),
+        ("Test", false),
+    ] {
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                config: Some(folder.join(format!("{name}.cfg"))),
+                file: folder.join("PartialInit.tla"),
+                compat_tlc,
+                ..CheckRequest::default()
+            })
+            .expect("check");
+            let doc = report.to_json();
+            let exit = report.exit_code_for(dive_api::ExitConvention::Tlc);
+            if fails {
+                assert_eq!(doc["verdict"], "evaluation-error", "{name}: {doc}");
+                assert_eq!(exit, 75, "{name}: {doc}");
+                assert_eq!(doc["tlc"]["name"], "TLC_FINGERPRINT_EXCEPTION", "{doc}");
+                assert_eq!(doc["statistics"]["generated"], 0, "{name}: {doc}");
+            } else {
+                assert_eq!(doc["verdict"], "success", "{name}: {doc}");
+                assert_eq!(exit, 0, "{name}: {doc}");
+                assert_eq!(doc["statistics"]["generated"], 2, "{name}: {doc}");
+                assert_eq!(doc["statistics"]["distinct"], 1, "{name}: {doc}");
+                assert_eq!(doc["statistics"]["depth"], 1, "{name}: {doc}");
+            }
+        }
+    }
+}

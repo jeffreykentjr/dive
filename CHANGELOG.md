@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - The symbolic strategies evaluate `UNION`, and tuple patterns such as `\E <<a, b>> \in S` in quantifiers, maps, filters, functions and `CHOOSE`. `--strategy symbolic-path` and `compiled` refused them.
 - A module-scoped cfg entry reaches a definition through nested `INSTANCE`s, and `H <- [M] Nat` names the standard set beside a cfg value for `Nat`, as in TLC. `K <- Any` is refused by name where the specification or cfg also defines or values `Any`.
