@@ -14,17 +14,17 @@ VARIABLES n, seen, log, owner
 vars == <<n, seen, log, owner>>
 TypeOK == /\ n \in 0..2
           /\ seen \in [Procs -> BOOLEAN]
-          /\ log \in [1..2 -> 0..2]
+          /\ log \in (0..2) \X BOOLEAN
           /\ owner \in [who : Procs, at : 0..2]
 Init == /\ n = 0
         /\ seen = [p \in Procs |-> FALSE]
-        /\ log = <<0, 0>>
+        /\ log = <<0, FALSE>>
         /\ owner \in [who : Procs, at : {0}]
 Next == \E p \in Procs :
           /\ n < 2 /\ ~seen[p]
           /\ n' = n + 1
           /\ seen' = [seen EXCEPT ![p] = TRUE]
-          /\ log' = [log EXCEPT ![n + 1] = n + 1]
+          /\ log' = <<n + 1, TRUE>>
           /\ owner' = [who |-> p, at |-> n + 1]
 Small == n < 2
 ====
