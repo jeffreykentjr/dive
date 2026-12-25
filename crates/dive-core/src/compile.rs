@@ -480,6 +480,18 @@ struct Info {
     /// so that TLC builds a filter, function
     /// or set operation over it eagerly.
     red: Red,
+    /// A lazy union can look like an ordinary set after constant folding.
+    initial_set: InitialSet,
+}
+
+/// Can an initial guard decide whether to build a function from the
+/// evaluated domain? Some set expressions lose laziness when materialized.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum InitialSet {
+    #[default]
+    Ordinary,
+    Lazy,
+    Uncertain,
 }
 
 /// Whether TLC's value of a set expression is `Reducible`: a set
@@ -1603,7 +1615,35 @@ impl Compiler<'_> {
             }
         }
         i.red = self.red_of(n);
+        if self.init_mode {
+            i.initial_set = self.initial_set(n);
+        }
         i
+    }
+
+    fn initial_set(&self, n: &Node) -> InitialSet {
+        use InitialSet::{Lazy, Ordinary, Uncertain};
+        let form = |p: P| self.info[p as usize].initial_set;
+        let lazy = |p| form(p) == Lazy || self.red(p) == Red::No;
+        match n {
+            Node::Spec(p) | Node::Lazy { body: p, .. } | Node::Scope { body: p, .. }
+            | Node::Memo { body: p, .. } => form(*p),
+            Node::SetBin(SetOp::Cup, a, b) if lazy(*a) || lazy(*b) => Lazy,
+            Node::SetBin(SetOp::Minus, a, _) => form(*a),
+            Node::If(_, a, b) if lazy(*a) && lazy(*b) => Lazy,
+            Node::If(_, a, b) if form(*a) != Ordinary || form(*b) != Ordinary => Uncertain,
+            Node::Case(arms, other) => {
+                let mut choices = arms.iter().map(|&(_, p)| p).chain(other.iter().copied());
+                if choices.clone().all(lazy) {
+                    Lazy
+                } else if choices.any(|p| form(p) != Ordinary) {
+                    Uncertain
+                } else {
+                    Ordinary
+                }
+            }
+            _ => Ordinary,
+        }
     }
 
     fn red(&self, p: P) -> Red {
@@ -1871,12 +1911,13 @@ impl Compiler<'_> {
                 && !bind.tuple
                 && bind.slots.len() == 1
                 && self.red(bind.domain) == Red::Maybe
+                && self.info[bind.domain as usize].initial_set != InitialSet::Uncertain
             {
                 self.push(Node::Beta {
                     chain: f,
                     fc,
                     arg: a,
-                    initial: true,
+                    initial: self.info[bind.domain as usize].initial_set == InitialSet::Ordinary,
                 })?
             } else {
                 // Multiple uncertain domains retain the speculative build.
@@ -2447,9 +2488,10 @@ impl Compiler<'_> {
             Ok(h) if !exhausted && !h.is_empty() => {
                 self.code.nodes[id as usize] = Node::Const(h);
                 // The folded node keeps TLC's reducibility of the expression.
-                let red = self.info[id as usize].red;
-                self.info[id as usize] = Info {
-                    red,
+                let info = &mut self.info[id as usize];
+                *info = Info {
+                    red: info.red,
+                    initial_set: info.initial_set,
                     ..Info::default()
                 };
                 self.stats.folded += 1;
@@ -4699,9 +4741,10 @@ impl Compiler<'_> {
         match r {
             Ok(h) if !exhausted && !h.is_empty() => {
                 self.code.nodes[body as usize] = Node::Const(h);
-                let red = self.info[body as usize].red;
-                self.info[body as usize] = Info {
-                    red,
+                let info = &mut self.info[body as usize];
+                *info = Info {
+                    red: info.red,
+                    initial_set: info.initial_set,
                     ..Info::default()
                 };
                 self.settled.insert(d, Some(h));
@@ -5852,6 +5895,32 @@ impl Compiler<'_> {
         self.push(n)
     }
 
+    /// UNION of enumerations combines their elements eagerly. With an
+    /// interval among its operands even a singleton union stays lazy.
+    fn initial_union(&self, args: &[ExprId]) -> InitialSet {
+        let [arg] = args else {
+            return InitialSet::Uncertain;
+        };
+        let Expr::SetEnum(items) = &self.ir.node(*arg).expr else {
+            return InitialSet::Uncertain;
+        };
+        let mut form = InitialSet::Ordinary;
+        for &item in items {
+            match &self.ir.node(item).expr {
+                Expr::SetEnum(_) => {}
+                Expr::Apply {
+                    callee: OpRef::Def(d),
+                    ..
+                } if matches!(
+                    self.ir.def(self.redirect(*d)).std,
+                    Some(StdOp::NaturalsDotDot | StdOp::IntegersDotDot)
+                ) => return InitialSet::Lazy,
+                _ => form = InitialSet::Uncertain,
+            }
+        }
+        form
+    }
+
     /// `S` in `UNION {S}` when `S` is a set constructor (`[D -> R]`,
     /// `[a : R]`, `SUBSET R`, `A \X B`). `UNION {S}` is then `S`: TLC's
     /// `UnionValue` tests membership in each member, so `S` stays lazy
@@ -5978,6 +6047,11 @@ impl Compiler<'_> {
             B::Neq => Node::Neq(a(0)?, a(1)?),
             B::Subseteq => Node::Subseteq(a(0)?, a(1)?),
             B::PowerSet => Node::Powerset(a(0)?),
+            B::BigUnion if self.init_mode => {
+                let p = self.push(Node::BigUnion(a(0)?))?;
+                self.info[p as usize].initial_set = self.initial_union(args);
+                return Ok(p);
+            }
             B::BigUnion => Node::BigUnion(a(0)?),
             B::Domain => {
                 let f = a(0)?;
