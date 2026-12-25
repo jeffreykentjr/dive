@@ -346,3 +346,62 @@ fn options_the_whole_values_route_cannot_honor_keep_the_bind() -> Checked {
     }
     Ok(())
 }
+
+/// A record layout no longer forces a refusal in the bit-level bind
+/// when an initial equality tests an existing assignment (#2046).
+#[test]
+fn record_init_filters_the_existing_assignment() -> Checked {
+    for initial in [
+        r"r = [a |-> 0] /\ r = [a |-> 0]",
+        r"r \in [a : 0..1] /\ r = [a |-> 0]",
+        r"TypeInvariant /\ r = [a |-> 0]",
+        r"(r = [a |-> 0] /\ r = [a |-> 1]) \/ r = [a |-> 0]",
+    ] {
+        let source = format!(
+            r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE r
+TypeInvariant == r \in [a : 0..1]
+Bad == r.a # 0
+Init == {initial}
+Next == UNCHANGED r
+===="
+        );
+        let folder = Folder::new(
+            "record-filter",
+            &source,
+            &format!("{CFG}INVARIANT TypeInvariant\n"),
+        )?;
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let (status, row) = folder.check(strategy)?;
+            assert_eq!(status, Status::Success, "{initial}: {row:?}");
+            for (key, expected) in [("generated", 2_u64), ("distinct", 1), ("depth", 1)] {
+                assert_eq!(
+                    row.get(key),
+                    Some(&Json::from(expected)),
+                    "{initial}: {row:?}"
+                );
+            }
+        }
+        let mutant = Folder::new(
+            "record-filter-mutant",
+            &source,
+            &format!("{CFG}INVARIANT TypeInvariant Bad\n"),
+        )?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![1], None, PathReceipt::default()),
+        ] {
+            let (status, row) = mutant.check(strategy)?;
+            assert_eq!(status, Status::Violation, "{initial}: {row:?}");
+            assert_eq!(
+                row.get("depth"),
+                Some(&Json::from(1_u64)),
+                "{initial}: {row:?}"
+            );
+            mutant.replay()?;
+        }
+    }
+    Ok(())
+}

@@ -271,7 +271,11 @@ refused as `division by zero`, where `dive check` stops with TLC's error.
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
-source set. A second
+source set.
+
+In `Init`, an equality for an already assigned variable tests its current
+value. For example, `r \in [a : 0..1] /\ r = [a |-> 0]` keeps just the
+record with `a = 0`. A second
 `x' = e` on a branch, or `UNCHANGED` of a variable already assigned, tests
 the value assigned, as TLC reads it (`--property-proof` still refuses this for
 a projected integer counter). A primed
