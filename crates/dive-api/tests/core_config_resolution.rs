@@ -38,8 +38,8 @@ fn entries_resolve_as_tlc_resolves_them() {
     }
 }
 
-/// dive cannot bind the entry on a copy that has its instance's parameters,
-/// so a model that evaluates one is refused by name.
+/// A call of the copy of Op with an instance parameter cannot be bound.
+/// Use, in contrast, reads the original Op with its configured value.
 #[test]
 fn a_used_parameterized_copy_is_refused() {
     let dir = std::env::temp_dir().join(format!("dive-used-copy-{}", std::process::id()));
@@ -50,25 +50,30 @@ fn a_used_parameterized_copy_is_refused() {
         (
             "Used",
             "N(p) == INSTANCE UsedMid\nLOCAL INSTANCE UsedMid\nVARIABLE x\n\
-             Init == x = N(0)!Use\nNext == x' = x",
+             Init == x = N(0)!Use\nDirect == x = N(0)!Op\nNext == x' = x\nInv == x # 22",
         ),
     ];
     for (name, body) in modules {
         let text = format!("---- MODULE {name} ----\n{body}\n====\n");
         std::fs::write(dir.join(format!("{name}.tla")), text).expect("module");
     }
-    std::fs::write(
-        dir.join("Used.cfg"),
-        "CONSTANT Op = [UsedMid] 22\nINIT Init\nNEXT Next\n",
-    )
-    .expect("config");
-    let report = check_file(&CheckRequest {
-        file: dir.join("Used.tla"),
-        config: Some(dir.join("Used.cfg")),
-        ..CheckRequest::default()
-    })
-    .expect("check")
-    .to_json();
+    for (init, verdict) in [("Direct", "unsupported"), ("Init", "invariant-violation")] {
+        std::fs::write(
+            dir.join("Used.cfg"),
+            format!("CONSTANT Op = [UsedMid] 22\nINIT {init}\nNEXT Next\nINVARIANT Inv\n"),
+        )
+        .expect("config");
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                file: dir.join("Used.tla"),
+                config: Some(dir.join("Used.cfg")),
+                compat_tlc,
+                ..CheckRequest::default()
+            })
+            .expect("check")
+            .to_json();
+            assert_eq!(report["verdict"], verdict, "{init}: {report}");
+        }
+    }
     std::fs::remove_dir_all(&dir).expect("cleanup");
-    assert_eq!(report["verdict"], "unsupported", "{report}");
 }
