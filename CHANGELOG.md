@@ -12,7 +12,6 @@ are in git history.
 - With `H <- Len` beside `Len <- [Sequences] E`, `H` is the built-in `Len`, as in TLC; `dive check` gave it `E`.
 - The symbolic strategies apply a cfg substitution for a standard operator, such as `Len <- M1`, where `WITH` names that operator.
 - The symbolic strategies read a configured value for `Nat` or `Int`, as in `Nat = {0, 1, 2}`. They refused it as `IR standard operator NaturalsNat`.
-- `--strategy symbolic --const-init NAME` checks every value the operator `NAME` allows for the constants the configuration leaves unassigned, and names the values of a counterexample.
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
 - `--strategy symbolic --const-init NAME` checks every value the operator `NAME` allows for the constants the configuration leaves unassigned. It names the values for the shortest trace found and leaves `shortest` false if a member has a liveness violation or could not finish.
 - `dive check` counts one successor for a constant definition used as an action through `LET`, such as `LET m == G IN m` with `G == TRUE \/ TRUE`, as TLC does. It generated one for each disjunct.
