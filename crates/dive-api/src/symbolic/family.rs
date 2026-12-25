@@ -1002,7 +1002,14 @@ mod tests {
             }
             let mut result = Row::new();
             let mut collect = |row: &Row| result.clone_from(row);
-            let outcome = report(&request, "C", &family, members, Instant::now(), &mut collect);
+            let outcome = report(
+                &request,
+                "C",
+                &family,
+                members,
+                Instant::now(),
+                &mut collect,
+            );
             assert_eq!(outcome, Outcome::Done(Status::Violation));
             assert_eq!(result.get("depth"), Some(&Json::from(5_u64)));
             assert_eq!(result.get("shortest"), Some(&Json::from(false)));
