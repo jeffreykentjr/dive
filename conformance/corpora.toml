@@ -1113,6 +1113,13 @@ path = "conformance/corpus/scoped-value-target"
 license = "MIT"
 layout = "examples-manifest"
 
+# Action guards selected by label or position (#2265).
+[[corpus]]
+id = "symbolic-selectors"
+path = "conformance/corpus/symbolic-selectors"
+license = "MIT"
+layout = "examples-manifest"
+
 # LET operators and LAMBDAs forwarded through two operator parameters (#2267).
 [[corpus]]
 id = "symbolic-operator-frames"
