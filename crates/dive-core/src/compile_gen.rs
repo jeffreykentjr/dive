@@ -675,6 +675,11 @@ impl Compiler<'_> {
         if depth > MAX_DEPTH {
             return Ok(None);
         }
+        if let Some(d) = self.replacement(f) {
+            let body = self.ir.def(d).body;
+            let inner = self.new_env(d, None);
+            return self.fcn_lambda(body, inner, depth + 1);
+        }
         match self.ir.node(f).expr.clone() {
             Expr::FcnCons { .. } => Ok(Some((f, env))),
             Expr::Label { body: a, .. } | Expr::Selected(a) => self.fcn_lambda(a, env, depth + 1),
