@@ -223,7 +223,7 @@ fn same_effect(cx: &mut Cx<'_>, left: &[(Bit, Bdd)], right: &[(Bit, Bdd)]) -> Re
     Ok(same)
 }
 
-fn atom(cx: &mut Cx<'_>, atom: &Atom, edges: &[Edge]) -> Result<Truth, Error> {
+fn atom(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<Truth, Error> {
     let env = environment(cx, &atom.slots)?;
     Ok(match atom.test {
         Test::Predicate => {
@@ -243,7 +243,7 @@ fn atom(cx: &mut Cx<'_>, atom: &Atom, edges: &[Edge]) -> Result<Truth, Error> {
                 expr: atom.expr,
                 env: &env,
                 init: false,
-                guard: cx.manager.constant(true),
+                guard: states.clone(),
                 assigned: &empty,
                 action_conjunct: false,
             };
@@ -585,10 +585,12 @@ pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Erro
         change: Vec::new(),
         parts: None,
     });
+    // An atom is read in the states of the graph only: one may be undefined
+    // in a state of the layout that no behavior reaches.
     let atoms = property
         .atoms
         .iter()
-        .map(|a| atom(cx, a, &edges))
+        .map(|a| ops::narrowed(cx, &states, |cx| atom(cx, a, &states, &edges)))
         .collect::<Result<Vec<_>, _>>()?;
     for component in &property.components {
         let mut label = Vec::with_capacity(component.nodes.len());

@@ -46,6 +46,8 @@ fn the_search_agrees_with_tlc() {
         "UnfairProcs",
         "LassoPrefix",
         "ConstrainedLasso",
+        "PartialAction",
+        "PartialActionBad",
     ] {
         let golden = std::fs::read_to_string(repository(&format!(
             "conformance/golden/tlc-2026.10.06.014338/symbolic-temporal/specifications/{model}/{model}.cfg.json"
