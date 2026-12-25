@@ -146,6 +146,30 @@ fn paired(strategy: SymbolicStrategy, verdict: &str, golden: Option<&OracleResul
     }
 }
 
+/// A property broken by a step, or by an initial state (`property-violation`).
+fn broken_property(result: &mut OracleResult, verdict: &str, row: &Value) {
+    let word = &row["trace"];
+    result.trace = word["states"].as_array().map(|states| Trace {
+        length: states.len() as u64,
+        ending: TraceEnding::Finite,
+        json: Some(word.clone()),
+        steps: None,
+        omitted: None,
+        json_unavailable: None,
+    });
+    result.violated_property = row["ending"]["name"].as_str().map(str::to_owned);
+    let (found, class) = if verdict == "property-violation" {
+        (Verdict::SafetyViolation, "TLC_PROPERTY_VIOLATED_INITIAL")
+    } else {
+        (
+            Verdict::ActionPropertyViolation,
+            "TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR",
+        )
+    };
+    result.verdict = found;
+    result.error_class = Some(class.to_owned());
+}
+
 /// Maps a strategy's row into the oracle vocabulary. The error class is the
 /// one TLC gives the same ending; the rows carry none of their own.
 fn row_result(
@@ -207,28 +231,8 @@ fn row_result(
                 );
             }
         }
-        // A property broken by a step, or by an initial state.
         "action-property-violation" | "property-violation" => {
-            let word = &row["trace"];
-            result.trace = word["states"].as_array().map(|states| Trace {
-                length: states.len() as u64,
-                ending: TraceEnding::Finite,
-                json: Some(word.clone()),
-                steps: None,
-                omitted: None,
-                json_unavailable: None,
-            });
-            result.violated_property = row["ending"]["name"].as_str().map(str::to_owned);
-            let (found, class) = if verdict == "property-violation" {
-                (Verdict::SafetyViolation, "TLC_PROPERTY_VIOLATED_INITIAL")
-            } else {
-                (
-                    Verdict::ActionPropertyViolation,
-                    "TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR",
-                )
-            };
-            result.verdict = found;
-            result.error_class = Some(class.to_owned());
+            broken_property(&mut result, verdict, row);
         }
         "assumption-failure" => {
             let reason = reason();
@@ -813,35 +817,35 @@ mod tests {
         assert_eq!(diffs, []);
     }
 
-    /// The refutation counts only if the harness validates its trace and its
-    /// property is TLC's.
-    #[test]
+    /// A property refutation counts only if the harness validates its trace
+    /// and the property is TLC's. State `state`'s `x` is then changed to 1.
     #[allow(clippy::expect_used, reason = "test fixtures")]
-    fn an_action_property_refutation_needs_a_valid_trace_and_tlcs_name() {
+    fn property_refutation(verdict: &str, model: &str, property: &str, state: usize) {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let golden = crate::golden::read_model_golden(&root.join(
-            "conformance/golden/tlc-2026.10.06.014338/symbolic-step/specifications/StepRejected/StepRejected.cfg.json",
-        ))
+        let (corpus, name) = model.split_once('/').expect("corpus/name");
+        let golden = crate::golden::read_model_golden(&root.join(format!(
+            "conformance/golden/tlc-2026.10.06.014338/{corpus}/specifications/{name}/{name}.cfg.json"
+        )))
         .expect("golden")
         .result;
-        let dir = root.join("conformance/corpus/symbolic-step/specifications/StepRejected");
+        let dir = root.join(format!("conformance/corpus/{corpus}/specifications/{name}"));
         let spec = SpecModel::load(
-            &dir.join("StepRejected.tla"),
-            &dir.join("StepRejected.cfg"),
+            &dir.join(format!("{name}.tla")),
+            &dir.join(format!("{name}.cfg")),
             &TraceOptions::default(),
         )
         .expect("model");
         let (_, trace) = spec.read(&tlc_document(&golden).expect("TLC document"));
         let document = spec.to_doc(&trace.expect("trace")).expect("document");
 
-        let judge = |name: &str, document: &TraceDoc| {
+        let judge = |property: &str, document: &TraceDoc| {
             let mut word = document
                 .clone()
-                .with_ending(Ending::Property(name.into()))
+                .with_ending(Ending::Property(property.into()))
                 .to_json();
             // A strategy's row lists its states where `TraceDoc` does.
-            let row = json!({"verdict": "action-property-violation",
-                "ending": {"kind": "property", "name": name}, "trace": word.take()});
+            let row = json!({"verdict": verdict,
+                "ending": {"kind": "property", "name": property}, "trace": word.take()});
             let mut found = result(&row).expect("a result");
             found.exit_code = golden.exit_code;
             let context = CompareContext {
@@ -855,58 +859,32 @@ mod tests {
                 validate_counterexample(&spec, &found, &golden).validated,
             )
         };
-        assert_eq!(judge("Small", &document), (Vec::new(), true));
+        assert_eq!(judge(property, &document), (Vec::new(), true));
         let (diffs, validated) = judge("Other", &document);
         assert!(!validated && diffs.iter().any(|d| d.field == "violated_property"));
         let mut tampered = document.clone();
-        tampered.states[1].insert("x".to_owned(), json!(1));
-        assert!(!judge("Small", &tampered).1);
+        tampered.states[state].insert("x".to_owned(), json!(1));
+        assert!(!judge(property, &tampered).1);
+    }
+
+    #[test]
+    fn an_action_property_refutation_needs_a_valid_trace_and_tlcs_name() {
+        property_refutation(
+            "action-property-violation",
+            "symbolic-step/StepRejected",
+            "Small",
+            1,
+        );
     }
 
     #[test]
     fn an_initial_property_refutation_needs_a_valid_trace_and_tlcs_name() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let golden = crate::golden::read_model_golden(&root.join(
-            "conformance/golden/tlc-2026.10.06.014338/symbolic-refinement/specifications/RefineInitBad/RefineInitBad.cfg.json",
-        ))
-        .expect("golden")
-        .result;
-        let dir = root.join("conformance/corpus/symbolic-refinement/specifications/RefineInitBad");
-        let spec = SpecModel::load(
-            &dir.join("RefineInitBad.tla"),
-            &dir.join("RefineInitBad.cfg"),
-            &TraceOptions::default(),
-        )
-        .expect("model");
-        let (_, trace) = spec.read(&tlc_document(&golden).expect("TLC document"));
-        let document = spec.to_doc(&trace.expect("trace")).expect("document");
-
-        let judge = |name: &str, document: &TraceDoc| {
-            let mut word = document
-                .clone()
-                .with_ending(Ending::Property(name.into()))
-                .to_json();
-            let row = json!({"verdict": "property-violation",
-                "ending": {"kind": "property", "name": name}, "trace": word.take()});
-            let mut found = result(&row).expect("a result");
-            found.exit_code = golden.exit_code;
-            let context = CompareContext {
-                workers: 1,
-                counts_comparable: true,
-            };
-            let mut diffs = diff_results(&golden, &found, context);
-            mask(SymbolicStrategy::Symbolic, &found, &mut diffs);
-            (
-                diffs,
-                validate_counterexample(&spec, &found, &golden).validated,
-            )
-        };
-        assert_eq!(judge("AInit", &document), (Vec::new(), true));
-        let (diffs, validated) = judge("Other", &document);
-        assert!(!validated && diffs.iter().any(|d| d.field == "violated_property"));
-        let mut tampered = document.clone();
-        tampered.states[0].insert("x".to_owned(), json!(1));
-        assert!(!judge("AInit", &tampered).1);
+        property_refutation(
+            "property-violation",
+            "symbolic-refinement/RefineInitBad",
+            "AInit",
+            0,
+        );
     }
 
     #[test]
