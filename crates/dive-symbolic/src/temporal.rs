@@ -30,6 +30,7 @@ use crate::pyjson::Json;
 use crate::report::{Ending, Row};
 use crate::search;
 use crate::step_box;
+use crate::value::{Atom as Scalar, Key, Value};
 use crate::witness::{StateValues, Trace};
 
 /// A bound value of an atom's scope.
@@ -163,7 +164,7 @@ fn environment(cx: &mut Cx<'_>, slots: &[(u32, Binding)]) -> Result<Env, Error> 
         match binding {
             Binding::Value(value) => {
                 let value = ops::literal(cx, value)?;
-                env.locals.insert(Slot(*slot), value);
+                env.locals.insert(Slot(*slot), as_quantified(cx, value));
             }
             Binding::Lazy(body, inner) => {
                 let scope = environment(cx, inner)?;
@@ -180,6 +181,48 @@ fn environment(cx: &mut Cx<'_>, slots: &[(u32, Binding)]) -> Result<Env, Error> 
         }
     }
     Ok(env)
+}
+
+/// `value` as a quantifier would bind it: a record of scalars is one scalar
+/// of the layout, which a tuple can hold, not the function on its field
+/// names that a literal reads as.
+fn as_quantified(cx: &Cx<'_>, value: Value) -> Value {
+    match (&value, scalar(cx, &value)) {
+        (Value::Function(_), Some(key)) => {
+            Scalar::from_iter([(key, cx.manager.constant(true))]).into()
+        }
+        _ => value,
+    }
+}
+
+/// The one key a constant scalar or record of scalars has.
+fn scalar(cx: &Cx<'_>, value: &Value) -> Option<Key> {
+    match value {
+        Value::Bool(truth) => {
+            (*truth == cx.manager.constant(true) || cx.manager.is_false(truth))
+                .then(|| Key::Bool(!cx.manager.is_false(truth)))
+        }
+        Value::Atom(atom) => {
+            let mut live = atom.0.iter().filter(|(_, when)| !cx.manager.is_false(when));
+            match (live.next(), live.next()) {
+                (Some((key, _)), None) => Some(key.clone()),
+                _ => None,
+            }
+        }
+        Value::Function(function) => {
+            let mut fields = function
+                .0
+                .iter()
+                .map(|(name, member)| match name {
+                    Key::Str(name) => Some((name.clone(), scalar(cx, member)?)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()?;
+            fields.sort_by(|left, right| left.0.cmp(&right.0));
+            Some(Key::Record(fields))
+        }
+        _ => None,
+    }
 }
 
 fn predicate(cx: &mut Cx<'_>, expr: ExprId, env: &Env) -> Result<Bdd, Error> {
