@@ -121,6 +121,8 @@ mod symbolic_multiple_binders;
 mod symbolic_nat_function_space;
 #[path = "../symbolic_nat_subsets.rs"]
 mod symbolic_nat_subsets;
+#[path = "../symbolic_nested_specification.rs"]
+mod symbolic_nested_specification;
 #[path = "../symbolic_next_sets.rs"]
 mod symbolic_next_sets;
 #[path = "../symbolic_occupancy.rs"]
