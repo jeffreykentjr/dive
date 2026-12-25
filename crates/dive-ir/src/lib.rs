@@ -1008,7 +1008,11 @@ impl Ir {
             def.name.clone_from(&slot.name);
             let replaced = slot.std;
             *slot = def;
-            if let Some(op) = replaced {
+            // A definition set apart from the other copies of its operator
+            // is named by its own uses, which have the new body already.
+            if let Some(op) = replaced
+                && self.reaches_std_uses(from)
+            {
                 out.redirect_std(op, to);
             }
         }
