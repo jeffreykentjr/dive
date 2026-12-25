@@ -313,7 +313,7 @@ impl<'a> Job<'a> {
 
     /// The bound question of the revision.
     fn load(&self) -> Result<FiniteQuestion, ExportError> {
-        FiniteQuestion::load(&self.revision.module, &self.revision.config)
+        FiniteQuestion::load_revision(self.revision)
             .map(|question| question.with_cancel(self.control.hook()))
     }
 
@@ -1016,6 +1016,20 @@ mod tests {
         assert_eq!(row["depth"], 3);
         assert!(folder.path("trace.json").exists());
         assert!(!folder.path("certificate.json").exists());
+        Ok(())
+    }
+
+    /// Where one state both fails an invariant and has no successor, Core
+    /// checks the invariant first and so does the report.
+    #[test]
+    fn a_state_that_fails_and_deadlocks_reports_the_invariant() -> Checked {
+        let module = "---- MODULE Bounded ----\nEXTENDS Naturals\nVARIABLE x\n\
+            Init == x = 0\nNext == x < 2 /\\ x' = x + 1\nSmall == x < 2\n====\n";
+        let folder = Folder::new("both", module, "INIT Init\nNEXT Next\nINVARIANT Small\n")?;
+        let (status, row) = one(&written(&folder))?;
+        assert_eq!(status, Status::Violation, "{row}");
+        assert_eq!(row["verdict"], "invariant-violation");
+        assert_eq!(row["depth"], 3);
         Ok(())
     }
 

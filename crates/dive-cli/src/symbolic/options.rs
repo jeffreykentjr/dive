@@ -10,6 +10,7 @@ mod budget;
 mod output;
 mod path;
 mod proof;
+mod search;
 
 use dive_api::symbolic::{CheckRequest, Flags};
 
@@ -49,6 +50,7 @@ pub(super) struct Families {
     output: output::Output,
     pub path: path::Path,
     proof: proof::Proof,
+    search: search::Search,
 }
 
 impl Families {
@@ -61,7 +63,8 @@ impl Families {
         Ok(self.budget.take(argument, flags)?
             || self.output.take(argument, flags)?
             || self.path.take(argument, flags)?
-            || self.proof.take(argument, flags)?)
+            || self.proof.take(argument, flags)?
+            || self.search.take(argument, flags)?)
     }
 
     /// Put every family's options on the request.
@@ -70,5 +73,7 @@ impl Families {
         self.output.apply(flags, request);
         self.path.apply(flags, request);
         self.proof.apply(flags, request);
+        // After the families that add revisions.
+        self.search.apply(flags, request);
     }
 }
