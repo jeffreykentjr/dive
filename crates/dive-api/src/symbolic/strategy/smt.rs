@@ -19,7 +19,7 @@ use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson};
 use self::solver::{RESOURCE_LIMIT, Solver};
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{ExportError, constant_invariants, export_file, files, validate};
+use super::super::{ExportError, as_written, export_file, files, validate};
 
 const INCONCLUSIVE: &str = "inconclusive";
 
@@ -55,7 +55,7 @@ fn check(
         InputFormat::Safety,
         request.profile(),
     )
-    .and_then(|mut input| constant_invariants(&mut input, &revision.config).map(|()| input))
+    .and_then(|mut input| as_written(&mut input, &revision.config).map(|()| input))
     .map_err(|error: ExportError| Error::refusal(format!("Dive frontend: {}", error.message())))?;
     let system = dive_symbolic::lower::lower(&input)
         .map_err(|unsupported| Error::refusal(format!("smt: {}", unsupported.detail)))?;
@@ -283,17 +283,17 @@ mod tests {
     clippy::panic,
     reason = "test code: a failed expectation fails the test"
 )]
-mod constant_invariant_tests {
+mod as_written_tests {
     use dive_smt::Question;
     use dive_symbolic::InputFormat;
 
-    use super::super::super::{Profile, constant_invariants, export_file};
+    use super::super::super::{Profile, as_written, export_file};
 
-    /// Whether the questions for a model with the constant invariant
-    /// `invariant` include a fault.
-    fn faults(number: usize, invariant: &str) -> std::io::Result<bool> {
+    /// Whether the questions for a model include a fault. `definitions` are
+    /// added to a module with one variable and `lines` to its configuration.
+    fn faults(number: usize, definitions: &str, lines: &str) -> std::io::Result<bool> {
         let folder =
-            std::env::temp_dir().join(format!("dive-smt-constant-{}-{number}", std::process::id()));
+            std::env::temp_dir().join(format!("dive-smt-written-{}-{number}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         let module = folder.join("Case.tla");
         let config = folder.join("Case.cfg");
@@ -301,14 +301,13 @@ mod constant_invariant_tests {
             &module,
             format!(
                 "---- MODULE Case ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\n\
-                 Inv == {invariant}\nInit == x = 0\nNext == x' = x\n====\n"
+                 {definitions}\nInit == x = 0\nNext == x' = x\n====\n"
             ),
         )?;
-        std::fs::write(&config, "INIT Init\nNEXT Next\nINVARIANT Inv\n")?;
+        std::fs::write(&config, format!("INIT Init\nNEXT Next\n{lines}\n"))?;
         let mut input = export_file(&module, &config, InputFormat::Safety, Profile::Default)
             .unwrap_or_else(|error| panic!("{}", error.message()));
-        constant_invariants(&mut input, &config)
-            .unwrap_or_else(|error| panic!("{}", error.message()));
+        as_written(&mut input, &config).unwrap_or_else(|error| panic!("{}", error.message()));
         std::fs::remove_dir_all(folder)?;
         let system = dive_symbolic::lower::lower(&input)
             .unwrap_or_else(|unsupported| panic!("{}", unsupported.detail));
@@ -320,17 +319,42 @@ mod constant_invariant_tests {
     }
 
     #[test]
-    fn a_constant_invariant_where_tlc_errors_is_asked_as_a_fault() -> std::io::Result<()> {
-        let errors = [
-            r#"<<"a">> \in {<<{}>>, <<"a">>}"#,
-            r#"Cardinality({<<"b">>, 1}) \in Int"#,
-            r#"{"a"} \subseteq ({[i \in {} |-> "a"]} \cup {"a"})"#,
-            r#"{<<(0..1)>>, <<"a">>} # {<<"b">>}"#,
+    fn what_binding_evaluated_is_asked_about_its_faults() -> std::io::Result<()> {
+        let bad = r#"Bad == <<"a">> \in {<<{}>>, <<"a">>}"#;
+        let replaced = format!("CONSTANT K\n{bad}");
+        let cases = [
+            (
+                r#"Inv == <<"a">> \in {<<{}>>, <<"a">>}"#.to_owned(),
+                "INVARIANT Inv",
+            ),
+            (
+                r#"Inv == Cardinality({<<"b">>, 1}) \in Int"#.to_owned(),
+                "INVARIANT Inv",
+            ),
+            (
+                r#"Inv == {"a"} \subseteq ({[i \in {} |-> "a"]} \cup {"a"})"#.to_owned(),
+                "INVARIANT Inv",
+            ),
+            (
+                r#"Inv == {<<(0..1)>>, <<"a">>} # {<<"b">>}"#.to_owned(),
+                "INVARIANT Inv",
+            ),
+            (
+                format!("{replaced}\nInv == K"),
+                "CONSTANT K <- Bad\nINVARIANT Inv",
+            ),
+            (
+                "CONSTANT K\nBad == {1, \"a\"} = {\"a\", 1}\nInv == K /\\ x >= 0".to_owned(),
+                "CONSTANT K <- Bad\nINVARIANT Inv",
+            ),
+            (bad.to_owned(), "CONSTRAINT Bad"),
+            (bad.to_owned(), "ACTION_CONSTRAINT Bad"),
+            (replaced, "CONSTANT K <- Bad\nCONSTRAINT K"),
         ];
-        for (number, invariant) in errors.into_iter().enumerate() {
-            assert!(faults(number, invariant)?, "{invariant}");
+        for (number, (definitions, lines)) in cases.iter().enumerate() {
+            assert!(faults(number, definitions, lines)?, "{definitions} {lines}");
         }
-        assert!(!faults(errors.len(), "1 = 1")?);
+        assert!(!faults(cases.len(), "Inv == 1 = 1", "INVARIANT Inv")?);
         Ok(())
     }
 }
