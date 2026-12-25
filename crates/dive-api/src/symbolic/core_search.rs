@@ -242,8 +242,8 @@ pub(super) fn first_failure(
     }
 }
 
-/// `finite_certificate.py`'s `reachable_failure`: the invariant violation
-/// Core finds from the original initial states in the default profile,
+/// `finite_certificate.py`'s `reachable_failure`: the invariant violation or
+/// deadlock Core finds from the original initial states in the default profile,
 /// replayed independently in the same profile. The search stops at
 /// the caller's deadline or when its cancellation flag is set.
 /// `checkpoint` is asked before independent replay.
@@ -251,7 +251,7 @@ pub(super) fn first_failure(
 /// # Errors
 ///
 /// A stop when Core stopped or `checkpoint` stops, and a refusal when Core
-/// finds no invariant violation or its trace does not replay.
+/// finds neither or its trace does not replay.
 pub(super) fn reachable_failure(
     revision: &Revision,
     limits: SearchLimits,
@@ -273,10 +273,17 @@ pub(super) fn reachable_failure(
         return Err(Error::Stopped(StopReason::Budget(message.to_owned())));
     }
     let trace = match trace {
-        Some(trace) if checked.status == 10 && verdict == "invariant-violation" => trace,
+        Some(trace)
+            if matches!(
+                (checked.status, verdict),
+                (10, "invariant-violation") | (11, "deadlock")
+            ) =>
+        {
+            trace
+        }
         _ => {
             return Err(Error::refusal(
-                "no independently replayable reachable invariant failure",
+                "no independently replayable reachable invariant failure or deadlock",
             ));
         }
     };
@@ -420,7 +427,7 @@ pub(super) mod tests {
         assert_eq!(
             reachable_failure(&revision, SearchLimits::default(), &|| Ok(())),
             Err(Error::refusal(
-                "no independently replayable reachable invariant failure"
+                "no independently replayable reachable invariant failure or deadlock"
             ))
         );
         remove(&revision);
