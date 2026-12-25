@@ -1006,4 +1006,13 @@ layout = "examples-manifest"
 id = "substitution-resolution"
 path = "conformance/corpus/substitution-resolution"
 license = "MIT"
+license = "MIT"
+layout = "examples-manifest"
+
+# One construct each of the transition form the symbolic lowering produces,
+# compared with TLC by scripts/symbolic/lowering-differential.py.
+[[corpus]]
+id = "symbolic-lowering"
+path = "conformance/corpus/symbolic-lowering"
+license = "Apache-2.0"
 layout = "examples-manifest"

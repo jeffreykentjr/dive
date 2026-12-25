@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use dive_api::symbolic::{self, CheckRequest, Json, Row, Strategy};
+use dive_api::symbolic::{self, CheckRequest, Json, PathReceipt, Row, Strategy};
 
 fn repository(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -130,4 +130,37 @@ fn a_substitution_takes_the_body_of_a_configured_target() {
         Some(&Json::from("invariant-violation")),
         "{row:?}"
     );
+}
+
+/// `Nat <- Mine` leaves a named instance's `Nat` alone, so TLC violates `Inv`,
+/// as both symbolic strategies must (#2178).
+#[test]
+fn a_replaced_standard_operator_leaves_a_named_instance_alone() {
+    let directory = repository(
+        "conformance/corpus/substitution-precedence/specifications/NamedInstanceReplacement",
+    );
+    let golden = std::fs::read_to_string(repository(
+        "conformance/golden/tlc-2026.10.06.014338/substitution-precedence/specifications/NamedInstanceReplacement/NamedInstanceReplacement.cfg.json",
+    ))
+    .unwrap();
+    let golden = serde_json::from_str::<serde_json::Value>(&golden).unwrap();
+    assert_eq!(golden["result"]["verdict"], "safety-violation");
+    for strategy in ["symbolic", "symbolic-path"] {
+        let mut request = CheckRequest::new(
+            directory.join("NamedInstanceReplacement.tla"),
+            directory.join("NamedInstanceReplacement.cfg"),
+            Strategy::Symbolic,
+        );
+        if strategy == "symbolic-path" {
+            request.strategy = Strategy::symbolic_path(vec![2], None, PathReceipt::default());
+        }
+        let mut rows: Vec<Row> = Vec::new();
+        symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+        let row = rows.pop().expect("a row");
+        assert_eq!(
+            row.get("verdict"),
+            Some(&Json::from("invariant-violation")),
+            "{strategy}: {row:?}"
+        );
+    }
 }
