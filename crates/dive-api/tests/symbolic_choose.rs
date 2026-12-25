@@ -386,7 +386,7 @@ fn unported_choices_are_refused_by_name() -> Checked {
         (
             "unbounded",
             r"CHOOSE v : v = 1",
-            "unbounded or tuple CHOOSE",
+            "unbounded CHOOSE",
         ),
     ] {
         let module = format!(

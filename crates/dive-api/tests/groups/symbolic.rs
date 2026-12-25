@@ -209,6 +209,8 @@ mod symbolic_tlc_module;
 mod symbolic_tuple_equality;
 #[path = "../symbolic_tuples.rs"]
 mod symbolic_tuples;
+#[path = "../symbolic_union_binders.rs"]
+mod symbolic_union_binders;
 #[path = "../symbolic_violation_depth.rs"]
 mod symbolic_violation_depth;
 #[path = "../symbolic_whole_layout.rs"]
