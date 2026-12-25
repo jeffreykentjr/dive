@@ -70,8 +70,17 @@ BadDomain == x \in F[3].k /\ Step
 Sibling == x \in <<1 \div x, Big>>[2] /\ Step
 ====",
     )?;
-    let cases = [("Tuple", 3), ("Record", 3), ("Function", 3), ("Negative", 1)];
-    for (next, depth) in cases {
+    // Pinned TLC at one worker. Never skip an out-of-domain application
+    // or an error in another tuple component to get to the filter.
+    let cases = [
+        ("Tuple", 3, 0),
+        ("Record", 3, 0),
+        ("Function", 3, 0),
+        ("Negative", 1, 0),
+        ("BadDomain", 1, 75),
+        ("Sibling", 1, 255),
+    ];
+    for (next, depth, exit) in cases {
         std::fs::write(
             &config,
             format!("INIT Init\nNEXT {next}\nCHECK_DEADLOCK FALSE\n"),
@@ -81,11 +90,13 @@ Sibling == x \in <<1 \div x, Big>>[2] /\ Step
                 file: file.clone(),
                 config: Some(config.clone()),
                 workers: Some(1),
+                seed: Some(0),
+                fp: Some(0),
                 compat_tlc,
                 ..Default::default()
             })?;
             let doc = report.to_json();
-            assert_eq!(report.exit_code(), 0, "{next}: {doc}");
+            assert_eq!(report.exit_code(), exit, "{next}: {doc}");
             for field in ["distinct", "generated", "depth"] {
                 assert_eq!(doc["statistics"][field], depth, "{next}: {doc}");
             }
