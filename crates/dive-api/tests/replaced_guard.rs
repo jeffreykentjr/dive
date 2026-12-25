@@ -126,8 +126,23 @@ fn initial_guard_checks_the_function_before_selecting_an_entry() {
             if fails {
                 assert_eq!(doc["verdict"], "evaluation-error", "{name}: {doc}");
                 assert_eq!(exit, 75, "{name}: {doc}");
-                assert_eq!(doc["tlc"]["name"], "TLC_FINGERPRINT_EXCEPTION", "{doc}");
-                assert_eq!(doc["statistics"]["generated"], 0, "{name}: {doc}");
+                // D-074 pins both diagnostic classes. The cause, verdict,
+                // exit and counts must agree in both profiles.
+                let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../conformance/golden/tlc-2026.10.06.014338/indexed-init-guard")
+                    .join(format!("specifications/PartialInit/{name}.cfg.json"));
+                let oracle: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(golden).expect("golden")).expect("JSON");
+                let result = &oracle["result"];
+                assert_eq!(result["error_class"], "TLC_FINGERPRINT_EXCEPTION");
+                assert_eq!(result["verdict_code"], 2147);
+                assert_eq!(doc["tlc"]["name"], "TLC_NESTED_EXPRESSION", "{doc}");
+                assert_eq!(doc["tlc"]["code"], 2103);
+                assert_eq!(doc["tlc"]["verified"], false);
+                assert!(doc["message"].as_str().expect("cause").contains("2179"));
+                for field in ["generated", "distinct", "depth"] {
+                    assert_eq!(doc["statistics"][field], 0, "{name}: {doc}");
+                }
             } else {
                 assert_eq!(doc["verdict"], "success", "{name}: {doc}");
                 assert_eq!(exit, 0, "{name}: {doc}");

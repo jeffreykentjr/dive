@@ -2826,3 +2826,13 @@ elements of a set. A model such as `\E i \in {1, 2} : i = 1 \/ 1 \div (i - 2) = 
 passes TLC and reports `inconclusive` here. So does a comparison such as
 `{1} = {"a", "b"}`, which TLC settles by size. Check it with the default
 strategy.
+
+## D-074 Initial function guard errors
+
+For `f == [i \in 0..1 |-> 1 \div i = 1]`, the initial predicate
+`f[1] /\ x = 1` can fail because building the function evaluates its
+entry at zero. Both tools stop with exit 75 before generating a state.
+TLC classifies this error as `TLC_FINGERPRINT_EXCEPTION` (2147).
+Core in both profiles reports `TLC_NESTED_EXPRESSION` (2103) with
+`tlc.verified` false and the division error in the message. When `x` is
+the only variable, `x = 1 /\ f[1]` evaluates only the selected entry.
