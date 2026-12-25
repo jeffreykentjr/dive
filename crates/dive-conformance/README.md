@@ -256,6 +256,8 @@ is not reinterpreted by this feature.
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
 - `symbolic-temporal` (`conformance/corpus/symbolic-temporal/`, `examples-manifest` layout): temporal properties and fairness in the symbolic strategy. Run it with `--corpus symbolic-temporal --tier all`.
+- `symbolic-let-field` (`conformance/corpus/symbolic-let-field/`, `examples-manifest` layout): a field of a `LET` value as an action guard. Run it with `--corpus symbolic-let-field --tier all`.
+- `symbolic-quantified-guard` (`conformance/corpus/symbolic-quantified-guard/`, `examples-manifest` layout): guards with several paths. Run it with `--corpus symbolic-quantified-guard --tier all`.
 - `symbolic-record-store` (`conformance/corpus/symbolic-record-store/`, `examples-manifest` layout): chosen records stored in a function of records. Run it with `--corpus symbolic-record-store --tier all`.
 - `symbolic-nested-specification` (`conformance/corpus/symbolic-nested-specification/`, `examples-manifest` layout): a `SPECIFICATION` that names other definitions. Run it with `--corpus symbolic-nested-specification --tier all`.
 - `symbolic-step` (`conformance/corpus/symbolic-step/`, `examples-manifest` layout): action properties in the symbolic strategies. Run it with `--corpus symbolic-step --tier all`.

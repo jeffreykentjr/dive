@@ -113,8 +113,12 @@ mod symbolic_layout_escape;
 mod symbolic_layout_invariant;
 #[path = "../symbolic_lazy_arguments.rs"]
 mod symbolic_lazy_arguments;
+#[path = "../symbolic_let_field.rs"]
+mod symbolic_let_field;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
+#[path = "../symbolic_lower.rs"]
+mod symbolic_lower;
 #[path = "../symbolic_multiple_binders.rs"]
 mod symbolic_multiple_binders;
 #[path = "../symbolic_nat_function_space.rs"]
@@ -145,6 +149,8 @@ mod symbolic_primed_membership;
 mod symbolic_property_others;
 #[path = "../symbolic_property_replay.rs"]
 mod symbolic_property_replay;
+#[path = "../symbolic_quantified_guard.rs"]
+mod symbolic_quantified_guard;
 #[path = "../symbolic_quantifier_order.rs"]
 mod symbolic_quantifier_order;
 #[path = "../symbolic_random/main.rs"]
