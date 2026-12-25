@@ -101,5 +101,20 @@ fn matches_golden(corpus: &str, module: &str, name: &str, strategy: Strategy) {
             let count = expected["counts"][key].as_u64().unwrap();
             assert_eq!(row.get(field), Some(&Json::from(count)), "{name}: {row:?}");
         }
+    } else {
+        assert_eq!(expected["verdict"], "safety-violation");
+        assert_eq!(status, Status::Violation, "{name}: {row:?}");
+        assert_eq!(
+            row.get("ending")
+                .and_then(|ending| ending.get("name"))
+                .and_then(Json::as_str),
+            expected["violated_property"].as_str(),
+            "{name}: {row:?}"
+        );
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::from(true)),
+            "{name}: {row:?}"
+        );
     }
 }
