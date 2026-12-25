@@ -160,5 +160,9 @@ fn an_atom_undefined_in_a_reached_state_is_refused() {
         panic!("{outcome:?} {row:?}");
     };
     assert_eq!(exit.code(status, ExitConvention::Tlc), 3, "{row:?}");
-    assert_eq!(row.get("verdict"), Some(&Json::from("unsupported")), "{row:?}");
+    assert_eq!(
+        row.get("verdict"),
+        Some(&Json::from("unsupported")),
+        "{row:?}"
+    );
 }
