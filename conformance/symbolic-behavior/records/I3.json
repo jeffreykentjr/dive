@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"I3","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"I3","entries":[
 {"answers":[{"depth":3,"distinct":22,"generated":29,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"dependent-bound","tlc":[{"depth":3,"distinct":22,"generated":29,"verdict":"success"}]},
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Small"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"dependent-bound-violation","tlc":[{"depth":3,"distinct":10,"generated":10,"length":3,"property":"Small","verdict":"safety-violation"}]},
 {"answers":[{"depth":2,"ending":{"kind":"invariant","name":"TypeInvariant"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"dependent-bound-outside","tlc":[{"depth":2,"distinct":2,"generated":2,"length":2,"property":"TypeInvariant","verdict":"safety-violation"}]},
