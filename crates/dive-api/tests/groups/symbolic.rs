@@ -39,6 +39,8 @@ mod symbolic_check;
 mod symbolic_choose;
 #[path = "../symbolic_choose_compound.rs"]
 mod symbolic_choose_compound;
+#[path = "../symbolic_choose_guard.rs"]
+mod symbolic_choose_guard;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
 #[path = "../symbolic_constants.rs"]
@@ -121,6 +123,8 @@ mod symbolic_multiple_binders;
 mod symbolic_nat_function_space;
 #[path = "../symbolic_nat_subsets.rs"]
 mod symbolic_nat_subsets;
+#[path = "../symbolic_nested_specification.rs"]
+mod symbolic_nested_specification;
 #[path = "../symbolic_next_sets.rs"]
 mod symbolic_next_sets;
 #[path = "../symbolic_occupancy.rs"]

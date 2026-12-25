@@ -381,3 +381,35 @@ fn strategies_search_the_named_module_directories() -> Checked {
     }
     Ok(())
 }
+
+/// `-deadlock` turns deadlock checking off in every strategy, over a
+/// configuration that asks for it.
+#[test]
+fn strategies_take_the_deadlock_flag() -> Checked {
+    let folder = Directory::new("deadlock-flag")?;
+    std::fs::write(
+        folder.0.join("M.tla"),
+        "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nTypeOK == x \\in 0..3\n\
+         Init == x = 0\nNext == x < 2 /\\ x' = x + 1\n====\n",
+    )?;
+    std::fs::write(
+        folder.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK TRUE\n",
+    )?;
+    for strategy in [
+        &["--strategy", "symbolic"][..],
+        &["--strategy", "compiled"],
+        &["--strategy", "symbolic-path", "--path-bound", "2"],
+        &["--strategy", "auto"],
+    ] {
+        let mut args = vec!["M.tla", "--output", "json"];
+        args.extend(strategy);
+        args.push("-deadlock");
+        let (status, out, err) = dive(&folder.0, &args)?;
+        assert_eq!(status, 0, "{strategy:?}: {out}{err}");
+    }
+    // Without it the deadlock at `x = 2` is reported.
+    let (status, out, err) = dive(&folder.0, &["M.tla", "--strategy", "symbolic"])?;
+    assert_eq!(status, 11, "{out}{err}");
+    Ok(())
+}

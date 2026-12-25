@@ -89,6 +89,14 @@ path = "conformance/corpus/compiled-inferred-layout"
 license = "MIT"
 layout = "examples-manifest"
 
+# A `CHOOSE` used as an action guard in the symbolic strategies, graded
+# against the pinned TLC.
+[[corpus]]
+id = "symbolic-choose-guard"
+path = "conformance/corpus/symbolic-choose-guard"
+license = "MIT"
+layout = "examples-manifest"
+
 # Symmetry over model values inside set keys, and the neighboring symbolic
 # symmetry and whole-value cases, graded against the pinned TLC.
 [[corpus]]
@@ -940,6 +948,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "bits-instance"
 path = "conformance/corpus/bits-instance"
+license = "MIT"
+layout = "examples-manifest"
+
+# A SPECIFICATION that reaches its box through definition names.
+[[corpus]]
+id = "symbolic-nested-specification"
+path = "conformance/corpus/symbolic-nested-specification"
 license = "MIT"
 layout = "examples-manifest"
 
