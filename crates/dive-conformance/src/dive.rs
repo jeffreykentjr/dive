@@ -782,6 +782,29 @@ fn unproved_initial_invariant(v: &Value, code: i32) -> bool {
         && v["error_witness"].is_null()
 }
 
+/// Initial generation stopped before emitting any state (D-074).
+/// Preserve Core's refusal for the pipeline. Only an exact registry pair
+/// for the model and profile can authorize comparison of this class.
+fn unproved_initial_guard(v: &Value, code: i32) -> bool {
+    let tlc = &v["tlc"];
+    code == 2103
+        && tlc["verified"] == false
+        && tlc["reported"] == 1000
+        && tlc["exit_status"] == 75
+        && tlc["name"] == "TLC_NESTED_EXPRESSION"
+        && v["verdict"] == "evaluation-error"
+        && v["error_site"] == "initial-states"
+        && v["check_kind"] == "safety"
+        && v["counterexample"].is_null()
+        && v["diagnostic_witness"].is_null()
+        && v["error_witness"].is_null()
+        && ["generated", "distinct", "depth", "initial_generated", "left_on_queue"]
+            .iter()
+            .all(|&field| v["statistics"][field] == 0)
+        && v["message"]
+            == "@!@!@STARTMSG 2179:0 @!@!@\nThe second argument of \\div is 0.\n@!@!@ENDMSG 2179 @!@!@"
+}
+
 /// A default-profile evaluation error whose result depends on a value TLA+
 /// leaves unspecified (ADR 0172, D-062). Its class is Core's, never a claim
 /// about TLC's.
@@ -1356,12 +1379,15 @@ fn map_check_document(
         let refusal = format!(
             "TLC's error class for this result{site} is not reproduced yet (WP-C4); dive found {verdict} ({code}): {message}"
         );
-        // Only an initial invariant's runtime error (D-061), and a
-        // default-profile `unspecified-value` error (D-062), are read with
+        // Initial errors (D-061, D-074) and default-profile
+        // `unspecified-value` errors (D-062) are read with
         // their own class; the pipeline scores them only where the registry
         // pins the exact class pair, and refuses them with this reason
         // everywhere else.
-        if !unproved_initial_invariant(v, code) && !unspecified_value(v, tlc_profile) {
+        if !unproved_initial_invariant(v, code)
+            && !unproved_initial_guard(v, code)
+            && !unspecified_value(v, tlc_profile)
+        {
             return CheckMapping::Refused(refusal);
         }
         Some(refusal)
@@ -2107,6 +2133,41 @@ mod tests {
             "statistics":{"generated":1,"distinct":1,"left_on_queue":1,"depth":1,"initial_generated":1,"reported_by_tlc":true},
             "counterexample":null,"diagnostic_witness":null,"error_witness":null,
             "collision":null,"warnings":[],"notes":[]})
+    }
+
+    #[test]
+    fn an_initial_division_error_preserves_its_unproved_class() {
+        let mut report = unproved_initial_invariant_report();
+        report["error_site"] = serde_json::json!("initial-states");
+        report["tlc"]["reported"] = serde_json::json!(1000);
+        report["message"] = serde_json::json!(
+            "@!@!@STARTMSG 2179:0 @!@!@\nThe second argument of \\div is 0.\n@!@!@ENDMSG 2179 @!@!@"
+        );
+        for field in ["generated", "distinct", "depth", "initial_generated", "left_on_queue"] {
+            report["statistics"][field] = serde_json::json!(0);
+        }
+        for compat in [true, false] {
+            let read = |doc: &serde_json::Value| {
+                check_result_with_source(
+                    &outcome(75, &doc.to_string()),
+                    compat,
+                    None,
+                    None,
+                    None,
+                    dive_api::ExitConvention::Tlc,
+                )
+            };
+            assert!(matches!(
+                read(&report),
+                CheckMapping::Result(r) if r.native_unverified_class.is_some()
+            ));
+            let mut other = report.clone();
+            other["statistics"]["generated"] = serde_json::json!(1);
+            assert!(matches!(read(&other), CheckMapping::Refused(_)));
+            let mut other = report.clone();
+            other["message"] = serde_json::json!("different error");
+            assert!(matches!(read(&other), CheckMapping::Refused(_)));
+        }
     }
 
     #[test]
