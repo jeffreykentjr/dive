@@ -117,6 +117,8 @@ mod symbolic_layout_invariant;
 mod symbolic_lazy_arguments;
 #[path = "../symbolic_let_field.rs"]
 mod symbolic_let_field;
+#[path = "../symbolic_let_level.rs"]
+mod symbolic_let_level;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
 #[path = "../symbolic_lower.rs"]
@@ -143,6 +145,8 @@ mod symbolic_path_layout;
 mod symbolic_path_sequences;
 #[path = "../symbolic_power.rs"]
 mod symbolic_power;
+#[path = "../symbolic_predicates.rs"]
+mod symbolic_predicates;
 #[path = "../symbolic_prime.rs"]
 mod symbolic_prime;
 #[path = "../symbolic_primed_membership.rs"]

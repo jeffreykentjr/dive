@@ -185,3 +185,33 @@ fn a_tuple_of_another_length_is_not_a_success() -> Checked {
     }
     Ok(())
 }
+
+/// D-028. TLC counts the shared record twice per step when one inner set
+/// is lazy. Canonical enumeration produces the same states once per step.
+#[test]
+fn union_of_overlapping_record_sets_counts_each_member_once() -> Checked {
+    let spec = (
+        "Overlap",
+        r"---- MODULE Overlap ----
+EXTENDS Naturals
+VARIABLES s, x
+Init == s = [a : {1, 2}] /\ x = [a |-> 0]
+Next == UNCHANGED s /\ x' \in UNION {s, {[a |-> 1]}}
+TypeInvariant == s \in {[a : {1, 2}]} /\ x \in [a : 0..2]
+Holds == x.a \in 0..2
+====
+",
+    );
+    let dir = written(spec, "Holds", "union-overlap")?;
+    let report = core(&dir)?;
+    assert_eq!(report["verdict"], "success");
+    for strategy in exact() {
+        let (status, row) = run(&dir, strategy)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for (key, count) in [("generated", 7_u64), ("distinct", 3), ("depth", 2)] {
+            assert_eq!(number(&report, key)?, Json::from(count), "{key}");
+            assert_eq!(field(&row, key)?, &Json::from(count), "{row:?}");
+        }
+    }
+    Ok(())
+}

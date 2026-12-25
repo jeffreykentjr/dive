@@ -1357,7 +1357,11 @@ impl Compiler<'_> {
         };
         // TLC's startup value of a constant definition may be lazy (a
         // filter or function over `Nat`, a recursive function): the core
-        // then compiles the definition's body, which has the same value.
+        // then compiles the definition's body, which has the same value. So
+        // does it for one too large to enumerate here.
+        if !self.h.overrides.contains(&d) && crate::convert::exceeds_enumeration(&v, self.h.ctx) {
+            return Ok(None);
+        }
         let h = match self.convert(&v) {
             Ok(h) => h,
             Err(e)

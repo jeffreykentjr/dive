@@ -236,6 +236,13 @@ impl DeferredSet for Filter {
         vec![self.in_val.clone(), Value::Int(i64::from(self.pred.0))]
     }
 
+    fn enumeration_bound(&self, ctx: Ctx) -> Option<u64> {
+        match &self.in_val {
+            Value::Set(base) => base.enumeration_bound(ctx),
+            _ => None,
+        }
+    }
+
     fn as_any(&self) -> Option<&dyn std::any::Any> {
         Some(self)
     }
@@ -343,6 +350,18 @@ impl DeferredSet for SetOp {
 
     fn elements(&self, _ctx: Ctx) -> VResult<Vec<Value>> {
         self.core.setop_elements(self).map_err(to_value_error)
+    }
+
+    fn enumeration_bound(&self, ctx: Ctx) -> Option<u64> {
+        let bound = |v: &Value| match v {
+            Value::Set(s) => s.enumeration_bound(ctx),
+            _ => None,
+        };
+        match self.kind {
+            DeferredKind::Cup => Some(bound(&self.a)?.saturating_add(bound(&self.b)?)),
+            DeferredKind::Cap | DeferredKind::Diff => bound(&self.a),
+            _ => None,
+        }
     }
 
     fn member(&self, elem: &Value, ctx: Ctx) -> Option<VResult<bool>> {
