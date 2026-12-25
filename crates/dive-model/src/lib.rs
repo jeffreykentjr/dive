@@ -774,7 +774,7 @@ fn run(
     Ok(model)
 }
 
-fn non_axiom_assumptions(ir: &Ir) -> Vec<dive_ir::DefId> {
+pub(crate) fn non_axiom_assumptions(ir: &Ir) -> Vec<dive_ir::DefId> {
     let root = ir.module(ir.root());
     root.assumptions
         .iter()
