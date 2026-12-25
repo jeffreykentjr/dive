@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies evaluate `UNCHANGED` where an action is read as a value, as in an `ACTION_CONSTRAINT`. They refused it.
 - `--strategy compiled` checks layouts of 33 to 63 bits without index symmetry, keeping the states it reaches in a hash set bounded by half of `--max-memory`. It refused them with `wide compiled states require proved index symmetry`.
 - `dive check --strategy` accepts `--library-path` and `--module-path`, as `dive check` does. It rejected them, so a specification with modules in another directory could not be checked. `dive_api::symbolic::Revision` carries the directories.
 - `--strategy symbolic` and `symbolic-path` check action properties, `PROPERTY [][A]_v`, and `PROPERTY []P`; they refused every `PROPERTY`. A violation exits 13 with a validated trace ending on the violating step. See the [symbolic guide](docs/user/symbolic.md).
