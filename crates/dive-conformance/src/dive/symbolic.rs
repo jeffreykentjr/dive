@@ -207,7 +207,8 @@ fn row_result(
                 );
             }
         }
-        "action-property-violation" => {
+        // A property broken by a step, or by an initial state.
+        "action-property-violation" | "property-violation" => {
             let word = &row["trace"];
             result.trace = word["states"].as_array().map(|states| Trace {
                 length: states.len() as u64,
@@ -217,9 +218,17 @@ fn row_result(
                 omitted: None,
                 json_unavailable: None,
             });
-            result.verdict = Verdict::ActionPropertyViolation;
             result.violated_property = row["ending"]["name"].as_str().map(str::to_owned);
-            result.error_class = Some("TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR".to_owned());
+            let (found, class) = if verdict == "property-violation" {
+                (Verdict::SafetyViolation, "TLC_PROPERTY_VIOLATED_INITIAL")
+            } else {
+                (
+                    Verdict::ActionPropertyViolation,
+                    "TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR",
+                )
+            };
+            result.verdict = found;
+            result.error_class = Some(class.to_owned());
         }
         "assumption-failure" => {
             let reason = reason();
@@ -852,6 +861,52 @@ mod tests {
         let mut tampered = document.clone();
         tampered.states[1].insert("x".to_owned(), json!(1));
         assert!(!judge("Small", &tampered).1);
+    }
+
+    #[test]
+    fn an_initial_property_refutation_needs_a_valid_trace_and_tlcs_name() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let golden = crate::golden::read_model_golden(&root.join(
+            "conformance/golden/tlc-2026.10.06.014338/symbolic-refinement/specifications/RefineInitBad/RefineInitBad.cfg.json",
+        ))
+        .expect("golden")
+        .result;
+        let dir = root.join("conformance/corpus/symbolic-refinement/specifications/RefineInitBad");
+        let spec = SpecModel::load(
+            &dir.join("RefineInitBad.tla"),
+            &dir.join("RefineInitBad.cfg"),
+            &TraceOptions::default(),
+        )
+        .expect("model");
+        let (_, trace) = spec.read(&tlc_document(&golden).expect("TLC document"));
+        let document = spec.to_doc(&trace.expect("trace")).expect("document");
+
+        let judge = |name: &str, document: &TraceDoc| {
+            let mut word = document
+                .clone()
+                .with_ending(Ending::Property(name.into()))
+                .to_json();
+            let row = json!({"verdict": "property-violation",
+                "ending": {"kind": "property", "name": name}, "trace": word.take()});
+            let mut found = result(&row).expect("a result");
+            found.exit_code = golden.exit_code;
+            let context = CompareContext {
+                workers: 1,
+                counts_comparable: true,
+            };
+            let mut diffs = diff_results(&golden, &found, context);
+            mask(SymbolicStrategy::Symbolic, &found, &mut diffs);
+            (
+                diffs,
+                validate_counterexample(&spec, &found, &golden).validated,
+            )
+        };
+        assert_eq!(judge("AInit", &document), (Vec::new(), true));
+        let (diffs, validated) = judge("Other", &document);
+        assert!(!validated && diffs.iter().any(|d| d.field == "violated_property"));
+        let mut tampered = document.clone();
+        tampered.states[0].insert("x".to_owned(), json!(1));
+        assert!(!judge("AInit", &tampered).1);
     }
 
     #[test]
