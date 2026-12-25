@@ -9,8 +9,8 @@
 //! Each member is checked on its own, by the ordinary strategy, under the
 //! configuration with the member's values appended, so a counterexample is
 //! replayed against that configuration. A violation of any member is
-//! reported with the values, the shortest one first. The family succeeds only
-//! if every member does; an empty family never does. `distinct` and
+//! reported with the values, picking the shortest trace found. A family
+//! passes only if every member does. An empty family never does. `distinct` and
 //! `generated` are sums over the members and `depth` is the maximum, as for
 //! the specification with the open constants turned into variables that
 //! `Init` picks and no step changes.
@@ -113,6 +113,38 @@ impl Member {
         let value = self.rows.last()?.get(key)?.as_int()?;
         u64::try_from(value).ok()
     }
+
+    fn liveness_violation(&self) -> bool {
+        self.rows
+            .last()
+            .and_then(|row| row.get("verdict"))
+            .and_then(Json::as_str)
+            == Some("liveness-violation")
+    }
+
+    /// A temporal result keeps the depth of the entire state graph. Count
+    /// the states in the validated witness, including for a trace on disk.
+    fn witness_length(&self) -> Option<u64> {
+        #[derive(serde::Deserialize)]
+        struct Witness {
+            states: Vec<serde::de::IgnoredAny>,
+        }
+
+        if !self.liveness_violation() {
+            return self.number("depth");
+        }
+        let length = if let Some(path) = &self.trace {
+            let file = std::io::BufReader::new(fs::File::open(path).ok()?);
+            let witness: Witness = serde_json::from_reader(file).ok()?;
+            witness.states.len()
+        } else {
+            let Json::Array(states) = self.rows.last()?.get("trace")?.get("states")? else {
+                return None;
+            };
+            states.len()
+        };
+        u64::try_from(length).ok()
+    }
 }
 
 fn run_member(
@@ -188,12 +220,15 @@ fn report(
         && results
             .iter()
             .all(|run| matches!(run.status, Status::Success | Status::Violation));
-    // The shortest violation; equal depths keep the order of enumeration.
+    // Temporal search can return any fair cycle. Even a shorter safety
+    // trace cannot establish a minimum across all the members in that case.
+    let shortest = complete && !results.iter().any(Member::liveness_violation);
+    // Equal lengths keep the order of enumeration.
     let violation = results
         .iter()
         .enumerate()
         .filter(|(_, run)| run.status == Status::Violation)
-        .min_by_key(|(at, run)| (run.number("depth").unwrap_or(u64::MAX), *at))
+        .min_by_key(|(at, run)| (run.witness_length().unwrap_or(u64::MAX), *at))
         .map(|(at, _)| at);
     let other = violation.or_else(|| results.iter().position(|run| run.status != Status::Success));
     let mut warnings: Vec<&str> = Vec::new();
@@ -225,7 +260,7 @@ fn report(
             annotate(&mut row);
             row.insert("constants", constants.clone());
             if run.status == Status::Violation {
-                row.insert("shortest", complete);
+                row.insert("shortest", shortest);
                 if row.get("trace_file").is_some() {
                     match &trace {
                         Ok(Some(path)) => {
@@ -931,6 +966,48 @@ mod tests {
                 assert_eq!(row.get("shortest"), Some(&Json::from(false)));
             }
         }
+    }
+
+    #[test]
+    fn temporal_traces_rank_by_length() -> Result<(), Box<dyn std::error::Error>> {
+        let scratch = super::Scratch::new()?;
+        let family = Family {
+            members: vec![vec![("N".into(), json!(1))], vec![("N".into(), json!(2))]],
+            excluded: 0,
+        };
+        for external in [false, true] {
+            let mut request = CheckRequest::new("M.tla".into(), "M.cfg".into(), Strategy::Symbolic);
+            request.trace = external.then(|| scratch.0.join("result.json"));
+            let mut members = Vec::new();
+            for (index, depth, states) in [(0, 3_u64, json!([0, 1, 2])), (1, 5, json!([0]))] {
+                let mut row = Row::new();
+                row.insert("verdict", "liveness-violation")
+                    .insert("depth", depth);
+                let doc = json!({"states": states});
+                let trace = external.then(|| scratch.0.join(format!("{index}.json")));
+                if let Some(path) = &trace {
+                    std::fs::write(path, doc.to_string())?;
+                }
+                row.validated(
+                    trace.as_ref().and_then(|path| path.to_str()),
+                    super::pyjson::from_serde(&doc),
+                );
+                members.push(Member {
+                    index,
+                    rows: vec![row],
+                    status: Status::Violation,
+                    trace,
+                    warnings: Vec::new(),
+                });
+            }
+            let mut result = Row::new();
+            let mut collect = |row: &Row| result.clone_from(row);
+            let outcome = report(&request, "C", &family, members, Instant::now(), &mut collect);
+            assert_eq!(outcome, Outcome::Done(Status::Violation));
+            assert_eq!(result.get("depth"), Some(&Json::from(5_u64)));
+            assert_eq!(result.get("shortest"), Some(&Json::from(false)));
+        }
+        Ok(())
     }
 
     #[test]
