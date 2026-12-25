@@ -72,9 +72,9 @@
       "ConstantNat.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "cover substitutions of valued standard sets (#2188)",
+    "reason": "one config resolution rule (#2216, #2221)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T14:52:35Z",
-    "elapsed_ms": 142
+    "generated_at": "2026-12-25T14:01:48Z",
+    "elapsed_ms": 168
   }
 }

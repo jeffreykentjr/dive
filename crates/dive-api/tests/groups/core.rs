@@ -34,6 +34,8 @@ mod core_composite_cardinality;
 mod core_composition;
 #[path = "../core_config_instance.rs"]
 mod core_config_instance;
+#[path = "../core_config_resolution.rs"]
+mod core_config_resolution;
 #[path = "../core_constructed_demand.rs"]
 mod core_constructed_demand;
 #[path = "../core_construction_history.rs"]
@@ -134,6 +136,8 @@ mod core_simulate;
 mod core_split_operators;
 #[path = "../core_standard_set.rs"]
 mod core_standard_set;
+#[path = "../core_standard_target.rs"]
+mod core_standard_target;
 #[path = "../core_startup_constants.rs"]
 mod core_startup_constants;
 #[path = "../core_storage.rs"]

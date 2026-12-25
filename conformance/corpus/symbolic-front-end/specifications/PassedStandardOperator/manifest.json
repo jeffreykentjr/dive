@@ -1,0 +1,28 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/PassedStandardOperator/PassedStandardOperator.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/PassedStandardOperator/PassedStandardOperator.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    },
+    {
+      "path": "specifications/PassedStandardOperator/PassedStandardOperatorGen.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}

@@ -193,6 +193,8 @@ mod symbolic_set_to_seq;
 mod symbolic_sets_of_sets;
 #[path = "../symbolic_smt.rs"]
 mod symbolic_smt;
+#[path = "../symbolic_standard_sets.rs"]
+mod symbolic_standard_sets;
 #[path = "../symbolic_state_guards.rs"]
 mod symbolic_state_guards;
 #[path = "../symbolic_state_index.rs"]
@@ -209,6 +211,8 @@ mod symbolic_tlc_module;
 mod symbolic_tuple_equality;
 #[path = "../symbolic_tuples.rs"]
 mod symbolic_tuples;
+#[path = "../symbolic_union_binders.rs"]
+mod symbolic_union_binders;
 #[path = "../symbolic_violation_depth.rs"]
 mod symbolic_violation_depth;
 #[path = "../symbolic_whole_layout.rs"]
