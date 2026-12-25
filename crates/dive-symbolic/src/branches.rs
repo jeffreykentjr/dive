@@ -475,7 +475,9 @@ fn walk_arm(
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
     // A recursive action ends where no state takes the arm.
-    if (call.env.unrolling.is_some() && cx.manager.is_false(&guard)) || false_arm(cx, call, formula)? {
+    if (call.env.unrolling.is_some() && cx.manager.is_false(&guard))
+        || false_arm(cx, call, formula)?
+    {
         return Ok(());
     }
     // TLC walks the selected arm in the IF's or CASE's own position.
