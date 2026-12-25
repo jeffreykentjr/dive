@@ -1686,6 +1686,12 @@ The symbolic strategies count the same way in both profiles: with
 `s = [a : {1, 2}]` held in a variable, `x' \in s \cup {[a |-> 1]}` generates
 7 states where TLC generates 10.
 
+The same counts apply to `x' \in UNION {s, {[a |-> 1]}}` when `x` starts at
+`[a |-> 0]` and `s` stays fixed. TLC generates 10 states. Core and the
+symbolic strategy generate 7 in both profiles. All find 3 distinct states
+at depth 2. If both inner sets are explicit record lists, as in
+`UNION {{[a |-> 1]}, {[a |-> 1], [a |-> 2]}}`, TLC also generates 7.
+
 This can also change the initial count. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
 TLC emits `[a |-> 0]` twice and reports five generated states. Default Core
