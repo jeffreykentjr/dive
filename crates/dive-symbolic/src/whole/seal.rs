@@ -47,7 +47,7 @@ use crate::seal;
 ///     init: body("Init")?, invariants: Vec::new(), next: body("Next")?,
 ///     overrides: Default::default(), profile: Profile::Tlc, specification: None,
 ///     init_properties: Vec::new(),
-///     step_properties: None, symmetry: None, ir: Arc::clone(&ir),
+///     step_properties: None, symmetry: None, ir: Arc::clone(&ir), temporal: Vec::new(),
 /// };
 /// let bare = relation(&input)?;
 /// input.invariants.push(NamedExpr { name: "Inv".into(), expr: body("Inv")? });
