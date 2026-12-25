@@ -10,7 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
-use dive_api::symbolic::{self, CheckRequest, Json, Outcome, Row, Status, Strategy};
+use dive_api::ExitConvention;
+use dive_api::symbolic::{self, CheckRequest, ExitStatus, Json, Outcome, Row, Status, Strategy};
 
 fn repository(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -35,68 +36,70 @@ fn unused_let_values_count_as_tlc_does() {
         "ConstantImplies",
         "InlineImplies",
     ] {
-        let directory = repository(&format!(
-            "conformance/corpus/symbolic-let-level/specifications/{model}"
-        ));
-        let golden = std::fs::read_to_string(repository(&format!(
-            "conformance/golden/tlc-2026.10.06.014338/symbolic-let-level/specifications/{model}/{model}.cfg.json"
-        )))
-        .unwrap();
-        let golden = serde_json::from_str::<serde_json::Value>(&golden).unwrap();
-        let request = CheckRequest::new(
-            directory.join(format!("{model}.tla")),
-            directory.join(format!("{model}.cfg")),
-            Strategy::Symbolic,
-        );
-        let mut rows: Vec<Row> = Vec::new();
-        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
-        let row = rows.pop().expect("a row");
-        assert!(
-            matches!(outcome, Outcome::Done(Status::Success)),
-            "{model}: {outcome:?} {row:?}"
-        );
-        let generated = golden["result"]["counts"]["states_generated"]
-            .as_u64()
-            .unwrap();
-        assert_eq!(
-            row.get("generated"),
-            Some(&Json::from(generated)),
-            "{model}: {row:?}"
-        );
+        matches_golden("symbolic-let-level", model, model, Strategy::Symbolic);
     }
 }
 
 #[test]
 fn a_state_reference_in_an_unused_let_prevents_startup_evaluation() {
-    let relative = "let-constant-action/specifications/LetConstantAction";
-    let directory = repository(&format!("conformance/corpus/{relative}"));
     for name in ["Stated", "StatedThrough"] {
-        let golden = std::fs::read_to_string(repository(&format!(
-            "conformance/golden/tlc-2026.10.06.014338/{relative}/{name}.cfg.json"
-        )))
-        .unwrap();
-        let golden = serde_json::from_str::<serde_json::Value>(&golden).unwrap();
         for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
-            let request = CheckRequest::new(
-                directory.join("LetConstantAction.tla"),
-                directory.join(format!("{name}.cfg")),
-                strategy,
-            );
-            let mut rows: Vec<Row> = Vec::new();
-            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
-            let row = rows.pop().expect("a row");
-            assert!(
-                matches!(outcome, Outcome::Done(Status::Success)),
-                "{name}: {outcome:?} {row:?}"
-            );
-            for (field, key) in [
-                ("generated", "states_generated"),
-                ("distinct", "distinct_states"),
-                ("depth", "depth"),
-            ] {
-                let count = golden["result"]["counts"][key].as_u64().unwrap();
-                assert_eq!(row.get(field), Some(&Json::from(count)), "{name}: {row:?}");
-            }
+            matches_golden("let-constant-action", "LetConstantAction", name, strategy);
+        }
+    }
+}
+
+#[test]
+fn a_passed_operator_can_short_circuit_before_reading_the_state() {
+    for name in [
+        "Named", "Choice", "Ignored", "Later", "Wrapped", "Through", "Direct", "Inline", "State",
+        "Bad",
+    ] {
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            matches_golden("symbolic-let-level", "PassedChoice", name, strategy);
+        }
+    }
+}
+
+fn matches_golden(corpus: &str, module: &str, name: &str, strategy: Strategy) {
+    let relative = format!("{corpus}/specifications/{module}");
+    let directory = repository(&format!("conformance/corpus/{relative}"));
+    let golden = std::fs::read_to_string(repository(&format!(
+        "conformance/golden/tlc-2026.10.06.014338/{relative}/{name}.cfg.json"
+    )))
+    .unwrap();
+    let golden = serde_json::from_str::<serde_json::Value>(&golden).unwrap();
+    let request = CheckRequest::new(
+        directory.join(format!("{module}.tla")),
+        directory.join(format!("{name}.cfg")),
+        strategy,
+    );
+    let mut rows: Vec<Row> = Vec::new();
+    let mut exit = ExitStatus::default();
+    let outcome = symbolic::check(&request, &mut |row| {
+        exit.observe(row);
+        rows.push(row.clone());
+    })
+    .unwrap();
+    let row = rows.pop().expect("a row");
+    let Outcome::Done(status) = outcome else {
+        panic!("{name}: {outcome:?} {row:?}");
+    };
+    let expected = &golden["result"];
+    assert_eq!(
+        Some(u64::from(exit.code(status, ExitConvention::Tlc))),
+        expected["exit_code"].as_u64(),
+        "{name}: {row:?}"
+    );
+    if expected["verdict"] == "success" {
+        assert!(matches!(status, Status::Success), "{name}: {row:?}");
+        for (field, key) in [
+            ("generated", "states_generated"),
+            ("distinct", "distinct_states"),
+            ("depth", "depth"),
+        ] {
+            let count = expected["counts"][key].as_u64().unwrap();
+            assert_eq!(row.get(field), Some(&Json::from(count)), "{name}: {row:?}");
         }
     }
 }

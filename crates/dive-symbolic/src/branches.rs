@@ -197,16 +197,6 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             return yield_guard(cx, call, emit);
         }
         Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
-            if !call.init
-                && node.level == Level::State
-                && call.assigned.len() < cx.model.names.len()
-                && passed_choice(ir, *def)?
-                && !names_state(ir, *def)
-            {
-                return Err(Error::Refusal(
-                    "constant choice in a passed operator in an action guard".to_owned(),
-                ));
-            }
             let (body, frame) = called(cx, call, *def, &[])?;
             return recurse(cx, call, body, &frame, call.action_conjunct, emit);
         }
@@ -531,49 +521,6 @@ fn false_arm(cx: &mut Cx<'_>, call: &Call<'_>, formula: ExprId) -> Result<bool, 
                 target = core::call(cx, *def, &[], call.env, call.assigned)?.0;
             }
             _ => return Ok(false),
-        }
-    }
-    Ok(false)
-}
-
-/// A zero-argument definition can have a start-up value even when its
-/// operator argument reads the state. If the first true disjunct is a
-/// constant existential, counting each witness of that disjunct can then
-/// overcount successors. Keep the refusal until the walk knows whether
-/// start-up computed that value. A direct call has no such definition.
-fn passed_choice(ir: &dive_ir::Ir, def: dive_ir::DefId) -> Result<bool, Error> {
-    let Expr::Apply { args, .. } = ir.expr(ir.def(def).body) else {
-        return Ok(false);
-    };
-    for arg in args {
-        let Arg::Op {
-            op: OpRef::Def(operator),
-            ..
-        } = arg
-        else {
-            continue;
-        };
-        let Expr::Junction {
-            kind: dive_ir::JunctionKind::Or,
-            items,
-            ..
-        } = ir.expr(ir.def(*operator).body)
-        else {
-            continue;
-        };
-        for arm in junction::disjuncts(ir, items)? {
-            let node = eval::node(ir, arm)?;
-            if node.level == Level::Constant
-                && matches!(
-                    node.expr,
-                    Expr::Quant {
-                        kind: QuantKind::Exists,
-                        ..
-                    }
-                )
-            {
-                return Ok(true);
-            }
         }
     }
     Ok(false)
