@@ -1,0 +1,116 @@
+# A CONSTRAINT that excludes every initial state leaves no behavior, which
+# symbolic-path reports as TLC does: success with no distinct state.
+
+[[entry]]
+id = "all-excluded"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+Above0 == x > 0
+Not0 == x # 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CONSTRAINT Above0
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "all-excluded-induction"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [2]
+k_induction = 1
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0 \/ x = 0
+Next == x < 3 /\ x' = x + 1
+Above0 == x > 0
+Not0 == x # 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CONSTRAINT Above0
+CHECK_DEADLOCK FALSE
+'''
+
+# Mutant: one initial state survives, so there are executions.
+
+[[entry]]
+id = "one-survives"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x \in 0..1
+Next == x < 3 /\ x' = x + 1
+Above0 == x > 0
+Not0 == x # 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CONSTRAINT Above0
+CHECK_DEADLOCK FALSE
+'''
+
+# Mutant: an excluded initial state still breaks its invariant.
+
+[[entry]]
+id = "excluded-violates"
+kind = "path"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+path_bound = [2]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+Above0 == x > 0
+Not0 == x # 0
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT TypeInvariant
+CONSTRAINT Above0
+CHECK_DEADLOCK FALSE
+INVARIANT Not0
+'''

@@ -933,16 +933,14 @@ const fn low_half(word: u64) -> u32 {
 /// A collection also throws out the computed results that mention garbage.
 /// Once garbage has passed the threshold again and again, the manager spends
 /// most of its time computing those results again, and has budget left to
-/// keep them. So the threshold doubles, to at most five eighths of the budget.
-/// A manager with few collections, or without a budget, keeps its plan.
-fn grown_threshold(threshold: usize, runs: u64, budget: usize) -> usize {
-    if runs < PATIENCE || budget >= MAX_NODES - 1 {
+/// keep them. So the threshold doubles, to at most `highest`: five eighths of
+/// the node budget. A manager with few collections, or without a budget,
+/// keeps its plan.
+fn grown_threshold(threshold: usize, runs: u64, highest: usize) -> usize {
+    if runs < PATIENCE {
         return threshold;
     }
-    threshold
-        .saturating_mul(2)
-        .min(budget / 8 * 5)
-        .max(threshold)
+    threshold.saturating_mul(2).min(highest).max(threshold)
 }
 
 /// The largest computed cache for images on `threads` threads of a manager
@@ -2011,6 +2009,9 @@ struct Engine<H> {
     /// Largest size the computed cache may be widened to once collections
     /// repeat.
     widest_cache: usize,
+    /// Highest collection threshold repeated collections raise it to; zero
+    /// without a node budget.
+    highest_threshold: usize,
     gc_runs: u64,
 }
 
@@ -2060,6 +2061,9 @@ impl Engine<Single> {
             ),
             gc_threshold,
             widest_cache,
+            highest_threshold: config
+                .node_budget
+                .map_or(0, |nodes| nodes.min(MAX_NODES - 1) / 8 * 5),
             gc_runs: 0,
         }
     }
@@ -2118,6 +2122,7 @@ impl Engine<Single> {
             gc_trigger: self.gc_trigger,
             gc_threshold: self.gc_threshold,
             widest_cache: self.widest_cache / size_of::<Slot>() * size_of::<CacheEntry>(),
+            highest_threshold: self.highest_threshold,
             gc_runs: self.gc_runs,
         };
         *plain = Plain {
@@ -2194,13 +2199,13 @@ impl<H: Owner> Engine<H> {
             worker.forget_slots();
         }
         self.gc_runs += 1;
-        let budget = self.run.home.arena().budget();
-        let threshold = grown_threshold(self.gc_threshold, self.gc_runs, budget);
+        let threshold = grown_threshold(self.gc_threshold, self.gc_runs, self.highest_threshold);
         // Kept garbage saves work only where its results stay in the cache.
         if threshold > self.gc_threshold {
             self.run.home.widen_cache(self.widest_cache);
         }
         self.gc_threshold = threshold;
+        let budget = self.run.home.arena().budget();
         self.gc_trigger = (live * 2).max(self.gc_threshold);
         if self.gc_trigger > budget {
             // Collect before the budget does it the expensive way, by
@@ -3868,7 +3873,11 @@ mod tests {
         let budgeted = config.clone().with_node_budget(1 << 20);
         let planned = (1 << 20) / 8 * 3 / size_of::<CacheEntry>();
         let widest = (1 << 20) / size_of::<CacheEntry>() * 9;
+        // A budget beyond the arena's index range still grows both.
+        let beyond = config.clone().with_node_budget(usize::MAX);
+        let most = (MAX_NODES - 1) / 8 * 5;
         for (config, grown, largest, cache) in [
+            (beyond, 2000, most, [2 * planned, 1 << 30]),
             (budgeted.clone(), 2000, 5 << 17, [2 * planned, widest]),
             (budgeted.with_cache_log2(12), 2000, 5 << 17, [1 << 12; 2]),
             (config, 1000, 1000, [planned; 2]),
