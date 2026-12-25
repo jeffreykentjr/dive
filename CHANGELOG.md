@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- A Boolean operator argument or `LET` value in a symbolic action can short-circuit before a recursive call, even during binding.
+
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.

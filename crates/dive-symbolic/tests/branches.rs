@@ -708,3 +708,31 @@ fn a_large_product_init_binds_as_a_predicate() -> Outcome<()> {
     }
     Ok(())
 }
+
+/// A binding read speculatively as a value must not explore the dormant
+/// arm. The same local in action position does explore that arm.
+#[test]
+fn a_boolean_binding_probes_the_value_and_walks_the_use() -> Outcome<()> {
+    let source = r"---- MODULE LazyGuard ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in BOOLEAN
+Init == x = TRUE
+Probe(v) == TEST
+Next == ACTION /\ UNCHANGED x
+====";
+    for guard in [
+        r"(LET v == TRUE \/ 1 \div 0 = 1 IN TEST)",
+        r"Probe(TRUE \/ 1 \div 0 = 1)",
+    ] {
+        let source = source.replace("ACTION", guard);
+        let read = document(&source.replace("TEST", "v = TRUE"), &[])?;
+        let bound = bind_with(&read).map_err(text)?;
+        assert_eq!(bound.model.partials_met, 0, "{guard}");
+        assert_eq!(generated(&read)?, 2, "{guard}");
+        let action = document(&source.replace("TEST", "v"), &[])?;
+        let bound = bind_with(&action).map_err(text)?;
+        assert!(bound.model.partials_met > 0, "{guard}");
+    }
+    Ok(())
+}

@@ -298,7 +298,9 @@ holds, and `\A` reads each element's body in turn, so the generated counts
 match TLC's.
 Both sides of `=` and `#` are values. For example, in an action guard
 `LET ok == TRUE \/ (1 \div 0 = 1) IN ok = TRUE` gives one witness
-and never evaluates the division.
+and never evaluates the division. This also applies when an operator
+argument supplies the disjunction. A direct use of the same argument
+as an action guard still explores each alternative.
 A guard defined without parameters counts once when the checker has already
 computed its Boolean value at start-up. An unused `LET` definition that
 names a variable can prevent that evaluation. For example, a guard
