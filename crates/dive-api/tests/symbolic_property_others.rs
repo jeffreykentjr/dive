@@ -550,9 +550,10 @@ fn an_unproved_invariant_that_fails_first_wins_over_the_deadlock() -> Checked {
 #[test]
 fn a_failed_assertion_exits_as_core_does() -> Checked {
     let dir = folder("assertion")?;
-    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Small\nINVARIANT High\n";
-    let extra = "Small == Assert(x < 1, \"large\")\nHigh == x < 2";
-    let module = module(AROUND, extra).replace("EXTENDS Naturals", "EXTENDS Naturals, TLC");
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT High\n";
+    let next = "Assert(x < 1, \"large\") /\\ x' = (x + 1) % 4";
+    let module =
+        module(next, "High == x < 2").replace("EXTENDS Naturals", "EXTENDS Naturals, TLC");
     write(&dir.0, &module, cfg)?;
     let found = core(&dir.0)?;
     assert_eq!(found["verdict"], "assertion-failure", "{found}");
