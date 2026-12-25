@@ -107,7 +107,9 @@ fn a_constant_from_a_searched_module_is_read() -> std::io::Result<()> {
                     String::from_utf8_lossy(&done.stderr)
                 );
                 assert_eq!(done.status.code(), Some(code), "{flag} {options:?}: {text}");
-                if value == "TRUE" {
+                // With a search path `auto` is `dive check`, whose report
+                // does not print the warning.
+                if value == "TRUE" && options[1] != "auto" {
                     assert!(
                         text.contains("is a constant-level formula"),
                         "{flag} {options:?}: {text}"
