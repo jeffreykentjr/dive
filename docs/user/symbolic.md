@@ -57,6 +57,11 @@ strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
 runs Core. The search keeps every layer and repeats images until it reaches a
 fixed point, so it can take much longer than the reachability search.
 
+A recursive Boolean expression can stop at a short-circuiting operand.
+For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
+invariant. A disjunction used to generate successors still explores every
+alternative, even after one has succeeded.
+
 ## A first check
 
 Save this model, which delivers each receipt at most once:
