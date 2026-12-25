@@ -663,6 +663,10 @@ with an integer beyond 64 bits is also `inconclusive`. Constructs without an enc
 operators, folds, `ACTION_CONSTRAINT`, `CHOOSE` with more than one witness
 over non-integers, and `\o`, `SubSeq` and `SelectSeq`.
 
+Known gap: where TLC ends with an error on a constant-level invariant that
+compares unlike values, such as `<<"a">> \in {<<{}>>, <<"a">>}`, this strategy
+can report `bounded-safe` or `inductive`, and `dive check` success.
+
 ## Choose a strategy automatically
 
 ```sh
