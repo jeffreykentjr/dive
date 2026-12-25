@@ -338,7 +338,14 @@ fn walk(
         if let Some(retained) = &mut layers {
             retained.push(frontier.clone());
         }
-        if let Some((ending, bad)) = first_violation(cx, &frontier)? {
+        let mut violated = first_violation(cx, &frontier)?;
+        if depth == 1
+            && !matches!(violated, Some((Ending::Invariant { .. }, _)))
+            && let Some(found) = broken_initially(cx, &frontier)?
+        {
+            violated = Some(found);
+        }
+        if let Some((ending, bad)) = violated {
             let target = cx.manager.and(&frontier, &bad)?;
             return Ok(Walk::Violation {
                 layers,
@@ -414,6 +421,24 @@ fn walk(
         depth: admitted_depth,
         reached,
     })
+}
+
+/// The first property, in configured order, that a state of `initial`
+/// breaks: its ending and the states that break it. TLC reads these after
+/// each initial state's invariants and before its successors.
+pub(crate) fn broken_initially(
+    cx: &mut Cx<'_>,
+    initial: &Bdd,
+) -> Result<Option<(Ending, Bdd)>, Error> {
+    for (name, holds) in &cx.model.init_properties {
+        let fails = cx.manager.not(holds)?;
+        let shown = cx.manager.and(initial, &fails)?;
+        if !cx.manager.is_false(&shown) {
+            let ending = Ending::Initial { name: name.clone() };
+            return Ok(Some((ending, shown)));
+        }
+    }
+    Ok(None)
 }
 
 /// The action property a step from `expanded` breaks, with the successors
@@ -677,6 +702,7 @@ mod tests {
             overrides: BTreeMap::new(),
             profile: crate::input::Profile::Tlc,
             specification: None,
+            init_properties: Vec::new(),
             step_properties: None,
             temporal: Vec::new(),
             symmetry: None,

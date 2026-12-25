@@ -53,7 +53,7 @@ pub fn read(
         let (action, sub) = (action, sub);
         let value = eval::eval(cx, action, env, assigned)?;
         let taken = dialect::boolean(cx, &value)?;
-        let stutters = unchanged(cx, sub, env, assigned)?;
+        let stutters = unchanged(cx, sub, &Env::default(), assigned)?;
         let holds = cx.manager.or(&taken, &stutters)?;
         let fails = cx.manager.not(&holds)?;
         let bad = cx.manager.and(guard, &fails)?;
@@ -80,9 +80,9 @@ pub fn unchanged(
 ) -> Result<Bdd, Error> {
     cx.nested(|cx| match &eval::node(cx.ir, sub)?.expr {
         Expr::Def(def) => {
-            let (body, inner) = eval::core::call(cx, *def, &[], &Env::default(), &Assigned::new())?;
-            require(inner.locals.is_empty(), "parameterized step subscript")?;
-            unchanged(cx, body, &inner, assigned)
+            let (body, env) = eval::core::call(cx, *def, &[], env, &Assigned::new())?;
+            require(env.locals.is_empty(), "parameterized step subscript")?;
+            unchanged(cx, body, &env, assigned)
         }
         Expr::Tuple(terms) => {
             let mut same = cx.manager.constant(true);
@@ -158,13 +158,23 @@ fn actions(cx: &mut Cx<'_>, property: usize) -> Result<Vec<(Bdd, Parts)>, Error>
 ///
 /// [`Error::Bug`] for a name the document does not have, and a stop.
 pub fn last_steps(cx: &mut Cx<'_>, name: &str) -> Result<Vec<(Bdd, Parts)>, Error> {
-    let index = cx
+    // Two instances of one module give their step formulas one name.
+    let named: Vec<usize> = cx
         .model
         .doc
         .step_properties
         .iter()
         .flatten()
-        .position(|property| property.name == name)
-        .ok_or_else(|| Error::Bug(format!("no action property named {name}")))?;
-    actions(cx, index)
+        .enumerate()
+        .filter(|(_, property)| property.name == name)
+        .map(|(index, _)| index)
+        .collect();
+    if named.is_empty() {
+        return Err(Error::Bug(format!("no action property named {name}")));
+    }
+    let mut steps = Vec::new();
+    for index in named {
+        steps.extend(actions(cx, index)?);
+    }
+    Ok(steps)
 }

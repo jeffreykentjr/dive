@@ -359,6 +359,38 @@ struct Exported {
     unspecialized: Option<dive_ir::Unspecialized>,
 }
 
+/// The initial predicates and step formulas of the configured properties,
+/// each with the instance substitution it was found under written around it.
+struct Refined {
+    ir: Ir,
+    inits: Vec<dive_model::Named>,
+    actions: Vec<dive_model::Named>,
+}
+
+/// TLC takes a property `Spec` of an instance apart and reads each part
+/// under the instance's substitution. A part under a second, nested
+/// substitution is refused.
+fn refined(m: &dive_model::Model) -> Result<Refined, ExportError> {
+    let mut ir = (*m.ir).clone();
+    let mut wrap = |roles: &[dive_model::Named]| {
+        let mut out = roles.to_vec();
+        for role in &mut out {
+            if role.pred.location == role.pred.expr {
+                continue;
+            }
+            let (next, expr) = ir
+                .with_substitution(role.pred.location, role.pred.expr)
+                .ok_or_else(|| unsupported("a property found under nested instances"))?;
+            ir = next;
+            role.pred.expr = expr;
+        }
+        Ok::<_, ExportError>(out)
+    };
+    let inits = wrap(&m.implied_inits)?;
+    let actions = wrap(&m.implied_actions)?;
+    Ok(Refined { ir, inits, actions })
+}
+
 /// The expression of a role, evaluated in the exported specification.
 fn role(
     m: &dive_model::Model,
@@ -623,6 +655,7 @@ fn profile_options(profile: Profile) -> (dive_config::Options, dive_model::BindO
 /// as values.
 fn exported(
     ir: &Ir,
+    refined: &Refined,
     m: &dive_model::Model,
     cfg: &dive_config::ModelConfig,
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
@@ -643,9 +676,18 @@ fn exported(
         };
         let std = ir.def(d).std;
         let to = m.evaluator.redirected(d);
-        let configured = to != d
-            || (m.evaluator.value_override(d).is_some()
-                && others.iter().any(|(from, _)| ir.def(*from).std == std));
+        let competing = || {
+            use dive_config::ConstantEntry::{Assignment, Substitution};
+            cfg.constants.iter().any(|entry| match entry {
+                Assignment {
+                    name: n, module, ..
+                }
+                | Substitution {
+                    name: n, module, ..
+                } => module.is_some() && n.text == *name,
+            })
+        };
+        let configured = to != d || (m.evaluator.value_override(d).is_some() && competing());
         (!name.contains('!') && std.is_some() && configured).then_some((d, to))
     });
     let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
@@ -666,7 +708,8 @@ fn exported(
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
     roots.extend(m.constraints.iter().map(|p| p.pred.expr));
     roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
-    roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
+    roots.extend(refined.inits.iter().map(|x| x.pred.expr));
+    roots.extend(refined.actions.iter().map(|x| x.pred.expr));
     let fixed = overrides
         .map(|o| o.keys().copied().collect())
         .unwrap_or_default();
@@ -756,9 +799,10 @@ fn bind(
             m.output
         )));
     }
-    // TLC's liveness under a `VIEW` is not the engine's.
-    let temporal = applies.temporal && cfg.view.is_none();
-    safety_only(ir, &m, orbits || applies.action_properties, temporal)?;
+    // TLC's liveness under a `VIEW` is not the engine's, and temporal
+    // properties beside a property's initial predicate are not checked yet.
+    let temporal = applies.temporal && cfg.view.is_none() && m.implied_inits.is_empty();
+    safety_only(ir, &m, orbits, applies.action_properties, temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
@@ -771,7 +815,8 @@ fn bind(
     // The engines read the bound IR, which carries the Java overrides TLC
     // loads (the pinned Hanoi `Bits.class`) in place of the module's TLA+
     // bodies.
-    let exported = exported(&m.ir, &m, &cfg, overrides.as_ref().ok());
+    let refined = refined(&m)?;
+    let exported = exported(&refined.ir, &refined, &m, &cfg, overrides.as_ref().ok());
     let (ir, init) = initial(&m, &exported)?;
     let next = role(
         &m,
@@ -803,11 +848,9 @@ fn bind(
     let action_constraints = predicates(&m, &exported, &m.action_constraints)?;
     let constants = constants(&m, orbits)?;
     let overrides = overrides?;
-    let step_properties = if orbits || !m.implied_actions.is_empty() {
-        Some(named(&m, &exported, &m.implied_actions)?)
-    } else {
-        None
-    };
+    let step_properties = (orbits || !m.implied_actions.is_empty())
+        .then(|| named(&m, &exported, &refined.actions))
+        .transpose()?;
     let temporal = if m.implied_temporals.is_empty() {
         Vec::new()
     } else {
@@ -829,6 +872,7 @@ fn bind(
         overrides,
         profile,
         specification: cfg.specification.as_ref().map(|n| n.text.clone()),
+        init_properties: named(&m, &exported, &refined.inits)?,
         step_properties,
         symmetry,
     })

@@ -140,6 +140,9 @@ pub fn base(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Re
         Expr::Builtin { op, args } => families::builtin(cx, *op, args, env, assigned)
             .unwrap_or_else(|| core::builtin(cx, *op, args, env, assigned)),
         Expr::Prime(operand) => core::prime(cx, *operand, env, assigned),
+        Expr::Unchanged(operand) => {
+            crate::step_box::unchanged(cx, *operand, env, assigned).map(Value::Bool)
+        }
         other => families::expr(cx, other, env, assigned)
             .unwrap_or_else(|| Err(Error::Refusal(format!("IR expression {}", other.tag())))),
     }
