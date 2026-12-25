@@ -561,6 +561,22 @@ impl Set {
         }
     }
 
+    /// Whether the deferred provider may visit more than 2^28 elements.
+    /// Startup conversion and action labels use this same limit to keep
+    /// large named sets symbolic. An unknown bound does not opt in.
+    ///
+    /// ```
+    /// use dive_value::{Ctx, Value};
+    /// let ctx = Ctx::dive();
+    /// let Value::Set(s) = Value::set(vec![], ctx)? else { unreachable!() };
+    /// assert!(!s.exceeds_startup_enumeration(ctx));
+    /// # Ok::<(), dive_value::ValueError>(())
+    /// ```
+    #[must_use]
+    pub fn exceeds_startup_enumeration(&self, ctx: Ctx) -> bool {
+        self.as_deferred().is_some() && self.enumeration_bound(ctx).is_some_and(|n| n > 1 << 28)
+    }
+
     /// The order-independent hash (see [`Value::hash64`]).
     #[must_use]
     pub fn hash64(&self) -> u64 {

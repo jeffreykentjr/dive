@@ -133,6 +133,7 @@ pub struct Action {
     context: std::sync::Weak<crate::core::Core>,
     name: ActionName,
     params: Vec<(String, Value)>,
+    lazy_call: Option<Box<(ExprId, Env)>>,
     label: String,
     id: usize,
 }
@@ -154,6 +155,27 @@ impl Action {
             names: self.names.clone(),
             context: self.context.clone(),
             wrapper: None,
+        }
+    }
+
+    /// A predicate and its scope for compiling this action. For a single
+    /// leaf with pure constant arguments this can be the original call,
+    /// allowing a backend to compile a large set expression lazily. The
+    /// evaluator keeps the leaf and its bound values for replay.
+    ///
+    /// ```
+    /// # fn compile(action: &dive_eval::next::Action) {
+    /// let (expr, scope) = action.compilation_predicate();
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn compilation_predicate(&self) -> (ExprId, Scope) {
+        let mut scope = self.scope();
+        if let Some((call, env)) = self.lazy_call.as_deref() {
+            scope.env = env.clone();
+            (*call, scope)
+        } else {
+            (self.expr, scope)
         }
     }
 
@@ -315,6 +337,7 @@ impl Evaluator {
             env: scope.env.clone(),
             name,
             params: Vec::new(),
+            lazy_call: None,
             label: label(&self.core.ir, name, &[], scope.wrapper.unwrap_or(expr)),
             id,
         })
@@ -2517,6 +2540,39 @@ fn linear_tail(ev: &Evaluator, body: &ActionTree, expr: ExprId, def: DefId) -> b
 }
 
 impl Expander<'_> {
+    fn startup_name(&self, set: &dive_value::Set) -> Option<&str> {
+        let core = &self.evaluator.core;
+        core.startup
+            .iter()
+            .zip(core.ir.defs())
+            .find_map(|(cell, def)| {
+                (!def.name.is_empty() && matches!(cell.get(), Some(Value::Set(s)) if s.ptr_eq(set)))
+                    .then_some(def.name.as_str())
+            })
+    }
+
+    /// Rendering a lazy set can enumerate it before its action ever runs.
+    /// Pick the first name for the same set in IR order. An anonymous
+    /// filter still has a source location.
+    fn label_value(&self, value: &Value) -> String {
+        let core = &self.evaluator.core;
+        if let Value::Set(set) = value
+            && set.exceeds_startup_enumeration(core.ctx)
+        {
+            if let Some(name) = self.startup_name(set) {
+                return name.to_owned();
+            }
+            if let Some(provider) = set.as_deferred() {
+                let any: &dyn std::any::Any = provider.as_ref();
+                if let Some(filter) = any.downcast_ref::<crate::lazy::Filter>() {
+                    return format!("set at {}", core.loc(filter.node));
+                }
+            }
+            return "deferred set".into();
+        }
+        dive_value::print::to_tlc_string_lenient(value, core.ctx)
+    }
+
     fn push(
         &mut self,
         expr: ExprId,
@@ -2539,10 +2595,7 @@ impl Expander<'_> {
             _ => Vec::new(),
         };
         let core = &self.evaluator.core;
-        let values: Vec<String> = params
-            .iter()
-            .map(|(_, v)| dive_value::print::to_tlc_string_lenient(v, core.ctx))
-            .collect();
+        let values: Vec<String> = params.iter().map(|(_, v)| self.label_value(v)).collect();
         let id = self.first_id + self.out.len();
         self.out.push(Action {
             owner: core.ir.clone(),
@@ -2553,6 +2606,7 @@ impl Expander<'_> {
             name,
             label: label(&core.ir, name, &values, expr),
             params,
+            lazy_call: None,
             id,
         });
         Ok(())
@@ -2744,9 +2798,33 @@ impl Expander<'_> {
                 }
                 env1.bind(i, sv);
             }
+            // Keep the call only when compiling it reproduces precisely the
+            // one split leaf. The binder includes redirect effects in the
+            // IR, so even an indirect print or draw bars reevaluation.
+            let lazy_call = matches!(body, ActionTree::Leaf { .. })
+                && d.scope == DefScope::TopLevel
+                && !d.recursive
+                && env.dynamic.subst.is_none()
+                && matches!(core.ir.expr(expr), Expr::Apply { callee: OpRef::Def(id), .. } if *id == def)
+                && params.iter().any(|(_, v)| {
+                    matches!(v, Value::Set(s) if s.exceeds_startup_enumeration(core.ctx)
+                        && self.startup_name(s).is_none())
+                })
+                && args.iter().all(|arg| {
+                    let Arg::Expr { expr, .. } = arg else {
+                        return false;
+                    };
+                    let node = core.ir.node(*expr);
+                    node.level == dive_ir::Level::Constant
+                        && !node.effects.intersects(dive_ir::Effects::IMPURE)
+                });
+            let first = self.out.len();
             self.stack.push((def, params));
             let r = self.expand(body, &env1);
             self.stack.pop();
+            if lazy_call && let Some(action) = self.out.get_mut(first) {
+                action.lazy_call = Some(Box::new((expr, env.clone())));
+            }
             r
         })();
         match attempt {
