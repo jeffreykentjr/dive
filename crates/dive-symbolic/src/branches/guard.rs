@@ -13,6 +13,17 @@ pub(super) fn guard_builtin(op: BuiltinOp) -> bool {
     )
 }
 
+/// `node` without the labels around it.
+fn unlabeled<'a>(
+    ir: &'a dive_ir::Ir,
+    mut node: &'a dive_ir::Node,
+) -> Result<&'a dive_ir::Node, Error> {
+    while let Expr::Label { body, .. } = &node.expr {
+        node = eval::node(ir, *body)?;
+    }
+    Ok(node)
+}
+
 /// Refuses `node` unless it is an action conjunct read as one Boolean
 /// guard. Kept out of line so that the witness walk's frame stays small on
 /// long conjunctions.
@@ -22,6 +33,7 @@ pub(super) fn guard_builtin(op: BuiltinOp) -> bool {
 /// The refusal `unsupported action guard: <tag>`.
 #[inline(never)]
 pub(super) fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
+    let node = unlabeled(ir, node)?;
     let admitted = match &node.expr {
         Expr::Bool(_)
         | Expr::Not(_)
@@ -48,8 +60,19 @@ pub(super) fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), 
     )
 }
 
+/// Whether `node` selects a field of a `LET` or bound value. Such a field
+/// is not the root of a longer chain: indexing it could apply a function
+/// that TLC walks as an action.
+fn local_field(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<bool, Error> {
+    let Expr::RecordSelect { record, .. } = &node.expr else {
+        return Ok(false);
+    };
+    Ok(matches!(eval::node(ir, *record)?.expr, Expr::Local(_)))
+}
+
 /// Whether the conclusion `node` of an implication is read as one test.
 pub(super) fn one_test(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<bool, Error> {
+    let node = unlabeled(ir, node)?;
     Ok(match &node.expr {
         Expr::Bool(_) | Expr::Const(_) | Expr::Var { .. } | Expr::Not(_) | Expr::Equiv(..) => true,
         Expr::Builtin { op, .. } => guard_builtin(*op),
@@ -61,7 +84,7 @@ pub(super) fn one_test(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<bool, E
 /// walk, and Core's, follows along one path, so that one witness guarded
 /// by its value is exact. Its leaves are `TRUE`, constants, unprimed
 /// variables, function applications and field selections rooted at a state
-/// variable, `~`, `<=>` and
+/// variable, a field of a `LET` or bound value, `~`, `<=>` and
 /// the tests of [`guard_builtin`], joined by `/\`, by `=>` (TLC walks the
 /// conclusion where the premise holds) and by bounded `\A` (walked as the
 /// conjunction of its instances). A
@@ -72,6 +95,7 @@ pub(super) fn one_path(
     node: &dive_ir::Node,
     depth: usize,
 ) -> Result<bool, Error> {
+    let node = unlabeled(ir, node)?;
     if depth > ONE_PATH_DEPTH || !matches!(node.level, Level::Constant | Level::State) {
         return Ok(false);
     }
@@ -81,6 +105,9 @@ pub(super) fn one_path(
         | Expr::Not(_)
         | Expr::Equiv(..)
         | Expr::Var { primed: false, .. } => true,
+        // A field of a `LET` or bound value is a value: record fields are
+        // evaluated when the record is built.
+        Expr::RecordSelect { .. } if local_field(ir, node)? => true,
         // A stored value can be read through any chain of fields and indices.
         // A constructed function can branch when TLC walks its body as an action.
         Expr::FcnApply { fcn: receiver, .. }
@@ -91,7 +118,8 @@ pub(super) fn one_path(
             matches!(
                 receiver.expr,
                 Expr::Var { .. } | Expr::FcnApply { .. } | Expr::RecordSelect { .. }
-            ) && one_path(ir, receiver, depth + 1)?
+            ) && !local_field(ir, receiver)?
+                && one_path(ir, receiver, depth + 1)?
         }
         Expr::Builtin { op, .. } => guard_builtin(*op),
         Expr::Junction {
@@ -126,7 +154,7 @@ pub(super) const ONE_PATH_DEPTH: usize = 64;
 /// a negation, a comparison, or a conjunction of such guards. A disjunct of
 /// this shape gives one witness where it holds.
 pub(super) fn plain_guard(ir: &dive_ir::Ir, expr: ExprId) -> Result<bool, Error> {
-    Ok(match &eval::node(ir, expr)?.expr {
+    Ok(match &unlabeled(ir, eval::node(ir, expr)?)?.expr {
         Expr::Const(_) | Expr::Bool(_) | Expr::Not(_) => true,
         Expr::Builtin { op, .. } => guard_builtin(*op),
         Expr::Apply {

@@ -42,6 +42,11 @@ state already reached, one that leaves the `CONSTRAINT` and one an
 violating step. `PROPERTY []P` for a state predicate `P` is checked as an
 invariant. The other strategies refuse action properties, and `auto` runs Core.
 
+A specification used as a property, `PROPERTY Abs!Spec` of an `INSTANCE` or a
+formula `Init /\ [][A]_v`, is checked the same way: its initial predicate on
+every initial state (`verdict: "property-violation"` with a one-state trace)
+and its steps as an action property.
+
 ## A first check
 
 Save this model, which delivers each receipt at most once:
@@ -221,7 +226,12 @@ choices, except for an `Init` that gives each variable its own `x \in S` or
 `x = e` over values of the layout: that one is built directly, whatever the
 number of initial states. `Next` may use bounded choices, disjunction,
 `UNCHANGED` of variables and of tuples and definitions of them at any depth,
-such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions, conjuncts that
+such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
+(without `OTHER`, a reached state with no true guard is refused), labels,
+`RECURSIVE`
+operators, whose recursion must end in the states that reach it (`--strategy
+compiled` answers `unsupported` for a deadlock through a recursive action,
+which Core cannot replay), conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
