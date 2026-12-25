@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` no longer runs out of memory on a very large constant set that an action names and never enumerates, such as `f \in {g \in [1..9 -> 1..9] : TRUE}`.
 - The symbolic strategies accept a field of a `LET` or bound value as an action guard; they refused it as `unsupported action guard: RecordSelect`.
 - `--strategy symbolic` reads a guard that TLC follows along several paths: a disjunction with a quantified arm, and `A => B` with a `B` that branches. It refused both.
 - The symbolic strategies store a record chosen as one value, such as `\E r \in S : f' = [f EXCEPT ![c] = r]`, in a function of records; they refused it as a function domain mismatch.

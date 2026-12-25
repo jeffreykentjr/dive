@@ -1008,3 +1008,11 @@ id = "symbolic-lowering"
 path = "conformance/corpus/symbolic-lowering"
 license = "Apache-2.0"
 layout = "examples-manifest"
+
+# Constants too large to enumerate that no action enumerates, graded against
+# the pinned TLC.
+[[corpus]]
+id = "startup-large-set"
+path = "conformance/corpus/startup-large-set"
+license = "MIT"
+layout = "examples-manifest"

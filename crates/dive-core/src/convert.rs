@@ -76,6 +76,11 @@ impl DeferredSet for RecordUnion {
     }
 }
 
+/// The most elements a conversion visits to enumerate a lazy set. A startup
+/// value past it stays unconverted and the core compiles the definition's
+/// body, which tests membership without enumerating.
+const MAX_CONVERTED_ELEMENTS: u64 = 1 << 24;
+
 /// Converts a reference value to a persistent (or scalar) handle.
 ///
 /// # Errors
@@ -264,6 +269,14 @@ fn transient(heap: &mut Heap, v: &Value, ctx: Ctx, remaining: &mut usize) -> Res
                         out.push(heap.norm(h)?);
                     }
                     return Ok(heap.set_from(&mut out));
+                }
+                if s.as_deferred().is_some()
+                    && s.enumeration_bound(ctx)
+                        .is_some_and(|n| n > MAX_CONVERTED_ELEMENTS)
+                {
+                    return Err(Error::unsupported(
+                        "a startup set too large for the core to convert",
+                    ));
                 }
                 let elems = s.elements(ctx).map_err(|e| {
                     Error::unsupported(format!("a startup set the core cannot convert: {e}"))
