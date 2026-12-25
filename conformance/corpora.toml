@@ -81,6 +81,14 @@ path = "conformance/corpus/compiled-constraint"
 license = "MIT"
 layout = "examples-manifest"
 
+# Action guards with several arms in the symbolic strategies, graded against
+# the pinned TLC.
+[[corpus]]
+id = "symbolic-guard-arms"
+path = "conformance/corpus/symbolic-guard-arms"
+license = "MIT"
+layout = "examples-manifest"
+
 # Symmetry over model values inside set keys, and the neighboring symbolic
 # symmetry and whole-value cases, graded against the pinned TLC.
 [[corpus]]

@@ -96,6 +96,20 @@ pub(super) fn disjuncts(ir: &dive_ir::Ir, items: &[ExprId]) -> Result<Vec<ExprId
     Ok(out)
 }
 
+/// The tag of the first arm that cannot be read as one Boolean.
+fn unread_arm(ir: &dive_ir::Ir, arms: &[ExprId]) -> Result<Option<&'static str>, Error> {
+    for &item in arms {
+        let node = eval::node(ir, item)?;
+        let admitted = matches!(node.expr, Expr::Const(_) | Expr::Bool(_))
+            || plain_guard(ir, item)?
+            || one_path(ir, node, 0)?;
+        if !admitted {
+            return Ok(Some(node.expr.tag()));
+        }
+    }
+    Ok(None)
+}
+
 /// A state-level disjunction inside an action: the arms are read as Boolean
 /// guards. Arms that overlap under the guard are enumerated one witness each,
 /// which only an action conjunction that still has variables to assign
@@ -120,16 +134,28 @@ pub(super) fn boolean_alternatives(
     let mut alternatives = Vec::with_capacity(items.len());
     let mut overlapping = false;
     let mut combined = cx.manager.constant(false);
-    for item in disjuncts(cx.ir, items)? {
-        let node = eval::node(cx.ir, item)?;
-        let admitted = match &node.expr {
-            Expr::Const(_) | Expr::Bool(_) => true,
-            _ => plain_guard(cx.ir, item)? || one_path(cx.ir, node, 0)?,
-        };
-        require(
-            admitted,
-            &format!("unsupported action guard: {}", node.expr.tag()),
-        )?;
+    let arms = disjuncts(cx.ir, items)?;
+    // While a variable is unassigned, TLC walks every arm, so an arm that is
+    // not one Boolean, such as a definition or `\E`, is walked here too and
+    // counts its own witnesses.
+    if can_count_arms && unread_arm(cx.ir, &arms)?.is_some() {
+        for &item in &arms {
+            let arm = Call {
+                expr: item,
+                env: call.env,
+                init: call.init,
+                guard: call.guard.clone(),
+                assigned: call.assigned,
+                action_conjunct: true,
+            };
+            action_alternatives(cx, &arm, emit)?;
+        }
+        return Ok(());
+    }
+    if let Some(tag) = unread_arm(cx.ir, &arms)? {
+        return Err(Error::refusal(format!("unsupported action guard: {tag}")));
+    }
+    for item in arms {
         let value = evaluated(cx, call, item)?;
         let alternative = dialect::boolean(cx, &value)?;
         let shared = cx.manager.and(&alternative, &combined)?;

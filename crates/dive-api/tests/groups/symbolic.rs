@@ -79,6 +79,8 @@ mod symbolic_fragment;
 mod symbolic_front_end;
 #[path = "../symbolic_golden/mod.rs"]
 mod symbolic_golden;
+#[path = "../symbolic_guard_arms.rs"]
+mod symbolic_guard_arms;
 #[path = "../symbolic_guarded_assignment.rs"]
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
