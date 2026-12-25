@@ -856,22 +856,22 @@ pub enum Startup {
     CoreReports,
 }
 
-/// Binds `module` with `config` and returns what [`Startup`] lists. Anything
+/// Binds `revision` and returns what [`Startup`] lists. Anything
 /// else that is wrong with them yields no warnings here; the check reports it.
 ///
 /// ```no_run
-/// use dive_api::symbolic::{self, Profile, Startup};
+/// use dive_api::symbolic::{self, Profile, Revision, Startup};
 ///
-/// let startup = symbolic::startup("M.tla".as_ref(), "M.cfg".as_ref(), Profile::Default);
+/// let startup = symbolic::startup(&Revision::new("M.tla", "M.cfg"), Profile::Default);
 /// assert_eq!(startup, Startup::Warnings(Vec::new()));
 /// ```
 #[must_use]
-pub fn startup(module: &Path, config: &Path, profile: Profile) -> Startup {
+pub fn startup(revision: &Revision, profile: Profile) -> Startup {
     let none = Startup::Warnings(Vec::new());
-    let Ok(analysis) = dive_sema::analyze_file(module, &dive_sema::Options::default()) else {
+    let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
         return none;
     };
-    let (Ok(ir), Ok(text)) = (lower(&analysis), std::fs::read_to_string(config)) else {
+    let (Ok(ir), Ok(text)) = (lower(&analysis), std::fs::read_to_string(&revision.config)) else {
         return none;
     };
     let (reading, binding) = profile_options(profile);

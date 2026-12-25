@@ -250,11 +250,12 @@ pub(super) fn run(
         symbolic::Profile::Default
     };
     let mut warnings = Vec::new();
-    for revision in &request.revisions {
-        match symbolic::startup(&revision.module, &revision.config, profile) {
+    for (index, revision) in request.revisions.iter().enumerate() {
+        match symbolic::startup(revision, profile) {
             symbolic::Startup::Warnings(found) => warnings.extend(found),
-            // `auto` reaches Core on its own.
-            symbolic::Startup::CoreReports if core.is_none() => {
+            // `auto` reaches Core on its own. A later `--recheck` revision
+            // is reached only after the ones before it are reported.
+            symbolic::Startup::CoreReports if core.is_none() && index == 0 => {
                 return core_report(&request, revision, args, out, err);
             }
             symbolic::Startup::CoreReports => {}
