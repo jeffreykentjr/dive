@@ -236,19 +236,12 @@ fn an_equivalence_invariant_fails_at_cores_depth() -> Checked {
 }
 
 /// A conclusion that is a disjunction may branch in TLC's walk, so the
-/// implication is not read as one guard: it is refused by name where Core
-/// checks it.
+/// implication is not read as one guard: each path is a witness, as Core
+/// counts it.
 #[test]
-fn an_implication_that_may_branch_is_refused() -> Checked {
+fn an_implication_that_may_branch_agrees_with_core() -> Checked {
     let dir = folder("refused")?;
     write(&dir.0, "cmd = \"ReqE\" => (shared = {} \\/ flag = 1)", "")?;
-    let core = core(&dir.0)?;
-    assert_ne!(core["verdict"], "error", "{core}");
-    let (status, row) = symbolic(&dir.0)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        field(&row, "reason")?,
-        &Json::from("unsupported action guard: Implies")
-    );
+    agrees(&dir.0, "branching conclusion")?;
     Ok(())
 }
