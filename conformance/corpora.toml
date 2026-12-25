@@ -1112,3 +1112,10 @@ id = "scoped-value-target"
 path = "conformance/corpus/scoped-value-target"
 license = "MIT"
 layout = "examples-manifest"
+
+# LET operators and LAMBDAs forwarded through two operator parameters (#2267).
+[[corpus]]
+id = "symbolic-operator-frames"
+path = "conformance/corpus/symbolic-operator-frames"
+license = "MIT"
+layout = "examples-manifest"
