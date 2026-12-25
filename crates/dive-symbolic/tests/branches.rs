@@ -258,7 +258,10 @@ fn a_function_field_read_contributes_one_witness_per_enabled_arm() -> Outcome<()
 fn a_forced_formal_still_expands_in_action_position() -> Outcome<()> {
     // D-047. TLC reuses the Boolean forced by the first comparison and
     // generates two states. The canonical walk keeps both witnesses.
-    let doc = document(&paint(&format!("Forced({STATE_GUARD})")), &paint_constants())?;
+    let doc = document(
+        &paint(&format!("Forced({STATE_GUARD})")),
+        &paint_constants(),
+    )?;
     assert_eq!(generated(&doc)?, 3);
     Ok(())
 }
