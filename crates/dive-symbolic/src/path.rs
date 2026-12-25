@@ -919,8 +919,21 @@ pub fn check(
         let started = clock();
         let dialect = Box::new(PathDialect);
         let mut bound = bind_path(manager, input, Some(type_invariant), dialect, limits)?;
-        let answer = answer(manager, &mut bound, query, limits, clock, started)?;
-        return Ok(answer.laid_out(format!("{INVARIANT_LAYOUT}{type_invariant}")));
+        match answer(manager, &mut bound, query, limits, clock, started) {
+            // A reached step leaves the named layout, which may break the
+            // invariant that declares it: the inferred layout decides (#2024).
+            Err(TrialError::Other(Error::LeavesLayout(_))) => {
+                drop(bound);
+                fresh(manager, &mut 1, limits)?;
+                return inferred(manager, input, query, limits, clock)
+                    .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()));
+            }
+            done => {
+                return done
+                    .map_err(Error::from)
+                    .map(|answer| answer.laid_out(format!("{INVARIANT_LAYOUT}{type_invariant}")));
+            }
+        }
     }
     // A configured invariant that declares one finite bound for every state
     // variable is the layout, in configuration order; one that does not

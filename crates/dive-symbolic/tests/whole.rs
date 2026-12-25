@@ -180,6 +180,8 @@ fn fresh_checks_agree_with_python() {
                     Some(&Json::from(generated)),
                     "{id}"
                 );
+            // Declared differences (FIX1959.toml): TLC reads a repeated
+            // assignment as a test, which holds in both of these.
             } else if ["repeated-assignment", "repeated-frame"].contains(&id) {
                 let step = step.unwrap_or_else(|error| panic!("{id}: {error:?}"));
                 assert!(step.finding.is_none(), "{id}");

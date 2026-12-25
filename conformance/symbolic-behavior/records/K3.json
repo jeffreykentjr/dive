@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"K3","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a reached step that leaves the declared layout is searched over an inferred layout (#2024), recorded on main with #2083","slice":"K3","entries":[
 {"answers":[{"depth":23,"distinct":3409605,"generated":56349379,"invariants":["TypeInvariant","TxLifecycle"],"reused":false,"verdict":"success"}],"exit":0,"id":"kvs-small-path","tlc":[{"depth":23,"distinct":3409605,"generated":56349379,"verdict":"success"}]},
 {"answers":[{"proof":"inductive-safety"}],"exit":0,"id":"kvs-small-outer","tlc":[{"depth":23,"distinct":3409605,"generated":56349379,"verdict":"success"}]},
 {"answers":[{"depth":7,"distinct":34,"generated":94,"invariants":["TCTypeOK","TCConsistent"],"reused":false,"verdict":"success"}],"exit":0,"id":"tcommit-3-path","tlc":[{"depth":7,"distinct":34,"generated":94,"verdict":"success"}]},
