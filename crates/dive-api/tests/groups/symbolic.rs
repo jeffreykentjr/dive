@@ -29,6 +29,8 @@ mod symbolic_boolean_guard;
 mod symbolic_boolean_select;
 #[path = "../symbolic_budget.rs"]
 mod symbolic_budget;
+#[path = "../symbolic_case_values.rs"]
+mod symbolic_case_values;
 #[path = "../symbolic_cfg_functions.rs"]
 mod symbolic_cfg_functions;
 #[path = "../symbolic_cfg_tuples.rs"]
@@ -169,6 +171,8 @@ mod symbolic_record_functions;
 mod symbolic_record_init;
 #[path = "../symbolic_record_store.rs"]
 mod symbolic_record_store;
+#[path = "../symbolic_recursion.rs"]
+mod symbolic_recursion;
 #[path = "../symbolic_rejection_diagnostics.rs"]
 mod symbolic_rejection_diagnostics;
 #[path = "../symbolic_repeated_assignment.rs"]
