@@ -1054,6 +1054,13 @@ path = "conformance/corpus/symbolic-quantified-guard"
 license = "MIT"
 layout = "examples-manifest"
 
+# Zero-argument definitions that SANY levels constant and that name a variable.
+[[corpus]]
+id = "symbolic-let-level"
+path = "conformance/corpus/symbolic-let-level"
+license = "MIT"
+layout = "examples-manifest"
+
 # One construct each of the transition form the symbolic lowering produces,
 # compared with TLC by scripts/symbolic/lowering-differential.py.
 [[corpus]]
