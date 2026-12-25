@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
+
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
 
 - The symbolic strategies evaluate `UNION`, and tuple patterns such as `\E <<a, b>> \in S` in quantifiers, maps, filters, functions and `CHOOSE`. `--strategy symbolic-path` and `compiled` refused them.

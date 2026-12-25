@@ -191,3 +191,19 @@ fn a_let_named_disjunction_counts_each_arm() -> Checked {
     }
     Ok(())
 }
+
+/// A disjunction nested inside an equality is not an action alternative.
+#[test]
+fn a_comparison_reads_the_boolean_value_of_each_operand() -> Checked {
+    let dir = folder("comparison")?;
+    for test in ["ok = TRUE", "FALSE # ok"] {
+        let next = format!(r"(LET ok == TRUE \/ (1 \div 0 = 1) IN {test}) /\ UNCHANGED <<x, f>>");
+        write(&dir.0, &next)?;
+        agrees(&dir.0, &next)?;
+        write(&dir.0, &next.replace("ok == TRUE", "ok == FALSE"))?;
+        let (status, row) = symbolic(&dir.0)?;
+        assert_eq!(status, Status::Unsupported, "{test}: {row:?}");
+        assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
+    }
+    Ok(())
+}
