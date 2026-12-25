@@ -460,9 +460,10 @@ impl<'a> Eval<'a> {
     fn enumerated(&self, set: TermId) -> Outcome<Option<bool>> {
         Ok(match self.term(set)? {
             Term::Enumerate(_) | Term::Interval(..) => Some(true),
-            Term::Infinite(_) | Term::PowerSet(_) | Term::FunctionSet(..) | Term::Product { .. } => {
-                Some(false)
-            }
+            Term::Infinite(_)
+            | Term::PowerSet(_)
+            | Term::FunctionSet(..)
+            | Term::Product { .. } => Some(false),
             Term::SetOp(op, a, b) => {
                 let (a, b) = (self.enumerated(*a)?, self.enumerated(*b)?);
                 match (op, a, b) {
@@ -507,7 +508,10 @@ impl<'a> Eval<'a> {
             for (key, (present, _)) in entries.iter() {
                 // A missing tuple index is a domain mismatch. A string
                 // where a tuple index is expected is a type error.
-                if !matches!((record, key), (true, Datum::Str(_)) | (false, Datum::Int(_))) {
+                if !matches!(
+                    (record, key),
+                    (true, Datum::Str(_)) | (false, Datum::Int(_))
+                ) {
                     valid = self.also(&valid, present, "false");
                 }
             }
