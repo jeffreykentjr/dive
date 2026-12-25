@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"E4","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"E4","entries":[
 {"answers":[{"depth":5,"distinct":16,"generated":68,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"permuted-packet-both","tlc":[{"depth":5,"distinct":16,"generated":68,"verdict":"success"}]},
 {"answers":[{"depth":5,"distinct":32,"generated":132,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"permuted-packet-one","tlc":[{"depth":5,"distinct":32,"generated":132,"verdict":"success"}]},
 {"answers":[{"depth":2,"ending":{"kind":"invariant","name":"Empty"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"permuted-packet-nonempty","tlc":[{"depth":2,"distinct":2,"generated":5,"length":2,"property":"Empty","verdict":"safety-violation"}]},
