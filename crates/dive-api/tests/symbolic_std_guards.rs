@@ -15,6 +15,7 @@
 //! (`scripts/symbolic/differential/corpus/FIX1560p.toml`).
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dive_api::symbolic::{
     self, CheckRequest, Json, Outcome, PathReceipt, ProofKey, Replay, Revision, Row, Status,
@@ -38,9 +39,12 @@ impl Folder {
     /// A folder holding `Model.tla` and a `Model.cfg` that checks
     /// `invariant` without deadlock checking.
     fn new(name: &str, module: &str, invariant: &str, compat_tlc: bool) -> std::io::Result<Self> {
+        // Tests of one process run on threads and share their names.
+        static FOLDERS: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
-            "dive-std-guards-{name}-{invariant}-{compat_tlc}-{}",
-            std::process::id()
+            "dive-std-guards-{name}-{invariant}-{compat_tlc}-{}-{}",
+            std::process::id(),
+            FOLDERS.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path)?;

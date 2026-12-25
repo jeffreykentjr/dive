@@ -2804,10 +2804,11 @@ clock at every evaluation is a [compat gap](#compat-gaps).
 
 ## D-067 Symbolic checks do not apply `VIEW`
 
-TLC treats two states with the same `VIEW` value as one, and so does
-`dive check --compat=tlc`. The symbolic strategies check every state, so their
-counts are counts of states, and they report a violation that the view hides
-from TLC, as `dive check` in its default profile does. Each row names `VIEW` in
+TLC treats two states with the same `VIEW` value as one. `dive check` does so
+only where it can prove that this hides nothing, also under `--compat=tlc` (a
+compat gap, [D-058](#compat-gaps)). The symbolic strategies check every state,
+so their counts are counts of states, and they report a violation that the
+view hides from TLC, as `dive check` does. Each row names `VIEW` in
 `not_applied`.
 
 TLC ends with an error where a view fails. A `symbolic`, `compiled` or `auto`

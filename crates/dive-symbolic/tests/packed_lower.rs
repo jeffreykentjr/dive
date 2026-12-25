@@ -329,18 +329,14 @@ fn every_model_lowers_as_the_python_generator_does() -> Outcome<()> {
         let mut manager = Manager::new(&Limits::default()).map_err(text)?;
         match (program(&mut manager, model)?, model.get("refusal")) {
             // The port lowers the constraints the generator refused.
-            // The wide one then meets the next refusal.
             (lowered, Some(expected)) if *expected == "state constraints in compiled checking" => {
-                match lowered {
-                    Ok(program) => assert!(program.constraint.is_some(), "{id}: constraint"),
-                    Err(reason) => assert_eq!(
-                        (id, reason.as_str()),
-                        (
-                            "refuse-constraint-before-ranks",
-                            "wide compiled states require proved index symmetry"
-                        )
-                    ),
-                }
+                assert!(lowered?.constraint.is_some(), "{id}: constraint");
+            }
+            // And the wide layouts without symmetry, by their rows.
+            (Ok(program), Some(expected))
+                if *expected == "wide compiled states require proved index symmetry" =>
+            {
+                assert_eq!(program.membership_bits, 0, "{id}: rows");
             }
             (Err(reason), Some(expected)) => assert_eq!(reason, *expected, "{id}"),
             (Ok(program), None) => {

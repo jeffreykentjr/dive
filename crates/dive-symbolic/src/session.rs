@@ -216,6 +216,11 @@ enum Current {
     Whole(whole::Model),
 }
 
+/// Whether the search reached a state whose action leaves the layout.
+fn escaped(error: &Error) -> bool {
+    matches!(error, Error::LeavesLayout(_))
+}
+
 /// One check of one or more revisions.
 ///
 /// ```
@@ -321,13 +326,18 @@ impl Session {
             return property::session::step(self, input, options, property);
         }
         if options.refine_domains {
-            return refine::step(self, input, options);
+            return match refine::step(self, input, options) {
+                Err(error) if escaped(&error) => self.inferred(input, options, error),
+                done => done,
+            };
         }
         if options.verify_predicate.is_some() || options.mode == Mode::ProveInductive {
             self.reset();
         }
         match self.attempt(input, options, None) {
-            Err(error) if self.unbound && error.is_unsupported() => {
+            // A reached step that leaves the declared layout may be the
+            // violation of the invariant that declares it (#2024).
+            Err(error) if self.unbound && error.is_unsupported() || escaped(&error) => {
                 self.inferred(input, options, error)
             }
             done => done,
@@ -338,7 +348,7 @@ impl Session {
     /// configured layout `refusal` says is unusable. The refusal stands when
     /// the inferred layout does not answer either, and when the options need
     /// the declared layout or name no configured invariant.
-    fn inferred(
+    pub(crate) fn inferred(
         &mut self,
         input: &SymbolicInput,
         options: &Options,
