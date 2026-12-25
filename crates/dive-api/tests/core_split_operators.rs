@@ -242,6 +242,7 @@ fn split_occurrences_still_cross_the_plan_fold_budget() -> Result<(), Box<dyn st
 fn split_actions_keep_distinct_lazy_arguments() -> Result<(), Box<dyn std::error::Error>> {
     let source = r"---- MODULE SplitSets ----
 EXTENDS Naturals
+CONSTANT K
 VARIABLE x
 Accept == {n \in Nat : n = 0}
 Reject == {n \in Nat : n = 1}
@@ -257,6 +258,11 @@ Last == Act(Accept) \/ Act(Reject)
 Flat == Act({}) \/ Act(Accept)
 Twice == Act(Accept) \/ Act(Accept)
 Deep == Outer(Accept)
+Alias == Reject
+Configured == Act(K)
+Redirect == Act(Alias)
+Local == Act(LET L == Accept IN L)
+Inline == Act({n \in Nat : n = 1}) \/ Act({n \in Nat : n = 0})
 Small == x < 2
 ====";
     let dir = std::env::temp_dir().join(format!("dive-split-sets-{}", std::process::id()));
@@ -272,9 +278,15 @@ Small == x < 2
         ("Flat", 3, 3),
         ("Twice", 5, 3),
         ("Deep", 3, 3),
+        ("Configured", 3, 3),
+        ("Redirect", 3, 3),
+        ("Local", 3, 3),
+        ("Inline", 3, 3),
     ] {
-        let violation = next == "First";
-        let mut cfg = format!("INIT Init\nNEXT {next}\nCHECK_DEADLOCK FALSE\n");
+        let violation = matches!(next, "First" | "Inline");
+        let mut cfg = format!(
+            "CONSTANT K <- Accept\nCONSTANT Alias <- Accept\nINIT Init\nNEXT {next}\nCHECK_DEADLOCK FALSE\n"
+        );
         if violation {
             cfg.push_str("INVARIANT Small\n");
         }
